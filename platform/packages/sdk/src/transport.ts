@@ -261,3 +261,43 @@ export async function requestJson(opts: ClientOptions, spec: RequestSpec): Promi
     throw new AdmetosError(failure.code, sent, failure.status, failure.retryAfterMs, traceId);
   }
 }
+
+/** One POST for an OAuth exchange or a durable outbox attempt. The service interprets the status. */
+export async function postOnce(
+  opts: Pick<ClientOptions, "fetch" | "onRequest" | "timeoutMs">,
+  spec: CallOptions & { url: string; operation: "token" | "publish"; authorization?: string; body: string },
+): Promise<{ status: number; data: unknown; retryAfterMs?: number }> {
+  const start = Date.now();
+  const trace = startTrace(spec.traceparent ?? activeTraceparent());
+  let status: number | undefined, failure: ErrorCode | undefined;
+  let sent = false;
+  try {
+    return await deadline(spec.timeoutMs ?? opts.timeoutMs ?? 10_000, spec.signal, async (signal) => {
+      sent = true;
+      const res = await (opts.fetch ?? fetch)(spec.url, {
+        method: "POST", redirect: "manual", credentials: "omit", cache: "no-store", signal,
+        headers: {
+          "content-type": spec.operation === "token" ? "application/x-www-form-urlencoded" : "application/json",
+          ...(spec.authorization ? { authorization: spec.authorization } : {}),
+          accept: "application/json", traceparent: formatTraceparent(trace),
+        },
+        body: spec.body,
+      });
+      status = res.status;
+      if (!res.ok) failure = httpCode(res.status);
+      let data: unknown;
+      try {
+        data = parseJson(await readBody(res, 64 * 1024, signal));
+      } catch {
+        // A refusal remains a refusal even if a proxy supplied an HTML body.
+        if (res.ok) throw new AdmetosError("invalid_response", true, status);
+      }
+      return { status: res.status, data, retryAfterMs: retryAfter(res.headers.get("retry-after")) };
+    });
+  } catch (error) {
+    failure = error instanceof AdmetosError ? error.code : "unavailable";
+    throw new AdmetosError(failure, sent, status, undefined, trace.traceId);
+  } finally {
+    if (sent) observe(opts, { operation: spec.operation, attempt: 1, durationMs: Date.now() - start, status, error: failure, traceId: trace.traceId });
+  }
+}

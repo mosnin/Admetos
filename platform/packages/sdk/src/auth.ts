@@ -14,6 +14,7 @@ import {
   type Scope,
 } from "@admetos/contracts";
 import { sharedIssuerKeys } from "./jwks.js";
+import { basicAuth, machineForm } from "./oauth.js";
 
 export { EVENTS_AUDIENCE };
 export { forgetRetiredKey, issuerKeys, JWKS_CACHE_MAX_AGE_MS, JWKS_COOLDOWN_MS, type IssuerKeys } from "./jwks.js";
@@ -427,9 +428,7 @@ export async function appToken(opts: {
   fetch?: typeof fetch;
   signal?: AbortSignal;
 }): Promise<AppTokens> {
-  const body = new URLSearchParams({ grant_type: "client_credentials", org: opts.org });
-  if (opts.resource) body.set("resource", opts.resource);
-  if (opts.scopes?.length) body.set("scope", opts.scopes.join(" "));
+  const body = machineForm(opts);
   const headers: Record<string, string> = {
     "content-type": "application/x-www-form-urlencoded",
     accept: "application/json",
@@ -483,19 +482,13 @@ export async function exchangeToken(opts: {
   return tokenEndpoint<ExchangedTokens>(opts, headers, body);
 }
 
-/** RFC 6749 2.3.1: form-encode each part before Basic encoding. */
-function basicAuth(clientId: string, clientSecret: string): string {
-  const enc = (v: string) => encodeURIComponent(v).replace(/%20/g, "+");
-  return `Basic ${btoa(`${enc(clientId)}:${enc(clientSecret)}`)}`;
-}
-
 async function tokenEndpoint<T>(
   opts: { issuer?: string; fetch?: typeof fetch; signal?: AbortSignal },
   headers: Record<string, string>,
   body: URLSearchParams,
 ): Promise<T> {
   const doFetch = opts.fetch ?? fetch;
-  const res = await doFetch(`${opts.issuer ?? ADMETOS_ISSUER}/oauth2/token`, { method: "POST", headers, body: body.toString(), signal: opts.signal });
+  const res = await doFetch(`${opts.issuer ?? ADMETOS_ISSUER}/oauth2/token`, { method: "POST", headers, body: body.toString(), signal: opts.signal, redirect: "manual", credentials: "omit" });
   const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok || typeof json.access_token !== "string") {
     throw new TokenRequestError(typeof json.error === "string" ? json.error : `http_${res.status}`, typeof json.error_description === "string" ? json.error_description : undefined);

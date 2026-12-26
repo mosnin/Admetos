@@ -1,0 +1,191 @@
+import { z } from "zod";
+import { GrantRevision, OperationKey, RecordReceipt, argumentsHash, parseUrn } from "@admetos/contracts";
+import { ToolRefusal, type ToolContext } from "./app.js";
+import { freezeJson, validateShape, type Application } from "./definition.js";
+import { eventId } from "./events.js";
+import { address, type RecordAddress } from "./geometry.js";
+import { objectEvent } from "./objects.js";
+import { enqueue } from "./queue.js";
+import { StoreFull, storeKey, type AtomicStore, type StoreReader, type Transaction } from "./storage.js";
+
+export { RecordReceipt, OperationKey, GrantRevision };
+
+export interface Snapshot<T> {
+  readonly version: number;
+  readonly etag: string;
+  /** Null at version zero means absent. At a later version it is a tombstone. */
+  readonly value: T | null;
+}
+
+export interface RecordOptions<S extends z.ZodObject> {
+  app: Application;
+  kind: string;
+  schema: S;
+  /** Mismatching persisted schema versions stop access. Migrate at the owner before changing this. */
+  schemaVersion: number;
+  /** Select one local transaction owner. A network hop belongs before the transaction. */
+  store: AtomicStore | ((address: RecordAddress) => AtomicStore);
+  /** Read the effective local grant inside this transaction, including principal and target access. */
+  current(tx: StoreReader, ctx: ToolContext): GrantRevision | null;
+  /** Optional verb for a version-only notification declared in the manifest. */
+  event?: string;
+  /** Commit and delivery schedule clock. Credential expiry always uses the system clock. */
+  now?: () => number;
+}
+
+export interface RecordCollection<T> {
+  read(ctx: ToolContext): Snapshot<T>;
+  /** Every change names an expected version, including create (0) and deletion (null). */
+  change(ctx: ToolContext, expectedVersion: number, value: T | null): Promise<RecordReceipt>;
+  /** Reconcile by operation key using a fresh, authorized read of this subject by this principal. */
+  receipt(ctx: ToolContext, key: string): RecordReceipt | null;
+}
+
+const Stored = z.strictObject({
+  schemaVersion: z.number().int().positive(), version: z.number().int().positive(),
+  value: z.record(z.string(), z.unknown()).nullable(),
+});
+const Operation = z.strictObject({ grant: GrantRevision, intent: z.string(), receipt: RecordReceipt });
+
+export function recordEtag(version: number): string {
+  if (!Number.isSafeInteger(version) || version < 0) throw new RangeError("Expected a record version");
+  return '"admetos-v1-' + version + '"';
+}
+
+export function sameGrant(a: GrantRevision, b: GrantRevision | null): boolean {
+  return !!b && a.installationId === b.installationId && a.revision === b.revision;
+}
+
+function checkActive(ctx: ToolContext) {
+  ctx.signal.throwIfAborted();
+  if (!Number.isSafeInteger(ctx.principal.expiresAt) || Date.now() >= ctx.principal.expiresAt * 1000) throw new ToolRefusal("forbidden");
+}
+
+function operationKey(ctx: ToolContext, key: string | undefined) {
+  if (!OperationKey.safeParse(key).success) throw new ToolRefusal("idempotency_key_required");
+  return storeKey("operation", ctx.route.orgId, ctx.route.subject, ctx.principal.kind, ctx.principal.id, key!);
+}
+
+/**
+ * One record, one serializable commit. Keep versions and tombstones monotone.
+ * Resolve uncertainty with receipt() before making another decision.
+ */
+export function records<S extends z.ZodObject>(options: RecordOptions<S>): RecordCollection<z.output<S>> {
+  const { app, kind, schema, schemaVersion, current, store, event, now: clock = Date.now } = options;
+  const manifest = app.manifest;
+  if (!manifest.objects.some((o) => o.kind === kind)) throw new TypeError("Expected a declared object kind");
+  if (!Number.isSafeInteger(schemaVersion) || schemaVersion < 1) throw new RangeError("Expected a positive schema version");
+  if (typeof current !== "function") throw new TypeError("Expected a transactional access check");
+  if (event !== undefined && !manifest.events.publishes.some((p) => p.type === `com.admetos.${manifest.id}.${kind}.${event}`)) {
+    throw new TypeError("Declare the record event in the manifest");
+  }
+  type Value = z.output<S>;
+
+  function transaction<T>(ctx: ToolContext, work: (tx: Transaction, key: string, id: string) => T): T {
+    checkActive(ctx);
+    const { orgId, subject } = ctx.route;
+    const target = parseUrn(subject);
+    const tool = Object.hasOwn(app.tools, ctx.action.tool) ? app.tools[ctx.action.tool] : undefined;
+    if (ctx.appId !== manifest.id || ctx.action.app !== manifest.id || ctx.principal.org.id !== orgId ||
+        ctx.action.target !== subject || target?.app !== manifest.id || target.kind !== kind ||
+        !tool || ctx.action.effect !== tool.policy.effect || !tool.policy.target ||
+        (ctx.principal.kind === "agent" && !tool.agents) || !tool.scopes.every((s) => ctx.principal.scopes.includes(s))) {
+      throw new ToolRefusal("forbidden");
+    }
+    const point = address(orgId, subject);
+    if (point.home !== ctx.route.home) throw new ToolRefusal("forbidden");
+    const owner = typeof store === "function" ? store(point) : store;
+    try {
+      return owner.transaction((tx) => {
+        const live = GrantRevision.safeParse(current(tx, ctx));
+        if (!live.success || !sameGrant(ctx.grant, live.data)) throw new ToolRefusal("forbidden");
+        checkActive(ctx);
+        const result = work(tx, storeKey("record", orgId, subject, ctx.grant.installationId), target.id);
+        checkActive(ctx);
+        return result;
+      });
+    } catch (err) {
+      if (err instanceof StoreFull) throw new ToolRefusal("capacity_exhausted");
+      throw err;
+    }
+  }
+
+  function readStored(tx: StoreReader, key: string): Snapshot<Value> {
+    const raw = tx.get(key);
+    if (raw === undefined) return { version: 0, etag: recordEtag(0), value: null };
+    const state = Stored.parse(JSON.parse(raw));
+    if (state.schemaVersion !== schemaVersion) throw new Error("Stored schema version requires migration");
+    const value = state.value === null ? null : validateShape(schema, state.value);
+    if (value === undefined) throw new Error("Stored value does not match the schema");
+    return { version: state.version, etag: recordEtag(state.version), value: value as Value | null };
+  }
+
+  return {
+    read(ctx) {
+      if (ctx.action.effect !== "read") throw new ToolRefusal("forbidden");
+      return transaction(ctx, (tx, key) => readStored(tx, key));
+    },
+    receipt(ctx, key) {
+      if (ctx.action.effect !== "read") throw new ToolRefusal("forbidden");
+      return transaction(ctx, (tx) => {
+        const raw = tx.get(operationKey(ctx, key));
+        if (raw === undefined) return null;
+        const saved = Operation.parse(JSON.parse(raw));
+        return sameGrant(ctx.grant, saved.grant) ? freezeJson(saved.receipt) : null;
+      });
+    },
+    async change(ctx, expectedVersion, value) {
+      if (ctx.action.effect === "read" || ctx.action.effect === "external" ||
+          (value === null && ctx.action.effect !== "destructive")) throw new ToolRefusal("forbidden");
+      if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0 ||
+          expectedVersion === Number.MAX_SAFE_INTEGER) throw new ToolRefusal("invalid_argument");
+      checkActive(ctx);
+      const opKey = operationKey(ctx, ctx.idempotencyKey);
+      const next = value === null ? null : validateShape(schema, value);
+      if (next === undefined) throw new ToolRefusal("invalid_argument");
+      const version = expectedVersion + 1;
+      const serialized = JSON.stringify({ schemaVersion, version, value: next });
+      if (new TextEncoder().encode(serialized).length > 256 * 1024) throw new ToolRefusal("invalid_argument");
+      // Compute the fingerprint before taking a writer lock. Nothing awaits inside the commit.
+      const intent = await argumentsHash({
+        tool: ctx.action.tool, argumentsHash: ctx.action.argumentsHash, expectedVersion, ifMatch: ctx.ifMatch ?? null,
+        schemaVersion, event: event ?? null, value: next,
+      });
+      return transaction(ctx, (tx, key, id) => {
+        const previous = tx.get(opKey);
+        if (previous !== undefined) {
+          const saved = Operation.parse(JSON.parse(previous));
+          if (!sameGrant(ctx.grant, saved.grant) || saved.intent !== intent) throw new ToolRefusal("conflict");
+          return freezeJson(saved.receipt);
+        }
+        const before = readStored(tx, key);
+        if (expectedVersion !== before.version || (ctx.ifMatch !== undefined && ctx.ifMatch !== before.etag)) {
+          throw new ToolRefusal("precondition_failed");
+        }
+        if (value === null && before.value === null) throw new ToolRefusal("not_found");
+        const now = clock();
+        const committedAt = new Date(now).toISOString();
+        const principal = { kind: ctx.principal.kind, id: ctx.principal.id };
+        const receipt = RecordReceipt.parse({
+          receiptVersion: 1, id: "rec_" + eventId(now), orgId: ctx.route.orgId, subject: ctx.route.subject,
+          tool: ctx.action.tool, argumentsHash: ctx.action.argumentsHash, principal, version, committedAt,
+          ...(event ? { eventId: eventId(now) } : {}),
+        });
+        tx.put(key, serialized);
+        tx.put(opKey, JSON.stringify({ grant: ctx.grant, intent, receipt }));
+        if (event && receipt.eventId) {
+          // A later process announces the app's durable version, without impersonating
+          // a user or retaining their bearer. Name an initiating agent explicitly.
+          const envelope = objectEvent({
+            app: manifest.id, kind, id, verb: event, orgid: ctx.route.orgId,
+            actor: { type: "system", id: manifest.id }, eventId: receipt.eventId,
+            time: committedAt, traceparent: ctx.traceparent,
+            data: { version, ...(principal.kind === "agent" ? { agentId: principal.id } : {}) },
+          });
+          enqueue(tx, manifest.id, envelope, ctx.grant, now);
+        }
+        return freezeJson(receipt);
+      });
+    },
+  };
+}

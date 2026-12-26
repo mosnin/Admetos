@@ -34,7 +34,10 @@
     "./logs": "./src/logs.ts",
     "./geometry": "./src/geometry.ts",
     "./app": "./src/app.ts",
-    "./gateway": "./src/gateway.ts"
+    "./gateway": "./src/gateway.ts",
+    "./storage": "./src/storage.ts",
+    "./records": "./src/records.ts",
+    "./outbox": "./src/outbox.ts"
   },
   "files": [
     "dist",
@@ -127,6 +130,18 @@
       "./gateway": {
         "types": "./dist/gateway.d.ts",
         "default": "./dist/gateway.js"
+      },
+      "./storage": {
+        "types": "./dist/storage.d.ts",
+        "default": "./dist/storage.js"
+      },
+      "./records": {
+        "types": "./dist/records.d.ts",
+        "default": "./dist/records.js"
+      },
+      "./outbox": {
+        "types": "./dist/outbox.d.ts",
+        "default": "./dist/outbox.js"
       }
     }
   },

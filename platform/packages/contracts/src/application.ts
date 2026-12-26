@@ -23,6 +23,7 @@ export const RecordReceipt = z.strictObject({
   orgId: z.string().min(1).max(128),
   subject: ObjectUrn,
   tool: ToolName,
+  principal: z.strictObject({ kind: z.enum(["person", "agent"]), id: z.string().min(1).max(200) }),
   argumentsHash: Sha256Ref,
   version: z.number().int().positive(),
   committedAt: z.string().datetime(),

@@ -25,6 +25,28 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9_.-]{1,128}$"
     },
+    "principal": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "person",
+            "agent"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "kind",
+        "id"
+      ],
+      "additionalProperties": false
+    },
     "argumentsHash": {
       "type": "string",
       "pattern": "^sha256:[0-9a-f]{64}$"
@@ -51,6 +73,7 @@
     "orgId",
     "subject",
     "tool",
+    "principal",
     "argumentsHash",
     "version",
     "committedAt"
