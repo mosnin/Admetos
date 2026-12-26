@@ -12,6 +12,8 @@ The shared contract for every Admetos marketing, docs and help site (ADR 0008, 0
 
 Vendoring: copy `ecosystem.json`, `src/` and `marks/` into a site's `src/admetos/`. Install `posthog-js` and `@sentry/browser` only if the site sets their keys.
 
+For a product published on the suite reader, set `guides.home`, `guides.help` and `guides.quickstart` together. The helpers keep subdomain defaults for the other products. Set `guides.agentSetup` when a direct MCP URL also requires connection-specific credentials or workspace delegation. In that case `agentInstalls` returns null and the site should link to the setup guide. Keep all credentials out of this registry.
+
 ## Search and agents (`src/seo.ts`)
 
 Every page gets a `pageTitle`, a `metaDescription`, a `canonical` on the brand apex, and one `jsonLd` graph. Organization and WebSite go on every page, SoftwareApplication on home, BreadcrumbList on everything else. FAQPage is only for answers the page visibly shows. Offers appear only when real prices are passed.

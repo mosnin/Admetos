@@ -31,6 +31,26 @@ describe("ecosystem", () => {
     expect(quickstart(brand("govern"))).toBe("https://docs.govern.sh/docs/getting-started/quickstart");
     expect(quickstart(brand("pipes"))).toBeNull();
   });
+  it("uses Glove's shared reader and describes scoped MCP access without a bare install", async () => {
+    const { quickstart, llmsTxt } = await import("../src/index.js");
+    const glove = brand("glove");
+    const home = "https://docs.admetos.si/glove";
+    const help = home + "/help/getting-started/find-your-way-around";
+    expect(hosts(glove)).toMatchObject({ site: "https://glove.so", docs: home, help });
+    expect(quickstart(glove)).toBe(home + "/quickstart");
+    const pages = [{ label: "Overview", href: "/" }];
+    const menu = nav(glove, pages, pages);
+    expect(menu.docs).toBe(home);
+    expect(menu.signIn).toBe("/sign-in");
+    expect(menu.company.find((item) => item.label === "Help center")?.href).toBe(help);
+    expect(glove.mcp).toBe("https://www.glove.so/api/mcp");
+    expect(agentInstalls(glove)).toBeNull();
+    const copy = llmsTxt(glove, "Run a product demo.", []);
+    expect(copy).toContain(home + "/mcp");
+    expect(copy).toContain(glove.mcp);
+    expect(copy).toContain("tools/list");
+    expect(copy).not.toContain("docs.glove.so");
+  });
   it("never links a brand whose domain is unconfirmed", () => {
     expect(siblings("operate").every((b) => b.domain)).toBe(true);
   });
