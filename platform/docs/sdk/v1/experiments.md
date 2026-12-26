@@ -177,3 +177,27 @@ check stale proposals, an ambiguous acknowledgement, restart, revision order,
 explicit rollback with a later revision and two independent application scopes.
 A journal entry records a reviewed proposal. Neither an entry nor an admission
 change authorizes access to an application or moves a physical writer.
+
+## Follow-up protocol · admission before parsing and private routing
+
+Register before extending the active-ticket model. The existing gate charges
+work after verification and body validation. Compare that path with a shared
+reservation during authentication and a workspace charge before reading an
+unbounded-duration body. Count active checks, readers and handlers, including
+ones that have sent a timeout response while their underlying work continues.
+
+- A reservation consumes one total slot immediately and at most one verified
+  workspace slot. It charges one cell only when it has the exact target.
+  A release at any stage must be idempotent. Denied and malformed requests
+  must leave no counters. A layout change must preserve every pending slot
+  and resolve a newly known target using the latest adopted revision.
+- Hold a real key lookup and a body stream separately. Excess requests must
+  fail fast. An independent workspace can still use spare total and cell
+  capacity. A timed-out lookup cannot open a replacement slot early.
+- Check the shared ADR 0062 format for HTTP 429 at both layers, including the
+  safe wait from a private owner and the original JSON-RPC id once parsed.
+  No response copies a private header, body, cookie or exception text.
+- In a forwarding fixture substitute a different, valid test principal, a
+  changed operation key and a different conditional version one at a time.
+  In each case require refusal before mutation. Preserve direct operation,
+  discovery and the trusted private binding as distinct responsibilities.
