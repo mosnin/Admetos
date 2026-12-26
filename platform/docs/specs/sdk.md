@@ -1,6 +1,8 @@
 # Packages: `@admetos/contracts`, `@admetos/sdk`, `@admetos/conformance`
 
-Products install these instead of copying the Sign in with Admetos client by hand.
+Start with the [v1 application SDK](../sdk/v1/README.md) and [generated app](../sdk/v1/quickstart.md). The packages below remain the shared product interfaces. The 0.9.0 preview adds typed app and gateway contracts, a bounded agent host, user sign-in, versioned records, storage, installation lifecycle, event delivery and placement. [ADR 0079](../adr/0079-application-sdk.md) records the proposal.
+
+Build the local kit from `platform/` with `pnpm install --frozen-lockfile` and `pnpm sdk:kit ../../admetos-kit` on a recent Node 22 or 24 installation. Choose a new directory. The kit includes a testable project, documentation, JSON Schemas and matching tarballs. It needs no access to GitHub Packages.
 
 | Package | What it is |
 |---|---|
@@ -12,7 +14,7 @@ All three are ESM with TypeScript types, need Node 20 or later, and are released
 
 ## Install
 
-They are published to GitHub Packages. Point the `@admetos` scope at it in the product's `.npmrc`; GitHub Packages asks for a token even to read, so use one with `read:packages`:
+For a released version available in GitHub Packages, point the `@admetos` scope at it in the product's `.npmrc`. Reading requires `read:packages`. The local preview can run before a registry release.
 
 ```ini
 @admetos:registry=https://npm.pkg.github.com
@@ -134,15 +136,15 @@ expect(results.filter((r) => !r.ok)).toEqual([]);
 
 ## Provenance
 
-Every release tarball carries a signed build provenance attestation from the release workflow. Check one before trusting it:
+The publish workflow attests its release tarballs. Verify a published tarball against the actual publishing repository before trusting it. Local preview packs carry only a checksum inventory.
 
 ```sh
 npm pack @admetos/sdk
-gh attestation verify admetos-sdk-*.tgz --repo mosnin/Admetos
+gh attestation verify admetos-sdk-*.tgz --repo "$PUBLISHING_REPOSITORY"
 ```
 
 ## Releasing
 
 Inside this repository the packages resolve to their TypeScript sources, so the apps need no build step; `publishConfig` swaps in `dist/` when a package is packed. `pnpm build:packages` builds all three in dependency order.
 
-To release, set the same `version` in the three `package.json` files, merge to main, and push a tag `v<version>`. `.github/workflows/platform-release.yml` typechecks, tests, audits, builds, packs, installs the tarballs into an empty project, attests them and publishes contracts, then sdk, then conformance. Run by hand it is a dry run unless `publish` is ticked, and it never publishes from a branch other than main. GitHub Packages accepts a scope only from a repository owned by the account of the same name, so `@admetos/*` publishes from a repository under the `admetos` account; the workflow stops with that message anywhere else.
+Complete the [compatibility review](../sdk/v1/versions.md), run `pnpm sdk:check` and confirm the repository is authorized to publish this scope. For an approved release, align package and instrumentation versions, merge to main and push a tag `v<version>`. `.github/workflows/platform-release.yml` typechecks, tests, audits, builds, packs, installs the tarballs into an empty project, attests them and publishes contracts, then sdk, then conformance. Run by hand it is a dry run unless `publish` is ticked, and it never publishes from a branch other than main. GitHub Packages accepts a scope only from a repository owned by the account of the same name, so `@admetos/*` publishes from a repository under the `admetos` account; the workflow stops with that message anywhere else.

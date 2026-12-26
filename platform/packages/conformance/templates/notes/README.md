@@ -11,4 +11,12 @@ Run `npm install` and `npm test` with Node 22 or later. After installation the t
 - Supply confidential client credentials to `createPublisher` only on the server. Run its drain from a durable alarm or cron on every owner. Authorize operator access to dead letters separately.
 - `src/client.ts` accepts a client from `connectGateway` in `@admetos/sdk/gateway`. Provide a gateway token for the workspace. Use a distinct request id for each new operation. After an interruption read the original receipt. An absent receipt can also mean access changed or the operation is still running.
 
+## Caller and agent boundaries
+
+Use `saveNote` with a private durable caller store and a principal and workspace derived from the same verified session as the gateway token. Keep the request id stable across an interrupted save. `recoverNote` checks the original stored intention without sending the change again. Preserve pending approvals and uncertain outcomes for an authorized person to resolve.
+
+`src/agent.ts` exports `openNoteTurn`. The trusted server supplies the approved edit, credential provider, caller store, workspace and agent identity. It allows one read and one exact proposed save within a bounded turn. Changed arguments, a different note or a change in principal cannot expand that decision. The gateway and product still enforce their own rules. Give a model only the reviewed action interface. Keep the host, credentials, operation keys and approval controls private.
+
+Schedule repeated `registry.eraseReceipts` passes after erasure, including for any separate caller log. Maintain your own profile, domain, backup and event retention procedures.
+
 The example provisions test workspaces only inside `src/smoke.ts`. That fixture, its issuer and the in-memory store are for tests. Real registration, installation, access rules, retention and hosting belong to your organization.

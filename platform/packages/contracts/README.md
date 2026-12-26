@@ -1,0 +1,26 @@
+# @admetos/contracts
+
+**0.9.0 preview.** Shared runtime schemas and TypeScript types for Admetos products and platform services. Pair with the same release of `@admetos/sdk` and `@admetos/conformance`. The local developer kit includes all three ESM packages, example code and portable schema files.
+
+## Parse at the boundary
+
+```ts
+import { AppManifest, CellLayout, RecordReceipt } from "@admetos/contracts";
+
+export const oneGroup = CellLayout.parse({
+  geometryVersion: 1, revision: 1, depth: 0, splits: [],
+});
+
+export const readManifest = (input: unknown) => AppManifest.parse(input);
+export const readReceipt = (input: unknown) => RecordReceipt.parse(input);
+```
+
+Schema validation checks shape and selected semantic rules. Validate provenance, audience, current grant and product permission separately. Check an authenticated record receipt against the original caller expectation through `compareReceipt` in `@admetos/sdk/records`. Parsing alone cannot establish the result of an action.
+
+## What changed
+
+- The existing token, scope, manifest, event, actor, object, policy and delivery contracts remain shared across services. `toolAction` and `argumentsHash` derive the same action for the gateway and product.
+- `CellLayout` and `LayoutEntry` describe an immutable revision and a reviewed journal entry. `@admetos/contracts/placement` exposes small dependency-free primitives for routing. Applications can use `geometry` from `@admetos/sdk/geometry` directly.
+- `InstallationSnapshot`, `PrincipalQuery` and `PrincipalDecision` are private exchanges between authenticated product services. `GrantRevision` records the relevant access state at commit. `OperationKey` and `RecordReceipt` bind a specific local change.
+
+Read the [application protocol](../../docs/sdk/v1/protocol.md) and [compatibility policy](../../docs/sdk/v1/versions.md) or their copies in `architecture/` in the kit. The source workspace holds JSON Schema 2020-12 files under `schemas/`. The portable `interop.json` examples separate structural validity from runtime acceptance, canonical JSON and placement.
