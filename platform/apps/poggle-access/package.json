@@ -1,0 +1,21 @@
+{
+  "name": "@admetos/poggle-access",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run --maxWorkers=2",
+    "build": "wrangler deploy --dry-run --outdir dist --minify"
+  },
+  "dependencies": {
+    "@admetos/contracts": "workspace:*",
+    "jose": "^6.3.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261203.1",
+    "better-sqlite3": "^12.0.0",
+    "@types/better-sqlite3": "^7.6.13",
+    "wrangler": "^4.171.0"
+  }
+}
