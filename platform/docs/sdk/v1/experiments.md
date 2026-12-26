@@ -98,3 +98,25 @@ case with a depth of 12 and 2,500,000 units. Also run one deliberately hot home
 and a one-split change limit. The previous distributions are already known.
 The new measurements concern feasibility and minimality of a refinement on
 those inputs. These ceilings are illustrative, unrelated to provider limits.
+
+## Follow-up protocol · access without full membership replication
+
+Recorded before implementing the private directory path. Separate an application
+installation, a caller's current roster entry and a record's product permission.
+An owner must evaluate the last of these in its own transaction. Evaluate only an
+explicitly bounded window of directory freshness. An offline owner cannot observe
+an instantaneous remote withdrawal. Do not offer this mode where that gap would
+be unacceptable.
+
+- Compare local enrollment with a privately routed directory lookup for the same
+  credential, installation and action. Include both a person and an agent.
+  Require matching results and at most one principal owner per successful check.
+- Require a new observation per request. A stale answer, a mismatched request,
+  a response for the wrong directory binding or installation, a closed key, an
+  expired window, a local removal, an abort and a withdrawn product permit must
+  all preclude a new commit. No caller data should remain in the record owner's
+  membership table just because an access check succeeded.
+- Use 10,000 synthetic principals and 64 storage partitions in a closed sample.
+  Each person or agent visits four record partitions. Count stored rows and
+  observations. Compare with the explicit cost of 64 full roster replicas.
+  Retain a repeated-principal hotspot. No service throughput inference.
