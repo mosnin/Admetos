@@ -512,9 +512,10 @@ describe("application SDK", () => {
     for await (const tool of client.tools()) names.push(tool.name);
     expect(names).toContain("fieldnotes_save");
     const urn = "urn:admetos:fieldnotes:note:first";
-    const saved = await saveNote(client, urn, "First note", "request-1");
+    const saved = await saveNote(client, { orgId: owner.orgId, principal: { kind: "agent", id: AGENT.id } },
+      urn, "First note", "request-1");
     expect(saved).toMatchObject({
-      kind: "reconciliation", saved: { kind: "indeterminate" },
+      kind: "reconciliation", saved: { kind: "indeterminate" }, evidence: { kind: "match" },
       check: { kind: "result", value: { receipt: {
         subject: urn, orgId: owner.orgId, principal: { id: AGENT.id, kind: "agent" }, version: 1,
       } } },

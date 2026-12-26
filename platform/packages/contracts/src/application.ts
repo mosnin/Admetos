@@ -25,6 +25,8 @@ export const RecordReceipt = z.strictObject({
   tool: ToolName,
   principal: z.strictObject({ kind: z.enum(["person", "agent"]), id: z.string().min(1).max(200) }),
   argumentsHash: Sha256Ref,
+  /** Binds the actor, record, tool, arguments, key, expected version and conditional tag. */
+  requestHash: Sha256Ref,
   version: z.number().int().positive(),
   committedAt: z.string().datetime(),
   eventId: z.string().min(8).max(128).optional(),

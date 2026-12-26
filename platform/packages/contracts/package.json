@@ -33,7 +33,7 @@
   "scripts": {
     "typecheck": "tsc -p .",
     "test": "vitest run",
-    "schemas": "npx --yes tsx scripts/json-schema.ts",
+    "schemas": "pnpm build && node scripts/json-schema.mjs",
     "build": "rm -rf dist && tsc -p tsconfig.build.json"
   },
   "dependencies": {

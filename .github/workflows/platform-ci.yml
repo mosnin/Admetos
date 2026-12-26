@@ -56,6 +56,10 @@ jobs:
           if-no-files-found: error
       - name: Build the published packages
         run: pnpm build:packages
+      - name: Verify wire schemas and independent placement vectors
+        run: |
+          node packages/contracts/scripts/json-schema.mjs --check
+          python3 scripts/geometry-vectors.py --check
       - name: Pack the published packages
         run: |
           mkdir -p "$RUNNER_TEMP/packs"

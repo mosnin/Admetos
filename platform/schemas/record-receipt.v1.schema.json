@@ -51,6 +51,10 @@
       "type": "string",
       "pattern": "^sha256:[0-9a-f]{64}$"
     },
+    "requestHash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
     "version": {
       "type": "integer",
       "exclusiveMinimum": 0,
@@ -75,6 +79,7 @@
     "tool",
     "principal",
     "argumentsHash",
+    "requestHash",
     "version",
     "committedAt"
   ],

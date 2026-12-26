@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { toolAction, type GrantRevision } from "@admetos/contracts";
 import { z, type ToolContext } from "@admetos/sdk/app";
 import { geometry, type Geometry } from "@admetos/sdk/geometry";
-import { records, recordEtag } from "@admetos/sdk/records";
+import { compareReceipt, expectCommit, records, recordEtag } from "@admetos/sdk/records";
 import { outbox } from "@admetos/sdk/outbox";
 import { StoreFull, memoryStore, sqliteStore, type AtomicStore, type Transaction } from "@admetos/sdk/storage";
 import { checkDelivery, DELIVERY_RULES } from "../src/delivery.js";
@@ -94,6 +94,40 @@ for (const create of [local, sqlite]) describe(create.name, () => {
       expect(db.receipt(read, "one")).toEqual(repeated[0]);
       expect(db.receipt(await context("read", "", { agent: true }), "one")).toBeNull();
       expect(db.receipt(await context("read", "", { id: "usr_another1" }), "one")).toBeNull();
+    } finally { close(); }
+  });
+
+  it("compares a post-loss read with the original intention and treats missing or mismatched evidence separately", async () => {
+    const { store, close } = create();
+    try {
+      const db = records({ ...config, store });
+      const caller = { orgId: org, principal: { kind: "person" as const, id: "usr_test0001" } };
+      const scope = { ...caller, expectedVersion: 0, idempotencyKey: "operation-1", ifMatch: recordEtag(0) };
+      const args = { title: "Hello", urn, version: 0 };
+      const expected = await expectCommit(app, "write", args, scope);
+      expect(JSON.stringify(expected)).not.toContain(scope.idempotencyKey);
+      const read = await context("read");
+      expect(compareReceipt(expected, db.receipt(read, scope.idempotencyKey)).kind).toBe("missing");
+      const write = { ...await context("write", scope.idempotencyKey), ifMatch: scope.ifMatch };
+      const received = await db.change(write, 0, note);
+      const actual = db.receipt(read, scope.idempotencyKey);
+      expect(compareReceipt(expected, actual)).toEqual({ kind: "match", receipt: received });
+      expect(compareReceipt(expected, { ...actual, receiptVersion: 2 }).kind).toBe("invalid");
+      expect(compareReceipt(expected, { ...actual, subject: urn + "x" }).kind).toBe("mismatch");
+      for (const other of [
+        { orgId: "org_another1" }, { principal: { kind: "person" as const, id: "usr_test0002" } },
+        { principal: { kind: "agent" as const, id: "agt_test0001" } }, { expectedVersion: 1 },
+        { idempotencyKey: "different" }, { ifMatch: undefined }, { ifMatch: recordEtag(1) },
+      ]) {
+        const otherRequest = await expectCommit(app, "write", args, { ...scope, ...other });
+        expect(compareReceipt(otherRequest, actual).kind).toBe("mismatch");
+      }
+      const changed = await expectCommit(app, "write", { ...args, title: "reused key" }, scope);
+      expect(compareReceipt(changed, actual).kind).toBe("mismatch");
+      await expect(expectCommit(app, "change", { ...args, requestId: "other" }, scope)).rejects.toThrow();
+      await expect(expectCommit(app, "write", args, { ...scope, idempotencyKey: undefined })).rejects.toThrow();
+      await expect(expectCommit(app, "read", { urn }, scope)).rejects.toThrow();
+      expect(Object.isFrozen(expected.principal)).toBe(true);
     } finally { close(); }
   });
 

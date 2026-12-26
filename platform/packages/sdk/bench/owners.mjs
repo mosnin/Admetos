@@ -12,7 +12,7 @@ import { isMainThread, parentPort, workerData, Worker } from "node:worker_thread
 import { ObjectUrn, toolAction } from "@admetos/contracts";
 import { defineApp, SDK_VERSION, ToolRefusal, z } from "@admetos/sdk/app";
 import { admission, geometry, HOME_BITS } from "@admetos/sdk/geometry";
-import { records } from "@admetos/sdk/records";
+import { compareReceipt, expectCommit, records } from "@admetos/sdk/records";
 import { sqliteStore } from "@admetos/sdk/storage";
 
 const workers = 4;
@@ -206,6 +206,10 @@ async function controls(dir) {
       operation: "original", expectedVersion: 0, grantRevision: grant.revision, home: reader.route.home,
       requested: { urn: reader.route.subject, title }, receipt,
     };
+    const expected = await expectCommit(app, "save", witness.requested, {
+      orgId, principal: { kind: "person", id: "usr_0000000001" }, expectedVersion: 0, idempotencyKey: "original",
+    });
+    assert.equal(compareReceipt(expected, receipt).kind, "match");
     assert.deepEqual(await first.collection.change(await context(1, 2, "original"), 0, { title }), receipt);
     const stale = await context(2, 0, "stale");
     second.store.transaction((tx) => tx.delete("app/grant"));

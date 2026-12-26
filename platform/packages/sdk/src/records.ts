@@ -5,10 +5,12 @@ import { freezeJson, validateShape, type Application } from "./definition.js";
 import { eventId } from "./events.js";
 import { address, type RecordAddress } from "./geometry.js";
 import { objectEvent } from "./objects.js";
+import { bindRequest } from "./receipts.js";
 import { enqueue } from "./queue.js";
 import { StoreFull, storeKey, type AtomicStore, type StoreReader, type Transaction } from "./storage.js";
 
 export { RecordReceipt, OperationKey, GrantRevision };
+export { expectCommit, compareReceipt, type ExpectedCommit, type ReceiptComparison, type CommitScope } from "./receipts.js";
 
 export interface Snapshot<T> {
   readonly version: number;
@@ -147,10 +149,12 @@ export function records<S extends z.ZodObject>(options: RecordOptions<S>): Recor
       const serialized = JSON.stringify({ schemaVersion, version, value: next });
       if (new TextEncoder().encode(serialized).length > 256 * 1024) throw new ToolRefusal("invalid_argument");
       // Compute the fingerprint before taking a writer lock. Nothing awaits inside the commit.
-      const intent = await argumentsHash({
-        tool: ctx.action.tool, argumentsHash: ctx.action.argumentsHash, expectedVersion, ifMatch: ctx.ifMatch ?? null,
-        schemaVersion, event: event ?? null, value: next,
-      });
+      const principal = { kind: ctx.principal.kind, id: ctx.principal.id };
+      const binding = await bindRequest({
+        orgId: ctx.route.orgId, subject: ctx.route.subject, tool: ctx.action.tool, principal,
+        argumentsHash: ctx.action.argumentsHash, version,
+      }, ctx.idempotencyKey!, ctx.ifMatch);
+      const intent = await argumentsHash({ requestHash: binding.requestHash, schemaVersion, event: event ?? null, value: next });
       return transaction(ctx, (tx, key, id) => {
         const previous = tx.get(opKey);
         if (previous !== undefined) {
@@ -165,10 +169,8 @@ export function records<S extends z.ZodObject>(options: RecordOptions<S>): Recor
         if (value === null && before.value === null) throw new ToolRefusal("not_found");
         const now = clock();
         const committedAt = new Date(now).toISOString();
-        const principal = { kind: ctx.principal.kind, id: ctx.principal.id };
         const receipt = RecordReceipt.parse({
-          receiptVersion: 1, id: "rec_" + eventId(now), orgId: ctx.route.orgId, subject: ctx.route.subject,
-          tool: ctx.action.tool, argumentsHash: ctx.action.argumentsHash, principal, version, committedAt,
+          receiptVersion: 1, id: "rec_" + eventId(now), ...binding, committedAt,
           ...(event ? { eventId: eventId(now) } : {}),
         });
         tx.put(key, serialized);
