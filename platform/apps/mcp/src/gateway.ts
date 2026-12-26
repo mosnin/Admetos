@@ -451,10 +451,10 @@ export function createGateway(deps: GatewayDeps) {
   }
 
   /** The app's tools this caller may use, filtered by the downstream token's scopes. Cached briefly. */
-  async function appTools(caller: Caller, token: string, app: CatalogApp): Promise<Tool[]> {
-    const key = [caller.org.id, caller.sub, app.id, app.mcp, [...app.scopes].sort().join(" ")].join("|");
+  async function appTools(caller: Caller, token: string, app: CatalogApp, refresh = false): Promise<Tool[]> {
+    const key = [caller.org.id, caller.kind, caller.sub, caller.scope, app.id, app.mcp, [...app.scopes].sort().join(" ")].join("|");
     const hit = lists.get(key);
-    if (hit && hit.expires > now()) return hit.tools;
+    if (!refresh && hit && hit.expires > now()) return hit.tools;
     const signal = AbortSignal.timeout(t.list);
     const list = async (session: DownstreamSession, scope: string): Promise<Tool[]> => {
       const held = new Set(scope.split(/\s+/).filter(Boolean));
@@ -567,7 +567,26 @@ export function createGateway(deps: GatewayDeps) {
     return fit.map((t) => ({ ...t.tool, name: t.name }));
   }
 
-  async function callTool(caller: Caller, token: string, params: Record<string, unknown>): Promise<CallOutcome> {
+  /** A condition, never authority. A gateway without this extension sees an
+   * unknown app (the prefix contains ':') and cannot dispatch a normal call.
+   * The pin includes the served schema, the installation and the principal.
+   * It contains no bearer, no input and no provider response. */
+  async function readCondition(caller: Caller, app: CatalogApp, tools: Tool[], name: string) {
+    const declared = app.tools?.filter((t) => t.name === name);
+    const visible = tools.filter((t) => t.name === name);
+    const tool = visible[0];
+    const hints = tool?.annotations as Record<string, unknown> | undefined;
+    if (declared?.length !== 1 || declared[0]!.effect !== "read" || returnsCredential(declared[0])
+        || visible.length !== 1 || hints?.readOnlyHint !== true || hints.destructiveHint === true
+        || !tool?.inputSchema || typeof tool.inputSchema !== "object" || Array.isArray(tool.inputSchema)) return;
+    const digest = await argumentsHash({
+      v: 1, org: caller.org.id, principal: caller.sub, kind: caller.kind, app: app.id, endpoint: app.mcp,
+      scope: [...app.scopes].sort(), policy: declared[0], tool,
+    });
+    return `read:${digest.slice(7)}:${federatedToolName(app.id, name)}`;
+  }
+
+  async function callTool(caller: Caller, token: string, params: Record<string, unknown>, condition?: string): Promise<CallOutcome> {
     const name = typeof params.name === "string" ? params.name : "";
     const split = splitFederatedToolName(name);
     const unknown = { error: { code: -32602, message: `Unknown tool: ${name}` } };
@@ -578,12 +597,15 @@ export function createGateway(deps: GatewayDeps) {
     // Only a tool the caller would see listed may be called.
     let tools: Tool[];
     try {
-      tools = await appTools(caller, token, app);
+      // Check the listing again on a conditional read even inside the search cache window.
+      tools = await appTools(caller, token, app, !!condition);
     } catch (err) {
       log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/list", reason: reason(err) });
       return unavailable(app, true);
     }
     if (!tools.some((tool) => tool.name === split.tool)) return unknown;
+    if (condition && (await readCondition(caller, app, tools, split.tool)) !== condition)
+      return { error: { code: -32602, message: "The requested read no longer matches this workspace and tool. Nothing was run." } };
     const args = params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments) ? (params.arguments as Record<string, unknown>) : {};
     // A mandate the agent names (ADR 0040): passed on as a claim, which Govern checks against the grant.
     const meta = params._meta && typeof params._meta === "object" ? (params._meta as Record<string, unknown>) : {};
@@ -613,7 +635,7 @@ export function createGateway(deps: GatewayDeps) {
     }
     // Nothing is forwarded until the decision point allows it (ADR 0025).
     const served = new Set(tools.map((tool) => tool.name));
-    const gate = await checkPolicy(caller, app, split.tool, args, (name) => served.has(name), mandate);
+    const gate = await checkPolicy(caller, app, split.tool, args, (name) => served.has(name), mandate, undefined, !!condition);
     if ("allowed" in gate) return forward(token, caller, app, split.tool, args, gate.allowed, idem, (name) => served.has(name));
     return gate;
   }
@@ -979,6 +1001,7 @@ export function createGateway(deps: GatewayDeps) {
     served: (tool: string) => boolean,
     mandate?: string,
     compensates?: PolicyContext["compensates"],
+    immediateRead = false,
   ): Promise<CallOutcome | { allowed: { id: string } }> {
     const agentId = caller.kind === "agent" ? agentIdFromSubject(caller.sub) : null;
     const base = { org: caller.org.id, app: app.id, tool, principal: caller.kind, ...(agentId ? { agent: agentId } : {}) };
@@ -1035,7 +1058,11 @@ export function createGateway(deps: GatewayDeps) {
       };
     }
     // Needs approval: hold the exact call behind a handle while Govern collects the approvals (ADR 0026).
-    const held = await hold(caller, app, tool, args, request, decision);
+    // Conditional reads never leave a resumable call that could outlive
+    // its description. A policy hold requires a separately authorized action.
+    const held = immediateRead
+      ? { why: "a conditional read can only run with prior authorization" }
+      : await hold(caller, app, tool, args, request, decision);
     // People are asked only when the approval was opened; a call that could not be held asks nobody.
     if (metered) deps.meters!.decided(metered, "require_approval", "approval" in held && held.approval ? askedOfPeople(decision) : 0);
     deps.decisions?.decided({ ...logged, ...("approval" in held && held.approval ? { held: { handle: held.approval.id, expiresAt: held.approval.expiresAt } } : {}) });
@@ -1615,7 +1642,10 @@ export function createGateway(deps: GatewayDeps) {
     }
     const tool = tools.find((x) => x.name === split.tool);
     if (!tool) return fail(`No tool is named ${name}. Find one with admetos_search.`);
-    return ok({ ...tool, name, app: app.id });
+    const answer = ok({ ...tool, name, app: app.id });
+    const condition = await readCondition(caller, app, tools, split.tool);
+    if (condition) answer._meta = { "com.admetos/read": condition };
+    return answer;
   }
 
   async function call(caller: Caller, token: string, args: Record<string, unknown>): Promise<ToolResult> {
@@ -1623,7 +1653,10 @@ export function createGateway(deps: GatewayDeps) {
     const inner = args.arguments && typeof args.arguments === "object" && !Array.isArray(args.arguments) ? (args.arguments as Record<string, unknown>) : {};
     if (name === "admetos_call") return fail("admetos_call cannot call itself.");
     if (CORE_NAMES.has(name)) return core(caller, token, name, inner);
-    const { result, error } = await callTool(caller, token, { name, arguments: inner, ...(args.mandate !== undefined ? { _meta: { [MANDATE_META]: args.mandate } } : {}) });
+    const read = /^read:[a-f0-9]{64}:(.+)$/.exec(name);
+    const { result, error } = await callTool(caller, token, {
+      name: read?.[1] ?? name, arguments: inner, ...(args.mandate !== undefined ? { _meta: { [MANDATE_META]: args.mandate } } : {}),
+    }, read ? name : undefined);
     // Through the meta tool an app's refusal is a tool result, which a model reads and can recover from.
     if (error) return fail(error.code === -32602 && error.message.startsWith("Unknown tool") ? `No tool is named ${name}. Find one with admetos_search.` : error.message);
     return result as ToolResult;
@@ -1800,7 +1833,10 @@ export function createGateway(deps: GatewayDeps) {
       case "initialize": {
         const asked = params.protocolVersion;
         const protocolVersion = (PROTOCOL_VERSIONS as readonly unknown[]).includes(asked) ? asked : PROTOCOL_VERSIONS[0];
-        return reply({ result: { protocolVersion, capabilities: { tools: { listChanged: false } }, serverInfo: SERVER_INFO, instructions: INSTRUCTIONS } });
+        return reply({ result: {
+          protocolVersion, capabilities: { tools: { listChanged: false } }, serverInfo: SERVER_INFO, instructions: INSTRUCTIONS,
+          _meta: { "com.admetos/workspace": { id: caller.org.id, slug: caller.org.slug } },
+        } });
       }
       case "ping":
         return reply({ result: {} });

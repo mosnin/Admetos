@@ -100,6 +100,14 @@ Results carry `structuredContent` and the same JSON as text. `initialize` return
 
 ## Federation
 
+#### Conditional reads for supervised agents
+
+The response to `initialize` includes `_meta["com.admetos/workspace"]` with the authenticated organization `id` and `slug`. Compare both with the host configuration before making a team request. This identifies the selected workspace. Each call still checks access.
+
+When a single installed tool declares a read, returns no credential and the served tool agrees, `admetos_describe` adds `_meta["com.admetos/read"]` to its result. A client that needs a read must pass that exact opaque string as `admetos_call`’s `name` with the reviewed arguments. Keep the string outside the model context. A missing condition, an unknown method, a refusal or a pending decision ends that attempt. Do not retry using the unqualified condition’s underlying tool name.
+
+The gateway compares the current organization and principal, service address, installed scopes, declaration and a new listing of the served tool before checking policy. A different schema stops the call even while search has an older listing. The colon in the condition keeps earlier gateways from treating it as an installed app. An approval requirement returns pending without opening a resumable call. Poggle uses this path for project source comparisons. The gateway still labels untrusted output. The read condition neither authorizes the call nor signs a product’s claims. Normal names and existing approval flows keep their previous behavior.
+
 For a listing (`tools/list` at `/<slug>/all`, `admetos_search`, `admetos_describe`) the gateway reads the catalog, then for each app exchanges the caller's token, initializes an MCP session at `mcp.url` with the exchanged token, and lists its tools (at most 10 pages). Tool names become `<app>_<tool>`; a tool whose name does not fit `[A-Za-z0-9_-]` is dropped. A federated name longer than 64 characters, or with any character outside that set, is left off `tools/list` at `/<slug>/all` (`CLIENT_TOOL_NAME`, logged as `mcp.tool_name_unlisted`), because Claude and ChatGPT refuse a whole list over one such name; `admetos_search` still finds it and `admetos_call` still runs it. A tool that names required scopes in `_meta["com.admetos/scopes"]` is kept only if the downstream token carries all of them. Lists are cached 30 s per org, caller, app and scopes.
 
 For a call (`tools/call` with `<app>_<tool>`, or `admetos_call`) the gateway splits the name at the first `_`, checks the tool is in the caller's permitted list, exchanges a fresh token and calls the app. An app's JSON-RPC error is passed through; an app that cannot be reached answers a tool result with `isError: true`. Results are never cached.

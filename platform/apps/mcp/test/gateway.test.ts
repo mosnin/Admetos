@@ -87,7 +87,7 @@ function waitForAbort(signal: AbortSignal): Promise<Response> {
 }
 
 /** A fake MCP server for one app: verifies the downstream token is for it, then serves tools. */
-function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mode, gate: { call?: Promise<void>; forgetSession?: boolean; errorData?: unknown } = {}) {
+function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mode, gate: { call?: Promise<void>; forgetSession?: boolean; errorData?: unknown; changed?: boolean } = {}) {
   return async (req: Request): Promise<Response> => {
     const m = mode();
     if (m === "down") throw new TypeError("connection refused");
@@ -107,7 +107,9 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
     // An app that refuses the session and quotes the token it was offered (ADR 0075).
     if (msg.method === "initialize" && m === "init-leak") body = { jsonrpc: "2.0", id: msg.id, error: { code: -32600, message: `token ${bearer} refused`, data: { token: bearer, key: FAKE_KEY } } };
     else if (msg.method === "initialize") body = { jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: appId, version: "1" } } };
-    else if (msg.method === "tools/list") body = { jsonrpc: "2.0", id: msg.id, result: { tools } };
+    else if (msg.method === "tools/list") body = { jsonrpc: "2.0", id: msg.id, result: {
+      tools: gate.changed ? tools.map(t => t.name === "read_settings" ? { ...t, inputSchema: { type: "object", required: ["other"] } } : t) : tools,
+    } };
     else if (msg.method === "tools/call") {
       if (m === "call-hang") return waitForAbort(req.signal);
       if (m === "call-500") return new Response("boom", { status: 500 });
@@ -172,7 +174,7 @@ function world(opts: { publicBase?: string; catalogStatus?: number; hold?: boole
   const keyTrades: string[] = [];
   const graphState = { down: false };
   const fitnessAsked: string[] = [];
-  const appGate: { call?: Promise<void>; forgetSession?: boolean; errorData?: unknown } = {};
+  const appGate: { call?: Promise<void>; forgetSession?: boolean; errorData?: unknown; changed?: boolean } = {};
 
   const apps: Record<string, (req: Request) => Promise<Response>> = {
     "operate.test": fakeApp(
@@ -187,7 +189,7 @@ function world(opts: { publicBase?: string; catalogStatus?: number; hold?: boole
         { name: "n".repeat(60), inputSchema: { type: "object" } },
         // For the taint label (ADR 0040).
         { name: "read_inbox", inputSchema: { type: "object" } },
-        { name: "read_settings", inputSchema: { type: "object" } },
+        { name: "read_settings", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
         { name: "send_email", inputSchema: { type: "object" } },
         { name: "open_ticket", inputSchema: { type: "object" } },
         { name: "open_ticket_bare", inputSchema: { type: "object" } },
@@ -379,7 +381,7 @@ function world(opts: { publicBase?: string; catalogStatus?: number; hold?: boole
   /** A tool call at the default address, `/<slug>`, answered with the tool's result. */
   async function tool(token: string, name: string, args: Record<string, unknown> = {}) {
     const { json } = await rpc(token, "tools/call", { name, arguments: args }, "acme");
-    return json.result as { isError?: boolean; content: { type: string; text: string }[]; structuredContent?: Record<string, unknown> };
+    return json.result as { _meta?: Record<string, unknown>; isError?: boolean; content: { type: string; text: string }[]; structuredContent?: Record<string, unknown> };
   }
 
   /** Flush the meters and read this org's report for today. */
@@ -774,7 +776,52 @@ describe("federation", () => {
 });
 
 describe("one connection for every product", () => {
-  it("lists eight tools at the default address, whatever is installed, without asking any app", async () => {
+  it("requires the same principal, declaration and route for a conditional read", async () => {
+    const token = await personToken();
+    const app = w.catalog[0]!;
+    const name = "operate_read_settings";
+    const offer = async (n = name) => (await w.tool(token, "admetos_describe", { name: n }))._meta?.["com.admetos/read"];
+    // The hint on its own cannot confer authority.
+    expect(await offer()).toBeUndefined();
+    app.tools = [{ name: "read_settings", effect: "read" }, { name: "read_inbox", effect: "read" }];
+    expect(await offer("operate_read_inbox")).toBeUndefined();
+    const read = await offer() as string;
+    expect(read).toMatch(/^read:[0-9a-f]{64}:operate_read_settings$/);
+    const ask = (name: string, t = token) => w.tool(t, "admetos_call", { name, arguments: { id: "config" } });
+    expect((await ask(read)).content[0]?.text).toContain('operate:read_settings:{"id":"config"}');
+    expect(w.policy.requests[0]!.action).toMatchObject({ effect: "read" });
+    expect((await ask(read, await agentToken())).isError).toBe(true);
+    expect((await ask(read.replace(name, "operate_create_task"))).isError).toBe(true);
+    expect((await ask(read.replace(name, "admetos_undo"))).isError).toBe(true);
+    w.appGate.changed = true;
+    expect((await ask(read)).isError).toBe(true);
+    w.appGate.changed = false;
+    app.scopes = ["org:read"];
+    expect((await ask(read)).isError).toBe(true);
+    const before = await offer() as string;
+    app.tools = [{ name: "read_settings", effect: "write" }];
+    expect((await ask(before)).isError).toBe(true);
+    expect(await offer()).toBeUndefined();
+    app.tools = [{ name: "read_settings", effect: "read", credential: true }];
+    expect(await offer()).toBeUndefined();
+    expect(downstreamRequests().filter((r) => r.body.includes('"tools/call"'))).toHaveLength(1);
+  });
+
+  it("never opens a resumable approval for a conditional read", async () => {
+    const h = world({ hold: true });
+    const token = await personToken();
+    h.catalog[0]!.tools = [{ name: "read_settings", effect: "read" }];
+    const name = (await h.tool(token, "admetos_describe", { name: "operate_read_settings" }))._meta?.["com.admetos/read"];
+    const allow = h.policy.decide;
+    h.policy.decide = async (req, signal) => ({ ...(await allow(req, signal)), decision: "require_approval" });
+    const pending = await h.tool(token, "admetos_call", { name });
+    expect(pending).toMatchObject({ isError: true, structuredContent: { status: "pending_approval", tool: "operate_read_settings" } });
+    expect(pending.structuredContent?.approval).toBeUndefined();
+    expect(h.approvals.opened).toEqual([]);
+    expect(h.seen.filter((r) => r.body.includes('"tools/call"'))).toHaveLength(0);
+  });
+
+  it("lists nine tools at the default address, whatever is installed, without asking any app", async () => {
     const { json } = await w.rpc(await personToken(), "tools/list", {}, "acme");
     const tools = json.result?.tools as { name: string; inputSchema: { type: string }; annotations?: Record<string, unknown> }[];
     expect(tools.map((t) => t.name)).toEqual(["admetos_search", "admetos_describe", "admetos_call", "admetos_object", "admetos_related", "admetos_brief", "admetos_fitness", "admetos_approval", "admetos_undo"]);
@@ -784,6 +831,7 @@ describe("one connection for every product", () => {
     expect(downstreamRequests()).toEqual([]);
     const init = await w.rpc(await personToken(), "initialize", { protocolVersion: "2025-06-18" }, "acme");
     expect(init.json.result?.instructions).toContain("admetos_search");
+    expect(init.json.result?._meta).toEqual({ "com.admetos/workspace": { id: ACME.id, slug: ACME.slug } });
   });
 
   it("finds tools by intent across apps, and narrows to one app", async () => {
