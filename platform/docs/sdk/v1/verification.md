@@ -21,7 +21,7 @@ Each profile is `urn:admetos:demo:profile:<decimal counter>` in `org_example1`. 
 The five-member deployment should ordinarily start with **one** group. The empty groups in the comparison cost no per-group durable rows. For the billion, the mean was 244,140.625 and the busiest group held **0.687% above the mean**. The independent C++ program reproduced the complete home and group histogram digests. It also matched the first million, including every group count. The fixed cases say little about deliberately chosen or organically clustered demand.
 
 - The SDK called `homeOf` on every profile and exercised `route` before, after and after reversing a split on every 997th profile and every member of the affected prefix. All checked addresses stayed fixed. The split changed 244,247 group labels. Its children held 122,120 and 122,127. Changing a modulo divisor from 4,096 to 4,097 changed 999,755,753 labels. Neither comparison measures a physical database move.
-- The [first compiled pass](evidence/geometry-linux-x64.json) and [second pass after extracting placement](evidence/geometry-placement-v1.json) agreed on every count and histogram digest. The billion-row phases took 1,275,194 and 612,880 ms. The process high-water marks were 786,520 and 721,052 KiB. Other work and CPU scheduling differed. Use the timings to budget a repeat. They do not establish a speedup.
+- The [first compiled pass](evidence/geometry-linux-x64.json) and [second pass after extracting placement](evidence/geometry-placement-v1.json) agreed on every count and histogram digest. The billion-row phases took 1,275,194 and 612,880 ms. The process high-water marks were 786,520 and 721,052 KiB. A [third pass in an offline install on Node 22.24.0](evidence/geometry-offline-node22.json) agreed on every non-timing field of the census rows. Its billion phase took 599,245 ms and the process reached 434,564 KiB. Other work and CPU scheduling differed. Use the timings to budget a repeat. They do not establish a speedup.
 - The [independent recount](evidence/geometry-crosscheck.json) gives the first million profiles 8,991 units each and the other 999 million one each. That gives 0.1% of the population 90% of the demand. Across 4,096 groups the busiest handled 2,905,876 units against a mean of 2,438,964.84. No requests were sent.
 
 ## What can be fixed by subdivision
@@ -59,6 +59,19 @@ Across independent writes, duplicate deliveries and version races there were **2
 
 The [pre-binding trial](evidence/owners-before-intent.json), [bound-receipt trial](evidence/owners-linux-x64.json) and [first indexed trial](evidence/owners-indexed-linux-x64.json) preserve the development sequence. The first indexed measurement overlapped other compilation. The row checker was corrected to count the newly added erasure index separately from queued events. The paired trials use the corrected checker.
 
+## A real physical subdivision
+
+The [handoff run](evidence/handoff-linux-x64.json) began with a dedicated file and five records, grew to 4,102 records, committed a deletion and retained one refused notification. The source contained 4,103 operations, 4,103 queued or dead events and five local access rows. The test stopped a separate process with `SIGKILL` after staging both destinations. It interrupted another run immediately after the engine reported commit, before an application reply. The parent reopened all files and ran SQLite integrity checks.
+
+| Stop point | Parent data rows | Left | Right | Decision |
+|---|---:|---:|---:|---|
+| Before the multi-file commit | 12,313 | 0 | 0 | Parent active |
+| After the multi-file commit | 0 | 6,175 | 6,143 | Two children, five access rows in each |
+
+After two more splits, the four leaves held 1,041, 1,015, 1,026 and 1,020 records. The separate Python check reconstructed these counts and the placement of the deletion from the exact user ids. Every original row was compared by key, value, queue and time. The five access rows now occupied 20 slots. All 4,101 still-authorized original receipts were readable. Forty-six repeated calls returned the same receipt. Updating one of the two colliding records left the other's version unchanged. The new owners finished one erasure and published all 4,104 event ids including a redrive and a new change. The publisher used a local recorder.
+
+The [physical owner procedure](owners.md) uses DELETE journals and FULL or EXTRA sync. The experiment used FULL. `e2e/test/sdk-owners.test.ts` also checks both Node SQLite and `better-sqlite3` with competing decisions, schema drift, unsupported data, a missing index, malformed schedules, a stale handle and WAL refusal. The observed outcomes are for a process interruption on one local filesystem. They establish no guarantee about an actual power cut, a replica or a backup restored under the old identity.
+
 ## Publisher request counts
 
 The [delivery experiment](evidence/delivery-linux-x64.json) committed 4,096 independent changes for each workload. Each trial started from a copy of the same closed SQLite files for that workload. The public publisher drained up to 100 events per sweep. The columns count **machine token and publish calls combined** against an in-process recorder. Every trial checked 8,192 individual grants and confirmed all 4,096 distinct ids in due order within each owner.
@@ -84,9 +97,9 @@ This count experiment used memory journals with sync disabled, skipped service l
 
 `specs/tla/SdkCommit.tla` explored 56,601 distinct states with the checked configuration. Removing the current-grant, version, operation-key, stable-owner or atomic-event guard gave the five intended counterexamples. Four reachability checks exercised races, old work, a reversal and a lost reply. The model describes a bounded state machine. It cannot certify the implementation or the scheduling and liveness of a production system.
 
-[Wire examples](interop.json) record structural and runtime verdicts separately. Seven of 25 cases have valid shape and fail the semantic check. Seven canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises the exported schemas on the same corpus. It does not implement every application policy. The [API inventory](api.json) includes all 33 exported entry points across the trio.
+[Wire examples](interop.json) record structural and runtime verdicts separately. Eleven of 33 cases have valid shape and fail the semantic check. Seven canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises the exported schemas on the same corpus. It does not implement every application policy. The [API inventory](api.json) includes all 34 exported entry points across the trio.
 
-[Bundle measurements](evidence/bundles.json) use esbuild 0.28.2 with a browser ES2022 target and the installed tarballs. The home calculation took 729 minified bytes. Routing, local admission and planning together took 5,953 bytes, 2,711 gzipped, without third-party sources. The gateway, app and agent surfaces took 490,850, 570,314 and 521,151 minified bytes respectively. These are isolated imports. Measure the actual application bundle before shipping.
+[Early bundle measurements](evidence/bundles.json) use esbuild 0.28.2 with a browser ES2022 target and the installed tarballs. The home calculation took 729 minified bytes. Routing, local admission and planning together took 5,953 bytes, 2,711 gzipped, without third-party sources. The gateway, app and agent surfaces took 490,850, 570,314 and 521,151 minified bytes respectively. The [offline kit measurement](evidence/bundles-offline.json) after staged admission and the lockfile install gave 748 bytes for `homeOf` and 6,369 for routing, 2,897 gzipped. The gateway, app and agent yielded 490,850, 571,557 and 521,117 minified bytes. These are isolated imports. Measure the actual application bundle before shipping.
 
 ## Reproduce
 
@@ -101,10 +114,11 @@ bash specs/tla/run.sh SdkCommit
 bash scripts/sdk-geometry.sh > short.json
 bash scripts/sdk-directory.sh > directory.json
 bash scripts/sdk-delivery.sh > delivery.json
+bash scripts/sdk-handoff.sh > handoff.json
 bash scripts/sdk-owners.sh > owners.json
 ```
 
-`pnpm sdk:check` rebuilds the packages, checks the eight schemas, declaration inventory, wire examples and independent vectors and recalculates the retained [summary](evidence/summary.json). It does not rerun the billion or the load tests. For an additional independent structural check install `jsonschema==4.26.0` in a Python environment, then run `python3 -IB scripts/sdk-schema-interop.py`. Pass a kit directory as the final argument to check the extracted files.
+`pnpm sdk:check` rebuilds the packages, checks the ten schemas, declaration inventory, wire examples and independent vectors and recalculates the retained [summary](evidence/summary.json). It does not rerun the billion or the load tests. For an additional independent structural check install `jsonschema==4.26.0` in a Python environment, then run `python3 -IB scripts/sdk-schema-interop.py`. Pass a kit directory as the final argument to check the extracted files.
 
 Use an otherwise idle host for comparisons. The independent census uses a little-endian machine and a C++17 compiler. Budget at least 1 GiB for the full SDK census, additional space for package builds and enough local storage for temporary databases. Keep each output separate.
 

@@ -27,7 +27,7 @@ GROUPS = [
     ]),
     ("Scale and operate", [
         ("geometry", "Geometry and capacity", "geometry.md"), ("lab", "Placement lab", None),
-        ("operations", "Pilot and operations", "operations.md"),
+        ("owners", "Physical owners", "owners.md"), ("operations", "Pilot and operations", "operations.md"),
     ]),
     ("Reference", [
         ("api", "API reference", None), ("data", "Schemas and evidence", None),

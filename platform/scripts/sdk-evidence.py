@@ -198,19 +198,35 @@ def delivery():
     return dict(eventsPerTrial=n, calls=calls)
 
 
+def bundles():
+    final = {}
+    for name in ("bundles", "bundles-offline"):
+        r = load(name)
+        check((r["esbuild"], r["platform"], r["target"]) == ("0.28.2", "browser", "es2022"), "bundle toolchain")
+        rows = {row["name"]: row for row in r["results"]}
+        check(set(rows) == {"home", "routing", "app", "agent", "gateway"} and len(r["results"]) == 5, "bundle set")
+        for key, row in rows.items():
+            check(0 < row["gzipBytes"] < row["minifiedBytes"] <= row["ceiling"], "bundle size")
+            check(row["sources"] > row["nonAdmetosSources"] >= 0, "bundle composition")
+            if key in ("home", "routing"):
+                check(row["nonAdmetosSources"] == 0, "placement pulled in external runtime")
+        final = {k: item["minifiedBytes"] for k, item in rows.items()}
+    return final
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     data = dict(evidenceVersion=1, placement=placement(), directory=access(), owners=owners(), delivery=delivery(),
-                handoff=handoff())
+                handoff=handoff(), offlineBundleBytes=bundles())
     path = BASE / "summary.json"
     output = json.dumps(data, indent=2, sort_keys=True) + "\n"
     if args.check:
         check(path.read_text() == output, "summary drift")
     else:
         path.write_text(output)
-    print("Verified three SDK censuses, independent counts, capacity, membership, physical subdivision, nine delivery trials, six receipt bindings and four paired trials.")
+    print("Verified three SDK censuses, independent counts, capacity, membership, physical subdivision, bundles, nine delivery trials, six receipt bindings and four paired trials.")
 
 
 if __name__ == "__main__":

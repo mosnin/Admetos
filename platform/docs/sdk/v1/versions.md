@@ -15,6 +15,7 @@ Status is proposed for internal development and pilot review. No package release
 | Platform protocols | Manifest v1, Accounts, shared model, negotiated MCP versions, application events | Their owning specifications govern compatibility. The SDK cannot upgrade an issuer, change policy or add permission by itself. |
 | Placement | `geometryVersion: 1` | Keep framing, accepted identity spelling, exact arithmetic, bit order, home name and full keys stable. A placement change requires a new version and an ownership migration. |
 | Load groups | `CellLayout.revision` and `LayoutEntry.entryVersion: 1` | Compare with the current head per app and domain. A reversal advances the revision. Reuse a layout shape only under a new decision. |
+| Physical writers | `ownerVersion`, `geometryVersion` and `splitVersion` all 1 | Bind the app, tree, owner and home prefix. A committed parent remains retired permanently. Recognize and plan the placement of every row kind before changing the storage format. |
 | Access | `snapshotVersion`, `queryVersion`, `decisionVersion` all 1 | Reject incompatible shapes. Match the installed lifetime, revision, source and freshness. Membership and token issuance have separate ordering. |
 | A committed record | `receiptVersion: 1` and the record's increasing `version` | Preserve operation scope, canonical input and receipt interpretation across upgrades and tombstones for the supported retention period. |
 | Stored rows | SDK private versioned keys and product data schemas | Only one current writer. Product owners control migration, backup, retention, compatible readers and restoration. A package reinstall cannot migrate stored rows. |
@@ -78,6 +79,10 @@ Commit references follow the development line based on `7b600ce`. A port may hav
 | `9b96aa1`, `bae9cca`, `0ba2830` | Tested every applicable starter rule, assembled a relocatable kit and limited an agent turn by target, identity, time and submission. |
 | `7a8ded3`, `4f6ba5b` | Repeated independent storage trials in alternating order and required active requests to remain charged during a change. |
 | `345424f`, `2f4e8eb`, `bdd0d88` | Captured operational procedure, cross-checked retained evidence and provided portable wire examples. |
+| `b105364`, `9f86149` | Verified lockfile archives for empty-cache installs and built an offline guide from installed declarations, product assets and retained results. |
+| `f5f600d`, `d9f3aca`, `e032f19` | Counted pending verification and body work, required complete private decision agreement, and unified rate-limit replies across runtimes. |
+| `7b85edb`, `0a4ccb6`, `7ab8358` | Bounded compatible publisher requests and measured savings and counterexamples against copied SQLite files. |
+| `0254e56`, `75b6f16`, `d401760`, `6d2e550` | Specified, implemented and interrupted a local physical move. Recounted the billion from an offline Node 22 kit. |
 
 ## Graduation criteria
 

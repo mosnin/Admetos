@@ -106,7 +106,7 @@ Keep labels low in cardinality. Never attach raw subjects, tenants, credential m
 
 ## Move a physical writer or storage schema
 
-Moving rows between stores is independent of changing grouping. Use a maintenance window for the first migration. The SDK does not supply a distributed fencing service or a live data mover.
+Moving rows between stores is independent of changing grouping. Use a maintenance window for the first migration. For a dedicated local record store, follow the [SQLite procedure](owners.md) to move a single writer to two child files. The SDK does not supply a distributed fencing service or a live data mover.
 
 1. **Fence.** Identify the exact source, destination and full key range including collisions. Prevent new writes at both ends through the authoritative ownership mechanism. Drain active requests, claims and erasure work. Record a cutover generation outside the data being moved. Require the old writer to stay closed even after a restart.
 2. **Capture.** Use the storage engine's consistent backup facility. Include records, tombstones, grant state, negative markers, original operations, per-person indexes, inbox, outbox, claims, dead letters, schedules and product data. Do not copy an open SQLite main database without its committed WAL state.

@@ -25,6 +25,8 @@ The kit builds all three packages, checks their API and wire schemas, packs them
 
 The test prints `One saved note, one receipt and one event.` The local issuer supplies app tokens for a person and an agent. The second identical save returns the first receipt. A test bus records one notification. The suite runs the real handlers against signed deliveries, removal, role changes and erasure. It also drives a scheduled publisher through controlled outages, rejection and redrive. The 422 and 503 log records are intentional fixtures. The final manifest check reads `dist/admetos-app.json`.
 
+Run `npm run test:owners` to exercise five notes on one physical writer, subdivide it, reopen the files and verify original receipts and events. [Physical owners](owners.md) covers the file and recovery requirements.
+
 ## 2. Make the contract yours
 
 From the installed `field-notes/` directory, generate a sibling project.

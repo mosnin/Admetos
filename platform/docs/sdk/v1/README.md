@@ -10,7 +10,7 @@ An app owns a product decision, its records and its tools. Admetos supplies the 
 |---|---|
 | Build an app, connect an agent or generate another project | [Quickstart](quickstart.md) · [Kit instructions](kit.md) |
 | Implement the protocol in another runtime | [Application protocol](protocol.md) · [API inventory](api.json) |
-| Size a deployment or change its grouping | [Geometry and capacity](geometry.md) |
+| Size a deployment or change its grouping | [Geometry and capacity](geometry.md) · [Physical owners](owners.md) |
 | Prepare a pilot or diagnose an incident | [Operations](operations.md) |
 | Understand what was reused and why | [Research and design decisions](research.md) · [ADR 0079](../../adr/0079-application-sdk.md) |
 | Challenge the scale and reliability claims | [Experiments](experiments.md) · [Verification and limitations](verification.md) |
@@ -47,7 +47,7 @@ Gateway ── policy ──► app ingress ── one address ──► record 
 
 Choose the smallest record that needs a single order. A profile, invoice, note or conversation is often a good boundary. Every operation on the same workspace and record reaches the same **home**, one of 16,777,216 logical coordinates. Full keys keep colliding records distinct. **Cells** group homes for load control. A five-person deployment can share one store and one group. A larger deployment can refine busy groups while leaving the home calculation and durable keys unchanged.
 
-The compiled SDK placed **one billion synthetic profiles** in a single workspace across 4,096 groups. The busiest group held 245,818, about 0.69% over the mean. A second implementation recounted all one billion. A weighted case needed 1,394 extra splits under its chosen ceiling. A single overloaded home remained overloaded. [The evidence](verification.md) separates this address census from local SQLite performance, service capacity and production assumptions.
+The compiled SDK placed **one billion synthetic profiles** in a single workspace across 4,096 groups. The busiest group held 245,818, about 0.69% over the mean. Three SDK runs on two Node versions agreed with an independent implementation. A weighted case needed 1,394 extra splits under its chosen ceiling. A single overloaded home remained overloaded. [The evidence](verification.md) separates this address census from local SQLite performance, service capacity and production assumptions.
 
 ## What ships
 
@@ -62,6 +62,7 @@ All three packages are versioned together. JavaScript and TypeScript consumers c
 | `@admetos/sdk/signin` | Confidential web authorization code flow, PKCE, browser binding and token verification |
 | `@admetos/sdk/lifecycle` | Installation lifetimes, bounded installation observations, optional partitioned membership, explicit enrollment and verified withdrawal |
 | `@admetos/sdk/geometry` · `/capacity` | Fixed home, changeable prefix groups, local admission and offline refinement advice |
+| `@admetos/sdk/owners` | Dedicated SQLite record writers, guarded transactions, a verified on-host split and a retained parent decision |
 | `@admetos/sdk/layouts` | Private, versioned journal of reviewed cell layouts and forward-only changes |
 | `@admetos/sdk/storage` · `/records` | Transaction port, in-memory fixture, SQLite adapters, versions, receipts, `commitLog` and reconciliation |
 | `@admetos/sdk/outbox` · `/inbox` | Durable publish attempts, dead letters, authenticated webhooks and paged log reads |

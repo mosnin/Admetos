@@ -183,7 +183,7 @@ These checks apply to one controller. A fleet can temporarily contain several re
 | Large population | App-specific private owner namespace, distributed ingress, bounded access projections and separate asynchronous read models | Direct one-home routing. Reconfigure admission locally and enforce global ceilings separately. Distribute membership withdrawals and reconcile lag. |
 | One dominant record | One single-writer history regardless of cell depth | Shed optional work, coalesce loss-tolerant updates, batch operations or redesign the domain into independently valid records. Preserve each required order. |
 
-A split never copies data. A move from one SQLite database to several, or a change of physical binding for a home, **is** a data migration. Fence the old writer, drain pending work, capture a complete consistent image, verify versions, receipts, inbox, schedules and grants, cut over once and deny writes at the old owner. Never dual-write or fall back to a second writer on timeout. See [the migration runbook](operations.md).
+A split never copies data. A move from one SQLite database to several, or a change of physical binding for a home, **is** a data migration. Fence the old writer, drain pending work, capture a complete consistent image, verify versions, receipts, inbox, schedules and grants, cut over once and deny writes at the old owner. Never dual-write or fall back to a second writer on timeout. See [the migration runbook](operations.md). A [dedicated SQLite owner](owners.md) can perform this subdivision on one host in a single attached transaction. The directory of physical prefixes has a separate history from admission groups.
 
 ### Apply the same principle to access
 

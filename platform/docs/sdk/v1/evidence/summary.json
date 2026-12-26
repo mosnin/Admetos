@@ -37,6 +37,13 @@
     "records": 4102,
     "replayed": 46
   },
+  "offlineBundleBytes": {
+    "agent": 521117,
+    "app": 571557,
+    "gateway": 490850,
+    "home": 748,
+    "routing": 6369
+  },
   "owners": {
     "calls": 224000,
     "independent": {

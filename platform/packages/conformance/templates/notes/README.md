@@ -2,6 +2,8 @@
 
 Use Node 22 or later. Run `npm install --offline --ignore-scripts --no-audit --no-fund` with the complete local developer kit or `npm install` with registry access. Run `npm test` offline. It issues local person and agent tokens, checks the live tool catalog, repeats one save and verifies one event at the test bus. No workspace or paid services are needed.
 
+The optional `npm run test:owners` exercise uses SQLite on Node 22.13+ or 24. Five notes move from one temporary database to two. It checks agent replays, person reads, the retired writer and queued notifications. Keep this disposable fixture separate from your service. Only dedicated record stores with reviewed access projections qualify for that maintenance procedure. Webhook inboxes and custom rows need separate storage.
+
 - Edit `src/contract.ts` to change the object and tool definitions, scopes or policy. `npm run build` writes the discovery document to `dist/admetos-app.json`.
 - Connect `src/server.ts` to a Web Request/Response host. Supply the real issuer and a durable owner store. For a small deployment start with `sqliteStore` on one dedicated SQLite connection. Use `durableObjectStore` inside a SQLite-backed Durable Object when partitioning.
 - Provision each trusted owner through `registry.install` with the actual Accounts installation ID, the scopes granted at install and the expected local revision. Use `registry.enroll` for verified memberships and `registry.admitAgent` only for currently authorized agents. These are privileged operations. Never call them just because a bearer arrived.

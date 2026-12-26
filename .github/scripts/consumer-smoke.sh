@@ -85,7 +85,7 @@ npm test
 node --input-type=module - "$guide" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-for (const [name, count] of [["quickstart", 5], ["geometry", 4], ["operations", 1]]) {
+for (const [name, count] of [["quickstart", 5], ["geometry", 4], ["operations", 1], ["owners", 3]]) {
   const doc = readFileSync(process.argv[2] + "/" + name + ".md", "utf8");
   const examples = [...doc.matchAll(/^```ts\n([\s\S]*?)^```$/gm)];
   assert(examples.length >= count, "Missing examples in " + name);
@@ -112,4 +112,5 @@ node "$guide/../../../scripts/sdk-vendor.mjs" "$work/packs/vendor"
 cd "$work/offline-notes"
 npm install --offline --cache "$work/empty-cache" --ignore-scripts --no-fund --no-audit
 npm test
+npm run test:owners
 echo "consumer smoke passed"
