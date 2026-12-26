@@ -115,21 +115,27 @@ export type Admission =
   | { readonly ok: false; readonly reason: "total" | "workspace" | "cell" }
   | { readonly ok: true; readonly route: Route; release(): void };
 
+export type RegroupResult =
+  | { kind: "applied"; revision: number; active: number; regrouped: number }
+  | { kind: "hold"; revision: number; reason: "revision" | "cell_capacity" };
+
 /**
  * Local concurrency, separate from platform rate limits. No waiting queue or
  * per-user history. Acquire synchronously, release in finally even on abort.
- * A drained instance can take a later cut without resetting a live counter.
+ * reconfigure() switches a drained gate. regroup() projects every active
+ * home onto a proposed cut and swaps only if the whole projection fits.
  */
 export function admission(limits: AdmissionLimits, initial: Geometry = geometry()) {
   const { total, perWorkspace, perCell } = limits;
   if (![total, perWorkspace, perCell].every((n) => Number.isSafeInteger(n) && n > 0)) {
     throw new RangeError("Concurrency limits must be positive integers");
   }
-  let current = initial;
+  let current = geometry(initial.layout);
   let active = 0;
   const workspaces = new Map<string, number>();
-  const cells = new Map<string, number>();
-  function decrement(counts: Map<string, number>, key: string) {
+  const homes = new Map<number, number>();
+  let cells = new Map<string, number>();
+  function decrement<Key>(counts: Map<Key, number>, key: Key) {
     const left = counts.get(key)! - 1;
     if (left) counts.set(key, left);
     else counts.delete(key);
@@ -145,6 +151,7 @@ export function admission(limits: AdmissionLimits, initial: Geometry = geometry(
       active++;
       workspaces.set(orgId, workspaceCount + 1);
       cells.set(route.cell, count + 1);
+      homes.set(route.home, (homes.get(route.home) ?? 0) + 1);
       let held = true;
       return {
         ok: true,
@@ -154,15 +161,36 @@ export function admission(limits: AdmissionLimits, initial: Geometry = geometry(
           held = false;
           active--;
           decrement(workspaces, orgId);
-          decrement(cells, route.cell);
+          decrement(homes, route.home);
+          // The ticket remembers its original route for tracing. The charge
+          // follows this home through every successful local change.
+          decrement(cells, current.layout.revision === route.revision ? route.cell : current.cell(route.home));
         },
       };
     },
     /** False leaves the old cut and every counter intact. */
     reconfigure(expectedRevision: number, next: Geometry): boolean {
       if (active || current.layout.revision !== expectedRevision || next.layout.revision <= expectedRevision) return false;
-      current = next;
+      current = geometry(next.layout);
       return true;
+    },
+    /** Synchronous, explicit adoption. Retain the old cut and every charge on a capacity or revision hold. */
+    regroup(expectedRevision: number, next: Geometry): RegroupResult {
+      const { revision } = current.layout;
+      if (revision !== expectedRevision || next.layout.revision <= revision) return { kind: "hold", reason: "revision", revision };
+      const candidate = geometry(next.layout);
+      const proposed = new Map<string, number>();
+      let regrouped = 0;
+      for (const [home, held] of homes) {
+        const cell = candidate.cell(home);
+        const count = (proposed.get(cell) ?? 0) + held;
+        if (count > perCell) return { kind: "hold", reason: "cell_capacity", revision };
+        proposed.set(cell, count);
+        if (current.cell(home) !== cell) regrouped += held;
+      }
+      current = candidate;
+      cells = proposed;
+      return { kind: "applied", revision: current.layout.revision, active, regrouped };
     },
     stats: () => ({ active, workspaces: workspaces.size, cells: cells.size, revision: current.layout.revision }),
   };

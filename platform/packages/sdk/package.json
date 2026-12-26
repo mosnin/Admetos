@@ -42,7 +42,8 @@
     "./lifecycle": "./src/lifecycle.ts",
     "./signin": "./src/signin.ts",
     "./capacity": "./src/capacity.ts",
-    "./agent": "./src/agent.ts"
+    "./agent": "./src/agent.ts",
+    "./layouts": "./src/layouts.ts"
   },
   "files": [
     "dist",
@@ -167,6 +168,10 @@
       "./agent": {
         "types": "./dist/agent.d.ts",
         "default": "./dist/agent.js"
+      },
+      "./layouts": {
+        "types": "./dist/layouts.d.ts",
+        "default": "./dist/layouts.js"
       }
     }
   },
