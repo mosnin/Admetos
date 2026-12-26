@@ -16,7 +16,7 @@ One Admetos account opens every product, the way one Google account opens Gmail,
 | | Podium | Talking: calls, meetings, channels, DMs, phone and SMS | Everest's team chat and calls; Operate's standalone Chat rooms, over time |
 | | Company OS | What the company is, decides and plans, versioned | Everest's docs and SOP text |
 | | Stored | What agents have learned | Poggle's notes and knowledge graph (Poggle keeps its brand on Stored's engine); Podium's memory store |
-| | Pipes | The procedures people and agents follow, and their runs | Poggle's workflows; Everest's runnable SOPs |
+| | Fabric1 (Pipes) | The procedures people and agents follow, and their runs | Poggle's workflows; Everest's runnable SOPs |
 | Agents | Cadre | Your AI teammates, with their own computers | Burst (runtime, Mac app, device), Swarms (on-demand workers) |
 | Revenue | Scalar | The CRM: people, companies, deals | Everest's people, deals and leads; Company OS's Sales app; Glove's and Callix's lead lists |
 | | Everest | The desk: everything customers send, answered by people and agents | Company OS's Help desk; TellMe-powered intake |
@@ -211,15 +211,15 @@ Two shared-model rules this map adds:
 
 ## Pipes
 
-**What it is.** Where teams design, store and version the workflows and loops their agents follow, and where agents run them one step at a time. Repo `Pipes`. Two lines share a base: `claude/intelligent-goldberg-vtoqyn` (294 commits, "Looper", a visual system-design editor for agentic systems) and `claude/identify-loop-application-n80h5o` (76 commits, November, the current "Pipes" direction: workflows that agents run over MCP).
+**Fabric1** is the product name. The repository, app ID, object references, events and gateway tool prefix keep `pipes`. People and agents design, test, version and run procedures together.
 
-**What is built.** Next.js 16 and Convex: a visual editor (agent steps, tools, human approvals, loops, conditions, routers), runs over MCP (`list_workflows`, `start_run`, `get_current_step`, `complete_step` and more), an approvals inbox, inbound webhooks, cron triggers, signed outbound run events, templates, versions, comments, presence.
+**What is built.** The workflow editor supports tools, agents, routing, loops, approvals, validation and simulation. Runs support MCP step execution, webhooks, schedules, signed events, comments and presence. The registered site is [fabric1.si](https://fabric1.si). The release requires Admetos Accounts for sign-in.
 
-**Its job in Admetos.** Procedures. Company OS says what the process is; Pipes makes it something an agent can walk and a person can approve step by step.
+**Its job in Admetos.** Company OS owns the written procedure. Fabric1 owns the executable version. Operate owns coordination in a team’s list. When a Company OS source and workflow refer to exactly the same procedure, the source owner can assert `same_as` under [ADR 0067](adr/0067-the-graph-and-brief.md). Importing a draft or linking a project does not establish that identity.
 
-**Owns in the shared model.** `workflow` as `document`, `run` as `run`, `approval_step` as `work` while it waits.
+**Owns in the shared model.** Workflows, loops and system plans are documents. Runs execute them. An approval is work while it waits. The systems release adds immutable `blueprint` and `benchmark` documents, `project` and `evaluation` runs and optional shared `task` work. The originating workspace retains private input, results and credentials.
 
-**What changes.** Takes Poggle's workflow builder and Everest's runnable SOPs. A Company OS SOP links `same_as` the Pipes workflow that runs it. Choose the November line as the trunk and port the Looper editor's diagnostics into it. Replace `pipes.example.com` in its manifest.
+**Release status, 26 December 2026.** The [systems release](https://github.com/mosnin/Pipes/pull/15) adds reusable plans, scoped fleet work, comparisons on registered cases, human publication and organization telemetry. A Poggle graph becomes a draft with local dependencies. An Everest or Heat Ray checklist becomes an ordered set of human decisions with optional agent preparation. A published system can prepare a manual process or a supervision checklist for Operate. Creating it requires a separate destination grant. The [public lab](https://docs.admetos.si/pipes/lab) runs examples locally. Verify the signed deployment’s actual tool list, event subscriptions and workspace consent before relying on those capabilities. See the [operating guides](https://docs.admetos.si/pipes) and [product map](https://docs.admetos.si/pipes/lab#/map?view=product).
 
 ## Cadre
 
