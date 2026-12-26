@@ -201,3 +201,32 @@ ones that have sent a timeout response while their underlying work continues.
   changed operation key and a different conditional version one at a time.
   In each case require refusal before mutation. Preserve direct operation,
   discovery and the trusted private binding as distinct responsibilities.
+
+## Follow-up protocol · bounded publisher requests
+
+The current drain mints a machine token and posts one envelope per due row.
+The bus accepts 1–100 envelopes and acknowledges them in request order. Keep
+the one-row default. Test an explicit upper bound on the length of the leading
+compatible run. Compare identical due sequences, without changing admission,
+owner addresses or the number of durable events.
+
+- Drain 4,096 independent record changes in one workspace with limits of 1,
+  16 and 100 events per request and at most 100 events per sweep. Repeat
+  across independent stores and alternate two workspaces within one owner.
+  Count token requests, publish requests, unique accepted ids and the largest
+  request. Require exact accounting and no network call across owners,
+  workspaces, installation lifetimes, revisions or event types. Preserve
+  original due order within a sweep. Interleaving may eliminate every saving.
+- Check loss of a reply after acceptance, missing, partial, repeated and
+  reordered ids, a limited response, token failure and permanent refusal.
+  Retry an uncertain group only on a later due attempt with the original
+  identities. A permanent refusal must leave all submitted rows as individually
+  visible dead letters. Redrive requires authorization and isolates that row.
+- Withdraw one record before and another during token acquisition. Expire a
+  lease while a publisher is blocked. Require current permission and a live
+  lease for each submission. A stale worker must settle nothing it no longer
+  owns, even if a new worker has already removed that row. Test both supported
+  local storage paths and run a real Accounts and Events round trip.
+- Measure calls at the SDK boundary. The underlying bus still validates,
+  sequences and stores events individually. Count reductions alone say
+  nothing about sustained bus capacity, user activity or tail latency.
