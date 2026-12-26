@@ -11,6 +11,8 @@ export interface Brand {
   category: string;
   /** MCP endpoint agents connect to over HTTP, when the product hosts one. */
   mcp?: string;
+  /** This product has a published section on the shared Admetos documentation site. */
+  sharedDocs?: boolean;
   /** The product's own sign-in route (it hands off to Admetos). Defaults to /sign-in. */
   signIn?: string;
 }
@@ -45,8 +47,14 @@ export function hosts(b: Brand) {
   };
 }
 
-/** The docs quickstart every "get started" link points at. One path, served by the shared docs engine. */
+/** A published guide can go live before the app, help center or MCP endpoint. */
+export function sharedDocs(b: Brand): string | null {
+  return b.sharedDocs ? `https://docs.${company.domain}/#product/${encodeURIComponent(b.id)}` : null;
+}
+
 export function quickstart(b: Brand): string | null {
+  const guide = sharedDocs(b);
+  if (guide) return guide;
   const h = hosts(b);
   return h ? `${h.docs}/docs/getting-started/quickstart` : null;
 }
