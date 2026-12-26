@@ -104,3 +104,27 @@ it('reads committed work across page boundaries, checks the full digest and reje
   expect((await monitor(env, 'org_elsewhere', 60)).signals).toEqual({})
   expect(monitorData.operations[0]).toMatchObject({ name: 'workflow', calls: 196 })
 })
+
+it('monitors processor submissions separately from blocked attempts without accepting an input or processor identifier', async () => {
+  const db = new Database(':memory:')
+  for (const file of ['0001_poggle_windows.sql', '0002_poggle_receipts.sql'])
+    db.exec(readFileSync(new URL('../telemetry/' + file, import.meta.url), 'utf-8'))
+  const env = { METRICS: d1(db) } as Env
+  const start = Math.floor(Date.now() / 60000) * 60000 - 60000
+  const window = {
+    id: 'e'.repeat(32),
+    org: 'org_build',
+    start,
+    bins: [],
+    signals: { builtinsFinished: 17, builtinsBlocked: 1 },
+  }
+  await ingest(env, window)
+  await ingest(env, window)
+  const report = await monitor(env, 'org_build', 60)
+  expect(report.signals).toEqual(window.signals)
+  expect(report.warnings.some((s) => s.includes('built-in step'))).toBe(true)
+  await expect(ingest(env, { ...window, id: 'c'.repeat(32), signals: { rule: 4 } })).rejects.toThrow(
+    'invalid_signals',
+  )
+  expect((await monitor(env, 'org_unrelated', 60)).signals).toEqual({})
+})

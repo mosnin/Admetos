@@ -90,6 +90,8 @@ const acceptedSignals = new Set([
   'effectsVerified',
   'effectsRefuted',
   'effectsUnknown',
+  'builtinsFinished',
+  'builtinsBlocked',
   'receiverReports',
   'busConfirmed',
   'deliveryRetries',
@@ -280,6 +282,8 @@ export async function monitor(env: Env, org: string, minutes: number, now = Date
     warnings.push('Check the permissions of connected clients.')
   if (total >= 2000) warnings.push('Showing the 2,000 most recent snapshots.')
   if (signals.mismatch) warnings.push('An independent reproduction disagreed with a submitted result.')
+  if (signals.builtinsBlocked)
+    warnings.push('A built-in step stopped. Review the workflow inputs and verification results.')
   if (signals.deliveryHolds)
     warnings.push('A subscription stopped. Review pending deliveries in Connections.')
   if (signals.effectsRefuted) warnings.push('A destination disagreed with an expected effect.')
