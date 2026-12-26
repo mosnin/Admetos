@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-@@EXEC_HASH@@'; style-src 'unsafe-inline'; font-src data:; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Application SDK · Admetos</title>
+<link rel="icon" href="data:image/png;base64,@@MARK@@">
+<style>@@STYLES@@</style>
+</head>
+<body>
+<a href="#main" class="skip">Skip to content</a>
+<div id="workspace">
+<aside id="rail" class="screen">
+  <div class="brand"><img width="32" height="32" alt="" src="data:image/png;base64,@@MARK@@"><div>Admetos <span>Application SDK</span></div>
+    <button data-squircle class="mobile" data-close-nav>Close</button></div>
+  <button data-squircle class="search-trigger js" data-find>Search the guide <kbd>/</kbd></button>
+  <nav id="chapters" aria-label="Guide chapters">@@SIDEBAR@@</nav>
+  <footer><span>Architecture v1.0</span><a href="#versions">Preview @@PACKAGE_VERSION@@</a></footer>
+</aside>
+<div id="view">
+  <header class="screen js">
+    <button class="mobile" data-squircle id="menu" aria-controls="rail" aria-expanded="false">Menu</button>
+    <div class="crumbs"><span id="group">Guide</span><span aria-hidden="true">/</span><span id="label">Overview</span></div>
+    <button data-squircle class="mobile" data-find>Search</button>
+    <button data-squircle class="wide" id="print">Print guide</button>
+  </header>
+  <div id="columns">
+    <main id="main" tabindex="-1">
+      <section id="cover" class="print">
+        <img alt="" width="48" height="48" src="data:image/png;base64,@@MARK@@">
+        <p>Admetos engineering</p><h1>Application SDK</h1>
+        <p>Architecture v1.0<br>TypeScript preview @@PACKAGE_VERSION@@<br>26 December 2026</p>
+        <p class="abstract">A guide to building products for people and agents, preserving evidence of an ordered change and planning for growth. Includes a study of @@PROFILE_COUNT@@ synthetic profiles.</p>
+        <div>@@PRINT_LINKS@@</div>
+        <p class="fine">The companion offline HTML includes a runnable placement lab, installed API reference and raw measurements. The SDK remains a local preview.</p>
+      </section>
+      @@CONTENT@@
+    </main>
+    <aside class="screen js" id="sections"><nav id="toc" aria-label="On this page"></nav></aside>
+  </div>
+</div>
+</div>
+<dialog data-squircle id="find" aria-label="Search the guide and exported APIs">
+  <div class="search-row"><input data-squircle type="search" id="query" placeholder="Search chapters or API names" aria-label="Search chapters or API names" autocomplete="off" spellcheck="false"><button data-squircle data-close>Close</button></div>
+  <div id="search-status" role="status"></div>
+  <div id="matches"></div>
+</dialog>
+<div id="announce" class="visually-hidden" role="status"></div>
+<script type="application/json" id="materials">@@DOCUMENTS@@</script>
+<script>@@JS@@</script>
+</body>
+</html>

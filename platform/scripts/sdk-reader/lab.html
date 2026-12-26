@@ -1,0 +1,51 @@
+<h1>Placement lab</h1>
+<p>Compute a record’s home with the packed SDK. Split the group that contains the record and merge it again. The home stays fixed while the revision advances.</p>
+<div class="fields">
+  <label>Workspace<input id="org" data-squircle spellcheck="false" autocomplete="off" maxlength="128" value="org_example1"></label>
+  <label>Record URN<input id="urn" data-squircle spellcheck="false" autocomplete="off" maxlength="256" value="urn:admetos:demo:profile:0"></label>
+</div>
+<div class="examples">
+  <button data-squircle data-vector="0">First profile</button><button data-squircle data-vector="1">Last profile</button>
+  <button data-squircle data-vector="6">Collision A</button><button data-squircle data-vector="7">Collision B</button>
+</div>
+<div class="fields">
+  <label>Starting layout<select id="depth" data-squircle>
+    <option value="0">One group</option><option value="4">16 groups</option><option value="8">256 groups</option>
+    <option value="12" selected>4,096 groups</option><option value="20">1,048,576 groups</option><option value="24">One group per home</option>
+  </select></label>
+  <div class="actions"><button id="split" data-squircle class="primary">Split group</button><button data-squircle id="merge">Merge back</button><button id="reset" data-squircle>Reset</button></div>
+</div>
+<div class="alert" id="address-error" role="alert"></div>
+<figure class="coordinate" data-squircle id="address-result">
+  <dl class="stats" aria-live="polite">
+    <div><dt>Stable home</dt><dd id="home"></dd></div><div><dt>Groups</dt><dd id="groups"></dd></div>
+    <div><dt>Prefix length</dt><dd id="prefix"></dd></div><div><dt>Revision</dt><dd id="revision"></dd></div>
+  </dl>
+  <div id="bits" aria-hidden="true"></div>
+  <div class="legend"><span><b></b>Group prefix</span><span><b></b>Remaining home bits</span></div>
+  <figcaption id="route" aria-live="polite"></figcaption>
+</figure>
+<p class="fine">Try the collision pair. Profiles 3642 and 6899 share a home. Their full workspace and URN distinguish their keys. Changing inputs starts a new example. Inputs stay on this page.</p>
+<h2 id="lab--survey" tabindex="-1">Test a capacity limit</h2>
+<p>Start with one group and stream a closed sample into <code>capacitySurvey</code>. Each row below compares the selected ceiling with the measured peak. Advice stays local to the sample.</p>
+<div class="fields">
+  <label>Example workload<select data-squircle id="workload">
+    <option value="5">Five distinct profiles</option><option value="4096" selected>4,096 distinct profiles</option>
+    <option value="weighted">4,096 profiles with 16 busy records</option><option value="hot">4,096 visits to one record</option>
+  </select></label>
+  <label>Units per group<input data-squircle type="number" id="capacity" min="1" max="1000000000" step="1" value="256"></label>
+</div>
+<figure class="survey" data-squircle>
+<div id="survey-stats" role="status"></div>
+<div id="bars"></div>
+<figcaption id="workload-caption"></figcaption>
+</figure>
+<h2 id="lab--census" tabindex="-1">Inspect the billion-profile census</h2>
+<p>This section reads the <a href="#data~evidence/geometry-crosscheck.json">independent recount</a> of the full population. Select a measured depth to inspect concentration. The browser computes the ratios from the recorded peaks.</p>
+<label class="field">Measured prefix depth<select data-squircle id="level"></select></label>
+<figure class="census" data-squircle>
+  <div id="census-summary" role="status"></div>
+  <div id="census-bars"></div>
+  <figcaption>Equal weights give every profile one unit. Weighted demand gives the first million profiles 90% of all units. The ratio compares each busiest group with its own mean.</figcaption>
+</figure>
+<p>These counts describe a synthetic population. The <a href="#verification">SQLite trials</a> separately measure local writes. A reliable capacity plan also needs the workload, policy and hosting details in <a href="#operations">operations</a>.</p>

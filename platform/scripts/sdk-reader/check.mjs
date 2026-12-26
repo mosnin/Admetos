@@ -1,0 +1,143 @@
+// Optional, offline browser checks and print export. Keep test tools outside product dependencies.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
+
+const require = createRequire(import.meta.url);
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? "playwright");
+const body = await readFile(resolve(process.argv[2]));
+const url = "http://localhost:42420/guide.html";
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, headless: true });
+const errors = [];
+const accessibility = [];
+try {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 960 }, colorScheme: "light", offline: true,
+    reducedMotion: "reduce", permissions: ["clipboard-read", "clipboard-write"],
+  });
+  page.setDefaultTimeout(12000);
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (e) => { if (e.type() === "error") errors.push(e.text().slice(0, 160)); });
+  page.on("request", (r) => { if (/^https?:/.test(r.url()) && r.url() !== url) errors.push("Unexpected request"); });
+  // Playwright fulfills a single synthetic origin from bytes. No HTTP server or connection is needed.
+  await page.route(url, (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body }));
+  if (process.env.AXE_FILE) await page.addInitScript({ path: resolve(process.env.AXE_FILE) });
+  await page.goto(url);
+  await page.evaluate(() => document.fonts.ready);
+  assert.deepEqual(errors, []);
+  assert.equal(await page.locator("body.active").count(), 1);
+  const text = (id) => page.locator("#" + id).textContent();
+  const go = async (key) => {
+    const anchor = page.locator('#chapters a[href="#' + key + '"]');
+    if (!(await anchor.isVisible())) await page.locator("#menu").click();
+    await anchor.click();
+    assert.equal(await page.locator(".chapter.current").getAttribute("id"), key);
+  };
+  const audit = async () => {
+    if (process.env.AXE_FILE) {
+      const violations = await page.evaluate(async () => {
+        const result = await window.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] });
+        return result.violations.map((r) => [r.id, r.nodes.length, r.nodes[0]?.target, r.nodes[0]?.failureSummary]);
+      });
+      if (violations.length) accessibility.push([await page.title(), violations]);
+    }
+  };
+  const chapters = await page.locator("#chapters a").evaluateAll((items) => items.map((a) => a.hash.slice(1)));
+  assert.equal(chapters.length, 14);
+  // All navigation, article cross-references and code controls must point at local resources.
+  assert.deepEqual(await page.evaluate(() => {
+    const problems = [];
+    const ids = Array.from(document.querySelectorAll("[id]"), (n) => n.id);
+    const { assets } = JSON.parse(document.getElementById("materials").textContent);
+    if (new Set(ids).size !== ids.length) problems.push("duplicate id");
+    for (const a of document.querySelectorAll('a[href^="#"]')) {
+      const [id, file] = decodeURIComponent(a.hash.slice(1)).split("~");
+      if (!ids.includes(id) || (id === "data" && file && !Object.hasOwn(assets, file))) problems.push(a.hash);
+    }
+    for (const button of document.querySelectorAll("[data-copy]")) {
+      if (!ids.includes(button.dataset.copy)) problems.push(button.dataset.copy);
+    }
+    return problems;
+  }), []);
+  for (const width of [1440, 820, 390, 320]) {
+    const dark = width === 390;
+    await page.emulateMedia({ colorScheme: dark ? "dark" : "light" });
+    await page.setViewportSize({ width, height: 900 });
+    for (const chapter of chapters) {
+      await go(chapter);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "Overflow at " + chapter + " / " + width);
+      if (width === 1440 || dark) await audit();
+    }
+    console.log("Checked all chapters at", width);
+  }
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await go("lab");
+  assert.equal(await text("home"), "v1/735204");
+  for (let depth = 13; depth <= 24; depth++) {
+    await page.click("#split");
+    assert.equal(await text("home"), "v1/735204");
+    assert.equal(await text("prefix"), depth + " bits");
+  }
+  assert(await page.locator("#split").isDisabled());
+  for (let i = 0; i < 12; i++) await page.click("#merge");
+  assert.equal(await text("revision"), "25");
+  assert.equal(await text("groups"), "4,096");
+  for (const example of [6, 7]) {
+    await page.click('[data-vector="' + example + '"]');
+    assert.equal(await text("home"), "v1/2960cf");
+  }
+  await page.fill("#urn", "bad");
+  assert(await page.locator("#split").isDisabled());
+  await page.click("#reset");
+  await page.selectOption("#depth", "0");
+  assert.equal(await text("groups"), "1");
+  await page.selectOption("#workload", "5");
+  assert.match(await text("survey-stats"), /Fits/);
+  await page.selectOption("#workload", "hot");
+  assert.match(await text("survey-stats"), /Hold/);
+  await page.selectOption("#workload", "weighted");
+  assert.match(await text("survey-stats"), /Review/);
+  await page.selectOption("#level", "12");
+  assert.match(await text("census-summary"), /245,818/);
+  await page.selectOption("#level", "24");
+  assert.match(await text("census-summary"), /104 profiles/);
+  await page.keyboard.press("Tab");
+  await page.locator("#lab-title").focus();
+  await page.keyboard.press("/");
+  await page.fill("#query", "openAgentTurn");
+  await page.keyboard.press("Enter");
+  assert.match(await text("public-import"), /import \{ openAgentTurn \} from "@admetos\/sdk\/agent"/);
+  await page.click('[data-copy="public-import"]');
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await text("public-import"));
+  await page.selectOption("#module", "@admetos/sdk/geometry");
+  await page.fill("#symbol", "CellLayout");
+  assert.match(await text("public-import"), /import type \{ CellLayout \}/);
+  await go("data");
+  await page.selectOption("#asset", "interop.json");
+  await page.waitForFunction(() => document.querySelector("#contents").textContent.includes('"fixtureVersion"'));
+  const download = page.waitForEvent("download");
+  await page.click("#download");
+  const payload = await download;
+  assert.equal(payload.suggestedFilename(), "interop.json");
+  assert.equal(await readFile(await payload.path(), "utf8"), await text("contents"));
+  await go("verification");
+  await page.goBack();
+  await page.waitForSelector("#data.current");
+  assert.equal(await page.locator("#asset").inputValue(), "interop.json");
+  await go("overview");
+  if (process.argv[3]) {
+    assert(process.argv[3].endsWith(".pdf"));
+    await page.emulateMedia({ media: "print", colorScheme: "light" });
+    await page.evaluate(() => {
+      document.title = "Admetos application SDK · Architecture v1.0";
+      for (const a of document.querySelectorAll('a[href^="#data~"]')) a.replaceWith(a.innerText);
+    });
+    await page.pdf({ path: process.argv[3], preferCSSPageSize: true, printBackground: true, tagged: true, outline: true });
+  }
+  assert.deepEqual(errors, []);
+  assert.deepEqual(accessibility, []);
+  console.log("Verified geometry, capacity controls, search, copying, types, downloads, history and offline isolation.");
+} finally {
+  await browser.close();
+}
