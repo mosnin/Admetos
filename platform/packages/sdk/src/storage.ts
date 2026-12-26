@@ -1,3 +1,5 @@
+import { storageSchema } from "./sqlite-schema.js";
+
 /**
  * A synchronous serializable transaction on one owner. No RPCs, promises or
  * calls to outside systems in a transaction. Use the outbox for those.
@@ -165,16 +167,15 @@ export function memoryStore(opts: { maxRows?: number; maxBytes?: number } = {}):
   };
 }
 
-type Binding = string | number | null;
+// Both drivers accept positional strings and numbers. Use SQL NULL for
+// unscheduled rows so better-sqlite3's named-parameter overload is unambiguous.
+type Binding = string | number;
 type Query = (statement: string, ...params: Binding[]) => unknown[];
 
-const schema = "CREATE TABLE IF NOT EXISTS admetos_sdk_v1 (k TEXT PRIMARY KEY, v TEXT NOT NULL, queue TEXT, at INTEGER) WITHOUT ROWID";
-const index = "CREATE INDEX IF NOT EXISTS admetos_sdk_due_v1 ON admetos_sdk_v1(queue, at, k) WHERE queue IS NOT NULL";
 const due = "SELECT k, at FROM admetos_sdk_v1 WHERE queue = ? AND at <= ?";
 
 function sqlStore(query: Query, run: <T>(work: () => T) => T): AtomicStore {
-  query(schema);
-  query(index);
+  for (const sql of storageSchema()) query(sql);
   let busy = false;
   const tx: Transaction = {
     get(key) {
@@ -182,8 +183,10 @@ function sqlStore(query: Query, run: <T>(work: () => T) => T): AtomicStore {
       return row?.v;
     },
     put(key, value, schedule) {
-      query("INSERT INTO admetos_sdk_v1(k, v, queue, at) VALUES (?, ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, queue=excluded.queue, at=excluded.at",
-        key, value, schedule?.queue ?? null, schedule?.at ?? null);
+      const insert = "INSERT INTO admetos_sdk_v1(k, v, queue, at) VALUES ";
+      const update = " ON CONFLICT(k) DO UPDATE SET v=excluded.v, queue=excluded.queue, at=excluded.at";
+      if (schedule) query(insert + "(?, ?, ?, ?)" + update, key, value, schedule.queue, schedule.at);
+      else query(insert + "(?, ?, NULL, NULL)" + update, key, value);
     },
     delete(key) { query("DELETE FROM admetos_sdk_v1 WHERE k = ?", key); },
     due(queue, through, limit, after) {

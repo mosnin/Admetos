@@ -1,3 +1,4 @@
+import { Installation, Membership } from "./local-rows.js";
 import { z } from "zod";
 import {
   ACCOUNTS_EVENT_TYPES as types, AgentId, AgentRevokedData, GrantRevision, InstallationRemovedData, InstallationSnapshot,
@@ -15,14 +16,7 @@ const Id = z.string().min(1).max(128);
 export { InstallationSnapshot };
 export { MAX_DIRECTORY_AGE_MS, PrincipalDecision, PrincipalQuery } from "@admetos/contracts";
 export { principalHome, type DirectoryOptions } from "./directory.js";
-const Installation = InstallationSnapshot.shape.installation.extend({
-  copy: z.strictObject({ observedAt: z.number().int().nonnegative(), expiresAt: z.number().int().positive() }).optional(),
-});
 export type InstallationState = z.infer<typeof Installation>;
-const Membership = z.strictObject({
-  installationId: z.string(), role: MemberRole.nullable(), teams: TeamIds,
-  membershipVersion: MembershipVersion.optional(), erased: z.boolean(), validFrom: z.number().int().nonnegative(),
-});
 type Membership = z.infer<typeof Membership>;
 
 export interface Enrollment {

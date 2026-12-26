@@ -15,10 +15,21 @@ npm init -y >/dev/null
 npm pkg set type=module
 npm install --no-audit --no-fund --ignore-scripts \
   "$tarballs"/admetos-contracts-*.tgz "$tarballs"/admetos-sdk-*.tgz "$tarballs"/admetos-conformance-*.tgz \
-  typescript@5 >/dev/null
+  typescript@5 @types/node@22.20.8 @types/better-sqlite3@7.6.13 >/dev/null
 
 cat > index.ts <<'TS'
+import type { DatabaseSync } from "node:sqlite";
+import type BetterSQLite from "better-sqlite3";
+import { openOwner, type OwnerBinding } from "@admetos/sdk/owners";
+import { sqliteStore } from "@admetos/sdk/storage";
 import { AppManifest } from "@admetos/contracts";
+// Both published overload sets must fit without a cast, even outside the workspace.
+function verifyDrivers(builtin: DatabaseSync, native: BetterSQLite.Database, binding: OwnerBinding) {
+  sqliteStore(builtin);
+  sqliteStore(native);
+  openOwner(builtin, binding);
+  openOwner(native, binding);
+}
 import { checkManifest } from "@admetos/sdk";
 import { admetosVerifier } from "@admetos/sdk/auth";
 import { createEvent } from "@admetos/sdk/events";

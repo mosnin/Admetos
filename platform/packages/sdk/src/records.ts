@@ -1,3 +1,4 @@
+import { Stored, Operation } from "./local-rows.js";
 import { z } from "zod";
 import { GrantRevision, OperationKey, RecordReceipt, argumentsHash, parseUrn } from "@admetos/contracts";
 import { ToolRefusal, type ToolContext } from "./app.js";
@@ -45,12 +46,6 @@ export interface RecordCollection<T> {
   /** Reconcile by operation key using a fresh, authorized read of this subject by this principal. */
   receipt(ctx: ToolContext, key: string): RecordReceipt | null;
 }
-
-const Stored = z.strictObject({
-  schemaVersion: z.number().int().positive(), version: z.number().int().positive(),
-  value: z.record(z.string(), z.unknown()).nullable(),
-});
-const Operation = z.strictObject({ grant: GrantRevision, intent: z.string(), receipt: RecordReceipt });
 
 export function recordEtag(version: number): string {
   if (!Number.isSafeInteger(version) || version < 0) throw new RangeError("Expected a record version");
