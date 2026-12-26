@@ -43,3 +43,64 @@ it('accepts only aggregate windows, checks a receipt once, partitions by workspa
   await prune(env, start + 31 * 86400000)
   expect(db.prepare('SELECT * FROM poggle_worker_windows').all()).toHaveLength(0)
 })
+
+it('reads committed work across page boundaries, checks the full digest and rejects extra dimensions', async () => {
+  const db = new Database(':memory:')
+  for (const file of ['0001_poggle_windows.sql', '0002_poggle_receipts.sql'])
+    db.exec(readFileSync(new URL('../telemetry/' + file, import.meta.url), 'utf-8'))
+  const env = { METRICS: d1(db) } as Env
+  const start = Math.floor(Date.now() / 60000) * 60000 - 60000
+  const window = {
+    id: 'f'.repeat(32),
+    org: 'org_private',
+    start,
+    bins: [],
+    signals: { tokens: 12, claims: 3, passed: 1 },
+  }
+  const receipt = await ingest(env, window)
+  expect(await ingest(env, { ...window, signals: { passed: 1, claims: 3, tokens: 12 } })).toEqual(receipt)
+  const saved = JSON.parse(
+    (db.prepare('SELECT payload FROM poggle_worker_windows').get() as { payload: string }).payload,
+  )
+  expect(saved).toMatchObject({ version: 2, bins: [], signals: window.signals })
+  expect(Object.keys(saved.signals)).toEqual(['claims', 'passed', 'tokens'])
+  await expect(ingest(env, { ...window, signals: { tokens: 13 } })).rejects.toThrow()
+  for (const signals of [
+    { freeform: 123 },
+    { tokens: -1 },
+    { passed: 3.5 },
+    {},
+    null,
+    { tokens: '123456' },
+  ]) {
+    await expect(ingest(env, { ...window, signals: signals as any })).rejects.toThrow('invalid_signals')
+  }
+  const b = {
+    channel: 'agent',
+    operation: 'workflow',
+    calls: 1,
+    denied: 0,
+    conflicts: 0,
+    errors: 0,
+    replays: 0,
+    elapsed: 80,
+    peak: 80,
+    histogram: [0, 0, 1, 0, 0, 0, 0, 0, 0, 0],
+  }
+  await expect(ingest(env, { ...window, bins: [b, b] })).rejects.toThrow('duplicate_rows')
+  // Two minutes with many windows let us exercise the keyset boundary even on a tie.
+  for (let n = 0; n < 196; n++)
+    await ingest(env, {
+      ...window,
+      start: start - 60000 * Math.floor(n / 120),
+      id: n.toString(16).padStart(32, '0'),
+      bins: [b],
+    })
+  const monitorData = await monitor(env, window.org, 60)
+  expect(monitorData.windows).toBe(197)
+  expect(monitorData.summary).toMatchObject({ calls: 196, p95UpperMs: 100 })
+  expect(monitorData.signals).toEqual({ tokens: 2364, claims: 591, passed: 197 })
+  expect(monitorData.series.map((x) => x.signals.claims)).toEqual([228, 363])
+  expect((await monitor(env, 'org_elsewhere', 60)).signals).toEqual({})
+  expect(monitorData.operations[0]).toMatchObject({ name: 'workflow', calls: 196 })
+})

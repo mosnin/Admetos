@@ -11,7 +11,8 @@ export type Counters = {
   histogram: number[]
 }
 export type Bin = Counters & { channel: string; operation: string }
-export type Frame = { id: string; org: string; start: number; bins: Bin[] }
+type Signals = Record<string, number>
+export type Frame = { id: string; org: string; start: number; bins: Bin[]; signals?: Signals }
 const channels = ['browser', 'agent', 'mcp', 'product', 'system']
 const operations = [
   'read',
@@ -25,8 +26,84 @@ const operations = [
   'identity',
   'maintenance',
   'other',
+  'proof',
+  'tool',
+  'rollout',
+  'workflow',
+  'search',
+  'library',
+  'voice',
+  'change',
+  'monitor',
+  'graph',
+  'memory',
+  'witness',
+  'handoff',
+  'delivery',
 ]
+const acceptedSignals = new Set([
+  'planned',
+  'claims',
+  'expired',
+  'handoffs',
+  'blocks',
+  'reviewEntries',
+  'autoAccepted',
+  'reviewAccepted',
+  'returned',
+  'retries',
+  'requeued',
+  'passed',
+  'failed',
+  'held',
+  'witnesses',
+  'witnessExpired',
+  'matched',
+  'mismatch',
+  'unresolved',
+  'launched',
+  'completed',
+  'cancelled',
+  'invalidated',
+  'paused',
+  'toolRequests',
+  'toolApproved',
+  'toolRejected',
+  'toolStarted',
+  'toolReported',
+  'toolUnknown',
+  'toolConfirmed',
+  'toolNoEffect',
+  'rolloutHalted',
+  'promoted',
+  'undo',
+  'skipped',
+  'tokens',
+  'cents',
+  'submissions',
+  'missingUsage',
+  'audioSeconds',
+  'indexInputs',
+  'queryInputs',
+  'embeddingErrors',
+])
 const bounded = (x: unknown, max: number) => Number.isSafeInteger(x) && Number(x) >= 0 && Number(x) <= max
+function cleanSignals(signals?: Signals): Signals | undefined {
+  if (signals === undefined) return
+  allow(!!signals && typeof signals === 'object' && !Array.isArray(signals), 400, 'invalid_signals')
+  const keys = Object.keys(signals).sort()
+  allow(
+    keys.length &&
+      keys.length <= acceptedSignals.size &&
+      keys.every((k) => acceptedSignals.has(k) && bounded(signals[k], 1e14)),
+    400,
+    'invalid_signals',
+  )
+  return Object.fromEntries(keys.map((k) => [k, signals[k]!]))
+}
+function addSignals(target: Signals, src: Signals) {
+  for (const key of Object.keys(src)) target[key] = (target[key] || 0) + src[key]!
+}
 function clean(b: Bin) {
   allow(channels.includes(b.channel) && operations.includes(b.operation), 400, 'invalid_dimensions')
   const { calls, denied, conflicts, errors, replays, elapsed, peak, histogram } = b
@@ -75,18 +152,29 @@ export async function ingest(env: Env, frame: Frame, now = Date.now()) {
     400,
     'invalid_time',
   )
-  allow(Array.isArray(frame.bins) && frame.bins.length > 0 && frame.bins.length <= 60, 400, 'invalid_rows')
+  const signals = cleanSignals(frame.signals)
+  allow(
+    Array.isArray(frame.bins) &&
+      (frame.bins.length > 0 || !!signals) &&
+      frame.bins.length <= channels.length * operations.length,
+    400,
+    'invalid_rows',
+  )
+  const bins = frame.bins.map(clean)
+  allow(new Set(bins.map((b) => b.channel + '_' + b.operation)).size === bins.length, 400, 'duplicate_rows')
   const key = await partition(frame.org)
   const payload = JSON.stringify({
     service: 'poggle',
-    version: 1,
+    version: signals ? 2 : 1,
     window: frame.id,
     start: frame.start,
     interval: 60000,
     unit: 'ms',
     bounds,
-    bins: frame.bins.map(clean),
+    bins,
+    ...(signals ? { signals } : {}),
   })
+  allow(payload.length < 32000, 400, 'window_size')
   const digest = await hash(key + '\n' + payload)
   const db = env.METRICS
   await db
@@ -131,27 +219,49 @@ export async function monitor(env: Env, org: string, minutes: number, now = Date
   allow([60, 360, 1440].includes(minutes), 400, 'invalid_range')
   const key = await partition(org)
   const since = Math.floor(now / 60000) * 60000 - minutes * 60000
-  const res = await env.METRICS.prepare(
-    `SELECT start_ms,received,payload FROM poggle_worker_windows
-  WHERE partition=? AND start_ms>=? ORDER BY start_ms DESC LIMIT 2001`,
-  )
-    .bind(key, since)
-    .all<{ start_ms: number; received: number; payload: string }>()
   const summary = empty(),
     channels: Record<string, Counters> = {},
     operations: Record<string, Counters> = {},
     history: Record<string, Counters> = {}
+  const signals: Signals = {},
+    byTime: Record<string, Signals> = {}
   let lastReceipt = 0
   const group = minutes === 60 ? 1 : minutes === 360 ? 5 : 15
-  for (const r of res.results.slice(0, 2000)) {
-    lastReceipt = Math.max(lastReceipt, r.received * 1000)
-    const time = String(Math.floor(r.start_ms / (group * 60000)) * group * 60000)
-    for (const b of (JSON.parse(r.payload) as { bins: Bin[] }).bins) {
-      add(summary, b)
-      add((channels[b.channel] ??= empty()), b)
-      add((operations[b.operation] ??= empty()), b)
-      add((history[time] ??= empty()), b)
+  // Read bounded pages in the period index's order. Include rowid so
+  // two independent receipts in the same minute cannot hide one another.
+  const page = 96
+  let before = now + 60000,
+    rowid = Number.MAX_SAFE_INTEGER,
+    total = 0
+  while (total < 2000) {
+    const limit = Math.min(page, 2000 - total)
+    const res = await env.METRICS.prepare(
+      `SELECT rowid AS seq,start_ms,received,payload FROM poggle_worker_windows
+     WHERE partition=? AND start_ms>=? AND (start_ms,rowid)<(?,?)
+     ORDER BY start_ms DESC,rowid DESC LIMIT ?`,
+    )
+      .bind(key, since, before, rowid, limit)
+      .all<{ seq: number; start_ms: number; received: number; payload: string }>()
+    for (const r of res.results) {
+      total++
+      before = r.start_ms
+      rowid = r.seq
+      lastReceipt = Math.max(lastReceipt, r.received * 1000)
+      const time = String(Math.floor(r.start_ms / (group * 60000)) * group * 60000)
+      const frame = JSON.parse(r.payload) as Frame
+      if (frame.signals) {
+        addSignals(signals, frame.signals)
+        addSignals((byTime[time] ??= {}), frame.signals)
+        history[time] ??= empty()
+      }
+      for (const b of frame.bins) {
+        add(summary, b)
+        add((channels[b.channel] ??= empty()), b)
+        add((operations[b.operation] ??= empty()), b)
+        add((history[time] ??= empty()), b)
+      }
     }
+    if (res.results.length < limit) break
   }
   const map = (rows: Record<string, Counters>) =>
     Object.entries(rows).map(([name, data]) => ({ name, ...stats(data) }))
@@ -161,7 +271,11 @@ export async function monitor(env: Env, org: string, minutes: number, now = Date
   if ((stats(summary).p95UpperMs ?? 0) > 1000) warnings.push('The p95 latency bucket is above one second.')
   if (summary.denied >= 10 && summary.denied >= summary.calls * 0.1)
     warnings.push('Check the permissions of connected clients.')
-  if (res.results.length > 2000) warnings.push('Showing the 2,000 most recent snapshots.')
+  if (total >= 2000) warnings.push('Showing the 2,000 most recent snapshots.')
+  if (signals.mismatch) warnings.push('An independent reproduction disagreed with a submitted result.')
+  if (signals.rolloutHalted) warnings.push('A rollout halted during this period.')
+  if (signals.paused) warnings.push('A scheduled workflow needs attention.')
+  if (signals.embeddingErrors) warnings.push('Embedding requests failed. Keyword search remains available.')
   return {
     source: 'Admetos · Cloudflare Workers',
     since,
@@ -171,7 +285,11 @@ export async function monitor(env: Env, org: string, minutes: number, now = Date
     summary: stats(summary),
     channels: map(channels),
     operations: map(operations),
-    series: map(history).reverse(),
+    signals,
+    windows: total,
+    series: map(history)
+      .reverse()
+      .map((x) => ({ ...x, signals: byTime[x.name] || {} })),
     warnings,
   }
 }

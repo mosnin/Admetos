@@ -143,6 +143,44 @@ it.skipIf(!project)(
       expect(current.body.data.actor.gateway).toMatchObject({ listed: false, pinned: [], write: false })
       const projects = await command('project.create', { name: 'First', goal: 'Test the connection' })
       expect(projects.status).toBe(200)
+      const monitor = async (query = 'minutes=60') => {
+        const response = await m.dispatchFetch(origin + '/api/v1/monitor?' + query, { headers })
+        expect(response.status).toBe(200)
+        return (await response.json()).data
+      }
+      expect((await monitor('live=1')).live.active).toBe(0)
+      expect((await monitor()).summary.errors).toBe(0)
+      if (process.env.POGGLE_METRICS_E2E) {
+        const planned = await command('work.plan', {
+          project: projects.body.data.id,
+          tasks: [
+            {
+              title: 'Private acceptance activity',
+              acceptance: 'Confirm the event',
+              skill: 'receipt-check',
+            },
+          ],
+        })
+        expect(planned.status).toBe(200)
+        const deadline = Date.now() + 85000
+        let report
+        for (;;) {
+          report = await monitor()
+          if (report.signals?.planned === 1 && report.queue.lastDigest) break
+          if (Date.now() > deadline) throw Error('Did not receive a verified v2 acknowledgement')
+          await new Promise((resolve) => setTimeout(resolve, 3000))
+        }
+        expect(report.operations.some((x: { name: string }) => x.name === 'plan')).toBe(true)
+        const stored = await (
+          await database('METRICS')
+        )
+          .prepare('SELECT payload FROM poggle_worker_windows WHERE digest=?')
+          .bind(report.queue.lastDigest)
+          .first('payload')
+        expect(JSON.parse(stored)).toMatchObject({ version: 2, signals: { planned: 1 } })
+        expect(stored).not.toContain('Private acceptance activity')
+        expect(stored).not.toContain(team.id)
+      }
       const grant = await api.post(
         '/api/v1/grants',
         {
@@ -435,5 +473,5 @@ it.skipIf(!project)(
       personalDB.close()
     }
   },
-  40000,
+  process.env.POGGLE_METRICS_E2E ? 130000 : 40000,
 )
