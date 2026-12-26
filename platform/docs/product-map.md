@@ -19,7 +19,7 @@ One Admetos account opens every product, the way one Google account opens Gmail,
 | | Pipes | The procedures people and agents follow, and their runs | Poggle's workflows; Everest's runnable SOPs |
 | Agents | Cadre | Your AI teammates, with their own computers | Burst (runtime, Mac app, device), Swarms (on-demand workers) |
 | Revenue | Scalar | The CRM: people, companies, deals | Everest's people, deals and leads; Company OS's Sales app; Glove's and Callix's lead lists |
-| | Everest | The desk: everything customers send, answered by people and agents | Company OS's Help desk; TellMe-powered intake |
+| | Heat Ray (Everest) | The desk: everything customers send, answered by people and agents | Company OS's Help desk; TellMe-powered intake |
 | | TellMe | Forms that interview people | Everest's intake forms |
 | | Glove | AI-run live product demos | |
 | | Marketer | Make, publish and prove marketing | Callix (revenue proof), Everest's marketing area |
@@ -88,17 +88,21 @@ Two shared-model rules this map adds:
 - Agent keys give way to Admetos agent tokens; per-company billing gives way to org billing when the platform has it.
 - A Stored memory that should become company truth arrives as a draft on a branch, never as a direct write.
 
-## Everest (Overkill Teams)
+<a id="everest-overkill-teams"></a>
 
-**What it is today.** A team operating platform rebuilt from Chippi (a real-estate AI workspace): one multiplayer workspace for a startup's people and agents to run operations, sales, marketing, support, hiring and SOPs. Repo `overkill-team`; `main` holds one commit, the code is on `codex/everest-production-release` (278 commits).
+## Heat Ray
 
-**What is built.** Next.js, Convex (about 550 files, roughly 100 tables) and a workforce agent engine (a Cloudflare Worker on Flue and agent-starter) behind a signed gateway. More than forty dashboard areas: Home, Needs you, Inbox, Desk, People, Deals, Leads, Sales teams, Support (self-hosted Chatwoot), Calls (Retell), Marketing (Metricool), Projects, SOPs, Hiring, Files, Calendar, Docs, Forms, Finance, Sign, Whiteboards, Tables, and embedded self-hosted tools (Metabase, Appsmith, Outline, Activepieces, Vaultwarden, Ember chat). Channel connections (email, WhatsApp through Evolution, chat), a durable email outbox with consent evidence and suppression lists, public intake pages (`/apply`, `/inquire`, `/book`, a client portal), custom domains, its own OAuth provider, an agent store, a Twenty-style design system, and a Company OS connector. Open source and self-hostable.
+**Identity.** Heat Ray was called Everest and Overkill Teams. Its stable product ID is `overkill` in Accounts, the setup picker, the Admetos gateway and object URNs. See the [published guides](https://docs.admetos.si/#product/overkill).
+
+**Repository state on 2026-12-26.** [`overkill-team` on `main`](https://github.com/mosnin/overkill-team/tree/9296f7de482c5813b0f6c88106ad0c173897ff3b) contains the Next.js workspace, Convex backend, signed Cloudflare workforce engine and realtime rooms. People and agents already use the same business areas, including the desk, projects, sales, hiring, support, documents, calendar and finance. Channel integrations, embedded tools, outbound delivery, intake and bookings have separate service prerequisites. Inspect the product manifest and verify a hosted route before listing it as an installed MCP server.
+
+**Coordination proposal.** Keep those surfaces available while connecting staff and agents to the apps that own shared records. A local task can refer to an Operate decision, a Company OS document or a Scalar deal. The source checks access and owns updates. Assignment, time-limited claims, work evidence, review and budget controls belong to the local follow-up. This preserves ADR 0016's record ownership. The migration targets below describe planned boundaries. They do not establish routing, data migration or feature retirement.
 
 **Its job in Admetos.** The desk: everything that arrives from outside the company (an inquiry, a support conversation, an email, a WhatsApp message, a booking) lands here, an agent reads it and drafts the reply, and anything customer-facing, public or costly waits for a person. Nothing else in the set does this with real channels, consent and an outbox; Company OS's Help desk is a typed table, not a desk.
 
 **Owns in the shared model.** `conversation` as `thread`, `channel_message` as `message`, `inquiry` and `followup` as `work`, `booking` as `meeting`, `upload` as `file`. Its contacts link `same_as` Scalar `person`.
 
-**What changes.**
+**Migration targets in ADR 0016.**
 - Narrows to the desk. Keeps Home, Needs you, Inbox, Desk, Support, channel connections, the outbox, intake and booking pages, the client portal, custom domains, the workforce engine and the self-hosted edition.
 - People, Deals, Leads and Sales teams become Scalar's records, read and written through Scalar's MCP and the shared model. Everest stops owning `deals` and `dealStages`.
 - Projects, Goals and Hiring go to Operate; SOP text to Company OS and runnable SOPs to Pipes; Marketing to Marketer; Calls, meetings and team chat to Podium; Docs and Files to Company OS and Operate; intake forms are TellMe forms embedded on Everest's pages.

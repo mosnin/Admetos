@@ -1,4 +1,4 @@
-import { type Brand, hosts } from "./ecosystem.js";
+import { type Brand, hosts, sharedDocs } from "./ecosystem.js";
 
 /**
  * The navigation contract every brand site follows: Product, Solutions,
@@ -41,7 +41,7 @@ export function nav(b: Brand, product: NavLink[], solutions: NavLink[]): Nav {
     product,
     solutions,
     company: b.id === "admetos" ? companyMenu(b).filter((l) => l.label !== "Ecosystem") : companyMenu(b),
-    docs: h?.docs ?? null,
+    docs: sharedDocs(b) ?? h?.docs ?? null,
     // Admetos is the only login: every product's sign-in is the Admetos-backed route on its own domain.
     signIn: b.signIn ?? "/sign-in",
   };

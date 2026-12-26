@@ -60,7 +60,8 @@
     },
     {
       "id": "overkill",
-      "name": "Overkill Teams",
+      "name": "Heat Ray",
+      "sharedDocs": true,
       "domain": null,
       "theme": "enlightr-template",
       "repo": "overkill-team",

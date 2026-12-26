@@ -31,6 +31,17 @@ describe("ecosystem", () => {
     expect(quickstart(brand("govern"))).toBe("https://docs.govern.sh/docs/getting-started/quickstart");
     expect(quickstart(brand("pipes"))).toBeNull();
   });
+  it("links the Heat Ray guides while keeping unverified endpoints out of setup", async () => {
+    const { quickstart } = await import("../src/ecosystem.js");
+    const product = brand("overkill");
+    const guide = "https://docs.admetos.si/#product/overkill";
+    const links = [{ label: "x", href: "/x" }];
+    expect(product).toMatchObject({ name: "Heat Ray", repo: "overkill-team" });
+    expect(quickstart(product)).toBe(guide);
+    expect(nav(product, links, links).docs).toBe(guide);
+    expect(hosts(product)).toBeNull();
+    expect(agentInstalls(product)).toBeNull();
+  });
   it("never links a brand whose domain is unconfirmed", () => {
     expect(siblings("operate").every((b) => b.domain)).toBe(true);
   });

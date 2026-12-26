@@ -13,6 +13,7 @@ const input = { workspaceName: "Northwind", products: ["operate", "podium"], age
 describe("setup", () => {
   it("offers the ecosystem's products, by their registry names", () => {
     expect(PRODUCTS.map((p) => p.name)).toContain("Operate");
+    expect(PRODUCTS).toContainEqual(expect.objectContaining({ id: "overkill", name: "Heat Ray" }));
     expect(PRODUCTS).toHaveLength(10);
   });
 
