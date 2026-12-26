@@ -120,3 +120,24 @@ be unacceptable.
   Each person or agent visits four record partitions. Count stored rows and
   observations. Compare with the explicit cost of 64 full roster replicas.
   Retain a repeated-principal hotspot. No service throughput inference.
+
+## Follow-up protocol · a bounded agent turn
+
+Record before building the host adapter. A new agent host should be able to work
+without handing an arbitrary catalog, credential provider or approval client to
+a model. Retain the existing general gateway for trusted server integrations.
+
+- Use an explicit allowlist within a single reviewed app. Refuse person-only,
+  irreversible, external, destructive and credential-returning tools. A record
+  write requires a known receipt schema. Check both static and dynamic calls.
+- Request a fresh credential on every gateway request. Fail before dispatch if a
+  replacement token changes the org, slug, audience, agent or kind. Require local
+  review of the exact arguments and action. Carry the latest untrusted input into
+  every later decision and call. Reject overlapping work while a read is pending.
+- Bound work by elapsed time and number of calls. A record submission ends the
+  turn on success, refusal, failure, approval hold or uncertainty. The durable
+  operation log must still prevent a second submission after restarting.
+- Exercise the real Accounts issuer, gateway and registered note app. A first turn
+  reads a note and conditionally writes it. Another turn with the same operation
+  observes it. Change the target, authority or loading conditions in independent
+  negative tests. No turn can approve an obligation or create its own authority.
