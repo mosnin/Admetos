@@ -467,6 +467,273 @@
       }
     },
     {
+      "name": "root writer",
+      "schema": "owner-binding.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "ownerVersion": 1,
+        "geometryVersion": 1,
+        "appId": "demo",
+        "treeId": "11111111-2222-4333-8444-555555555555",
+        "ownerId": "11111111-2222-4333-8444-555555555555",
+        "prefix": ""
+      }
+    },
+    {
+      "name": "nonbinary owner prefix",
+      "schema": "owner-binding.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "ownerVersion": 1,
+        "geometryVersion": 1,
+        "appId": "demo",
+        "treeId": "11111111-2222-4333-8444-555555555555",
+        "ownerId": "22222222-2222-4222-8222-222222222222",
+        "prefix": "2"
+      }
+    },
+    {
+      "name": "a child claims the root identity",
+      "schema": "owner-binding.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "ownerVersion": 1,
+        "geometryVersion": 1,
+        "appId": "demo",
+        "treeId": "11111111-2222-4333-8444-555555555555",
+        "ownerId": "11111111-2222-4333-8444-555555555555",
+        "prefix": "0"
+      }
+    },
+    {
+      "name": "committed physical subdivision",
+      "schema": "owner-split.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "splitVersion": 1,
+        "parent": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "11111111-2222-4333-8444-555555555555",
+          "prefix": ""
+        },
+        "left": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "22222222-2222-4222-8222-222222222222",
+          "prefix": "0"
+        },
+        "right": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "33333333-3333-4333-8333-333333333333",
+          "prefix": "1"
+        },
+        "review": {
+          "reference": "maintenance-5",
+          "maxRows": 50,
+          "maxSharedRows": 4
+        },
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "counts": {
+          "parent": 48,
+          "shared": 3,
+          "left": 23,
+          "right": 28
+        }
+      }
+    },
+    {
+      "name": "unsupported physical subdivision",
+      "schema": "owner-split.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "splitVersion": 2,
+        "parent": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "11111111-2222-4333-8444-555555555555",
+          "prefix": ""
+        },
+        "left": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "22222222-2222-4222-8222-222222222222",
+          "prefix": "0"
+        },
+        "right": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "33333333-3333-4333-8333-333333333333",
+          "prefix": "1"
+        },
+        "review": {
+          "reference": "maintenance-5",
+          "maxRows": 50,
+          "maxSharedRows": 4
+        },
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "counts": {
+          "parent": 48,
+          "shared": 3,
+          "left": 23,
+          "right": 28
+        }
+      }
+    },
+    {
+      "name": "overlapping child writers",
+      "schema": "owner-split.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "splitVersion": 1,
+        "parent": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "11111111-2222-4333-8444-555555555555",
+          "prefix": ""
+        },
+        "left": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "22222222-2222-4222-8222-222222222222",
+          "prefix": "0"
+        },
+        "right": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "33333333-3333-4333-8333-333333333333",
+          "prefix": "0"
+        },
+        "review": {
+          "reference": "maintenance-5",
+          "maxRows": 50,
+          "maxSharedRows": 4
+        },
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "counts": {
+          "parent": 48,
+          "shared": 3,
+          "left": 23,
+          "right": 28
+        }
+      }
+    },
+    {
+      "name": "missing copied row",
+      "schema": "owner-split.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "splitVersion": 1,
+        "parent": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "11111111-2222-4333-8444-555555555555",
+          "prefix": ""
+        },
+        "left": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "22222222-2222-4222-8222-222222222222",
+          "prefix": "0"
+        },
+        "right": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "33333333-3333-4333-8333-333333333333",
+          "prefix": "1"
+        },
+        "review": {
+          "reference": "maintenance-5",
+          "maxRows": 50,
+          "maxSharedRows": 4
+        },
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "counts": {
+          "parent": 48,
+          "shared": 3,
+          "left": 23,
+          "right": 27
+        }
+      }
+    },
+    {
+      "name": "outside shared row review",
+      "schema": "owner-split.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "splitVersion": 1,
+        "parent": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "11111111-2222-4333-8444-555555555555",
+          "prefix": ""
+        },
+        "left": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "22222222-2222-4222-8222-222222222222",
+          "prefix": "0"
+        },
+        "right": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "33333333-3333-4333-8333-333333333333",
+          "prefix": "1"
+        },
+        "review": {
+          "reference": "maintenance-5",
+          "maxRows": 50,
+          "maxSharedRows": 2
+        },
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "counts": {
+          "parent": 48,
+          "shared": 3,
+          "left": 23,
+          "right": 28
+        }
+      }
+    },
+    {
       "name": "committed record after restart",
       "schema": "record-receipt.v1.schema.json",
       "structural": true,

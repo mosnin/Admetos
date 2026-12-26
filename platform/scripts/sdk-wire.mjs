@@ -13,7 +13,7 @@ function add(schema, validator, name, value, structural = true, runtime = struct
   tests.push({ name, schema: schema + ".schema.json", structural, runtime, value });
 }
 const { AppManifest, CellLayout, EventEnvelope, InstallationSnapshot, LayoutEntry, PrincipalQuery, PrincipalDecision,
-  RecordReceipt, canonicalJson, argumentsHash } = contracts;
+  OwnerBinding, OwnerSplit, RecordReceipt, canonicalJson, argumentsHash } = contracts;
 const app = read("packages/conformance/test/fixtures/admetos-app.json");
 const time = "2026-12-26T00:00:00.000Z";
 const now = Date.parse(time);
@@ -28,6 +28,13 @@ const event = {
 };
 const layout = { geometryVersion: 1, revision: 8, depth: 1, splits: ["0", "01"] };
 const entry = { entryVersion: 1, appId, domain: "production", reference: "review-08", recordedAt: time, layout };
+const treeId = "11111111-2222-4333-8444-555555555555";
+const parent = { ownerVersion: 1, geometryVersion: 1, appId, treeId, ownerId: treeId, prefix: "" };
+const left = { ...parent, prefix: "0", ownerId: "22222222-2222-4222-8222-222222222222" };
+const right = { ...parent, prefix: "1", ownerId: "33333333-3333-4333-8333-333333333333" };
+const review = { reference: "maintenance-5", maxRows: 50, maxSharedRows: 4 };
+const split = { splitVersion: 1, parent, left, right, review, recordedAt: time,
+  counts: { parent: 48, shared: 3, left: 23, right: 28 } };
 const snapshot = {
   snapshotVersion: 1, appId, orgId, observedAt: now, expiresAt: now + 60_000,
   installation: { accountsId: "ins_example", grant, scopes: ["context:read"], status: "active", validFrom: now / 1000 },
@@ -61,6 +68,14 @@ add("principal-query.v1", PrincipalQuery, "reversed token interval", { ...query,
 add("principal-decision.v1", PrincipalDecision, "bound directory observation", answer);
 add("principal-decision.v1", PrincipalDecision, "invalid query reference", { ...answer, queryHash: "missing" }, false);
 add("principal-decision.v1", PrincipalDecision, "five seconds plus one millisecond", { ...answer, validUntil: now + 5001 }, true, false);
+add("owner-binding.v1", OwnerBinding, "root writer", parent);
+add("owner-binding.v1", OwnerBinding, "nonbinary owner prefix", { ...left, prefix: "2" }, false);
+add("owner-binding.v1", OwnerBinding, "a child claims the root identity", { ...parent, prefix: "0" }, true, false);
+add("owner-split.v1", OwnerSplit, "committed physical subdivision", split);
+add("owner-split.v1", OwnerSplit, "unsupported physical subdivision", { ...split, splitVersion: 2 }, false);
+add("owner-split.v1", OwnerSplit, "overlapping child writers", { ...split, right: { ...right, prefix: "0" } }, true, false);
+add("owner-split.v1", OwnerSplit, "missing copied row", { ...split, counts: { ...split.counts, right: 27 } }, true, false);
+add("owner-split.v1", OwnerSplit, "outside shared row review", { ...split, review: { ...review, maxSharedRows: 2 } }, true, false);
 add("record-receipt.v1", RecordReceipt, "committed record after restart", receipt);
 add("record-receipt.v1", RecordReceipt, "version zero is not a commit", { ...receipt, version: 0 }, false);
 const { requestHash, ...incomplete } = receipt;

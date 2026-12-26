@@ -39,7 +39,7 @@ def verify(path=FIXTURES, schemas=ROOT / "schemas"):
         else:
             rejected.add(name)
     require(covered == rejected == validators.keys(), "missing accept or reject case")
-    require(len(runtime) == 7, "missing semantic controls")
+    require(len(runtime) == 11, "missing semantic controls")
     for row in data["json"]:
         # Check the exchanged bytes directly. Python and JavaScript spell some numbers differently.
         wire = row["canonical"]
