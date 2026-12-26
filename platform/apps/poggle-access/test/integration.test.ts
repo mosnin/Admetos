@@ -217,3 +217,33 @@ it('accepts Admetos MCP exchange only after installation and explicit project as
   auth.sqlite.prepare("UPDATE agentPrincipal SET status='revoked' WHERE agentId=?").run(id)
   await expect(resolveToken(env, token)).rejects.toThrow('reauthorize')
 }, 20000)
+
+it('preserves the old identity and audit trail when renewing one expired subject', async () => {
+  const { env, identity, db } = await world()
+  const start = Date.now()
+  const op = { ...request, hours: 1, subject: 'user:' + identity.user }
+  const original = await control(env, identity, op, start)
+  expect(original.grant?.subject).toBe(op.subject)
+  expect('secret' in original).toBe(false)
+  const replacement = { ...op, key: 'replacement-key-001', project: 'prj_' + 'b'.repeat(32) }
+  await expect(control(env, identity, replacement, start + 3599999)).rejects.toThrow(
+    'check_existing_grants',
+  )
+  const current = await control(env, identity, replacement, start + 3600000)
+  expect(current.grant?.id).not.toBe(original.grant?.id)
+  expect(current.grant?.project).toBe(replacement.project)
+  await expect(control(env, identity, replacement, start + 3600001)).rejects.toThrow(
+    'check_existing_grants',
+  )
+  const rows = db.prepare('SELECT id,revoked FROM project_grants ORDER BY created').all()
+  expect(rows).toEqual([
+    { id: original.grant?.id, revoked: start + 3600000 },
+    { id: current.grant?.id, revoked: null },
+  ])
+  const audit = await control(env, identity, { action: 'audit' })
+  expect(audit.items?.map((x: any) => x.action)).toEqual([
+    'grant.created',
+    'grant.expired',
+    'grant.created',
+  ])
+}, 20000)

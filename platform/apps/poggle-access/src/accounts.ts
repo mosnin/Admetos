@@ -60,14 +60,21 @@ export async function registerClient(env: Env) {
     "SELECT client_id FROM oauth_registration WHERE slot='poggle'",
   ).first<string>('client_id')
   if (stored) return stored
-  // Exactly one public PKCE client, with a fixed redirect URI. This request
+  const client = await requestClient(env, 'Poggle Workspace')
+  await env.CONTROL.prepare("INSERT INTO oauth_registration VALUES('poggle',?,?)")
+    .bind(client, Date.now())
+    .run()
+  return client
+}
+export async function requestClient(env: Env, name: 'Poggle Workspace' | 'Poggle Personal Spaces') {
+  // Public PKCE clients have one fixed redirect URI. This request
   // goes to Accounts directly through the private service binding.
   const r = await env.ACCOUNTS.fetch(issuer + '/oauth2/register', {
     method: 'POST',
     redirect: 'error',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
     body: JSON.stringify({
-      client_name: 'Poggle Workspace',
+      client_name: name,
       redirect_uris: [callback],
       token_endpoint_auth_method: 'none',
       response_types: ['code'],
@@ -88,9 +95,6 @@ export async function registerClient(env: Env) {
     503,
     'registration_invalid',
   )
-  await env.CONTROL.prepare("INSERT INTO oauth_registration VALUES('poggle',?,?)")
-    .bind(data.client_id, Date.now())
-    .run()
   return data.client_id
 }
 export function loginURL(

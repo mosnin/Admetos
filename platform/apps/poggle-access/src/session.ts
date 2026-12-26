@@ -1,5 +1,20 @@
 import { DurableObject } from 'cloudflare:workers'
-import { browserIdentity, confirmId, exchange, loginURL, registerClient } from './accounts.js'
+import {
+  callSpaces,
+  connectSpaces,
+  spacesRequest,
+  type Link,
+  type PendingSpaces,
+  type SpaceInput,
+} from './library.js'
+import {
+  browserIdentity,
+  confirmId,
+  exchange,
+  loginURL,
+  registerClient,
+  requestClient,
+} from './accounts.js'
 import { allow, callback, Denied, hash, random, safe, type Env, validId } from './shared.js'
 const life = 8 * 60 * 60_000
 const flowLife = 10 * 60_000
@@ -22,15 +37,102 @@ interface Login {
   user: string
 }
 export function destination(path: unknown) {
-  if (typeof path !== 'string' || path.length > 480 || !/^\/(?:app(?:\/[a-zA-Z0-9_-]+){0,3})?$/.test(path))
-    return '/app'
-  return path === '/' ? '/app' : path
+  if (typeof path !== 'string' || path.length > 720) return '/app'
+  const [name, params] = path.split('?')
+  if (!name || !/^\/app(?:\/[a-zA-Z0-9_-]{1,100}){0,3}$/.test(name)) return '/app'
+  // Keep object links working without storing filters, searches or arbitrary URLs
+  // in the login object. Personal library page names must remain in the session.
+  if (!params || name.startsWith('/app/spaces')) return name
+  const incoming = new URLSearchParams(params)
+  const clean = new URLSearchParams()
+  for (const key of ['project', 'version', 'root', 'session', 'tab', 'at', 'layout']) {
+    const value = incoming.get(key)
+    if (value && /^[a-zA-Z0-9_-]{1,96}$/.test(value)) clean.set(key, value)
+  }
+  return name + (clean.size ? '?' + clean.toString() : '')
 }
 // Each cookie is an opaque, random handle. The browser never receives the
 // Admetos access or refresh token. This namespace has no HTTP route.
 export class BrowserSession extends DurableObject<Env> {
   async registration() {
     return this.ctx.blockConcurrencyWhile(() => safe(() => registerClient(this.env)))
+  }
+  async spacesClient() {
+    return this.ctx.blockConcurrencyWhile(() =>
+      safe(async () => {
+        const current = await this.ctx.storage.get<string>('personal-client')
+        if (current) return current
+        const client = await requestClient(this.env, 'Poggle Personal Spaces')
+        await this.ctx.storage.put('personal-client', client)
+        return client
+      }),
+    )
+  }
+  private async spaceOwner() {
+    const login = await this.credentials()
+    const user = await browserIdentity(this.env, login.token, login.client, login.workspace)
+    allow(
+      user.user === login.user && user.actor.personal && user.actor.role === 'owner',
+      403,
+      'personal_only',
+    )
+    return login
+  }
+  async spaces(a: SpaceInput, org: string, client?: string) {
+    return safe(async () => {
+      const current = await this.spaceOwner()
+      allow(org === current.workspace, 409, 'workspace_changed')
+      if (a.action === 'disconnect') {
+        await this.ctx.storage.delete(['spaces', 'spacesPending'])
+        return { connected: false }
+      }
+      if (a.action === 'authorize') {
+        allow(client, 503, 'registration_unavailable')
+        const { pending, target } = await spacesRequest(client, current.workspace, a.write === true)
+        await this.ctx.storage.put('spacesPending', pending)
+        return { target }
+      }
+      const link = await this.ctx.storage.get<Link>('spaces')
+      const valid =
+        link && link.org === current.workspace && link.user === current.user && link.expires > Date.now()
+      if (a.action === 'status')
+        return valid ? { connected: true, write: link.write, expires: link.expires } : { connected: false }
+      allow(link && valid, 403, 'library_reconnect')
+      try {
+        return { result: await callSpaces(this.env, link, a) }
+      } catch (e) {
+        if (e instanceof Denied && ['library_reconnect', 'library_unavailable'].includes(e.code)) {
+          const still = await this.ctx.storage.get<Link>('spaces')
+          if (still?.token === link.token) await this.ctx.storage.delete('spaces')
+        }
+        throw e
+      }
+    })
+  }
+  async finishSpaces(state: string, code: string) {
+    // Check workspace access before entering the ordered code exchange. Any
+    // refresh may already take the session's concurrency lock.
+    return safe(async () => {
+      const item = await this.spaceOwner()
+      return this.ctx.blockConcurrencyWhile(async () => {
+        const current = await this.ctx.storage.get<Login>('login')
+        const pending = await this.ctx.storage.get<PendingSpaces>('spacesPending')
+        allow(
+          current &&
+            current.user === item.user &&
+            current.workspace === item.workspace &&
+            pending &&
+            pending.state === state &&
+            pending.until > Date.now(),
+          403,
+          'library_reconnect',
+        )
+        await this.ctx.storage.delete('spacesPending')
+        const link = await connectSpaces(this.env, pending, item, code)
+        await this.ctx.storage.put('spaces', link)
+        return { connected: true, write: link.write, expires: link.expires }
+      })
+    })
   }
   async begin(client: string, path: string, workspace?: string) {
     return safe(async () => {

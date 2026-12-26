@@ -1,4 +1,5 @@
 import { WorkerEntrypoint } from 'cloudflare:workers'
+import type { SpaceInput } from './library.js'
 import { workspaces, type BrowserIdentity } from './accounts.js'
 import { allow, Denied, hash, random, safe, type Env, type Credential, type Answer } from './shared.js'
 import { control, resolveToken, type GrantAction } from './grants.js'
@@ -60,6 +61,23 @@ export class PoggleAccess extends WorkerEntrypoint<Env> {
     return safe(async () => {
       const current = await identity(this.env, auth)
       return { active: current.actor.org, items: await workspaces(this.env, current.user) }
+    })
+  }
+  async library(auth: Credential, org: string, operation: SpaceInput) {
+    return safe(async () => {
+      allow(auth?.type === 'browser')
+      const browser = await session(this.env, auth.value, 'session')
+      const client =
+        operation.action === 'authorize'
+          ? unwrap(await this.env.BROWSERS.getByName('personal-registration').spacesClient())
+          : undefined
+      return unwrap(await browser.spaces(operation, org, client))
+    })
+  }
+  async finishLibrary(auth: Credential, state: string, code: string) {
+    return safe(async () => {
+      allow(auth?.type === 'browser')
+      return unwrap(await (await session(this.env, auth.value, 'session')).finishSpaces(state, code))
     })
   }
   async grants(auth: Credential, org: string, operation: GrantAction) {

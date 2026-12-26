@@ -72,7 +72,7 @@ export async function control(env: Env, identity: BrowserIdentity, a: GrantActio
   if (a.action === 'audit') {
     const { results } = await db
       .prepare(
-        'SELECT seq,actor,action,ref,occurred FROM access_events WHERE org=? AND seq<? ORDER BY seq DESC LIMIT 101',
+        "SELECT seq,actor,CASE WHEN actor='system:expiry' AND action='grant.revoked' THEN 'grant.expired' ELSE action END action,ref,occurred FROM access_events WHERE org=? AND seq<? ORDER BY seq DESC LIMIT 101",
       )
       .bind(org, a.before ?? Number.MAX_SAFE_INTEGER)
       .all<{ seq: number }>()
@@ -136,12 +136,21 @@ export async function control(env: Env, identity: BrowserIdentity, a: GrantActio
       allow(target === user, 403, 'subject_not_self')
     } else {
       const known = await env.DIRECTORY.prepare(
-        "SELECT agentId FROM agentPrincipal WHERE agentId=? AND organizationId=? AND status='active'",
+        "SELECT agentId FROM agentPrincipal WHERE agentId=? AND organizationId=? AND status='active' AND appId='govern'",
       )
         .bind(target, org)
         .first()
       allow(known, 404, 'agent_unknown')
     }
+    // The one-subject index must still protect a live enrollment under races.
+    // Release only an already-expired slot in this workspace. Keep the old
+    // grant, key and trigger-generated audit trail, even on a duplicate retry.
+    await db
+      .prepare(
+        "UPDATE project_grants SET revoked=expires,revoked_by='system:expiry' WHERE org=? AND subject=? AND expires<=? AND revoked IS NULL",
+      )
+      .bind(org, a.subject, now)
+      .run()
   }
   const id = 'pga_' + crypto.randomUUID().replaceAll('-', '')
   const secret = a.subject ? null : 'pga_' + random()
