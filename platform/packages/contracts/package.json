@@ -14,7 +14,8 @@
     "node": ">=20"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./placement": "./src/placement.ts"
   },
   "files": [
     "dist",
@@ -27,6 +28,10 @@
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
+      },
+      "./placement": {
+        "types": "./dist/placement.d.ts",
+        "default": "./dist/placement.js"
       }
     }
   },

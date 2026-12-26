@@ -2,6 +2,8 @@ import { z } from "zod";
 import { ActorType, Slug } from "./ids.js";
 import { MembershipVersion } from "./tokens.js";
 import { TeamId, TeamIds, TeamName } from "./teams.js";
+import { stableHash } from "./placement.js";
+export { stableHash };
 
 /**
  * The Admetos event envelope: CloudEvents 1.0 (JSON format) plus a fixed set
@@ -28,22 +30,6 @@ export const MAX_HOP_LIMIT = 16;
 /** Ancestors an `originchain` keeps: the newest, when a chain is longer. */
 export const MAX_ORIGIN_CHAIN_ENTRIES = MAX_HOP_LIMIT;
 const MAX_ORIGIN_CHAIN_CHARS = 8192;
-
-/**
- * Stable 64-bit hash of a string as 16 hex digits: two FNV-1a style 32-bit
- * lanes (Everest's trigger fingerprint). Not cryptographic; used where a
- * collision costs a needless refusal, never a security decision.
- */
-export function stableHash(text: string): string {
-  let h1 = 0x811c9dc5;
-  let h2 = 0x01000193;
-  for (let i = 0; i < text.length; i++) {
-    const c = text.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
-    h2 = Math.imul(h2 ^ c, 0x5bd1e995) >>> 0;
-  }
-  return `${h1.toString(16).padStart(8, "0")}${h2.toString(16).padStart(8, "0")}`;
-}
 
 /** What a hop of a causal chain is: who did what to which record. */
 export interface ChainStep {

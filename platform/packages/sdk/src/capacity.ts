@@ -1,4 +1,4 @@
-import { HOME_BITS, MAX_CELL_SPLITS } from "@admetos/contracts";
+import { HOME_BITS, MAX_CELL_SPLITS } from "@admetos/contracts/placement";
 import { geometry, type Geometry } from "./geometry.js";
 
 export interface CapacityWindow {

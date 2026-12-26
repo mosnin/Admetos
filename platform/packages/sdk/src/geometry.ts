@@ -1,4 +1,5 @@
-import { CellLayout, CellPrefix, HOME_BITS, parseUrn, stableHash } from "@admetos/contracts";
+import { HOME_BITS, cellPrefix, layoutIssue, parseUrn, stableHashLanes, type PlacementLayout } from "@admetos/contracts/placement";
+import type { CellLayout } from "@admetos/contracts";
 
 export { HOME_BITS };
 export type { CellLayout };
@@ -24,9 +25,7 @@ export interface Route extends RecordAddress {
 export function homeOf(orgId: string, subject: string): number {
   if (typeof orgId !== "string" || !orgId || orgId.length > 128 || /[\x00-\x1f\x7f]/u.test(orgId)) throw new TypeError("Invalid workspace id");
   if (typeof subject !== "string" || subject.length > 256 || !parseUrn(subject)) throw new TypeError("Expected a record URN");
-  const hash = stableHash(JSON.stringify([orgId, subject]));
-  const a = Number.parseInt(hash.slice(0, 8), 16);
-  const b = Number.parseInt(hash.slice(8), 16);
+  const [a, b] = stableHashLanes(JSON.stringify([orgId, subject]));
   let x = a ^ ((b << 13) | (b >>> 19));
   x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
   x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
@@ -48,7 +47,7 @@ function checkHome(home: number) {
   if (!Number.isInteger(home) || home < 0 || home >= 2 ** HOME_BITS) throw new RangeError("Invalid home");
 }
 
-type Layout = Readonly<Omit<CellLayout, "splits"> & { splits: readonly string[] }>;
+type Layout = PlacementLayout;
 export interface Geometry {
   readonly layout: Layout;
   readonly cellCount: number;
@@ -64,8 +63,12 @@ const SINGLE: Layout = { geometryVersion: 1, revision: 1, depth: 0, splits: [] }
 
 /** O(exceptions) configuration, O(address length + 24) per lookup, no population table. */
 export function geometry(input: Layout = SINGLE): Geometry {
-  const parsed = CellLayout.parse(input);
-  const layout = Object.freeze({ ...parsed, splits: Object.freeze(parsed.splits.sort()) });
+  const issue = layoutIssue(input);
+  if (issue) throw new TypeError(issue.message);
+  const layout = Object.freeze({
+    geometryVersion: input.geometryVersion, revision: input.revision, depth: input.depth,
+    splits: Object.freeze([...input.splits].sort()),
+  });
   const { revision, depth, splits } = layout;
   const internal = new Set(splits);
   function cell(home: number): string {
@@ -86,14 +89,14 @@ export function geometry(input: Layout = SINGLE): Geometry {
       return Object.freeze({ ...key, cell: cell(key.home), revision });
     },
     split(leaf: string) {
-      CellPrefix.parse(leaf);
+      if (!cellPrefix(leaf)) throw new TypeError("Expected a cell prefix");
       if (leaf.length === HOME_BITS || cell(parseInt(leaf.padEnd(HOME_BITS, "0"), 2)) !== leaf) {
         throw new RangeError("Expected a splittable leaf");
       }
       return change([...splits, leaf]);
     },
     merge(parent: string) {
-      CellPrefix.parse(parent);
+      if (!cellPrefix(parent)) throw new TypeError("Expected a cell prefix");
       if (!internal.has(parent) || internal.has(parent + "0") || internal.has(parent + "1")) {
         throw new RangeError("Expected two sibling leaves");
       }

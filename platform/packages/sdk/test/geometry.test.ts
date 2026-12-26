@@ -18,6 +18,29 @@ describe("v1 placement", () => {
     expect(a!.subject).not.toBe(b!.subject);
   });
 
+  it("uses the same layout validation as the public schema and never changes a supplied snapshot", () => {
+    const inputs = fc.oneof(fc.jsonValue(), fc.record({
+      geometryVersion: fc.constant(1), revision: fc.integer({ min: -1, max: 10 }),
+      depth: fc.integer({ min: -1, max: HOME_BITS + 1 }),
+      splits: fc.array(fc.oneof(fc.constantFrom("", "0", "1", "01", "11", "x"), fc.string()), { maxLength: 6 }),
+    }));
+    fc.assert(fc.property(inputs, (raw) => {
+      const parsed = CellLayout.safeParse(raw);
+      const before = JSON.stringify(raw);
+      let accepted = false;
+      try { geometry(raw as CellLayout); accepted = true; } catch {}
+      expect(accepted).toBe(parsed.success);
+      expect(JSON.stringify(raw)).toBe(before);
+    }), { seed: 20261226, numRuns: 1000 });
+    for (const raw of [
+      { ...geometry().layout, field: 2 }, { ...geometry().layout, revision: 2 ** 53 },
+      { ...geometry().layout, splits: Array(4097).fill("") },
+    ]) {
+      expect(CellLayout.safeParse(raw).success).toBe(false);
+      expect(() => geometry(raw)).toThrow();
+    }
+  });
+
   it("keeps one owner across growth, narrow changes and forward-only reversal", () => {
     const base = geometry().split("").split("0");
     const larger = base.split("01");

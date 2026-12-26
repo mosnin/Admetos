@@ -48,6 +48,7 @@ for (const part of ["contracts", "sdk", "conformance"]) {
 }
 console.log("Resolved", index, "published entry points");
 JS
+node "$guide/../../../e2e/scripts/sdk-size.mjs" "$work/consumer"
 npx --no-install tsc -p .
 node --experimental-strip-types index.ts
 
