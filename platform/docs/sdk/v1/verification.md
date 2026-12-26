@@ -1,0 +1,135 @@
+# Verification and limitations
+
+[Architecture](README.md) · [Test protocols](experiments.md) · [Operations](operations.md) · [Machine-readable results](evidence/summary.json)
+
+**26 December 2026 · preview 0.9.0 · Linux x64.** The strongest scale result is a complete placement census of one billion synthetic profiles in a single workspace. The strongest persistence result is a four-writer SQLite trial with interruption, replay and revocation controls. The strongest integration result is an in-process installation using the real Admetos services and an independent, restartable Workers fixture. They answer different questions.
+
+## Where the billion goes
+
+Each profile is `urn:admetos:demo:profile:<decimal counter>` in `org_example1`. The first counter is zero. The SDK computes every home, including the homes of inactive users. A full 24-bit histogram preserves empty coordinates. Three workers process disjoint contiguous ranges and add their integer arrays. The short run checks one worker against three for the first million. One million distinct organizations are a second comparison.
+
+| Population | Prefix groups | Empty groups | Smallest | Largest |
+|---|---:|---:|---:|---:|
+| 5, one workspace | 4,096 | 4,091 | 0 | 1 |
+| 1,000, one workspace | 4,096 | 3,204 | 0 | 3 |
+| 1,000,000, one workspace | 4,096 | 0 | 185 | 296 |
+| 1,000,000, distinct workspaces | 4,096 | 0 | 192 | 306 |
+| 1,000,000,000, one workspace | 4,096 | 0 | 242,525 | 245,818 |
+| Same billion, by home | 16,777,216 | 0 | 22 | 104 |
+| 100,000 references to one record | 4,096 | 4,095 | 0 | 100,000 |
+
+The five-member deployment should ordinarily start with **one** group. The empty groups in the comparison cost no per-group durable rows. For the billion, the mean was 244,140.625 and the busiest group held **0.687% above the mean**. The independent C++ program reproduced the complete home and group histogram digests. It also matched the first million, including every group count. The fixed cases say little about deliberately chosen or organically clustered demand.
+
+- The SDK called `homeOf` on every profile and exercised `route` before, after and after reversing a split on every 997th profile and every member of the affected prefix. All checked addresses stayed fixed. The split changed 244,247 group labels. Its children held 122,120 and 122,127. Changing a modulo divisor from 4,096 to 4,097 changed 999,755,753 labels. Neither comparison measures a physical database move.
+- The [first compiled pass](evidence/geometry-linux-x64.json) and [second pass after extracting placement](evidence/geometry-placement-v1.json) agreed on every count and histogram digest. The billion-row phases took 1,275,194 and 612,880 ms. The process high-water marks were 786,520 and 721,052 KiB. A [third pass in an offline install on Node 22.24.0](evidence/geometry-offline-node22.json) agreed on every non-timing field of the census rows. Its billion phase took 599,245 ms and the process reached 434,564 KiB. Other work and CPU scheduling differed. Use the timings to budget a repeat. They do not establish a speedup.
+- The [independent recount](evidence/geometry-crosscheck.json) gives the first million profiles 8,991 units each and the other 999 million one each. That gives 0.1% of the population 90% of the demand. Across 4,096 groups the busiest handled 2,905,876 units against a mean of 2,438,964.84. No requests were sent.
+
+## What can be fixed by subdivision
+
+The [capacity run](evidence/capacity-linux-x64.json) streams all 16,777,216 positive home counts from the independent census into the packed SDK. These ceilings illustrate decisions under a chosen load measure. They do not prescribe quotas.
+
+| Window | Ceiling | Decision | Busiest group after review |
+|---|---:|---|---:|
+| Five profiles | 8 | Keep one group | 5 |
+| One billion, equal weight | 250,000 | Review 4,095 splits, yielding 4,096 groups | 245,818 |
+| Same billion, weighted as above | 2,500,000 | Review 1,394 additional splits, yielding 5,490 groups | 2,499,995 |
+| Same weighted window with one change allowed | 2,500,000 | Hold. The minimum change exceeds the budget. | 2,905,876 unchanged |
+| All 9,990,000,000 units at one home | 2,500,000 | Hold. Even depth 24 cannot help. | 9,990,000,000 unchanged |
+
+The weighted result leaves only five units of headroom in its busiest cell. **Do not adopt that ceiling for an operating service.** Reserve spare capacity for growth, variance, faults and recovery. A busy record needs a domain-specific ordering decision or a rate limit. A busy principal can overload its directory. An overloaded physical owner needs a separate migration or a change in workload.
+
+`packages/sdk/test/capacity.test.ts` compares the planner with all 26 cuts over eight homes for each of 6,561 load vectors and checks 250 additional generated populations. `regroup.test.ts` compares admission after each change with a fresh recount over active work. Among 147,212 feasible starting configurations and transitions, 127,912 changes fit and 19,300 had to wait. A further 50,000 mixed operations check repeated homes, arbitrary releases and revision changes. Resetting the active counters during adoption would admit more work than the limit allows. `packages/conformance/test/sdk-layouts.test.ts` tests independent SQLite connections, restart, lost replies, stale updates, separate scopes and explicit reversal with a later revision.
+
+## Writes, duplicates and interruption
+
+Four worker threads opened independent SQLite connections with WAL, FULL synchronous commits and a 15 s busy timeout. One configuration used one file. The other used four, selected by the top two home bits for the whole trial. Each worker started behind a barrier. The workload used real transaction, record, receipt, erasure index and outbox code. Validation, digest computation, contention and persistence count toward the timings. Gateway, directory, network, replicas and event publication are outside this measurement.
+
+The [four paired trials](evidence/owners-paired-linux-x64.json) alternated which configuration ran first. Values below are medians of the four per-trial observations, with the low and high in parentheses. Each independent round had 20,000 new records. Percentiles were measured within each trial.
+
+| Independent records | One file | Four files |
+|---|---:|---:|
+| Calls per second | 691.21 (668.92–731.01) | 1,214.33 (1,133.66–1,262.05) |
+| p50, ms | 1.30 (1.28–1.40) | 2.05 (2.02–2.19) |
+| p95, ms | 19.91 (14.92–20.11) | 8.14 (7.25–9.83) |
+| p99, ms | 81.66 (81.59–105.40) | 21.36 (20.98–23.23) |
+
+Four files reduced tail latency and improved throughput in this workload. The median call took **longer**. Neither result predicts another host, a hot key or a remote service.
+
+Across independent writes, duplicate deliveries and version races there were **224,000 calls**. Recounting after closing the connections gave 176,000 commits, 24,000 same-receipt replays and 24,000 precondition failures. Four deliveries of one intent produced one event. Four competing version-zero writes produced one winner. Terminating a writer between statements left zero record, operation and event rows. Terminating just after commit left exactly one of each. A reader recovered the original result. Work admitted before withdrawal and regrant could not commit. These are process failures on a local filesystem. Power loss and loss of the host were not simulated.
+
+The [pre-binding trial](evidence/owners-before-intent.json), [bound-receipt trial](evidence/owners-linux-x64.json) and [first indexed trial](evidence/owners-indexed-linux-x64.json) preserve the development sequence. The first indexed measurement overlapped other compilation. The row checker was corrected to count the newly added erasure index separately from queued events. The paired trials use the corrected checker.
+
+## A real physical subdivision
+
+The [handoff run](evidence/handoff-linux-x64.json) began with a dedicated file and five records, grew to 4,102 records, committed a deletion and retained one refused notification. The source contained 4,103 operations, 4,103 queued or dead events and five local access rows. The test stopped a separate process with `SIGKILL` after staging both destinations. It interrupted another run immediately after the engine reported commit, before an application reply. The parent reopened all files and ran SQLite integrity checks.
+
+| Stop point | Parent data rows | Left | Right | Decision |
+|---|---:|---:|---:|---|
+| Before the multi-file commit | 12,313 | 0 | 0 | Parent active |
+| After the multi-file commit | 0 | 6,175 | 6,143 | Two children, five access rows in each |
+
+After two more splits, the four leaves held 1,041, 1,015, 1,026 and 1,020 records. The separate Python check reconstructed these counts and the placement of the deletion from the exact user ids. Every original row was compared by key, value, queue and time. The five access rows now occupied 20 slots. All 4,101 still-authorized original receipts were readable. Forty-six repeated calls returned the same receipt. Updating one of the two colliding records left the other's version unchanged. The new owners finished one erasure and published all 4,104 event ids including a redrive and a new change. The publisher used a local recorder.
+
+The [physical owner procedure](owners.md) uses DELETE journals and FULL or EXTRA sync. The experiment used FULL. `e2e/test/sdk-owners.test.ts` also checks both Node SQLite and `better-sqlite3` with competing decisions, schema drift, unsupported data, a missing index, malformed schedules, a stale handle and WAL refusal. The observed outcomes are for a process interruption on one local filesystem. They establish no guarantee about an actual power cut, a replica or a backup restored under the old identity.
+
+## Publisher request counts
+
+The [delivery experiment](evidence/delivery-linux-x64.json) committed 4,096 independent changes for each workload. Each trial started from a copy of the same closed SQLite files for that workload. The public publisher drained up to 100 events per sweep. The columns count **machine token and publish calls combined** against an in-process recorder. Every trial checked 8,192 individual grants and confirmed all 4,096 distinct ids in due order within each owner.
+
+| Workload | One per request | Up to 16 | Up to 100 |
+|---|---:|---:|---:|
+| One workspace on one owner | 8,192 | 572 | 82 |
+| One workspace on eight owners | 8,192 | 576 | 92 |
+| Two alternating workspaces on one owner | 8,192 | 8,192 | 8,192 |
+
+The one-workspace, one-owner trial at width 100 used 41 token requests and 41 publishes. The largest body was 43,712 bytes. The alternating run shared no requests. A single permanent refusal can affect every envelope in the request. At width 100 an operator may have to resolve 100 dead letters together. Single-event isolation remains the default.
+
+This count experiment used memory journals with sync disabled, skipped service latency and did not measure durability or downstream work. In a separate integration, the actual in-process Events service accepted two versions, lost its first reply and accepted the retry with the same ids. It queued one fan-out per id. The conformance tests additionally cover incomplete and reordered responses, per-record withdrawal, expiry while another worker makes progress and isolated redrive.
+
+## Access and participation
+
+- [Membership experiment](evidence/directory-linux-x64.json). Five thousand people and five thousand agents each visited four of 64 record partitions. Each of the 40,000 checks matched the expected decision. There were 10,000 roster rows across 64 directory partitions, zero replicated membership rows at record owners and 129 installation rows including the source. The 640,000 full-replica figure is calculated. One principal repeated 1,000 times hit one home 1,000 times. Deployment still has to pay for the lookup, trusted roster updates, clock error, expiry and loss of availability.
+- `e2e/test/demo.test.ts` exercises registration, grant, agent token exchange, list, call, a lost reply, authorized readback, event publication and removal. A reviewed edit runs once. Changing the proposed content fails. A new agent turn with the same operation observes it. The test uses local instances of Accounts, gateway, app and Events. No live model or external organization participates.
+- `e2e/test/sdk-owner.test.ts` uses Miniflare, SQLite-backed Durable Objects, private roster and record bindings, concurrent requests, pressure, a reversible split and a fresh runtime on retained storage. The local fixture cannot establish hosted latency, quotas, regional behavior or recovery guarantees.
+- The generated project runs the manifest CLI, strict applicable app checks and ten delivery cases against its publisher. Non-applicable rules are printed individually. Passing the sample establishes neither a product's access policy nor its eligibility for listing.
+
+## Model and transport checks
+
+`specs/tla/SdkCommit.tla` explored 56,601 distinct states with the checked configuration. Removing the current-grant, version, operation-key, stable-owner or atomic-event guard gave the five intended counterexamples. Four reachability checks exercised races, old work, a reversal and a lost reply. The model describes a bounded state machine. It cannot certify the implementation or the scheduling and liveness of a production system.
+
+[Wire examples](interop.json) record structural and runtime verdicts separately. Eleven of 33 cases have valid shape and fail the semantic check. Seven canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises the exported schemas on the same corpus. It does not implement every application policy. The [API inventory](api.json) includes all 34 exported entry points across the trio.
+
+[Early bundle measurements](evidence/bundles.json) use esbuild 0.28.2 with a browser ES2022 target and the installed tarballs. The home calculation took 729 minified bytes. Routing, local admission and planning together took 5,953 bytes, 2,711 gzipped, without third-party sources. The gateway, app and agent surfaces took 490,850, 570,314 and 521,151 minified bytes respectively. The [offline kit measurement](evidence/bundles-offline.json) after staged admission and the lockfile install gave 748 bytes for `homeOf` and 6,369 for routing, 2,897 gzipped. The gateway, app and agent yielded 490,850, 571,557 and 521,117 minified bytes. These are isolated imports. Measure the actual application bundle before shipping.
+
+## Reproduce
+
+Run from `platform/` with a clean checkout. Pin pnpm 10.28.0 and use Node 22.24 or Node 24, npm, Python 3 and Bash. Install Java 11+ for the pinned TLC runner. The direct SQLite experiments here used Node 24.22.3 and SQLite 3.54.1. The first run can need the network for packages and the verified TLC jar.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm sdk:check
+pnpm typecheck
+pnpm test
+bash specs/tla/run.sh SdkCommit
+bash scripts/sdk-geometry.sh > short.json
+bash scripts/sdk-directory.sh > directory.json
+bash scripts/sdk-delivery.sh > delivery.json
+bash scripts/sdk-handoff.sh > handoff.json
+bash scripts/sdk-owners.sh > owners.json
+```
+
+`pnpm sdk:check` rebuilds the packages, checks the ten schemas, declaration inventory, wire examples and independent vectors and recalculates the retained [summary](evidence/summary.json). It does not rerun the billion or the load tests. For an additional independent structural check install `jsonschema==4.26.0` in a Python environment, then run `python3 -IB scripts/sdk-schema-interop.py`. Pass a kit directory as the final argument to check the extracted files.
+
+Use an otherwise idle host for comparisons. The independent census uses a little-endian machine and a C++17 compiler. Budget at least 1 GiB for the full SDK census, additional space for package builds and enough local storage for temporary databases. Keep each output separate.
+
+```sh
+bash scripts/sdk-geometry.sh --billion > placement.json
+python3 scripts/geometry-crosscheck.py placement.json > recount.json
+bash scripts/sdk-capacity.sh > capacity.json
+bash scripts/sdk-owners.sh --full > trial-1.json
+bash scripts/sdk-owners.sh --full --reverse > trial-2.json
+bash scripts/sdk-owners.sh --full > trial-3.json
+bash scripts/sdk-owners.sh --full --reverse > trial-4.json
+```
+
+Compare integer counts, digest values, reasons for holds and receipt bindings before comparing times. Preserve raw runs, including failures. Follow [the pilot gates](operations.md) before making a capacity or availability commitment. A billion real people would also require measured sign-in, installation, membership propagation, gateway and policy capacity, physical placement, data volume, fan-out, recovery, cost and abuse controls.

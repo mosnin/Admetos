@@ -1,0 +1,24 @@
+# Field Notes
+
+Use Node 22 or later. Run `npm install --offline --ignore-scripts --no-audit --no-fund` with the complete local developer kit or `npm install` with registry access. Run `npm test` offline. It issues local person and agent tokens, checks the live tool catalog, repeats one save and verifies one event at the test bus. No workspace or paid services are needed.
+
+The optional `npm run test:owners` exercise uses SQLite on Node 22.13+ or 24. Five notes move from one temporary database to two. It checks agent replays, person reads, the retired writer and queued notifications. Keep this disposable fixture separate from your service. Only dedicated record stores with reviewed access projections qualify for that maintenance procedure. Webhook inboxes and custom rows need separate storage.
+
+- Edit `src/contract.ts` to change the object and tool definitions, scopes or policy. `npm run build` writes the discovery document to `dist/admetos-app.json`.
+- Connect `src/server.ts` to a Web Request/Response host. Supply the real issuer and a durable owner store. For a small deployment start with `sqliteStore` on one dedicated SQLite connection. Use `durableObjectStore` inside a SQLite-backed Durable Object when partitioning.
+- Provision each trusted owner through `registry.install` with the actual Accounts installation ID, the scopes granted at install and the expected local revision. Use `registry.enroll` for verified memberships and `registry.admitAgent` only for currently authorized agents. These are privileged operations. Never call them just because a bearer arrived.
+- Implement `permit` against live product policy and note access. Missing local authorization denies access. The owner checks it again during the write. Reconcile on missed events and distribute revocations to all affected owners. Suspend access while freshness is uncertain.
+- Register each declared subscription and securely persist its secret with the org, filter and local installation lifetime. Implement `lookup` as a read-only lookup of this binding. Avoid logging the secret. Route the declared webhook endpoint to `service.fetch` so the app receives membership and revocation changes. On an erasure request also clean up any identifying data you add.
+- Mount `service.fetch` at the declared MCP and well-known URLs. The sample demonstrates tools. Add the actual OAuth callback and note UI before listing the app. Update publisher, HTTPS origin, redirects and object URLs first. Keep test keys out of that process.
+- Supply confidential client credentials to `createPublisher` only on the server. Run its drain from a durable alarm or cron on every owner. Authorize operator access to dead letters separately.
+- `src/client.ts` accepts a client from `connectGateway` in `@admetos/sdk/gateway`. Provide a gateway token for the workspace. Use a distinct request id for each new operation. After an interruption read the original receipt. An absent receipt can also mean access changed or the operation is still running.
+
+## Caller and agent boundaries
+
+Use `saveNote` with a private durable caller store and a principal and workspace derived from the same verified session as the gateway token. Keep the request id stable across an interrupted save. `recoverNote` checks the original stored intention without sending the change again. Preserve pending approvals and uncertain outcomes for an authorized person to resolve.
+
+`src/agent.ts` exports `openNoteTurn`. The trusted server supplies the approved edit, credential provider, caller store, workspace and agent identity. It allows one read and one exact proposed save within a bounded turn. Changed arguments, a different note or a change in principal cannot expand that decision. The gateway and product still enforce their own rules. Give a model only the reviewed action interface. Keep the host, credentials, operation keys and approval controls private.
+
+Schedule repeated `registry.eraseReceipts` passes after erasure, including for any separate caller log. Maintain your own profile, domain, backup and event retention procedures.
+
+The example provisions test workspaces only inside `src/smoke.ts`. That fixture, its issuer and the in-memory store are for tests. Real registration, installation, access rules, retention and hosting belong to your organization.

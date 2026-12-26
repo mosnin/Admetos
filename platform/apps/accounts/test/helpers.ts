@@ -272,7 +272,7 @@ export async function follow(browser: Browser, url: string): Promise<{ url: stri
  * the console before carrying on, and picks it on /select-org (they then have
  * two spaces). Ends at consent or the callback.
  */
-export async function signUpThroughPages(env: Env, browser: Browser, pending: Pending, user: { email: string; org?: string }) {
+export async function signUpThroughPages(env: Env, browser: Browser, pending: Pick<Pending, "url">, user: { email: string; org?: string }) {
   const login = await follow(browser, pending.url);
   if (!new URL(login.url).pathname.startsWith("/login")) throw new Error(`expected login, got ${login.url}`);
   const signedIn = await signInWithCode(env, browser, user.email, { oauthQuery: queryOf(login.url) });

@@ -1,0 +1,165 @@
+{
+  "experiment": 1,
+  "node": "v24.22.3",
+  "arch": "x64",
+  "platform": "linux",
+  "homeBits": 24,
+  "layout": {
+    "geometryVersion": 1,
+    "revision": 1,
+    "depth": 12,
+    "splits": []
+  },
+  "split": "000000000000",
+  "rows": [
+    {
+      "users": 5,
+      "mode": "team",
+      "parts": 1,
+      "before": {
+        "buckets": 4096,
+        "sum": 5,
+        "empty": 4091,
+        "min": 0,
+        "max": 1,
+        "mean": 0.001220703125,
+        "stdev": 0.034917230830646,
+        "digest": "ac75e94f637d066bfd8e13ec5aac1e61fe9e5709d570f806c6e3a1501c2c1c8b"
+      },
+      "prefixChanges": 0,
+      "moduloChanges": 5,
+      "workspaceOnlyPeak": 5,
+      "elapsedMs": 7,
+      "peakRssKiB": 59352
+    },
+    {
+      "users": 1000,
+      "mode": "team",
+      "parts": 1,
+      "before": {
+        "buckets": 4096,
+        "sum": 1000,
+        "empty": 3204,
+        "min": 0,
+        "max": 3,
+        "mean": 0.244140625,
+        "stdev": 0.4915942294968579,
+        "digest": "6b22358011ff1431bc4419054272c355a59ce39b28200c384040849ecf07b12b"
+      },
+      "prefixChanges": 0,
+      "moduloChanges": 1000,
+      "workspaceOnlyPeak": 1000,
+      "elapsedMs": 11,
+      "peakRssKiB": 60512
+    },
+    {
+      "users": 1000000,
+      "mode": "team",
+      "parts": 1,
+      "before": {
+        "buckets": 4096,
+        "sum": 1000000,
+        "empty": 0,
+        "min": 185,
+        "max": 296,
+        "mean": 244.140625,
+        "stdev": 15.570459498177149,
+        "digest": "8297915953ea366f92e1f757d922687b45cbb24939307867224987ff2a56e59b"
+      },
+      "prefixChanges": 258,
+      "moduloChanges": 999742,
+      "workspaceOnlyPeak": 1000000,
+      "elapsedMs": 4269,
+      "peakRssKiB": 119348
+    },
+    {
+      "users": 1000000,
+      "mode": "team",
+      "parts": 3,
+      "before": {
+        "buckets": 4096,
+        "sum": 1000000,
+        "empty": 0,
+        "min": 185,
+        "max": 296,
+        "mean": 244.140625,
+        "stdev": 15.570459498177149,
+        "digest": "8297915953ea366f92e1f757d922687b45cbb24939307867224987ff2a56e59b"
+      },
+      "prefixChanges": 258,
+      "moduloChanges": 999742,
+      "workspaceOnlyPeak": 1000000,
+      "elapsedMs": 3252,
+      "peakRssKiB": 291060
+    },
+    {
+      "users": 1000000,
+      "mode": "dispersed",
+      "parts": 2,
+      "before": {
+        "buckets": 4096,
+        "sum": 1000000,
+        "empty": 0,
+        "min": 192,
+        "max": 306,
+        "mean": 244.140625,
+        "stdev": 15.732606032635694,
+        "digest": "653258ce8144a214e42a12917eac01c849401556d2ffd3ae3357e64b5c73ccdc"
+      },
+      "prefixChanges": 269,
+      "moduloChanges": 999731,
+      "elapsedMs": 3561,
+      "peakRssKiB": 291060
+    },
+    {
+      "users": 100000,
+      "mode": "hot",
+      "parts": 1,
+      "before": {
+        "buckets": 4096,
+        "sum": 100000,
+        "empty": 4095,
+        "min": 0,
+        "max": 100000,
+        "mean": 24.4140625,
+        "stdev": 1562.3092534937653,
+        "digest": "4756f5eca5c3c18023d671d578bd3be290b71fbb7ae2536b98409c4672f758e6"
+      },
+      "prefixChanges": 0,
+      "moduloChanges": 100000,
+      "workspaceOnlyPeak": 100000,
+      "elapsedMs": 308,
+      "peakRssKiB": 291060
+    },
+    {
+      "users": 1000000000,
+      "mode": "team",
+      "parts": 3,
+      "before": {
+        "buckets": 4096,
+        "sum": 1000000000,
+        "empty": 0,
+        "min": 242525,
+        "max": 245818,
+        "mean": 244140.625,
+        "stdev": 488.2385526331813,
+        "digest": "9f793fc7a3d4d9505e002543cc9cc3a5e7f3a1827af784f91fd497b339443086"
+      },
+      "homes": {
+        "buckets": 16777216,
+        "sum": 1000000000,
+        "empty": 0,
+        "min": 22,
+        "max": 104,
+        "mean": 59.604644775390625,
+        "stdev": 7.723059947526297,
+        "digest": "6078b9e0cc5c52f998f4cd1e43c885534bec5b7eb0dd9b32d18d31e3229669b0"
+      },
+      "prefixChanges": 244247,
+      "moduloChanges": 999755753,
+      "workspaceOnlyPeak": 1000000000,
+      "elapsedMs": 1275194,
+      "peakRssKiB": 786520
+    }
+  ]
+}

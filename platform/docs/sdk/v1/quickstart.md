@@ -1,0 +1,168 @@
+# Build an application
+
+[Architecture](README.md) · [Application protocol](protocol.md) · [Operations](operations.md)
+
+Build Field Notes first. A person reads a workspace note. An authorized agent can edit it. Both use the same manifest and typed tools. Each caller can read evidence of their own save after a lost reply.
+
+## 1. Run it outside the repository
+
+**From a prepared kit**, open the extracted directory and follow [the kit instructions](kit.md).
+
+**From source**, use a current Node 22 or 24 installation with npm, Bash and pnpm 10.28.0. Start at the repository root. Choose a fresh directory outside the pnpm workspace.
+
+```sh
+cd platform
+pnpm install --frozen-lockfile
+pnpm sdk:kit ../../admetos-kit
+cd ../../admetos-kit
+node verify.mjs
+cd field-notes
+npm ci --offline --ignore-scripts --no-fund --no-audit
+npm test
+```
+
+The kit builds all three packages, checks their API and wire schemas, packs them and runs the installed generator. Building the kit requires the pinned third-party packages from npm or a populated cache. Their archives are checked against the workspace lockfile and included in `packs/vendor/` with licences. The generated project has a lockfile and relative `file:` dependencies on its sibling `packs/`. It installs and runs offline. Move the parent directory as a unit.
+
+The test prints `One saved note, one receipt and one event.` The local issuer supplies app tokens for a person and an agent. The second identical save returns the first receipt. A test bus records one notification. The suite runs the real handlers against signed deliveries, removal, role changes and erasure. It also drives a scheduled publisher through controlled outages, rejection and redrive. The 422 and 503 log records are intentional fixtures. The final manifest check reads `dist/admetos-app.json`.
+
+Run `npm run test:owners` to exercise five notes on one physical writer, subdivide it, reopen the files and verify original receipts and events. [Physical owners](owners.md) covers the file and recovery requirements.
+
+## 2. Make the contract yours
+
+From the installed `field-notes/` directory, generate a sibling project.
+
+```sh
+npx --no-install admetos-create ../team-log --id team-log --origin https://log.example.org --packs ../packs
+cd ../team-log
+npm install --offline --ignore-scripts --no-audit --no-fund
+npm test
+```
+
+Pick a non-reserved lowercase slug, an HTTPS origin you control and a new directory. The generator writes files without installing, registering or publishing anything. With the full kit, `--packs` includes the local compiler and runtime dependencies. A packs directory with just the Admetos tarballs uses npm for external dependencies. Omitting `--packs` pins the three matching Admetos versions for an organization with a configured registry.
+
+| File in the generated application | First change |
+|---|---|
+| `src/contract.ts` | Replace the example object, title, publisher, URLs and scope set. Name one required target argument for every routed tool. |
+| `src/server.ts` | Implement `permit` with your current product permissions. Bind a durable store and a secret lookup. Enroll only verified users or agents. |
+| `src/client.ts` | Use typed gateway calls. Keep the caller's store private and stable for a workflow. |
+| `src/agent.ts` | Review the host's rule for one exact agent edit, including the target, version, content and operation id. |
+| `src/smoke.ts` | Keep the in-process issuer, synthetic enrollment and test permissions confined here. Adapt each conformance rule to the resulting app. |
+| `manifest.mjs` | Emit the discovery document from the validated contract. Run `npm run build` after each change. |
+
+To add a field such as a title, change the strict `Note` schema, the client that constructs it and the fixtures together. Supply a storage migration if data already exists. Changing a field from optional to required can break a previously accepted caller. Use [the compatibility rules](versions.md).
+
+## 3. Call tools as a person or an agent
+
+The following TypeScript blocks are checked together in the generated project's `src/` directory. In a running app these entry points belong on the server. Your authenticated host supplies the workspace slug, caller identity, private store and token provider. The gateway token must be for that caller and workspace. Keep it out of tool inputs and model context.
+
+```ts
+import { connectGateway } from "@admetos/sdk/gateway";
+import { formatUrn } from "@admetos/contracts";
+import { notes } from "./contract.js";
+import { saveNote, recoverNote, type Caller } from "./client.js";
+
+export async function notebook(
+  slug: string, caller: Caller,
+  token: (signal: AbortSignal) => Promise<string>,
+) {
+  const client = await connectGateway({ slug, token, mode: "all" });
+  const urn = (id: string) => formatUrn(notes.manifest.id, "note", id);
+  return {
+    read: (id: string) => client.call(notes, "get", { urn: urn(id) }),
+    save: (id: string, text: string, requestId: string) =>
+      saveNote(client, caller, urn(id), text, requestId),
+    check: (id: string, requestId: string) =>
+      recoverNote(client, caller, urn(id), requestId),
+  };
+}
+```
+
+Create a fresh opaque request id once per decision, for example with `crypto.randomUUID()`. Save it in the workflow **before** calling `save`. After a restart, reconstruct `notebook` with the same caller and durable store and call `check` with the original note and request id.
+
+```ts
+export async function inspectSave(
+  book: Awaited<ReturnType<typeof notebook>>,
+  noteId: string,
+  originalRequestId: string,
+) {
+  const result = await book.check(noteId, originalRequestId);
+  if (result.kind === "unknown") return "No local request record";
+  if (result.evidence?.kind === "match") {
+    return "Saved version " + result.evidence.receipt.version;
+  }
+  if (result.attempt.approval) return "Review the approval status";
+  return "Outcome unresolved";
+}
+```
+
+A match concerns a historical commit. Read the current version separately. For new writes, handle every outcome described in [the protocol](protocol.md). Use `client.tools()` only when dynamic discovery is needed. Always treat tool content as data. Preserve the `untrusted` label when using returned data in another call.
+
+### Give an agent one specific job
+
+For an independent agent use `openAgentTurn` from `@admetos/sdk/agent`. The example wrapper `openNoteTurn` restricts that agent to a preselected note and one exact edit. The trusted host supplies the authorized fields from its own workflow. A model can suggest content for review, but it cannot choose the host's permission rule. Configure a provider for short-lived agent tokens whose audience is `urn:admetos:mcp`. Use the workspace id, slug and agent id that were provisioned. No person token, app token or gateway access key is accepted by this interface.
+
+```ts
+import { openNoteTurn } from "./agent.js";
+
+export async function runReviewedEdit(
+  host: Parameters<typeof openNoteTurn>[0],
+  edit: Parameters<typeof openNoteTurn>[1],
+) {
+  const turn = await openNoteTurn(host, edit);
+  try {
+    const read = await turn.read("get", { urn: edit.urn });
+    if (read.kind !== "result") return { kind: "stopped", read } as const;
+    if (read.value.version !== edit.version) return { kind: "review_again" } as const;
+    return await turn.submit("save", edit, {
+      expectedVersion: edit.version, idempotencyKey: edit.requestId,
+    });
+  } finally {
+    turn.close();
+  }
+}
+```
+
+The host needs an agent-private persistent `store`, `token(signal)`, `orgId`, `slug`, `agentId` and `durationMs`. Include `untrusted` whenever previous inputs such as external text or memory already carry a label. Keep the request id across interruptions. After an uncertain result use `recoverNote` with the same trusted caller scope and store. Read [the agent protocol](protocol.md) before delegating a tool.
+
+## 4. Connect a host
+
+```ts
+import { sqliteStore, type SQLiteConnection } from "@admetos/sdk/storage";
+import { createService, type Host } from "./server.js";
+
+export function hostedNotes(connection: SQLiteConnection, settings: Omit<Host, "store">) {
+  const store = sqliteStore(connection);
+  const service = createService({ ...settings, store });
+  return { store, fetch: service.fetch };
+}
+```
+
+Pass a dedicated `node:sqlite` `DatabaseSync` or compatible connection. A Worker can instead create `durableObjectStore(state.storage)` inside a SQLite-backed Durable Object. Place a network boundary **before** entering a transaction. Set HTTPS routing to preserve the manifest's exact scheme, host, path and query. Forward only the declared endpoints.
+
+- Serve `GET /.well-known/admetos-app.json` and the declared MCP POST at the app host. Field Notes also routes its HTTPS webhook there.
+- Protect the credential provider and the operations that install, enroll and authorize agents. Verify origin, audience and workspace throughout. Keep agent scopes narrow and opt in only the tools an agent should see.
+- Run one bounded outbox drain and one bounded `registry.eraseReceipts` step per scheduled owner. Arrange another wake when work remains. Ongoing reconciliation and revocations are required even for quiet owners.
+- Supply an authorized secret lookup for every subscription. Bind the exact filter, workspace and current installation lifetime. A secret from an older installation cannot establish a new one.
+
+## 5. Add Sign in with Admetos for a web UI
+
+```ts
+import { signIn } from "@admetos/sdk/signin";
+import type { AtomicStore } from "@admetos/sdk/storage";
+
+export function webLogin(store: AtomicStore, clientId: string, clientSecret: string) {
+  return signIn({
+    manifest: notes.manifest, store, clientId, clientSecret,
+    redirectUri: notes.manifest.auth.redirectUris[0]!,
+    scopes: ["openid"],
+  });
+}
+```
+
+Return `await login.begin({ expectedOrgId })` from the login route. Choose the expected org from your trusted context, or omit it when workspace choice is open. At the exact callback use `await login.finish(request)`. Verify current access before creating an application session. Issue an opaque server session id and return `login.clearCookie` as a separate `Set-Cookie` header. Keep tokens, code, PKCE verifier and identity details out of browser logs and URLs. Implement session expiration, local logout and back-channel logout before adding a session to the starter. Use the existing `/auth` port for native flows.
+
+## 6. Pilot an installation
+
+Registration and installation remain separate operations. A platform operator can review the manifest at Accounts `/operator/apps`. Store the issued client secret in the backend's secret manager. A workspace owner or admin installs at `/install?app=<id>`. Obtain and validate the installation and membership data through an authorized channel before running privileged enrollment. Check the gateway catalog as a person and a permitted agent, then revoke each one and verify denial.
+
+The current kit is an offline preview. An external listing still needs a reviewed domain, real OAuth handling, product access rules, subscriptions, data rights, monitoring and capacity tests. Follow [the pilot checklist](operations.md).

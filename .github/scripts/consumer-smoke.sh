@@ -6,17 +6,30 @@
 set -euo pipefail
 tarballs="$(cd "$1" && pwd)"
 fixtures="$(cd "$2" && pwd)"
+guide="$(cd "$(dirname "$0")/../../platform/docs/sdk/v1" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-cd "$work"
+mkdir "$work/consumer"
+cd "$work/consumer"
 npm init -y >/dev/null
 npm pkg set type=module
 npm install --no-audit --no-fund --ignore-scripts \
   "$tarballs"/admetos-contracts-*.tgz "$tarballs"/admetos-sdk-*.tgz "$tarballs"/admetos-conformance-*.tgz \
-  typescript@5 >/dev/null
+  typescript@5 @types/node@22.20.8 @types/better-sqlite3@7.6.13 >/dev/null
 
 cat > index.ts <<'TS'
+import type { DatabaseSync } from "node:sqlite";
+import type BetterSQLite from "better-sqlite3";
+import { openOwner, type OwnerBinding } from "@admetos/sdk/owners";
+import { sqliteStore } from "@admetos/sdk/storage";
 import { AppManifest } from "@admetos/contracts";
+// Both published overload sets must fit without a cast, even outside the workspace.
+function verifyDrivers(builtin: DatabaseSync, native: BetterSQLite.Database, binding: OwnerBinding) {
+  sqliteStore(builtin);
+  sqliteStore(native);
+  openOwner(builtin, binding);
+  openOwner(native, binding);
+}
 import { checkManifest } from "@admetos/sdk";
 import { admetosVerifier } from "@admetos/sdk/auth";
 import { createEvent } from "@admetos/sdk/events";
@@ -29,6 +42,24 @@ TS
 cat > tsconfig.json <<'JSON'
 { "compilerOptions": { "target": "ES2022", "module": "NodeNext", "moduleResolution": "NodeNext", "strict": true, "noEmit": true, "lib": ["ES2022", "DOM"] }, "include": ["index.ts"] }
 JSON
+# Check the complete published export map in both the Node resolver and the TypeScript compiler.
+node --input-type=module <<'JS'
+import assert from "node:assert/strict";
+import { appendFileSync, readFileSync } from "node:fs";
+import { SDK_VERSION } from "@admetos/sdk/app";
+let index = 0;
+for (const part of ["contracts", "sdk", "conformance"]) {
+  const pkg = JSON.parse(readFileSync("./node_modules/@admetos/" + part + "/package.json", "utf8"));
+  assert.equal(pkg.version, SDK_VERSION);
+  for (const entry of Object.keys(pkg.exports)) {
+    const name = pkg.name + entry.slice(1);
+    await import(name);
+    appendFileSync("index.ts", "import * as entry" + index++ + " from " + JSON.stringify(name) + ";\n");
+  }
+}
+console.log("Resolved", index, "published entry points");
+JS
+node "$guide/../../../e2e/scripts/sdk-size.mjs" "$work/consumer"
 npx --no-install tsc -p .
 node --experimental-strip-types index.ts
 
@@ -37,4 +68,49 @@ if npx --no-install admetos-conformance "$fixtures/invalid-app.json"; then
   echo "an invalid manifest passed the CLI" >&2
   exit 1
 fi
+# The generated app has no access to this consumer's node_modules.
+create="$work/consumer/node_modules/.bin/admetos-create"
+"$create" "$work/field-notes" --origin https://notes.example.org --packs "$tarballs"
+printf 'keep\n' > "$work/field-notes/untouched"
+if "$create" "$work/field-notes" || "$create" "$work/bad" --id accounts || "$create" "$work/bad" --origin http://example.org; then
+  echo "invalid or existing project accepted" >&2
+  exit 1
+fi
+test "$(cat "$work/field-notes/untouched")" = keep
+test ! -e "$work/bad"
+cd "$work/field-notes"
+npm install --no-audit --no-fund --ignore-scripts >/dev/null
+npm test
+# Compile the examples readers copy from the guide using only the packed declarations.
+node --input-type=module - "$guide" <<'JS'
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+for (const [name, count] of [["quickstart", 5], ["geometry", 4], ["operations", 1], ["owners", 3]]) {
+  const doc = readFileSync(process.argv[2] + "/" + name + ".md", "utf8");
+  const examples = [...doc.matchAll(/^```ts\n([\s\S]*?)^```$/gm)];
+  assert(examples.length >= count, "Missing examples in " + name);
+  writeFileSync("src/" + name + ".ts", examples.map(m => m[1]).join("\n"), { flag: "wx" });
+}
+JS
+npx --no-install tsc -p .
+node dist/geometry.js
+node --input-type=module <<'JS'
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const m = JSON.parse(readFileSync("dist/admetos-app.json", "utf8"));
+assert.equal(m.id, "field-notes");
+assert.equal(m.publisher.firstParty, false);
+assert.equal(m.mcp.url, "https://notes.example.org/mcp");
+assert.deepEqual(m.mcp.tools.map(t => t.name), ["get", "receipt", "save"]);
+JS
+# Check a relocatable, cold install without giving the starter an npm registry.
+# Build the kit's vendor directory separately so release artifacts stay untouched.
+mkdir "$work/packs"
+cp "$tarballs"/admetos-*.tgz "$work/packs/"
+node "$guide/../../../scripts/sdk-vendor.mjs" "$work/packs/vendor"
+"$create" "$work/offline-notes" --packs "$work/packs"
+cd "$work/offline-notes"
+npm install --offline --cache "$work/empty-cache" --ignore-scripts --no-fund --no-audit
+npm test
+npm run test:owners
 echo "consumer smoke passed"

@@ -1,0 +1,100 @@
+import { z } from "zod";
+import { CellLayout } from "./geometry.js";
+import { AgentId, AppId, Slug } from "./ids.js";
+import { MemberRole, MembershipVersion } from "./tokens.js";
+import { TeamIds } from "./teams.js";
+import { Scope } from "./scopes.js";
+import { ObjectUrn } from "./objects.js";
+import { Sha256Ref, ToolName } from "./policy.js";
+
+/** The gateway accepts the same alphabet at IDEMPOTENCY_META. A key never grants access. */
+export const OperationKey = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/);
+
+/** Reviewed layout in a private product control store. An audit reference alone carries no authority. */
+export const LayoutEntry = z.strictObject({
+  entryVersion: z.literal(1),
+  appId: AppId,
+  domain: Slug,
+  reference: OperationKey,
+  recordedAt: z.string().datetime(),
+  layout: CellLayout,
+});
+export type LayoutEntry = z.infer<typeof LayoutEntry>;
+
+/**
+ * A product's authorization stamp. The installation identifies one lifetime,
+ * the revision all locally relevant access changes within that lifetime.
+ * Mint and compare at the owner. Never derive this stamp from a caller header.
+ */
+export const GrantRevision = z.strictObject({
+  installationId: z.string().min(1).max(200),
+  revision: z.number().int().positive(),
+});
+export type GrantRevision = z.infer<typeof GrantRevision>;
+
+/** Private replication between a product's own trusted installation directory and its owners. */
+export const InstallationSnapshot = z.strictObject({
+  snapshotVersion: z.literal(1),
+  appId: AppId,
+  orgId: z.string().min(1).max(128),
+  observedAt: z.number().int().nonnegative(),
+  expiresAt: z.number().int().positive(),
+  installation: z.strictObject({
+    accountsId: z.string().min(1).max(128),
+    grant: GrantRevision,
+    scopes: z.array(Scope).min(1).max(128),
+    status: z.enum(["active", "removed", "deleted"]),
+    /** Earliest accepted token iat in seconds. Observation and expiry use milliseconds. */
+    validFrom: z.number().int().nonnegative(),
+  }),
+}).refine((s) => s.expiresAt > s.observedAt && s.expiresAt - s.observedAt <= 60_000,
+  "Use a positive snapshot lifetime of at most 60 seconds");
+export type InstallationSnapshot = z.infer<typeof InstallationSnapshot>;
+
+/** One live question between authenticated private services. All token times use seconds. */
+export const PrincipalQuery = z.strictObject({
+  queryVersion: z.literal(1),
+  nonce: z.string().uuid(),
+  appId: AppId,
+  orgId: z.string().min(1).max(128),
+  issuedAt: z.number().int().nonnegative(),
+  expiresAt: z.number().int().positive(),
+  keyId: z.string().min(1).max(256).optional(),
+  actor: z.discriminatedUnion("kind", [
+    z.strictObject({
+      kind: z.literal("person"), id: z.string().min(1).max(128),
+      role: MemberRole, teams: TeamIds, membershipVersion: MembershipVersion.optional(),
+    }),
+    z.strictObject({ kind: z.literal("agent"), id: AgentId }),
+  ]),
+}).refine((q) => q.issuedAt < q.expiresAt, "Expected an unexpired credential interval");
+export type PrincipalQuery = z.infer<typeof PrincipalQuery>;
+
+export const MAX_DIRECTORY_AGE_MS = 5_000;
+/** A private, request-bound answer. It cannot be presented by a caller as a credential. Times use ms. */
+export const PrincipalDecision = z.strictObject({
+  decisionVersion: z.literal(1),
+  queryHash: Sha256Ref,
+  grant: GrantRevision,
+  checkedAt: z.number().int().nonnegative(),
+  validUntil: z.number().int().positive(),
+}).refine((d) => d.validUntil > d.checkedAt && d.validUntil - d.checkedAt <= MAX_DIRECTORY_AGE_MS,
+  "Expected a positive directory window of at most five seconds");
+export type PrincipalDecision = z.infer<typeof PrincipalDecision>;
+
+/** Evidence of a single local record commit. It says nothing about current state or delivery. */
+export const RecordReceipt = z.strictObject({
+  receiptVersion: z.literal(1),
+  id: z.string().min(8).max(128),
+  orgId: z.string().min(1).max(128),
+  subject: ObjectUrn,
+  tool: ToolName,
+  principal: z.strictObject({ kind: z.enum(["person", "agent"]), id: z.string().min(1).max(200) }),
+  argumentsHash: Sha256Ref,
+  /** Binds the actor, record, tool, arguments, key, expected version and conditional tag. */
+  requestHash: Sha256Ref,
+  version: z.number().int().positive(),
+  committedAt: z.string().datetime(),
+  eventId: z.string().min(8).max(128).optional(),
+});
+export type RecordReceipt = z.infer<typeof RecordReceipt>;

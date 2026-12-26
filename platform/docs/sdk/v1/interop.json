@@ -1,0 +1,969 @@
+{
+  "fixtureVersion": 1,
+  "contracts": [
+    {
+      "name": "public manifest",
+      "schema": "admetos.app.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "manifestVersion": 1,
+        "id": "demo",
+        "name": "Demo",
+        "description": "A demo app.",
+        "homepage": "https://demo.example",
+        "publisher": {
+          "name": "Demo Co",
+          "url": "https://demo.example"
+        },
+        "auth": {
+          "redirectUris": [
+            "https://demo.example/cb"
+          ],
+          "backchannelLogoutUri": "https://demo.example/logout",
+          "scopes": [
+            "openid",
+            "events:subscribe"
+          ]
+        },
+        "events": {
+          "subscribes": [
+            {
+              "filter": "com.admetos.operate.*",
+              "endpoint": "https://demo.example/hooks"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "unsupported manifest version",
+      "schema": "admetos.app.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "manifestVersion": 99,
+        "id": "demo",
+        "name": "Demo",
+        "description": "A demo app.",
+        "homepage": "https://demo.example",
+        "publisher": {
+          "name": "Demo Co",
+          "url": "https://demo.example"
+        },
+        "auth": {
+          "redirectUris": [
+            "https://demo.example/cb"
+          ],
+          "backchannelLogoutUri": "https://demo.example/logout",
+          "scopes": [
+            "openid",
+            "events:subscribe"
+          ]
+        },
+        "events": {
+          "subscribes": [
+            {
+              "filter": "com.admetos.operate.*",
+              "endpoint": "https://demo.example/hooks"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "saved record notification",
+      "schema": "event.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "specversion": "1.0",
+        "id": "01MAT5T7VEHT24QBJ3PMNSR7B5",
+        "source": "adm://demo",
+        "orgid": "org_example1",
+        "type": "com.admetos.demo.profile.changed",
+        "time": "2026-12-26T21:58:51.502Z",
+        "subject": "urn:admetos:demo:profile:1",
+        "datacontenttype": "application/json",
+        "data": {
+          "version": 1
+        },
+        "actortype": "system",
+        "actorid": "demo",
+        "idempotencykey": "sdk.01MAT5T7VEHT24QBJ3PMNSR7B5"
+      }
+    },
+    {
+      "name": "unsupported event version",
+      "schema": "event.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "specversion": "9.0",
+        "id": "01MAT5T7VEHT24QBJ3PMNSR7B5",
+        "source": "adm://demo",
+        "orgid": "org_example1",
+        "type": "com.admetos.demo.profile.changed",
+        "time": "2026-12-26T21:58:51.502Z",
+        "subject": "urn:admetos:demo:profile:1",
+        "datacontenttype": "application/json",
+        "data": {
+          "version": 1
+        },
+        "actortype": "system",
+        "actorid": "demo",
+        "idempotencykey": "sdk.01MAT5T7VEHT24QBJ3PMNSR7B5"
+      }
+    },
+    {
+      "name": "nonuniform layout",
+      "schema": "cell-layout.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "geometryVersion": 1,
+        "revision": 8,
+        "depth": 1,
+        "splits": [
+          "0",
+          "01"
+        ]
+      }
+    },
+    {
+      "name": "past the last cell bit",
+      "schema": "cell-layout.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "geometryVersion": 1,
+        "revision": 8,
+        "depth": 25,
+        "splits": []
+      }
+    },
+    {
+      "name": "orphaned prefix",
+      "schema": "cell-layout.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "geometryVersion": 1,
+        "revision": 8,
+        "depth": 1,
+        "splits": [
+          "01"
+        ]
+      }
+    },
+    {
+      "name": "duplicate prefix",
+      "schema": "cell-layout.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "geometryVersion": 1,
+        "revision": 8,
+        "depth": 1,
+        "splits": [
+          "0",
+          "0"
+        ]
+      }
+    },
+    {
+      "name": "reviewed grouping",
+      "schema": "layout-entry.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "entryVersion": 1,
+        "appId": "demo",
+        "domain": "production",
+        "reference": "review-08",
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "layout": {
+          "geometryVersion": 1,
+          "revision": 8,
+          "depth": 1,
+          "splits": [
+            "0",
+            "01"
+          ]
+        }
+      }
+    },
+    {
+      "name": "invalid review reference",
+      "schema": "layout-entry.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "entryVersion": 1,
+        "appId": "demo",
+        "domain": "production",
+        "reference": "free text",
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "layout": {
+          "geometryVersion": 1,
+          "revision": 8,
+          "depth": 1,
+          "splits": [
+            "0",
+            "01"
+          ]
+        }
+      }
+    },
+    {
+      "name": "entry with a missing ancestor",
+      "schema": "layout-entry.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "entryVersion": 1,
+        "appId": "demo",
+        "domain": "production",
+        "reference": "review-08",
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "layout": {
+          "geometryVersion": 1,
+          "revision": 8,
+          "depth": 1,
+          "splits": [
+            "01"
+          ]
+        }
+      }
+    },
+    {
+      "name": "sixty second installation observation",
+      "schema": "installation-snapshot.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "snapshotVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "observedAt": 1798243200000,
+        "expiresAt": 1798243260000,
+        "installation": {
+          "accountsId": "ins_example",
+          "grant": {
+            "installationId": "00000000-1111-4222-8333-444444444444",
+            "revision": 7
+          },
+          "scopes": [
+            "context:read"
+          ],
+          "status": "active",
+          "validFrom": 1798243200
+        }
+      }
+    },
+    {
+      "name": "unknown installation version",
+      "schema": "installation-snapshot.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "snapshotVersion": 2,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "observedAt": 1798243200000,
+        "expiresAt": 1798243260000,
+        "installation": {
+          "accountsId": "ins_example",
+          "grant": {
+            "installationId": "00000000-1111-4222-8333-444444444444",
+            "revision": 7
+          },
+          "scopes": [
+            "context:read"
+          ],
+          "status": "active",
+          "validFrom": 1798243200
+        }
+      }
+    },
+    {
+      "name": "expired at issue",
+      "schema": "installation-snapshot.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "snapshotVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "observedAt": 1798243200000,
+        "expiresAt": 1798243200000,
+        "installation": {
+          "accountsId": "ins_example",
+          "grant": {
+            "installationId": "00000000-1111-4222-8333-444444444444",
+            "revision": 7
+          },
+          "scopes": [
+            "context:read"
+          ],
+          "status": "active",
+          "validFrom": 1798243200
+        }
+      }
+    },
+    {
+      "name": "sixty seconds plus one millisecond",
+      "schema": "installation-snapshot.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "snapshotVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "observedAt": 1798243200000,
+        "expiresAt": 1798243260001,
+        "installation": {
+          "accountsId": "ins_example",
+          "grant": {
+            "installationId": "00000000-1111-4222-8333-444444444444",
+            "revision": 7
+          },
+          "scopes": [
+            "context:read"
+          ],
+          "status": "active",
+          "validFrom": 1798243200
+        }
+      }
+    },
+    {
+      "name": "person question",
+      "schema": "principal-query.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "queryVersion": 1,
+        "nonce": "067f8422-0f45-4414-a973-d215996c110e",
+        "appId": "demo",
+        "orgId": "org_example1",
+        "issuedAt": 1798243200,
+        "expiresAt": 1798243500,
+        "keyId": "test-issuer-key",
+        "actor": {
+          "kind": "person",
+          "id": "usr_00000001",
+          "membershipVersion": 5,
+          "role": "member",
+          "teams": []
+        }
+      }
+    },
+    {
+      "name": "agent question",
+      "schema": "principal-query.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "queryVersion": 1,
+        "nonce": "067f8422-0f45-4414-a973-d215996c110e",
+        "appId": "demo",
+        "orgId": "org_example1",
+        "issuedAt": 1798243200,
+        "expiresAt": 1798243500,
+        "keyId": "test-issuer-key",
+        "actor": {
+          "kind": "agent",
+          "id": "agt_test0001"
+        }
+      }
+    },
+    {
+      "name": "wrong agent identity type",
+      "schema": "principal-query.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "queryVersion": 1,
+        "nonce": "067f8422-0f45-4414-a973-d215996c110e",
+        "appId": "demo",
+        "orgId": "org_example1",
+        "issuedAt": 1798243200,
+        "expiresAt": 1798243500,
+        "keyId": "test-issuer-key",
+        "actor": {
+          "kind": "agent",
+          "id": "usr_00000001"
+        }
+      }
+    },
+    {
+      "name": "reversed token interval",
+      "schema": "principal-query.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "queryVersion": 1,
+        "nonce": "067f8422-0f45-4414-a973-d215996c110e",
+        "appId": "demo",
+        "orgId": "org_example1",
+        "issuedAt": 1798243200,
+        "expiresAt": 1798243199,
+        "keyId": "test-issuer-key",
+        "actor": {
+          "kind": "person",
+          "id": "usr_00000001",
+          "membershipVersion": 5,
+          "role": "member",
+          "teams": []
+        }
+      }
+    },
+    {
+      "name": "bound directory observation",
+      "schema": "principal-decision.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "decisionVersion": 1,
+        "queryHash": "sha256:a21958f09c70aca3f350ea8e0f8f4597183808657d400c04e26520f1826e41b3",
+        "grant": {
+          "installationId": "00000000-1111-4222-8333-444444444444",
+          "revision": 7
+        },
+        "checkedAt": 1798243200000,
+        "validUntil": 1798243205000
+      }
+    },
+    {
+      "name": "invalid query reference",
+      "schema": "principal-decision.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "decisionVersion": 1,
+        "queryHash": "missing",
+        "grant": {
+          "installationId": "00000000-1111-4222-8333-444444444444",
+          "revision": 7
+        },
+        "checkedAt": 1798243200000,
+        "validUntil": 1798243205000
+      }
+    },
+    {
+      "name": "five seconds plus one millisecond",
+      "schema": "principal-decision.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "decisionVersion": 1,
+        "queryHash": "sha256:a21958f09c70aca3f350ea8e0f8f4597183808657d400c04e26520f1826e41b3",
+        "grant": {
+          "installationId": "00000000-1111-4222-8333-444444444444",
+          "revision": 7
+        },
+        "checkedAt": 1798243200000,
+        "validUntil": 1798243205001
+      }
+    },
+    {
+      "name": "root writer",
+      "schema": "owner-binding.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "ownerVersion": 1,
+        "geometryVersion": 1,
+        "appId": "demo",
+        "treeId": "11111111-2222-4333-8444-555555555555",
+        "ownerId": "11111111-2222-4333-8444-555555555555",
+        "prefix": ""
+      }
+    },
+    {
+      "name": "nonbinary owner prefix",
+      "schema": "owner-binding.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "ownerVersion": 1,
+        "geometryVersion": 1,
+        "appId": "demo",
+        "treeId": "11111111-2222-4333-8444-555555555555",
+        "ownerId": "22222222-2222-4222-8222-222222222222",
+        "prefix": "2"
+      }
+    },
+    {
+      "name": "a child claims the root identity",
+      "schema": "owner-binding.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "ownerVersion": 1,
+        "geometryVersion": 1,
+        "appId": "demo",
+        "treeId": "11111111-2222-4333-8444-555555555555",
+        "ownerId": "11111111-2222-4333-8444-555555555555",
+        "prefix": "0"
+      }
+    },
+    {
+      "name": "committed physical subdivision",
+      "schema": "owner-split.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "splitVersion": 1,
+        "parent": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "11111111-2222-4333-8444-555555555555",
+          "prefix": ""
+        },
+        "left": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "22222222-2222-4222-8222-222222222222",
+          "prefix": "0"
+        },
+        "right": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "33333333-3333-4333-8333-333333333333",
+          "prefix": "1"
+        },
+        "review": {
+          "reference": "maintenance-5",
+          "maxRows": 50,
+          "maxSharedRows": 4
+        },
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "counts": {
+          "parent": 48,
+          "shared": 3,
+          "left": 23,
+          "right": 28
+        }
+      }
+    },
+    {
+      "name": "unsupported physical subdivision",
+      "schema": "owner-split.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "splitVersion": 2,
+        "parent": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "11111111-2222-4333-8444-555555555555",
+          "prefix": ""
+        },
+        "left": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "22222222-2222-4222-8222-222222222222",
+          "prefix": "0"
+        },
+        "right": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "33333333-3333-4333-8333-333333333333",
+          "prefix": "1"
+        },
+        "review": {
+          "reference": "maintenance-5",
+          "maxRows": 50,
+          "maxSharedRows": 4
+        },
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "counts": {
+          "parent": 48,
+          "shared": 3,
+          "left": 23,
+          "right": 28
+        }
+      }
+    },
+    {
+      "name": "overlapping child writers",
+      "schema": "owner-split.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "splitVersion": 1,
+        "parent": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "11111111-2222-4333-8444-555555555555",
+          "prefix": ""
+        },
+        "left": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "22222222-2222-4222-8222-222222222222",
+          "prefix": "0"
+        },
+        "right": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "33333333-3333-4333-8333-333333333333",
+          "prefix": "0"
+        },
+        "review": {
+          "reference": "maintenance-5",
+          "maxRows": 50,
+          "maxSharedRows": 4
+        },
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "counts": {
+          "parent": 48,
+          "shared": 3,
+          "left": 23,
+          "right": 28
+        }
+      }
+    },
+    {
+      "name": "missing copied row",
+      "schema": "owner-split.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "splitVersion": 1,
+        "parent": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "11111111-2222-4333-8444-555555555555",
+          "prefix": ""
+        },
+        "left": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "22222222-2222-4222-8222-222222222222",
+          "prefix": "0"
+        },
+        "right": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "33333333-3333-4333-8333-333333333333",
+          "prefix": "1"
+        },
+        "review": {
+          "reference": "maintenance-5",
+          "maxRows": 50,
+          "maxSharedRows": 4
+        },
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "counts": {
+          "parent": 48,
+          "shared": 3,
+          "left": 23,
+          "right": 27
+        }
+      }
+    },
+    {
+      "name": "outside shared row review",
+      "schema": "owner-split.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "splitVersion": 1,
+        "parent": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "11111111-2222-4333-8444-555555555555",
+          "prefix": ""
+        },
+        "left": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "22222222-2222-4222-8222-222222222222",
+          "prefix": "0"
+        },
+        "right": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "33333333-3333-4333-8333-333333333333",
+          "prefix": "1"
+        },
+        "review": {
+          "reference": "maintenance-5",
+          "maxRows": 50,
+          "maxSharedRows": 2
+        },
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "counts": {
+          "parent": 48,
+          "shared": 3,
+          "left": 23,
+          "right": 28
+        }
+      }
+    },
+    {
+      "name": "committed record after restart",
+      "schema": "record-receipt.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "receiptVersion": 1,
+        "id": "rec_01MAT5T7VE8QV15WQYPG4993E1",
+        "orgId": "org_example1",
+        "subject": "urn:admetos:demo:profile:1",
+        "tool": "save",
+        "principal": {
+          "kind": "person",
+          "id": "usr_0000000001"
+        },
+        "argumentsHash": "sha256:f9f15e439fce787381921b842d517a5f402af0361a082b887d0716e5695e3e8c",
+        "requestHash": "sha256:ab18a14f3ca3e9d0c0bfb7162092997c69ff5fa5709c28f1d40c30b2d819ba1d",
+        "version": 1,
+        "committedAt": "2026-12-26T21:58:51.502Z",
+        "eventId": "01MAT5T7VEHT24QBJ3PMNSR7B5"
+      }
+    },
+    {
+      "name": "version zero is not a commit",
+      "schema": "record-receipt.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "receiptVersion": 1,
+        "id": "rec_01MAT5T7VE8QV15WQYPG4993E1",
+        "orgId": "org_example1",
+        "subject": "urn:admetos:demo:profile:1",
+        "tool": "save",
+        "principal": {
+          "kind": "person",
+          "id": "usr_0000000001"
+        },
+        "argumentsHash": "sha256:f9f15e439fce787381921b842d517a5f402af0361a082b887d0716e5695e3e8c",
+        "requestHash": "sha256:ab18a14f3ca3e9d0c0bfb7162092997c69ff5fa5709c28f1d40c30b2d819ba1d",
+        "version": 0,
+        "committedAt": "2026-12-26T21:58:51.502Z",
+        "eventId": "01MAT5T7VEHT24QBJ3PMNSR7B5"
+      }
+    },
+    {
+      "name": "legacy evidence without request binding",
+      "schema": "record-receipt.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "receiptVersion": 1,
+        "id": "rec_01MAT5T7VE8QV15WQYPG4993E1",
+        "orgId": "org_example1",
+        "subject": "urn:admetos:demo:profile:1",
+        "tool": "save",
+        "principal": {
+          "kind": "person",
+          "id": "usr_0000000001"
+        },
+        "argumentsHash": "sha256:f9f15e439fce787381921b842d517a5f402af0361a082b887d0716e5695e3e8c",
+        "version": 1,
+        "committedAt": "2026-12-26T21:58:51.502Z",
+        "eventId": "01MAT5T7VEHT24QBJ3PMNSR7B5"
+      }
+    }
+  ],
+  "json": [
+    {
+      "name": "argument snapshot",
+      "value": {
+        "urn": "urn:admetos:demo:profile:1",
+        "title": "titletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitle"
+      },
+      "canonical": "{\"title\":\"titletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitle\",\"urn\":\"urn:admetos:demo:profile:1\"}",
+      "digest": "sha256:f9f15e439fce787381921b842d517a5f402af0361a082b887d0716e5695e3e8c"
+    },
+    {
+      "name": "record request",
+      "value": {
+        "protocol": "admetos.record.request.v1",
+        "orgId": "org_example1",
+        "subject": "urn:admetos:demo:profile:1",
+        "principal": {
+          "kind": "person",
+          "id": "usr_0000000001"
+        },
+        "tool": "save",
+        "argumentsHash": "sha256:f9f15e439fce787381921b842d517a5f402af0361a082b887d0716e5695e3e8c",
+        "idempotencyKey": "original",
+        "version": 1,
+        "ifMatch": null
+      },
+      "canonical": "{\"argumentsHash\":\"sha256:f9f15e439fce787381921b842d517a5f402af0361a082b887d0716e5695e3e8c\",\"idempotencyKey\":\"original\",\"ifMatch\":null,\"orgId\":\"org_example1\",\"principal\":{\"id\":\"usr_0000000001\",\"kind\":\"person\"},\"protocol\":\"admetos.record.request.v1\",\"subject\":\"urn:admetos:demo:profile:1\",\"tool\":\"save\",\"version\":1}",
+      "digest": "sha256:ab18a14f3ca3e9d0c0bfb7162092997c69ff5fa5709c28f1d40c30b2d819ba1d"
+    },
+    {
+      "name": "private principal query",
+      "value": {
+        "queryVersion": 1,
+        "nonce": "067f8422-0f45-4414-a973-d215996c110e",
+        "appId": "demo",
+        "orgId": "org_example1",
+        "issuedAt": 1798243200,
+        "expiresAt": 1798243500,
+        "keyId": "test-issuer-key",
+        "actor": {
+          "kind": "person",
+          "id": "usr_00000001",
+          "membershipVersion": 5,
+          "role": "member",
+          "teams": []
+        }
+      },
+      "canonical": "{\"actor\":{\"id\":\"usr_00000001\",\"kind\":\"person\",\"membershipVersion\":5,\"role\":\"member\",\"teams\":[]},\"appId\":\"demo\",\"expiresAt\":1798243500,\"issuedAt\":1798243200,\"keyId\":\"test-issuer-key\",\"nonce\":\"067f8422-0f45-4414-a973-d215996c110e\",\"orgId\":\"org_example1\",\"queryVersion\":1}",
+      "digest": "sha256:a21958f09c70aca3f350ea8e0f8f4597183808657d400c04e26520f1826e41b3"
+    },
+    {
+      "name": "JSON scalar spelling",
+      "value": [
+        null,
+        true,
+        false,
+        1e-7,
+        0.000001,
+        1.2,
+        1e+21,
+        9007199254740991
+      ],
+      "canonical": "[null,true,false,1e-7,0.000001,1.2,1e+21,9007199254740991]",
+      "digest": "sha256:6701e004e937122ba99badf98e389fa450e7cd451fea80bf765c4d3a9a0b0e20"
+    },
+    {
+      "name": "UTF-16 property order",
+      "value": {
+        "": "BMP",
+        "𐀀": "supplementary",
+        "a": {
+          "z": 1,
+          "é": 2
+        }
+      },
+      "canonical": "{\"a\":{\"z\":1,\"é\":2},\"𐀀\":\"supplementary\",\"\":\"BMP\"}",
+      "digest": "sha256:6562e6f69af5126156d508928cf784fd1e80181917bba858d2474d13d68cf573"
+    },
+    {
+      "name": "escaping and distinct normalization",
+      "value": [
+        "é",
+        "é",
+        "𝄞",
+        "\n\t\r",
+        "\"",
+        "\\",
+        "\u0000"
+      ],
+      "canonical": "[\"é\",\"é\",\"𝄞\",\"\\n\\t\\r\",\"\\\"\",\"\\\\\",\"\\u0000\"]",
+      "digest": "sha256:3a4ebe138160e6d8f32dfdffa8f1ba6e1a064162d0745ca002f53bad5cde5779"
+    },
+    {
+      "name": "ordered values",
+      "value": {
+        "z": [
+          3,
+          2,
+          1
+        ],
+        "a": {
+          "b": false,
+          "a": "東京"
+        }
+      },
+      "canonical": "{\"a\":{\"a\":\"東京\",\"b\":false},\"z\":[3,2,1]}",
+      "digest": "sha256:2dcc92ba0e70ebe9b331d579da535cd899dd5b71e9474f616722a386e6edd657"
+    }
+  ],
+  "placement": [
+    {
+      "orgId": "org_example1",
+      "subject": "urn:admetos:demo:profile:0",
+      "home": 7557636,
+      "name": "v1/735204",
+      "cell": "011100110101"
+    },
+    {
+      "orgId": "org_example1",
+      "subject": "urn:admetos:demo:profile:999999999",
+      "home": 6543108,
+      "name": "v1/63d704",
+      "cell": "011000111101"
+    },
+    {
+      "orgId": "org_example2",
+      "subject": "urn:admetos:demo:profile:0",
+      "home": 12520781,
+      "name": "v1/bf0d4d",
+      "cell": "101111110000"
+    },
+    {
+      "orgId": "org_example1",
+      "subject": "urn:admetos:work:profile:0",
+      "home": 3011156,
+      "name": "v1/2df254",
+      "cell": "001011011111"
+    },
+    {
+      "orgId": "a\"b\\c",
+      "subject": "urn:admetos:ab:task:_.~-",
+      "home": 387061,
+      "name": "v1/05e7f5",
+      "cell": "000001011110"
+    },
+    {
+      "orgId": "café𐐷",
+      "subject": "urn:admetos:xx:note:21",
+      "home": 14137938,
+      "name": "v1/d7ba52",
+      "cell": "110101111011"
+    },
+    {
+      "orgId": "org_example1",
+      "subject": "urn:admetos:demo:profile:3642",
+      "home": 2711759,
+      "name": "v1/2960cf",
+      "cell": "001010010110"
+    },
+    {
+      "orgId": "org_example1",
+      "subject": "urn:admetos:demo:profile:6899",
+      "home": 2711759,
+      "name": "v1/2960cf",
+      "cell": "001010010110"
+    }
+  ]
+}

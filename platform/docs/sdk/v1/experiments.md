@@ -1,0 +1,271 @@
+# Application SDK experiments · v1
+
+Protocol recorded 2026-12-26 before the runs. Base tree `7b600ce`.
+The unit of scale is an independently addressable record in a workspace.
+The unit of correctness is an authorized operation at its owner. Both matter.
+
+## Reject a candidate on any of these observations
+
+1. Any change in a record's durable home, exact key or owner receipt across a split, merge, retry or principal change. A change in the load group is expected only within the affected prefix.
+2. A repeated command mutates a second time, an operation key with changed intent replays success, or a superseded grant commits. Check two racing writes and a withdrawal followed by a grant of the same scope. Preserve the failing history of a control without the revision check.
+3. Dispatch resumes on a deadline, ambiguous answer, missing permission, or policy receipt alone. Count sends at the receiver. Distinguish a refusal before send, a pending request, an uncertain outcome, and a confirmed record mutation.
+4. One tenant takes all available slots despite an explicit smaller tenant cap, or finished requests leave live entries. Compare with a global cap alone. A saturated group may still reject a second tenant. Check this separately.
+5. A grant, token, argument payload or tool result appears in the structured operational metrics emitted by the new code.
+
+## Routing study
+
+Stream deterministic IDs from a five-member team through 1,000, 1,000,000 and
+1,000,000,000 synthetic users, each represented by a distinct URN in one large
+organization. Also compare dispersed organizations and repeated writes to
+one hot record. Check generated counts and stable assignments. Bucket widths
+are fixed before observation. Use the actual compiled SDK in the loop and
+report counts including empty buckets, the maximum, and any movement.
+Run a short version in ordinary development. Keep the long run reproducible.
+
+Compare one group, fixed high-bit grouping, a single split and its inverse,
+whole-workspace placement and changing a modulo divisor. Compare a fixed
+histogram with a partitioned reduction. The maximum bucket must be below
+twice the mean for the large uniform populations with mean at least 1,000.
+This deliberately generous regression bound catches broken grouping. It says
+nothing about real skew. No spreading one ordered hot record across owners
+to improve the result. Retain an overloaded example. Record elapsed time
+and memory as observations of the test host only. No network or provider
+throughput inference from hashing. Separate the number of potential users,
+simultaneous requests, writes, storage, fan-out and the spread of demand.
+
+## Controls and compatibility
+
+- Verify independent implementations agree on routing vectors. Include a
+  collision and prove isolation with exact reads, writes and receipts.
+- Enumerate a bounded change model including rollback, concurrent proposals
+  and lost acknowledgements. Include reachable controls that fail when the
+  intended guard is removed.
+- Exercise registration, installation, discovery, token exchange, agent use,
+  input validation and an effect in process with the platform services. Test
+  an unlisted or disallowed call independently from the happy path.
+- Install all three tarballs together outside the workspace. Compile a
+  consumer and run its commands offline after dependency installation.
+- Record negative results, the tested revision, workload, commands, what is
+  still unmeasured and the next reason to revise the design with the report.
+
+## Follow-up protocol · real owner contention
+
+Recorded before this separate run, 2026-12-26. Use four worker threads with
+one independent SQLite connection per file per worker. Use WAL mode and
+FULL synchronous commits. Start each round behind a barrier. Compare one
+file with four files selected by fixed high home bits, keeping this mapping
+static for an entire run. These are physical hosts of homes. Cell changes
+are independent of those hosts. Do not move a database during the experiment.
+
+1. Generate unique records and then four concurrent deliveries of identical
+   intents. A replay must return exactly the first receipt.
+2. Send four distinct operation keys for each of a set of version-zero records.
+   Exactly one must commit per record. The other three must be refused.
+3. Interrupt one writer between SQL statements and one after commit before
+   sending a reply. Reopen from another connection. Require all or none of
+   the record, operation and event. Reconcile the committed operation.
+4. Admit under an old grant. From another connection withdraw and regrant
+   before the change. Require a refusal and no durable mutation.
+5. Compare global admission alone with an explicit tenant cap under a burst.
+   A second tenant must be served with the cap and spare cell capacity.
+   Saturate a single cell separately and show what remains blocked.
+
+Recount durable rows after closing every worker. Record all elapsed samples
+in distributions including tail latency. Separate correctness assertions from
+the host's observed speed. This measures local record operations including
+validation, hashing, lock wait and persistence. It excludes credentials, network,
+external publication and replicas. No timing threshold or required speedup.
+
+## Follow-up protocol · capacity advice
+
+Recorded after the population census and before implementing the planner. Feed
+ascending home totals from a closed observation window, checked against the
+expected number of positive rows and total units. Demand is a nonnegative
+additive integer. A planner may advise refinement only. Keep the previous
+layout and its revision until an operator approves and installs a change.
+No online adaptation, quota increases, data transfers or authority changes.
+
+Compare the minimum number of new binary splits with an independent exhaustive
+enumeration on a small subtree. Fail on any disagreement, lost demand,
+unaffected prefix change or unstable address. Exceed a single home, propose
+too many changes, omit a row and reorder input as separate negative controls.
+Check an empty domain and a handful of users. Independently recompute peak
+load after the proposed cut on every represented home.
+
+Revisit the previous one-billion census and its 8,991-to-one demand weighting.
+Start with one group and a ceiling of 250,000 profiles, then start the weighted
+case with a depth of 12 and 2,500,000 units. Also run one deliberately hot home
+and a one-split change limit. The previous distributions are already known.
+The new measurements concern feasibility and minimality of a refinement on
+those inputs. These ceilings are illustrative, unrelated to provider limits.
+
+## Follow-up protocol · access without full membership replication
+
+Recorded before implementing the private directory path. Separate an application
+installation, a caller's current roster entry and a record's product permission.
+An owner must evaluate the last of these in its own transaction. Evaluate only an
+explicitly bounded window of directory freshness. An offline owner cannot observe
+an instantaneous remote withdrawal. Do not offer this mode where that gap would
+be unacceptable.
+
+- Compare local enrollment with a privately routed directory lookup for the same
+  credential, installation and action. Include both a person and an agent.
+  Require matching results and at most one principal owner per successful check.
+- Require a new observation per request. A stale answer, a mismatched request,
+  a response for the wrong directory binding or installation, a closed key, an
+  expired window, a local removal, an abort and a withdrawn product permit must
+  all preclude a new commit. No caller data should remain in the record owner's
+  membership table just because an access check succeeded.
+- Use 10,000 synthetic principals and 64 storage partitions in a closed sample.
+  Each person or agent visits four record partitions. Count stored rows and
+  observations. Compare with the explicit cost of 64 full roster replicas.
+  Retain a repeated-principal hotspot. No service throughput inference.
+
+## Follow-up protocol · a bounded agent turn
+
+Record before building the host adapter. A new agent host should be able to work
+without handing an arbitrary catalog, credential provider or approval client to
+a model. Retain the existing general gateway for trusted server integrations.
+
+- Use an explicit allowlist within a single reviewed app. Refuse person-only,
+  irreversible, external, destructive and credential-returning tools. A record
+  write requires a known receipt schema. Check both static and dynamic calls.
+- Request a fresh credential on every gateway request. Fail before dispatch if a
+  replacement token changes the org, slug, audience, agent or kind. Require local
+  review of the exact arguments and action. Carry the latest untrusted input into
+  every later decision and call. Reject overlapping work while a read is pending.
+- Bound work by elapsed time and number of calls. A record submission ends the
+  turn on success, refusal, failure, approval hold or uncertainty. The durable
+  operation log must still prevent a second submission after restarting.
+- Exercise the real Accounts issuer, gateway and registered note app. A first turn
+  reads a note and conditionally writes it. Another turn with the same operation
+  observes it. Change the target, authority or loading conditions in independent
+  negative tests. No turn can approve an obligation or create its own authority.
+
+## Follow-up protocol · repeated physical layouts
+
+The first run with the person receipt index overlapped type checking. Retain it
+as a development measurement. Repeat the same full workload four times in
+fresh processes without another large experiment in parallel. Start the one-file
+case first in runs 1 and 3, and the four-file case first in runs 2 and 4. Record
+every run. Require all the existing correctness controls including separate
+verification of the erasure and publication indexes. Compare the median and
+range of per-run throughput, p50 and p99 for the independent-writer case.
+Do not pool percentiles or infer that storage scales linearly.
+
+## Follow-up protocol · admission while requests are active
+
+A busy process might never drain. Keep the current drained switch and add a
+separate, explicit operator action. Test the latter against a straightforward
+reference that recomputes occupancy from every active request. Compile new
+layouts before adoption. Preserve the original ticket and storage home while
+charging every active request to its current group. Refuse a merge if the new
+limit would already be exceeded. Failed attempts must leave all counters and
+the current revision unchanged.
+
+Enumerate all cuts through depth three over eight representative addresses
+with zero or one ticket for each. Compare the decision for every pair of
+cuts with every feasible initial occupancy at a group limit of two. Check the
+next admission after a change as well as release and a stale revision. Then
+run deterministic randomized sequences with repeated addresses, releases in
+arbitrary order, rejection and multiple revisions. Include two colliding full
+keys. Require exact agreement and no leftover counters. Record a counterexample
+for the strategy that resets counters at a layout change.
+
+Use a single private journal with two independent database connections to
+check stale proposals, an ambiguous acknowledgement, restart, revision order,
+explicit rollback with a later revision and two independent application scopes.
+A journal entry records a reviewed proposal. Neither an entry nor an admission
+change authorizes access to an application or moves a physical writer.
+
+## Follow-up protocol · admission before parsing and private routing
+
+Register before extending the active-ticket model. The existing gate charges
+work after verification and body validation. Compare that path with a shared
+reservation during authentication and a workspace charge before reading an
+unbounded-duration body. Count active checks, readers and handlers, including
+ones that have sent a timeout response while their underlying work continues.
+
+- A reservation consumes one total slot immediately and at most one verified
+  workspace slot. It charges one cell only when it has the exact target.
+  A release at any stage must be idempotent. Denied and malformed requests
+  must leave no counters. A layout change must preserve every pending slot
+  and resolve a newly known target using the latest adopted revision.
+- Hold a real key lookup and a body stream separately. Excess requests must
+  fail fast. An independent workspace can still use spare total and cell
+  capacity. A timed-out lookup cannot open a replacement slot early.
+- Check the shared ADR 0062 format for HTTP 429 at both layers, including the
+  safe wait from a private owner and the original JSON-RPC id once parsed.
+  No response copies a private header, body, cookie or exception text.
+- In a forwarding fixture substitute a different, valid test principal, a
+  changed operation key and a different conditional version one at a time.
+  In each case require refusal before mutation. Preserve direct operation,
+  discovery and the trusted private binding as distinct responsibilities.
+
+## Follow-up protocol · bounded publisher requests
+
+The current drain mints a machine token and posts one envelope per due row.
+The bus accepts 1–100 envelopes and acknowledges them in request order. Keep
+the one-row default. Test an explicit upper bound on the length of the leading
+compatible run. Compare identical due sequences, without changing admission,
+owner addresses or the number of durable events.
+
+- Drain 4,096 independent record changes in one workspace with limits of 1,
+  16 and 100 events per request and at most 100 events per sweep. Repeat
+  across independent stores and alternate two workspaces within one owner.
+  Count token requests, publish requests, unique accepted ids and the largest
+  request. Require exact accounting and no network call across owners,
+  workspaces, installation lifetimes, revisions or event types. Preserve
+  original due order within a sweep. Interleaving may eliminate every saving.
+- Check loss of a reply after acceptance, missing, partial, repeated and
+  reordered ids, a limited response, token failure and permanent refusal.
+  Retry an uncertain group only on a later due attempt with the original
+  identities. A permanent refusal must leave all submitted rows as individually
+  visible dead letters. Redrive requires authorization and isolates that row.
+- Withdraw one record before and another during token acquisition. Expire a
+  lease while a publisher is blocked. Require current permission and a live
+  lease for each submission. A stale worker must settle nothing it no longer
+  owns, even if a new worker has already removed that row. Test both supported
+  local storage paths and run a real Accounts and Events round trip.
+- Measure calls at the SDK boundary. The underlying bus still validates,
+  sequences and stores events individually. Count reductions alone say
+  nothing about sustained bus capacity, user activity or tail latency.
+
+## Follow-up protocol · splitting a physical SQLite record owner
+
+Register a separate maintenance procedure before adding an API. A load group
+changes admission. A storage change must also move durable facts and retire a
+writer. Limit this experiment to dedicated, on-disk SQLite databases on one
+host under rollback journals. Use the documented attached-database transaction.
+Require a stable, unique binding per owner. A routing decision can be stale.
+Every old handle must check that its binding is still active inside each
+transaction, including reads and scheduler work.
+
+1. Start at five records and one root. Insert 4,096 more independent records,
+   including events and caller-scoped evidence. Add two full keys with an
+   identical home, a tombstone, an outstanding notification and a permanent
+   dead letter. Preserve the complete key, value and schedule of every local
+   record, operation and event. Copy only explicitly bounded access metadata
+   to each child. Reject unrecognized rows, active delivery claims, missing
+   indexes, invalid schedules, wrong bindings, unsupported journal or sync
+   modes and an exceeded review limit. Do not process real customer data.
+2. Divide the root and both children. Reconstruct the four leaves solely from
+   the root binding and the confirmed splits in arbitrary order. Independently
+   compare routing with the two high bits of each stable home. Close and reopen
+   files. Require exact row conservation including duplicate-coordinate
+   records, range checks, maintenance history, negative membership markers,
+   replay receipts and retry schedules. Verify a new update on the selected
+   leaf, an interrupted response, a dead letter redrive and a blocked old
+   handle. Fail closed on inconsistent lineages and report the cost in copies.
+3. Terminate a separate writer process after both targets have content inside
+   the open transaction and after commit before a response. Inspect all three
+   files from a fresh process. Before commit there must be only one usable
+   source, after commit two nonoverlapping children and a permanent retirement
+   decision. Under the same review reference a repeated request must find
+   the original result. Competing requests may not replace it.
+4. Keep stale routing, duplicate references, malformed plans, unsupported
+   application state, sibling overlap and missing proof as negative controls.
+   Validate with both Node's SQLite interface and the repository's native
+   SQLite adapter. This is a bounded maintenance exercise. It cannot validate
+   another host, a network filesystem, power loss, replicas or a restored
+   backup allowed to serve without fresh external fencing.

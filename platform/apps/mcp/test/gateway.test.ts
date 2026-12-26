@@ -1229,6 +1229,25 @@ describe("the approval waitpoint (ADR 0026)", () => {
     expect(h.logs.map((l) => l.event)).toEqual(expect.arrayContaining(["mcp.call_held", "mcp.held_call_ran"]));
   });
 
+  it("preserves the original operation key through approval and ignores metadata on a follow", async () => {
+    const agent = await agentToken();
+    const key = "eff_0123456789abcdef0123456789abcdef";
+    const held = await h.rpc(agent, "tools/call", {
+      name: "operate_create_task", arguments: { title: "Once" },
+      _meta: { "com.admetos/idempotency-key": key, unknown: "ignored" },
+    });
+    const id = PendingApproval.parse(held.json.result!.structuredContent).approval!.id;
+    expect(JSON.stringify([h.approvals.opened, h.logs])).not.toContain(key);
+    h.approvals.vote(id, person("usr_bob00001"));
+    h.approvals.vote(id, person("usr_bob00002"));
+    await h.rpc(agent, "tools/call", {
+      name: "admetos_approval", arguments: { id }, _meta: { "com.admetos/idempotency-key": "another" },
+    });
+    await follow(agent, id);
+    expect(appCalls()).toHaveLength(1);
+    expect(JSON.parse(appCalls()[0]!.body).params._meta).toEqual({ "com.admetos/idempotency-key": key });
+  });
+
   it("scrubs a held call's answer before it is kept, so every follower reads it scrubbed (ADR 0075)", async () => {
     h.catalog[0]!.tools = [{ name: "echo_token", effect: "destructive" }];
     const agent = await agentToken();

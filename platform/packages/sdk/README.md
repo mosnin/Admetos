@@ -1,11 +1,40 @@
 # @admetos/sdk
 
-Helpers for products on Admetos: OIDC relying-party helpers (`/auth`), event
-creation and publishing (`/events`), webhook signing (`/webhooks`), the
-realtime port (`/realtime`), manifest checks (`/manifest`), shared-model
-records and links (`/objects`), the outbound URL guard (`/ssrf`) and logs with
-a trace id (`/trace`). Standard protocols underneath; nothing here is required
-to integrate.
+**0.9.0 preview.** Build an installed product, serve typed tools and let people and authorized agents use them through the workspace gateway. The ESM package runs on Fetch and Web Crypto. Pair it with the same versions of `@admetos/contracts` and `@admetos/conformance`.
+
+For a working app, start with the [Field Notes quickstart](../../docs/sdk/v1/quickstart.md) in the source repository or `architecture/quickstart.md` in the local developer kit. The kit installs the three tarballs together. Its generated project runs after dependency installation without a workspace or credentials.
+
+## Choose a surface
+
+| Import under `@admetos/sdk` | What to use |
+|---|---|
+| `/app` | Define the product contract once with `defineApp`. Install handlers with `serveApp`. Use `routeApp` for private owner bindings. |
+| `/gateway` | Use `connectGateway` for discovery and typed calls. Handle pending, refused, failed and uncertain outcomes explicitly. |
+| `/agent` | Open one bounded turn for a verified agent. Review exact actions privately, keep the gateway and credential provider away from model input and submit at most one record change. |
+| `/signin` · `/auth` | Complete user sign-in with PKCE. Validate tokens and obtain server credentials. |
+| `/lifecycle` | Maintain current installation and enrollment. Enforce product-specific access in addition to the registry. |
+| `/storage` · `/records` | Commit one ordered record with receipt and outbox. Use `commitLog` in a separate trusted caller to recover uncertain replies. |
+| `/outbox` · `/inbox` | Publish on a durable schedule and apply verified deliveries atomically at the consumer. |
+| `/owners` | Initialize, verify and subdivide a dedicated SQLite record writer during a maintenance window. |
+| `/geometry` · `/capacity` · `/layouts` | Choose a permanent address, plan load groups, check admission and retain reviewed changes. |
+
+```ts
+import { geometry, homeName } from "@admetos/sdk/geometry";
+
+const small = geometry();
+const note = "urn:admetos:field-notes:note:42";
+const before = small.route("org_example1", note);
+const after = small.split(before.cell).route("org_example1", note);
+console.log(homeName(before.home), after.home === before.home); // same owner address
+```
+
+Use the full workspace and URN at storage and authorization boundaries. Many records share a home. A split changes local load control. Moving a physical writer requires a separate migration.
+
+Existing helpers remain available for events (`/events`), webhook signing (`/webhooks`), realtime (`/realtime`), manifests (`/manifest`), records and links (`/objects`), the outbound URL guard (`/ssrf`), traces (`/trace`), agent administration (`/agents`) and other platform services.
+
+## Upgrading
+
+Adopt the three packages together. Token and event requests require the final endpoint and avoid ambient credentials and redirects. The gateway changes in the same source tree retain validated operation keys for new held calls. Reconcile old held work with the product before relying on that behavior. Review the [version history](../../docs/sdk/v1/versions.md) and [operating guide](../../docs/sdk/v1/operations.md) before a pilot.
 
 ## Verifying tokens
 

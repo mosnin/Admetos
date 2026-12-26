@@ -150,6 +150,8 @@ describe("events client", () => {
   function bus() {
     const calls: { url: string; headers: Headers; body: unknown }[] = [];
     const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(init?.redirect).toBe("manual");
+      expect(init?.credentials).toBe("omit");
       calls.push({ url: String(input), headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)) });
       return Response.json({ accepted: [e.id] });
     }) as typeof globalThis.fetch;

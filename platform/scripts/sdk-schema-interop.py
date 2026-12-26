@@ -1,0 +1,63 @@
+"""Optional independent JSON Schema 2020-12 replay. Install jsonschema==4.26.0 in a test environment."""
+from hashlib import sha256
+import json
+from pathlib import Path
+import runpy
+import sys
+
+from jsonschema import Draft202012Validator
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+FIXTURES = ROOT / "docs/sdk/v1/interop.json"
+HOME = runpy.run_path(str(HERE / "geometry-vectors.py"))["home"]
+
+
+def require(condition, label):
+    if not condition:
+        raise ValueError(label)
+
+
+def verify(path=FIXTURES, schemas=ROOT / "schemas"):
+    data = json.loads(path.read_text(encoding="utf-8"))
+    require(data["fixtureVersion"] == 1, "fixture version")
+    validators = {}
+    covered, rejected, runtime = set(), set(), []
+    for p in sorted(schemas.glob("*.schema.json")):
+        schema = json.loads(p.read_text())
+        Draft202012Validator.check_schema(schema)
+        validators[p.name] = Draft202012Validator(schema, format_checker=Draft202012Validator.FORMAT_CHECKER)
+    for row in data["contracts"]:
+        name = row["schema"]
+        valid = validators[name].is_valid(row["value"])
+        require(valid == row["structural"], row["name"])
+        if row["runtime"]:
+            require(valid, "runtime accepts outside declared schema")
+            covered.add(name)
+        elif valid:
+            runtime.append(row["name"])
+        else:
+            rejected.add(name)
+    require(covered == rejected == validators.keys(), "missing accept or reject case")
+    require(len(runtime) == 11, "missing semantic controls")
+    for row in data["json"]:
+        # Check the exchanged bytes directly. Python and JavaScript spell some numbers differently.
+        wire = row["canonical"]
+        require(json.loads(wire) == row["value"], row["name"])
+        require("sha256:" + sha256(wire.encode("utf-8")).hexdigest() == row["digest"], row["name"])
+        require(wire == wire.strip(), "padding")
+    for row in data["placement"]:
+        h = HOME(row["orgId"], row["subject"])
+        require((h, f"v1/{h:06x}", f"{h:024b}"[:12]) == (row["home"], row["name"], row["cell"]), "placement")
+    print(f"{len(validators)} schemas and {len(data['contracts'])} cases checked. {len(runtime)} need semantic validation.")
+    print(f"Verified {len(data['json'])} canonical byte strings and {len(data['placement'])} home addresses.")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 1:
+        verify()
+    elif len(sys.argv) == 2:
+        kit = Path(sys.argv[1])
+        verify(kit / "architecture/interop.json", kit / "schemas")
+    else:
+        raise SystemExit("usage: sdk-schema-interop.py [unpacked kit directory]")

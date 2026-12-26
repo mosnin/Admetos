@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "snapshotVersion": {
+      "type": "number",
+      "const": 1
+    },
+    "appId": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 40,
+      "pattern": "^[a-z][a-z0-9-]*[a-z0-9]$"
+    },
+    "orgId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "observedAt": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "expiresAt": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "installation": {
+      "type": "object",
+      "properties": {
+        "accountsId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "grant": {
+          "type": "object",
+          "properties": {
+            "installationId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "revision": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "installationId",
+            "revision"
+          ],
+          "additionalProperties": false
+        },
+        "scopes": {
+          "minItems": 1,
+          "maxItems": 128,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "openid",
+              "profile",
+              "email",
+              "offline_access",
+              "org:read",
+              "org:admin",
+              "events:publish",
+              "events:subscribe",
+              "events:read",
+              "context:read",
+              "context:write",
+              "poggle:read",
+              "poggle:checkpoint",
+              "agents:read",
+              "agents:act",
+              "wallet:read",
+              "wallet:charge",
+              "wallet:govern",
+              "cards:pay",
+              "drive:read",
+              "drive:write",
+              "drive:app",
+              "realtime:subscribe",
+              "connections:read",
+              "connections:use",
+              "research:read",
+              "research:run",
+              "catalog:call",
+              "messaging:read",
+              "messaging:send"
+            ]
+          }
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "active",
+            "removed",
+            "deleted"
+          ]
+        },
+        "validFrom": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "accountsId",
+        "grant",
+        "scopes",
+        "status",
+        "validFrom"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "snapshotVersion",
+    "appId",
+    "orgId",
+    "observedAt",
+    "expiresAt",
+    "installation"
+  ],
+  "additionalProperties": false
+}

@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { Slug } from "./ids.js";
 import { TeamIds } from "./teams.js";
+import { OBJECT_URN_PATTERN, parseUrn, type ParsedUrn } from "./placement.js";
+export { OBJECT_URN_PATTERN, parseUrn, type ParsedUrn };
 
 /**
  * The shared model: what every app's records are, underneath the app's own
@@ -40,31 +42,13 @@ export const ObjectKind = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/, "lowercase 
 /** The app's own id for a record. URN-safe characters only. */
 export const ObjectLocalId = z.string().regex(/^[A-Za-z0-9._~-]{1,128}$/);
 
-/**
- * `urn:admetos:<app>:<kind>:<id>`: the one name for a record, everywhere.
- * Five segments, so it never collides with an audience (`urn:admetos:app:<id>`,
- * four segments).
- */
-export const OBJECT_URN_PATTERN = /^urn:admetos:([a-z][a-z0-9-]*[a-z0-9]):([a-z][a-z0-9_]{0,39}):([A-Za-z0-9._~-]{1,128})$/;
 export const ObjectUrn = z.string().max(256).regex(OBJECT_URN_PATTERN, "urn:admetos:<app>:<kind>:<id>");
 export type ObjectUrn = z.infer<typeof ObjectUrn>;
-
-export interface ParsedUrn {
-  app: string;
-  kind: string;
-  id: string;
-}
 
 export function formatUrn(app: string, kind: string, id: string): ObjectUrn {
   const urn = `urn:admetos:${app}:${kind}:${id}`;
   if (!OBJECT_URN_PATTERN.test(urn) || !Slug.safeParse(app).success) throw new Error(`cannot form an object urn from ${app}/${kind}/${id}`);
   return urn;
-}
-
-export function parseUrn(urn: string): ParsedUrn | null {
-  const m = OBJECT_URN_PATTERN.exec(urn);
-  if (!m || !Slug.safeParse(m[1]).success) return null;
-  return { app: m[1]!, kind: m[2]!, id: m[3]! };
 }
 
 /**

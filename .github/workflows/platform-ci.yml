@@ -54,6 +54,8 @@ jobs:
             (cd "packages/$p" && pnpm pack --pack-destination "$RUNNER_TEMP/packs")
           done
           ls -l "$RUNNER_TEMP/packs"
+      - name: Verify the SDK API inventory, wire schemas and independent vectors
+        run: bash scripts/check-sdk.sh
       - name: Conformance CLI from the packed packages
         run: bash ../.github/scripts/consumer-smoke.sh "$RUNNER_TEMP/packs" packages/conformance/test/fixtures
 

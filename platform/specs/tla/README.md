@@ -1,6 +1,6 @@
 # TLA+ models
 
-Three protocols where at-least-once delivery, concurrency and reordering decide
+Four protocols where at-least-once delivery, concurrency and reordering decide
 whether the ecosystem is correct. Each one is modelled small enough for TLC to
 search every interleaving, and `run.sh` checks every model in a few minutes,
 offline once the jar is cached. CI runs it as the `models` job in
@@ -183,3 +183,28 @@ Keep each model faithful to the code it names. When a change to that code
 alters the protocol, update the model, run `run.sh`, and update this table in
 the same change. A new invariant needs a reachability predicate beside it if
 the case it guards could otherwise go unexercised.
+
+## One SDK record commit
+
+Run `bash specs/tla/run.sh SdkCommit`. This models the boundary in
+[`records.ts`](../../packages/sdk/src/records.ts), one record, one caller,
+two keys, at most two admitted requests and two commits. Each request
+captures its expected version and grant at admission. Withdraw and grant
+again or split a cell and merge it back between any steps. A reply can
+remain unknown, even after both writes. Confirmation reads durable evidence.
+
+| Omitted condition | Expected counterexample |
+| --- | --- |
+| Match the original grant at commit | A proposal made before withdrawal commits after an equivalent regrant. |
+| Check the record version atomically | Two different keys both advance from version zero. |
+| Reserve an operation key once | The key names a different expected version after its first success. |
+| Resolve a stable home independently of the cut | Work in the split cut writes at a different owner. |
+| Write the event together with the record and receipt | A committed version lacks its outbox row. |
+
+The four reachability checks require a race, an old proposal after regrant,
+a confirmed pre-split proposal at the merged cut and two commits without
+any confirmation. TLC enumerates the small transition system under the
+assumption that one local transaction serializes the guards and writes.
+It does not check SQL, signature validation, fleet-wide propagation of a
+withdrawal or eventual event delivery. See [the SDK study](../../docs/sdk/v1/)
+for the corresponding implementation checks.

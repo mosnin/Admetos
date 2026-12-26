@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Assemble from the lockfile and public registry. The resulting kit installs offline.
+set -euo pipefail
+if [[ $# -ne 1 || -z "$1" ]]; then
+  echo "Usage: pnpm sdk:kit <new directory>" >&2
+  exit 2
+fi
+mkdir -- "$1"
+dest="$(cd -- "$1" && pwd -P)"
+cd "$(dirname "$0")/.."
+pnpm build:packages
+node packages/contracts/scripts/json-schema.mjs --check
+node scripts/sdk-api.mjs
+node scripts/sdk-wire.mjs --check
+mkdir "$dest/packs"
+for part in contracts sdk conformance; do
+  (cd "packages/$part" && pnpm pack --pack-destination "$dest/packs")
+done
+node scripts/sdk-vendor.mjs "$dest/packs/vendor"
+bootstrap="$(mktemp -d)"
+trap 'rm -rf "$bootstrap"' EXIT
+(
+  cd "$bootstrap"
+  echo '{"private":true,"type":"module"}' > package.json
+  npm install --offline --ignore-scripts --no-fund --no-audit "$dest"/packs/*.tgz "$dest"/packs/vendor/*.tgz
+  ./node_modules/.bin/admetos-create "$dest/field-notes" --packs "$dest/packs" --origin https://notes.example.org
+)
+cp docs/sdk/v1/kit.md "$dest/README.md"
+cp -R schemas "$dest/schemas"
+cp -R docs/sdk/v1 "$dest/architecture"
+# Preserve cross-references when the versioned guide travels without the repository.
+sed 's|(../sdk/v1/|(|g' docs/adr/0079-application-sdk.md > "$dest/architecture/decision.md"
+sed 's|(../../adr/0079-application-sdk.md)|(decision.md)|g' docs/sdk/v1/README.md > "$dest/architecture/README.md"
+cp scripts/verify-kit.mjs "$dest/verify.mjs"
+(
+  cd "$dest/field-notes"
+  npm install --offline --package-lock-only --ignore-scripts --no-fund --no-audit
+  node --input-type=module <<'JS'
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const { packages } = JSON.parse(readFileSync("package-lock.json", "utf8"));
+for (const [name, pkg] of Object.entries(packages)) {
+  if (!name) continue;
+  assert(pkg.resolved.startsWith("file:../packs/") && pkg.integrity.startsWith("sha512-"), name);
+}
+JS
+  cd ..
+  node verify.mjs --record
+  node verify.mjs
+)
+printf 'Ready in %s\n' "$dest"

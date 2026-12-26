@@ -2,6 +2,21 @@
 
 The offline suite an Admetos app passes before it is listed, first party or third party alike. It runs in your own CI, against your own handlers and manifest, with no network and no Admetos account: a mock issuer signs the tokens, the suite signs the webhooks, and a recording fake of the bus answers your publishes.
 
+## Create a product
+
+Preview 0.9.0 includes `admetos-create` alongside the existing `admetos-conformance` command. From an installed developer kit's `field-notes/` directory, generate a private sibling project. Use Node 22 or 24 and keep the matching local packages together.
+
+```sh
+npx --no-install admetos-create ../team-log --id team-log --origin https://log.example.org --packs ../packs
+cd ../team-log
+npm install --offline --ignore-scripts --no-audit --no-fund
+npm test
+```
+
+The generator claims a fresh directory and writes sources. It does no installation, registration or deployment. The kit includes three third-party dependencies under `packs/vendor/` for offline installs. A directory containing only Admetos tarballs uses npm for those dependencies. Omit `--packs` to pin the same three versions for an organization with configured registry access. Replace the sample issuer, ownership, policy, storage and delivery schedule before running a service.
+
+See the [quickstart](../../docs/sdk/v1/quickstart.md) or `architecture/quickstart.md` in the kit. Keep the checks below wired to your own handlers as the app changes.
+
 ## Run it in your tests
 
 Give `runConformance` your manifest and thin adapters over your real handlers. Every rule the adapters let it run gives one result, `ok` or a failure that says what to fix. A rule your manifest promises (a back-channel logout URI, an MCP endpoint, a subscription to Accounts lifecycle events) fails when its adapter is missing; anything else without an adapter is skipped, unless you supply `notApplicable` (below).
@@ -239,6 +254,11 @@ It needs no adapter and no network, so it runs offline in any product's tests. `
 
 
 ## Changes
+
+0.9.0 preview
+
+- `admetos-create` scaffolds a typed app with a server, recoverable caller, bounded agent host and offline test. A real publisher exercises ten delivery rules. Strict conformance accounts for each inapplicable manifest feature explicitly.
+- The conformance CLI and prior adapter APIs remain available. The packages are aligned at one preview version. The [protocol guide](../../docs/sdk/v1/protocol.md) explains the product responsibilities outside a conformance run.
 
 0.8.0
 

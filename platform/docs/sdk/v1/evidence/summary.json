@@ -1,0 +1,115 @@
+{
+  "delivery": {
+    "calls": {
+      "alternating": {
+        "1": 8192,
+        "100": 8192,
+        "16": 8192
+      },
+      "dispersed": {
+        "1": 8192,
+        "100": 92,
+        "16": 576
+      },
+      "local": {
+        "1": 8192,
+        "100": 82,
+        "16": 572
+      }
+    },
+    "eventsPerTrial": 4096
+  },
+  "directory": {
+    "fullReplicas": 640000,
+    "lookups": 40000,
+    "memberships": 10000
+  },
+  "evidenceVersion": 1,
+  "handoff": {
+    "accessCopies": 20,
+    "compared": 12313,
+    "owners": [
+      1041,
+      1015,
+      1026,
+      1020
+    ],
+    "records": 4102,
+    "replayed": 46
+  },
+  "offlineBundleBytes": {
+    "agent": 521117,
+    "app": 571557,
+    "gateway": 490850,
+    "home": 748,
+    "routing": 6369
+  },
+  "owners": {
+    "calls": 224000,
+    "independent": {
+      "1": {
+        "callsPerSecond": {
+          "high": 731.006,
+          "low": 668.921,
+          "median": 691.2125
+        },
+        "p50": {
+          "high": 1.396,
+          "low": 1.276,
+          "median": 1.2985
+        },
+        "p95": {
+          "high": 20.113,
+          "low": 14.918,
+          "median": 19.9135
+        },
+        "p99": {
+          "high": 105.404,
+          "low": 81.585,
+          "median": 81.664
+        }
+      },
+      "4": {
+        "callsPerSecond": {
+          "high": 1262.049,
+          "low": 1133.663,
+          "median": 1214.3255
+        },
+        "p50": {
+          "high": 2.187,
+          "low": 2.019,
+          "median": 2.053
+        },
+        "p95": {
+          "high": 9.832,
+          "low": 7.249,
+          "median": 8.143
+        },
+        "p99": {
+          "high": 23.226,
+          "low": 20.978,
+          "median": 21.364
+        }
+      }
+    },
+    "rejections": 24000,
+    "replays": 24000,
+    "trials": 4,
+    "writes": 176000
+  },
+  "placement": {
+    "excessPercent": 0.687053,
+    "groupMax": 245818,
+    "groupMean": 244140.625,
+    "groupMin": 242525,
+    "groups": 4096,
+    "homes": 16777216,
+    "moduloChanges": 999755753,
+    "prefixChanges": 244247,
+    "profiles": 1000000000,
+    "sdkCensuses": 3,
+    "weightedGroups": 5490,
+    "weightedPeakAfter": 2499995,
+    "weightedPeakBefore": 2905876
+  }
+}

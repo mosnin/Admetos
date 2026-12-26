@@ -1,10 +1,11 @@
 import { z } from "zod";
+import { MAX_SLUG_LENGTH } from "./placement.js";
 
 /** Lowercase slug: a product, app or org handle. */
 export const Slug = z
   .string()
   .min(2)
-  .max(40)
+  .max(MAX_SLUG_LENGTH)
   .regex(/^[a-z][a-z0-9-]*[a-z0-9]$/, "lowercase letters, digits and hyphens");
 export type Slug = z.infer<typeof Slug>;
 

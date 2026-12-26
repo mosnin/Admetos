@@ -1,0 +1,204 @@
+"""Assemble one offline guide from the checked SDK, its installed packages and versioned evidence."""
+import argparse
+from base64 import b64encode
+from hashlib import sha256
+from html import escape
+import json
+from pathlib import Path
+import re
+import subprocess
+from urllib.parse import quote
+
+from bs4 import BeautifulSoup
+from markdown_it import MarkdownIt
+from pygments import highlight
+from pygments.formatters import HtmlFormatter
+from pygments.lexers import get_lexer_by_name
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+DOCS = ROOT / "docs/sdk/v1"
+ASSETS = ROOT / "apps/accounts/public"
+ADR = ROOT / "docs/adr/0079-application-sdk.md"
+GROUPS = [
+    ("Guide", [
+        ("overview", "Overview", "README.md"), ("quickstart", "Build an application", "quickstart.md"),
+        ("kit", "Developer kit", "kit.md"), ("protocol", "Application protocol", "protocol.md"),
+    ]),
+    ("Scale and operate", [
+        ("geometry", "Geometry and capacity", "geometry.md"), ("lab", "Placement lab", None),
+        ("owners", "Physical owners", "owners.md"), ("operations", "Pilot and operations", "operations.md"),
+    ]),
+    ("Reference", [
+        ("api", "API reference", None), ("data", "Schemas and evidence", None),
+    ]),
+    ("Decisions", [
+        ("research", "Research", "research.md"), ("decision", "ADR 0079", "../../adr/" + ADR.name),
+        ("experiments", "Test protocols", "experiments.md"), ("verification", "Verification", "verification.md"),
+        ("versions", "Version history", "versions.md"),
+    ]),
+]
+PAGES = [(key, title, file, group) for group, items in GROUPS for key, title, file in items]
+PAGE_IDS = {(DOCS / path).resolve(): key for key, _, path, _ in PAGES if path}
+MARKDOWN = MarkdownIt("commonmark", {"html": False, "linkify": False}).enable("table")
+CODE_LABELS = {"sh": "Shell", "ts": "TypeScript", "json": "JSON", "text": "Text"}
+
+
+def read(path):
+    return path.read_text(encoding="utf-8")
+
+
+def encoded(content):
+    return b64encode(content).decode("ascii")
+
+
+def html(content):
+    return BeautifulSoup(content, "html.parser")
+
+
+def checked_link(href, source, assets):
+    if href.startswith("https://"):
+        return href
+    path = (source.parent / href).resolve()
+    if path in PAGE_IDS:
+        return "#" + PAGE_IDS[path]
+    for parent, prefix in ((DOCS, ""), (ROOT / "schemas", "schemas/")):
+        if path.is_relative_to(parent):
+            key = prefix + str(path.relative_to(parent))
+            if key in assets:
+                return "#data~" + quote(key, safe="/")
+    raise ValueError(f"Unknown link {href} in {source.name}")
+
+
+def chapter(key, path, assets):
+    source = (DOCS / path).resolve()
+    soup = html(MARKDOWN.render(read(source)))
+    for link in soup.find_all("a"):
+        href = link["href"] = checked_link(link["href"], source, assets)
+        if href.startswith("https://"):
+            link["rel"] = "noreferrer noopener"
+            link["target"] = "_blank"
+            link["class"] = "external"
+    # The reader already provides navigation and a breadcrumb above each chapter.
+    first = soup.find("p")
+    if first and first.find("a") and first.get_text().startswith("Architecture"):
+        first.decompose()
+    if key == "overview":
+        soup.h1.find_next_sibling("p")["class"] = "version"
+        first = soup.find("p", class_="version").find_next_sibling("p")
+        first["class"] = "intro"
+        cta = soup.find("p", class_="intro").find_next_sibling("p")
+        cta.insert_after(html('<p class="actions screen"><a class="primary" data-squircle href="#quickstart">Build an application</a>'
+                              '<a href="#lab">Explore placement →</a></p>'))
+        cta["class"] = "print"
+        table = soup.table.extract()
+        soup.append(html("<h2>Where to start</h2>"))
+        soup.append(table)
+        soup.find("pre").replace_with(html(read(HERE / "save.html")))
+    if key == "geometry":
+        soup.find("p").insert_after(html('<p class="screen"><a href="#lab">Try your own record in the placement lab →</a></p>'))
+    if key == "protocol":
+        soup.find("p").insert_after(html('<p class="screen"><a href="#data~interop.json">Inspect the wire examples →</a></p>'))
+    for h in soup.find_all(["h2", "h3"]):
+        slug = re.sub("[^a-z0-9]+", "-", h.get_text().lower()).strip("-")
+        h["id"] = key + "--" + slug
+        h["tabindex"] = "-1"
+    for table in soup.find_all("table"):
+        for th in table.find_all("th"):
+            th["scope"] = "col"
+        for cell in table.select("[style]"):
+            if "right" in cell["style"]:
+                cell["class"] = "numeric"
+            del cell["style"]
+        table.wrap(soup.new_tag("div", attrs={"class": "scroll-table", "tabindex": "0", "role": "region",
+                                             "aria-label": table.find("tr").get_text(" ", strip=True)}))
+    for i, code in enumerate(soup.find_all("pre")):
+        if not code.code:
+            continue
+        language = code.code.get("class", ["language-text"])[0].replace("language-", "")
+        label = CODE_LABELS[language]
+        text = code.code.get_text()
+        if language == "text":
+            body = escape(text)
+        else:
+            body = highlight(text, get_lexer_by_name(language), HtmlFormatter(nowrap=True))
+        code.replace_with(html(f'<figure class="snippet" data-squircle><figcaption>{label}'
+                               f'<button class="copy screen" data-squircle data-copy="code-{key}-{i}">Copy</button></figcaption>'
+                               f'<pre tabindex="0"><code id="code-{key}-{i}">{body}</code></pre></figure>'))
+    return str(soup)
+
+
+def sidebar():
+    result = []
+    for group, pages in GROUPS:
+        result.append(f'<h2>{group}</h2>')
+        for key, title, _ in pages:
+            result.append(f'<a data-squircle href="#{key}">{escape(title)}</a>')
+    return "".join(result)
+
+
+def articles(assets):
+    contents = []
+    for i, (key, title, path, group) in enumerate(PAGES):
+        body = chapter(key, path, assets) if path else read(HERE / (key + ".html"))
+        article = html(body)
+        if not article.h1 or article.find_all("h1") != [article.h1]:
+            raise ValueError("Each page needs exactly one title")
+        article.h1["tabindex"] = "-1"
+        article.h1["id"] = f"{key}-title"
+        links = []
+        for step, direction in ((-1, "Previous"), (1, "Next")):
+            j = i + step
+            if 0 <= j < len(PAGES):
+                other, name, _, _ = PAGES[j]
+                links.append(f'<a href="#{other}"><span>{direction}</span>{escape(name)}</a>')
+        classes = "" if path else " interactive"
+        contents.append(f'<article class="chapter{classes}" id="{key}" aria-labelledby="{key}-title" '
+                        f'data-title="{escape(title)}" data-group="{group}">{article}'
+                        f'<nav class="pager screen" aria-label="Adjacent chapters">{"".join(links)}</nav></article>')
+    return "".join(contents)
+
+
+def render(consumer):
+    lib = json.loads(subprocess.check_output(["node", HERE / "collect.mjs", consumer]))
+    assets = {}
+    for base, prefix in ((DOCS, ""), (ROOT / "schemas", "schemas/")):
+        for path in sorted(base.glob("**/*.json")):
+            assets[prefix + path.relative_to(base).as_posix()] = read(path)
+    for name in ("contracts", "sdk", "conformance"):
+        root = consumer / "node_modules/@admetos" / name
+        assets["licenses/" + name + ".txt"] = read(root / "LICENSE")
+    assets["licenses/Inter.txt"] = read(ASSETS / "assets/fonts/Inter-LICENSE.txt")
+    assets["licenses/figma-squircle.txt"] = read(ROOT / "apps/web/node_modules/figma-squircle/LICENSE")
+    summary = json.loads(assets["evidence/summary.json"])
+    headings = []
+    for key, title, path, group in PAGES:
+        if path:
+            headings.append(f'<a href="#{key}">{title}</a>')
+    styles = (read(ROOT / "apps/web/src/styles/squircle.css") + read(HERE / "reader.css"))
+    styles = styles.replace("FONT_DATA", encoded((ASSETS / "assets/fonts/inter-latin-opsz.woff2").read_bytes()))
+    data = json.dumps({"api": lib["api"], "assets": assets}, ensure_ascii=True, separators=(",", ":"))
+    # The only executable code is local and covered by an exact CSP hash.
+    code = "\n".join([read(ASSETS / "assets/squircles.js"), lib["bundle"], read(HERE / "reader.js")])
+    if re.search("</script", code, re.I):
+        raise ValueError("Unexpected script end")
+    markup = read(HERE / "reader.html")
+    values = {
+        "SIDEBAR": sidebar(), "CONTENT": articles(assets), "PRINT_LINKS": "".join(headings),
+        "MARK": encoded((ASSETS / "brand-mark-96.png").read_bytes()), "STYLES": styles,
+        "PACKAGE_VERSION": escape(lib["version"]), "PROFILE_COUNT": f'{summary["placement"]["profiles"]:,}',
+        "EXEC_HASH": encoded(sha256(code.encode()).digest()), "JS": code, "DOCUMENTS": data.replace("<", "\\u003c"),
+    }
+    return re.sub(r"@@([A-Z_]+)@@", lambda match: values[match[1]], markup)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("consumer", type=Path, help="An installed field-notes directory from the kit")
+    parser.add_argument("output", type=Path, help="Destination HTML file")
+    args = parser.parse_args()
+    if args.output.suffix.lower() != ".html":
+        parser.error("Choose an .html output file")
+    content = render(args.consumer.resolve())
+    args.output.write_text(content, encoding="utf-8")
+    print(f"{len(PAGES)} chapters, {len(content.encode()):,} bytes in {args.output}")

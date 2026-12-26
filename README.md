@@ -1,5 +1,9 @@
 # Admetos
 
+To build an application for the ecosystem, see the [Admetos application SDK](platform/docs/sdk/v1/README.md) and [Field Notes quickstart](platform/docs/sdk/v1/quickstart.md). Code and package commands live in the independent `platform/` workspace.
+
+## Website
+
 Admetos content using the original P Wilms layouts and motion system.
 
 Run `npm ci`, `npm run build`, then `npm run preview`.

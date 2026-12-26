@@ -1,0 +1,79 @@
+# Admetos application SDK
+
+**Architecture v1.0 · TypeScript preview 0.9.0 · 26 December 2026**
+
+An app owns a product decision, its records and its tools. Admetos supplies the workspace, identities, installation, gateway, policy, shared object names and event bus. A person and an authorized agent can use the same tool. Each uses their own identity and permissions.
+
+**Start with [Field Notes](quickstart.md).** One installable example defines three typed tools, signs an offline test request, handles an interrupted save and checks delivery across restarts. The same contract runs through the real in-process Accounts, MCP and Events services. The starter uses a shared notebook to make ownership, concurrency and recovery visible.
+
+| If you need to… | Open |
+|---|---|
+| Build an app, connect an agent or generate another project | [Quickstart](quickstart.md) · [Kit instructions](kit.md) |
+| Implement the protocol in another runtime | [Application protocol](protocol.md) · [API inventory](api.json) |
+| Size a deployment or change its grouping | [Geometry and capacity](geometry.md) · [Physical owners](owners.md) |
+| Prepare a pilot or diagnose an incident | [Operations](operations.md) |
+| Understand what was reused and why | [Research and design decisions](research.md) · [ADR 0079](../../adr/0079-application-sdk.md) |
+| Challenge the scale and reliability claims | [Experiments](experiments.md) · [Verification and limitations](verification.md) |
+| Propose a change or ship another version | [Compatibility and history](versions.md) |
+
+## The path of a save
+
+```text
+Person or agent             Accounts                App operator
+    │                          │                      │
+    │ workspace credential     │ registration, grant, │ enrollment
+    ▼                          ▼                      ▼
+Gateway ── policy ──► app ingress ── one address ──► record owner
+    │                verify bearer                  verify again
+    │                validate input                 check live access
+    │                limit concurrency              in a transaction
+    │                                                      │
+    │                                       ┌──────────────┼──────────────┐
+    │                                       ▼              ▼              ▼
+    │                                    version       receipt         outbox
+    ◄────────────── structured result or uncertainty ───────┘              │
+    │                                                                       ▼
+    └── after a lost reply, read the original receipt              Events → consumers
+```
+
+1. A trusted operator registers a manifest. A workspace admin installs the app. The product provisions effective access and subscription secrets. The app never enrolls a caller solely because a token arrived.
+2. The caller records an intention under the **full** workspace, subject, principal kind, principal id and operation key. One process can claim the first send in a shared log. Others can check the result.
+3. The gateway validates its own credential and applies the existing Admetos policy and approval rules. It exchanges for an app-specific credential. The receiving service authenticates that credential independently, validates the same declaration and consults current product policy.
+4. The product can serve the call locally or use `routeApp` to invoke one private owner. A duplicate is authorized again. A new change checks its expected version, optional conditional tag and current grant within one synchronous transaction.
+5. A record version, evidence of that exact change and any queued event commit together. The immediate reply can still be lost. An authenticated receipt read can recover that evidence. A missing receipt leaves the outcome open.
+6. A scheduled publisher drains the outbox using its own installation grant. The bus can deliver a notification more than once. A receiver authenticates the exact body and commits its local reduction and duplicate marker together.
+
+## The unit of scale
+
+Choose the smallest record that needs a single order. A profile, invoice, note or conversation is often a good boundary. Every operation on the same workspace and record reaches the same **home**, one of 16,777,216 logical coordinates. Full keys keep colliding records distinct. **Cells** group homes for load control. A five-person deployment can share one store and one group. A larger deployment can refine busy groups while leaving the home calculation and durable keys unchanged.
+
+The compiled SDK placed **one billion synthetic profiles** in a single workspace across 4,096 groups. The busiest group held 245,818, about 0.69% over the mean. Three SDK runs on two Node versions agreed with an independent implementation. A weighted case needed 1,394 extra splits under its chosen ceiling. A single overloaded home remained overloaded. [The evidence](verification.md) separates this address census from local SQLite performance, service capacity and production assumptions.
+
+## What ships
+
+All three packages are versioned together. JavaScript and TypeScript consumers can install their packed ESM builds outside this repository. An app chooses the imports it needs.
+
+| Package or SDK import | Product-facing responsibility |
+|---|---|
+| `@admetos/contracts` | Shared types, runtime validators, manifest, scopes, actor and event schemas, tool policy, layout and receipts |
+| `@admetos/sdk/app` | `defineApp`, inferred handlers, discovery, `serveApp`, `routeApp`, principal verification and typed refusals |
+| `@admetos/sdk/gateway` | Workspace discovery, typed and dynamic calls, approvals, outcome and trace handling |
+| `@admetos/sdk/agent` | `openAgentTurn` with a pinned identity, selected tools, host review, a call limit and one possible record submission |
+| `@admetos/sdk/signin` | Confidential web authorization code flow, PKCE, browser binding and token verification |
+| `@admetos/sdk/lifecycle` | Installation lifetimes, bounded installation observations, optional partitioned membership, explicit enrollment and verified withdrawal |
+| `@admetos/sdk/geometry` · `/capacity` | Fixed home, changeable prefix groups, local admission and offline refinement advice |
+| `@admetos/sdk/owners` | Dedicated SQLite record writers, guarded transactions, a verified on-host split and a retained parent decision |
+| `@admetos/sdk/layouts` | Private, versioned journal of reviewed cell layouts and forward-only changes |
+| `@admetos/sdk/storage` · `/records` | Transaction port, in-memory fixture, SQLite adapters, versions, receipts, `commitLog` and reconciliation |
+| `@admetos/sdk/outbox` · `/inbox` | Durable publish attempts, dead letters, authenticated webhooks and paged log reads |
+| Existing SDK entry points | Auth, events, agents, cards, connections, messaging, objects, realtime, safety, tracing, rate limits and other platform clients |
+| `@admetos/conformance` | `admetos-create`, `admetos-conformance`, mock issuer, test bus and executable rules |
+
+## What an application still owns
+
+- **Product policy.** Check the current member or agent, team, workspace, installation, record and tool on every use. React to revocation and suspend service on uncertain freshness. A policy decision id, route digest or receipt is never a credential.
+- **Hosting.** Provide durable storage, one writer per record, private owner bindings, authenticated grant distribution, scheduled drains, data lifecycle, backup, restore, observability and an incident owner.
+- **Domain work.** Supply UI, OAuth session storage if used, product-specific projections, externally visible operations and compensation. Multi-record transfers, card charges and external sends require their own protocols.
+- **Capacity.** Set actual budgets from workload measurements. Validate the full dependency path, regional loss, cost and operational headroom in the intended deployment. No live billion-user service was provisioned or tested.
+
+This preview introduces no new public identity provider, policy engine, registry or hosted service. The versioned record, routing and observation contracts are proposed for pilot use. The existing platform specs continue to govern their respective services.

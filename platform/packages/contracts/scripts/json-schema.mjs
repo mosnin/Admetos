@@ -1,0 +1,27 @@
+// Use the very same emitted module that ships to consumers.
+import { readFileSync, writeFileSync } from "node:fs";
+import { z } from "zod";
+import { AppManifest, CellLayout, EventEnvelope, InstallationSnapshot, LayoutEntry, OwnerBinding, OwnerSplit, PrincipalQuery, PrincipalDecision, RecordReceipt } from "../dist/index.js";
+
+const out = new URL("../../../schemas/", import.meta.url);
+const check = process.argv.includes("--check");
+for (const [name, schema] of Object.entries({
+  "admetos.app.schema.json": AppManifest,
+  "event.schema.json": EventEnvelope,
+  "cell-layout.v1.schema.json": CellLayout,
+  "layout-entry.v1.schema.json": LayoutEntry,
+  "record-receipt.v1.schema.json": RecordReceipt,
+  "owner-binding.v1.schema.json": OwnerBinding,
+  "owner-split.v1.schema.json": OwnerSplit,
+  "installation-snapshot.v1.schema.json": InstallationSnapshot,
+  "principal-query.v1.schema.json": PrincipalQuery,
+  "principal-decision.v1.schema.json": PrincipalDecision,
+})) {
+  const text = JSON.stringify(z.toJSONSchema(schema, { io: "input", unrepresentable: "any" }), null, 2) + "\n";
+  const path = new URL(name, out);
+  if (!check) writeFileSync(path, text);
+  else if (readFileSync(path, "utf8") !== text) {
+    console.error(name + " differs. Regenerate with pnpm --filter @admetos/contracts schemas and review the resulting contract.");
+    process.exitCode = 1;
+  }
+}

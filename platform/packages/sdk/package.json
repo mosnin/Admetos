@@ -1,14 +1,14 @@
 {
   "name": "@admetos/sdk",
-  "version": "0.1.0",
-  "description": "Building blocks for products on Admetos: Sign in with Admetos, token verification, events, webhooks, realtime and manifests.",
+  "version": "0.9.0",
+  "description": "Build Admetos apps and agents with typed tools, workspace access, event delivery and record storage.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mosnin/Admetos.git",
     "directory": "platform/packages/sdk"
   },
-  "homepage": "https://github.com/mosnin/Admetos/blob/main/platform/docs/specs/sdk.md",
+  "homepage": "https://github.com/mosnin/Admetos/blob/codex/admetos-pwilms/platform/docs/specs/sdk.md",
   "type": "module",
   "engines": {
     "node": ">=20"
@@ -31,7 +31,20 @@
     "./connections": "./src/connections.ts",
     "./agents": "./src/agents.ts",
     "./messaging": "./src/messaging.ts",
-    "./logs": "./src/logs.ts"
+    "./logs": "./src/logs.ts",
+    "./owners": "./src/owners.ts",
+    "./geometry": "./src/geometry.ts",
+    "./app": "./src/app.ts",
+    "./gateway": "./src/gateway.ts",
+    "./storage": "./src/storage.ts",
+    "./records": "./src/records.ts",
+    "./outbox": "./src/outbox.ts",
+    "./inbox": "./src/inbox.ts",
+    "./lifecycle": "./src/lifecycle.ts",
+    "./signin": "./src/signin.ts",
+    "./capacity": "./src/capacity.ts",
+    "./agent": "./src/agent.ts",
+    "./layouts": "./src/layouts.ts"
   },
   "files": [
     "dist",
@@ -112,6 +125,58 @@
       "./logs": {
         "types": "./dist/logs.d.ts",
         "default": "./dist/logs.js"
+      },
+      "./owners": {
+        "types": "./dist/owners.d.ts",
+        "default": "./dist/owners.js"
+      },
+      "./geometry": {
+        "types": "./dist/geometry.d.ts",
+        "default": "./dist/geometry.js"
+      },
+      "./app": {
+        "types": "./dist/app.d.ts",
+        "default": "./dist/app.js"
+      },
+      "./gateway": {
+        "types": "./dist/gateway.d.ts",
+        "default": "./dist/gateway.js"
+      },
+      "./storage": {
+        "types": "./dist/storage.d.ts",
+        "default": "./dist/storage.js"
+      },
+      "./records": {
+        "types": "./dist/records.d.ts",
+        "default": "./dist/records.js"
+      },
+      "./outbox": {
+        "types": "./dist/outbox.d.ts",
+        "default": "./dist/outbox.js"
+      },
+      "./inbox": {
+        "types": "./dist/inbox.d.ts",
+        "default": "./dist/inbox.js"
+      },
+      "./lifecycle": {
+        "types": "./dist/lifecycle.d.ts",
+        "default": "./dist/lifecycle.js"
+      },
+      "./signin": {
+        "types": "./dist/signin.d.ts",
+        "default": "./dist/signin.js"
+      },
+      "./capacity": {
+        "types": "./dist/capacity.d.ts",
+        "default": "./dist/capacity.js"
+      },
+      "./agent": {
+        "types": "./dist/agent.d.ts",
+        "default": "./dist/agent.js"
+      },
+      "./layouts": {
+        "types": "./dist/layouts.d.ts",
+        "default": "./dist/layouts.js"
       }
     }
   },

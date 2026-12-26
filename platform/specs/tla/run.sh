@@ -99,6 +99,17 @@ reach MemberLifecycle MemberLifecycle.cfg NeverErased
 reach MemberLifecycle MemberLifecycle.cfg ErasureNeverFirst
 reach MemberLifecycle MemberLifecycle.cfg NeverReaddedBySignIn
 
+check SdkCommit SdkCommit.cfg pass
+check SdkCommit SdkCommit_grant.cfg violate:LatestGrant
+check SdkCommit SdkCommit_version.cfg violate:OnePerVersion
+check SdkCommit SdkCommit_key.cfg violate:OnePerKey
+check SdkCommit SdkCommit_routing.cfg violate:OneOwner
+check SdkCommit SdkCommit_atomicity.cfg violate:AtomicEvent
+reach SdkCommit SdkCommit.cfg NoRace
+reach SdkCommit SdkCommit.cfg NoOldWork
+reach SdkCommit SdkCommit.cfg NoReversal
+reach SdkCommit SdkCommit.cfg NoLostPair
+
 if [ "$failures" -gt 0 ]; then
   echo "$failures TLC check(s) did not come out as expected" >&2
   exit 1

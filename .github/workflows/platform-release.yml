@@ -59,6 +59,8 @@ jobs:
       - run: pnpm test
       - run: pnpm audit --prod --audit-level high
       - run: pnpm build:packages
+      - name: Verify the SDK API inventory, wire schemas and independent vectors
+        run: bash scripts/check-sdk.sh
       - name: Pack
         run: |
           mkdir -p "$RUNNER_TEMP/packs"

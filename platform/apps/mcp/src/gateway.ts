@@ -598,7 +598,7 @@ export function createGateway(deps: GatewayDeps) {
     }
     // Nothing is forwarded until the decision point allows it (ADR 0025).
     const served = new Set(tools.map((tool) => tool.name));
-    const gate = await checkPolicy(caller, app, split.tool, args, (name) => served.has(name), mandate);
+    const gate = await checkPolicy(caller, app, split.tool, args, (name) => served.has(name), mandate, undefined, idem);
     if ("allowed" in gate) return forward(token, caller, app, split.tool, args, gate.allowed, idem, (name) => served.has(name));
     return gate;
   }
@@ -964,6 +964,7 @@ export function createGateway(deps: GatewayDeps) {
     served: (tool: string) => boolean,
     mandate?: string,
     compensates?: PolicyContext["compensates"],
+    idempotencyKey?: string,
   ): Promise<CallOutcome | { allowed: { id: string } }> {
     const agentId = caller.kind === "agent" ? agentIdFromSubject(caller.sub) : null;
     const base = { org: caller.org.id, app: app.id, tool, principal: caller.kind, ...(agentId ? { agent: agentId } : {}) };
@@ -1020,7 +1021,7 @@ export function createGateway(deps: GatewayDeps) {
       };
     }
     // Needs approval: hold the exact call behind a handle while Govern collects the approvals (ADR 0026).
-    const held = await hold(caller, app, tool, args, request, decision);
+    const held = await hold(caller, app, tool, args, request, decision, idempotencyKey);
     // People are asked only when the approval was opened; a call that could not be held asks nobody.
     if (metered) deps.meters!.decided(metered, "require_approval", "approval" in held && held.approval ? askedOfPeople(decision) : 0);
     deps.decisions?.decided({ ...logged, ...("approval" in held && held.approval ? { held: { handle: held.approval.id, expiresAt: held.approval.expiresAt } } : {}) });
@@ -1054,6 +1055,7 @@ export function createGateway(deps: GatewayDeps) {
     args: Record<string, unknown>,
     request: PolicyRequest,
     decision: PolicyDecision,
+    idempotencyKey?: string,
   ): Promise<{ approval?: NonNullable<PendingApproval["approval"]>; why?: string } | { refused: CallOutcome }> {
     if (!deps.waitpoints || !deps.approvals) return { why: "approvals are not available on this connection" };
     const canonical = canonicalJson(args);
@@ -1069,6 +1071,7 @@ export function createGateway(deps: GatewayDeps) {
       app: app.id,
       tool,
       arguments: canonical,
+      ...(idempotencyKey ? { idempotencyKey } : {}),
       argumentsHash: request.action.argumentsHash,
       request,
       obligations,
@@ -1229,7 +1232,9 @@ export function createGateway(deps: GatewayDeps) {
       return heldView(held, "approved", `${app.name} is unavailable right now; nothing was run. Try again shortly.`, state);
     }
     try {
-      outcome = { result: await compensated(caller, app, held.tool, stored, await session.request("tools/call", { name: held.tool, arguments: stored }, receiptHeaders(receipt)), (name) => served.has(name), receipt.id) };
+      // Keep the original operation key across a hold. The follower cannot substitute a new one.
+      const params = { name: held.tool, arguments: stored, ...(held.idempotencyKey ? { _meta: { [IDEMPOTENCY_META]: held.idempotencyKey } } : {}) };
+      outcome = { result: await compensated(caller, app, held.tool, stored, await session.request("tools/call", params, receiptHeaders(receipt)), (name) => served.has(name), receipt.id) };
       withheld = await labelled(caller, app, held.tool);
     } catch (err) {
       if (err instanceof DownstreamError && !err.maybeDelivered) {

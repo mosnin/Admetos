@@ -150,7 +150,7 @@ export function durableObjectLimiter(namespace: CounterNamespace, opts: { timeou
         }
         throw new Error("rate limiter answered something else");
       } finally {
-        clearTimeout(timer);
+        if (timer !== undefined) clearTimeout(timer);
       }
     },
   };
