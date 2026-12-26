@@ -22,7 +22,10 @@ def require(value, reason):
 
 
 def verify(source):
-    report = json.loads(source.read_text())
+    return verify_report(json.loads(source.read_text()))
+
+
+def verify_report(report):
     sample = report["interrupted"]["witness"]
     receipt = sample["receipt"]
     fields = dict(

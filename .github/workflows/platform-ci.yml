@@ -69,6 +69,7 @@ jobs:
           node scripts/sdk-api.mjs
           python3 scripts/geometry-vectors.py --check
           python3 scripts/receipt-vectors.py
+          python3 scripts/sdk-evidence.py --check
       - name: Conformance CLI from the packed packages
         run: bash ../.github/scripts/consumer-smoke.sh "$RUNNER_TEMP/packs" packages/conformance/test/fixtures
 

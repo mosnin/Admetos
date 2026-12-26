@@ -1,0 +1,156 @@
+"""Check retained v1 evidence for internal consistency. Does not rerun a census or benchmark."""
+import argparse
+import json
+from pathlib import Path
+import runpy
+from statistics import median
+
+HERE = Path(__file__).resolve().parent
+BASE = HERE.parent / "docs/sdk/v1/evidence"
+verify_receipt = runpy.run_path(str(HERE / "receipt-vectors.py"))["verify_report"]
+home = runpy.run_path(str(HERE / "geometry-vectors.py"))["home"]
+
+
+def check(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def load(name):
+    return json.loads((BASE / (name + ".json")).read_text())
+
+
+def placement():
+    original = load("geometry-linux-x64")
+    repeated = load("geometry-placement-v1")
+    cpp = load("geometry-crosscheck")
+    catalog = []
+    for run in (original, repeated):
+        check(run["homeBits"] == 24 and run["layout"]["depth"] == 12 and run["split"] == "0" * 12, "geometry")
+        rows = []
+        for row in run["rows"]:
+            check(row["elapsedMs"] >= 0 and row["peakRssKiB"] > 0, "timing")
+            rows.append({k: v for k, v in row.items() if k not in ("elapsedMs", "peakRssKiB")})
+            b = row["before"]
+            check(b["sum"] == row["users"] and b["sum"] / b["buckets"] == b["mean"], "group census")
+            if b["mean"] >= 1000 and row["mode"] == "team":
+                check(b["max"] < 2 * b["mean"], "uniform population regression")
+        catalog.append(rows)
+    check(catalog[0] == catalog[1], "population changed on second SDK pass")
+    rows = catalog[0]
+    million = [r for r in rows if r["users"] == 10**6 and r["mode"] == "team"]
+    check([r["parts"] for r in million] == [1, 3], "missing partition comparison")
+    check(million[0]["before"] == million[1]["before"], "partitioned sum")
+    hot, big = rows[-2:]
+    check(hot["mode"] == "hot" and hot["before"]["max"] == hot["users"] == 100_000, "lost hotspot")
+    check(big["mode"] == "team" and big["users"] == big["workspaceOnlyPeak"] == 10**9, "billion")
+    check(big["homes"]["buckets"] == 2**24 and big["homes"]["sum"] == 10**9, "home census")
+    check(big["before"]["buckets"] == 4096 and big["before"]["empty"] == 0, "missing group")
+    check(cpp["matches"] == dict(billionHomes=big["homes"]["digest"], billionGroups=big["before"]["digest"],
+                                 millionGroups=million[0]["before"]["digest"]), "independent implementation differs")
+    check(big["prefixChanges"] == sum(cpp["splitChildren"]) < big["moduloChanges"], "movement mismatch")
+    model = cpp["requestModel"]
+    uniform = model["standardUsers"]
+    popular = model["popularUsers"] * model["relativeWeight"]
+    check(uniform + model["popularUsers"] == 10**9 and popular == 9 * uniform, "weighting")
+    by_depth = {r["depth"]: r for r in cpp["concentration"]}
+    check(by_depth[12]["maxUsers"] == big["before"]["max"], "uniform concentration")
+    survey = load("capacity-linux-x64")
+    check(survey["population"] == big["homes"]["digest"], "unrelated capacity inputs")
+    check(survey["controls"]["small"]["kind"] == "fits" and
+          survey["controls"]["hot"]["reason"] == "overloaded_home", "capacity controls")
+    plain, weighted, limited = survey["results"]
+    for case in (plain, weighted):
+        stats = case["stats"]
+        check(case["kind"] == "review" and stats["peakAfter"] <= case["capacity"] < stats["peakBefore"], "invalid proposal")
+        check(case["groups"] == case["startingGroups"] + stats["requiredSplits"] == 2**case["base"] + case["extra"],
+              "split totals")
+    check(plain["groups"] == 4096 and plain["stats"]["peakAfter"] == big["before"]["max"], "unweighted")
+    check(weighted["stats"]["peakBefore"] == by_depth[12]["maxWeight"] and
+          weighted["stats"]["units"] == uniform + popular, "weighted")
+    check(limited["kind"] == "hold" and limited["reason"] == "change_limit" and
+          limited["stats"] == weighted["stats"], "change limit")
+    return {
+        "profiles": big["users"], "homes": big["homes"]["buckets"], "groups": big["before"]["buckets"],
+        "groupMin": big["before"]["min"], "groupMax": big["before"]["max"],
+        "groupMean": big["before"]["mean"], "excessPercent": round((big["before"]["max"] / big["before"]["mean"] - 1) * 100, 6),
+        "prefixChanges": big["prefixChanges"], "moduloChanges": big["moduloChanges"],
+        "weightedPeakBefore": weighted["stats"]["peakBefore"], "weightedPeakAfter": weighted["stats"]["peakAfter"],
+        "weightedGroups": weighted["groups"],
+    }
+
+
+def owners():
+    series = load("owners-paired-linux-x64")["trials"]
+    check(len(series) == 4, "four trials required")
+    calls = writes = replays = rejections = 0
+    stats = {}
+    for i, trial in enumerate(series):
+        check(trial["workers"] == 4 and trial["full"], "owner trial")
+        check(trial["settings"]["synchronous"] == "FULL" and trial["settings"]["journal"] == "wal", "durability")
+        order = [4, 1] if i % 2 else [1, 4]
+        expected = [(mode, count) for mode in ("independent", "duplicates", "race") for count in order]
+        check([(row["round"], row["files"]) for row in trial["results"]] == expected, "trial pairing")
+        for row in trial["results"]:
+            mode, n, durable = row["round"], row["files"], row["durable"]
+            independent = mode == "independent"
+            expected_writes = 20000 if independent else 1000
+            check(durable["record"] == durable["operation"] == durable["event"] == expected_writes, "atomic owner")
+            check(len(durable["distribution"]) == n and sum(durable["distribution"]) == expected_writes, "physical counts")
+            check(row["calls"] == row["receipts"] + row["preconditionFailed"] == (20000 if independent else 4000),
+                  "accounting")
+            check(row["preconditionFailed"] == (3000 if mode == "race" else 0), "conflicting writers")
+            check(row["receipts"] - expected_writes == (3000 if mode == "duplicates" else 0), "repeat calls")
+            check(abs(row["callsPerSecond"] - 1000 * row["calls"] / row["elapsedMs"]) < .01, "throughput")
+            lags = row["latencyMs"]
+            check(0 < lags["p50"] <= lags["p95"] <= lags["p99"] <= lags["max"], "latency percentiles")
+            calls += row["calls"]
+            writes += expected_writes
+            replays += row["receipts"] - expected_writes
+            rejections += row["preconditionFailed"]
+            if independent:
+                for k in ("callsPerSecond", "p50", "p95", "p99"):
+                    stats.setdefault(n, {}).setdefault(k, []).append(row.get(k, lags.get(k)))
+    earlier = load("owners-before-intent")
+    bound = [load("owners-linux-x64"), load("owners-indexed-linux-x64"), *series]
+    for r in [earlier, *bound]:
+        for key, n in (("during", 0), ("after", 1), ("afterReconciliationAndRegrant", 1)):
+            check(all(r["interrupted"][key][s] == n for s in ("record", "event", "operation")), "lost atomicity")
+    for r in bound:
+        witness = r["interrupted"]["witness"]
+        receipt = witness["receipt"]
+        check(home(receipt["orgId"], receipt["subject"]) == witness["home"], "receipt home")
+    check("requestHash" not in earlier["interrupted"]["witness"]["receipt"], "lost control")
+    check(len({verify_receipt(r) for r in bound}) == 1, "inconsistent request binding")
+    def describe(xs):
+        return {"low": min(xs), "median": round(median(xs), 4), "high": max(xs)}
+    return dict(trials=len(series), calls=calls, writes=writes, replays=replays, rejections=rejections,
+                independent={str(n): {k: describe(v) for k, v in data.items()} for n, data in stats.items()})
+
+
+def access():
+    r = load("directory-linux-x64")
+    check(r["members"] == r["people"] + r["agents"] == r["rosterRows"], "membership invariant")
+    check(r["regular"]["lookups"] == r["members"] * r["visits"], "missing private check")
+    check(r["membershipRowsAtRecordOwners"] == 0 and r["fullReplicaRowsCalculated"] == r["members"] * r["recordPartitions"],
+          "replication control")
+    check(r["counterexample"]["peakHome"] == r["counterexample"]["repeated"] == 1000, "hot actor")
+    return dict(lookups=r["regular"]["lookups"], memberships=r["rosterRows"], fullReplicas=r["fullReplicaRowsCalculated"])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    data = dict(evidenceVersion=1, placement=placement(), directory=access(), owners=owners())
+    path = BASE / "summary.json"
+    output = json.dumps(data, indent=2, sort_keys=True) + "\n"
+    if args.check:
+        check(path.read_text() == output, "summary drift")
+    else:
+        path.write_text(output)
+    print("Verified two SDK censuses, independent counts, capacity, membership, six receipt bindings and four paired trials.")
+
+
+if __name__ == "__main__":
+    main()
