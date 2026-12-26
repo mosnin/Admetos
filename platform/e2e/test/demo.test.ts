@@ -44,7 +44,7 @@ type Rpc = { jsonrpc: "2.0"; id?: number; method: string; params?: Record<string
 type Tool = { name: string; description: string; inputSchema: object; _meta?: Record<string, unknown> };
 
 /** A product app's MCP endpoint, as an app builds it with the SDK: verify the agent token for its own audience, then serve tools. */
-function mcpServer(appId: string, jwks: JWTVerifyGetKey, tools: Tool[], call: (name: string, args: Record<string, unknown>, orgId: string) => Promise<string>) {
+function mcpServer(appId: string, jwks: JWTVerifyGetKey, tools: Tool[], call: (name: string, args: Record<string, unknown>, orgId: string, agent: { id: string; token: string }) => Promise<string>) {
   return async (req: Request): Promise<Response> => {
     const bearer = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1] ?? "";
     let claims;
@@ -59,7 +59,7 @@ function mcpServer(appId: string, jwks: JWTVerifyGetKey, tools: Tool[], call: (n
     if (msg.method === "initialize") return reply({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: appId, version: "1" } });
     if (msg.method === "tools/list") return reply({ tools });
     if (msg.method === "tools/call") {
-      const text = await call(String(msg.params?.name), (msg.params?.arguments ?? {}) as Record<string, unknown>, claims.org.id);
+      const text = await call(String(msg.params?.name), (msg.params?.arguments ?? {}) as Record<string, unknown>, claims.org.id, { id: claims.agent.id, token: bearer });
       return reply({ content: [{ type: "text", text }] });
     }
     return Response.json({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "not found" } });
@@ -92,7 +92,10 @@ async function world() {
     grant: async (orgId, app) => installationGrant((await env.auth.$context).adapter, orgId, app),
     removedGrant: async (orgId, app, id) => removedInstallationGrant((await env.auth.$context).adapter, orgId, app, id),
   };
-  bus = createBus({ db: d1, queue, realtime, verify: (t) => busVerifier.verifyAccessToken(t), secretKey, installations });
+  bus = createBus({
+    db: d1, queue, realtime, verify: (t) => busVerifier.verifyAccessToken(t), secretKey, installations,
+    verifyAgentToken: (token, audience) => verifyAgentToken(token, { issuer: ISSUER, audience, jwks }),
+  });
 
   /** The bus's queue consumer, run until nothing is left: fan-out, the realtime nudge, signed webhook deliveries. */
   const webhooks = new Map<string, (req: Request) => Promise<Response>>();
@@ -126,21 +129,21 @@ async function world() {
   );
 
   /** An app's backend: a 5-minute machine token for the bus from its installation, then publish. */
-  async function publishAs(app: { clientId: string; clientSecret?: string }, orgId: string, event: EventEnvelope) {
+  async function publishAs(app: { clientId: string; clientSecret?: string }, orgId: string, event: EventEnvelope, agentToken?: string) {
     const { access_token } = await appToken({ issuer: ISSUER, clientId: app.clientId, clientSecret: app.clientSecret!, org: orgId, resource: EVENTS_AUDIENCE, scopes: ["events:publish"], fetch: accountsFetch });
-    return eventsClient({ baseUrl: EVENTS_URL, token: access_token, fetch: busFetch }).publish(event);
+    return eventsClient({ baseUrl: EVENTS_URL, token: access_token, fetch: busFetch }).publish(event, { agentToken });
   }
 
-  // ---- Operate: an agent completes a task over MCP; Operate records it on the bus as itself.
+  // ---- Operate: an agent completes a task over MCP; Operate attaches the verified agent's proof.
   const operateLog: { tool: string; args: Record<string, unknown> }[] = [];
   const operateMcp = mcpServer(
     "operate",
     jwks,
     [{ name: "complete_task", description: "Complete a task", inputSchema: { type: "object" }, _meta: { [MCP_TOOL_SCOPES_META]: ["context:write"] } }],
-    async (tool, args, orgId) => {
+    async (tool, args, orgId, agent) => {
       operateLog.push({ tool, args });
       const task = String(args.task);
-      await publishAs(operate, orgId, createEvent({ source: "adm://operate", type: "com.admetos.operate.task.completed", subject: task, orgid: orgId, actortype: "system", actorid: "operate", data: { title: String(args.title ?? "") } }));
+      await publishAs(operate, orgId, createEvent({ source: "adm://operate", type: "com.admetos.operate.task.completed", subject: task, orgid: orgId, actortype: "agent", actorid: agent.id, data: { title: String(args.title ?? "") } }), agent.token);
       return `completed ${task}`;
     },
   );
@@ -303,8 +306,9 @@ describe("the demo", () => {
     const html = await activity.text();
     expect(html).toMatch(/<span>Stored memory\.created <small><time/);
     expect(html).toMatch(/<span>Operate task\.completed <small><time/);
-    expect(html).toContain("<code>tsk_launch</code></small></span> <span>App</span></li>");
-    expect(html).not.toContain(" <span>Agent</span></li>");
+    expect(html).toContain("<code>tsk_launch</code></small></span> <span>Agent</span></li>");
+    expect(html).toContain(" <span>App</span></li>");
+    expect(w.storedState.received[0]).toMatchObject({ actorid: AGENT.id, actortype: "agent" });
     expect(rowIds(html)).toHaveLength(2);
     expect(html).not.toContain("Ship the launch post");
     const live = new URL(/data-live="([^"]+)"/.exec(html)![1]!.replaceAll("&amp;", "&"));
@@ -374,17 +378,20 @@ describe("the demo", () => {
     await expect(eventsClient({ baseUrl: EVENTS_URL, token: access_token, fetch: busFetch }).publish(late)).rejects.toThrow(/publish failed: 403/);
   });
 
-  it("records the agent's work as the app's, not the agent's (gap: docs/demo.md)", async () => {
+  it("requires both an installed publisher and matching app-bound agent proof for agent activity", async () => {
     const w = await world();
     const owner = await signUpAndCreateOrg(w.env, { name: "Ada", email: "ada@acme.example", org: "Acme", slug: "acme" });
     for (const [id, name] of APPS.slice(0, 2)) await installApp(owner.browser, id, name, owner.orgId);
 
-    // Operate's machine token may publish only as itself (actortype system), so the activity row says App.
+    // Operate's machine token alone cannot assert an agent identity.
     const asAgent = createEvent({ source: "adm://operate", type: "com.admetos.operate.task.completed", subject: "tsk_1", orgid: owner.orgId, actortype: "agent", actorid: AGENT.id });
     await expect(w.publishAs(w.operate, owner.orgId, asAgent)).rejects.toThrow(/publish failed: 403/);
 
     // And the agent's own token is for an app's audience, never the bus's.
     const agentToken = (await w.governMints("acme", appAudience("operate"))).access_token;
+    const unrelated = (await w.governMints("acme", MCP_AUDIENCE)).access_token;
+    await expect(w.publishAs(w.operate, owner.orgId, asAgent, unrelated)).rejects.toThrow(/publish failed: 401/);
+    await expect(w.publishAs(w.operate, owner.orgId, { ...asAgent, actorid: "agt_other0001" }, agentToken)).rejects.toThrow(/publish failed: 403/);
     const direct = await w.bus.request("/v1/events", {
       method: "POST",
       headers: { authorization: `Bearer ${agentToken}`, "content-type": "application/json" },

@@ -43,8 +43,8 @@ MCP gateway (ADR 0012), Accounts catalog and token exchange. **built**, needs co
 **7. Watch it work across apps.** Ask the agent to complete a task. The gateway exchanges its token for an Operate token and calls Operate. Operate completes the task and publishes `com.admetos.operate.task.completed` to the bus. The bus delivers it, signed, to Stored's webhook; Stored remembers it and publishes `com.admetos.stored.memory.created`, pointing back with `causationid`.
 Gateway, bus (publish, outbox, queue, signed webhooks), apps' backends with machine tokens (ADR 0010). Platform side **built**, needs config (`WEBHOOK_SECRET_KEY`, the queue). Operate and Stored must actually do this (product repos).
 
-**8. See it.** Open `/orgs/acme/activity` (link on the org page). Two rows, newest first: "Stored memory.created mem_tsk_… App", "Operate task.completed tsk_… App". When the next event lands, the list updates without a reload. Payloads never show. Someone from another org who opens the URL gets 403.
-Accounts activity page, bus `GET /v1/activity`, realtime nudge on `org:<id>:events` (Ably). **built**, needs config (`EVENTS_URL`, `REALTIME_FEED=ably`, `ABLY_API_KEY`; without realtime the page polls every 15 seconds). The rows say App, not Agent (gap 1).
+**8. See it.** Open `/orgs/acme/activity` (link on the org page). Stored’s memory event appears first as “App”. Operate’s task completion appears next as “Agent”. When the next event lands, the list updates without a reload. Payloads never show. Someone from another org who opens the URL gets 403.
+Accounts activity page, bus `GET /v1/activity`, realtime nudge on `org:<id>:events` (Ably). **built**, needs config (`EVENTS_URL`, `REALTIME_FEED=ably`, `ABLY_API_KEY`; without realtime the page polls every 15 seconds).
 
 ## The test
 
@@ -56,7 +56,7 @@ pnpm --filter @admetos/e2e test
 
 ## Gaps
 
-1. **An agent's work shows as the app's.** Activity labels the actor from `actortype`, and nothing an agent does can produce `agent`. Agent tokens are only for an app's or the gateway's audience, never the bus's (`invalid_target`), and an app's machine token may publish only as `system` (`specs/events.md`, "Actor"). The bus's actor rule also expects an agent principal to start `agt_`, while agent tokens carry `sub` = `agent:agt_…`. So beat 8 reads "App", not "Agent". The test pins today's behaviour. Fixing it is a decision: either the bus accepts an app's machine token publishing `actortype: agent` with an agent id the app proves (for example by presenting the agent token it received), or agents get bus tokens of their own.
+1. **Agent attribution works in the in-process demo.** Operate supplies its installation’s publisher token and attaches the short-lived token the gateway exchanged for Operate. The bus checks the agent, audience and workspace. Stored’s subsequent memory event names Stored as the actor. Delayed app notifications can cite the initiating agent in their data. Keep the original bearer out of queues and logs. See [the actor rules](specs/events.md#actor) and ADR 0019. Each deployed product needs to use this mechanism too.
 2. **"Describe the company" does not exist** (beat 3). Needs a page, a stored description, and a call to each installed app's `onboarding.intentUrl`.
 3. ~~**Registering an app has no operator tool.**~~ Resolved: operators register and update apps at `/operator/apps` (`specs/console.md`, "Operators"), and the test registers all four apps through that page.
 4. **Agents are added only in Govern.** The org's console page now lists every agent bound to it, revoked ones marked (`specs/console.md`), and the test checks the agent appears there. There is still no "add an agent" in Accounts; the person must go to Govern.

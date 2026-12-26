@@ -85,6 +85,7 @@ export function eventsClient(opts: EventsClientOptions) {
       }
       const res = await doFetch(`${opts.baseUrl}/v1/events`, {
         method: "POST",
+        redirect: "manual", credentials: "omit",
         headers,
         body: JSON.stringify({ events: batch }),
         signal: AbortSignal.timeout(10000),
