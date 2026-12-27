@@ -1,0 +1,51 @@
+{
+  "webFlowVersion": 1,
+  "home": "v1/956829",
+  "sessions": [
+    "session-test-12",
+    "session-test-12",
+    "session-test-2568"
+  ],
+  "outcomes": {
+    "active": [
+      true,
+      true,
+      true
+    ],
+    "local": [
+      false,
+      true,
+      true
+    ],
+    "delivered": [
+      false,
+      false,
+      true
+    ],
+    "repeated": [
+      false,
+      false,
+      true
+    ],
+    "early": [
+      false,
+      false,
+      true
+    ],
+    "missed": [
+      true,
+      true,
+      true
+    ],
+    "expired": [
+      false,
+      false,
+      false
+    ],
+    "withdrawn": [
+      false,
+      false,
+      false
+    ]
+  }
+}

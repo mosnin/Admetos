@@ -135,6 +135,8 @@ for (const [name, count] of [["quickstart", 7], ["web", 3], ["mcp", 1], ["discov
 JS
 npx --no-install tsc -p .
 node dist/web-guide.js
+node "$guide/../../../scripts/sdk-web-flow.mjs" "$work/field-notes" > "$work/web-flow.json"
+cmp "$work/web-flow.json" "$guide/evidence/web-flow.json"
 node dist/geometry.js
 node dist/history.js
 node dist/fleet.js

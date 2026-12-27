@@ -417,7 +417,7 @@ From `platform/` set `KIT` to the absolute directory of an installed developer k
 
 `specs/tla/SdkWake.tla` explored 1,031 distinct states. It checks coverage across a single interruption and eventual quiescence separately. Progress requires finite work, fair execution, lease expiry and resumed delivery. Six negative controls remove the guard before entry, protection for overlapping producers, ordering of timer changes, visibility of erasure, preservation of an earlier timer or the runtime retry. Five reachability checks include an interrupted claim and a firing while a timer decision is outstanding.
 
-[Wire examples](interop.json) record structural and runtime verdicts separately. Eighty of 169 cases have valid shape and fail the semantic check. Eleven canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises all 29 exported schemas on the same corpus. A separate reader evaluates interval ordering, placement, parent and child relations and counts on 39 structurally admissible examples. It does not implement every application policy. The [API inventory](api.json) includes all 47 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. A separate Node 20.20.2 run imported every entry and passed the compiled starter's 56 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
+[Wire examples](interop.json) record structural and runtime verdicts separately. Eighty of 169 cases have valid shape and fail the semantic check. Eleven canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises all 29 exported schemas on the same corpus. A separate reader evaluates interval ordering, placement, parent and child relations and counts on 39 structurally admissible examples. It does not implement every application policy. The [API inventory](api.json) includes all 48 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. A separate Node 20.20.2 run imported every entry and passed the compiled starter's 57 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
 
 ### Pull consumers
 
@@ -596,6 +596,31 @@ pnpm --filter @admetos/accounts --filter @admetos/e2e test test/sdk-release.test
 python3 -IBS scripts/sdk-registration-sql.py > publication-local.json
 python3 -IBS scripts/sdk-registration-sql.py --compare > publication-comparison.json
 ```
+
+## Web access and logout
+
+The [registered web questions](experiments.md) cover a local product session, an independent directory calculation and a logout sent before callback completion. [Sign in on the web](web.md) includes a runnable example and limits on the result. The starter's production web entry [measured](evidence/web-bundle.json) 225,200 minified bytes and 70,474 gzip bytes in the esbuild 0.28.2 trial. It loaded the default language and excluded the fixture. These bytes describe server code. The page itself requires no JavaScript.
+
+| Workload on one and eight SQLite files | Owner selections | Transactions | Indexed lookups | Other reads | Writes |
+|---|---:|---:|---:|---:|---:|
+| Authorized page read | 1 | 1 | 5 | 0 | 0 |
+| First verified end | 1 | 1 | 1 | 0 | 1 |
+| Same end after reopening the files | 1 | 1 | 1 | 0 | 0 |
+| Read after end | 1 | 1 | 2 | 0 | 0 |
+
+The [Node 22](evidence/web-node22.json) and [Node 24](evidence/web-node24.json) reports contain all six trials per runtime, at 1, 8 and 128 handles per sign-in. The budgets count submitted SQL statements, excluding database setup, commits and verification outside the measured step. An index lookup still depends on the index and cache. A small cleanup pass with an eight-row budget visited exactly the expired handles and one end marker. An app can block access immediately upon recording the end and still have a deletion backlog.
+
+| One million inputs in one app | Occupied homes | Pairs sharing a home | Peak home | Peak of 8 groups | Peak of 4,096 groups |
+|---|---:|---:|---:|---:|---:|
+| Different people and sign-ins | 970,896 | 29,689 | 5 | 125,566 | 303 |
+| Different sign-ins by one person | 970,860 | 29,730 | 4 | 125,481 | 301 |
+| Repeated activity for one sign-in | 1 | 499,999,500,000 | 1,000,000 | 1,000,000 | 1,000,000 |
+
+The separate [Python reader](evidence/web-independent.json) recomputes the UTF-16 placement input, ordered uint32 stream digests, collision counts and prefix peaks. Five distinct sign-ins each found five homes under both generation rules. These are synthetic placements. The SQL runs used the generated app, signed exchanges and file-backed stores. Neither experiment measures login throughput or validates the clock and membership propagation of a deployed service.
+
+[Eight signed outcomes](evidence/web-flow.json) place two different sign-ins of the same person at `v1/956829`. Two of three browsers share the first sign-in. The marker from a verified notice ends just those two, including after an in-memory product restart. The before-callback case prevents a pending second browser from joining. Loss of a notification changes nothing visible to the receiver. Local expiry closes every handle without requiring a sweep. From the kit root, `node checks/sdk-web-flow.mjs field-notes` reproduces the file. The [browser report](evidence/web-browser.json) exercises actual HTML submission, page refresh, persisted state and both sign-outs at widths 1,280 and 390 using offline Chromium and a test issuer. Automated accessibility checks do not replace manual use with assistive technology.
+
+A separate in-process Accounts test submits the native installation and consent forms, completes authorization, checks admission and ends the session. It also checks refusal without the installation. The packed consumer compiles and runs all three TypeScript examples together. These checks do not require a production credential or a working external endpoint.
 
 ## Reproduce
 

@@ -23,6 +23,7 @@ ADR = ROOT / "docs/adr/0079-application-sdk.md"
 GROUPS = [
     ("Guide", [
         ("overview", "Overview", "README.md"), ("quickstart", "Build an application", "quickstart.md"),
+        ("web", "Sign in on the web", "web.md"),
         ("local", "Try a local agent", "local.md"), ("revisions", "MCP revisions", "mcp.md"),
         ("python", "Call from Python", "python.md"),
         ("discovery", "Discover workspace tools", "discovery.md"),
@@ -110,6 +111,8 @@ def chapter(key, path, assets):
         soup.find("pre").replace_with(html(read(HERE / "save.html")))
     if key == "geometry":
         soup.find("p").insert_after(html('<p class="screen"><a href="#lab">Try your own record in the placement lab →</a></p>'))
+    if key == "web":
+        soup.find("p").insert_after(html(read(HERE / "web.html")))
     if key == "portability":
         soup.find("p").insert_after(html(read(HERE / "portability.html")))
     if key == "contraction":
@@ -243,7 +246,7 @@ def render(consumer):
     # The only executable code is local and covered by an exact CSP hash.
     code = "\n".join([read(ASSETS / "assets/squircles.js"), lib["bundle"], read(HERE / "history.js"),
                      read(HERE / "ranges.js"), read(HERE / "contraction.js"),
-                     read(HERE / "portability.js"), read(HERE / "reader.js")])
+                     read(HERE / "portability.js"), read(HERE / "web.js"), read(HERE / "reader.js")])
     if re.search("</script", code, re.I):
         raise ValueError("Unexpected script end")
     markup = read(HERE / "reader.html")

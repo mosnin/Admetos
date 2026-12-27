@@ -1,14 +1,15 @@
 # Admetos application SDK
 
-**Architecture v1.7 · SDK preview 0.9.0 · 27 December 2026**
+**Architecture v1.8 · SDK preview 0.9.0 · 27 December 2026**
 
 An app owns a product decision, its records and its tools. Admetos supplies the workspace, identities, installation, gateway, policy, shared object names and event bus. A person and an authorized agent can use the same tool. Each uses their own identity and permissions.
 
-**Start with [Field Notes](quickstart.md).** One installable example defines three typed tools, uses a test issuer, handles an interrupted save and checks delivery across restarts. `npm run demo:agent` exercises a model proposal, trusted review, a separate workspace approval and recovery after a lost reply. `npm run demo:graph` uses a task from another app to draft a note. `npm run demo:worker` counts task completions across interrupted deliveries. `npm run test:owners` exercises a two-file split, optional receipt retirement and a transfer to a new workspace. `npm run test:ranges` separates two workspaces at the same home, then reunites the writers and checks all receipts. Use `npm run dev` to try calls interactively. The same contract runs through the real in-process Accounts, MCP and Events services. The starter uses a shared notebook to make ownership, concurrency and recovery visible.
+**Start with [Field Notes](quickstart.md).** One installable example defines three typed tools, uses a test issuer, handles an interrupted save and checks delivery across restarts. `npm run demo:web` signs in two browsers and ends their access. `npm run demo:agent` exercises a model proposal, trusted review, a separate workspace approval and recovery after a lost reply. `npm run demo:graph` uses a task from another app to draft a note. `npm run demo:worker` counts task completions across interrupted deliveries. `npm run test:owners` exercises a two-file split, optional receipt retirement and a transfer to a new workspace. `npm run test:ranges` separates two workspaces at the same home, then reunites the writers and checks all receipts. Use `npm run dev` to try calls interactively. The same contract runs through the real in-process Accounts, MCP and Events services. The starter uses a shared notebook to make ownership, concurrency and recovery visible.
 
 | If you need to… | Open |
 |---|---|
 | Build an app, connect an agent or generate another project | [Quickstart](quickstart.md) · [Try a local agent](local.md) · [Kit instructions](kit.md) |
+| Sign people in, authorize a form or handle Accounts logout | [Sign in on the web](web.md) |
 | Call selected tools from Python or check a lost reply across languages | [Python agent](python.md) · [Python surface](python-api.json) |
 | Process events with a durable worker or migrate from a webhook | [Run a pull worker](consumers.md) · [Verify delivery](pull-checks.md) |
 | Check an approval, continue a held edit or recover the result | [Continue a held change](approvals.md) |
@@ -72,6 +73,7 @@ The three npm packages and the Python caller share one preview version. JavaScri
 | `@admetos/sdk/http` | `readUtf8` for a strict stream and byte ceiling, shared `AdmetosError` and private fetch settings |
 | `@admetos/sdk/discovery` | Browse installed products, search within one app, describe one tool or compare a selected set against a local contract |
 | `@admetos/sdk/agent` | `openAgentTurn` for a bounded host and `openModelTurn` for selected model inputs and outputs. Both require a verified agent and host review. `resumeAgentChange` is a separate host method for an already held edit. |
+| `@admetos/sdk/web` | Short person sessions, current installation and membership checks, same-origin form changes and Accounts logout |
 | `@admetos/sdk/signin` | Confidential web authorization code flow, PKCE, browser binding and token verification |
 | `@admetos/sdk/lifecycle` | Installation lifetimes, bounded installation observations, optional partitioned membership, explicit enrollment and verified withdrawal |
 | `@admetos/sdk/geometry` · `/capacity` | Fixed home, changeable prefix groups, local admission and offline refinement advice |

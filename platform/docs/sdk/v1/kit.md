@@ -1,6 +1,6 @@
 # Admetos application developer kit
 
-Preview 0.9.0 · Architecture v1.7 · 27 December 2026
+Preview 0.9.0 · Architecture v1.8 · 27 December 2026
 
 Use Node 22.24 or Node 24 and npm. Start in the extracted directory. Verify the files before editing them.
 
@@ -14,6 +14,8 @@ npm test
 Keep `packs/` next to `field-notes/`. The three Admetos tarballs and their three external dependencies install from local files, even with an empty npm cache. No network, account, secret, cloud resources or payment are needed. `packs/vendor/NOTICE.md` lists versions, licences and integrity values. The file inventory detects changes. It cannot authenticate the source.
 
 A successful run prints `One saved note, one receipt and one event.`, checks the app and its publisher, and validates `dist/admetos-app.json`. The delivery tests deliberately cause failed requests to a local test bus. Look for the ten passing `delivery.` lines at the end.
+
+Run `npm run demo:web` to sign in two browsers, save a reading preference, sign one browser out and end the other through a signed notice. The [web guide](web.md) explains each server route and how to test the one-owner logout operation with real SQLite files. These tests use local fixtures.
 
 Try `npm run dev` for a local read-only agent. Type `/schema get` or copy the example read. Use `/quit` and start again with `npm run dev -- --edit` to edit synthetic data. An MCP client can instead launch `node dev.mjs --stdio` after the build. Every process gets a new in-memory workspace. For the per-request protocol add `--modern`. See `architecture/local.md` and `architecture/mcp.md`. Run `node checks/sdk-local.mjs field-notes` at the kit root to check both interfaces.
 

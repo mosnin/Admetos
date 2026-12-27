@@ -44,7 +44,7 @@ try {
     }
   };
   const chapters = await page.locator("#chapters a").evaluateAll((items) => items.map((a) => a.hash.slice(1)));
-  assert.equal(chapters.length, 30);
+  assert.equal(chapters.length, 31);
   // All navigation, article cross-references and code controls must point at local resources.
   assert.deepEqual(await page.evaluate(() => {
     const problems = [];
@@ -230,6 +230,19 @@ try {
   assert.equal(await text("move-max"),"0");
   assert.equal(await text("move-peak"),"31,352,419");
   assert.equal(await text("move-replaced"),"0");
+  await go("web");
+  assert.equal(await text("web-home"),"v1/956829");
+  const events = { active: "111", local: "011", delivered: "001", repeated: "001",
+    early: "001", missed: "111", expired: "000", withdrawn: "000" };
+  assert.equal(await page.locator("#web-event option").count(), Object.keys(events).length);
+  for (const [event, access] of Object.entries(events)) {
+    await page.selectOption("#web-event", event);
+    assert.deepEqual(await page.locator("#web-browsers strong").allTextContents(),
+      [...access].map(s => s === "1" ? "Allowed" : "Closed"));
+    assert.equal(await text("web-count"), [...access].filter(s => s === "1").length + " of 3 allowed.");
+    assert((await text("web-explanation")).length > 50);
+  }
+  await page.selectOption("#web-event", "delivered");
   await go("portability");
   assert.equal(await page.locator("#transfer-profile option").count(),104);
   assert.equal(await page.locator("#transfer-paths path").count(),104);
@@ -355,7 +368,7 @@ try {
   }
   assert.deepEqual(errors, []);
   assert.deepEqual(accessibility, []);
-  console.log("Verified geometry, capacity controls, joint census map, live interval pricing, archived movement budgets, deployment peaks, six temporal histories, search, copying, types, downloads, history and offline isolation.");
+  console.log("Verified eight browser outcomes, geometry, capacity controls, joint census map, live interval pricing, archived movement budgets, deployment peaks, six temporal histories, search, copying, types, downloads, history and offline isolation.");
 } finally {
   await browser.close();
 }

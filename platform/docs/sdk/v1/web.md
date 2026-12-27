@@ -158,4 +158,6 @@ node checks/sdk-web.mjs field-notes > web.json
 python3 -IBS checks/sdk-web.py --full web.json
 ```
 
+Use `node checks/sdk-web-flow.mjs field-notes` to replay [eight access decisions](evidence/web-flow.json) for three browsers on one home. The script signs each case locally and emits only synthetic group names and outcomes.
+
 For an optional [offline browser check](evidence/web-browser.json), run `node checks/sdk-web-browser.mjs field-notes` with an installed Playwright module and Chromium. Set `PLAYWRIGHT_MODULE` to the absolute module directory, `CHROMIUM_PATH` to the executable and `AXE_FILE` to a local axe-core script to include accessibility checks. The kit itself requires none of those browser tools.

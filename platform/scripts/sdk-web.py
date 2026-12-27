@@ -134,6 +134,15 @@ def review():
     check(browser["webBrowserVersion"] == 1 and browser["chromium"] and browser["checks"] == [
         dict(width=width, signedIn=2, persisted=True, localLogout=True, backchannel=True, axe=True)
         for width in (1280, 390)], "form behavior")
+    pair = independent["vectors"][:2]
+    check(pair[0][0] == pair[1][0] and pair[0][1] != pair[1][1] and pair[0][2] == pair[1][2],
+          "independent sign-ins at one home")
+    cases = dict(active="111", local="011", delivered="001", repeated="001", early="001", missed="111",
+                 expired="000", withdrawn="000")
+    flow = evidence("flow")
+    check(flow == dict(webFlowVersion=1, home=pair[0][2], sessions=[pair[0][1], pair[0][1], pair[1][1]],
+                       outcomes={event: [x == "1" for x in bits] for event, bits in cases.items()}),
+          "all three browser decisions, including an early notice and a duplicate after restart")
     bundle = evidence("bundle")
     check(bundle["experiment"] == 1 and bundle["esbuild"] == "0.28.2" and bundle["identity"] is True and
           bundle["languages"] == ["en", "el", "fr", "ja"] and len(bytes.fromhex(bundle["digest"])) == 32,
@@ -147,7 +156,7 @@ def review():
               0 < row["gzip"] < row["minified"] < 384 * 1024, "entry size and selection")
     return dict(handlesPerRun=2 * (1 + 8 + 128), databaseFiles=[1, 8], signedReplays=12,
                 serverBytes=entries["web"]["minified"], gzipBytes=entries["web"]["gzip"],
-                endReads=1, endWrites=1, widths=[1280, 390], people=rows[3], sessions=rows[4], repeated=rows[5])
+                endReads=1, endWrites=1, flowCases=len(cases), widths=[1280, 390], people=rows[3], sessions=rows[4], repeated=rows[5])
 
 
 if __name__ == "__main__":
