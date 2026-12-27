@@ -1,0 +1,704 @@
+{
+  "format": 1,
+  "runtime": "v24.22.3",
+  "baseline": true,
+  "bursts": {
+    "maxima": [
+      1,
+      2,
+      3,
+      7,
+      11,
+      17,
+      59,
+      70,
+      117,
+      119,
+      120,
+      121,
+      300,
+      301,
+      599,
+      600,
+      1200,
+      3000,
+      8191,
+      10001,
+      49999,
+      50000,
+      65537,
+      131071,
+      999999,
+      1000000
+    ],
+    "tested": 156,
+    "simultaneous": 14023691,
+    "exceptions": [
+      {
+        "start": 0,
+        "seconds": 1,
+        "max": 7,
+        "accepted": 6,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 0,
+        "seconds": 1,
+        "max": 17,
+        "accepted": 16,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 0,
+        "seconds": 1,
+        "max": 70,
+        "accepted": 69,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 0,
+        "seconds": 1,
+        "max": 119,
+        "accepted": 118,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 0,
+        "seconds": 1,
+        "max": 120,
+        "accepted": 119,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 0,
+        "seconds": 1,
+        "max": 121,
+        "accepted": 120,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 0,
+        "seconds": 1,
+        "max": 300,
+        "accepted": 299,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 0,
+        "seconds": 1,
+        "max": 301,
+        "accepted": 300,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 0,
+        "seconds": 1,
+        "max": 599,
+        "accepted": 598,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 0,
+        "seconds": 1,
+        "max": 1200,
+        "accepted": 1199,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 0,
+        "seconds": 1,
+        "max": 3000,
+        "accepted": 2999,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 0,
+        "seconds": 1,
+        "max": 8191,
+        "accepted": 8190,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 0,
+        "seconds": 1,
+        "max": 10001,
+        "accepted": 10000,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 0,
+        "seconds": 1,
+        "max": 49999,
+        "accepted": 49998,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 0,
+        "seconds": 1,
+        "max": 131071,
+        "accepted": 131070,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 0,
+        "seconds": 60,
+        "max": 11,
+        "accepted": 10,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 0,
+        "seconds": 60,
+        "max": 117,
+        "accepted": 116,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 0,
+        "seconds": 60,
+        "max": 599,
+        "accepted": 598,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 0,
+        "seconds": 60,
+        "max": 8191,
+        "accepted": 8190,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 0,
+        "seconds": 60,
+        "max": 131071,
+        "accepted": 131070,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 0,
+        "seconds": 60,
+        "max": 999999,
+        "accepted": 999998,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329600000,
+        "seconds": 1,
+        "max": 7,
+        "accepted": 6,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329600000,
+        "seconds": 1,
+        "max": 11,
+        "accepted": 10,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329600000,
+        "seconds": 1,
+        "max": 59,
+        "accepted": 58,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329600000,
+        "seconds": 1,
+        "max": 117,
+        "accepted": 116,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329600000,
+        "seconds": 1,
+        "max": 301,
+        "accepted": 300,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329600000,
+        "seconds": 1,
+        "max": 600,
+        "accepted": 599,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329600000,
+        "seconds": 1,
+        "max": 8191,
+        "accepted": 8192,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329600000,
+        "seconds": 1,
+        "max": 10001,
+        "accepted": 9990,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329600000,
+        "seconds": 1,
+        "max": 49999,
+        "accepted": 49951,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329600000,
+        "seconds": 1,
+        "max": 50000,
+        "accepted": 49951,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329600000,
+        "seconds": 1,
+        "max": 65537,
+        "accepted": 66064,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329600000,
+        "seconds": 1,
+        "max": 131071,
+        "accepted": 132129,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329600000,
+        "seconds": 1,
+        "max": 999999,
+        "accepted": 1024000,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329600000,
+        "seconds": 1,
+        "max": 1000000,
+        "accepted": 1024000,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329600000,
+        "seconds": 60,
+        "max": 17,
+        "accepted": 16,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329600000,
+        "seconds": 60,
+        "max": 59,
+        "accepted": 58,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329600000,
+        "seconds": 60,
+        "max": 117,
+        "accepted": 116,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329600000,
+        "seconds": 60,
+        "max": 599,
+        "accepted": 598,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329600000,
+        "seconds": 60,
+        "max": 8191,
+        "accepted": 8190,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329600000,
+        "seconds": 60,
+        "max": 10001,
+        "accepted": 10000,
+        "early": true,
+        "first": false,
+        "idle": 0
+      },
+      {
+        "start": 1798329600000,
+        "seconds": 60,
+        "max": 49999,
+        "accepted": 50002,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329600000,
+        "seconds": 60,
+        "max": 50000,
+        "accepted": 50002,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329600000,
+        "seconds": 60,
+        "max": 65537,
+        "accepted": 65536,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329600000,
+        "seconds": 60,
+        "max": 131071,
+        "accepted": 131072,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329600000,
+        "seconds": 60,
+        "max": 999999,
+        "accepted": 999024,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329600000,
+        "seconds": 60,
+        "max": 1000000,
+        "accepted": 999024,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329608123,
+        "seconds": 1,
+        "max": 7,
+        "accepted": 6,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329608123,
+        "seconds": 1,
+        "max": 11,
+        "accepted": 10,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329608123,
+        "seconds": 1,
+        "max": 59,
+        "accepted": 58,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329608123,
+        "seconds": 1,
+        "max": 117,
+        "accepted": 116,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329608123,
+        "seconds": 1,
+        "max": 301,
+        "accepted": 300,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329608123,
+        "seconds": 1,
+        "max": 600,
+        "accepted": 599,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329608123,
+        "seconds": 1,
+        "max": 8191,
+        "accepted": 8192,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329608123,
+        "seconds": 1,
+        "max": 10001,
+        "accepted": 9990,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329608123,
+        "seconds": 1,
+        "max": 49999,
+        "accepted": 49951,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329608123,
+        "seconds": 1,
+        "max": 50000,
+        "accepted": 49951,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329608123,
+        "seconds": 1,
+        "max": 65537,
+        "accepted": 66064,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329608123,
+        "seconds": 1,
+        "max": 131071,
+        "accepted": 132129,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329608123,
+        "seconds": 1,
+        "max": 999999,
+        "accepted": 1024000,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329608123,
+        "seconds": 1,
+        "max": 1000000,
+        "accepted": 1024000,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329608123,
+        "seconds": 60,
+        "max": 17,
+        "accepted": 16,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329608123,
+        "seconds": 60,
+        "max": 59,
+        "accepted": 58,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329608123,
+        "seconds": 60,
+        "max": 117,
+        "accepted": 116,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329608123,
+        "seconds": 60,
+        "max": 599,
+        "accepted": 598,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329608123,
+        "seconds": 60,
+        "max": 8191,
+        "accepted": 8190,
+        "early": true,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329608123,
+        "seconds": 60,
+        "max": 10001,
+        "accepted": 10000,
+        "early": true,
+        "first": false,
+        "idle": 0
+      },
+      {
+        "start": 1798329608123,
+        "seconds": 60,
+        "max": 49999,
+        "accepted": 50002,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329608123,
+        "seconds": 60,
+        "max": 50000,
+        "accepted": 50002,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329608123,
+        "seconds": 60,
+        "max": 65537,
+        "accepted": 65536,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329608123,
+        "seconds": 60,
+        "max": 131071,
+        "accepted": 131072,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329608123,
+        "seconds": 60,
+        "max": 999999,
+        "accepted": 999024,
+        "early": false,
+        "first": true,
+        "idle": 0
+      },
+      {
+        "start": 1798329608123,
+        "seconds": 60,
+        "max": 1000000,
+        "accepted": 999024,
+        "early": false,
+        "first": true,
+        "idle": 0
+      }
+    ]
+  },
+  "histories": {
+    "sequences": 7776,
+    "excess": 1215,
+    "forgotten": 2811,
+    "repeated": 627,
+    "peak": 3,
+    "accepted": 14931
+  }
+}

@@ -1,0 +1,192 @@
+{
+  "experiment": 1,
+  "target": "es2022",
+  "platform": "browser",
+  "esbuild": "0.28.2",
+  "results": [
+    {
+      "name": "counter",
+      "minifiedBytes": 3132,
+      "gzipBytes": 1435,
+      "sources": 3,
+      "nonAdmetosSources": 0,
+      "ceiling": 8192
+    },
+    {
+      "name": "home",
+      "minifiedBytes": 748,
+      "gzipBytes": 497,
+      "sources": 2,
+      "nonAdmetosSources": 0,
+      "ceiling": 4096
+    },
+    {
+      "name": "routing",
+      "minifiedBytes": 6808,
+      "gzipBytes": 3084,
+      "sources": 5,
+      "nonAdmetosSources": 0,
+      "ceiling": 16384
+    },
+    {
+      "name": "demand",
+      "minifiedBytes": 7651,
+      "gzipBytes": 3573,
+      "sources": 7,
+      "nonAdmetosSources": 0,
+      "ceiling": 16384
+    },
+    {
+      "name": "pair",
+      "minifiedBytes": 11144,
+      "gzipBytes": 4866,
+      "sources": 7,
+      "nonAdmetosSources": 0,
+      "ceiling": 16384
+    },
+    {
+      "name": "metrics",
+      "minifiedBytes": 6435,
+      "gzipBytes": 3116,
+      "sources": 5,
+      "nonAdmetosSources": 0,
+      "ceiling": 16384
+    },
+    {
+      "name": "rangeDirectory",
+      "minifiedBytes": 3114,
+      "gzipBytes": 1366,
+      "sources": 6,
+      "nonAdmetosSources": 0,
+      "ceiling": 8192
+    },
+    {
+      "name": "ranges",
+      "minifiedBytes": 16071,
+      "gzipBytes": 6329,
+      "sources": 11,
+      "nonAdmetosSources": 0,
+      "ceiling": 16384
+    },
+    {
+      "name": "history",
+      "minifiedBytes": 4519,
+      "gzipBytes": 2188,
+      "sources": 5,
+      "nonAdmetosSources": 0,
+      "ceiling": 16384
+    },
+    {
+      "name": "lab",
+      "minifiedBytes": 10597,
+      "gzipBytes": 4658,
+      "sources": 8,
+      "nonAdmetosSources": 0,
+      "ceiling": 16384
+    },
+    {
+      "name": "gateway",
+      "minifiedBytes": 138189,
+      "gzipBytes": 41952,
+      "sources": 48,
+      "nonAdmetosSources": 20,
+      "ceiling": 196608
+    },
+    {
+      "name": "wire",
+      "minifiedBytes": 1270,
+      "gzipBytes": 726,
+      "sources": 2,
+      "nonAdmetosSources": 0,
+      "ceiling": 4096
+    },
+    {
+      "name": "mcp",
+      "minifiedBytes": 4069,
+      "gzipBytes": 1873,
+      "sources": 4,
+      "nonAdmetosSources": 0,
+      "ceiling": 8192
+    },
+    {
+      "name": "gatewayWithMcp",
+      "minifiedBytes": 142152,
+      "gzipBytes": 43339,
+      "sources": 49,
+      "nonAdmetosSources": 20,
+      "ceiling": 196608
+    },
+    {
+      "name": "discovery",
+      "minifiedBytes": 142935,
+      "gzipBytes": 43388,
+      "sources": 50,
+      "nonAdmetosSources": 20,
+      "ceiling": 196608
+    },
+    {
+      "name": "app",
+      "minifiedBytes": 218691,
+      "gzipBytes": 68361,
+      "sources": 81,
+      "nonAdmetosSources": 35,
+      "ceiling": 327680
+    },
+    {
+      "name": "meter",
+      "minifiedBytes": 130859,
+      "gzipBytes": 39227,
+      "sources": 40,
+      "nonAdmetosSources": 22,
+      "ceiling": 196608
+    },
+    {
+      "name": "attachments",
+      "minifiedBytes": 132885,
+      "gzipBytes": 40165,
+      "sources": 41,
+      "nonAdmetosSources": 22,
+      "ceiling": 196608
+    },
+    {
+      "name": "appWithReads",
+      "minifiedBytes": 223555,
+      "gzipBytes": 70141,
+      "sources": 83,
+      "nonAdmetosSources": 35,
+      "ceiling": 327680
+    },
+    {
+      "name": "subscriptions",
+      "minifiedBytes": 170690,
+      "gzipBytes": 51088,
+      "sources": 52,
+      "nonAdmetosSources": 20,
+      "ceiling": 262144
+    },
+    {
+      "name": "writerTransfer",
+      "minifiedBytes": 130198,
+      "gzipBytes": 38755,
+      "sources": 35,
+      "nonAdmetosSources": 20,
+      "ceiling": 262144
+    },
+    {
+      "name": "agent",
+      "minifiedBytes": 188286,
+      "gzipBytes": 58605,
+      "sources": 73,
+      "nonAdmetosSources": 33,
+      "ceiling": 262144
+    },
+    {
+      "name": "model",
+      "minifiedBytes": 193280,
+      "gzipBytes": 60276,
+      "sources": 74,
+      "nonAdmetosSources": 33,
+      "ceiling": 262144
+    }
+  ]
+}

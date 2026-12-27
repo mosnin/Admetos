@@ -1,0 +1,76 @@
+{
+  "format": 1,
+  "runtime": "v24.22.3",
+  "rows": [
+    {
+      "capacity": 1,
+      "calls": 131072,
+      "granted": 1878,
+      "quota": 11614,
+      "storage": 117580,
+      "peak": 1,
+      "keys": 11,
+      "digest": "03a84025c1fccee123e590772841b5246499a65524916fa3acc08e79069129fc"
+    },
+    {
+      "capacity": 2,
+      "calls": 131072,
+      "granted": 2656,
+      "quota": 10044,
+      "storage": 118372,
+      "peak": 2,
+      "keys": 14,
+      "digest": "c12435d9a2116d29aed96a34fd8be38349c752e94c4bb1e389cdd0459244b887"
+    },
+    {
+      "capacity": 3,
+      "calls": 131072,
+      "granted": 3683,
+      "quota": 11238,
+      "storage": 116151,
+      "peak": 3,
+      "keys": 17,
+      "digest": "5854019910afda695d4ed04a9eea274b0ce0f0e84ccb01da990cb5cd545a52c6"
+    },
+    {
+      "capacity": 8,
+      "calls": 262144,
+      "granted": 9824,
+      "quota": 31288,
+      "storage": 221032,
+      "peak": 8,
+      "keys": 32,
+      "digest": "71bc0b0f5f960c23a60aba8eba01d863cf0db5e3b5b316e4d917bcd5e07820c5"
+    },
+    {
+      "capacity": 32,
+      "calls": 131072,
+      "granted": 10659,
+      "quota": 66743,
+      "storage": 53670,
+      "peak": 32,
+      "keys": 104,
+      "digest": "00dfe102dfce1e8498cb5cbb829162f66ca832fb1f6492040b1e7e6c9710d4ed"
+    },
+    {
+      "capacity": 128,
+      "calls": 131072,
+      "granted": 27159,
+      "quota": 90472,
+      "storage": 13441,
+      "peak": 128,
+      "keys": 392,
+      "digest": "f806d94323b4970765e4a3ab9ff49ef0110ae5ca5a4fbbfb4d2c48bf4fd14f92"
+    },
+    {
+      "capacity": 256,
+      "calls": 131072,
+      "granted": 38268,
+      "quota": 92602,
+      "storage": 202,
+      "peak": 256,
+      "keys": 776,
+      "digest": "36fb549e963e64d8cea6d5d1f108e2164dd2e3b10224f7fa4daaa4c9ed819422"
+    }
+  ]
+}

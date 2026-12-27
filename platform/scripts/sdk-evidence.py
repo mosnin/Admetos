@@ -1044,7 +1044,7 @@ def compatibility(name="compatibility-history-light", additions=29, canonical=10
                              "compatibility-pages", "compatibility-shared") else [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]]
     if name in ("compatibility-consumers","compatibility-contraction","compatibility-archive","compatibility-web","compatibility-metrics","compatibility-demand","compatibility-adoption","compatibility-batches","compatibility-resident","compatibility-project","compatibility-webhooks","compatibility-pair"):
         changes = [[trio[0], "AppManifest"], [trio[0], "TurnEventData"]]
-    if name in ("compatibility-registration","compatibility-transfer","compatibility-group","compatibility-attachments","compatibility-meter"):
+    if name in ("compatibility-registration","compatibility-transfer","compatibility-group","compatibility-attachments","compatibility-meter","compatibility-counter"):
         changes = [[trio[0], key] for key in (
             "OrgClaim", "AccessTokenClaims", "IdTokenClaims", "AgentTokenClaims", "InstallationGrant",
             "InstallationRemovedData", "ACCOUNTS_EVENT_DATA", "AppManifest", "TurnEventData")]
@@ -1062,7 +1062,7 @@ def bundles():
                  "bundles-discovery", "bundles-model", "bundles-history-control", "bundles-history", "bundles-stdio",
                  "bundles-modern-control", "bundles-modern", "bundles-ranges", "bundles-growth", "bundles-intervals", "bundles-intervals-light",
                  "bundles-pages", "bundles-metrics", "bundles-demand", "bundles-resident", "bundles-webhooks", "bundles-pair", "bundles-registration",
-                 "bundles-transfer","bundles-group","bundles-attachments","bundles-meter"):
+                 "bundles-transfer","bundles-group","bundles-attachments","bundles-meter","bundles-counter-prior","bundles-counter"):
         inspected.add(name)
         r = load(name)
         check((r["esbuild"], r["platform"], r["target"]) == ("0.28.2", "browser", "es2022"), "bundle toolchain")
@@ -1109,7 +1109,8 @@ def bundles():
         if "bundles-transfer" in inspected:
             expected.add("writerTransfer")
             check(rows["writerTransfer"]["ceiling"] == 256 * 1024, "transfer contract import cost")
-            check(all(rows[key]["minifiedBytes"]==n for key,n in final.items()), "existing bundle changed")
+            check(all(rows[key]["minifiedBytes"]==n for key,n in final.items()
+                      if (name,key)!=("bundles-counter","counter")), "existing bundle changed")
         if "bundles-group" in inspected:
             expected.add("appWithReads")
             check(rows["appWithReads"]["ceiling"] == 320 * 1024 and
@@ -1121,6 +1122,9 @@ def bundles():
         if "bundles-meter" in inspected:
             expected.add("meter")
             check(rows["meter"]["ceiling"] == 192 * 1024, "meter import cost")
+        if "bundles-counter-prior" in inspected:
+            expected.add("counter")
+            check(rows["counter"]["ceiling"] == 8192 and rows["counter"]["nonAdmetosSources"] == 0, "local counter")
         check(set(rows) == expected and len(r["results"]) == len(expected), "bundle set")
         for key, row in rows.items():
             check(0 < row["gzipBytes"] < row["minifiedBytes"] <= row["ceiling"], "bundle size")
@@ -1310,6 +1314,8 @@ def main():
     compatibility("compatibility-transfer", 77, 11, 52)
     compatibility("compatibility-group", 77, 11, 53)
     compatibility("compatibility-attachments", 77, 11, 54)
+    compatibility("compatibility-meter", 77, 13, 56)
+    counters = runpy.run_path(str(HERE / "sdk-counter-evidence.py"))["review"]()
     meter = runpy.run_path(str(HERE / "sdk-meter-evidence.py"))["review"]()
     attachments = runpy.run_path(str(HERE / "sdk-attachment-evidence.py"))["review"]()
     grouped = runpy.run_path(str(HERE / "sdk-group-evidence.py"))
@@ -1334,8 +1340,8 @@ def main():
     graph = runpy.run_path(str(HERE / "sdk-graph-evidence.py"))["review"]()
     data = dict(evidenceVersion=1, placement=placement(), ranges=ranges, directory=access(), owners=owners(), delivery=delivery(),
                 handoff=handoff(), offlineBundleBytes=bundles(), graph=graph, pull=pull, web=web,
-                catalogAdoption=adoption, directoryBatches=grouping, locality=locality, gateDemand=demand, pressure=pressure, metrics=metrics, compatibility=compatibility("compatibility-meter", 77, 13, 56),
-                transfer=transfer, groupedReads=shared_reads, attachments=attachments, meter=meter,
+                catalogAdoption=adoption, directoryBatches=grouping, locality=locality, gateDemand=demand, pressure=pressure, metrics=metrics, compatibility=compatibility("compatibility-counter", 77, 13, 56),
+                transfer=transfer, groupedReads=shared_reads, attachments=attachments, meter=meter, counters=counters,
                 residents=residents, starters=starters, webhooks=webhooks, admission=admission, registration=registration, gatePair=pairs,
                 generatedImports=starter_bundles(), firstRead=first_read(), interruptions=interruptions,
                 pythonMcp=connectors(), localClients=local_clients(), negotiation=negotiation(), jointReview=workload(), routing=routing(), retirement=retirement(), alarms=alarms(),
