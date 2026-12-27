@@ -7,5 +7,6 @@ node packages/contracts/scripts/json-schema.mjs --check
 node scripts/sdk-api.mjs
 node scripts/sdk-wire.mjs --check
 python3 scripts/geometry-vectors.py --check
+python3 -IBS scripts/sdk-intervals.py
 python3 scripts/receipt-vectors.py
 python3 scripts/sdk-evidence.py --check

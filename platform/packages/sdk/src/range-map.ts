@@ -2,23 +2,14 @@
  * Private planning for a fixed number of writers. Planning has no authority
  * to move data, change admission limits or select a network endpoint.
  */
-import { OPERATION_KEY_PATTERN_SOURCE } from "@admetos/contracts/placement";
+import { MAX_RANGE_POSITIONS as maximum, OPERATION_KEY_PATTERN_SOURCE, type RangePartition } from "@admetos/contracts/placement";
 import type { RecordAddress } from "./geometry.js";
 import { isObject } from "./json.js";
 import { checkRecord, compare, copyBound, limits, position, validName, type RangeBoundary } from "./range-order.js";
 
-export type { RangeBoundary };
-export const maximum = 65_536;
+export { maximum };
+export type { RangeBoundary, RangePartition };
 const key = new RegExp(OPERATION_KEY_PATTERN_SOURCE);
-
-export interface RangePartition {
-  readonly rangeVersion: 1;
-  readonly appId: string;
-  /** An existing v1 physical prefix. Use "" for the whole application. */
-  readonly prefix: string;
-  /** Strictly increasing. Position zero starts at the beginning of the prefix. */
-  readonly boundaries: readonly RangeBoundary[];
-}
 
 export interface RangeDirectory {
   readonly partition: RangePartition;

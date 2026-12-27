@@ -1732,6 +1732,1273 @@
       }
     },
     {
+      "name": "UTF-16 collision order",
+      "schema": "range-partition.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "rangeVersion": 1,
+        "appId": "demo",
+        "prefix": "1",
+        "boundaries": [
+          {
+            "home": 16282799
+          },
+          {
+            "home": 16282799,
+            "orgId": "org_💡",
+            "subject": "urn:admetos:demo:profile:37400"
+          },
+          {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          }
+        ]
+      }
+    },
+    {
+      "name": "one writer without internal boundaries",
+      "schema": "range-partition.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "rangeVersion": 1,
+        "appId": "demo",
+        "prefix": "1",
+        "boundaries": []
+      }
+    },
+    {
+      "name": "incomplete range boundary",
+      "schema": "range-partition.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "rangeVersion": 1,
+        "appId": "demo",
+        "prefix": "1",
+        "boundaries": [
+          {
+            "home": 16282799,
+            "orgId": "org_example1"
+          }
+        ]
+      }
+    },
+    {
+      "name": "home out of bounds",
+      "schema": "range-partition.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "rangeVersion": 1,
+        "appId": "demo",
+        "prefix": "1",
+        "boundaries": [
+          {
+            "home": 16777216
+          }
+        ]
+      }
+    },
+    {
+      "name": "duplicate boundary",
+      "schema": "range-partition.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "rangeVersion": 1,
+        "appId": "demo",
+        "prefix": "1",
+        "boundaries": [
+          {
+            "home": 16282799,
+            "orgId": "org_💡",
+            "subject": "urn:admetos:demo:profile:37400"
+          },
+          {
+            "home": 16282799,
+            "orgId": "org_💡",
+            "subject": "urn:admetos:demo:profile:37400"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Unicode scalar order",
+      "schema": "range-partition.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "rangeVersion": 1,
+        "appId": "demo",
+        "prefix": "1",
+        "boundaries": [
+          {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          },
+          {
+            "home": 16282799,
+            "orgId": "org_💡",
+            "subject": "urn:admetos:demo:profile:37400"
+          }
+        ]
+      }
+    },
+    {
+      "name": "boundary outside prefix",
+      "schema": "range-partition.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "rangeVersion": 1,
+        "appId": "demo",
+        "prefix": "1",
+        "boundaries": [
+          {
+            "home": 14
+          }
+        ]
+      }
+    },
+    {
+      "name": "redundant prefix start",
+      "schema": "range-partition.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "rangeVersion": 1,
+        "appId": "demo",
+        "prefix": "1",
+        "boundaries": [
+          {
+            "home": 8388608
+          }
+        ]
+      }
+    },
+    {
+      "name": "incorrect range home",
+      "schema": "range-partition.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "rangeVersion": 1,
+        "appId": "demo",
+        "prefix": "1",
+        "boundaries": [
+          {
+            "home": 16282800,
+            "orgId": "org_💡",
+            "subject": "urn:admetos:demo:profile:37400"
+          }
+        ]
+      }
+    },
+    {
+      "name": "different product subject",
+      "schema": "range-partition.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "rangeVersion": 1,
+        "appId": "demo",
+        "prefix": "1",
+        "boundaries": [
+          {
+            "home": 16282799,
+            "orgId": "org_💡",
+            "subject": "urn:admetos:other:profile:37400"
+          }
+        ]
+      }
+    },
+    {
+      "name": "bounded interval writer",
+      "schema": "owner-binding.v2.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "ownerVersion": 2,
+        "geometryVersion": 1,
+        "appId": "demo",
+        "treeId": "11111111-2222-4333-8444-555555555555",
+        "ownerId": "66666666-6666-4666-8666-666666666666",
+        "prefix": "1",
+        "anchorId": "33333333-3333-4333-8333-333333333333",
+        "lower": {
+          "home": 16282799
+        },
+        "upper": {
+          "home": 16282799,
+          "orgId": "org_",
+          "subject": "urn:admetos:demo:profile:35"
+        }
+      }
+    },
+    {
+      "name": "unknown writer version",
+      "schema": "owner-binding.v2.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "ownerVersion": 3,
+        "geometryVersion": 1,
+        "appId": "demo",
+        "treeId": "11111111-2222-4333-8444-555555555555",
+        "ownerId": "55555555-5555-4555-8555-555555555555",
+        "prefix": "1",
+        "anchorId": "33333333-3333-4333-8333-333333333333",
+        "lower": {
+          "home": 16282799
+        },
+        "upper": null
+      }
+    },
+    {
+      "name": "writer without a bound",
+      "schema": "owner-binding.v2.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "ownerVersion": 2,
+        "geometryVersion": 1,
+        "appId": "demo",
+        "treeId": "11111111-2222-4333-8444-555555555555",
+        "ownerId": "55555555-5555-4555-8555-555555555555",
+        "prefix": "1",
+        "anchorId": "33333333-3333-4333-8333-333333333333",
+        "lower": null,
+        "upper": null
+      }
+    },
+    {
+      "name": "reversed interval",
+      "schema": "owner-binding.v2.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "ownerVersion": 2,
+        "geometryVersion": 1,
+        "appId": "demo",
+        "treeId": "11111111-2222-4333-8444-555555555555",
+        "ownerId": "66666666-6666-4666-8666-666666666666",
+        "prefix": "1",
+        "anchorId": "33333333-3333-4333-8333-333333333333",
+        "lower": {
+          "home": 16282799,
+          "orgId": "org_",
+          "subject": "urn:admetos:demo:profile:35"
+        },
+        "upper": {
+          "home": 16282799,
+          "orgId": "org_💡",
+          "subject": "urn:admetos:demo:profile:37400"
+        }
+      }
+    },
+    {
+      "name": "writer repeats its anchor",
+      "schema": "owner-binding.v2.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "ownerVersion": 2,
+        "geometryVersion": 1,
+        "appId": "demo",
+        "treeId": "11111111-2222-4333-8444-555555555555",
+        "ownerId": "33333333-3333-4333-8333-333333333333",
+        "prefix": "1",
+        "anchorId": "33333333-3333-4333-8333-333333333333",
+        "lower": null,
+        "upper": {
+          "home": 16282799
+        }
+      }
+    },
+    {
+      "name": "different anchor prefix",
+      "schema": "owner-binding.v2.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "ownerVersion": 2,
+        "geometryVersion": 1,
+        "appId": "demo",
+        "treeId": "11111111-2222-4333-8444-555555555555",
+        "ownerId": "55555555-5555-4555-8555-555555555555",
+        "prefix": "0",
+        "anchorId": "33333333-3333-4333-8333-333333333333",
+        "lower": {
+          "home": 16282799
+        },
+        "upper": null
+      }
+    },
+    {
+      "name": "prefix to home interval",
+      "schema": "owner-split.v2.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "splitVersion": 2,
+        "parent": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "33333333-3333-4333-8333-333333333333",
+          "prefix": "1"
+        },
+        "left": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "44444444-4444-4444-8444-444444444444",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": null,
+          "upper": {
+            "home": 16282799
+          }
+        },
+        "right": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "55555555-5555-4555-8555-555555555555",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799
+          },
+          "upper": null
+        },
+        "review": {
+          "reference": "maintenance-5",
+          "maxRows": 50,
+          "maxSharedRows": 4
+        },
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "cut": {
+          "at": {
+            "home": 16282799
+          },
+          "leftRecords": 5,
+          "rightRecords": 6
+        },
+        "counts": {
+          "parent": 28,
+          "shared": 3,
+          "left": 14,
+          "right": 17
+        }
+      }
+    },
+    {
+      "name": "subdivide inside a shared home",
+      "schema": "owner-split.v2.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "splitVersion": 2,
+        "parent": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "55555555-5555-4555-8555-555555555555",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799
+          },
+          "upper": null
+        },
+        "left": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "66666666-6666-4666-8666-666666666666",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799
+          },
+          "upper": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          }
+        },
+        "right": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "77777777-7777-4777-8777-777777777777",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          },
+          "upper": null
+        },
+        "review": {
+          "reference": "maintenance-5",
+          "maxRows": 50,
+          "maxSharedRows": 4
+        },
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "cut": {
+          "at": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          },
+          "leftRecords": 2,
+          "rightRecords": 4
+        },
+        "counts": {
+          "parent": 17,
+          "shared": 3,
+          "left": 9,
+          "right": 11
+        }
+      }
+    },
+    {
+      "name": "unsupported interval decision",
+      "schema": "owner-split.v2.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "splitVersion": 1,
+        "parent": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "55555555-5555-4555-8555-555555555555",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799
+          },
+          "upper": null
+        },
+        "left": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "66666666-6666-4666-8666-666666666666",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799
+          },
+          "upper": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          }
+        },
+        "right": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "77777777-7777-4777-8777-777777777777",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          },
+          "upper": null
+        },
+        "review": {
+          "reference": "maintenance-5",
+          "maxRows": 50,
+          "maxSharedRows": 4
+        },
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "cut": {
+          "at": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          },
+          "leftRecords": 2,
+          "rightRecords": 4
+        },
+        "counts": {
+          "parent": 17,
+          "shared": 3,
+          "left": 9,
+          "right": 11
+        }
+      }
+    },
+    {
+      "name": "empty interval child",
+      "schema": "owner-split.v2.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "splitVersion": 2,
+        "parent": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "55555555-5555-4555-8555-555555555555",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799
+          },
+          "upper": null
+        },
+        "left": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "66666666-6666-4666-8666-666666666666",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799
+          },
+          "upper": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          }
+        },
+        "right": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "77777777-7777-4777-8777-777777777777",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          },
+          "upper": null
+        },
+        "review": {
+          "reference": "maintenance-5",
+          "maxRows": 50,
+          "maxSharedRows": 4
+        },
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "cut": {
+          "at": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          },
+          "leftRecords": 2,
+          "rightRecords": 0
+        },
+        "counts": {
+          "parent": 17,
+          "shared": 3,
+          "left": 9,
+          "right": 11
+        }
+      }
+    },
+    {
+      "name": "interval overlap",
+      "schema": "owner-split.v2.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "splitVersion": 2,
+        "parent": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "55555555-5555-4555-8555-555555555555",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799
+          },
+          "upper": null
+        },
+        "left": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "66666666-6666-4666-8666-666666666666",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799
+          },
+          "upper": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          }
+        },
+        "right": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "77777777-7777-4777-8777-777777777777",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799,
+            "orgId": "org_💡",
+            "subject": "urn:admetos:demo:profile:37400"
+          },
+          "upper": null
+        },
+        "review": {
+          "reference": "maintenance-5",
+          "maxRows": 50,
+          "maxSharedRows": 4
+        },
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "cut": {
+          "at": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          },
+          "leftRecords": 2,
+          "rightRecords": 4
+        },
+        "counts": {
+          "parent": 17,
+          "shared": 3,
+          "left": 9,
+          "right": 11
+        }
+      }
+    },
+    {
+      "name": "interval gap",
+      "schema": "owner-split.v2.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "splitVersion": 2,
+        "parent": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "55555555-5555-4555-8555-555555555555",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799
+          },
+          "upper": null
+        },
+        "left": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "66666666-6666-4666-8666-666666666666",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799
+          },
+          "upper": {
+            "home": 16282799,
+            "orgId": "org_💡",
+            "subject": "urn:admetos:demo:profile:37400"
+          }
+        },
+        "right": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "77777777-7777-4777-8777-777777777777",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          },
+          "upper": null
+        },
+        "review": {
+          "reference": "maintenance-5",
+          "maxRows": 50,
+          "maxSharedRows": 4
+        },
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "cut": {
+          "at": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          },
+          "leftRecords": 2,
+          "rightRecords": 4
+        },
+        "counts": {
+          "parent": 17,
+          "shared": 3,
+          "left": 9,
+          "right": 11
+        }
+      }
+    },
+    {
+      "name": "lost inherited lower bound",
+      "schema": "owner-split.v2.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "splitVersion": 2,
+        "parent": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "55555555-5555-4555-8555-555555555555",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799
+          },
+          "upper": null
+        },
+        "left": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "66666666-6666-4666-8666-666666666666",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": null,
+          "upper": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          }
+        },
+        "right": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "77777777-7777-4777-8777-777777777777",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          },
+          "upper": null
+        },
+        "review": {
+          "reference": "maintenance-5",
+          "maxRows": 50,
+          "maxSharedRows": 4
+        },
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "cut": {
+          "at": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          },
+          "leftRecords": 2,
+          "rightRecords": 4
+        },
+        "counts": {
+          "parent": 17,
+          "shared": 3,
+          "left": 9,
+          "right": 11
+        }
+      }
+    },
+    {
+      "name": "interval changes tree",
+      "schema": "owner-split.v2.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "splitVersion": 2,
+        "parent": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "55555555-5555-4555-8555-555555555555",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799
+          },
+          "upper": null
+        },
+        "left": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "22222222-2222-4222-8222-222222222222",
+          "ownerId": "66666666-6666-4666-8666-666666666666",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799
+          },
+          "upper": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          }
+        },
+        "right": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "77777777-7777-4777-8777-777777777777",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          },
+          "upper": null
+        },
+        "review": {
+          "reference": "maintenance-5",
+          "maxRows": 50,
+          "maxSharedRows": 4
+        },
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "cut": {
+          "at": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          },
+          "leftRecords": 2,
+          "rightRecords": 4
+        },
+        "counts": {
+          "parent": 17,
+          "shared": 3,
+          "left": 9,
+          "right": 11
+        }
+      }
+    },
+    {
+      "name": "writer id used twice",
+      "schema": "owner-split.v2.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "splitVersion": 2,
+        "parent": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "55555555-5555-4555-8555-555555555555",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799
+          },
+          "upper": null
+        },
+        "left": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "66666666-6666-4666-8666-666666666666",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799
+          },
+          "upper": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          }
+        },
+        "right": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "66666666-6666-4666-8666-666666666666",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          },
+          "upper": null
+        },
+        "review": {
+          "reference": "maintenance-5",
+          "maxRows": 50,
+          "maxSharedRows": 4
+        },
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "cut": {
+          "at": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          },
+          "leftRecords": 2,
+          "rightRecords": 4
+        },
+        "counts": {
+          "parent": 17,
+          "shared": 3,
+          "left": 9,
+          "right": 11
+        }
+      }
+    },
+    {
+      "name": "pivot disagrees with both children",
+      "schema": "owner-split.v2.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "splitVersion": 2,
+        "parent": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "55555555-5555-4555-8555-555555555555",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799
+          },
+          "upper": null
+        },
+        "left": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "66666666-6666-4666-8666-666666666666",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799
+          },
+          "upper": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          }
+        },
+        "right": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "77777777-7777-4777-8777-777777777777",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          },
+          "upper": null
+        },
+        "review": {
+          "reference": "maintenance-5",
+          "maxRows": 50,
+          "maxSharedRows": 4
+        },
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "cut": {
+          "at": {
+            "home": 16282799,
+            "orgId": "org_💡",
+            "subject": "urn:admetos:demo:profile:37400"
+          },
+          "leftRecords": 2,
+          "rightRecords": 4
+        },
+        "counts": {
+          "parent": 17,
+          "shared": 3,
+          "left": 9,
+          "right": 11
+        }
+      }
+    },
+    {
+      "name": "more records than child rows",
+      "schema": "owner-split.v2.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "splitVersion": 2,
+        "parent": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "55555555-5555-4555-8555-555555555555",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799
+          },
+          "upper": null
+        },
+        "left": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "66666666-6666-4666-8666-666666666666",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799
+          },
+          "upper": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          }
+        },
+        "right": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "77777777-7777-4777-8777-777777777777",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          },
+          "upper": null
+        },
+        "review": {
+          "reference": "maintenance-5",
+          "maxRows": 50,
+          "maxSharedRows": 4
+        },
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "cut": {
+          "at": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          },
+          "leftRecords": 7,
+          "rightRecords": 4
+        },
+        "counts": {
+          "parent": 17,
+          "shared": 3,
+          "left": 9,
+          "right": 11
+        }
+      }
+    },
+    {
+      "name": "interval row missing",
+      "schema": "owner-split.v2.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "splitVersion": 2,
+        "parent": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "55555555-5555-4555-8555-555555555555",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799
+          },
+          "upper": null
+        },
+        "left": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "66666666-6666-4666-8666-666666666666",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799
+          },
+          "upper": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          }
+        },
+        "right": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "77777777-7777-4777-8777-777777777777",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          },
+          "upper": null
+        },
+        "review": {
+          "reference": "maintenance-5",
+          "maxRows": 50,
+          "maxSharedRows": 4
+        },
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "cut": {
+          "at": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          },
+          "leftRecords": 2,
+          "rightRecords": 4
+        },
+        "counts": {
+          "parent": 17,
+          "shared": 3,
+          "left": 9,
+          "right": 10
+        }
+      }
+    },
+    {
+      "name": "shared interval rows over review",
+      "schema": "owner-split.v2.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "splitVersion": 2,
+        "parent": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "55555555-5555-4555-8555-555555555555",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799
+          },
+          "upper": null
+        },
+        "left": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "66666666-6666-4666-8666-666666666666",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799
+          },
+          "upper": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          }
+        },
+        "right": {
+          "ownerVersion": 2,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "77777777-7777-4777-8777-777777777777",
+          "prefix": "1",
+          "anchorId": "33333333-3333-4333-8333-333333333333",
+          "lower": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          },
+          "upper": null
+        },
+        "review": {
+          "reference": "maintenance-5",
+          "maxRows": 50,
+          "maxSharedRows": 2
+        },
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "cut": {
+          "at": {
+            "home": 16282799,
+            "orgId": "org_",
+            "subject": "urn:admetos:demo:profile:35"
+          },
+          "leftRecords": 2,
+          "rightRecords": 4
+        },
+        "counts": {
+          "parent": 17,
+          "shared": 3,
+          "left": 9,
+          "right": 11
+        }
+      }
+    },
+    {
       "name": "committed record after restart",
       "schema": "record-receipt.v1.schema.json",
       "structural": true,
