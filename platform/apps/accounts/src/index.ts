@@ -22,6 +22,7 @@ import { withConnectionsLifecycle } from "./connections.js";
 import { withMessagingLifecycle } from "./messaging.js";
 import { httpBusPublisher, type BusPublisher } from "./outbox.js";
 import { withQueryMeter } from "./queries.js";
+import { drainToolReleases, expireToolReviews } from "./tool-release.js";
 import { AUDIT_RETENTION_DAYS, AUDIT_RETENTION_MIN_DAYS, OUTBOX_RETENTION_DAYS, days, runRetention } from "./retention.js";
 
 const log = createLogger("accounts");
@@ -172,6 +173,13 @@ async function scheduled(env: Env): Promise<void> {
     if (retired.length) log.info("signing key retirements finished", { kids: retired });
   } catch (err) {
     log.error("signing key retirement failed", errorFields(err));
+  }
+  try {
+    await expireToolReviews(auth.security.db);
+    const groups = await drainToolReleases(auth.security.db);
+    if (groups) log.info("workspace audits delivered", { groups });
+  } catch {
+    log.error("workspace audit delivery failed", {});
   }
   try {
     const sent = bus ? await auth.security.outbox.drain(bus) : 0;

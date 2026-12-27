@@ -1,0 +1,115 @@
+{
+  "experiment": 1,
+  "observations": [
+    {
+      "size": 1,
+      "policies": 1,
+      "statements": 21,
+      "unchanged": 17,
+      "notices": 1,
+      "missing": 0,
+      "duplicate": 0,
+      "extra": 0,
+      "wrong": 0
+    },
+    {
+      "size": 63,
+      "policies": 6,
+      "statements": 21,
+      "unchanged": 17,
+      "notices": 63,
+      "missing": 0,
+      "duplicate": 0,
+      "extra": 0,
+      "wrong": 0
+    },
+    {
+      "size": 64,
+      "policies": 6,
+      "statements": 21,
+      "unchanged": 17,
+      "notices": 64,
+      "missing": 0,
+      "duplicate": 0,
+      "extra": 0,
+      "wrong": 0
+    },
+    {
+      "size": 65,
+      "policies": 6,
+      "statements": 21,
+      "unchanged": 17,
+      "notices": 65,
+      "missing": 0,
+      "duplicate": 0,
+      "extra": 0,
+      "wrong": 0
+    },
+    {
+      "size": 99,
+      "policies": 6,
+      "statements": 21,
+      "unchanged": 17,
+      "notices": 99,
+      "missing": 0,
+      "duplicate": 0,
+      "extra": 0,
+      "wrong": 0
+    },
+    {
+      "size": 100,
+      "policies": 6,
+      "statements": 21,
+      "unchanged": 17,
+      "notices": 100,
+      "missing": 0,
+      "duplicate": 0,
+      "extra": 0,
+      "wrong": 0
+    },
+    {
+      "size": 101,
+      "policies": 6,
+      "statements": 21,
+      "unchanged": 17,
+      "notices": 101,
+      "missing": 0,
+      "duplicate": 0,
+      "extra": 0,
+      "wrong": 0
+    },
+    {
+      "size": 256,
+      "policies": 6,
+      "statements": 21,
+      "unchanged": 17,
+      "notices": 256,
+      "missing": 0,
+      "duplicate": 0,
+      "extra": 0,
+      "wrong": 0
+    },
+    {
+      "size": 4096,
+      "policies": 6,
+      "statements": 21,
+      "unchanged": 17,
+      "notices": 4096,
+      "missing": 0,
+      "duplicate": 0,
+      "extra": 0,
+      "wrong": 0
+    },
+    {
+      "size": 256,
+      "policies": 256,
+      "statements": 41,
+      "unchanged": 17,
+      "notices": 256,
+      "missing": 0,
+      "duplicate": 0,
+      "extra": 0,
+      "wrong": 0
+    }
+  ]
+}

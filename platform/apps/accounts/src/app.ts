@@ -144,6 +144,7 @@ import { ACCESS_KEYS_SCRIPT, accessKeysPage } from "./access-keys-page.js";
 import { addTeamMember, createTeam, deleteTeam, listTeams, removeTeamMember, renameTeam } from "./teams.js";
 import { driveRetirements, listSigningKeys, retireSigningKey, retirementProgress, rotateSigningKey } from "./keys.js";
 import type { AuditInput } from "./audit.js";
+import { drainToolReleases } from "./tool-release.js";
 import type { BusPublisher } from "./outbox.js";
 import {
   CLEAR_LINK_COOKIE,
@@ -1674,30 +1675,23 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     }
     let registered;
     try {
-      registered = await registerAppFromManifest(auth, json, { headers: c.req.raw.headers, rotateSecret, signInOnly: !!preset });
+      registered = await registerAppFromManifest(auth, json, { headers: c.req.raw.headers, rotateSecret, signInOnly: !!preset, operator: { actorId: user.id, ip: ipOf(c) } });
     } catch (err) {
       if (err instanceof ManifestRejected) return operatorAppsPage({ manifest: f.manifest, problems: err.problems }, 400);
       throw err;
     }
-    // The operator's trail, in the audit log. Never the secret.
+    // The whole operation succeeded, including any secret rotation or
+    // native-client update. Publication of the web tool policy was earlier.
     await record(c, {
-      action: "operator.app_registered",
-      actorType: "operator",
-      actorId: user.id,
-      target: registered.appId,
+      action: "operator.app_registered", actorType: "operator", actorId: user.id, target: registered.appId,
       detail: { clientId: registered.clientId, created: registered.created, rotated: Boolean(registered.rotated) },
     });
-    // Each workspace's trail of what the registration changed about the tools it installed (ADR 0026). Nothing was applied.
-    for (const t of registered.toolChanges ?? []) {
-      const names = (kind: string) => t.changes.filter((c) => c.kind === kind).map((c) => c.tool).join(" ");
-      await record(c, {
-        action: "installation.tools_changed",
-        actorType: "operator",
-        actorId: user.id,
-        organizationId: t.orgId,
-        target: registered.appId,
-        detail: { installationId: t.installationId, added: names("added"), loosened: names("loosened"), tightened: names("tightened"), removed: names("removed"), pending: t.pending },
-      });
+    if (registered.toolsPublished) {
+      try {
+        await drainToolReleases(auth.security.db, registered.appId);
+      } catch {
+        log.warn("workspace audit delivery deferred", { appId: registered.appId });
+      }
     }
     if (preset) {
       return signInAppsPage((await auth.$context).adapter, isPlatformOwner(options.operators, user.id), issuer, preset.id, registered);

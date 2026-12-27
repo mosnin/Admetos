@@ -34,15 +34,13 @@ import {
   EVENTS_SCOPES,
   manifestProblems,
   needsEventsAudience,
-  pendingToolChanges,
   SCOPES,
-  toolChanges,
   type Scope,
-  type ToolChange,
 } from "@admetos/contracts";
+import { prepareToolReview } from "./tool-release.js";
 import { appAudience, clientAppMetadata, type AppMetadata } from "./apps.js";
 import { isOperator, type Auth, type AuthEnv } from "./auth.js";
-import { findApp, findOrg, install, installationsOfApp, machineScopes, type Installation } from "./installations.js";
+import { findApp, findOrg, install, machineScopes, type Installation } from "./installations.js";
 
 export class ManifestRejected extends Error {
   constructor(readonly problems: string[]) {
@@ -75,12 +73,8 @@ export interface RegisteredApp {
   rotated?: boolean;
   /** The public client for the app's CLI, desktop app or agents, when the manifest declares `auth.native`. */
   native?: { clientId: string; redirectUris: string[] };
-  /**
-   * Installations whose tool declarations this registration changed (ADR
-   * 0026): what changed against the last registration, and how many changes
-   * now wait for that org's admin. For the audit log.
-   */
-  toolChanges?: { orgId: string; installationId: string; changes: ToolChange[]; pending: number }[];
+  /** An actual web policy change was captured with its workspace audience (ADR 0026). */
+  toolsPublished?: true;
 }
 
 export const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
@@ -118,7 +112,7 @@ export const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
  * `headers` must carry a platform operator's session: the provider plugin
  * ties client management to a signed-in, privileged principal.
  */
-export async function registerAppFromManifest(auth: Auth, input: unknown, opts: { headers: Headers; rotateSecret?: boolean; signInOnly?: boolean }): Promise<RegisteredApp> {
+export async function registerAppFromManifest(auth: Auth, input: unknown, opts: { headers: Headers; rotateSecret?: boolean; signInOnly?: boolean; operator?: { actorId: string; ip: string } }): Promise<RegisteredApp> {
   const parsed = AppManifest.safeParse(input);
   if (!parsed.success) throw new ManifestRejected(parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`));
   const manifest = parsed.data;
@@ -163,8 +157,6 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   // The agent layer, first-party (ADR 0027): the one client linked to the agents audience (A3) and to the specialists service audience (A1, A2).
   const agentLayer = manifest.id === AGENT_LAYER_APP && manifest.publisher.firstParty;
   const db = (await auth.$context).adapter;
-  // What the app declared before this registration, to tell each installation what moved.
-  const previousTools = (await findApp(db, manifest.id))?.mcpTools ?? [];
 
   const headers = opts.headers;
   if (!(await db.findOne({ model: "oauthResource", where: [{ field: "identifier", value: audience }] }))) {
@@ -223,7 +215,7 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
     ],
     client_credentials_scopes: opts.signInOnly ? [] : [...machineScopes(scopes), ...(mcpGateway ? [POLICY_SCOPE] : []), ...(agentLayer ? [SPECIALISTS_SCOPE] : [])],
     token_endpoint_auth_method: "client_secret_basic",
-  }, opts.signInOnly);
+  }, opts.signInOnly, opts.operator);
 
   let rotated: string | undefined;
   if (!web.created && opts.rotateSecret) {
@@ -267,29 +259,8 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
     created: web.created,
     ...(rotated ? { rotated: true } : {}),
     ...(native ? { native } : {}),
-    ...(await installationToolChanges(db, manifest.id, previousTools, manifest.mcp?.tools ?? [])),
+    ...(web.toolsPublished ? { toolsPublished: true } : {}),
   };
-}
-
-/**
- * Each active installation's view of a re-registration that changed the
- * app's tool declarations. Nothing is applied here: the pin stays as the org
- * granted it, the gateway reads the stricter of pin and manifest, and what
- * would loosen it waits for an org admin (installations.ts `approveTools`).
- */
-async function installationToolChanges(
-  db: Awaited<Auth["$context"]>["adapter"],
-  appId: string,
-  previous: NonNullable<AppMetadata["mcpTools"]>,
-  current: NonNullable<AppMetadata["mcpTools"]>,
-): Promise<Pick<RegisteredApp, "toolChanges">> {
-  const changes = toolChanges(previous, current);
-  if (!changes.length) return {};
-  const out: NonNullable<RegisteredApp["toolChanges"]> = [];
-  for (const i of await installationsOfApp(db, appId)) {
-    out.push({ orgId: i.organizationId, installationId: i.id, changes, pending: pendingToolChanges(i.tools ?? [], current).length });
-  }
-  return out.length ? { toolChanges: out } : {};
 }
 
 interface ClientFields {
@@ -303,7 +274,7 @@ interface ClientFields {
   application_type: "web" | "native";
   skip_consent: boolean;
   enable_end_session: boolean;
-  metadata: { admetos: AppMetadata };
+  metadata: { admetos: AppMetadata; admetosReview?: string };
   /** The ceiling for client-credentials tokens; confidential clients only. */
   client_credentials_scopes?: string[];
   token_endpoint_auth_method: "client_secret_basic" | "none";
@@ -322,9 +293,10 @@ async function upsertClient(
   applicationType: "web" | "native",
   fields: ClientFields,
   createOnly = false,
-): Promise<{ clientId: string; clientSecret?: string; created: boolean }> {
+  operator?: { actorId: string; ip: string },
+): Promise<{ clientId: string; clientSecret?: string; created: boolean; toolsPublished?: true }> {
   const { token_endpoint_auth_method, ...update } = fields;
-  const existing = await db.findOne<{ clientId: string }>({
+  const existing = await db.findOne<{ clientId: string; metadata?: unknown }>({
     model: "oauthClient",
     where: [
       { field: "softwareId", value: appId },
@@ -334,6 +306,22 @@ async function upsertClient(
   if (existing) {
     if (createOnly) throw new ManifestRejected(["This app is already registered. Its settings are unchanged."]);
     const clientId = existing.clientId;
+    let toolsPublished = false;
+    if (applicationType === "web") {
+      const actorId = operator?.actorId ?? (await auth.api.getSession({ headers }))?.user.id;
+      if (!actorId) throw new ManifestRejected(["operator required"]);
+      const before = clientAppMetadata(existing.metadata);
+      if (!before || before.appId !== appId) throw new ManifestRejected(["cannot verify the existing web registration"]);
+      const raw = typeof existing.metadata === "string" ? JSON.parse(existing.metadata) : existing.metadata;
+      const revision = raw && typeof raw.admetosReview === "string" ? raw.admetosReview : null;
+      const review = await prepareToolReview(auth.security.db, {
+        actorId, ip: operator?.ip ?? null, appId, clientId, revision,
+        previous: before.mcpTools ?? [], declarations: fields.metadata.admetos.mcpTools ?? [],
+      });
+      // No private comparison, operator information or IP travels in client metadata.
+      update.metadata = { ...update.metadata, admetosReview: review.id };
+      toolsPublished = review.changed;
+    }
     await auth.api.adminUpdateOAuthClient({ headers, body: { client_id: clientId, update } });
     const links = await db.findMany<{ resourceId: string }>({ model: "oauthClientResource", where: [{ field: "clientId", value: clientId }] });
     const linked = new Set(links.map((l) => l.resourceId));
@@ -346,7 +334,7 @@ async function upsertClient(
         await auth.api.adminUnlinkClientResource({ headers, params: { identifier, client_id: clientId } });
       }
     }
-    return { clientId, created: false };
+    return { clientId, created: false, ...(toolsPublished ? { toolsPublished: true } : {}) };
   }
   const client = await auth.api.adminCreateOAuthClient({
     headers,

@@ -213,11 +213,11 @@ export async function* installedProducts(db: Db, orgId: string) {
 }
 
 function fromRow(row: Installation): Installation {
-  return { ...row, scopes: list(row.scopes) as Scope[], subscribes: row.subscribes == null ? null : list(row.subscribes), tools: pinned(row.tools) };
+  return { ...row, scopes: list(row.scopes) as Scope[], subscribes: row.subscribes == null ? null : list(row.subscribes), tools: pinnedTools(row.tools) };
 }
 
 /** The pinned declarations of a row: null when none were recorded, and only declarations that still parse. */
-function pinned(raw: unknown): ToolPolicyDeclaration[] | null {
+export function pinnedTools(raw: unknown): ToolPolicyDeclaration[] | null {
   if (raw == null) return null;
   let v = raw;
   if (typeof v === "string") {
@@ -228,18 +228,6 @@ function pinned(raw: unknown): ToolPolicyDeclaration[] | null {
     }
   }
   return Array.isArray(v) ? v.flatMap((d) => (ToolPolicyDeclaration.safeParse(d).success ? [ToolPolicyDeclaration.parse(d)] : [])) : [];
-}
-
-/** Every active installation of one app, across orgs. */
-export async function installationsOfApp(db: Db, appId: string): Promise<Installation[]> {
-  const rows = await db.findMany<Installation>({
-    model: "appInstallation",
-    where: [
-      { field: "appId", value: appId },
-      { field: "status", value: INSTALLATION_STATUS.active },
-    ],
-  });
-  return rows.map(fromRow);
 }
 
 /**
