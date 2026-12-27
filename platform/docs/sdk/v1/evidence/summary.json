@@ -392,6 +392,44 @@
     "histories": 83316,
     "scenarios": 6
   },
+  "interruptions": {
+    "crossings": 8,
+    "perCrossing": {
+      "accepted": 27,
+      "called": {
+        "command": 38,
+        "directory": 37,
+        "event": 28,
+        "exchange": 62,
+        "grant": 31,
+        "list": 31,
+        "receipt": 91,
+        "save": 28
+      },
+      "cases": 38,
+      "executed": {
+        "command": 37,
+        "directory": 35,
+        "event": 27,
+        "exchange": 60,
+        "grant": 29,
+        "list": 29,
+        "receipt": 90,
+        "save": 27
+      },
+      "fanouts": 25,
+      "first": {
+        "reconciliation": 15,
+        "result": 17,
+        "tool_error": 6
+      },
+      "pending": 6,
+      "recovered": {
+        "match": 25,
+        "missing": 13
+      }
+    }
+  },
   "jointReview": {
     "bytes": 1229702,
     "plans": [
