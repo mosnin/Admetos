@@ -116,7 +116,8 @@ export interface RangePartition {
 /** One inclusive lower bound. A bare home precedes every exact key in it. Keep boundaries private. */
 export type RangeBoundary = Readonly<{ home: number; orgId?: never; subject?: never }> | RecordAddress;
 
-const slug = new RegExp(SLUG_PATTERN_SOURCE);
+// A home-only bundle needs no slug parser. This fixed expression is side-effect free.
+const slug = /* @__PURE__ */ new RegExp(SLUG_PATTERN_SOURCE);
 export function placementName(s: unknown): s is string {
   return typeof s === "string" && s.length <= MAX_SLUG_LENGTH && slug.test(s);
 }

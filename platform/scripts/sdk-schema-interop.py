@@ -10,6 +10,8 @@ from jsonschema import Draft202012Validator
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 FIXTURES = ROOT / "docs/sdk/v1/interop.json"
+if not FIXTURES.is_file():
+    FIXTURES = ROOT / "architecture/interop.json"
 HOME = runpy.run_path(str(HERE / "geometry-vectors.py"))["home"]
 
 
