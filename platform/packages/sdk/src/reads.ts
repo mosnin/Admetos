@@ -1,4 +1,4 @@
-import { GrantRevision, parseUrn } from "@admetos/contracts";
+import { GrantRevision, OperationKey, parseUrn } from "@admetos/contracts";
 import { ToolRefusal, type ToolContext } from "./app.js";
 import { freezeJson, validateShape, type Application, type OutputOf, type ToolDefinitions } from "./definition.js";
 import { address, type RecordAddress } from "./geometry.js";
@@ -207,7 +207,8 @@ export function groupReads<T extends ToolDefinitions, K extends keyof T & string
     const target = parseUrn(subject);
     if (ctx.appId !== id || action.app !== id || action.tool !== tool || action.effect !== "read" ||
         action.declared !== true || action.irreversible !== false || ctx.ifMatch !== undefined ||
-        ctx.idempotencyKey !== undefined || ctx.reportAsAgent !== undefined || principal.org.id !== orgId ||
+        (ctx.idempotencyKey !== undefined && !OperationKey.safeParse(ctx.idempotencyKey).success) ||
+        ctx.reportAsAgent !== undefined || principal.org.id !== orgId ||
         action.target !== subject || target?.app !== id || target.kind !== kind ||
         !(principal.kind === "person" || (principal.kind === "agent" && agents === true)) ||
         !scopes.every((scope) => principal.scopes.includes(scope)) || !GrantRevision.safeParse(grant).success) {
@@ -216,6 +217,8 @@ export function groupReads<T extends ToolDefinitions, K extends keyof T & string
     const point = address(orgId, subject);
     if (point.home !== route.home) throw forbidden();
     const key = Object.freeze({ orgId, installationId: grant.installationId, urn: subject });
+    // An agent's attempt key stays on its own context for current(). The product
+    // must be a pure observation that never creates or looks up a receipt.
     const name = JSON.stringify([orgId, subject, grant.installationId, grant.revision]);
     if (closed || waiting + inFlight >= capacity) throw busy();
     const group: Group = open.get(name) ?? { name, point, key, callers: new Set() };

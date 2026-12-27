@@ -17,6 +17,7 @@ const installed = name => {
   return import(pathToFileURL(path).href);
 };
 const { admission, homeOf } = await installed("@admetos/sdk/geometry");
+const { IDEMPOTENCY_META } = await installed("@admetos/contracts");
 const { groupReads } = await installed("@admetos/sdk/reads");
 const { memoryStore, sqliteStore } = await installed("@admetos/sdk/storage");
 const { appAudience } = await installed("@admetos/sdk/auth");
@@ -74,6 +75,7 @@ function meters() {
 function fixture(base, calls, setup, size, wait, limits = {}) {
   const { change, width } = setup;
   const entries = new Map();
+  const pendingKeys = new Set();
   const installation = orgId => ({ orgId, scopes: manifest.auth.scopes, accountsId: orgId===first ? "ins_first123" : "ins_other123" });
   base.transaction(tx => {
     for (const orgId of [first,second]) {
@@ -113,11 +115,15 @@ function fixture(base, calls, setup, size, wait, limits = {}) {
       },
     },
     permit(tx, request) {
-      if ("grant" in request) account.permissions++;
-      else account.authorizations++;
+      if ("grant" in request) {
+        if (request.principal.kind === "agent") assert(pendingKeys.delete(request.idempotencyKey));
+        else assert.equal(request.idempotencyKey,undefined);
+        account.permissions++;
+      } else account.authorizations++;
       return tx.get("app/deny") !== request.principal.kind && tx.get("app/denyAll") === undefined;
     },
     read(tx, key) {
+      if (!wall) assert.deepEqual(Object.keys(key).sort(),["installationId","orgId","urn"]);
       const text = tx.get(position(key));
       account.loads++;
       account.sourceBytes += Buffer.byteLength(text);
@@ -129,10 +135,13 @@ function fixture(base, calls, setup, size, wait, limits = {}) {
   });
   assert.equal(!!host.reads,!!size, "Expected an installed Job Desk with the grouping option");
   async function send({ actor, urn, version }, id, signal, offset) {
+    const attempt = "read-"+id;
+    const meta = actor==="agent" ? { [IDEMPOTENCY_META]: attempt } : {};
+    if (actor==="agent") pendingKeys.add(attempt);
     const start = performance.now();
     const res = await host.fetch(new Request(manifest.mcp.url, {
       method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + tokens[actor] },
-      body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "status", arguments: { urn } } }),
+      body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "status", arguments: { urn }, _meta: meta } }),
       signal,
     }));
     const text = await res.text();
@@ -152,6 +161,8 @@ function fixture(base, calls, setup, size, wait, limits = {}) {
       if (res.status !== 429) assert.equal(text,"");
       outcome = String(res.status);
     }
+    if (actor==="agent" && outcome==="ok") assert(!pendingKeys.has(attempt));
+    pendingKeys.delete(attempt);
     return { outcome, micros };
   }
   return { host, send, control, counts: () => account, reset() { account=meters(); }, update() {
