@@ -26,7 +26,7 @@ async function run(k) {
   const rssKiB=process.resourceUsage().maxRSS;
   const {peak,affectedRecords,recordCopies,maxDepth,fixedSplits,loads,boundaries}=result;
   const p=BigInt(k),n=BigInt(records),cap=(n+p-1n)/p;
-  const h=BigInt((k-1).toString(2).length*(k>1));
+  const h=k===1?0n:BigInt((k-1).toString(2).length);
   // For p equally weighted leaves the minimum sum of depths is
   // p*h - (2^h-p). Only the last interval may be smaller than cap.
   // Its discount is largest if it is placed at depth h.
