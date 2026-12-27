@@ -1,4 +1,5 @@
 """Check the retained local app, resident and storage observations without network or secrets."""
+import argparse
 import json
 from pathlib import Path
 
@@ -50,7 +51,20 @@ def recovery(stop, before=False):
                 effects=(["done"] if stop == "recorded" else ["indeterminate"]) * seen)
 
 
-def review():
+def review(observations=None):
+    def current(name):
+        path = observations / (name + ".json")
+        return json.loads(path.read_bytes())
+
+    # The published control runs stay fixed. Compare a fresh workspace run, if supplied.
+    if observations:
+        for name in ("visible-general", "visible-projected", "visible-per-request"):
+            check(load("resident-" + name) == current(name), "fresh " + name)
+        for mode in ("handshake", "per-request"):
+            for family in ("after-", "transport-", "controls-"):
+                key = mode if family == "after-" else family + mode
+                check(load("resident-" + family + mode) == current(key), "fresh " + key)
+
     for mode in ("general", "projected", "per-request"):
         narrow = mode != "general"
         check(load("resident-visible-" + mode) == dict(
@@ -76,8 +90,10 @@ def review():
                                   providerFields=["state"] if case == "projected" else []))
     check(load("agent-read") == dict(version=1, observations=installed), "public package")
 
-    for node in ("22", "24"):
-        runs = load("resident-durable-node" + node)
+    durable = [load("resident-durable-node" + node) for node in ("22", "24")]
+    if observations:
+        durable.append(current("durable"))
+    for runs in durable:
         check([(r["pairs"], r["contenders"]) for r in runs] == [(0, 1), (64, 1), (2048, 1), (64, 8)], "durable cases")
         for run in runs:
             n = run["contenders"]
@@ -93,4 +109,10 @@ def review():
 
 
 if __name__ == "__main__":
-    print(json.dumps(review(), sort_keys=True))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--observations", type=Path, help="Also compare fresh ADMETOS_RESIDENT_REPORTS")
+    args = parser.parse_args()
+    counts = review(args.observations)
+    if args.observations:
+        counts["freshReports"] = 10
+    print(json.dumps(counts, sort_keys=True))

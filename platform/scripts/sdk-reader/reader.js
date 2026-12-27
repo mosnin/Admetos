@@ -434,6 +434,7 @@
   setupIntervals({ $, all, el, set, count, assets });
   setupReturn({ $, all, el, set, count, assets });
   setupWeb({ $, assets, el, set });
+  setupTurnReplay({ $, assets, el, set });
   setupFirstRead({ $, assets, el, set, homeOf, count });
   setupAdoption({ $, assets, el, set });
   setupDirectory({ $, assets, set, count, bars });

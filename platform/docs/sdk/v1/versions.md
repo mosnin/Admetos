@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Evidence](verification.md) · [Research](research.md)
 
-**Architecture 1.13 · SDK 0.9.0 preview · 27 December 2026**
+**Architecture 1.14 · SDK 0.9.0 preview · 27 December 2026**
 
 Status is proposed for internal development and pilot review. No package release, listing or change in production authority is implied. The three packages move together. The wire and storage rules have their own lifetimes.
 
@@ -10,7 +10,7 @@ Status is proposed for internal development and pilot review. No package release
 
 | Surface | Current identity | Compatibility obligation |
 |---|---|---|
-| This decision record | `docs/sdk/v1/`, revision 1.13 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
+| This decision record | `docs/sdk/v1/`, revision 1.14 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
 | Python caller | `admetos-agent` 0.9.0, profile 1 | Compare the [Python API](python-api.json), credential checks, selected tools, generated types and [journal handoff](evidence/python.json). Live deployments pin the whole private app contract. |
 | JavaScript packages | `@admetos/contracts`, `@admetos/sdk`, `@admetos/conformance` 0.9.0 | Pin the same release and run a packed consumer. Review the [entry points and declarations](api.json), CLI, defaults and observable behavior. |
 | Platform protocols | Manifest v1, Accounts, shared model, negotiated MCP versions, application events | Their owning specifications govern compatibility. The SDK cannot upgrade an issuer, change policy or add permission by itself. |
@@ -39,6 +39,8 @@ Status is proposed for internal development and pilot review. No package release
 | Prepared operation keys | `adm.r1.` and `admetos.record.position.v1` | Enforce the lifetime and predecessor binding on every writer regardless of receipt retention. Carry eligibility schedules with the record and old tombstones across migrations. |
 | Owner scheduling | `AlarmPort` in preview 0.9.0 | One actor, one timer writer and retry ownership through handler return. Quiesce both producer and scheduler before changing the binding. Reconcile imported queues before reopening access. |
 | Model offers | `openModelTurn` in preview 0.9.0 | Provider-facing fields are selected by the host per tool. A step is single use and expires with the turn. Keep existing app and gateway contracts unchanged. |
+| [Bound agent reads](residents.md) | `AgentReadBinding` in `@admetos/sdk/agent` preview 0.9.0 | Preserve host key propagation, exact review and refusal before projection. Key transport is independent of product replay behavior. |
+| Private resident turns | `ledgerVersion: 1` in `@admetos/residents` | Keep turn claims, outstanding effect and local settlement on one owner. A missing version denotes an earlier turn. Drain writers before a change. |
 | Capacity history | `reviewLayoutHistory` on geometry v1, preview 0.9.0 | A private calculation over trusted requirements. Record input versions, price units, range, controls and outputs together. The final shape has no revision or power to change a layout. |
 | Tool error details | `com.admetos/tool-error` v1 in descriptor and result metadata | Strict success schemas stay unchanged. Readers accept the earlier structured error as well. A descriptor marker is required for the gateway to project pending and uncertain results. |
 | Local agent | `@admetos/conformance/stdio` in preview 0.9.0 | A single-process test adapter. Use a matching kit. Session state has no migration path. |
@@ -47,6 +49,14 @@ Status is proposed for internal development and pilot review. No package release
 | Fixtures and results | [Interop cases](interop.json), [evidence](evidence/summary.json) and [test protocol](experiments.md) | Preserve negative examples, original workloads and raw observations. Record an amended experiment before changing its success conditions. |
 
 Independent versions prevent an application deploy from quietly changing the address of a receipt or treating a stale grant as current.
+
+## From architecture 1.13 to 1.14
+
+The 1.13 checkpoint is `37125ec`. Revision 1.14 adds an optional host binding to `AgentTurn.read` and `ModelOffer.respond`, a private adapter and a private resident storage transition. Existing calls with no binding continue to work. The public packages remain one unpublished preview at 0.9.0. MCP, app registrations, the agent registry and the v1 placement function keep their existing versions.
+
+1. A caller that needs a bound read deploys the updated SDK, chooses a target and operation, verifies its target at the host and checks the returned structured value. A model sees only the selected output. Check the declared product’s effect and disclosure policy before enabling it.
+2. The resident store interface is private and **changes for every host**. Update the host and its storage adapter together. The memory and Durable Object implementations use the same transition function. Custom adapters need equivalent atomic claim, conditional progress, effect reservation and terminal accounting. See [the operational sequence](operations.md).
+3. The new host reads predecessors, including a stopped older turn with no outstanding effect index. Keep the old effect listing path available while any such turn exists. An older writer cannot maintain the current index or conditional terminal rules. Quiesce and reconcile before a binary rollback. Disabling the read path must never silently restore broader tool visibility.
 
 ## From architecture 1.12 to 1.13
 
@@ -216,7 +226,7 @@ A tool added or removed appears in the policy results. For a shared tool, the co
 
 ## What was checked across versions
 
-Use the [latest packed comparison](evidence/compatibility-batches.json) for the current surface. Every trial compares against `7b600ce` on the main development branch and a second installation of those original packages. Node 22.24.0 loaded all paths. TypeScript 5.9.3 checked declarations in strict mode with library checking enabled. Both sides used Zod 4.6.7 and jose 6.3.0.
+Use the [latest packed comparison](evidence/compatibility-resident.json) for the current surface. Every trial compares against `7b600ce` on the main development branch and a second installation of those original packages. Node 22.24.0 loaded all paths. TypeScript 5.9.3 checked declarations in strict mode with library checking enabled. Both sides used Zod 4.6.7 and jose 6.3.0.
 
 | Change under review | Paths after change | Retained comparisons |
 |---|---:|---|
@@ -236,6 +246,7 @@ Use the [latest packed comparison](evidence/compatibility-batches.json) for the 
 | Data transfer and confidential sessions | 47 to 48 | [Archive](evidence/compatibility-archive.json) and [web](evidence/compatibility-web.json) |
 | Service observations and two new functions with five types on the fleet path | 49 | [Metrics](evidence/compatibility-metrics.json) and [gate demand](evidence/compatibility-demand.json) |
 | Existing catalog review on the release review path | 49 | [Catalog review](evidence/compatibility-adoption.json) at `fb2f03c` |
+| Agent read binding on an existing preview path | 49 | [Public compatibility](evidence/compatibility-resident.json) for `c3c5930`. Compare the two optional method parameters and new type with the previous preview separately. |
 | Optional membership checks on the existing lifecycle path | 49 | [Private directory transport](evidence/compatibility-batches.json) recorded at `65b24a1` |
 
 | Check | Result |
@@ -486,6 +497,21 @@ This amendment adds a local `demo:inbox` to new Field Notes projects. Existing i
 | `dafb59c`, `02d7d0f`, `a8bb247` | Bind each group, declare the service comparison, implement the private adapters and test individual refusal and cancellation. |
 | `fb6e883`, `65b24a1` | Replay installed Field Notes calls and reconcile decisions, bytes and request counts with independent bounds. |
 | `1bf80eb` | Check the optional inbox module in the full project and keep the smaller project independent. |
+
+### Revision 1.14
+
+27 December 2026. A single-record control exposed three fields to the model. The new option shares one. An overlapping recovery control exposed duplicate terminal accounting. The new transaction applies to ordinary and projected resident calls.
+
+| Checkpoint | Change and reason |
+|---|---|
+| `37125ec` | Complete 1.13 with the installed directory comparisons. |
+| `85b1ed6`, `9d61598` | Define the installed read study and run the ordinary resident control. |
+| `c3c5930`, `7d3c3e9` | Give the caller a read key and comparison and bind the private resident port. |
+| `3d1a1f2`, `ea99706` | Specify overlapping recovery, then reproduce duplicated local decisions. |
+| `79abf50`, `18b9f28` | Apply one conditional settlement on each store. Requeue only eligible wakes in that settlement. |
+| `1b0c80e`, `c226baa`, `d79eb12` | Trace disclosure, refusals and two further timing cases through both revisions. |
+| `ac58c68`, `f816a00` | Exercise the installed caller and recount every retained resident comparison. |
+| `f9d6246`, `de05659` | Check the private selection and compile the public guide example on an installed app. |
 
 ## Graduation criteria
 

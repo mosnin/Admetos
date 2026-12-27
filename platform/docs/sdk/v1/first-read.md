@@ -28,6 +28,8 @@ npm test
 
 The generator writes local files only. It refuses an existing directory. A new id changes the tool name at the gateway and the URNs. Choose it before registering or creating durable records. For edits, receipts, events, browser sign-in or the interactive agent, use [Field Notes](quickstart.md), the default template.
 
+If the caller is a model, use [a host-selected job and a state-only reply](residents.md). The application still runs the same permission check and handler.
+
 ## Call the installed tool
 
 Use your authenticated server's workspace and credential provider. That credential belongs to the **actual caller**. Keep it away from arguments, model output and logs. The code blocks in this chapter compile together in the starter's `src` directory.

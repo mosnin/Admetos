@@ -141,6 +141,16 @@ We tested three ideas with [fixed workloads and alternative designs](experiments
 
 The [optional transport](directory.md) therefore leaves the old port in place. It charges each question, including abandoned work, until the corresponding transport settles. Actors retain separate outcomes. A single shared stop should not deny an independent caller. Losing a private reply should never prompt a second write. A release of the same stable names without these lifetime rules would give a materially different contract.
 
+### What can a resident safely learn?
+
+ADRs 0054, 0071, 0076 and 0077 separate a resident’s wakes, action record, continuity and budget. The runtime already has durable keys and a single-turn lease. The SDK already limits a model to selected fields. Joining them through the general gateway missed two constraints. The model would have to choose the job. It would also see every field of the resulting status. A single read through the installed control confirmed that behavior.
+
+One option was to reimplement step validation, identity checking, field selection and catalog negotiation in the resident. Another was to make the SDK responsible for scheduling and charging. The [selected boundary](residents.md) leaves those jobs with their owners. The host supplies a key and an exact comparison. A separate private read adapter uses the same public app declaration. It offers no generalized call function. The general product port remains available to other explicitly configured hosts.
+
+When a host failed during an outstanding call, a second host could close the turn and the first could count it again. A second successor made three decisions possible. The original active check was too early to serialize closing. A separate conditional update on the resident could succeed while adding the same work again. Claim the turn and its wakes together, save its active effect pointer and let only a transaction that still owns the turn update the resident totals. Record the last committed usage on recovery. Release and publication remain separate, observable operations.
+
+A finite model of possible event orders found an important limit. Even when the final local check saw a live turn, another host could recover it before the service received the request. The [recorded handoff trials](verification.md) reproduce this case. Keeping the key and marking uncertainty avoids a duplicate attempt. A stronger service guarantee would need cooperation from the actual operation owner. Global cancellation and settlement across the model provider, wallet, gateway and product remain open.
+
 ## External references and choices
 
 The sources below informed the profile. Conformance is measured against Admetos' own executable contracts. Using a design principle does not imply certification by its author.

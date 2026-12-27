@@ -134,6 +134,8 @@ The default retains record evidence. If the app has an approved retention period
 
 ### Give an agent one specific job
 
+If the job only needs a status, follow [one agent read](residents.md). The host chooses the target and checks it before the model sees a single field. This chapter continues with a read and a separate proposed change.
+
 For an independent agent use `openAgentTurn` from `@admetos/sdk/agent`. The example wrapper `openNoteTurn` restricts that agent to a preselected note and one exact edit. The trusted host supplies the authorized fields from its own workflow. A model can suggest content for review, but it cannot choose the host's permission rule. Configure a provider for short-lived agent tokens whose audience is `urn:admetos:mcp`. Use the workspace id, slug and agent id that were provisioned. No person token, app token or gateway access key is accepted by this interface.
 
 ```ts

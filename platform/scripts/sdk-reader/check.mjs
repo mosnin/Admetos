@@ -46,7 +46,7 @@ try {
     }
   };
   const chapters = await page.locator("#chapters a").evaluateAll((items) => items.map((a) => a.hash.slice(1)));
-  assert.equal(chapters.length, 36);
+  assert.equal(chapters.length, 37);
   // All navigation, article cross-references and code controls must point at local resources.
   assert.deepEqual(await page.evaluate(() => {
     const problems = [];
@@ -304,6 +304,23 @@ try {
     if (key === "other job") assert.match(await text("read-explanation"), /3183.*5305.*6,461,956/);
   }
   await page.selectOption("#read-case", "withdrawal before capture");
+  await go("residents");
+  assert.equal(await page.locator("#turn-stop option").count(), 6);
+  for (const [row, at, reads, effect, old] of [
+    ["model", 0, 0, "absent", 2], ["claim", 1, 0, "indeterminate", 2],
+    ["transport", 2, 1, "indeterminate"], ["reply", 3, 1, "indeterminate", 2],
+    ["two successors", 3, 1, "indeterminate", 3], ["recorded", 4, 1, "done"],
+  ]) {
+    await page.selectOption("#turn-stop", row);
+    assert.equal(await text("turn-effect"), effect);
+    assert.equal(await text("turn-reads"), String(reads));
+    assert.equal(await text("turn-count"), "1");
+    assert.equal(await text("turn-shown"), "0");
+    assert.equal(await page.locator("#turn-steps li.passed").count(), at);
+    assert.equal(await page.locator("#turn-steps [aria-current=step]").count(), 1);
+    assert((await text("turn-control")).includes(old ? old + " turns" : "revised host only"));
+  }
+  await page.selectOption("#turn-stop", "two successors");
   await go("adoption");
   assert.equal(await page.locator("#catalog-source option").count(), 11);
   const catalogs = await page.evaluate(() => {

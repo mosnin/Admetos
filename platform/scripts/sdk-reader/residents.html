@@ -1,0 +1,21 @@
+<figure id="turn-replay" class="screen survey" data-squircle aria-label="Replay a resident recovery">
+  <label>When did recovery begin?
+    <select id="turn-stop" data-squircle></select>
+  </label>
+  <ol id="turn-steps" aria-label="Step interrupted by recovery">
+    <li>Model</li><li>Claim</li><li>Send</li><li>Reply</li><li>Save</li>
+  </ol>
+  <div role="status" aria-atomic="true">
+    <dl class="stats">
+      <div><dt>Product reads</dt><dd id="turn-reads"></dd></div>
+      <div><dt>Recorded effect</dt><dd id="turn-effect"></dd></div>
+      <div><dt>Turns counted</dt><dd id="turn-count"></dd></div>
+      <div><dt>Model results</dt><dd id="turn-shown"></dd></div>
+    </dl>
+    <p id="turn-late"></p>
+    <p id="turn-control"></p>
+  </div>
+  <figcaption>Local results for the <a href="#data~evidence/resident-before-handshake.json">earlier host</a>,
+    <a href="#data~evidence/resident-after-handshake.json">revised host</a> and
+    <a href="#data~evidence/resident-transport-handshake.json">additional handoff cases</a>.</figcaption>
+</figure>

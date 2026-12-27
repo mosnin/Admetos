@@ -555,6 +555,42 @@ The malformed and fresh read request bodies measured 465 UTF-8 bytes each. The d
 
 `packages/conformance/test/sdk-agent.test.ts` checks malformed batches, field injection, stale and concurrent replies, id reuse, changed inputs, deadline, cancellation, host denial, pending approvals, refusals and uncertain responses. In the separate installed demo a committed write loses its reply. Reopening the SQLite caller log recovers the original receipt with only one save dispatch.
 
+### From a wake to one verified result
+
+The [app example](residents.md) uses Job Desk, an enrolled agent and two local services for the model and wallet. The private runtime test registers the product, installs it with Govern, issues gateway and app-specific credentials through the test Accounts service and uses the real gateway and generated service code. The host receives the same wake twice. No test sends a paid request. Matching JSON was observed on Node 22.24.0 and 24.22.3.
+
+| Read route | Provider argument | Result fields | Source reads | Recorded effect |
+|---|---|---|---:|---|
+| [General gateway](evidence/resident-visible-general.json) | `urn` | `urn`, `state`, `version` | 1 | Done |
+| [Projected handshake](evidence/resident-visible-projected.json) | `step` | `state` | 1 | Done |
+| [Projected per-request](evidence/resident-visible-per-request.json) | `step` | `state` | 1 | Done |
+
+Each narrow call carried a warning that the output was untrusted. One catalog description preceded each call. The key at the app matched the outstanding effect. In two [separate](evidence/resident-controls-handshake.json) [runs](evidence/resident-controls-per-request.json) of 17 negative cases, none returned a record to the model. Eight reached the source in total, two each for absent data, another job’s response, unreadable output and a lost reply. The rest stopped earlier. The [public package run](evidence/agent-read.json) is separate. Its client and service were installed outside the monorepo. That test used a gateway fixture.
+
+The finite read model checked 243 paths in 13 variations. At an unknown effect it could distinguish neither a stopped caller, a lost request nor a completed read from the local record alone. Of 1,728 pairs of synthetic jobs with equal state, 1,584 differed in the ordinary result. None differed after selecting only the state with a fixed source flag. This says nothing about timing or other inputs to the model.
+
+### Recover the same turn
+
+The earlier host on [handshake](evidence/resident-before-handshake.json) and [per-request](evidence/resident-before-per-request.json) counted the resident twice in each of three schedules. With two concurrent successors it counted three turns. On the response boundary this added four or six micros to a resident budget after one two-micro capture. The revised [handshake](evidence/resident-after-handshake.json) and [per-request](evidence/resident-after-per-request.json) hosts counted one turn and its last saved cost. In the two later [handoff](evidence/resident-transport-handshake.json) [comparisons](evidence/resident-transport-per-request.json), a reply in transit left the effect indeterminate. A lost acknowledgment after storing the reply preserved the completed effect. No successor issued another call.
+
+An independent replay ordered five sender steps with two ordered pairs of successor steps. It also tried repeating an unacknowledged final request. Across six variants this produced 12,096 schedules. Replaying the order by event positions agreed with the state transitions. The split control overcounted in 750 of 756 ordinary orders. The conditional design counted once in all 756 orders and 1,260 with repetition. In 156 ordinary orders recovery fell between authorization and handoff. No stale authorization was needed for that overlap. The control that allowed a sender to proceed after observing recovery added 120 stale sends. These are counts of orders, without probabilities.
+
+In local SQLite-backed Durable Objects on [Node 22](evidence/resident-durable-node22.json) and [Node 24](evidence/resident-durable-node24.json), we restarted twice. With 0, 64 or 2,048 earlier turn and effect pairs, one uncontested recovery used five key reads, three writes, one transaction and no listing. Eight concurrent starts admitted one turn. Eight effect claims admitted one send. Eight competing recoveries chose one final decision. An unrelated resident remained unchanged. These are adapter operations on new rows with one outstanding effect. Existing unversioned recovery, history views, alarms and event targeting can have different costs.
+
+The [current browser build](evidence/bundles-resident.json) grew by 409 minified bytes for the agent entry and 410 for the model entry against the [prior saved measurement](evidence/bundles-demand.json). Gzip increased by 105 and 125 bytes respectively. Other measured entry sizes were unchanged.
+
+From `platform/` after building packages, run the checks on a fresh local directory.
+
+```sh
+export ADMETOS_RESIDENT_REPORTS="$(mktemp -d)"
+pnpm --filter @admetos/residents test
+pnpm --filter @admetos/e2e exec vitest run test/sdk-resident.test.ts
+pnpm --filter @admetos/e2e exec vitest run test/demo.test.ts -t 'resident host'
+python3 -IBS scripts/sdk-resident-evidence.py --observations "$ADMETOS_RESIDENT_REPORTS"
+```
+
+The test runs write current observations under `ADMETOS_RESIDENT_REPORTS`. The Python check compares these ten reports with the retained observations and cost limits. Omit its arguments to check the archive alone. One local decision is distinct from a guarantee that a release or event was received. The lost terminal acknowledgment test observed zero release attempts. Provider charges and abandoned holds need independent reconciliation. This exercise does not certify durable delivery across regions or the service which provisions a real resident principal.
+
 ### Continue an exact held edit
 
 A [separate host](approvals.md) can ask the gateway to continue. It cannot grant an approval. The following are local checks, with no live policy service or user data.

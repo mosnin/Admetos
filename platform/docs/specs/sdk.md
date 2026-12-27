@@ -4,6 +4,8 @@ Start with the [v1 application SDK](../sdk/v1/README.md) and choose [one existin
 
 Build the local kit from `platform/` with `pnpm install --frozen-lockfile` and `pnpm sdk:kit ../../admetos-kit` on a recent Node 22 or 24 installation with Python 3.11+ and `venv`. Choose a new directory. The kit includes a testable project, documentation, JSON Schemas and matching tarballs. It needs no access to GitHub Packages. Try the generated service with a [local test agent](../sdk/v1/local.md) in a terminal or MCP client.
 
+Use [a verified agent read](../sdk/v1/residents.md) to keep product identifiers with the host and compare the result before projection. The same contract works with an independent agent or the private resident runtime.
+
 The optional [Python caller](../sdk/v1/python.md) uses a reviewed private application build. It shares the record address, durable caller claims, approval handoff and receipt comparison with TypeScript. It ships as a private wheel in the kit.
 
 The [MCP revisions guide](../sdk/v1/mcp.md) describes the optional per-request tools profile, compatibility and rollout. The handshake remains the default.
