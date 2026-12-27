@@ -154,10 +154,27 @@ add("prepared-operation-key.v1", contracts.PreparedOperationKey, "missing positi
 add("prepared-operation-key.v1", contracts.PreparedOperationKey, "ordinary operation key", "one", false);
 add("prepared-operation-key.v1", contracts.PreparedOperationKey, "different key version", prepared.replace(".r1.", ".r2."), false);
 assert.notEqual(prepared, await contracts.preparedOperationKey({ ...position, expectedVersion: 43 }));
+const selection = { catalogVersion: 1, appId, names: ["read", "save"] };
+const descriptors = [
+  { name: "read", description: "Read • 東京", inputSchema: { type: "object" }, _meta: { "com.admetos/scopes": ["context:read"] } },
+  { name: "save", inputSchema: { type: "object" }, annotations: { readOnlyHint: false } },
+];
+const page = { protocol: "admetos.mcp.catalog.v1", appId, tools: descriptors };
+const observation = { ...selection, digest: await contracts.catalogPageDigest(appId, [...descriptors].reverse()) };
+assert.equal(observation.digest, await argumentsHash(page));
+add("catalog-selection.v1", contracts.CatalogSelection, "two tool names", selection);
+add("catalog-selection.v1", contracts.CatalogSelection, "empty selection", { ...selection, names: [] }, false);
+add("catalog-selection.v1", contracts.CatalogSelection, "duplicated tool", { ...selection, names: ["save", "save"] }, true, false);
+add("catalog-selection.v1", contracts.CatalogSelection, "unsorted tool selection", { ...selection, names: ["save", "read"] }, true, false);
+add("catalog-selection.v1", contracts.CatalogSelection, "platform core prefix", { ...selection, appId: "admetos" }, true, false);
+add("catalog-observation.v1", contracts.CatalogObservation, "same page of two descriptions", observation);
+add("catalog-observation.v1", contracts.CatalogObservation, "missing page digest", selection, false);
+add("catalog-observation.v1", contracts.CatalogObservation, "unknown observation version", { ...observation, catalogVersion: 2 }, false);
 const json = [];
 for (const [name, value] of [
   ["argument snapshot", owner.requested],
   ["record request", request],
+  ["catalog page", page],
   ["prepared position", { protocol: "admetos.record.position.v1", ...position }],
   ["fleet binding", { protocol: "admetos.fleet.window.v1", window: fleet }],
   ["private principal query", query],

@@ -27,11 +27,12 @@ export function httpAccounts(opts: { issuer: string; clientId: string; clientSec
       }
       return { access_token: json.access_token };
     },
-    async catalog(callerToken, signal) {
-      const res = await doFetch(`${opts.issuer}/mcp/apps`, { headers: { authorization: `Bearer ${callerToken}`, accept: "application/json" }, redirect: "manual", signal });
+    async catalog(callerToken, signal, only) {
+      const query = only === undefined ? "" : "?app=" + encodeURIComponent(only);
+      const res = await doFetch(`${opts.issuer}/mcp/apps${query}`, { headers: { authorization: `Bearer ${callerToken}`, accept: "application/json" }, redirect: "manual", signal });
       if (!res.ok) throw new TokenRequestError(res.status === 401 ? "invalid_token" : `http_${res.status}`, "Accounts refused the catalog");
       const body = (await res.json()) as { apps?: unknown };
-      return (Array.isArray(body.apps) ? body.apps : []).filter(isCatalogApp).map((a) => ({ ...a, tools: toolDeclarations((a as { tools?: unknown }).tools) }));
+      return (Array.isArray(body.apps) ? body.apps : []).filter(isCatalogApp).filter((a) => only === undefined || a.id === only).map((a) => ({ ...a, tools: toolDeclarations((a as { tools?: unknown }).tools) }));
     },
     exchange(callerToken, appId, signal) {
       return exchangeToken({ issuer: opts.issuer, clientId: opts.clientId, clientSecret: opts.clientSecret, subjectToken: callerToken, appId, fetch: doFetch, signal });

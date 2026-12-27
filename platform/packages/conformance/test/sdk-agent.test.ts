@@ -33,7 +33,7 @@ interface Message {
   params: { name: string; arguments: Record<string, unknown>; _meta?: Record<string, unknown> };
 }
 
-async function fixture() {
+async function fixture(descriptor?: (entry: Record<string, unknown>) => Record<string, unknown>) {
   const issuer = await mockIssuer();
   const store = memoryStore();
   const credentials = await issuer.agentToken({ audience });
@@ -51,6 +51,13 @@ async function fixture() {
       if (message.method === "notifications/initialized") return new Response(null, { status: 202 });
       sent.push(message);
       const content = [{ type: "text", text: "data" }];
+      if (message.params.name === "admetos_describe") {
+        const { name } = message.params.arguments;
+        const entry = demo.catalog.find((item) => name === "demo_" + item.name);
+        if (!entry) throw new Error("Unexpected application tool");
+        const description = { ...entry, name, app: "demo" };
+        return reply({ content, structuredContent: description, ...descriptor?.(description) });
+      }
       if (message.params.name === "demo_read") return reply({
         content, _meta: { [UNTRUSTED_OUTPUT_META]: latest }, structuredContent: { title: "First draft" },
       });
@@ -66,6 +73,56 @@ async function fixture() {
 }
 
 describe("bounded agent host", () => {
+  it("keeps a separate bounded setup budget, verifies every token and exposes only local descriptors", async () => {
+    const { turn, sent, reviews, credentials } = await fixture();
+    const token = vi.fn(() => credentials);
+    const current = await turn({ token, catalogCheck: "individual", maxCalls: 1 });
+    expect(token).toHaveBeenCalledTimes(4); // negotiation, initialized, two descriptors
+    expect(sent.map((m) => m.params)).toEqual(["demo_change", "demo_read"].map((name) => ({
+      name: "admetos_describe", arguments: { name },
+    })));
+    expect(reviews).toEqual([]);
+    expect(current.status()).toMatchObject({ phase: "open", remaining: 1, untrusted: old });
+    expect(current.catalog[0]).toBe(demo.catalog.find((item) => item.name === "change"));
+    expect(await current.read("read", { urn })).toMatchObject({ kind: "result" });
+    expect(token).toHaveBeenCalledTimes(5);
+    expect(current.status()).toMatchObject({ phase: "closed", remaining: 0 });
+    expect(reviews).toHaveLength(1);
+  });
+
+  it("never weakens a requested page check for an older gateway", async () => {
+    const { turn, sent, reviews, credentials } = await fixture();
+    const token = vi.fn(() => credentials);
+    await expect(turn({ token, catalogCheck: "page" })).rejects.toMatchObject({ code: "unavailable", sent: false });
+    expect(token).toHaveBeenCalledTimes(2);
+    expect(sent).toEqual([]);
+    expect(reviews).toEqual([]);
+  });
+
+  it("stops before any proposal or attempt when comparison fails or a token changes", async () => {
+    for (const label of [false, true]) {
+      const { turn, reviews, store, sent } = await fixture((entry) => label
+        ? { _meta: { [UNTRUSTED_OUTPUT_META]: latest } }
+        : { structuredContent: { ...entry, outputSchema: { changed: true } } });
+      const before = store.snapshotForTests();
+      await expect(turn({ catalogCheck: "individual" })).rejects.toMatchObject({ code: label ? "invalid_response" : "conflict" });
+      expect(sent.map((m) => m.params.name)).toEqual(["admetos_describe"]);
+      expect(reviews).toEqual([]);
+      expect(store.snapshotForTests()).toEqual(before);
+    }
+    const { turn, sent, credentials, reviews } = await fixture();
+    let count = 0;
+    await expect(turn({ catalogCheck: "individual", token: () => ++count === 4 ? "" : credentials }))
+      .rejects.toMatchObject({ code: "unauthenticated" });
+    expect(sent).toHaveLength(1);
+    expect(reviews).toEqual([]);
+    for (const bad of [null, "false", 0]) {
+      // @ts-expect-error JavaScript callers can bypass the option type.
+      await expect(turn({ catalogCheck: bad })).rejects.toMatchObject({ code: "invalid_argument" });
+    }
+    await expect(turn({ catalogCheck: "individual", allow: new Array(26).fill("read") })).rejects.toMatchObject({ code: "invalid_argument" });
+  });
+
   it("limits the surface statically and dynamically before acquiring a token", async () => {
     expectTypeOf<AgentTool<typeof demo.tools>>().toEqualTypeOf<"read" | "change">();
     const { settings, turn } = await fixture();

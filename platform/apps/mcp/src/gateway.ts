@@ -1,6 +1,8 @@
 import { decodeJwt, type JWTVerifyGetKey } from "jose";
 import {
   CLIENT_TOOL_NAME,
+  CatalogSelection,
+  MCP_CATALOG_META,
   MCP_CORS_EXPOSED_HEADERS,
   MCP_CORS_REQUEST_HEADERS,
   MCP_PROTOCOL_VERSIONS,
@@ -69,6 +71,7 @@ import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { memoryLimiter, tierFor, type RateDecision, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { guardedFetch, workersConnect, type PinnedFetch, type Resolver } from "@admetos/sdk/ssrf";
 import { DownstreamError, RpcError, openSession, type DownstreamSession } from "./downstream.js";
+import { observePage, type AppListing } from "./catalog.js";
 import { rank, summary, type IndexedTool } from "./search.js";
 import { DEFAULT_GATEWAY_LIMITS, addressBucket, type GatewayLimitClass, type GatewayLimits } from "./limits.js";
 import { PolicyUnavailable, argumentsHash, decisionCache, toolAction, type PolicyDecisionPoint } from "./policy.js";
@@ -136,7 +139,8 @@ export interface CatalogApp {
 
 /** Accounts, as the gateway uses it. Every call presents the caller's token to its issuer only. */
 export interface Accounts {
-  catalog(callerToken: string, signal: AbortSignal): Promise<CatalogApp[]>;
+  /** Request one app when known. Older implementations can ignore the final argument. */
+  catalog(callerToken: string, signal: AbortSignal, only?: string): Promise<CatalogApp[]>;
   exchange(callerToken: string, appId: string, signal: AbortSignal): Promise<{ access_token: string; scope: string; expires_in?: number }>;
   /** A read-only token for the caller's org's shared graph at the event bus. Refused when the caller lacks `events:read`. */
   graphToken(callerToken: string, signal: AbortSignal): Promise<{ access_token: string }>;
@@ -324,7 +328,7 @@ export function createGateway(deps: GatewayDeps) {
   const newHandle = deps.newHandle ?? randomHandle;
   const heldTtlMs = (deps.heldCallTtlSeconds ?? HELD_CALL_TTL_SECONDS) * 1000;
   const listCacheMs = deps.listCacheMs ?? 30_000;
-  const lists = new Map<string, { expires: number; tools: Tool[] }>();
+  const lists = new Map<string, { expires: number; listing: AppListing }>();
   const sessionCacheMs = deps.sessionCacheMs ?? SESSION_CACHE_MS;
   // `secret`: the downstream token the session speaks with, kept beside it so an answer that echoes it is scrubbed (ADR 0075).
   const sessions = new Map<string, { expires: number; session: DownstreamSession; scope: string; secret: string }>();
@@ -431,34 +435,46 @@ export function createGateway(deps: GatewayDeps) {
     );
   }
 
-  async function catalog(token: string): Promise<CatalogApp[]> {
-    return deps.accounts.catalog(token, AbortSignal.timeout(t.accounts));
+  async function catalog(token: string, only?: string): Promise<CatalogApp[]> {
+    if (only !== undefined && !Slug.safeParse(only).success) return [];
+    const apps = await deps.accounts.catalog(token, AbortSignal.timeout(t.accounts), only);
+    return only === undefined ? apps : apps.filter((a) => a.id === only);
   }
 
   /** The app's tools this caller may use, filtered by the downstream token's scopes. Cached briefly. */
   async function appTools(caller: Caller, token: string, app: CatalogApp): Promise<Tool[]> {
+    return (await appListing(caller, token, app)).tools;
+  }
+
+  async function appListing(caller: Caller, token: string, app: CatalogApp): Promise<AppListing> {
     const key = [caller.org.id, caller.sub, app.id, app.mcp, [...app.scopes].sort().join(" ")].join("|");
     const hit = lists.get(key);
-    if (hit && hit.expires > now()) return hit.tools;
+    if (hit && hit.expires > now()) return hit.listing;
     const signal = AbortSignal.timeout(t.list);
-    const list = async (session: DownstreamSession, scope: string): Promise<Tool[]> => {
+    const list = async (session: DownstreamSession, scope: string): Promise<AppListing> => {
       const held = new Set(scope.split(/\s+/).filter(Boolean));
       const tools: Tool[] = [];
+      const ends: number[] = [];
+      const seen = new Set<string>();
+      let valid = true;
       let cursor: string | undefined;
       for (let page = 0; page < MAX_TOOL_PAGES; page++) {
         const result = (await session.request("tools/list", cursor ? { cursor } : {}, undefined, signal)) as { tools?: unknown; nextCursor?: unknown } | undefined;
         for (const tool of Array.isArray(result?.tools) ? result.tools : []) {
           if (permitted(tool, held)) tools.push(tool);
         }
+        ends.push(tools.length);
         cursor = typeof result?.nextCursor === "string" && result.nextCursor ? result.nextCursor : undefined;
+        if (!Array.isArray(result?.tools) || (result.nextCursor !== undefined && (!cursor || seen.has(cursor)))) valid = false;
         if (!cursor) break;
+        seen.add(cursor);
       }
-      return tools;
+      return { tools, ends, complete: valid && !cursor };
     };
     const opened = await downstreamSession(token, app, signal);
-    let tools: Tool[];
+    let listing: AppListing;
     try {
-      tools = await list(opened.session, opened.scope);
+      listing = await list(opened.session, opened.scope);
     } catch (err) {
       // A reused session the app forgot: refused before anything ran, so listed again on a fresh one (ADR 0049).
       if (!(opened.reused && err instanceof DownstreamError && (err.status === 404 || err.status === 401))) {
@@ -466,11 +482,11 @@ export function createGateway(deps: GatewayDeps) {
         throw err;
       }
       const fresh = await downstreamSession(token, app, signal, true);
-      tools = await list(fresh.session, fresh.scope);
+      listing = await list(fresh.session, fresh.scope);
     }
     if (lists.size > 1000) lists.delete(lists.keys().next().value!);
-    lists.set(key, { expires: now() + listCacheMs, tools });
-    return tools;
+    lists.set(key, { expires: now() + listCacheMs, listing });
+    return listing;
   }
 
   /**
@@ -524,7 +540,7 @@ export function createGateway(deps: GatewayDeps) {
 
   /** Every federated tool the caller may use, and the apps that could not be listed. */
   async function federated(caller: Caller, token: string, only?: string): Promise<{ tools: IndexedTool[]; unavailable: string[] }> {
-    const apps = (await catalog(token)).filter((a) => !only || a.id === only);
+    const apps = await catalog(token, only);
     const unavailable: string[] = [];
     const perApp = await Promise.all(
       apps.map((app) =>
@@ -557,7 +573,7 @@ export function createGateway(deps: GatewayDeps) {
     const split = splitFederatedToolName(name);
     const unknown = { error: { code: -32602, message: `Unknown tool: ${name}` } };
     if (!split) return unknown;
-    const app = (await catalog(token)).find((a) => a.id === split.appId);
+    const app = (await catalog(token, split.appId))[0];
     if (!app) return unknown;
     setSpanAttributes({ "admetos.app": app.id });
     // Only a tool the caller would see listed may be called.
@@ -1173,7 +1189,7 @@ export function createGateway(deps: GatewayDeps) {
     // Approved. Re-check against the installation as it is now and the stored arguments, never the cache.
     const stored = JSON.parse(held.arguments) as Record<string, unknown>;
     if ((await argumentsHash(stored)) !== held.argumentsHash) return heldView(await end(held, "mismatch"));
-    const app = (await catalog(token)).find((a) => a.id === held.app);
+    const app = (await catalog(token, held.app))[0];
     if (!app) return heldView(await refuse(held, "app_unavailable"));
     let request: PolicyRequest;
     try {
@@ -1379,7 +1395,7 @@ export function createGateway(deps: GatewayDeps) {
     }
     if (entry.status === "compensated" || entry.status === "failed") return undoView(entry);
     if (now() >= Date.parse(entry.expiresAt)) return undoView(entry, "This call is past the journal's 30 days and cannot be taken back here.");
-    const app = (await catalog(token)).find((a) => a.id === entry!.app);
+    const app = (await catalog(token, entry.app))[0];
     if (!app) return undoView(entry, `${entry.app} is not reachable on this connection; nothing was run.`);
     const served = await servedTo(caller, token, app);
 
@@ -1589,23 +1605,29 @@ export function createGateway(deps: GatewayDeps) {
     });
   }
 
-  async function describe(caller: Caller, token: string, args: Record<string, unknown>): Promise<ToolResult> {
+  async function describe(caller: Caller, token: string, args: Record<string, unknown>, selection?: CatalogSelection): Promise<ToolResult> {
     const name = typeof args.name === "string" ? args.name : "";
     const core = CORE_TOOLS.find((c) => c.name === name);
     if (core) return ok({ ...core, app: "admetos" });
     const split = splitFederatedToolName(name);
-    const app = split && (await catalog(token)).find((a) => a.id === split.appId);
+    const app = split && (await catalog(token, split.appId))[0];
     if (!split || !app) return fail(`No tool is named ${name}. Find one with admetos_search.`);
-    let tools: Tool[];
+    let listing: AppListing;
     try {
-      tools = await appTools(caller, token, app);
+      listing = await appListing(caller, token, app);
     } catch (err) {
       log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/list", reason: reason(err) });
       return unavailable(app).result;
     }
-    const tool = tools.find((x) => x.name === split.tool);
+    const tool = listing.tools.find((x) => x.name === split.tool);
     if (!tool) return fail(`No tool is named ${name}. Find one with admetos_search.`);
-    return ok({ ...tool, name, app: app.id });
+    const result = ok({ ...tool, name, app: app.id });
+    if (selection) {
+      const observation = await observePage(listing, selection);
+      if (!observation) return fail("Could not observe the selection on one tool page.");
+      result._meta = { [MCP_CATALOG_META]: observation };
+    }
+    return result;
   }
 
   async function call(caller: Caller, token: string, args: Record<string, unknown>): Promise<ToolResult> {
@@ -1790,7 +1812,9 @@ export function createGateway(deps: GatewayDeps) {
       case "initialize": {
         const asked = params.protocolVersion;
         const protocolVersion = (PROTOCOL_VERSIONS as readonly unknown[]).includes(asked) ? asked : PROTOCOL_VERSIONS[0];
-        return reply({ result: { protocolVersion, capabilities: { tools: { listChanged: false } }, serverInfo: SERVER_INFO, instructions: INSTRUCTIONS } });
+        return reply({ result: { protocolVersion, capabilities: {
+          tools: { listChanged: false }, experimental: { [MCP_CATALOG_META]: { catalogVersion: 1 } },
+        }, serverInfo: SERVER_INFO, instructions: INSTRUCTIONS } });
       }
       case "ping":
         return reply({ result: {} });
@@ -1807,6 +1831,14 @@ export function createGateway(deps: GatewayDeps) {
         const name = typeof params.name === "string" ? params.name : "";
         if (CORE_NAMES.has(name)) {
           const args = params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments) ? (params.arguments as Record<string, unknown>) : {};
+          // A direct, negotiated description only. Never pass selections to downstream calls or accept them from app results.
+          if (name === "admetos_describe" && params._meta && typeof params._meta === "object" && MCP_CATALOG_META in params._meta) {
+            const candidate = CatalogSelection.safeParse(params._meta[MCP_CATALOG_META]);
+            if (!candidate.success || args.name !== federatedToolName(candidate.data.appId, candidate.data.names[0]!)) {
+              return reply({ error: { code: -32602, message: "Invalid catalog selection." } });
+            }
+            return reply({ result: await describe(caller, token, args, candidate.data) });
+          }
           return reply({ result: await core(caller, token, name, args) });
         }
         return reply(await callTool(caller, token, params));

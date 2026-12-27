@@ -3,6 +3,7 @@ import { SECURITY_HEADERS } from "@admetos/sdk/headers";
 import { SignJWT, createLocalJWKSet, decodeJwt, exportJWK, generateKeyPair, jwtVerify } from "jose";
 import {
   CLIENT_TOOL_NAME,
+  MCP_CATALOG_META,
   MCP_PROTOCOL_VERSIONS,
   ACCESS_TOKEN_TYPE,
   COMPENSATION_META,
@@ -70,6 +71,7 @@ const agentToken = (aud = MCP_AUDIENCE) =>
 interface Seen {
   host: string;
   path: string;
+  query: string;
   headers: Record<string, string>;
   body: string;
 }
@@ -313,7 +315,7 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
     const req = new Request(input as string, init);
     const url = new URL(req.url);
     const body = req.method === "POST" ? await req.clone().text() : "";
-    seen.push({ host: url.host, path: url.pathname, headers: Object.fromEntries(req.headers), body });
+    seen.push({ host: url.host, path: url.pathname, query: url.search, headers: Object.fromEntries(req.headers), body });
     if (url.host === "accounts.admetos.org") return accounts(req);
     if (url.host === "events.test") return events(req, url);
     const app = apps[url.host];
@@ -720,7 +722,43 @@ describe("federation", () => {
 });
 
 describe("one connection for every product", () => {
-  it("lists eight tools at the default address, whatever is installed, without asking any app", async () => {
+  it("requests the named product, still filters an older directory locally and leaves the full route alone", async () => {
+    const token = await personToken();
+    // The test Accounts implementation deliberately ignores the new filter.
+    const hit = await w.tool(token, "admetos_search", { app: "stored" });
+    expect(hit.structuredContent?.tools).toMatchObject([{ name: "stored_search" }]);
+    await w.tool(token, "admetos_describe", { name: "stored_search" });
+    await w.tool(token, "stored_search", {});
+    expect((await w.tool(token, "admetos_describe", { name: "missing_search" })).isError).toBe(true);
+    expect(downstreamRequests().every((request) => request.host === "stored.test")).toBe(true);
+    await w.tool(token, "admetos_search", {});
+    expect(w.seen.filter((item) => item.path === "/mcp/apps").map((item) => item.query)).toEqual([
+      "?app=stored", "?app=stored", "?app=stored", "?app=missing", "",
+    ]);
+  });
+
+  it("rejects a selection from another anchor, application or profile before reading a directory", async () => {
+    const token = await personToken();
+    const selection = { catalogVersion: 1, appId: "operate", names: ["create_task", "open_ticket"] };
+    const request = (name: string, value: unknown) => w.rpc(token, "tools/call", {
+      name: "admetos_describe", arguments: { name }, _meta: { [MCP_CATALOG_META]: value },
+    });
+    for (const name of ["stored_create_task", "operate_open_ticket", "admetos_search"]) {
+      expect((await request(name, selection)).json.error?.code).toBe(-32602);
+    }
+    for (const bad of [{ catalogVersion: 2 }, { names: [] }, { names: ["create_task", "create_task"] },
+      { names: new Array(26).fill("create_task") }]) {
+      expect((await request("operate_create_task", { ...selection, ...bad })).json.error?.code).toBe(-32602);
+    }
+    expect(w.seen).toEqual([]);
+    expect((await request("operate_create_task", selection)).json.result?._meta).toMatchObject({
+      [MCP_CATALOG_META]: { ...selection, digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/) },
+    });
+    expect((await request("operate_create_task", { ...selection, names: ["create_task", "mint_key_wrong"] })).json.result?.isError).toBe(true);
+    expect(downstreamRequests().filter((item) => item.body.includes('"tools/call"'))).toHaveLength(0);
+  });
+
+  it("lists nine tools at the default address, whatever is installed, without asking any app", async () => {
     const { json } = await w.rpc(await personToken(), "tools/list", {}, "acme");
     const tools = json.result?.tools as { name: string; inputSchema: { type: string }; annotations?: Record<string, unknown> }[];
     expect(tools.map((t) => t.name)).toEqual(["admetos_search", "admetos_describe", "admetos_call", "admetos_object", "admetos_related", "admetos_brief", "admetos_fitness", "admetos_approval", "admetos_undo"]);

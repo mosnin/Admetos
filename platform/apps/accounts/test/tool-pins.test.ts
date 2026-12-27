@@ -41,7 +41,10 @@ async function world() {
   const tools = async () => {
     const res = await env.app.request(`${ISSUER}/mcp/apps`, { headers: { authorization: `Bearer ${token}` } });
     const json = (await res.json()) as { apps: { id: string; tools: ToolPolicyDeclaration[] }[] };
-    return json.apps.find((a) => a.id === "warehouse")!.tools;
+    const view = json.apps.find((a) => a.id === "warehouse")!;
+    const one = await env.app.request(`${ISSUER}/mcp/apps?app=warehouse`, { headers: { authorization: `Bearer ${token}` } });
+    expect((await one.json() as { apps: unknown[] }).apps).toEqual([view]);
+    return view.tools;
   };
   const reregister = (next: ToolPolicyDeclaration[]) => registerThroughPage(env, dbManifest(next), { browser: operator });
   const audit = (action: string) =>

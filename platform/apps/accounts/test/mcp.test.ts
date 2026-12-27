@@ -112,8 +112,8 @@ function exchange(env: Env, client: RegisteredApp, subject: string, appId: strin
   );
 }
 
-async function catalog(env: Env, token: string) {
-  const res = await env.app.request(`${ISSUER}/mcp/apps`, { headers: { authorization: `Bearer ${token}` } });
+async function catalog(env: Env, token: string, query = "") {
+  const res = await env.app.request(`${ISSUER}/mcp/apps${query}`, { headers: { authorization: `Bearer ${token}` } });
   return { status: res.status, json: (await res.json()) as { apps?: { id: string; mcp: string; scopes: string[]; tools?: unknown[] }[]; org?: { slug: string } } };
 }
 
@@ -282,6 +282,13 @@ describe("a person through the gateway", () => {
     expect(json.org?.slug).toBe("acme");
     expect(json.apps?.map((a) => a.id)).toEqual(["operate", "stored"]);
     expect(json.apps?.[0]?.mcp).toBe("https://operate.example.com/api/mcp");
+    for (const id of ["operate", "stored", "notes", "missing", "govern"]) {
+      expect(await catalog(w.env, token, "?app=" + id)).toEqual({ status: 200, json: { ...json, apps: json.apps?.filter((app) => app.id === id) } });
+    }
+    for (const query of ["?app=", "?app=unknown%2Fapp", "?app=operate&app=stored", "?app=operate&app=operate"]) {
+      expect((await catalog(w.env, token, query)).status).toBe(400);
+    }
+    expect((await catalog(w.env, "not-a-token", "?app=operate")).status).toBe(401);
     expect(json.apps?.[0]?.scopes.sort()).toEqual(["context:read", "context:write", "events:publish", "org:read"]);
     // What the installed manifest declares each tool does, for the gateway's policy check (ADR 0025).
     expect(json.apps?.[0]?.tools).toEqual(OPERATE_TOOLS);
@@ -329,6 +336,7 @@ describe("a person through the gateway", () => {
     await w.env.auth.api.removeMember({ headers: w.acme.owner.headers, body: { memberIdOrEmail: w.acme.member.email, organizationId: w.acme.id } });
     expect((await exchange(w.env, w.gateway, member.token, "operate")).json.error).toBe("invalid_grant");
     expect((await catalog(w.env, member.token)).status).toBe(401);
+    expect((await catalog(w.env, member.token, "?app=operate")).status).toBe(401);
     // Both exchanges are in the workspace's audit log: the one issued and the one refused after the removal.
     const trail = w.env.sqlite
       .prepare(`select "action", "outcome", "actorId", "target" from "auditLog" where "organizationId" = ? and "action" like 'token.%' order by "seq"`)
@@ -377,7 +385,10 @@ describe("an agent through the gateway", () => {
     const claims = await verifyAgentToken(token, { issuer: ISSUER, audience: MCP_AUDIENCE, jwks: await jwks(w.env) });
     expect(claims.scope.split(" ").sort()).toEqual(["context:read", "context:write", "org:read"]);
     // Only operate accepts agents; notes does too but is not installed.
-    expect((await catalog(w.env, token)).json.apps?.map((a) => a.id)).toEqual(["operate"]);
+    const directory = await catalog(w.env, token);
+    expect(directory.json.apps?.map((a) => a.id)).toEqual(["operate"]);
+    expect(await catalog(w.env, token, "?app=operate")).toEqual(directory);
+    expect((await catalog(w.env, token, "?app=stored")).json.apps).toEqual([]);
   });
 
   it("exchanges for an ADR 0011 agent token at one app that accepts agents", async () => {

@@ -20,6 +20,7 @@ import { z } from "zod";
 import { createLocalJWKSet, type JSONWebKeySet } from "jose";
 import {
   ACCOUNTS_EVENT_TYPES,
+  AppId,
   CONNECTIONS_CATALOG,
   MCP_AUDIENCE,
   MCP_ORIGIN,
@@ -1285,7 +1286,11 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       const jwks = createLocalJWKSet((await auth.api.getJwks()) as unknown as JSONWebKeySet);
       const subject = await resolveSubject(db, await verifyGatewayToken(bearer, jwks, issuer), auth.accessKeyCheck);
       const { id, slug, name } = subject.org;
-      return c.json({ org: { id, slug, name }, apps: await mcpCatalog(db, subject) }, 200, { "cache-control": "no-store" });
+      const ids = c.req.queries("app") ?? [];
+      if (ids.length > 1 || (ids.length === 1 && !AppId.safeParse(ids[0]).success)) {
+        return c.json({ error: "invalid_request", error_description: "expected one app id" }, 400, { "cache-control": "no-store" });
+      }
+      return c.json({ org: { id, slug, name }, apps: await mcpCatalog(db, subject, ids[0]) }, 200, { "cache-control": "no-store" });
     } catch (err) {
       if (err instanceof Refused) return unauthorized(err.message);
       throw err;

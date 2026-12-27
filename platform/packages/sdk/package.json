@@ -37,6 +37,7 @@
     "./fleet": "./src/fleet.ts",
     "./app": "./src/app.ts",
     "./gateway": "./src/gateway.ts",
+    "./discovery": "./src/discovery.ts",
     "./storage": "./src/storage.ts",
     "./records": "./src/records.ts",
     "./outbox": "./src/outbox.ts",
@@ -147,6 +148,10 @@
       "./gateway": {
         "types": "./dist/gateway.d.ts",
         "default": "./dist/gateway.js"
+      },
+      "./discovery": {
+        "types": "./dist/discovery.d.ts",
+        "default": "./dist/discovery.js"
       },
       "./storage": {
         "types": "./dist/storage.d.ts",

@@ -137,7 +137,7 @@ export function retryAfter(value: string | null): number | undefined {
   if (Number.isFinite(n)) return Math.max(0, n);
 }
 
-function httpCode(status: number): ErrorCode {
+export function httpCode(status: number): ErrorCode {
   switch (status) {
     case 401: return "unauthenticated";
     case 403: return "forbidden";

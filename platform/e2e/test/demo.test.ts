@@ -16,6 +16,7 @@ import { memoryPolicy } from "@admetos/mcp/src/policy.js";
 import { serveApp } from "@admetos/sdk/app";
 import { records } from "@admetos/sdk/records";
 import { connectGateway } from "@admetos/sdk/gateway";
+import { describeAppTool, installedApps, searchAppTools } from "@admetos/sdk/discovery";
 import { memoryStore } from "@admetos/sdk/storage";
 import { Note, notes, webhook } from "../../packages/conformance/templates/notes/src/contract.js";
 import { createService, createPublisher, registry } from "../../packages/conformance/templates/notes/src/server.js";
@@ -512,6 +513,14 @@ describe("application SDK", () => {
     const names: string[] = [];
     for await (const tool of client.tools()) names.push(tool.name);
     expect(names).toContain("fieldnotes_save");
+    const appId = notes.manifest.id;
+    expect(await installedApps(client)).toContainEqual({ id: appId, name: notes.manifest.name });
+    expect(await searchAppTools(client, { appId, limit: 1 })).toMatchObject({
+      kind: "ready", matches: 3, truncated: true, tools: [{ tool: "get", direct: true, readOnlyHint: true }],
+    });
+    expect(await describeAppTool(client, { appId, tool: "save" })).toMatchObject({
+      app: appId, name: "fieldnotes_save", inputSchema: notes.catalog.find((item) => item.name === "save")!.inputSchema,
+    });
     const urn = "urn:admetos:fieldnotes:note:first";
     const caller = { orgId: owner.orgId, principal: { kind: "agent" as const, id: AGENT.id }, store: memoryStore() };
     const saved = await saveNote(client, caller, urn, "First note", "request-1");
@@ -538,7 +547,7 @@ describe("application SDK", () => {
     const edit = { urn, version: 1, requestId: "request-2", value: { text: "Reviewed edit" } };
     const agentHost = {
       issuer: ISSUER, jwks: w.jwks, slug: "acme", orgId: owner.orgId, agentId: AGENT.id, store: caller.store,
-      token: () => token, durationMs: 10_000, fetch: fetchGateway,
+      token: () => token, durationMs: 10_000, fetch: fetchGateway, catalogCheck: "page" as const,
     };
     const second = { expectedVersion: 1, idempotencyKey: "request-2" };
     const denied = await openNoteTurn(agentHost, edit);

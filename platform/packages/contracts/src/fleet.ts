@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { OperationKey } from "./application.js";
+import { OperationKey } from "./records.js";
 import { CellLayout } from "./geometry.js";
 import { AppId, Slug } from "./ids.js";
 
