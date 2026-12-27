@@ -194,7 +194,7 @@ export function reunite(dir, root, points, sourceRows) {
           stops.push(stopAndInspect(when, dir, root, pair, original));
         }
       }
-      const fact = joinWriters(left, pair, { review, pathFor: path });
+      const fact = joinWriters(left, pair, { review, pathFor: path, expectedCounts:step?.counts });
       if (step) {
         assert.equal(touched.length,step.records);
         assert.deepEqual(fact.counts,step.counts);

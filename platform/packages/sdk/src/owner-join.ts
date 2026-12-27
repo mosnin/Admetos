@@ -12,6 +12,8 @@ import type { SQLiteConnection as DB } from "./storage.js";
 
 export interface JoinOptions {
   review: JoinReview;
+  /** Optional exact plan totals. Checked before retirement and on replay. Does not pin row contents. */
+  expectedCounts?: Readonly<WriterJoin["counts"]>;
   /** Trusted absolute path on this host. Called for the parent, right and replacement files. */
   pathFor(binding: WriterBinding): string;
 }
@@ -96,6 +98,12 @@ function combine(db: DB, pair: WriterPair, review: JoinReview): WriterJoin["coun
 export function joinWriters(db: DB, expected: WriterPair, options: JoinOptions): WriterJoin {
   const pair = freezeJson(WriterPair.parse(expected));
   const review = freezeJson(JoinReview.parse(options.review));
+  const expectedCounts = options.expectedCounts === undefined ? null : canonicalJson(options.expectedCounts);
+  function checkEstimate(counts: WriterJoin["counts"]) {
+    if (expectedCounts !== null && canonicalJson(counts) !== expectedCounts) {
+      throw new Error("Join totals differ from the expected counts");
+    }
+  }
   const prior = writerChange(db, pair.left);
   const target = prior ? exact(prior, pair, review).target : successor(pair.parent);
   requireJournal(db, "main");
@@ -119,9 +127,12 @@ export function joinWriters(db: DB, expected: WriterPair, options: JoinOptions):
       }
       assertSchema(db, "adm_target");
       if (readChange(db, target, "adm_target")) throw new OwnerUnavailable();
-      return exact(left, pair, review);
+      const decision = exact(left, pair, review);
+      checkEstimate(decision.counts);
+      return decision;
     }
     const counts = combine(db, pair, review);
+    checkEstimate(counts);
     const fact = freezeJson(WriterJoin.parse({
       joinVersion: 1, pair, review, target, counts, recordedAt: new Date().toISOString(),
     }));

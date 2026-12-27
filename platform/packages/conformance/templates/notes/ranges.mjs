@@ -205,7 +205,7 @@ try {
   assert.equal(proposal.after,1);
   assert.equal(proposal.steps[0].parentId,pair.parent.ownerId);
   const committed = joinWriters(left,pair,{
-    review:{reference:"approved-return",...limits},pathFor:resolve,
+    review:{reference:"approved-return",...limits},expectedCounts:proposal.steps[0].counts,pathFor:resolve,
   });
   assert.deepEqual(committed.counts,proposal.steps[0].counts);
   for (const store of stores) assert.throws(()=>store.transaction(()=>{}),OwnerUnavailable);

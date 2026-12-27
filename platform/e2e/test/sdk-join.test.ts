@@ -162,6 +162,45 @@ for (const [name, open] of Object.entries(drivers)) describe("reunite physical w
     expect(() => right.transaction(() => {})).toThrow(OwnerUnavailable);
   });
 
+  it("checks the exact estimate under lock, including a change after review and stale recovery", () => {
+    const { root, grow, options, host, pathFor } = setup();
+    const { pair, left, right, change } = grow();
+    const index = replayWriters(root, [change]);
+    const price = () => {
+      const loads = index.leaves.map(w => ({
+        ...inspectWriter(host(w), w, review), snapshot: "price", agreement: "checked", units: 1,
+      }));
+      return index.planJoins({
+        snapshot: "price", loads, maxCopiedBytes: 5000, maxBytes: 10000,
+        maxRows: 32, maxSharedRows: 0, maxUnits: 2, targetWriters: 1,
+      }).steps[0]!.counts;
+    };
+    const before = price();
+    expect(before.target).toBe(0);
+    const writer = index.locate(point(9));
+    const store = openWriter(host(writer), writer);
+    let edited = false;
+    expect(() => joinWriters(left, pair, {
+      review, expectedCounts: before, pathFor(w) {
+        if (!edited) {
+          store.transaction(tx => tx.put(record(9), row(9)));
+          edited = true;
+        }
+        return pathFor(w);
+      },
+    })).toThrow(/expected counts/);
+    expect(writerChange(left, pair.left)).toBeNull();
+    expect(writerChange(right, pair.right)).toBeNull();
+    expect(store.transaction(tx => tx.get(record(9)))).toBe(row(9));
+    const after = price();
+    expect(after.target).toBe(1);
+    const result = joinWriters(left, pair, { ...options, expectedCounts: after });
+    expect(result.counts).toEqual(after);
+    expect(joinWriters(left, pair, { ...options, expectedCounts: after })).toEqual(result);
+    expect(() => joinWriters(left, pair, { ...options, expectedCounts: before })).toThrow(/expected counts/);
+    expect(writerChange(right, pair.right)).toEqual(result);
+  });
+
   it("bounds a read-only inspection, measures Unicode schedules and refuses retired bindings", () => {
     const { cached, db, root, grow } = setup();
     cached.transaction(tx => {
