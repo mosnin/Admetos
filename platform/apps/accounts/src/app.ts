@@ -7,6 +7,8 @@ import {
   ACCOUNTS_EVENT_TYPES,
   AppId,
   CONNECTIONS_CATALOG,
+  DRIVE_APP,
+  DRIVE_AUDIENCE,
   MCP_AUDIENCE,
   MCP_ORIGIN,
   SetupIntentKey,
@@ -640,6 +642,11 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     // An MCP client names the gateway address it connects to, `<origin>/<org slug>`:
     // that is the gateway's one audience, in that org (ADR 0012).
     const resources = url.searchParams.getAll("resource");
+    // The Drive attachment link belongs exclusively to the backend. Do not
+    // send a person through sign-in or consent for an impossible audience.
+    if (resources.includes(DRIVE_AUDIENCE) && (!clientId || (await appForClient(auth, clientId))?.metadata.appId !== DRIVE_APP)) {
+      return c.json({ error: "invalid_target" }, 400, { "cache-control": "no-store" });
+    }
     const gateway = resources.map((r) => gatewayResource(r, mcpOrigin));
     if (gateway.some(Boolean)) {
       url.searchParams.delete("resource");
@@ -1151,6 +1158,9 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!(req.headers.get("content-type") ?? "").includes("application/x-www-form-urlencoded")) return auth.handler(req);
     const params = new URLSearchParams(await req.clone().text());
     const clientId = params.get("client_id") ?? basicClientId(req.headers.get("authorization"));
+    if (params.getAll("resource").includes(DRIVE_AUDIENCE) && (!clientId || (await appForClient(auth, clientId))?.metadata.appId !== DRIVE_APP)) {
+      return c.json({ error: "invalid_target" }, 400, { "cache-control": "no-store" });
+    }
     const known = clientId && !params.has("resource") ? await appForClient(auth, clientId) : undefined;
     if (!known) return auth.handler(req);
     params.set("resource", appAudience(known.metadata.appId));
