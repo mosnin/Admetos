@@ -73,6 +73,54 @@ describe("v1 placement", () => {
     expect([...leaves].reduce((n, p) => n + 2 ** -p.length, 0)).toBe(1);
   });
 
+  it("matches a literal walk across uniform, deep and mixed prefixes at every initial depth", () => {
+    const top = 2 ** HOME_BITS - 1;
+    const inputs = fc.array(fc.tuple(fc.integer({ min: 0, max: top }), fc.integer({ min: 0, max: HOME_BITS })),
+      { maxLength: 32 });
+    const binary = (h: number) => h.toString(2).padStart(HOME_BITS, "0");
+    fc.assert(fc.property(inputs, (paths) => {
+      for (let depth = 0; depth <= HOME_BITS; depth++) {
+        const internal = new Set<string>();
+        const check = [0, top, 1, top-1, 0x7fffff, 0x800000, 0xfff, 0x1000];
+        for (const [h, end] of paths) {
+          const bits = binary(h);
+          for (let d = depth; d < end; d++) internal.add(bits.slice(0,d));
+          check.push(h, top-h);
+          const width = 2 ** (HOME_BITS-end);
+          const first = h - h % width;
+          check.push(first, first+width-1);
+          if (first) check.push(first-1);
+          if (first+width <= top) check.push(first+width);
+        }
+        const g = geometry({ geometryVersion: 1, depth, revision: 42, splits: [...internal].reverse() });
+        for (const h of check) {
+          const bits = binary(h);
+          let size = depth;
+          while (internal.has(bits.slice(0,size))) size++;
+          if (g.cell(h) !== bits.slice(0,size)) throw new Error("Wrong prefix at " + h + " depth " + depth);
+        }
+      }
+    }), { numRuns: 160, seed: 20261227 });
+  });
+
+  it("handles full exception budgets and shadows at the twelve-bit boundary", () => {
+    const splits = Array.from({ length: 4096 }, (_, i) => i.toString(2).padStart(12, "0"));
+    const input = { geometryVersion: 1 as const, depth: 12, revision: 3, splits };
+    const g = geometry(input);
+    const narrowed = g.merge(splits[4039]!);
+    const deep = narrowed.split(splits[0]! + "0");
+    for (let i = 0; i < 8192; i++) {
+      const path = i.toString(2).padStart(13, "0"), h = i << 11;
+      expect(g.cell(h)).toBe(path);
+      const current = i >>> 1 === 4039 ? path.slice(0,12) : path;
+      expect(narrowed.cell(h)).toBe(current);
+      expect(deep.cell(h)).toBe(i === 0 ? current + "0" : current);
+    }
+    expect(() => g.split("0".repeat(13))).toThrow();
+    expect(() => deep.merge("0".repeat(12))).toThrow();
+    expect(deep.merge("0".repeat(13)).cell(0)).toBe("0".repeat(13));
+  });
+
   it("rejects holes, duplicate splits, invalid owners, revisions and non-leaf edits", () => {
     const g = geometry();
     for (const splits of [["1"], ["", "00"], ["", ""], ["2"], ["1".repeat(HOME_BITS)]]) {

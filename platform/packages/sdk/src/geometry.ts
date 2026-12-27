@@ -65,7 +65,17 @@ export interface Geometry {
 
 const SINGLE: Layout = { geometryVersion: 1, revision: 1, depth: 0, splits: [] };
 
-/** O(exceptions) configuration, O(address length + 24) per lookup, no population table. */
+// V1 has two 12-bit halves. Share only the spelling of numbers, never
+// workspace data or routing decisions. A one-cell deployment never fills it.
+const HALF = 12;
+const MASK = 0xfff;
+let labels: string[] | undefined;
+function halfLabel(value: number) {
+  labels ??= new Array<string>(1 << HALF);
+  return labels[value] ??= value.toString(2).padStart(HALF, "0");
+}
+
+/** O(exceptions) plus at most 4 KiB of prefix lengths. No table of record owners. */
 export function geometry(input: Layout = SINGLE): Geometry {
   const issue = layoutIssue(input);
   if (issue) throw new TypeError(issue.message);
@@ -74,14 +84,29 @@ export function geometry(input: Layout = SINGLE): Geometry {
     splits: Object.freeze([...input.splits].sort()),
   });
   const { revision, depth, splits } = layout;
-  const internal = new Set(splits);
+  // Lexical order puts each parent before its descendants. Fill its interval
+  // with the next depth, then let children refine their subintervals. Uniform
+  // cuts need no table. Beyond twelve bits, store only explicit exceptions.
+  const width = Math.min(HALF, splits.reduce((n, p) => Math.max(n, p.length), 0));
+  const heads = splits.length && depth <= width ? new Uint8Array(1 << width).fill(depth) : undefined;
+  let tail: Set<number> | undefined;
+  for (const p of splits) {
+    if (heads && p.length <= width) {
+      const count = 1 << (width - p.length);
+      const first = (p ? parseInt(p, 2) : 0) * count;
+      heads.fill(p.length + 1, first, first + count);
+    } else {
+      // A leading one encodes length, preserving all leading zeroes of p.
+      (tail ??= new Set()).add(parseInt("1" + p, 2));
+    }
+  }
   function cell(home: number): string {
     checkHome(home);
-    if (!depth && !internal.size) return "";
-    const path = home.toString(2).padStart(HOME_BITS, "0");
-    let end = depth;
-    while (internal.has(path.slice(0, end))) end++;
-    return path.slice(0, end);
+    if (!depth && !heads) return "";
+    let n = heads ? heads[home >>> (HOME_BITS - width)]! : depth;
+    while (tail?.has((1 << n) + (home >>> (HOME_BITS - n)))) n++;
+    if (n <= HALF) return halfLabel(home >>> (HOME_BITS - n)).slice(HALF - n);
+    return halfLabel(home >>> HALF) + halfLabel(home & MASK).slice(0, n - HALF);
   }
   const change = (splits: string[]) => geometry({ ...layout, revision: revision + 1, splits });
   return Object.freeze({
@@ -101,7 +126,7 @@ export function geometry(input: Layout = SINGLE): Geometry {
     },
     merge(parent: string) {
       if (!cellPrefix(parent)) throw new TypeError("Expected a cell prefix");
-      if (!internal.has(parent) || internal.has(parent + "0") || internal.has(parent + "1")) {
+      if (!splits.includes(parent) || splits.includes(parent + "0") || splits.includes(parent + "1")) {
         throw new RangeError("Expected two sibling leaves");
       }
       return change(splits.filter((prefix) => prefix !== parent));
