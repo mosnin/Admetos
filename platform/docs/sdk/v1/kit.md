@@ -21,6 +21,10 @@ For a private Workers deployment, `field-notes/src/owner.ts` connects the typed 
 
 Run `npm run test:owners` for an on-disk example. Five notes move from one writer to two within a temporary directory. The test uses the built-in SQLite driver. It checks person and agent access, recovers the five receipts and refuses the old writer. Four prepared receipts retire while the ordinary one and all five queued events survive. See `architecture/owners.md` for the operating limits.
 
+## Review a release
+
+The build writes a public discovery manifest and a **private** `field-notes/.admetos/contract.v1.json`. Retain a reviewed copy in private storage. To exercise the comparison with an intentional change, run `node checks/sdk-contract-review.mjs field-notes` from the kit root after `npm test`. It compares 2,401 pairs of record schemas and checks that an edit to agent permission, the operation key and conditional writes is visible under an unchanged policy digest. See `architecture/versions.md` for deployment and rollback checks.
+
 ## Start another application
 
 From `field-notes/` after the install, choose a fresh directory and a non-reserved id.

@@ -13,6 +13,7 @@ Status is proposed for internal development and pilot review. No package release
 | This decision record | `docs/sdk/v1/`, revision 1.0 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
 | JavaScript packages | `@admetos/contracts`, `@admetos/sdk`, `@admetos/conformance` 0.9.0 | Pin the same release and run a packed consumer. Review the [entry points and declarations](api.json), CLI, defaults and observable behavior. |
 | Platform protocols | Manifest v1, Accounts, shared model, negotiated MCP versions, application events | Their owning specifications govern compatibility. The SDK cannot upgrade an issuer, change policy or add permission by itself. |
+| Application review | `contractVersion: 1` and `reviewVersion: 1` | Keep private build snapshots and comparison results distinct. Preserve policy interpretation, schema directions and status codes. Fail on incompatible inputs. |
 | Placement | `geometryVersion: 1` | Keep framing, accepted identity spelling, exact arithmetic, bit order, home name and full keys stable. A placement change requires a new version and an ownership migration. |
 | Load groups | `CellLayout.revision` and `LayoutEntry.entryVersion: 1` | Compare with the current head per app and domain. A reversal advances the revision. Reuse a layout shape only under a new decision. |
 | Workload evidence | `windowVersion` and `reportVersion` both 1 | Bind the complete normalized layout and interval. Require an ordered prefix cover, control totals, fixed metric order and independent peaks on the same cut. |
@@ -40,13 +41,40 @@ The previous manifests specified 0.1.0 for contracts and SDK, and 0.8.0 for conf
 
 The runtime manifests keep `node >=20`. The checked project and full development workflow target recent Node 22 and Node 24. Durable storage is adapter-specific. The built-in `node:sqlite` experiments require a runtime with that module. The portable entry points also compile against the repository's Worker declarations. Avoid private deep imports, especially `dist/*.js` files outside the export map.
 
+## Review one application release
+
+The generated `npm run build` produces two files. Publish only `dist/admetos-app.json` at the discovery URL. Store `.admetos/contract.v1.json` with a trusted release identity and its source revision in a private artifact store. The latter includes every tool, including ones unavailable to a given caller. Keep it out of web roots, prompts and logs. Never let the candidate supply both files in a comparison.
+
+Download the previous reviewed contract as `../reviewed-v1.json` outside a clean candidate project. From inside that project run
+
+```sh
+npm run build
+npx --no-install admetos-conformance --compare ../reviewed-v1.json .admetos/contract.v1.json --json
+```
+
+Remove `--json` for a text summary. This command only reads local files. Exit **0** means unchanged declarations, **1** means some declaration changed, and **2** means no valid comparison was possible. Invalid versions, missing data, distinct app ids and a public manifest in place of a complete contract stop the review. Treat both nonzero results as requiring attention. Replace the protected baseline only after the responsible owner accepts the release.
+
+| Item in the report | Review decision |
+|---|---|
+| `contractDigest` | Compare the entire normalized build description. Inspect differing manifest paths, tool names and fields in the private sources. Neither a digest nor an unchanged result attests to implementation behavior. |
+| `toolsDigest` and `pendingIfPinned` | The first covers the policy declarations only. The second uses the existing ADR 0026 rules **if the baseline is what the workspace pinned**. Check the actual registration, pin, grant and approvals separately. The command has no installation privileges. |
+| `agents`, `scopes`, `keyArgument`, `acceptsIfMatch` and description | Confirm that person and agent access, operation keys, conditional writes and user-facing instructions retain their intended meanings. These can change even if both policy digests agree. |
+| Input schema | On upgrade every **old request** must fit the new service. On rollback new requests must fit the old service. |
+| Output schema | On upgrade every **new reply** must fit old clients. On rollback old replies must fit new clients. |
+
+For example, adding an optional field to a closed request admits all old requests. New callers can send a field the old server rejects on rollback. Adding an optional field to a closed **reply** has the opposite risk. Old callers can reject a new response on upgrade. Ship readers first, constrain emitted values during the transition and test both mixed versions.
+
+`contained` means the producer's declared values fit the reader. `outside` means at least one declared value falls outside the reader. Neither tells how often the value occurs. `unresolved` calls for another check. The comparator covers closed objects with required or optional scalar fields. It recognizes string, number, integer, boolean and null types, matching constants or distinct finite enums, and integer intervals with inclusive safe integer bounds. It never resolves external references. A changed shape involving another keyword such as a pattern, an array, a format or a nested record remains unresolved. Test the actual validators.
+
+A tool added or removed appears in the policy results. For a shared tool, the comparator also checks the tool and schema fields. Validate old and new clients, hidden refinements, local permission checks, agent actions and stored data even after a zero exit. No description can see a changed handler, a lost queue or an expired installation. Run the [verification procedures](verification.md) and [recovery checks](operations.md) before switching writers.
+
 ## What was checked across versions
 
-The [first comparison](evidence/compatibility.json) uses the default branch at `7b600ce`, a second install of those packages and the preview trio built at `1f1aadc`. The [second](evidence/compatibility-compact.json) uses the same base and the joint planner and router built at `443e490`. The [prepared-key comparison](evidence/compatibility-position.json) applies the same controls to `444f808`. The [owner alarm comparison](evidence/compatibility-alarms.json) covers all 35 imports after adding the actor timer. Node 22.24.0 loaded all public paths. TypeScript 5.9.3 checked the declarations with strict mode and library checking enabled. Both builds used Zod 4.6.7 and jose 6.3.0.
+The [first comparison](evidence/compatibility.json) uses the default branch at `7b600ce`, a second install of those packages and the preview trio built at `1f1aadc`. The [second](evidence/compatibility-compact.json) uses the same base and the joint planner and router built at `443e490`. The [prepared-key comparison](evidence/compatibility-position.json) applies the same controls to `444f808`. The [owner alarm comparison](evidence/compatibility-alarms.json) covers all 35 imports after adding the actor timer. The [private review comparison](evidence/compatibility-review.json) covers all 36 on `a2d10c4`. Node 22.24.0 loaded all public paths. TypeScript 5.9.3 checked the declarations with strict mode and library checking enabled. Both builds used Zod 4.6.7 and jose 6.3.0.
 
 | Check | Result |
 |---|---|
-| Entry points and exports | Retained 20 paths, 1,122 runtime names with matching JavaScript kinds and 1,373 declared names. The preview initially added 14 paths and 17 names on existing paths. The alarm coordinator added a fifteenth path. The workload schemas brought additions on existing paths to 19, and the prepared key raised that count to 22. Counts include re-exports per path. |
+| Entry points and exports | Retained 20 paths, 1,122 runtime names with matching JavaScript kinds and 1,373 declared names. The preview initially added 14 paths and 17 names on existing paths. The alarm coordinator added a fifteenth path and contract review added a sixteenth. The workload schemas brought additions on existing paths to 19, prepared keys to 22 and `AppContract` to 23. Counts include re-exports per path. |
 | Source shape | Compared new values to prior value types and exposed types both ways. Checked ten generic types with a shared type parameter and nine generic callables. No prior top-level export had an unconstrained `any` type. |
 | Controls | Detected a removed declaration, a changed function result, a changed field type and a generic result independent of its input. Nine other comparisons failed identically with two original installs and unchanged declarations. |
 | Inspection | The only two edited declaration bodies were property order in inferred Zod enums in `CARDS_EVENT_DATA` and `DRIVE_EVENT_DATA`. Both passed the type check. |
@@ -63,7 +91,7 @@ git worktree add --detach "$older" 7b600ce579038d2934da151039b18c8d3190d6a5
 bash scripts/sdk-compat.sh "$older/platform" "$KIT/field-notes" > comparison.json
 ```
 
-A port must compare against its own base. The retained report remains the historical default-branch measurement. The fingerprints identify the reviewed package manifests, emitted JavaScript and declaration files.
+A port must compare against its own base. The retained report remains the historical default-branch measurement. The fingerprints identify the reviewed package manifests, emitted JavaScript and declaration files. The packer can emit the two resolved workspace dependencies in a different order. Inspect the manifests and file changes before attributing a different byte fingerprint to an interface change.
 
 ## How to change this version
 
@@ -117,6 +145,7 @@ Commit references follow the development line based on `7b600ce`. A port may hav
 | `6cdf53f`, `11cd7cc` | Cross-checked four complete cuts, retained both runtime trials and added the joint evidence viewer. |
 | `c3e59da`, `07097d8`, `338b2c3`, `444f808` | Registered receipt controls, separated position safety from evidence lifetime, measured delayed and rolling cleanup and exercised a bounded agent on an installed project. |
 | `2248084`, `298ef41`, `380b3fb`, `4fdc4f9`, `312308d` | Specified one-actor alarm coverage, tested the generated worker in Miniflare, checked safety and quiescence in TLC, interrupted a real SQLite writer and added a login expiry selector. |
+| `99363ec`, `a2d10c4` | Specified private release comparisons, checked changes outside policy pins, tested both schema directions and made invalid manifest URLs return ordinary validation failures. |
 
 ## Graduation criteria
 

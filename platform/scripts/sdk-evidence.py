@@ -522,7 +522,7 @@ def application_review():
                 rollbackOnly=counts["<"], neither=counts["!"], samePinChanges=3)
 
 
-def compatibility(name="compatibility-alarms", additions=22, canonical=8, paths=35):
+def compatibility(name="compatibility-review", additions=23, canonical=8, paths=36):
     r = load(name)
     trio = ["@admetos/" + name for name in ("contracts", "sdk", "conformance")]
     check(r["experiment"] == 1 and (r["compiler"], r["node"]) == ("5.9.3", "v22.24.0"), "comparison tools")
@@ -564,7 +564,7 @@ def compatibility(name="compatibility-alarms", additions=22, canonical=8, paths=
 
 def bundles():
     final = {}
-    for name in ("bundles", "bundles-offline", "bundles-compact", "bundles-position"):
+    for name in ("bundles", "bundles-offline", "bundles-compact", "bundles-position", "bundles-review"):
         r = load(name)
         check((r["esbuild"], r["platform"], r["target"]) == ("0.28.2", "browser", "es2022"), "bundle toolchain")
         rows = {row["name"]: row for row in r["results"]}
@@ -585,6 +585,7 @@ def main():
     compatibility("compatibility", 17, 7, 34)
     compatibility("compatibility-compact", 19, 7, 34)
     compatibility("compatibility-position", 22, 8, 34)
+    compatibility("compatibility-alarms", 22, 8, 35)
     data = dict(evidenceVersion=1, placement=placement(), directory=access(), owners=owners(), delivery=delivery(),
                 handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility(),
                 pythonMcp=connectors(), jointReview=workload(), routing=routing(), retirement=retirement(), alarms=alarms(),

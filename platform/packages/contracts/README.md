@@ -21,6 +21,8 @@ Schema validation checks shape and selected semantic rules. Validate provenance,
 
 - The existing token, scope, manifest, event, actor, object, policy and delivery contracts remain shared across services. `toolAction` and `argumentsHash` derive the same action for the gateway and product.
 - `CellLayout` and `LayoutEntry` describe an immutable revision and a reviewed journal entry. `@admetos/contracts/placement` exposes small dependency-free primitives for routing. Applications can use `geometry` from `@admetos/sdk/geometry` directly.
+- `WorkloadWindow` and `WorkloadReport` describe one complete, ordered capacity review. `OwnerBinding` and `OwnerSplit` describe a physical record writer and its transition to two children.
+- `AppContract` holds the unfiltered build declaration used by `@admetos/conformance/review`. Keep it private. Serve only the manifest for discovery.
 - `InstallationSnapshot`, `PrincipalQuery` and `PrincipalDecision` are private exchanges between authenticated product services. `GrantRevision` records the relevant access state at commit. `OperationKey` and `RecordReceipt` bind a specific local change.
 
 Read the [application protocol](../../docs/sdk/v1/protocol.md) and [compatibility policy](../../docs/sdk/v1/versions.md) or their copies in `architecture/` in the kit. The source workspace holds JSON Schema 2020-12 files under `schemas/`. The portable `interop.json` examples separate structural validity from runtime acceptance, canonical JSON and placement.

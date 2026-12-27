@@ -14,7 +14,7 @@ An app owns a product decision, its records and its tools. Admetos supplies the 
 | Prepare a pilot or diagnose an incident | [Operations](operations.md) |
 | Understand what was reused and why | [Research and design decisions](research.md) · [ADR 0079](../../adr/0079-application-sdk.md) |
 | Challenge the scale and reliability claims | [Experiments](experiments.md) · [Verification and limitations](verification.md) |
-| Propose a change or ship another version | [Compatibility and history](versions.md) |
+| Compare application builds, plan a rollback or ship another version | [Compatibility and history](versions.md) |
 
 ## The path of a save
 
@@ -69,6 +69,7 @@ All three packages are versioned together. JavaScript and TypeScript consumers c
 | `@admetos/sdk/alarms` | One alarm per active owner, guarded saves, signed deliveries, bounded maintenance and repair after transfer |
 | Existing SDK entry points | Auth, events, agents, cards, connections, messaging, objects, realtime, safety, tracing, rate limits and other platform clients |
 | `@admetos/conformance` | `admetos-create`, `admetos-conformance`, mock issuer, test bus and executable rules |
+| `@admetos/conformance/review` | Capture a private build, compare agent and policy changes and check requests and replies in both deployment directions |
 
 ## What an application still owns
 
