@@ -14,13 +14,14 @@ for (const [name, code, ceiling, portable] of [
   ["routing", 'export * from "@admetos/sdk/geometry"; export * from "@admetos/sdk/capacity";', 16 * 1024, true],
   ["history", 'export {reviewLayoutHistory} from "@admetos/sdk/layouts";', 16 * 1024, true],
   ["lab", 'export * from "@admetos/sdk/geometry"; export * from "@admetos/sdk/capacity"; export {reviewLayoutHistory} from "@admetos/sdk/layouts";', 16 * 1024, true],
-  ["gateway", 'export {connectGateway} from "@admetos/sdk/gateway";', 640 * 1024, false],
-  ["mcp", 'export {mcp20260728} from "@admetos/sdk/mcp";', 640 * 1024, false],
-  ["gatewayWithMcp", 'export {connectGateway} from "@admetos/sdk/gateway"; export {mcp20260728} from "@admetos/sdk/mcp";', 640 * 1024, false],
-  ["discovery", 'export {connectGateway} from "@admetos/sdk/gateway"; export * from "@admetos/sdk/discovery";', 640 * 1024, false],
-  ["app", 'export {defineApp,serveApp,routeApp} from "@admetos/sdk/app";', 640 * 1024, false],
-  ["agent", 'export {openAgentTurn} from "@admetos/sdk/agent";', 640 * 1024, false],
-  ["model", 'export {openModelTurn} from "@admetos/sdk/agent";', 640 * 1024, false],
+  ["gateway", 'export {connectGateway} from "@admetos/sdk/gateway";', 192 * 1024, false],
+  ["wire", 'export * from "@admetos/contracts/mcp-wire";', 4 * 1024, true],
+  ["mcp", 'export {mcp20260728} from "@admetos/sdk/mcp";', 8 * 1024, true],
+  ["gatewayWithMcp", 'export {connectGateway} from "@admetos/sdk/gateway"; export {mcp20260728} from "@admetos/sdk/mcp";', 192 * 1024, false],
+  ["discovery", 'export {connectGateway} from "@admetos/sdk/gateway"; export * from "@admetos/sdk/discovery";', 192 * 1024, false],
+  ["app", 'export {defineApp,serveApp,routeApp} from "@admetos/sdk/app";', 320 * 1024, false],
+  ["agent", 'export {openAgentTurn} from "@admetos/sdk/agent";', 256 * 1024, false],
+  ["model", 'export {openModelTurn} from "@admetos/sdk/agent";', 256 * 1024, false],
 ]) {
   const bundle = await build({
     stdin: { contents: code, resolveDir }, platform: "browser", format: "esm", target: "es2022",
@@ -35,7 +36,7 @@ for (const [name, code, ceiling, portable] of [
     sources: sources.length, nonAdmetosSources: extra.length, ceiling };
   console.error(name, result.minifiedBytes, "minified bytes,", result.gzipBytes, "bytes gzip");
   assert(result.minifiedBytes <= ceiling, name + " exceeds its minified byte budget");
-  if (portable) assert.deepEqual(extra, [], "Placement must work without loading schema, auth or other third-party runtimes");
+  if (portable) assert.deepEqual(extra, [], "Portable imports must work without loading schema, auth or other third-party runtimes");
   results.push(result);
 }
 console.log(JSON.stringify({ experiment: 1, target: "es2022", platform: "browser", esbuild: version, results }, null, 2));

@@ -20,7 +20,9 @@ async function main() {
       id: { type: "string" }, origin: { type: "string" }, packs: { type: "string" },
     },
   });
-  const version = (JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
+  const { version, dependencies } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8")) as {
+    version: string; dependencies: { zod: string };
+  };
   if (values.version) { console.log(version); return; }
   if (values.help) { console.log(help); return; }
   if (positionals.length !== 1 || !positionals[0]) throw new Error(help);
@@ -52,7 +54,7 @@ async function main() {
     },
     dependencies: {
       "@admetos/contracts": await spec("contracts"), "@admetos/sdk": await spec("sdk"),
-      ...(offline ? { jose: await tarball(join(offline, "jose.tgz")), zod: await tarball(join(offline, "zod.tgz")) } : {}),
+      ...(offline ? { jose: await tarball(join(offline, "jose.tgz")), zod: await tarball(join(offline, "zod.tgz")) } : { zod: dependencies.zod }),
     },
     devDependencies: {
       "@admetos/conformance": await spec("conformance"),

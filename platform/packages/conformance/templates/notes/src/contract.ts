@@ -1,5 +1,6 @@
 import { ObjectUrn, OperationKey, PreparedOperationKey, RecordReceipt } from "@admetos/contracts";
-import { defineApp, z } from "@admetos/sdk/app";
+import * as z from "zod";
+import { defineApp } from "@admetos/sdk/app";
 import { ACCESS_EVENTS } from "@admetos/sdk/lifecycle";
 
 // Share this module with callers. Keep handlers, credentials and storage on the server.

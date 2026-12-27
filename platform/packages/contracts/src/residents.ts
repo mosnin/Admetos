@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { ObjectUrn, parseUrn } from "./objects.js";
 import { TypeFilter, type EventEnvelope } from "./events.js";
 import { Slug } from "./ids.js";

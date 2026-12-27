@@ -2,7 +2,7 @@ import {
   HOME_BITS, MAX_CELL_SPLITS, MAX_SLUG_LENGTH, SLUG_PATTERN_SOURCE, OPERATION_KEY_PATTERN_SOURCE, layoutIssue,
   type PlacementLayout,
 } from "@admetos/contracts/placement";
-import { freezeJson } from "./freeze.js";
+import { freezeJson } from "./json.js";
 
 const slug = new RegExp(SLUG_PATTERN_SOURCE);
 const reference = new RegExp(OPERATION_KEY_PATTERN_SOURCE);

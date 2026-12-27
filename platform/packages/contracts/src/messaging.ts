@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { ACCOUNTS_EVENT_DATA, ACCOUNTS_EVENT_TYPES, type AccountsEventType } from "./events.js";
 import { AgentId, Slug, UserId } from "./ids.js";
 import type { ToolPolicyDeclaration } from "./policy.js";

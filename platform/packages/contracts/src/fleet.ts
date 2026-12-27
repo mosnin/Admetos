@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { OperationKey } from "./records.js";
 import { CellLayout } from "./geometry.js";
 import { AppId, Slug } from "./ids.js";

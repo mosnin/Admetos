@@ -3,8 +3,8 @@
  * separate wire format. A caller's chosen version never grants it anything.
  * Keep this module portable (Workers, stdio and SDK clients).
  */
-import { MCP_CATALOG_META, MCP_PROTOCOL_VERSIONS } from "@admetos/contracts";
-import { isObject } from "./transport.js";
+import { CLIENT_TOOL_NAME, MCP_CATALOG_META, MCP_PROTOCOL_VERSIONS } from "@admetos/contracts/mcp-wire";
+import { isObject } from "./json.js";
 
 const version = "2026-07-28";
 const revisions = Object.freeze([version, ...MCP_PROTOCOL_VERSIONS]);
@@ -143,7 +143,7 @@ function complete(method: McpToolsMethod, info: Identity, body: unknown): Fields
 function mirrors(method: McpToolsMethod, params: Fields): Record<string, string> {
   const headers: Record<string, string> = { "mcp-protocol-version": version, "mcp-method": method };
   if (method === "tools/call") {
-    if (typeof params.name !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(params.name)) {
+    if (typeof params.name !== "string" || !CLIENT_TOOL_NAME.test(params.name)) {
       throw new TypeError("Expected a portable Admetos tool name");
     }
     headers["mcp-name"] = params.name;

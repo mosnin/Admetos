@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /**
  * Teams inside a workspace (ADR 0042). A team is a named set of the

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { ObjectUrn } from "./objects.js";
 import { OutcomeCounts, Score, scoreOf } from "./scorecards.js";
 

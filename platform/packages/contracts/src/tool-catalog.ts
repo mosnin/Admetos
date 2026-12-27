@@ -1,10 +1,8 @@
-import { z } from "zod";
+import * as z from "zod";
 import { AppId } from "./ids.js";
 import { WEB_APP } from "./manifest.js";
 import { Sha256Ref, ToolName, argumentsHash } from "./policy.js";
 
-/** Experimental MCP capability and per-request metadata. Never a grant or a policy pin. */
-export const MCP_CATALOG_META = "com.admetos/catalog";
 const selection = {
   catalogVersion: z.literal(1),
   appId: AppId.refine((id) => id !== WEB_APP),

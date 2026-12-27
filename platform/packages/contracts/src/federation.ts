@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { ObjectUrn, Ref, parseUrn, type ObjectCard } from "./objects.js";
 
 /**

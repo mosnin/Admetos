@@ -1,5 +1,5 @@
 import { Stored, Operation } from "./local-rows.js";
-import { z } from "zod";
+import * as z from "zod";
 import {
   GrantRevision, OperationKey, PREPARED_OPERATION_PREFIX, PreparedOperationKey, RecordReceipt,
   argumentsHash, parseUrn, preparedOperationKey,

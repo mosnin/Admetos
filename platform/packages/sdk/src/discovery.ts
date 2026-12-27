@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import {
   CLIENT_TOOL_NAME, Slug, ToolName, WEB_APP, canonicalJson, catalogPageDigest, federatedToolName, splitFederatedToolName,
   type CatalogSelection,

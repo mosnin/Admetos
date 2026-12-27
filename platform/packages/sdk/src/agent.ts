@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import {
   AGENT_AUTHORITY_APP, AgentId, MCP_AUDIENCE, MandateId, OperationKey, RecordReceipt, TaintLabel,
   canonicalJson, parseUrn, toolAction, type PolicyAction,

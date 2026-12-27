@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { Slug } from "./ids.js";
 import { PERSON_SCOPES, Scope } from "./scopes.js";
 import { EVENT_TYPE_PATTERN, TypeFilter, matchesFilter } from "./events.js";

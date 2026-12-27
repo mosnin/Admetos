@@ -1,9 +1,9 @@
-import { z } from "zod";
+import * as z from "zod";
 import {
   AppManifest, CLIENT_TOOL_NAME, MCP_TOOL_ERROR_META, MCP_TOOL_SCOPES_META, PERSON_SCOPES, Scope,
   ToolPolicyDeclaration, canonicalJson, declaredArguments, federatedToolName, isIrreversibleEffect,
 } from "@admetos/contracts";
-import { freezeJson } from "./freeze.js";
+import { freezeJson } from "./json.js";
 import { checkManifest } from "./manifest.js";
 import { encodeJson, isObject } from "./transport.js";
 

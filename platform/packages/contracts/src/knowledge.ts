@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { CONNECTION_GRANT_CAP, CONNECTIONS_EVENT_TYPES, ConnectionId, ConnectionOwner, ConnectionStatus, Grantee, connectionsUrn, mayUse, type ConnectionPrincipal, type UsableConnection } from "./connections.js";
 import { Slug } from "./ids.js";
 
