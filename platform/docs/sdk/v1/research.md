@@ -157,6 +157,14 @@ The CLI already worked before publishing the packages, but getting to the instal
 
 We kept one implementation of project generation. The kit builder takes it from the installed tarball, with its templates and the matching contract rules. Each portable app costs about 6.26 MB more in the tested distribution. Reusing a shared kit still saves those bytes. An [independent file plan](project.md) lets the host decide on the contents before creating a directory, without trusting the caller to supply shell commands or treating a local digest as proof of origin.
 
+## Matching subscriptions inside a workspace
+
+The matching language in `packages/contracts/src/events.ts` is narrower than a general pattern language. `apps/events/src/queue.ts` originally read all active rows and then applied that predicate. We inverted it into [six exact keys](webhooks.md) and compared the results with the unchanged forward predicate. A resident and an ordinary app can use the same filter names. Neither obtains access by finding a match.
+
+The finite study used the private research workbench to vary eight independent subscription facts and two unrelated rows. The 1,024 arrangements reduced to 256 distinct possible recipient sets before publication, with one terminal class after publication. Preserving a single endpoint at each filter lost a real recipient in 448 arrangements. Membership therefore stays a set of subscriptions. Current grants and removal details stay with Accounts. There is no second cache of subscriptions to reconcile.
+
+The worker still needs a delivery decision per real endpoint. The [registered controls](experiments.md) include a full broadcast, overlapping permissions and a large retained history. In those cases, a genuinely popular filter can overwhelm a single worker even when the cost of identifying unrelated rows is small. A small workspace also pays a few more reads for the six lookups.
+
 ## External references and choices
 
 The sources below informed the profile. Conformance is measured against Admetos' own executable contracts. Using a design principle does not imply certification by its author.

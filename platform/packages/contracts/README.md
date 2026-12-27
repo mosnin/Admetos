@@ -20,6 +20,7 @@ Schema validation checks shape and selected semantic rules. Validate provenance,
 ## What changed
 
 - The existing token, scope, manifest, event, actor, object, policy and delivery contracts remain shared across services. `toolAction` and `argumentsHash` derive the same action for the gateway and product.
+- `filtersForEventType(type)` returns the six subscription filter strings matching a v1 event type. Scope lookups to one workspace, retain every subscriber at each key and check audience and current grants. On `null` use the forward matcher for older stored types. Validate new events with `EventEnvelope`.
 - `@admetos/contracts/mcp-wire` exports shared wire constants independently of the runtime schemas. Use `@admetos/sdk/mcp` for the optional per-request profile.
 - `RecordProjection`, `RecordView` and `recordViewOf` check the opt-in [complete view](../../docs/sdk/v1/shared.md) including its event binding. `GRAPH_LIMITS` and `compareGraphNames` keep the Graph reader and gateway consistent.
 - `CatalogSelection` and `CatalogObservation` describe an optional MCP metadata exchange. `catalogPageDigest` binds selected tool descriptors seen together by the gateway. A comparison cannot replace live product checks.

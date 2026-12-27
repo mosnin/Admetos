@@ -1,4 +1,5 @@
 import { CALL_APPROVAL_PUBLISHER, isRestrictedEvent, mayReceiveEvent, QuietWatch, WEBHOOK_SIGNATURE_HEADER, matchesFilter, matchesQuiet, type CallApprovalReactor, type EventEnvelope } from "@admetos/contracts";
+import { webhookCandidates } from "./webhook-selection.js";
 import { publishEvent, type RealtimePublisher } from "@admetos/sdk/realtime";
 import { signWebhook } from "@admetos/sdk/webhooks";
 import type { QueueMessage } from "./app.js";
@@ -199,13 +200,7 @@ async function fanout(m: Extract<QueueMessage, { kind: "fanout" }>, deps: Consum
   if (!loaded) return;
   // An app's removal also reads the removed app's subscriptions a delivery has turned off since (finalDeliveryAllowed).
   const removal = removalOf(loaded.event, loaded.publisherApp, m.orgid);
-  const { results } = await deps.db
-    .prepare(
-      `SELECT id, app, filter, paused_until AS pausedUntil, disabled_at AS disabledAt, disabled_reason AS disabledReason, quiet FROM subscriptions
-       WHERE orgid = ? AND (disabled_at IS NULL${removal ? " OR (app = ? AND disabled_reason = 'uninstalled')" : ""})`,
-    )
-    .bind(m.orgid, ...(removal ? [removal.appId] : []))
-    .all<{ id: string; app: string; filter: string; pausedUntil: number | null; disabledAt: number | null; disabledReason: string | null; quiet: string | null }>();
+  const results = await webhookCandidates(deps.db, m.orgid, loaded.event.type, removal?.appId);
   // A type only some apps may receive (a remembered folder's, Stored's alone) reaches no other app, whatever it subscribed to.
   const matching = results.filter((s) => matchesFilter(s.filter, loaded.event.type) && mayReceiveEvent(s.app, loaded.event.type));
   // Every installation is checked before anything is sent, so a lookup failure retries the whole fan-out cleanly.

@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Geometry](geometry.md) · [Version policy](versions.md)
 
-**Decision for v1.15** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
+**Decision for v1.16** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
 
 ## Minimum deployment
 
@@ -98,6 +98,13 @@ See [local measurements](graph-checks.md) for adverse cases. Profile the actual 
 5. Approve and pin each [worker position](consumers.md). Start with a small batch, a dedicated store and one scheduler. Observe pull contention, leased and delayed counts, oldest unresolved age, settlement uncertainty, local withdrawal, conflicts, dead letters and cost per committed event. Account separately for logs, selection, active leases and replay. Limit idle polls and the total number of workers. The ordinary workspace quotas still apply.
 
 For a webhook migration, use the same event identity and local inbox on both paths throughout the overlap. Confirm delivery under the new grant. Turn off the earlier channel only after checking gaps, old outstanding work and the product's recovery horizon. The API for removing a position also clears pending and failed work. A new position at the head would skip its backlog.
+
+### Upgrade webhook selection
+
+1. On a database copy after migrations 0016 and 0017, rehearse `0018_webhook_selection.sql`. Measure index build time, additional pages and the cost of adding and disabling a subscription. Check both partial indexes, `subscription_filter` and `subscription_filter_final`. The script adds no columns and rewrites no endpoint secrets.
+2. Use the updated worker with its matching contracts package. Compare [queue outcomes](webhooks.md) for a permitted app, restricted type, revoked grant, paused endpoint and removal notice. Confirm both the active and final query plans. Watch selection reads, number of matching endpoints, directory calls, queue delay, retries and dead letters separately.
+3. For a missing required index, the first statement fails and the worker retries once with a statement that leaves index choice to SQLite. Other database errors still reach ordinary retry handling. Install both indexes before rollout to avoid the extra attempts. A persisted unknown event shape uses the original forward comparison.
+4. If the behavior changes, roll the worker back first. The previous worker can read the same tables with both indexes present. Keep the rows, grants, hold queues, disabled history and migration ledger intact. Retire either index only after reviewing all readers. Avoid using a benchmark result as a production threshold.
 
 ### Publish a reviewed tool policy
 

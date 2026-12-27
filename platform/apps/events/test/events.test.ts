@@ -3214,6 +3214,27 @@ describe("event safety, the deferred slice (ADR 0024 amendment)", () => {
       expect(hx.raw.prepare("SELECT count(*) AS n FROM held_deliveries").get()).toEqual({ n: 0 });
     });
 
+    it("releases each matching endpoint in sequence while another waits through a pause", async () => {
+      const hx = harness({ inflightLimits: { [ORG_A.id]: 2 } });
+      const id = await subscribe(hx);
+      const filters = ["com.admetos.*.task.*", "com.admetos.operate.task.created", "com.admetos.operate.*"];
+      for (const [i, filter] of filters.entries()) {
+        const reply = await hx.call("POST", "/v1/subscriptions", await subTok("stored"),
+          { filter, endpoint: `https://hooks.example.com/watch-${i}` });
+        expect(reply.status).toBe(201);
+      }
+      hx.raw.prepare("UPDATE subscriptions SET paused_until = ?, pause_count = 1 WHERE id = ?").run(hx.state.clock + PAUSE_BASE_MS, id);
+      const ids = (await publishN(hx, 9)).map((e) => e.id);
+      const received = (path: string) => hx.posts.filter((p) => new URL(p.url).pathname === path).map((p) => JSON.parse(p.body).id);
+      await hx.drain();
+      for (const i of filters.keys()) expect(received(`/watch-${i}`)).toEqual(ids);
+      expect(received("/a")).toEqual([]);
+      await hx.call("POST", `/v1/subscriptions/${id}/enable`, await subTok("stored"));
+      await hx.drain();
+      expect(received("/a")).toEqual(ids);
+      expect(hx.posts).toHaveLength(4 * ids.length);
+    });
+
     it("keeps a retrying delivery's slot, and frees it when it dead-letters", async () => {
       const hx = harness({ inflightLimits: { [ORG_A.id]: 2 } });
       await subscribe(hx);

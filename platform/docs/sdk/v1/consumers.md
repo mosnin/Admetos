@@ -16,7 +16,7 @@ The example commits a count, loses the acknowledgement, closes the SQLite file a
 
 | Need | Use | Who manages progress |
 |---|---|---|
-| Deliver a notification to an existing HTTPS service | `webhookInbox` from `@admetos/sdk/inbox` | Events retries. The app verifies a signature and commits an inbox marker with its work. |
+| Deliver a notification to an existing HTTPS service | `webhookInbox` from `@admetos/sdk/inbox` | Events [selects recipients](webhooks.md) and retries. The app verifies a signature and commits an inbox marker with its work. |
 | Read a filtered history, export a window or rebuild a view | `eventReader` from `@admetos/sdk/inbox` | The reader saves a cursor after each durable page. |
 | Let one or more workers claim a bounded amount of work | `consumerWorker` from `@admetos/sdk/consumers` | The bus owns the named position and leases. The host owns the schedule and durable reductions. |
 | Control renewal, individual settlements or dead letters | `pullConsumer` from the same package | The application coordinates its own leases and local effects. |

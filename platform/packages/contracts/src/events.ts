@@ -204,6 +204,25 @@ export function parseAppWildcard(filter: string): { entity: string; verb: string
   return m ? { entity: m[1]!, verb: m[2]! } : null;
 }
 
+/**
+ * The complete set of legal TypeFilter keys matching one v1 event type.
+ * Search each as an exact string within one workspace. A key can have many
+ * subscribers. Keep all of them and still check audience and current grants.
+ *
+ * Returns null outside the v1 grammar, so an older reader can fall back to a
+ * forward test without silently skipping a future or historical type.
+ */
+export function filtersForEventType(type: string): readonly string[] | null {
+  if (typeof type !== "string" || type.length > 200) return null;
+  const parts = TYPE_PARTS.exec(type);
+  if (!parts) return null;
+  const [, app, entity, verb] = parts;
+  return [
+    type, `com.admetos.${app}.${entity}.*`, `com.admetos.${app}.*`,
+    `com.admetos.*.${entity}.${verb}`, `com.admetos.*.${entity}.*`, "com.admetos.*",
+  ];
+}
+
 export function matchesFilter(filter: string, type: string): boolean {
   if (filter === "com.admetos.*") return true;
   const wild = parseAppWildcard(filter);

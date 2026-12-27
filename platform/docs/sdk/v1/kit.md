@@ -1,6 +1,6 @@
 # Admetos application developer kit
 
-Preview 0.9.0 · Architecture v1.15 · 27 December 2026
+Preview 0.9.0 · Architecture v1.16 · 27 December 2026
 
 Use Node 22.24 or Node 24 and npm. Start in the extracted directory. Verify the files before editing them. Both projects work offline.
 
@@ -55,6 +55,8 @@ Try `npm run dev` for a local read-only agent. Type `/schema get` or copy the ex
 Run `npm run demo:agent` to watch a bounded agent submit one reviewed change. The first setup stops when the second descriptor changes on the app's page. After restoring the local fixture, the example blocks two unreviewed actions before dispatch. A second turn rejects the first turn's late reply. The model fixture receives a projected read and proposes text for the host to check. A test gateway loses a successful reply. The trusted caller reopens its own SQLite file and matches the receipt without a second save. A different edit then waits for approval. Another restart illustrates a [fresh host decision and a durable reservation](approvals.md).
 
 Run `npm run demo:inbox` to repeat an incoming item after a restart and a missing acknowledgement. The local source simulates a product destination that reads and marks separately. The agent MCP inbox marks immediately. See [how to choose a reader](adoption.md).
+
+To compare [webhook subscriptions](webhooks.md), run `node checks/sdk-filter-keys.mjs field-notes` from the kit root after installing the full starter. Use `python3 -IBS checks/sdk-fanout-evidence.py` to reconstruct expected queue outcomes, then `python3 -IBS checks/sdk-fanout-sql.py --check` to run the SQLite comparisons offline.
 
 Run `npm run demo:worker` to count task completions through the installed pull client, lose an acknowledgement and recover after a SQLite restart. The fixture simulates Events. See [Run a pull worker](consumers.md) for the service contract, local authority and scheduling choices.
 

@@ -435,6 +435,7 @@
   setupReturn({ $, all, el, set, count, assets });
   setupWeb({ $, assets, el, set });
   setupProject({ $, set, el, assets, project });
+  setupWebhookReview({ $, assets, count, bars, set, el });
   setupTurnReplay({ $, assets, el, set });
   setupFirstRead({ $, assets, el, set, homeOf, count });
   setupAdoption({ $, assets, el, set });

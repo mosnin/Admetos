@@ -46,7 +46,7 @@ try {
     }
   };
   const chapters = await page.locator("#chapters a").evaluateAll((items) => items.map((a) => a.hash.slice(1)));
-  assert.equal(chapters.length, 38);
+  assert.equal(chapters.length, 39);
   // All navigation, article cross-references and code controls must point at local resources.
   assert.deepEqual(await page.evaluate(() => {
     const problems = [];
@@ -331,6 +331,28 @@ try {
     if (key === "other job") assert.match(await text("read-explanation"), /3183.*5305.*6,461,956/);
   }
   await page.selectOption("#read-case", "withdrawal before capture");
+  await go("webhooks");
+  assert.equal(await page.locator("#hook-case option").count(), 17);
+  const hookValues = () => page.locator("#hook-bars .bar-value").allTextContents();
+  assert.deepEqual(await hookValues(), ["4,098", "4,098", "8", "8"]);
+  assert.equal(await text("hook-sent"), "1");
+  await page.selectOption("#hook-cost", "bytes");
+  assert.deepEqual(await hookValues(), ["681,503", "172", "172", "172"]);
+  await page.selectOption("#hook-cost", "attempts");
+  assert.deepEqual(await hookValues(), ["1", "2", "1", "1"]);
+  await page.selectOption("#hook-case", "final");
+  assert.deepEqual(await hookValues(), ["1", "2", "2", "1"]);
+  assert.equal(await text("hook-sent"), "3");
+  await page.selectOption("#hook-cost", "candidates");
+  assert.deepEqual(await hookValues(), ["4,101", "4", "4", "4"]);
+  await page.selectOption("#hook-case", "gone");
+  await page.selectOption("#hook-cost", "rowsRead");
+  assert.deepEqual(await hookValues(), Array(4).fill("No query"));
+  for (const option of await page.locator("#hook-case option").evaluateAll(items=>items.map(o=>o.value))) {
+    await page.selectOption("#hook-case", option);
+    assert((await text("hook-summary")).length > 30);
+  }
+  await page.selectOption("#hook-case","sparse");
   await go("residents");
   assert.equal(await page.locator("#turn-stop option").count(), 6);
   for (const [row, at, reads, effect, old] of [

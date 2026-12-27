@@ -1,0 +1,26 @@
+<figure id="hook-review" class="screen survey" data-squircle aria-label="Compare the recorded webhook queries">
+  <div class="demand-inputs">
+    <label>Subscriptions
+      <select id="hook-case" data-squircle></select>
+    </label>
+    <label>Compare
+      <select id="hook-cost" data-squircle>
+        <option value="rowsRead">D1 selection reads</option>
+        <option value="candidates">Candidate rows</option>
+        <option value="bytes">Candidate JSON bytes</option>
+        <option value="attempts">Selection attempts</option>
+      </select>
+    </label>
+  </div>
+  <div role="status" aria-atomic="true">
+    <div id="hook-bars"></div>
+    <dl class="stats">
+      <div><dt>Subscriptions</dt><dd id="hook-total"></dd></div>
+      <div><dt>Grant lookups</dt><dd id="hook-grants"></dd></div>
+      <div><dt>Sent to queue</dt><dd id="hook-sent"></dd></div>
+      <div><dt>Timers armed</dt><dd id="hook-timers"></dd></div>
+    </dl>
+    <p id="hook-summary" class="lab-result"></p>
+  </div>
+  <figcaption>Compare the original worker with three stages of the upgrade. Only the last stage has both indexes. Counts are from the local D1 runs.</figcaption>
+</figure>
