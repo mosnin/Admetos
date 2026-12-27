@@ -1,0 +1,111 @@
+{
+  "experiment": 1,
+  "node": "v22.24.0",
+  "sdk": "0.9.0",
+  "platform": "linux",
+  "arch": "x64",
+  "outcomes": {
+    "depth": 0,
+    "firstFields": 196608,
+    "field": 196608,
+    "raw": 1376256,
+    "rows": 8,
+    "reads": {
+      "keys": 8,
+      "values": 8,
+      "peakHeads": 1
+    },
+    "archive": {
+      "inventory": {
+        "archiveVersion": 1,
+        "appId": "sheets",
+        "orgId": "org_original",
+        "snapshotId": "size-1",
+        "kinds": [
+          {
+            "kind": "page",
+            "is": "document",
+            "schemaVersion": 3,
+            "live": 7,
+            "deleted": 1
+          }
+        ]
+      },
+      "bytes": 1377061,
+      "digest": "sha256:b14892ff7d6a3179b1ad6a46b0aa05fd770ab7815b4f1f6aa78d18817c4e31fe",
+      "recordsDigest": "sha256:781d47644d6dd8afc0468ea5f319976c217b828081733012965c1dd3ec303bdb"
+    },
+    "independent": {
+      "bytes": 1377061,
+      "rows": 8,
+      "deleted": 1,
+      "values": 7,
+      "writers": 1
+    },
+    "passes": 5,
+    "byteCeiling": true,
+    "candidates": 8
+  },
+  "observed": {
+    "maxRSSKiB": 100772,
+    "heapLimit": 62914560,
+    "measurements": [
+      {
+        "stage": "start",
+        "heapUsed": 18353904,
+        "external": 2301929,
+        "rss": 77758464,
+        "maxRSSKiB": 75936
+      },
+      {
+        "stage": "seeded",
+        "heapUsed": 23120336,
+        "external": 3572427,
+        "rss": 85524480,
+        "maxRSSKiB": 83520
+      },
+      {
+        "stage": "inspected",
+        "heapUsed": 25909880,
+        "external": 3600829,
+        "rss": 91160576,
+        "maxRSSKiB": 89504
+      },
+      {
+        "stage": "exported",
+        "heapUsed": 25910568,
+        "external": 3986238,
+        "rss": 93446144,
+        "maxRSSKiB": 92560
+      },
+      {
+        "stage": "verified",
+        "heapUsed": 22993520,
+        "external": 3527295,
+        "rss": 90308608,
+        "maxRSSKiB": 97880
+      },
+      {
+        "stage": "committed",
+        "heapUsed": 30280712,
+        "external": 4052736,
+        "rss": 98058240,
+        "maxRSSKiB": 97960
+      },
+      {
+        "stage": "reopened",
+        "heapUsed": 27064928,
+        "external": 3986212,
+        "rss": 94150656,
+        "maxRSSKiB": 100772
+      },
+      {
+        "stage": "confirmed",
+        "heapUsed": 27224616,
+        "external": 3988578,
+        "rss": 94150656,
+        "maxRSSKiB": 100772
+      }
+    ]
+  }
+}
