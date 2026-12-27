@@ -606,6 +606,54 @@
     "validatorCases": 56
   },
   "locality": {
+    "billion": {
+      "agents": 10000000,
+      "cuts": [
+        {
+          "groups": 4096,
+          "identity": 489357,
+          "links": 16777216,
+          "local": 652556,
+          "moved": 4096,
+          "steps": 4100
+        },
+        {
+          "groups": 512,
+          "identity": 3906441,
+          "links": 262144,
+          "local": 4036345,
+          "moved": 509,
+          "steps": 515
+        },
+        {
+          "groups": 64,
+          "identity": 31250201,
+          "links": 4096,
+          "local": 31349602,
+          "moved": 61,
+          "steps": 64
+        },
+        {
+          "groups": 4,
+          "identity": 500011349,
+          "links": 16,
+          "local": 500040551,
+          "moved": 2,
+          "steps": 3
+        },
+        {
+          "groups": 1,
+          "identity": 2000000000,
+          "links": 1,
+          "local": 2000000000,
+          "moved": 0,
+          "steps": 0
+        }
+      ],
+      "peak": 103,
+      "people": 1000000000,
+      "sharedHomes": 7532906
+    },
     "five": {
       "agents": 1,
       "cuts": [

@@ -375,6 +375,8 @@ The [placement guide](directory.md) compares the record and directory homes for 
 
 The installed [Node 22](evidence/locality-million-node22.json) and [Node 24](evidence/locality-million-node24.json) million-person pass agreed with the [independent calculation](evidence/locality-million-independent.json). The [five-person control](evidence/locality-five-independent.json) includes the partial agent group. The [independent billion pass](evidence/locality-billion-independent.json) counted all two billion contacts. Its record marginal matches the earlier census cell for cell. It placed a billion people and ten million distinct agents. The most populated principal home held 103 identities and 7,532,906 homes had at least one person and one agent.
 
+The installed SDK also completed the full population on [Node 22.24.0](evidence/locality-billion-node22.json) and [Node 24.22.3](evidence/locality-billion-node24.json). Each produced the same profile, person, agent and contact digests and all five sets of counts as the independent program. These Linux x64 processes took 4,311 and 5,260 seconds and reached 428,528 and 457,708 KiB peak resident memory. They ran alongside other work. These observations describe counting, with fixed-size histograms and no per-user data retained. They cannot predict the service's memory, request latency or relative speed on these runtimes.
+
 | Directory and record groups | Pairs used out of all possible | Same prefix | Greedy | Highest local count | Moves with one spare |
 |---|---:|---:|---:|---:|---:|
 | 1 | 1 of 1 | 2,000,000,000 | 2,000,000,000 | 2,000,000,000 | 0 |

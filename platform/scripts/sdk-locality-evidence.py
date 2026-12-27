@@ -19,7 +19,7 @@ def require(ok,reason):
 def review():
     original=load("geometry-crosscheck")["matches"]
     results={}
-    for label,n in (("five",5),("million",10**6)):
+    for label,n in (("five",5),("million",10**6),("billion",10**9)):
         stem="locality-"+label+"-"
         ref=load(stem+"independent")
         r=ref["result"]
