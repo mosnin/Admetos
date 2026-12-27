@@ -4,7 +4,8 @@ import type { AccessRequest, ToolContext } from "@admetos/sdk/app";
 import { createEvent } from "@admetos/sdk/events";
 import { geometry } from "@admetos/sdk/geometry";
 import {
-  lifecycle, principalHome, type DirectoryOptions, type PrincipalDecision, type PrincipalQuery,
+  lifecycle, principalHome, batchPrincipalChecks, bindPrincipalBatch,
+  type DirectoryOptions, type PrincipalDecision, type PrincipalQuery, type PrincipalBatch,
 } from "@admetos/sdk/lifecycle";
 import { records } from "@admetos/sdk/records";
 import { memoryStore } from "@admetos/sdk/storage";
@@ -199,5 +200,131 @@ describe("private principal directory", () => {
         }
       }
     } finally { vi.useRealTimers(); }
+  });
+});
+
+describe("independent product decisions inside a private transport", () => {
+  // Synchronize arrival after the two independent asynchronous hashes. Tests do not depend on thread timing.
+  function pair(beforeRead: (f: ReturnType<typeof fixture>) => void, afterRead?: (f: ReturnType<typeof fixture>) => void) {
+    const f = fixture();
+    const binding = { appId: app.manifest.id, layout: geometry().layout };
+    const receiver = bindPrincipalBatch({ ...binding, cell: "", check: f.check });
+    const requests: PrincipalBatch[] = [];
+    const grouped = batchPrincipalChecks({
+      ...binding, capacity: 2, waitMs: 0, timeoutMs: 1000,
+      async send(batch, signal) {
+        requests.push(batch);
+        beforeRead(f);
+        const answers = await receiver(JSON.parse(JSON.stringify(batch)), signal);
+        afterRead?.(f);
+        return JSON.parse(JSON.stringify(answers));
+      },
+    });
+    let arrivals = 0, start!: () => void;
+    const both = new Promise<void>((resolve) => { start = resolve; });
+    const service = f.authority({ check: async (...args) => {
+      if (++arrivals === 2) start();
+      await both;
+      return grouped.check(...args);
+    } });
+    const current = (request: AccessRequest) => f.store.transaction((tx) => service.current(tx, request));
+    return { ...f, requests, grouped, service, current };
+  }
+
+  function remove() {
+    return createEvent({
+      source: "adm://accounts", actortype: "system", actorid: "accounts", orgid: orgId,
+      subject: accountsUrn("installation", "ins_example"), type: ACCOUNTS_EVENT_TYPES.installationRemoved,
+      data: { org: orgId, appId: app.manifest.id, installationId: "ins_example", by: userId },
+    });
+  }
+
+  it.each(["none", "team", "member", "agent", "key", "installation"])(
+    "rechecks enrollment at dispatch after a %s change", async (mode) => {
+      const common = { source: "adm://accounts", actortype: "system" as const, actorid: "accounts", orgid: orgId };
+      const events = {
+        team: () => createEvent({ ...common, subject: accountsUrn("person", userId), type: ACCOUNTS_EVENT_TYPES.memberTeamsChanged,
+          data: { org: orgId, role: "admin", userId, by: userId, membershipVersion: 3, teams: ["tem_" + "0".repeat(26)] } }),
+        member: () => createEvent({ ...common, subject: accountsUrn("person", userId), type: ACCOUNTS_EVENT_TYPES.memberRemoved,
+          data: { org: orgId, role: "admin", memberId: "mem_12345678", userId, by: userId, membershipVersion: 3, reason: "left" } }),
+        agent: () => createEvent({ ...common, subject: accountsUrn("agent", agentId), type: ACCOUNTS_EVENT_TYPES.agentRevoked,
+          data: { org: orgId, agentId, by: userId } }),
+        key: () => createEvent({ ...common, subject: accountsUrn("signing_key", "live-key"), type: ACCOUNTS_EVENT_TYPES.signingKeyRetired,
+          data: { kid: "live-key" } }),
+        installation: remove,
+      };
+      const change = mode === "none" ? null : events[mode as keyof typeof events]();
+      const f = pair(({ source }) => {
+        if (change) source.transaction((tx) => directory.apply(tx, change));
+      });
+      const callers = await Promise.all([context(), context(true)]);
+      const observed = await Promise.all(callers.map(f.service.authorize));
+      const expected = callers.map((req) => f.source.transaction((tx) => directory.authorize(tx, req)));
+      expect(observed).toEqual(expected);
+      expect(observed.map(Boolean)).toEqual([
+        mode === "none" || mode === "agent", ["none", "team", "member"].includes(mode),
+      ]);
+      expect(callers.map(f.current)).toEqual(expected);
+      expect(f.requests).toHaveLength(1);
+      expect(f.requests[0]?.questions).toHaveLength(2);
+      expect(f.queries).toHaveLength(2);
+      expect(new Set(f.queries.map((q) => q.nonce)).size).toBe(2);
+      const payload = JSON.stringify(f.requests);
+      expect(payload).not.toContain("sensitive contents");
+      expect(payload).not.toContain(urn);
+      expect(payload).not.toContain("scopes");
+      expect(f.store.stats().rows).toBe(1);
+      expect(f.grouped.stats().inFlight).toBe(0);
+    },
+  );
+
+  it("rejects both positive answers when the local installation disappears during the return", async () => {
+    const change = remove();
+    const f = pair(() => {}, ({ store }) => store.transaction((tx) => directory.apply(tx, change)));
+    const callers = await Promise.all([context(true), context()]);
+    const observed = await Promise.all(callers.map(f.service.authorize));
+    expect(f.queries).toHaveLength(2);
+    expect(callers.map((req) => f.source.transaction((tx) => directory.authorize(tx, req))).every(Boolean)).toBe(true);
+    expect(observed).toEqual([null, null]);
+    expect(callers.map(f.current)).toEqual(observed);
+    expect(f.store.transaction((tx) => directory.grant(tx, orgId))).toBeNull();
+  });
+
+  it("keeps the outer budget including time already spent before a batch starts", async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture();
+      const binding = { appId: app.manifest.id, layout: geometry().layout };
+      const receive = bindPrincipalBatch({ ...binding, cell: "", check: f.check });
+      const api = batchPrincipalChecks({ ...binding, capacity: 1, size: 1, timeoutMs: 500, waitMs: 0, send: async (b, s) => {
+        vi.advanceTimersByTime(20);
+        return receive(b, s);
+      } });
+      const service = f.authority({ maxAgeMs: 100, check: (...args) => {
+        vi.advanceTimersByTime(80);
+        return api.check(...args);
+      } });
+      const req = await context(true);
+      expect(await service.authorize(req)).toBeNull();
+      expect(f.queries).toHaveLength(1);
+      expect(f.store.transaction((tx) => service.current(tx, req))).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("separates two concurrent grants for the same principal at the transaction boundary", async () => {
+    const c = new AbortController();
+    const f = pair(() => {}, () => c.abort());
+    const callers = await Promise.all([context(true, c), context(true)]);
+    const observed = await Promise.all(callers.map(f.service.authorize));
+    expect(f.requests).toHaveLength(1);
+    expect(f.queries).toHaveLength(2);
+    expect(observed.map(Boolean)).toEqual([false, true]);
+    expect(callers.map(f.current)).toEqual(observed);
+    expect(f.current({ ...callers[1]!, principal: callers[0]!.principal })).toBeNull();
+    const second = callers[1]!;
+    f.store.transaction((tx) => directory.apply(tx, remove()));
+    expect(f.current(second)).toBeNull();
   });
 });

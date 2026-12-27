@@ -16,6 +16,8 @@ const Id = z.string().min(1).max(128);
 export { InstallationSnapshot };
 export { MAX_DIRECTORY_AGE_MS, PrincipalDecision, PrincipalQuery } from "@admetos/contracts";
 export { principalHome, type DirectoryOptions } from "./directory.js";
+export { PrincipalBatch, PrincipalBatchResult, MAX_PRINCIPAL_BATCH } from "@admetos/contracts";
+export { bindPrincipalBatch, batchPrincipalChecks, type PrincipalBatchOptions, type PrincipalBatcher } from "./directory-batches.js";
 export type InstallationState = z.infer<typeof Installation>;
 type Membership = z.infer<typeof Membership>;
 
