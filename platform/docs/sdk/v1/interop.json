@@ -690,6 +690,973 @@
       }
     },
     {
+      "name": "pin the caller when creating a position",
+      "schema": "consumer-request.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "consumerVersion": 1,
+        "orgId": "org_example1",
+        "appId": "demo",
+        "maxAttempts": 3,
+        "leaseSeconds": 60,
+        "filter": "com.admetos.demo.*",
+        "start": "now"
+      }
+    },
+    {
+      "name": "no implicit replay origin",
+      "schema": "consumer-request.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "consumerVersion": 1,
+        "orgId": "org_example1",
+        "appId": "demo",
+        "maxAttempts": 3,
+        "leaseSeconds": 60,
+        "filter": "com.admetos.demo.*"
+      }
+    },
+    {
+      "name": "no indefinite lease",
+      "schema": "consumer-request.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "consumerVersion": 1,
+        "orgId": "org_example1",
+        "appId": "demo",
+        "maxAttempts": 3,
+        "leaseSeconds": 0,
+        "filter": "com.admetos.demo.*",
+        "start": "beginning"
+      }
+    },
+    {
+      "name": "one consumer lifetime",
+      "schema": "consumer-binding.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "consumerVersion": 1,
+        "orgId": "org_example1",
+        "appId": "demo",
+        "maxAttempts": 3,
+        "leaseSeconds": 60,
+        "filter": "com.admetos.demo.*",
+        "name": "profile",
+        "id": "con_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "createdAt": 1798243200000
+      }
+    },
+    {
+      "name": "missing lifetime",
+      "schema": "consumer-binding.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "consumerVersion": 1,
+        "orgId": "org_example1",
+        "appId": "demo",
+        "maxAttempts": 3,
+        "leaseSeconds": 60,
+        "filter": "com.admetos.demo.*",
+        "name": "profile",
+        "createdAt": 1798243200000
+      }
+    },
+    {
+      "name": "consumer with a slash",
+      "schema": "consumer-binding.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "consumerVersion": 1,
+        "orgId": "org_example1",
+        "appId": "demo",
+        "maxAttempts": 3,
+        "leaseSeconds": 60,
+        "filter": "com.admetos.demo.*",
+        "name": "a/b",
+        "id": "con_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "createdAt": 1798243200000
+      }
+    },
+    {
+      "name": "leases on two records",
+      "schema": "consumer-batch.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "binding": {
+          "consumerVersion": 1,
+          "orgId": "org_example1",
+          "appId": "demo",
+          "maxAttempts": 3,
+          "leaseSeconds": 60,
+          "filter": "com.admetos.demo.*",
+          "name": "profile",
+          "id": "con_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "createdAt": 1798243200000
+        },
+        "lag": {
+          "pending": 10,
+          "capped": false,
+          "inFlight": 2,
+          "delayed": 1,
+          "oldestPendingAgeMs": 1000,
+          "deadLettered": 0
+        },
+        "full": false,
+        "contended": false,
+        "events": [
+          {
+            "id": "31.fedcba9876543210",
+            "attempt": 1,
+            "event": {
+              "specversion": "1.0",
+              "id": "01MAT5T7VEHT24QBJ3PMNSR7B5",
+              "source": "adm://demo",
+              "orgid": "org_example1",
+              "type": "com.admetos.demo.profile.changed",
+              "time": "2026-12-26T21:58:51.502Z",
+              "subject": "urn:admetos:demo:profile:1",
+              "datacontenttype": "application/json",
+              "data": {
+                "version": 1
+              },
+              "actortype": "system",
+              "actorid": "demo",
+              "idempotencykey": "sdk.01MAT5T7VEHT24QBJ3PMNSR7B5"
+            }
+          },
+          {
+            "id": "32.0123456789abcdef",
+            "attempt": 3,
+            "event": {
+              "specversion": "1.0",
+              "id": "test-event-32",
+              "source": "adm://demo",
+              "orgid": "org_example1",
+              "type": "com.admetos.demo.profile.changed",
+              "time": "2026-12-26T21:58:51.502Z",
+              "subject": "second",
+              "datacontenttype": "application/json",
+              "data": {
+                "version": 1
+              },
+              "actortype": "system",
+              "actorid": "demo",
+              "idempotencykey": "sdk.01MAT5T7VEHT24QBJ3PMNSR7B5"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "empty after contention",
+      "schema": "consumer-batch.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "binding": {
+          "consumerVersion": 1,
+          "orgId": "org_example1",
+          "appId": "demo",
+          "maxAttempts": 3,
+          "leaseSeconds": 60,
+          "filter": "com.admetos.demo.*",
+          "name": "profile",
+          "id": "con_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "createdAt": 1798243200000
+        },
+        "lag": {
+          "pending": 10,
+          "capped": false,
+          "inFlight": 2,
+          "delayed": 1,
+          "oldestPendingAgeMs": 1000,
+          "deadLettered": 0
+        },
+        "full": false,
+        "contended": true,
+        "events": []
+      }
+    },
+    {
+      "name": "malformed delivery handle",
+      "schema": "consumer-batch.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "binding": {
+          "consumerVersion": 1,
+          "orgId": "org_example1",
+          "appId": "demo",
+          "maxAttempts": 3,
+          "leaseSeconds": 60,
+          "filter": "com.admetos.demo.*",
+          "name": "profile",
+          "id": "con_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "createdAt": 1798243200000
+        },
+        "lag": {
+          "pending": 10,
+          "capped": false,
+          "inFlight": 2,
+          "delayed": 1,
+          "oldestPendingAgeMs": 1000,
+          "deadLettered": 0
+        },
+        "full": false,
+        "contended": false,
+        "events": [
+          {
+            "id": "01MAT5T7VEHT24QBJ3PMNSR7B5",
+            "attempt": 1,
+            "event": {
+              "specversion": "1.0",
+              "id": "01MAT5T7VEHT24QBJ3PMNSR7B5",
+              "source": "adm://demo",
+              "orgid": "org_example1",
+              "type": "com.admetos.demo.profile.changed",
+              "time": "2026-12-26T21:58:51.502Z",
+              "subject": "urn:admetos:demo:profile:1",
+              "datacontenttype": "application/json",
+              "data": {
+                "version": 1
+              },
+              "actortype": "system",
+              "actorid": "demo",
+              "idempotencykey": "sdk.01MAT5T7VEHT24QBJ3PMNSR7B5"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "batch over capacity",
+      "schema": "consumer-batch.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "binding": {
+          "consumerVersion": 1,
+          "orgId": "org_example1",
+          "appId": "demo",
+          "maxAttempts": 3,
+          "leaseSeconds": 60,
+          "filter": "com.admetos.demo.*",
+          "name": "profile",
+          "id": "con_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "createdAt": 1798243200000
+        },
+        "lag": {
+          "pending": 10,
+          "capped": false,
+          "inFlight": 2,
+          "delayed": 999,
+          "oldestPendingAgeMs": 1000,
+          "deadLettered": 0
+        },
+        "full": false,
+        "contended": false,
+        "events": [
+          {
+            "id": "31.fedcba9876543210",
+            "attempt": 1,
+            "event": {
+              "specversion": "1.0",
+              "id": "01MAT5T7VEHT24QBJ3PMNSR7B5",
+              "source": "adm://demo",
+              "orgid": "org_example1",
+              "type": "com.admetos.demo.profile.changed",
+              "time": "2026-12-26T21:58:51.502Z",
+              "subject": "urn:admetos:demo:profile:1",
+              "datacontenttype": "application/json",
+              "data": {
+                "version": 1
+              },
+              "actortype": "system",
+              "actorid": "demo",
+              "idempotencykey": "sdk.01MAT5T7VEHT24QBJ3PMNSR7B5"
+            }
+          },
+          {
+            "id": "32.0123456789abcdef",
+            "attempt": 3,
+            "event": {
+              "specversion": "1.0",
+              "id": "test-event-32",
+              "source": "adm://demo",
+              "orgid": "org_example1",
+              "type": "com.admetos.demo.profile.changed",
+              "time": "2026-12-26T21:58:51.502Z",
+              "subject": "second",
+              "datacontenttype": "application/json",
+              "data": {
+                "version": 1
+              },
+              "actortype": "system",
+              "actorid": "demo",
+              "idempotencykey": "sdk.01MAT5T7VEHT24QBJ3PMNSR7B5"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "full position with a new lease",
+      "schema": "consumer-batch.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "binding": {
+          "consumerVersion": 1,
+          "orgId": "org_example1",
+          "appId": "demo",
+          "maxAttempts": 3,
+          "leaseSeconds": 60,
+          "filter": "com.admetos.demo.*",
+          "name": "profile",
+          "id": "con_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "createdAt": 1798243200000
+        },
+        "lag": {
+          "pending": 10,
+          "capped": false,
+          "inFlight": 2,
+          "delayed": 1,
+          "oldestPendingAgeMs": 1000,
+          "deadLettered": 0
+        },
+        "full": true,
+        "contended": false,
+        "events": [
+          {
+            "id": "31.fedcba9876543210",
+            "attempt": 1,
+            "event": {
+              "specversion": "1.0",
+              "id": "01MAT5T7VEHT24QBJ3PMNSR7B5",
+              "source": "adm://demo",
+              "orgid": "org_example1",
+              "type": "com.admetos.demo.profile.changed",
+              "time": "2026-12-26T21:58:51.502Z",
+              "subject": "urn:admetos:demo:profile:1",
+              "datacontenttype": "application/json",
+              "data": {
+                "version": 1
+              },
+              "actortype": "system",
+              "actorid": "demo",
+              "idempotencykey": "sdk.01MAT5T7VEHT24QBJ3PMNSR7B5"
+            }
+          },
+          {
+            "id": "32.0123456789abcdef",
+            "attempt": 3,
+            "event": {
+              "specversion": "1.0",
+              "id": "test-event-32",
+              "source": "adm://demo",
+              "orgid": "org_example1",
+              "type": "com.admetos.demo.profile.changed",
+              "time": "2026-12-26T21:58:51.502Z",
+              "subject": "second",
+              "datacontenttype": "application/json",
+              "data": {
+                "version": 1
+              },
+              "actortype": "system",
+              "actorid": "demo",
+              "idempotencykey": "sdk.01MAT5T7VEHT24QBJ3PMNSR7B5"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "lease after losing position",
+      "schema": "consumer-batch.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "binding": {
+          "consumerVersion": 1,
+          "orgId": "org_example1",
+          "appId": "demo",
+          "maxAttempts": 3,
+          "leaseSeconds": 60,
+          "filter": "com.admetos.demo.*",
+          "name": "profile",
+          "id": "con_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "createdAt": 1798243200000
+        },
+        "lag": {
+          "pending": 10,
+          "capped": false,
+          "inFlight": 2,
+          "delayed": 1,
+          "oldestPendingAgeMs": 1000,
+          "deadLettered": 0
+        },
+        "full": false,
+        "contended": true,
+        "events": [
+          {
+            "id": "31.fedcba9876543210",
+            "attempt": 1,
+            "event": {
+              "specversion": "1.0",
+              "id": "01MAT5T7VEHT24QBJ3PMNSR7B5",
+              "source": "adm://demo",
+              "orgid": "org_example1",
+              "type": "com.admetos.demo.profile.changed",
+              "time": "2026-12-26T21:58:51.502Z",
+              "subject": "urn:admetos:demo:profile:1",
+              "datacontenttype": "application/json",
+              "data": {
+                "version": 1
+              },
+              "actortype": "system",
+              "actorid": "demo",
+              "idempotencykey": "sdk.01MAT5T7VEHT24QBJ3PMNSR7B5"
+            }
+          },
+          {
+            "id": "32.0123456789abcdef",
+            "attempt": 3,
+            "event": {
+              "specversion": "1.0",
+              "id": "test-event-32",
+              "source": "adm://demo",
+              "orgid": "org_example1",
+              "type": "com.admetos.demo.profile.changed",
+              "time": "2026-12-26T21:58:51.502Z",
+              "subject": "second",
+              "datacontenttype": "application/json",
+              "data": {
+                "version": 1
+              },
+              "actortype": "system",
+              "actorid": "demo",
+              "idempotencykey": "sdk.01MAT5T7VEHT24QBJ3PMNSR7B5"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "reversed events",
+      "schema": "consumer-batch.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "binding": {
+          "consumerVersion": 1,
+          "orgId": "org_example1",
+          "appId": "demo",
+          "maxAttempts": 3,
+          "leaseSeconds": 60,
+          "filter": "com.admetos.demo.*",
+          "name": "profile",
+          "id": "con_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "createdAt": 1798243200000
+        },
+        "lag": {
+          "pending": 10,
+          "capped": false,
+          "inFlight": 2,
+          "delayed": 1,
+          "oldestPendingAgeMs": 1000,
+          "deadLettered": 0
+        },
+        "full": false,
+        "contended": false,
+        "events": [
+          {
+            "id": "32.0123456789abcdef",
+            "attempt": 3,
+            "event": {
+              "specversion": "1.0",
+              "id": "test-event-32",
+              "source": "adm://demo",
+              "orgid": "org_example1",
+              "type": "com.admetos.demo.profile.changed",
+              "time": "2026-12-26T21:58:51.502Z",
+              "subject": "second",
+              "datacontenttype": "application/json",
+              "data": {
+                "version": 1
+              },
+              "actortype": "system",
+              "actorid": "demo",
+              "idempotencykey": "sdk.01MAT5T7VEHT24QBJ3PMNSR7B5"
+            }
+          },
+          {
+            "id": "31.fedcba9876543210",
+            "attempt": 1,
+            "event": {
+              "specversion": "1.0",
+              "id": "01MAT5T7VEHT24QBJ3PMNSR7B5",
+              "source": "adm://demo",
+              "orgid": "org_example1",
+              "type": "com.admetos.demo.profile.changed",
+              "time": "2026-12-26T21:58:51.502Z",
+              "subject": "urn:admetos:demo:profile:1",
+              "datacontenttype": "application/json",
+              "data": {
+                "version": 1
+              },
+              "actortype": "system",
+              "actorid": "demo",
+              "idempotencykey": "sdk.01MAT5T7VEHT24QBJ3PMNSR7B5"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "attempt after exhaustion",
+      "schema": "consumer-batch.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "binding": {
+          "consumerVersion": 1,
+          "orgId": "org_example1",
+          "appId": "demo",
+          "maxAttempts": 3,
+          "leaseSeconds": 60,
+          "filter": "com.admetos.demo.*",
+          "name": "profile",
+          "id": "con_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "createdAt": 1798243200000
+        },
+        "lag": {
+          "pending": 10,
+          "capped": false,
+          "inFlight": 2,
+          "delayed": 1,
+          "oldestPendingAgeMs": 1000,
+          "deadLettered": 0
+        },
+        "full": false,
+        "contended": false,
+        "events": [
+          {
+            "id": "32.0123456789abcdef",
+            "attempt": 4,
+            "event": {
+              "specversion": "1.0",
+              "id": "test-event-32",
+              "source": "adm://demo",
+              "orgid": "org_example1",
+              "type": "com.admetos.demo.profile.changed",
+              "time": "2026-12-26T21:58:51.502Z",
+              "subject": "second",
+              "datacontenttype": "application/json",
+              "data": {
+                "version": 1
+              },
+              "actortype": "system",
+              "actorid": "demo",
+              "idempotencykey": "sdk.01MAT5T7VEHT24QBJ3PMNSR7B5"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "other event workspace",
+      "schema": "consumer-batch.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "binding": {
+          "consumerVersion": 1,
+          "orgId": "org_someone2",
+          "appId": "demo",
+          "maxAttempts": 3,
+          "leaseSeconds": 60,
+          "filter": "com.admetos.demo.*",
+          "name": "profile",
+          "id": "con_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "createdAt": 1798243200000
+        },
+        "lag": {
+          "pending": 10,
+          "capped": false,
+          "inFlight": 2,
+          "delayed": 1,
+          "oldestPendingAgeMs": 1000,
+          "deadLettered": 0
+        },
+        "full": false,
+        "contended": false,
+        "events": [
+          {
+            "id": "31.fedcba9876543210",
+            "attempt": 1,
+            "event": {
+              "specversion": "1.0",
+              "id": "01MAT5T7VEHT24QBJ3PMNSR7B5",
+              "source": "adm://demo",
+              "orgid": "org_example1",
+              "type": "com.admetos.demo.profile.changed",
+              "time": "2026-12-26T21:58:51.502Z",
+              "subject": "urn:admetos:demo:profile:1",
+              "datacontenttype": "application/json",
+              "data": {
+                "version": 1
+              },
+              "actortype": "system",
+              "actorid": "demo",
+              "idempotencykey": "sdk.01MAT5T7VEHT24QBJ3PMNSR7B5"
+            }
+          },
+          {
+            "id": "32.0123456789abcdef",
+            "attempt": 3,
+            "event": {
+              "specversion": "1.0",
+              "id": "test-event-32",
+              "source": "adm://demo",
+              "orgid": "org_example1",
+              "type": "com.admetos.demo.profile.changed",
+              "time": "2026-12-26T21:58:51.502Z",
+              "subject": "second",
+              "datacontenttype": "application/json",
+              "data": {
+                "version": 1
+              },
+              "actortype": "system",
+              "actorid": "demo",
+              "idempotencykey": "sdk.01MAT5T7VEHT24QBJ3PMNSR7B5"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "event outside subscription",
+      "schema": "consumer-batch.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "binding": {
+          "consumerVersion": 1,
+          "orgId": "org_example1",
+          "appId": "demo",
+          "maxAttempts": 3,
+          "leaseSeconds": 60,
+          "filter": "com.admetos.sales.*",
+          "name": "profile",
+          "id": "con_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "createdAt": 1798243200000
+        },
+        "lag": {
+          "pending": 10,
+          "capped": false,
+          "inFlight": 2,
+          "delayed": 1,
+          "oldestPendingAgeMs": 1000,
+          "deadLettered": 0
+        },
+        "full": false,
+        "contended": false,
+        "events": [
+          {
+            "id": "31.fedcba9876543210",
+            "attempt": 1,
+            "event": {
+              "specversion": "1.0",
+              "id": "01MAT5T7VEHT24QBJ3PMNSR7B5",
+              "source": "adm://demo",
+              "orgid": "org_example1",
+              "type": "com.admetos.demo.profile.changed",
+              "time": "2026-12-26T21:58:51.502Z",
+              "subject": "urn:admetos:demo:profile:1",
+              "datacontenttype": "application/json",
+              "data": {
+                "version": 1
+              },
+              "actortype": "system",
+              "actorid": "demo",
+              "idempotencykey": "sdk.01MAT5T7VEHT24QBJ3PMNSR7B5"
+            }
+          },
+          {
+            "id": "32.0123456789abcdef",
+            "attempt": 3,
+            "event": {
+              "specversion": "1.0",
+              "id": "test-event-32",
+              "source": "adm://demo",
+              "orgid": "org_example1",
+              "type": "com.admetos.demo.profile.changed",
+              "time": "2026-12-26T21:58:51.502Z",
+              "subject": "second",
+              "datacontenttype": "application/json",
+              "data": {
+                "version": 1
+              },
+              "actortype": "system",
+              "actorid": "demo",
+              "idempotencykey": "sdk.01MAT5T7VEHT24QBJ3PMNSR7B5"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "other publisher source",
+      "schema": "consumer-batch.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "binding": {
+          "consumerVersion": 1,
+          "orgId": "org_example1",
+          "appId": "demo",
+          "maxAttempts": 3,
+          "leaseSeconds": 60,
+          "filter": "com.admetos.demo.*",
+          "name": "profile",
+          "id": "con_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "createdAt": 1798243200000
+        },
+        "lag": {
+          "pending": 10,
+          "capped": false,
+          "inFlight": 2,
+          "delayed": 1,
+          "oldestPendingAgeMs": 1000,
+          "deadLettered": 0
+        },
+        "full": false,
+        "contended": false,
+        "events": [
+          {
+            "id": "31.fedcba9876543210",
+            "attempt": 1,
+            "event": {
+              "specversion": "1.0",
+              "id": "01MAT5T7VEHT24QBJ3PMNSR7B5",
+              "source": "adm://sales",
+              "orgid": "org_example1",
+              "type": "com.admetos.demo.profile.changed",
+              "time": "2026-12-26T21:58:51.502Z",
+              "subject": "urn:admetos:demo:profile:1",
+              "datacontenttype": "application/json",
+              "data": {
+                "version": 1
+              },
+              "actortype": "system",
+              "actorid": "demo",
+              "idempotencykey": "sdk.01MAT5T7VEHT24QBJ3PMNSR7B5"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "same delivery twice",
+      "schema": "consumer-batch.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "binding": {
+          "consumerVersion": 1,
+          "orgId": "org_example1",
+          "appId": "demo",
+          "maxAttempts": 3,
+          "leaseSeconds": 60,
+          "filter": "com.admetos.demo.*",
+          "name": "profile",
+          "id": "con_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "createdAt": 1798243200000
+        },
+        "lag": {
+          "pending": 10,
+          "capped": false,
+          "inFlight": 2,
+          "delayed": 1,
+          "oldestPendingAgeMs": 1000,
+          "deadLettered": 0
+        },
+        "full": false,
+        "contended": false,
+        "events": [
+          {
+            "id": "31.fedcba9876543210",
+            "attempt": 1,
+            "event": {
+              "specversion": "1.0",
+              "id": "01MAT5T7VEHT24QBJ3PMNSR7B5",
+              "source": "adm://demo",
+              "orgid": "org_example1",
+              "type": "com.admetos.demo.profile.changed",
+              "time": "2026-12-26T21:58:51.502Z",
+              "subject": "urn:admetos:demo:profile:1",
+              "datacontenttype": "application/json",
+              "data": {
+                "version": 1
+              },
+              "actortype": "system",
+              "actorid": "demo",
+              "idempotencykey": "sdk.01MAT5T7VEHT24QBJ3PMNSR7B5"
+            }
+          },
+          {
+            "id": "32.0123456789abcdef",
+            "attempt": 3,
+            "event": {
+              "specversion": "1.0",
+              "id": "01MAT5T7VEHT24QBJ3PMNSR7B5",
+              "source": "adm://demo",
+              "orgid": "org_example1",
+              "type": "com.admetos.demo.profile.changed",
+              "time": "2026-12-26T21:58:51.502Z",
+              "subject": "second",
+              "datacontenttype": "application/json",
+              "data": {
+                "version": 1
+              },
+              "actortype": "system",
+              "actorid": "demo",
+              "idempotencykey": "sdk.01MAT5T7VEHT24QBJ3PMNSR7B5"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "two leases on one subject",
+      "schema": "consumer-batch.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "binding": {
+          "consumerVersion": 1,
+          "orgId": "org_example1",
+          "appId": "demo",
+          "maxAttempts": 3,
+          "leaseSeconds": 60,
+          "filter": "com.admetos.demo.*",
+          "name": "profile",
+          "id": "con_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "createdAt": 1798243200000
+        },
+        "lag": {
+          "pending": 10,
+          "capped": false,
+          "inFlight": 2,
+          "delayed": 1,
+          "oldestPendingAgeMs": 1000,
+          "deadLettered": 0
+        },
+        "full": false,
+        "contended": false,
+        "events": [
+          {
+            "id": "31.fedcba9876543210",
+            "attempt": 1,
+            "event": {
+              "specversion": "1.0",
+              "id": "01MAT5T7VEHT24QBJ3PMNSR7B5",
+              "source": "adm://demo",
+              "orgid": "org_example1",
+              "type": "com.admetos.demo.profile.changed",
+              "time": "2026-12-26T21:58:51.502Z",
+              "subject": "urn:admetos:demo:profile:1",
+              "datacontenttype": "application/json",
+              "data": {
+                "version": 1
+              },
+              "actortype": "system",
+              "actorid": "demo",
+              "idempotencykey": "sdk.01MAT5T7VEHT24QBJ3PMNSR7B5"
+            }
+          },
+          {
+            "id": "32.0123456789abcdef",
+            "attempt": 3,
+            "event": {
+              "specversion": "1.0",
+              "id": "test-event-32",
+              "source": "adm://demo",
+              "orgid": "org_example1",
+              "type": "com.admetos.demo.profile.changed",
+              "time": "2026-12-26T21:58:51.502Z",
+              "subject": "urn:admetos:demo:profile:1",
+              "datacontenttype": "application/json",
+              "data": {
+                "version": 1
+              },
+              "actortype": "system",
+              "actorid": "demo",
+              "idempotencykey": "sdk.01MAT5T7VEHT24QBJ3PMNSR7B5"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "restricted event in public grant",
+      "schema": "consumer-batch.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "binding": {
+          "consumerVersion": 1,
+          "orgId": "org_example1",
+          "appId": "demo",
+          "maxAttempts": 3,
+          "leaseSeconds": 60,
+          "filter": "com.admetos.*",
+          "name": "profile",
+          "id": "con_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "createdAt": 1798243200000
+        },
+        "lag": {
+          "pending": 10,
+          "capped": false,
+          "inFlight": 2,
+          "delayed": 1,
+          "oldestPendingAgeMs": 1000,
+          "deadLettered": 0
+        },
+        "full": false,
+        "contended": false,
+        "events": [
+          {
+            "id": "31.fedcba9876543210",
+            "attempt": 1,
+            "event": {
+              "specversion": "1.0",
+              "id": "01MAT5T7VEHT24QBJ3PMNSR7B5",
+              "source": "adm://drive",
+              "orgid": "org_example1",
+              "type": "com.admetos.drive.memory.file_added",
+              "time": "2026-12-26T21:58:51.502Z",
+              "subject": "urn:admetos:demo:profile:1",
+              "datacontenttype": "application/json",
+              "data": {
+                "version": 1
+              },
+              "actortype": "system",
+              "actorid": "demo",
+              "idempotencykey": "sdk.01MAT5T7VEHT24QBJ3PMNSR7B5"
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "complete visible record",
       "schema": "record-view.v1.schema.json",
       "structural": true,

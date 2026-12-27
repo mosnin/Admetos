@@ -41,7 +41,32 @@ def verify(path=FIXTURES, schemas=ROOT / "schemas"):
         else:
             rejected.add(name)
     require(covered == rejected == validators.keys(), "missing accept or reject case")
-    require(len(runtime) == 49, "missing semantic controls")
+    require(len(runtime) == 60, "missing semantic controls")
+    # This finite set uses prefix filters and inline JSON with small integers.
+    # The common schema cannot compare a payload with its returned position.
+    for row in data["contracts"]:
+        if row["schema"] != "consumer-batch.v1.schema.json" or not row["structural"]:
+            continue
+        batch = row["value"]
+        binding, lag = batch["binding"], batch["lag"]
+        allowed = lag["inFlight"] + lag["delayed"] <= 1000
+        allowed &= sum(bool(batch[k]) for k in ("events", "contended", "full")) <= 1
+        seen, subjects, last = set(), set(), 0
+        for lease in batch["events"]:
+            event = lease["event"]
+            seq = int(lease["id"].split(".")[0])
+            typ = event["type"]
+            require(binding["filter"].endswith(".*"), "unsupported filter in batch sample")
+            allowed &= (seq > last and event["id"] not in seen and lease["attempt"] <= binding["maxAttempts"]
+                        and event["orgid"] == binding["orgId"] and typ.startswith(binding["filter"][:-1])
+                        and event["source"].split("/")[2] == typ.split(".")[2]
+                        and (not typ.startswith("com.admetos.drive.memory.") or binding["appId"] == "stored"))
+            if "subject" in event:
+                allowed &= event["subject"] not in subjects
+                subjects.add(event["subject"])
+            seen.add(event["id"])
+            last = seq
+        require(allowed == row["runtime"], row["name"])
     for row in data["contracts"]:
         if row["schema"] != "record-view.v1.schema.json" or not row["structural"]:
             continue

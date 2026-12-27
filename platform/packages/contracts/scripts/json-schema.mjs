@@ -1,7 +1,7 @@
 // Use the very same emitted module that ships to consumers.
 import { readFileSync, writeFileSync } from "node:fs";
 import { z } from "zod";
-import { AppContract, AppManifest, CatalogObservation, CatalogSelection, CellLayout, EventEnvelope, FleetWindow, InstallationSnapshot, LayoutEntry, OwnerBinding, OwnerSplit, RangeBinding, RangePartition, RangeSplit, PrincipalQuery, PrincipalDecision, RecordHold, RecordReceipt, RecordView, WorkloadWindow, WorkloadReport, PreparedOperationKey } from "../dist/index.js";
+import { AppContract, AppManifest, CatalogObservation, CatalogSelection, CellLayout, ConsumerBatch, ConsumerBinding, ConsumerRequest, EventEnvelope, FleetWindow, InstallationSnapshot, LayoutEntry, OwnerBinding, OwnerSplit, RangeBinding, RangePartition, RangeSplit, PrincipalQuery, PrincipalDecision, RecordHold, RecordReceipt, RecordView, WorkloadWindow, WorkloadReport, PreparedOperationKey } from "../dist/index.js";
 
 const out = new URL("../../../schemas/", import.meta.url);
 const check = process.argv.includes("--check");
@@ -11,6 +11,9 @@ for (const [name, schema] of Object.entries({
   "catalog-selection.v1.schema.json": CatalogSelection,
   "catalog-observation.v1.schema.json": CatalogObservation,
   "event.schema.json": EventEnvelope,
+  "consumer-request.v1.schema.json": ConsumerRequest,
+  "consumer-binding.v1.schema.json": ConsumerBinding,
+  "consumer-batch.v1.schema.json": ConsumerBatch,
   "cell-layout.v1.schema.json": CellLayout,
   "layout-entry.v1.schema.json": LayoutEntry,
   "fleet-window.v1.schema.json": FleetWindow,

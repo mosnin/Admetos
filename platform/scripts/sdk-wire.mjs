@@ -70,6 +70,39 @@ add("app-contract.v1", contracts.AppContract, "change key on a read", { ...contr
 add("event", EventEnvelope, "saved record notification", event);
 add("event", EventEnvelope, "unsupported event version", { ...event, specversion: "9.0" }, false);
 
+{
+  const policy = { consumerVersion: 1, orgId, appId, maxAttempts: 3, leaseSeconds: 60, filter: "com.admetos.demo.*" };
+  const binding = { ...policy, name: "profile", id: "con_" + "b".repeat(32), createdAt: now };
+  const createConsumer = (...row) => add("consumer-request.v1", contracts.ConsumerRequest, ...row);
+  createConsumer("pin the caller when creating a position", { ...policy, start: "now" });
+  createConsumer("no implicit replay origin", policy, false);
+  createConsumer("no indefinite lease", { ...policy, start: "beginning", leaseSeconds: 0 }, false);
+  add("consumer-binding.v1", contracts.ConsumerBinding, "one consumer lifetime", binding);
+  add("consumer-binding.v1", contracts.ConsumerBinding, "missing lifetime", { ...binding, id: undefined }, false);
+  add("consumer-binding.v1", contracts.ConsumerBinding, "consumer with a slash", { ...binding, name: "a/b" }, false);
+  const lag = { pending: 10, capped: false, inFlight: 2, delayed: 1, oldestPendingAgeMs: 1000, deadLettered: 0 };
+  const lease = { id: "31.fedcba9876543210", attempt: 1, event };
+  const later = { id: "32.0123456789abcdef", attempt: 3, event: { ...event, id: "test-event-32", subject: "second" } };
+  const batch = { binding, lag, full: false, contended: false, events: [lease, later] };
+  const delivery = (...row) => add("consumer-batch.v1", contracts.ConsumerBatch, ...row);
+  delivery("leases on two records", batch);
+  delivery("empty after contention", { ...batch, contended: true, events: [] });
+  delivery("malformed delivery handle", { ...batch, events: [{ ...lease, id: event.id }] }, false);
+  delivery("batch over capacity", { ...batch, lag: { ...lag, delayed: 999 } }, true, false);
+  delivery("full position with a new lease", { ...batch, full: true }, true, false);
+  delivery("lease after losing position", { ...batch, contended: true }, true, false);
+  delivery("reversed events", { ...batch, events: [later, lease] }, true, false);
+  delivery("attempt after exhaustion", { ...batch, events: [{ ...later, attempt: 4 }] }, true, false);
+  delivery("other event workspace", { ...batch, binding: { ...binding, orgId: "org_someone2" } }, true, false);
+  delivery("event outside subscription", { ...batch, binding: { ...binding, filter: "com.admetos.sales.*" } }, true, false);
+  delivery("other publisher source", { ...batch, events: [{ ...lease, event: { ...event, source: "adm://sales" } }] }, true, false);
+  delivery("same delivery twice", { ...batch, events: [lease, { ...later, event: { ...later.event, id: event.id } }] }, true, false);
+  delivery("two leases on one subject", { ...batch, events: [lease, { ...later, event: { ...later.event, subject: event.subject } }] }, true, false);
+  delivery("restricted event in public grant", { ...batch, binding: { ...binding, filter: "com.admetos.*" }, events: [
+    { ...lease, event: { ...event, source: "adm://drive", type: "com.admetos.drive.memory.file_added" } },
+  ] }, true, false);
+}
+
 const pointer = { rel: "about", urn: "urn:admetos:sales:lead:17", is: "person" };
 const published = { viewVersion: 1, version: 1, revision: 9, visibility: "workspace",
   object: { is: "document", title: "Intro" }, links: [pointer] };
