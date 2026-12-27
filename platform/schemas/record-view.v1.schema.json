@@ -1,0 +1,1229 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "visibility": {
+          "type": "string",
+          "const": "workspace"
+        },
+        "object": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "is": {
+                  "type": "string",
+                  "const": "person"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "email": {
+                  "type": "string",
+                  "maxLength": 254,
+                  "format": "email",
+                  "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                },
+                "org": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "organization": {
+                  "type": "object",
+                  "properties": {
+                    "urn": {
+                      "type": "string",
+                      "maxLength": 256,
+                      "pattern": "^urn:admetos:([a-z][a-z0-9-]*[a-z0-9]):([a-z][a-z0-9_]{0,39}):([A-Za-z0-9._~-]{1,128})$"
+                    },
+                    "is": {
+                      "type": "string",
+                      "enum": [
+                        "person",
+                        "organization",
+                        "agent",
+                        "work",
+                        "document",
+                        "thread",
+                        "message",
+                        "meeting",
+                        "run",
+                        "file",
+                        "claim"
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 200
+                    }
+                  },
+                  "required": [
+                    "urn"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "is",
+                "title"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "is": {
+                  "type": "string",
+                  "const": "organization"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "domain": {
+                  "type": "string",
+                  "maxLength": 253
+                }
+              },
+              "required": [
+                "is",
+                "title"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "is": {
+                  "type": "string",
+                  "const": "agent"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "active",
+                    "paused",
+                    "stopped"
+                  ]
+                },
+                "health": {
+                  "type": "string",
+                  "enum": [
+                    "ok",
+                    "degraded",
+                    "failing",
+                    "unknown"
+                  ]
+                },
+                "lastActiveAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                },
+                "platform": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                },
+                "owner": {
+                  "type": "object",
+                  "properties": {
+                    "urn": {
+                      "type": "string",
+                      "maxLength": 256,
+                      "pattern": "^urn:admetos:([a-z][a-z0-9-]*[a-z0-9]):([a-z][a-z0-9_]{0,39}):([A-Za-z0-9._~-]{1,128})$"
+                    },
+                    "is": {
+                      "type": "string",
+                      "enum": [
+                        "person",
+                        "organization",
+                        "agent",
+                        "work",
+                        "document",
+                        "thread",
+                        "message",
+                        "meeting",
+                        "run",
+                        "file",
+                        "claim"
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 200
+                    }
+                  },
+                  "required": [
+                    "urn"
+                  ],
+                  "additionalProperties": false
+                },
+                "spend": {
+                  "type": "object",
+                  "properties": {
+                    "period": {
+                      "type": "string",
+                      "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+                    },
+                    "micros": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "currency": {
+                      "type": "string",
+                      "pattern": "^(credits|[A-Z]{3})$"
+                    }
+                  },
+                  "required": [
+                    "period",
+                    "micros",
+                    "currency"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "is",
+                "title"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "is": {
+                  "type": "string",
+                  "const": "work"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "open",
+                    "active",
+                    "done",
+                    "canceled"
+                  ]
+                },
+                "due": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                },
+                "assignee": {
+                  "type": "object",
+                  "properties": {
+                    "urn": {
+                      "type": "string",
+                      "maxLength": 256,
+                      "pattern": "^urn:admetos:([a-z][a-z0-9-]*[a-z0-9]):([a-z][a-z0-9_]{0,39}):([A-Za-z0-9._~-]{1,128})$"
+                    },
+                    "is": {
+                      "type": "string",
+                      "enum": [
+                        "person",
+                        "organization",
+                        "agent",
+                        "work",
+                        "document",
+                        "thread",
+                        "message",
+                        "meeting",
+                        "run",
+                        "file",
+                        "claim"
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 200
+                    }
+                  },
+                  "required": [
+                    "urn"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "is",
+                "title",
+                "state"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "is": {
+                  "type": "string",
+                  "const": "document"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "excerpt": {
+                  "type": "string",
+                  "maxLength": 500
+                }
+              },
+              "required": [
+                "is",
+                "title"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "is": {
+                  "type": "string",
+                  "const": "thread"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 200
+                }
+              },
+              "required": [
+                "is",
+                "title"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "is": {
+                  "type": "string",
+                  "const": "message"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "author": {
+                  "type": "object",
+                  "properties": {
+                    "urn": {
+                      "type": "string",
+                      "maxLength": 256,
+                      "pattern": "^urn:admetos:([a-z][a-z0-9-]*[a-z0-9]):([a-z][a-z0-9_]{0,39}):([A-Za-z0-9._~-]{1,128})$"
+                    },
+                    "is": {
+                      "type": "string",
+                      "enum": [
+                        "person",
+                        "organization",
+                        "agent",
+                        "work",
+                        "document",
+                        "thread",
+                        "message",
+                        "meeting",
+                        "run",
+                        "file",
+                        "claim"
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 200
+                    }
+                  },
+                  "required": [
+                    "urn"
+                  ],
+                  "additionalProperties": false
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                }
+              },
+              "required": [
+                "is",
+                "title"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "is": {
+                  "type": "string",
+                  "const": "meeting"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "starts": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                },
+                "ends": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                }
+              },
+              "required": [
+                "is",
+                "title"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "is": {
+                  "type": "string",
+                  "const": "run"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "queued",
+                    "running",
+                    "succeeded",
+                    "failed",
+                    "canceled"
+                  ]
+                }
+              },
+              "required": [
+                "is",
+                "title",
+                "state"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "is": {
+                  "type": "string",
+                  "const": "file"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "mediaType": {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "bytes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "is",
+                "title"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "is": {
+                  "type": "string",
+                  "const": "claim"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "open",
+                    "graded"
+                  ]
+                },
+                "due": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                },
+                "outcome": {
+                  "type": "string",
+                  "enum": [
+                    "met",
+                    "missed",
+                    "refuted",
+                    "unevaluable"
+                  ]
+                }
+              },
+              "required": [
+                "is",
+                "title",
+                "state"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "links": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "urn": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^urn:admetos:([a-z][a-z0-9-]*[a-z0-9]):([a-z][a-z0-9_]{0,39}):([A-Za-z0-9._~-]{1,128})$"
+              },
+              "is": {
+                "type": "string",
+                "enum": [
+                  "person",
+                  "organization",
+                  "agent",
+                  "work",
+                  "document",
+                  "thread",
+                  "message",
+                  "meeting",
+                  "run",
+                  "file",
+                  "claim"
+                ]
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "rel": {
+                "type": "string",
+                "enum": [
+                  "from",
+                  "about",
+                  "part_of",
+                  "blocks",
+                  "mentions",
+                  "result_of",
+                  "same_as"
+                ]
+              }
+            },
+            "required": [
+              "urn",
+              "rel"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "viewVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "version": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "revision": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "agentId": {
+          "type": "string",
+          "pattern": "^agt_[A-Za-z0-9_]{8,64}$"
+        }
+      },
+      "required": [
+        "visibility",
+        "object",
+        "links",
+        "viewVersion",
+        "version",
+        "revision"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "visibility": {
+          "type": "string",
+          "const": "restricted"
+        },
+        "audience": {
+          "type": "object",
+          "properties": {
+            "principals": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+              }
+            },
+            "teams": {
+              "maxItems": 32,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^tem_[0-9a-z]{26}$"
+              }
+            }
+          },
+          "required": [
+            "principals",
+            "teams"
+          ],
+          "additionalProperties": false
+        },
+        "object": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "is": {
+                  "type": "string",
+                  "const": "person"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "email": {
+                  "type": "string",
+                  "maxLength": 254,
+                  "format": "email",
+                  "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                },
+                "org": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "organization": {
+                  "type": "object",
+                  "properties": {
+                    "urn": {
+                      "type": "string",
+                      "maxLength": 256,
+                      "pattern": "^urn:admetos:([a-z][a-z0-9-]*[a-z0-9]):([a-z][a-z0-9_]{0,39}):([A-Za-z0-9._~-]{1,128})$"
+                    },
+                    "is": {
+                      "type": "string",
+                      "enum": [
+                        "person",
+                        "organization",
+                        "agent",
+                        "work",
+                        "document",
+                        "thread",
+                        "message",
+                        "meeting",
+                        "run",
+                        "file",
+                        "claim"
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 200
+                    }
+                  },
+                  "required": [
+                    "urn"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "is",
+                "title"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "is": {
+                  "type": "string",
+                  "const": "organization"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "domain": {
+                  "type": "string",
+                  "maxLength": 253
+                }
+              },
+              "required": [
+                "is",
+                "title"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "is": {
+                  "type": "string",
+                  "const": "agent"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "active",
+                    "paused",
+                    "stopped"
+                  ]
+                },
+                "health": {
+                  "type": "string",
+                  "enum": [
+                    "ok",
+                    "degraded",
+                    "failing",
+                    "unknown"
+                  ]
+                },
+                "lastActiveAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                },
+                "platform": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                },
+                "owner": {
+                  "type": "object",
+                  "properties": {
+                    "urn": {
+                      "type": "string",
+                      "maxLength": 256,
+                      "pattern": "^urn:admetos:([a-z][a-z0-9-]*[a-z0-9]):([a-z][a-z0-9_]{0,39}):([A-Za-z0-9._~-]{1,128})$"
+                    },
+                    "is": {
+                      "type": "string",
+                      "enum": [
+                        "person",
+                        "organization",
+                        "agent",
+                        "work",
+                        "document",
+                        "thread",
+                        "message",
+                        "meeting",
+                        "run",
+                        "file",
+                        "claim"
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 200
+                    }
+                  },
+                  "required": [
+                    "urn"
+                  ],
+                  "additionalProperties": false
+                },
+                "spend": {
+                  "type": "object",
+                  "properties": {
+                    "period": {
+                      "type": "string",
+                      "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+                    },
+                    "micros": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "currency": {
+                      "type": "string",
+                      "pattern": "^(credits|[A-Z]{3})$"
+                    }
+                  },
+                  "required": [
+                    "period",
+                    "micros",
+                    "currency"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "is",
+                "title"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "is": {
+                  "type": "string",
+                  "const": "work"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "open",
+                    "active",
+                    "done",
+                    "canceled"
+                  ]
+                },
+                "due": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                },
+                "assignee": {
+                  "type": "object",
+                  "properties": {
+                    "urn": {
+                      "type": "string",
+                      "maxLength": 256,
+                      "pattern": "^urn:admetos:([a-z][a-z0-9-]*[a-z0-9]):([a-z][a-z0-9_]{0,39}):([A-Za-z0-9._~-]{1,128})$"
+                    },
+                    "is": {
+                      "type": "string",
+                      "enum": [
+                        "person",
+                        "organization",
+                        "agent",
+                        "work",
+                        "document",
+                        "thread",
+                        "message",
+                        "meeting",
+                        "run",
+                        "file",
+                        "claim"
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 200
+                    }
+                  },
+                  "required": [
+                    "urn"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "is",
+                "title",
+                "state"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "is": {
+                  "type": "string",
+                  "const": "document"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "excerpt": {
+                  "type": "string",
+                  "maxLength": 500
+                }
+              },
+              "required": [
+                "is",
+                "title"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "is": {
+                  "type": "string",
+                  "const": "thread"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 200
+                }
+              },
+              "required": [
+                "is",
+                "title"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "is": {
+                  "type": "string",
+                  "const": "message"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "author": {
+                  "type": "object",
+                  "properties": {
+                    "urn": {
+                      "type": "string",
+                      "maxLength": 256,
+                      "pattern": "^urn:admetos:([a-z][a-z0-9-]*[a-z0-9]):([a-z][a-z0-9_]{0,39}):([A-Za-z0-9._~-]{1,128})$"
+                    },
+                    "is": {
+                      "type": "string",
+                      "enum": [
+                        "person",
+                        "organization",
+                        "agent",
+                        "work",
+                        "document",
+                        "thread",
+                        "message",
+                        "meeting",
+                        "run",
+                        "file",
+                        "claim"
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 200
+                    }
+                  },
+                  "required": [
+                    "urn"
+                  ],
+                  "additionalProperties": false
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                }
+              },
+              "required": [
+                "is",
+                "title"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "is": {
+                  "type": "string",
+                  "const": "meeting"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "starts": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                },
+                "ends": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                }
+              },
+              "required": [
+                "is",
+                "title"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "is": {
+                  "type": "string",
+                  "const": "run"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "queued",
+                    "running",
+                    "succeeded",
+                    "failed",
+                    "canceled"
+                  ]
+                }
+              },
+              "required": [
+                "is",
+                "title",
+                "state"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "is": {
+                  "type": "string",
+                  "const": "file"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "mediaType": {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "bytes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "is",
+                "title"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "is": {
+                  "type": "string",
+                  "const": "claim"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "open",
+                    "graded"
+                  ]
+                },
+                "due": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                },
+                "outcome": {
+                  "type": "string",
+                  "enum": [
+                    "met",
+                    "missed",
+                    "refuted",
+                    "unevaluable"
+                  ]
+                }
+              },
+              "required": [
+                "is",
+                "title",
+                "state"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "links": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "urn": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^urn:admetos:([a-z][a-z0-9-]*[a-z0-9]):([a-z][a-z0-9_]{0,39}):([A-Za-z0-9._~-]{1,128})$"
+              },
+              "is": {
+                "type": "string",
+                "enum": [
+                  "person",
+                  "organization",
+                  "agent",
+                  "work",
+                  "document",
+                  "thread",
+                  "message",
+                  "meeting",
+                  "run",
+                  "file",
+                  "claim"
+                ]
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "rel": {
+                "type": "string",
+                "enum": [
+                  "from",
+                  "about",
+                  "part_of",
+                  "blocks",
+                  "mentions",
+                  "result_of",
+                  "same_as"
+                ]
+              }
+            },
+            "required": [
+              "urn",
+              "rel"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "viewVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "version": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "revision": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "agentId": {
+          "type": "string",
+          "pattern": "^agt_[A-Za-z0-9_]{8,64}$"
+        }
+      },
+      "required": [
+        "visibility",
+        "audience",
+        "object",
+        "links",
+        "viewVersion",
+        "version",
+        "revision"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "viewVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "version": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "revision": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "agentId": {
+          "type": "string",
+          "pattern": "^agt_[A-Za-z0-9_]{8,64}$"
+        },
+        "visibility": {
+          "type": "string",
+          "const": "deleted"
+        },
+        "links": {
+          "maxItems": 0,
+          "type": "array",
+          "items": {
+            "not": {}
+          }
+        },
+        "audience": {
+          "type": "object",
+          "properties": {
+            "principals": {
+              "maxItems": 0,
+              "type": "array",
+              "items": {
+                "not": {}
+              }
+            },
+            "teams": {
+              "maxItems": 0,
+              "type": "array",
+              "items": {
+                "not": {}
+              }
+            }
+          },
+          "required": [
+            "principals",
+            "teams"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "viewVersion",
+        "version",
+        "revision",
+        "visibility",
+        "links",
+        "audience"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

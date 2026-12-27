@@ -1,14 +1,15 @@
 # Admetos application SDK
 
-**Architecture v1.1 · TypeScript preview 0.9.0 · 27 December 2026**
+**Architecture v1.2 · TypeScript preview 0.9.0 · 27 December 2026**
 
 An app owns a product decision, its records and its tools. Admetos supplies the workspace, identities, installation, gateway, policy, shared object names and event bus. A person and an authorized agent can use the same tool. Each uses their own identity and permissions.
 
-**Start with [Field Notes](quickstart.md).** One installable example defines three typed tools, uses a test issuer, handles an interrupted save and checks delivery across restarts. `npm run demo:agent` exercises a model proposal, trusted review and recovery after a lost reply. `npm run test:owners` exercises a two-file split and optional receipt retirement. `npm run test:ranges` separates two workspaces at the same home. Use `npm run dev` to try calls interactively. The same contract runs through the real in-process Accounts, MCP and Events services. The starter uses a shared notebook to make ownership, concurrency and recovery visible.
+**Start with [Field Notes](quickstart.md).** One installable example defines three typed tools, uses a test issuer, handles an interrupted save and checks delivery across restarts. `npm run demo:agent` exercises a model proposal, trusted review and recovery after a lost reply. `npm run demo:graph` uses a task from another app to draft a note. `npm run test:owners` exercises a two-file split and optional receipt retirement. `npm run test:ranges` separates two workspaces at the same home. Use `npm run dev` to try calls interactively. The same contract runs through the real in-process Accounts, MCP and Events services. The starter uses a shared notebook to make ownership, concurrency and recovery visible.
 
 | If you need to… | Open |
 |---|---|
 | Build an app, connect an agent or generate another project | [Quickstart](quickstart.md) · [Try a local agent](local.md) · [Kit instructions](kit.md) |
+| Connect records across products or use a task title in an agent proposal | [Share a record](shared.md) · [Check Graph reads](graph-checks.md) |
 | Find an installed tool or check a reviewed agent workflow | [Workspace discovery](discovery.md) |
 | Implement the protocol in another runtime | [Application protocol](protocol.md) · [MCP revisions](mcp.md) · [API inventory](api.json) |
 | Size a deployment or change its grouping | [Geometry and capacity](geometry.md) · [Capacity over time](history.md) · [Fleet budgets](fleet.md) · [Ordered ranges](ranges.md) · [Physical owners](owners.md) |
@@ -62,6 +63,8 @@ All three packages are versioned together. JavaScript and TypeScript consumers c
 | `@admetos/sdk/app` | `defineApp`, inferred handlers, discovery, `serveApp`, `routeApp`, principal verification and typed refusals |
 | `@admetos/sdk/mcp` | Optional tools profile of MCP 2026-07-28. Shared wire names live in `@admetos/contracts/mcp-wire`. |
 | `@admetos/sdk/gateway` | Workspace discovery, typed and dynamic calls, approvals, outcome and trace handling |
+| `@admetos/sdk/graph` | `workspaceGraph` for exact cards, bounded agent briefs and relationship pages carrying an untrusted source label |
+| `@admetos/sdk/http` | `readUtf8` for a strict stream and byte ceiling, shared `AdmetosError` and private fetch settings |
 | `@admetos/sdk/discovery` | Browse installed products, search within one app, describe one tool or compare a selected set against a local contract |
 | `@admetos/sdk/agent` | `openAgentTurn` for a bounded host and `openModelTurn` for selected model inputs and outputs. Both require a verified agent and host review. |
 | `@admetos/sdk/signin` | Confidential web authorization code flow, PKCE, browser binding and token verification |
@@ -72,7 +75,7 @@ All three packages are versioned together. JavaScript and TypeScript consumers c
 | `@admetos/sdk/range-pages` | Optional Node maintenance index for a dense, immutable weight source |
 | `@admetos/sdk/owners` | Dedicated SQLite record writers, guarded transactions, a verified on-host split and a retained parent decision |
 | `@admetos/sdk/layouts` | Joint capacity review, costs over time, private layout history and forward-only changes |
-| `@admetos/sdk/storage` · `/records` | Transaction port, in-memory fixture, SQLite adapters, versions, receipts, `commitLog`, prepared keys and bounded retirement |
+| `@admetos/sdk/storage` · `/records` | Transaction port, in-memory fixture, SQLite adapters, versions, complete record views, receipts, `commitLog`, prepared keys and bounded retirement |
 | `@admetos/sdk/outbox` · `/inbox` | Durable publish attempts, dead letters, authenticated webhooks and paged log reads |
 | `@admetos/sdk/alarms` | One alarm per active owner, guarded saves, signed deliveries, bounded maintenance and repair after transfer |
 | Existing SDK entry points | Auth, events, agents, cards, connections, messaging, objects, realtime, safety, tracing, rate limits and other platform clients |

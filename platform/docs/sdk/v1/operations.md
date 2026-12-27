@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Geometry](geometry.md) · [Version policy](versions.md)
 
-**Decision for v1.1** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
+**Decision for v1.2** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
 
 ## Minimum deployment
 
@@ -45,6 +45,19 @@ The SQLite implementation stores rows in `admetos_sdk_v1` with a partial index o
 4. Enable page checks on one reviewed workflow. Monitor call limits, setup duration, descriptor mismatches, unsupported peers and incomplete lists. The gateway can reuse a downstream list for 30 seconds. A full inventory still returns all visible products and makes no snapshot guarantee across chunks.
 
 To roll back, pause workflows requiring the extension before removing gateway support. Keep checks in place when they guard an operation. An intentional switch to individual descriptions requires review of mixed releases. Returning to an older Accounts reader can hide later installations again. The added index can stay during a code rollback.
+
+### Roll out the shared Graph
+
+Readers and publishers can adopt the [shared record profile](shared.md) independently. Prepare the Events database even if initially testing reads alone. The updated ordinary publisher checks the new ownership column.
+
+1. **Prepare the bus.** Rehearse a restore, capacity and migration time with representative data. Apply `0014_record_views.sql` to add the position index, triggers and ownership columns. Then apply `0015_graph_aliases.sql` for reverse lookups. Compare the new and old plans, storage growth, load during index creation and room for retries. The reverse index is optional for correctness.
+2. **Replace all writers.** Upgrade every Events writer that can change an object's card or links, including maintenance and replay paths. A legacy writer can still replace an adopted card. Before enabling a new publisher, check both endpoint version orders, ordinary subjects and that only `/v1/record-views` accepts the marker. A 404, 422 or malformed acknowledgement needs investigation. Never re-send a view as an ordinary event.
+3. **Check read behavior.** Deploy Accounts' live agent grant check, Events' visible identity walk and the gateway's labelled reader. Confirm that removing the last agent grant blocks a new exchange. Allow for existing credentials until expiration. Exercise hidden and bare names, a hidden bridge, a busy record, a page continuation, a truncated brief, an unavailable label store and a response over budget. Keep the ordinary full endpoints working while versions overlap. A new gateway can accept the old full response only within its byte ceiling.
+4. **Select a publication.** Document the retention basis, event types, downstream recipients and every public field. Choose a new subject or migrate the entire subject with its history and pending changes. Complete or reconcile old work before switching. Provision an authorized publisher and a product-level withdrawal procedure. Adding `events:read` to a manifest requires separate installation and agent review.
+5. **Preserve order.** The private `view` position is keyed by workspace and subject across installations. Include it in the record owner's backup, move and repair. New clients must read old record rows. All owners must understand view rows and the scheduled queue. Stop if a revision is missing or a replay conflicts. A stale restore must not reuse an old number.
+6. **Operate and withdraw.** Monitor conflict and refusal counts, oldest pending and dead entry age, delivery lag, projected response sizes, SQL work, cut flags and host refusals. On a permissions incident stop reads and sends at the authority. Reconcile subscribers independently. A delayed deletion cannot retract previous deliveries. To withdraw the feature, pause writers, preserve revisions and retain the upgraded bus and recovery paths. Reverting an adopted subject to legacy ownership requires its own reviewed migration.
+
+See [local measurements](graph-checks.md) for adverse cases. Profile the actual graph sizes and publication volume. A split at a product's owner does not distribute work inside the event log or the Graph database.
 
 ### Publish a reviewed tool policy
 

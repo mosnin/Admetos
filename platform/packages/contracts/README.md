@@ -21,6 +21,7 @@ Schema validation checks shape and selected semantic rules. Validate provenance,
 
 - The existing token, scope, manifest, event, actor, object, policy and delivery contracts remain shared across services. `toolAction` and `argumentsHash` derive the same action for the gateway and product.
 - `@admetos/contracts/mcp-wire` exports shared wire constants independently of the runtime schemas. Use `@admetos/sdk/mcp` for the optional per-request profile.
+- `RecordProjection`, `RecordView` and `recordViewOf` check the opt-in [complete view](../../docs/sdk/v1/shared.md) including its event binding. `GRAPH_LIMITS` and `compareGraphNames` keep the Graph reader and gateway consistent.
 - `CatalogSelection` and `CatalogObservation` describe an optional MCP metadata exchange. `catalogPageDigest` binds selected tool descriptors seen together by the gateway. A comparison cannot replace live product checks.
 - `CellLayout` and `LayoutEntry` describe an immutable revision and a reviewed journal entry. `@admetos/contracts/placement` exposes small dependency-free primitives for routing. Applications can use `geometry` from `@admetos/sdk/geometry` directly.
 - `WorkloadWindow` and `WorkloadReport` describe one complete, ordered capacity review. `FleetWindow` binds a fleet budget and full replacement inventory. `OwnerBinding` and `OwnerSplit` describe a physical record writer and its transition to two children.

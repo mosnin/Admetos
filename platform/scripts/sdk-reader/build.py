@@ -25,6 +25,7 @@ GROUPS = [
         ("overview", "Overview", "README.md"), ("quickstart", "Build an application", "quickstart.md"),
         ("local", "Try a local agent", "local.md"), ("revisions", "MCP revisions", "mcp.md"),
         ("discovery", "Discover workspace tools", "discovery.md"),
+        ("shared", "Share a record", "shared.md"),
         ("kit", "Developer kit", "kit.md"), ("protocol", "Application protocol", "protocol.md"),
     ]),
     ("Scale and operate", [
@@ -40,6 +41,7 @@ GROUPS = [
         ("research", "Research", "research.md"), ("decision", "ADR 0079", "../../adr/" + ADR.name),
         ("experiments", "Test protocols", "experiments.md"), ("verification", "Verification", "verification.md"),
         ("range-checks", "Replay placement decisions", "range-checks.md"),
+        ("graph-checks", "Verify Graph reads", "graph-checks.md"),
         ("versions", "Version history", "versions.md"),
     ]),
 ]
@@ -104,6 +106,9 @@ def chapter(key, path, assets):
         soup.find("p").insert_after(html('<p class="screen"><a href="#lab">Try your own record in the placement lab →</a></p>'))
     if key == "history":
         soup.find("p").insert_after(html(read(HERE / "history.html")))
+    if key == "ranges":
+        soup.find("p").insert_after(html(read(HERE / "ranges.html")))
+        soup.find("h2", string="Price an installation").insert_after(html(read(HERE / "migration.html")))
     if key == "fleet":
         soup.find("p").insert_after(html('<p class="screen"><a href="#lab--rolling">Compare rollout timing in the placement lab →</a></p>'))
     if key == "protocol":
@@ -188,7 +193,8 @@ def render(consumer):
     styles = styles.replace("FONT_DATA", encoded((ASSETS / "assets/fonts/inter-latin-opsz.woff2").read_bytes()))
     data = json.dumps({"api": lib["api"], "assets": assets}, ensure_ascii=True, separators=(",", ":"))
     # The only executable code is local and covered by an exact CSP hash.
-    code = "\n".join([read(ASSETS / "assets/squircles.js"), lib["bundle"], read(HERE / "history.js"), read(HERE / "reader.js")])
+    code = "\n".join([read(ASSETS / "assets/squircles.js"), lib["bundle"], read(HERE / "history.js"),
+                     read(HERE / "ranges.js"), read(HERE / "reader.js")])
     if re.search("</script", code, re.I):
         raise ValueError("Unexpected script end")
     markup = read(HERE / "reader.html")

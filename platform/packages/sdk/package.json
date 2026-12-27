@@ -24,6 +24,7 @@
     "./objects": "./src/objects.ts",
     "./trace": "./src/trace.ts",
     "./headers": "./src/headers.ts",
+    "./http": "./src/http.ts",
     "./ratelimit": "./src/ratelimit.ts",
     "./safety": "./src/safety.ts",
     "./spans": "./src/spans.ts",
@@ -41,6 +42,7 @@
     "./gateway": "./src/gateway.ts",
     "./mcp": "./src/mcp.ts",
     "./discovery": "./src/discovery.ts",
+    "./graph": "./src/graph.ts",
     "./storage": "./src/storage.ts",
     "./records": "./src/records.ts",
     "./outbox": "./src/outbox.ts",
@@ -95,6 +97,10 @@
       "./trace": {
         "types": "./dist/trace.d.ts",
         "default": "./dist/trace.js"
+      },
+      "./http": {
+        "types": "./dist/http.d.ts",
+        "default": "./dist/http.js"
       },
       "./headers": {
         "types": "./dist/headers.d.ts",
@@ -167,6 +173,10 @@
       "./discovery": {
         "types": "./dist/discovery.d.ts",
         "default": "./dist/discovery.js"
+      },
+      "./graph": {
+        "types": "./dist/graph.d.ts",
+        "default": "./dist/graph.js"
       },
       "./storage": {
         "types": "./dist/storage.d.ts",

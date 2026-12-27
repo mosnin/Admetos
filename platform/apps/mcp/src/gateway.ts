@@ -1734,6 +1734,7 @@ export function createGateway(deps: GatewayDeps) {
         graph.neighbours(access.token, urn.data, { depth: BRIEF_DEPTH, limit: BRIEF_NODES }, signal),
       ]);
       if (!node) return fail(`Nothing is known about ${urn.data} in this workspace.`);
+      if (node.urn !== urn.data) throw new Error("Unexpected brief target");
       return ok(assembleBrief(node, around, openUrl) as unknown as Record<string, unknown>);
     } catch (err) {
       log({ event: "mcp.graph_unavailable", org: caller.org.id, op: "brief", reason: reason(err) });

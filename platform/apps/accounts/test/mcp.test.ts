@@ -465,6 +465,31 @@ describe("the gateway's read of the shared graph", () => {
     expect((await graph(w.env, w.gateway, token, { scope: "events:publish" })).json.error).toBe("invalid_scope");
   });
 
+  it("requires the agent's credential and a live graph grant at every exchange", async () => {
+    const w = await world();
+    const earlier = await agentGatewayToken(w);
+    for (const id of ["files", "deals"]) {
+      await register(w.env, manifest({ id, firstParty: true, scopes: [...APP_SCOPES, "events:read"], agentScopes: ["events:read"] }));
+      await w.seed(id);
+    }
+    // The new grant cannot expand the scope of an earlier token.
+    expect((await graph(w.env, w.gateway, earlier)).json.error).toBe("invalid_scope");
+    const token = await agentGatewayToken(w);
+    const db = (await w.env.auth.$context).adapter;
+    const read = () => graph(w.env, w.gateway, token);
+    const allowed = await read();
+    expect(allowed.status, JSON.stringify(allowed.json)).toBe(200);
+    expect(allowed.json.scope).toBe("events:read");
+    await uninstall(db, { orgId: w.acme.id, appId: "files", by: w.acme.owner.id });
+    expect((await read()).status).toBe(200); // Deals still grants it.
+    await uninstall(db, { orgId: w.acme.id, appId: "deals", by: w.acme.owner.id });
+    expect((await read()).json.error).toBe("invalid_scope");
+    // A read in a second org must not restore the first org's permission.
+    await org(w.env, "globex");
+    await w.seed("files", "globex");
+    expect((await read()).json.error).toBe("invalid_scope");
+  });
+
   it("refuses any client but the gateway's, a subject that no longer resolves, and an agent without events:read", async () => {
     const w = await world();
     const member = await personToken(w, w.acme.member);

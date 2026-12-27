@@ -1,6 +1,6 @@
 # 0079 Application SDK, ordered records and stable placement
 
-**Proposed on 26 December 2026.** Amended 27 December. Design [v1.1](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
+**Proposed on 26 December 2026.** Amended 27 December. Design [v1.2](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
 
 ## Context
 
@@ -30,6 +30,9 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 18. **Negotiate at the boundary.** Keep the existing three handshake revisions as the default. Support a separately chosen [per-request MCP tools profile](../sdk/v1/mcp.md). Preserve authentication and action checks on every call, keep application errors distinct from negotiation and never retry a command by changing protocol. Verify the generated and bundled applications through independent clients.
 19. **Refine a home without renaming records.** Keep the v1 coordinate and exact record key. Allow [ordered intervals](../sdk/v1/ranges.md) inside existing prefixes. Preserve prior boundaries under a migration budget. Require both private hops to agree on routing mode, carry every in-flight charge across an admission change and require explicit, permanent storage decisions. Keep the earlier readers and prefix representation. A version 2 interval child requires a mixed reader.
 
+20. **Share a complete view deliberately.** Keep version-only events by default. A [view publisher](../sdk/v1/shared.md) explicitly selects safe fields, an audience and the complete outgoing relationships. Commit the permanent subject revision with the product change. At the bus apply the newest revision atomically with the log insert. A viewer's Graph permissions and the audience for event delivery are separate decisions.
+21. **Use the Graph as labelled context.** Resolve identity only among visible names and bound each seed independently. Preserve the requested URN and refusal semantics across cuts. Pin model context, its source and the write target at the host. A display identity cannot route a change. Keep [query and transfer checks](../sdk/v1/graph-checks.md) alongside the record placement measurements.
+
 ## Alternatives considered
 
 - A new identity, authorization system or agent runtime would duplicate an existing authority and create different paths for first- and third-party products.
@@ -38,6 +41,8 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 - Blind resubmission after a timeout can repeat an effect. A request id or a successful policy decision alone cannot establish what a product wrote.
 - Duplicating every roster at every writer multiplies state and withdrawal work. Private lookups introduce latency and a bounded observation gap. Keep both options explicit.
 - Equal cumulative targets can put more activity on the busiest writer. Minimizing peak globally can change hundreds of millions of position numbers. Keep those calculations distinct from a plan that retains existing boundaries and charges each affected key once.
+- A timestamp cannot order complete replacements in the presence of skew or out-of-order publication. A revision limited to one installation can restart at an existing name. Retain a durable subject counter across installations.
+- Hiding a node after resolving all identities can still reveal a relationship through that node. Apply visibility before traversal and preserve bare references. A current observation never proves that a principal may act.
 - Automatic splitting on instantaneous demand can oscillate and cannot rescue a single hot ordered record. The current planner offers advice against a closed window with stated limits.
 
 ## Consequences and tests

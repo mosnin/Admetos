@@ -45,6 +45,35 @@ export const ObjectLocalId = z.string().regex(/^[A-Za-z0-9._~-]{1,128}$/);
 export const ObjectUrn = z.string().max(256).regex(OBJECT_URN_PATTERN, "urn:admetos:<app>:<kind>:<id>");
 export type ObjectUrn = z.infer<typeof ObjectUrn>;
 
+/**
+ * Shared bounds for Graph v1 and the gateway's admetos_brief tool.
+ * JSON lengths use UTF-16 code units. graphBytes is the byte ceiling for
+ * each Graph response consumed by the gateway, before assembling a brief.
+ */
+export const GRAPH_LIMITS = Object.freeze({
+  identityNames: 32,
+  nodeEvents: 10,
+  openClaims: 10,
+  walkDepth: 3,
+  walkNodes: 200,
+  stepEdges: 500,
+  briefDepth: 2,
+  briefNodes: 60,
+  briefChars: 16_000,
+  graphBytes: 1024 * 1024,
+} as const);
+
+/** Sort previously validated same_as names as Graph and the agent registry do (ADR 0055 and 0067).
+ * This determines a display identity only. Never use it to select a record to mutate.
+ */
+export function compareGraphNames(left: string, right: string): number {
+  const rank = (urn: string) => {
+    const app = parseUrn(urn)?.app;
+    return app === "govern" ? 0 : app === "agents" ? 1 : 2;
+  };
+  return rank(left) - rank(right) || (left < right ? -1 : left > right ? 1 : 0);
+}
+
 export function formatUrn(app: string, kind: string, id: string): ObjectUrn {
   const urn = `urn:admetos:${app}:${kind}:${id}`;
   if (!OBJECT_URN_PATTERN.test(urn) || !Slug.safeParse(app).success) throw new Error(`cannot form an object urn from ${app}/${kind}/${id}`);

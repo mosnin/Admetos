@@ -1,4 +1,4 @@
-import { ADMETOS_ISSUER, EventEnvelope, QuietWatch, appFromSource, appFromType, matchesFilter } from "@admetos/contracts";
+import { ADMETOS_ISSUER, EventEnvelope, QuietWatch, RECORD_VIEW_PATH, RECORD_VIEW_SCHEMA, recordViewOf, canonicalJson, appFromSource, appFromType, matchesFilter } from "@admetos/contracts";
 import { appAudience } from "@admetos/sdk";
 import { parseTraceparent } from "./check.js";
 
@@ -12,7 +12,8 @@ import { parseTraceparent } from "./check.js";
  * observe: it refuses an invalid envelope or one outside the app's namespace
  * with 400, stores one event per (org, idempotency key), and answers a repeat
  * with the first event's id. `failNext(n)` answers the next `n` publishes 503,
- * to make the app retry.
+ * to make the app retry. The separate record-views route also checks valid
+ * complete projections and conflicts. It does not implement Graph reads.
  *
  * `POST <issuer>/oauth2/token` answers a client credentials or refresh token
  * grant as Accounts does, with a short-lived token (`expires_in` 300) the bus
@@ -129,7 +130,7 @@ export function recordingBus(opts: {
   let attempts = 0;
   let created = 0;
 
-  const publish = (body: string, request: number): { status: number; json: unknown } => {
+  const publish = (body: string, request: number, views: boolean): { status: number; json: unknown } => {
     const attempt = attempts++;
     let parsed: unknown;
     try {
@@ -159,12 +160,36 @@ export function recordingBus(opts: {
       const e = EventEnvelope.safeParse(input);
       if (!e.success) return problems.push(`events[${i}]: ${e.error.issues.map((x) => `${x.path.join(".")} ${x.message}`).join(", ")}`);
       if (appFromSource(e.data.source) !== opts.app || appFromType(e.data.type) !== opts.app) return problems.push(`events[${i}]: ${opts.app} may not publish ${e.data.type} from ${e.data.source}`);
+      if (views !== (e.data.dataschema === RECORD_VIEW_SCHEMA) ||
+          (views && !recordViewOf(e.data, opts.app, e.data.orgid))) {
+        return problems.push("Unsupported record view or publication path");
+      }
       events.push(e.data);
     });
     if (problems.length) {
       refusals.push(...problems);
       for (const event of batch) sent.push({ attempt, status: 400, event, request });
       return { status: 400, json: { error: problems.join("; ") } };
+    }
+    if (views) {
+      // Check the entire request before storing any of it. Include its own prefix.
+      const prior = [...stored];
+      for (const e of events) {
+        const conflict = prior.some((p) => {
+          if (p.orgid !== e.orgid) return false;
+          if (p.id === e.id) return p.dataschema !== e.dataschema || p.type !== e.type ||
+            p.subject !== e.subject || p.idempotencykey !== e.idempotencykey ||
+            Date.parse(p.time) !== Date.parse(e.time) || canonicalJson(p.data) !== canonicalJson(e.data);
+          return (e.idempotencykey !== undefined && p.idempotencykey === e.idempotencykey) ||
+            (p.dataschema === RECORD_VIEW_SCHEMA && p.subject === e.subject && p.data!.revision === e.data!.revision);
+        });
+        if (conflict) {
+          refusals.push("record_view_conflict");
+          for (const event of batch) sent.push({ attempt, status: 422, event, request });
+          return { status: 422, json: { error: "record_view_conflict" } };
+        }
+        prior.push(e);
+      }
     }
     const accepted: string[] = [];
     const deduplicated: Record<string, string> = {};
@@ -181,7 +206,7 @@ export function recordingBus(opts: {
       stored.push(e);
       accepted.push(e.id);
     }
-    return { status: 200, json: { accepted, deduplicated } };
+    return { status: 200, json: { accepted, deduplicated, ...(views ? { viewVersion: 1 } : {}) } };
   };
 
   /** The token endpoint's answer to a client credentials or refresh token grant (specs/tokens.md). */
@@ -262,8 +287,9 @@ export function recordingBus(opts: {
     const request = requests.push({ url: req.url, method: req.method, headers, body, deadline: init?.signal != null }) - 1;
     if (mode === "down") throw new TypeError("fetch failed: the conformance bus is down");
     const url = new URL(req.url);
-    if (req.method === "POST" && req.url === `${eventsUrl}/v1/events`) {
-      const { status, json } = publish(body, request);
+    const views = req.url === eventsUrl + RECORD_VIEW_PATH;
+    if (req.method === "POST" && (views || req.url === `${eventsUrl}/v1/events`)) {
+      const { status, json } = publish(body, request, views);
       return Response.json(json, { status });
     }
     if (req.method === "POST" && isTokenEndpoint(url)) {

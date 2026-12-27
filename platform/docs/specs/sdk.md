@@ -6,6 +6,8 @@ Build the local kit from `platform/` with `pnpm install --frozen-lockfile` and `
 
 The [MCP revisions guide](../sdk/v1/mcp.md) describes the optional per-request tools profile, compatibility and rollout. The handshake remains the default.
 
+For a labelled cross-product read, use [`workspaceGraph`](../sdk/v1/shared.md) with one authenticated gateway. A host can pin one optional Graph brief before offering a tool. The linked example also publishes an owner-ordered record view. Check the audience of the original event as well as the Graph.
+
 For deployment geometry, see [prefix groups](../sdk/v1/geometry.md), [ordered records within a home](../sdk/v1/ranges.md) and [reviewed writer migration](../sdk/v1/owners.md). The mixed reader supports v1 and v2 writer decisions on the same v1 coordinate system. The SDK's optional Node page index belongs in a maintenance worker.
 
 | Package | What it is |

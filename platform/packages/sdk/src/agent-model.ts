@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { CLIENT_TOOL_NAME, OperationKey, declaredArguments, type TaintLabel } from "@admetos/contracts";
 import type { AgentTool, AgentTurn, AgentTurnOptions } from "./agent.js";
+import type { ModelBriefOptions } from "./agent-brief.js";
 import type { Submission } from "./attempts.js";
 import {
   freezeJson, validateShape, type Application, type InputOf, type OutputOf, type ToolDefinition, type ToolDefinitions,
@@ -30,7 +31,11 @@ export type ModelView<T extends ToolDefinition> = {
   : { readonly intent: Intent; readonly expose?: never });
 
 export type ModelTurnOptions<T extends ToolDefinitions, K extends AgentTool<T>> =
-  Omit<AgentTurnOptions<K>, "allow"> & { readonly tools: { readonly [N in K]: ModelView<T[N]> } };
+  Omit<AgentTurnOptions<K>, "allow"> & {
+    readonly tools: { readonly [N in K]: ModelView<T[N]> };
+    /** Optional initial Graph read chosen by the host. Consumes one call and requires events:read. */
+    readonly brief?: ModelBriefOptions;
+  };
 
 /** Structurally compatible with a resident ToolSpec. Only these descriptors go to the provider. */
 export interface ModelTool {
@@ -54,6 +59,8 @@ export interface ModelOffer {
 }
 
 export interface ModelTurn<K extends string> {
+  /** Only when requested. Send this JSON as untrusted data, never as model instructions. */
+  readonly context?: { readonly content: string };
   /** Covers time waiting for the model as well as setup and dispatch. */
   readonly signal: AbortSignal;
   /** Offer only the named local tools at this step. Keep the offer itself with the host. */
@@ -155,7 +162,7 @@ export function prepareModelTools<T extends ToolDefinitions, K extends AgentTool
     views.set(name, view);
   }
 
-  function attach(turn: AgentTurn<T, K>, signal: AbortSignal): ModelTurn<K> {
+  function attach(turn: AgentTurn<T, K>, signal: AbortSignal, context?: ModelTurn<K>["context"]): ModelTurn<K> {
     let pending: ModelOffer | undefined, busy = false;
     const used = new Set<string>();
     const close = () => { pending = undefined; turn.close(); };
@@ -232,7 +239,7 @@ export function prepareModelTools<T extends ToolDefinitions, K extends AgentTool
       pending = current;
       return current;
     }
-    return Object.freeze({ offer, signal, status, close });
+    return Object.freeze({ offer, signal, status, close, ...(context ? { context } : {}) });
   }
   return { allow, attach };
 }

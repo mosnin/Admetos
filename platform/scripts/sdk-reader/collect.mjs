@@ -72,16 +72,23 @@ for (const entry of modules) {
   result[entry.path] = symbols.map(describe);
 }
 assert.equal(modules.length, Object.values(inventory.packages).reduce((n, pkg) => n + Object.keys(pkg.exports).length, 0));
-const bundle = await build({
-  stdin: { contents: 'export * from "@admetos/sdk/geometry";export * from "@admetos/sdk/capacity";export { reviewLayoutHistory } from "@admetos/sdk/layouts";', resolveDir: consumer },
-  platform: "browser", format: "iife", globalName: "Placement", target: "es2022", legalComments: "inline",
-  bundle: true, minify: true, write: false, metafile: true,
-});
-const output = Object.values(bundle.metafile.outputs)[0];
-assert.equal(output.imports.length, 0);
-for (const path of Object.keys(output.inputs)) {
-  assert(path === "<stdin>" || path.replaceAll("\\", "/").includes("/node_modules/@admetos/"), "Unexpected placement dependency");
+async function portable(globalName, contents) {
+  const bundle = await build({
+    stdin: { contents, resolveDir: consumer }, globalName,
+    platform: "browser", format: "iife", target: "es2022", legalComments: "inline",
+    bundle: true, minify: true, write: false, metafile: true,
+  });
+  const output = Object.values(bundle.metafile.outputs)[0];
+  assert.equal(output.imports.length, 0);
+  for (const path of Object.keys(output.inputs)) {
+    assert(path === "<stdin>" || path.replaceAll("\\", "/").includes("/node_modules/@admetos/"), "Unexpected placement dependency");
+  }
+  const source = bundle.outputFiles[0].text;
+  assert(bundle.outputFiles[0].contents.length <= 16 * 1024 && !source.includes("</script"), globalName);
+  return source;
 }
-const bundleText = bundle.outputFiles[0].text;
-assert(bundleText.length < 16 * 1024 && !bundleText.includes("</script"));
+const bundleText = [
+  await portable("Placement", 'export * from "@admetos/sdk/geometry";export * from "@admetos/sdk/capacity";export { reviewLayoutHistory } from "@admetos/sdk/layouts";'),
+  await portable("Intervals", 'export { rangeSurvey, rangeDirectory, indexRangeLoads } from "@admetos/sdk/ranges";'),
+].join("\n");
 console.log(JSON.stringify({ api: result, bundle: bundleText, version: inventory.packages["@admetos/sdk"].version }));

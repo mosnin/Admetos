@@ -1,7 +1,7 @@
 import * as z from "zod";
 import {
   AGENT_AUTHORITY_APP, AgentId, MCP_AUDIENCE, MandateId, OperationKey, RecordReceipt, TaintLabel,
-  canonicalJson, parseUrn, toolAction, type PolicyAction,
+  canonicalJson, hasScope, parseUrn, toolAction, type PolicyAction,
 } from "@admetos/contracts";
 import { verifyAgentToken, type AdmetosAuthOptions } from "./auth.js";
 import { commitLog, type ReceiptTool, type Submission } from "./attempts.js";
@@ -10,6 +10,8 @@ import {
 } from "./definition.js";
 import { requireCatalogMatch } from "./discovery.js";
 import { connectGateway, type GatewayOptions, type ToolOutcome } from "./gateway.js";
+import { workspaceGraph } from "./graph.js";
+import { prepareBrief, projectBrief, type BriefSource, type CheckedBrief } from "./agent-brief.js";
 import { prepareModelTools, type ModelTurnOptions, type ModelTurn } from "./agent-model.js";
 import { expectCommit, type ExpectedCommit } from "./receipts.js";
 import type { AtomicStore } from "./storage.js";
@@ -30,6 +32,8 @@ export interface AgentReview {
   readonly action: PolicyAction;
   readonly input: Readonly<Record<string, unknown>>;
   readonly untrusted?: TaintLabel;
+  /** If the host requested Graph context, its exact source remains here even after later reads. */
+  readonly brief?: BriefSource;
   readonly mandate?: string;
   /** Present on a proposed write. Compare with the host's intended action and new version. */
   readonly expected?: ExpectedCommit;
@@ -84,6 +88,7 @@ export async function openAgentTurn<T extends ToolDefinitions, const K extends A
   return (await startTurn(app, options)).turn;
 }
 
+export type { ModelBriefOptions, BriefSource } from "./agent-brief.js";
 export type { ModelTurnOptions, ModelTool, ModelOffer, ModelReplyResult, ModelTurn, ModelView } from "./agent-model.js";
 
 /** Give a model a separate, one-use projection of a reviewed agent turn. */
@@ -91,17 +96,20 @@ export async function openModelTurn<T extends ToolDefinitions, const K extends A
   app: Application<T>, options: ModelTurnOptions<T, K>,
 ): Promise<ModelTurn<K>> {
   const views = prepareModelTools(app, options.tools);
-  const { turn, signal } = await startTurn<T, K>(app, { ...options, allow: views.allow });
-  return views.attach(turn, signal);
+  const brief = options.brief === undefined ? undefined : prepareBrief(options.brief);
+  const { turn, signal, context } = await startTurn<T, K>(app, { ...options, allow: views.allow }, brief);
+  return views.attach(turn, signal, context);
 }
 
 async function startTurn<T extends ToolDefinitions, K extends AgentTool<T>>(
-  app: Application<T>, options: AgentTurnOptions<K>,
-): Promise<{ turn: AgentTurn<T, K>; signal: AbortSignal }> {
+  app: Application<T>, options: AgentTurnOptions<K>, brief?: CheckedBrief,
+): Promise<{ turn: AgentTurn<T, K>; signal: AbortSignal; context?: ModelTurn<K>["context"] }> {
   const { orgId, agentId, slug, issuer, jwks, store, token, permit, signal: parent, traceparent, catalogCheck: check } = options;
   const maximum = boundedInteger(options.maxCalls, 100);
   const duration = boundedInteger(options.durationMs, 120_000);
   const mandate = options.mandate === undefined ? undefined : MandateId.parse(options.mandate);
+  let source: BriefSource | undefined;
+  if (brief && maximum < 2) throw new AdmetosError("invalid_argument");
   let label = options.untrusted === undefined ? undefined : freezeJson(TaintLabel.parse(options.untrusted));
   if (!AgentId.safeParse(agentId).success || typeof orgId !== "string" || !orgId || orgId.length > 128 ||
       typeof token !== "function" || typeof permit !== "function" || typeof store?.transaction !== "function" ||
@@ -133,9 +141,11 @@ async function startTurn<T extends ToolDefinitions, K extends AgentTool<T>>(
     slug, mode: "all", mcp: options.mcp, baseUrl: options.baseUrl, timeoutMs: options.timeoutMs, fetch: options.fetch, onRequest: options.onRequest,
     async token(requestSignal) {
       const raw = await token(requestSignal);
+      let scope: string;
       try {
         if (typeof raw !== "string" || !raw || raw.length > 16_384) throw new Error();
         const claims = await verifyAgentToken(raw, { issuer, jwks, audience: MCP_AUDIENCE });
+        scope = claims.scope;
         const now = Math.floor(Date.now() / 1000);
         if (claims.org.id !== orgId || claims.org.slug !== slug || claims.agent.id !== agentId ||
             claims.app !== AGENT_AUTHORITY_APP || claims.exp <= now || claims.iat > now + 30 || claims.iat >= claims.exp) {
@@ -144,6 +154,7 @@ async function startTurn<T extends ToolDefinitions, K extends AgentTool<T>>(
       } catch {
         throw new AdmetosError("unauthenticated");
       }
+      if (brief && !hasScope(scope, "events:read")) throw new AdmetosError("forbidden");
       ensureLive();
       return raw;
     },
@@ -189,6 +200,7 @@ async function startTurn<T extends ToolDefinitions, K extends AgentTool<T>>(
     ensureLive();
     const request = freezeJson({
       orgId, agentId, input: args, action, untrusted: label, mandate, expected, operation: intent?.idempotencyKey,
+      ...(source ? { brief: source } : {}),
     });
     if (permit(request) !== true) throw new AdmetosError("forbidden");
     ensureLive();
@@ -233,5 +245,15 @@ async function startTurn<T extends ToolDefinitions, K extends AgentTool<T>>(
       });
     },
   });
-  return { turn, signal };
+  if (!brief) return { turn, signal };
+  const context = await run(false, async () => {
+    const before = Date.now();
+    const result = await workspaceGraph(client, { issuer }).brief(brief.urn, { signal, traceparent });
+    const projected = projectBrief(brief, result, before);
+    ensureLive();
+    remember(result.untrusted);
+    source = projected.source;
+    return projected.context;
+  });
+  return { turn, signal, context };
 }

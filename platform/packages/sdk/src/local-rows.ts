@@ -2,7 +2,12 @@
 import * as z from "zod";
 import { GrantRevision, InstallationSnapshot, MemberRole, MembershipVersion, RecordReceipt, TeamIds } from "@admetos/contracts";
 
+export const ViewPosition = z.strictObject({
+  viewVersion: z.literal(1), revision: z.number().int().positive(),
+  installationId: GrantRevision.shape.installationId, version: z.number().int().positive(),
+});
 export const Stored = z.strictObject({
+  viewRevision: ViewPosition.shape.revision.optional(),
   schemaVersion: z.number().int().positive(), version: z.number().int().positive(),
   value: z.record(z.string(), z.unknown()).nullable(),
 });

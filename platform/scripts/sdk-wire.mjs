@@ -69,6 +69,32 @@ add("app-contract.v1", contracts.AppContract, "duplicate local tool", { ...contr
 add("app-contract.v1", contracts.AppContract, "change key on a read", { ...contract, tools: [{ ...local, keyArgument: "id" }] }, true, false);
 add("event", EventEnvelope, "saved record notification", event);
 add("event", EventEnvelope, "unsupported event version", { ...event, specversion: "9.0" }, false);
+
+const pointer = { rel: "about", urn: "urn:admetos:sales:lead:17", is: "person" };
+const published = { viewVersion: 1, version: 1, revision: 9, visibility: "workspace",
+  object: { is: "document", title: "Intro" }, links: [pointer] };
+const restricted = { ...published, visibility: "restricted", audience: {
+  principals: ["agt_helper0001", "usr_member01"], teams: ["tem_00000000000000000000000001"] } };
+const removed = { viewVersion: 1, version: 2, revision: 10, visibility: "deleted", links: [],
+  audience: { teams: [], principals: [] } };
+const recordView = (...row) => add("record-view.v1", contracts.RecordView, ...row);
+recordView("complete visible record", published);
+recordView("complete restricted record", restricted);
+recordView("complete deletion", removed);
+recordView("unpublished nested field", { ...published, object: {
+  is: "work", title: "Send report", state: "open", assignee: { urn: pointer.urn, secret: "omit" } } }, false);
+recordView("missing visibility", { ...published, visibility: undefined }, false);
+recordView("omitted outgoing set", { ...restricted, links: undefined }, false);
+recordView("missing audience", { ...published, visibility: "restricted" }, false);
+recordView("workspace with ignored restriction", { ...restricted, visibility: "workspace" }, false);
+recordView("deletion with a title", { ...removed, object: published.object }, false);
+recordView("deletion with an outgoing link", { ...removed, links: [pointer] }, false);
+recordView("repeated outgoing relation", { ...published, links: [pointer, { ...pointer, title: "Hint" }] }, true, false);
+recordView("unordered audience", { ...restricted, audience: { teams: [], principals: ["usr_b", "usr_a"] } }, true, false);
+recordView("graded claim missing outcome", { ...published, object: { is: "claim", state: "graded", title: "Help" } }, true, false);
+recordView("zero publication revision", { ...restricted, revision: 0 }, false);
+assert.deepEqual(contracts.recordViewOf({ ...event, dataschema: contracts.RECORD_VIEW_SCHEMA,
+  data: published }, appId, orgId), published);
 add("cell-layout.v1", CellLayout, "nonuniform layout", layout);
 add("cell-layout.v1", CellLayout, "past the last cell bit", { ...layout, depth: 25, splits: [] }, false);
 add("cell-layout.v1", CellLayout, "orphaned prefix", { ...layout, splits: ["01"] }, true, false);

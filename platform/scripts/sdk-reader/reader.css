@@ -166,6 +166,44 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
 #matches a span{display:block;color:var(--muted);font-size:.8125rem;line-height:1.4}
 #matches a span:last-child{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 #matches a:focus-visible{background:var(--soft);color:var(--accent)}
+#interval-lab,#migration-lab{margin:1.5rem 0 2rem}
+#interval-lab .fields,#migration-lab .fields{margin-bottom:.875rem}
+#interval-lab .examples{margin:.5rem 0 1.125rem}
+#interval-lab .examples button{white-space:normal}
+.interval-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem 1.25rem;margin-bottom:.875rem}
+#interval-lab .survey,#migration-lab .survey{margin:.875rem 0 1.125rem}
+.interval-controls label span,.ordered-caption,.inspect-record{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:.375rem}
+.interval-controls b,.inspect-record b{font-weight:600;font-variant-numeric:tabular-nums;color:var(--accent)}
+.interval-controls input,.inspect-record input{min-height:1.75rem;margin:0;padding:0;cursor:pointer;accent-color:var(--accent)}
+.ordered-caption{font-size:.78125rem;color:var(--muted)}
+#interval-plot svg{display:block;margin:.5rem 0;height:9rem;width:100%;cursor:crosshair}
+#interval-plot rect{fill:var(--track);stroke:var(--canvas);stroke-width:2;vector-effect:non-scaling-stroke}
+#interval-plot #interval-then rect{fill:var(--edge)}
+#interval-plot #interval-next .picked{fill:var(--accent)}
+#interval-plot #interval-then .picked{fill:var(--muted)}
+#interval-at{stroke:var(--ink);stroke-width:2;vector-effect:non-scaling-stroke;filter:drop-shadow(1px 0 var(--surface))}
+.inspect-record{margin-top:1rem;flex-wrap:wrap}
+#interval-selection{font-size:.875rem;margin:.5rem 0 .75rem;overflow-wrap:anywhere}
+#interval-result,#move-summary{font-weight:470}
+#interval-peak,#move-peak{color:var(--accent)}
+#migration-lab .fields{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
+#migration-lab .interval-controls{grid-template-columns:minmax(0,1fr)}
+#migration-lab .stats{grid-template-columns:1.3fr 1fr .9fr}
+#move-chart .bar-row{grid-template-columns:6rem minmax(0,1fr) 6.5rem}
+#move-chart [hidden]{display:none}
+@media screen and (max-width:36rem){
+ .interval-controls,#migration-lab .fields{grid-template-columns:minmax(0,1fr)}
+ #migration-lab .stats{grid-template-columns:1fr 1fr}
+ #migration-lab .stats>div:first-child{grid-column:1/-1}
+ #move-chart .bar-row{grid-template-columns:1fr 1fr;gap:.375rem}
+ #move-chart .track{grid-column:1/-1;grid-row:2}
+ #interval-plot svg{height:6.5rem}
+}
+@media(forced-colors:active){
+ #interval-plot rect{fill:GrayText!important;stroke:Canvas!important}
+ #interval-plot .picked{fill:Highlight!important}
+ #interval-at{stroke:CanvasText}
+}
 #price-lab{margin:1.75rem 0 2.125rem}
 #price-summary{color:var(--accent);font-weight:530;font-size:.9375rem;margin:1rem 0}
 #price-comparison{display:grid;gap:.25rem;margin:1.125rem 0}
@@ -294,35 +332,39 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
 }
 @media (prefers-reduced-motion:no-preference){button,.primary{transition:transform .1s ease-out}button:not(:disabled):active,.primary:active{transform:scale(.97)}}
 @media (forced-colors:active){button,.primary,.lead{border:1px solid ButtonText!important}a[aria-current]{text-decoration:underline!important}.track i{background:Highlight!important;forced-color-adjust:none}}
-@page{size:A4;margin:18mm 17mm 19mm;@top-left{content:"Admetos   /   Application SDK";font:500 9pt Inter,sans-serif;color:#555560}@top-right{content:"Architecture v1.0";font:400 9pt Inter,sans-serif;color:#555560}@bottom-right{content:counter(page);font:400 9pt Inter,sans-serif;color:#555560}}
+@page{size:A4;margin:18mm 17mm 19mm;@top-left{content:"Admetos   /   Application SDK";font:500 9pt Inter,sans-serif;color:#555560}@top-right{content:"Architecture v1.1";font:400 9pt Inter,sans-serif;color:#555560}@bottom-right{content:counter(page);font:400 9pt Inter,sans-serif;color:#555560}}
 @page:first{@top-left{content:none}@top-right{content:none}@bottom-right{content:none}}
 @media print{
  *{print-color-adjust:exact}
  #rail,.active .screen,.screen,.skip,dialog,.js,.active .js,#sections,.active .chapter.interactive,.chapter.interactive{display:none!important}
  .print,.chapter:not(.interactive),.active .chapter:not(.interactive),#workspace,#columns{display:block!important}
  body{font-size:10pt;line-height:1.48}
- #cover{padding:9mm 0;break-after:page}
+ #cover{padding:3mm 0;break-after:page}
  #cover h1{font-size:30pt;margin:7mm 0}
  #cover p{font-size:12pt;margin:4mm 0}
  #cover .abstract{max-width:135mm;margin:12mm 0;color:var(--muted)}
- #cover div{display:grid;grid-template-columns:1fr 1fr;gap:2mm 10mm;counter-reset:chapter;margin:9mm 0;font-size:11pt}
- #cover div a{counter-increment:chapter;display:flex;align-items:center;border-bottom:1px solid var(--line);padding:2mm 0}
+ #cover div{display:grid;grid-template-columns:1fr 1fr;gap:1mm 10mm;counter-reset:chapter;margin:6mm 0;font-size:10.5pt}
+ #cover div a{counter-increment:chapter;display:flex;align-items:center;border-bottom:1px solid var(--line);padding:1.35mm 0}
  #cover div a::before{content:counter(chapter,decimal-leading-zero);font-size:9pt;color:var(--muted);margin-right:4mm}
  #cover .fine{font-size:9pt;color:var(--muted)}
  #columns{padding:0}
  .chapter{break-before:page}
  #geometry,#experiments,#verification,#overview,#history,#research{line-height:1.42}
  #research td,#research th{padding:4pt}
+ #overview{font-size:9.6pt;line-height:1.35}
+ #overview p,#overview li,#overview ol{margin-top:5pt;margin-bottom:5pt}
  #overview table{line-height:1.32}
+ #owners{font-size:9.65pt;line-height:1.4}
+ #owners td,#owners th{padding:4pt}
  #overview h2{margin:12pt 0 6pt}
- #overview td,#overview th{padding:3pt}
+ #overview td,#overview th{padding:2.5pt;font-size:8.5pt}
  #verification td,#verification th{padding:4pt}
- #kit{font-size:9.6pt;line-height:1.35}
+ #kit{font-size:9.35pt;line-height:1.3}
  #kit pre{line-height:1.35}
  #kit p,#kit li{margin-top:4pt;margin-bottom:4pt}
  #kit .snippet figcaption{display:none}
- #kit h2{margin:12pt 0 6pt}
- #kit .snippet pre{padding:7pt 8pt}
+ #kit h2{font-size:13pt;margin:11pt 0 6pt}
+ #kit .snippet pre{font-size:7.75pt;padding:7pt 8pt}
  h1{font-size:21pt}
  h2{font-size:14pt;margin:18pt 0 7pt}
  h3{font-size:11pt;margin:14pt 0 6pt}

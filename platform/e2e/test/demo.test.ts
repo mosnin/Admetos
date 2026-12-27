@@ -12,14 +12,17 @@ import { importSecretKey } from "@admetos/events/src/secrets.js";
 import { testD1 } from "@admetos/events/test/d1.js";
 import { httpAccounts } from "@admetos/mcp/src/accounts.js";
 import { createGateway, gatewayTokenVerifier } from "@admetos/mcp/src/gateway.js";
+import { httpGraph } from "@admetos/mcp/src/graph.js";
 import { memoryPolicy } from "@admetos/mcp/src/policy.js";
 import { serveApp } from "@admetos/sdk/app";
 import { records } from "@admetos/sdk/records";
+import { linkedExample } from "./sdk-graph.js";
 import { connectGateway } from "@admetos/sdk/gateway";
 import { describeAppTool, installedApps, searchAppTools } from "@admetos/sdk/discovery";
 import { memoryStore } from "@admetos/sdk/storage";
 import { Note, notes, webhook } from "../../packages/conformance/templates/notes/src/contract.js";
 import { createService, createPublisher, registry } from "../../packages/conformance/templates/notes/src/server.js";
+import { linkedNotes } from "../../packages/conformance/templates/notes/src/graph.js";
 import { openNoteTurn } from "../../packages/conformance/templates/notes/src/agent.js";
 import { mcp20260728 } from "@admetos/sdk/mcp";
 import { compareClients } from "./sdk-protocol.js";
@@ -180,11 +183,19 @@ async function world(modern = false) {
   // ---- The gateway, reaching Accounts and the apps' MCP endpoints in process.
   const gatewayLog: Record<string, unknown>[] = [];
   const appsByHost: Record<string, (req: Request) => Promise<Response>> = { "operate.example.com": operateMcp, "stored.example.com": storedMcp };
+  const graphReads: { app: string; orgId: string; role: string; scope: string }[] = [];
   const gateway = createGateway({
     ...(modern ? { mcp: mcp20260728 } : {}),
     origin: MCP_ORIGIN,
     issuer: ISSUER,
     verify: gatewayTokenVerifier({ issuer: ISSUER, jwks }),
+    graph: httpGraph({ eventsUrl: EVENTS_URL, fetch: async (url, init) => {
+      const bearer = new Headers(init?.headers).get("authorization")!.slice(7);
+      const { app, org, scope } = await busVerifier.verifyAccessToken(bearer, ["events:read"]);
+      if (!app) throw new Error("Graph reads use a machine credential");
+      graphReads.push({ app, orgId: org.id, role: org.role, scope });
+      return busFetch(url, init);
+    } }),
     accounts: httpAccounts({ issuer: ISSUER, clientId: gatewayClient.clientId, clientSecret: gatewayClient.clientSecret!, fetch: accountsFetch }),
     fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
       const req = new Request(String(input), init);
@@ -214,7 +225,7 @@ async function world(modern = false) {
     mintAgentToken({ issuer: ISSUER, clientId: govern.clientId, clientSecret: govern.clientSecret!, org, agent: AGENT, resource, fetch: accountsFetch });
 
   return { env, bus, realtime, queued, drainQueue, publishAs, operate, stored, operateLog, storedState, storedSubscribes, gatewayLog, rpc, governMints,
-    register, appsByHost, gateway, jwks, busFetch, accountsFetch, webhooks };
+    register, appsByHost, gateway, jwks, busFetch, accountsFetch, webhooks, graphReads };
 }
 
 /** Beat 1: sign up with email, follow the emailed link, create the org from the console. */
@@ -410,7 +421,23 @@ describe("the demo", () => {
   });
 });
 
+export type DemoWorld = Awaited<ReturnType<typeof world>>;
+
 describe("application SDK", () => {
+  it.each([false, true])("uses a task from another product for one reviewed note and shares only a card (per-request MCP %s)", async modern => {
+    const w = await world(modern);
+    const product = await w.register(linkedNotes.manifest);
+    const owner = await signUpAndCreateOrg(w.env, { name: "Ada", email: "ada@acme.example", org: "Acme", slug: "acme" });
+    await installApp(owner.browser, "govern", "Govern", owner.orgId);
+    await installApp(owner.browser, "operate", "Operate", owner.orgId);
+    await installApp(owner.browser, product.appId, linkedNotes.manifest.name, owner.orgId);
+    const installation = await activeInstallation((await w.env.auth.$context).adapter, owner.orgId, product.appId);
+    await linkedExample(w, {
+      modern, bus: EVENTS_URL, orgId: owner.orgId, agentId: AGENT.id, product, installation: installation!,
+      async withdraw() { expect((await owner.browser.post("/orgs/acme/apps/remove", { app: product.appId })).status).toBe(303); },
+    });
+  }, 20_000);
+
   it.each([false, true])("reports one live agent action with a verified machine publisher (per-request MCP %s)", async modern => {
     const w = await world(modern);
     const product = await w.register(notes.manifest);

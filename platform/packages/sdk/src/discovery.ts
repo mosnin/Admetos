@@ -5,7 +5,8 @@ import {
 } from "@admetos/contracts";
 import { freezeJson, type Application, type ToolDefinitions } from "./definition.js";
 import type { Gateway } from "./gateway.js";
-import { AdmetosError, httpCode, isObject, type CallOptions } from "./transport.js";
+import { failedCoreRead } from "./core-read.js";
+import { AdmetosError, isObject, type CallOptions } from "./transport.js";
 
 type Client = Pick<Gateway, "invoke" | "catalogVersion">;
 type PageCheck = { selection: CatalogSelection; digest: string };
@@ -84,16 +85,7 @@ async function core(client: Client, name: "admetos_search" | "admetos_describe",
         }
       }
       return result.value;
-    case "refused": {
-      const status = result.code >= 400 && result.code <= 599 ? result.code : undefined;
-      throw new AdmetosError(status ? httpCode(status) : "forbidden", true, status, result.retryAfterMs, result.traceId);
-    }
-    case "indeterminate":
-      throw new AdmetosError(result.reason === "gateway" ? "unavailable" : result.reason, true, undefined, undefined, result.traceId);
-    case "tool_error":
-      // Missing, hidden and unavailable are not reliably distinguishable. Never extract a reason from prose.
-      throw new AdmetosError("unavailable", true);
-    default: invalid();
+    default: return failedCoreRead(result);
   }
 }
 

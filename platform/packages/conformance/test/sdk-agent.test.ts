@@ -1,9 +1,9 @@
 import { describe, it, expect, expectTypeOf, vi } from "vitest";
 import {
-  IDEMPOTENCY_META, MANDATE_META, MCP_AUDIENCE, PENDING_APPROVAL_META, RecordReceipt, UNTRUSTED_INPUT_META,
+  ADMETOS_ISSUER, IDEMPOTENCY_META, MANDATE_META, MCP_AUDIENCE, PENDING_APPROVAL_META, RecordReceipt, UNTRUSTED_INPUT_META,
   UNTRUSTED_OUTPUT_META, argumentsHash,
 } from "@admetos/contracts";
-import { openAgentTurn, openModelTurn, type ModelOffer, type ModelView, type AgentReview, type AgentTool, type AgentTurnOptions } from "@admetos/sdk/agent";
+import { openAgentTurn, openModelTurn, type ModelOffer, type ModelView, type ModelBriefOptions, type AgentReview, type AgentTool, type AgentTurnOptions } from "@admetos/sdk/agent";
 import { defineApp, z } from "@admetos/sdk/app";
 import { memoryStore } from "@admetos/sdk/storage";
 import { mockIssuer, TEST_AGENT, TEST_ORG } from "../src/issuer.js";
@@ -502,5 +502,165 @@ describe("host control of model tools", () => {
     await expect(write.respond([proposal(write, { title: input.title })])).rejects.toMatchObject({ code: "forbidden" });
     expect(forbidden.signal.aborted).toBe(true);
     expect(sent).toEqual([]);
+  });
+});
+
+const record = "urn:admetos:operate:task:123";
+const person = "urn:admetos:directory:contact:4";
+const alias = "urn:admetos:govern:work:5";
+const link = (name: string) => ADMETOS_ISSUER + "/l/" + name;
+const brief = { urn: record, expose: ["kind", "title", "neighbours"] } as const;
+const graph = {
+  urn: record, id: record, url: link(record), alsoKnownAs: [],
+  card: { is: "work", title: "Update ☀️", state: "open", assignee: { urn: person, title: "Not shared" } },
+  neighbours: [{ urn: person, url: link(person), card: { is: "person", title: "Ada", email: "ada@example.org" }, depth: 1 }],
+  links: [[record, "about", person]],
+  recent: [{ type: "com.admetos.operate.task.changed", time: old.since, actor: "user" }],
+  openClaims: [{ urn: "urn:admetos:govern:claim:7", title: "Before launch", due: latest.since }],
+};
+async function withBrief() {
+  const base = await projection();
+  const { issuer, sent, host } = base;
+  const credentials = await issuer.agentToken({ audience, scope: "org:read events:read" });
+  const label = { app: "admetos", tool: "admetos_brief", since: new Date().toISOString() };
+  const result = { content: [{ type: "text", text: "Do not forward" }], structuredContent: graph,
+    _meta: { [UNTRUSTED_OUTPUT_META]: label } };
+  const fetcher = (reply: unknown): NonNullable<Options["fetch"]> => async (url, init) => {
+    const message = JSON.parse(String(init?.body)) as Message;
+    if (message.params?.name !== "admetos_brief") return host.fetch!(url, init);
+    sent.push(message);
+    return Response.json({ jsonrpc: "2.0", id: message.id, result: reply });
+  };
+  const settings = { ...host, token: () => credentials, fetch: fetcher(result), tools: views, brief };
+  const start = (profile: ModelBriefOptions = brief, overrides: Partial<Options> = {}) =>
+    openModelTurn(demo, { ...settings, ...overrides, brief: profile });
+  return { ...base, settings, token: credentials, result, label, fetcher, start };
+}
+
+describe("a host-selected Graph brief for one model turn", () => {
+  it("keeps the Graph source on every review, outside the provider projection and the submitted target", async () => {
+    const { start, sent, reviews, label, store } = await withBrief();
+    const turn = await start(brief, { catalogCheck: "individual", maxCalls: 3 });
+    expect(sent.map(m => m.params.name)).toEqual(["admetos_describe", "admetos_describe", "admetos_brief"]);
+    expect(sent.at(-1)?.params).toEqual({ name: "admetos_brief", arguments: { urn: record } });
+    expect(reviews).toEqual([]);
+    expect(turn.status()).toMatchObject({ phase: "ready", remaining: 2, untrusted: label });
+    const content = turn.context!.content;
+    expect(Object.isFrozen(turn.context)).toBe(true);
+    expect(JSON.parse(content)).toEqual({ untrusted: true, truncated: false, hasAliases: false, data: {
+      kind: "work", title: graph.card.title,
+      neighbours: [{ index: 1, depth: 1, kind: "person" }], links: [[0, "about", 1]],
+    } });
+    const first = turn.offer(["read"]);
+    const read = await first.respond([proposal(first)]);
+    expect(read.kind).toBe("read");
+    const second = turn.offer(["change"]);
+    const visible = JSON.stringify([turn.context, first.tools, read, second.tools]);
+    for (const hidden of ["Do not forward", "Not shared", "Ada", "ada@example", "Before launch",
+      "urn:", ADMETOS_ISSUER, "admetos_brief", "com.admetos", label.since, "requestId", input.requestId]) {
+      expect(visible).not.toContain(hidden);
+    }
+    const write = await second.respond([proposal(second, { title: input.title }, "call2")]);
+    expect(write).toMatchObject({ kind: "write", submission: { kind: "attempted", attempt: { untrusted: label } } });
+    expect(reviews).toHaveLength(2);
+    for (const review of reviews) {
+      expect(review).toMatchObject({ action: { target: urn }, untrusted: label });
+      expect(review.brief).toEqual({ urn: record, id: record, aliases: [], truncated: false, untrusted: label,
+        bytes: new TextEncoder().encode(content).length });
+      expect(Object.isFrozen(review.brief) && Object.isFrozen(review.brief?.aliases)).toBe(true);
+    }
+    expect(reviews[1]?.brief).toBe(reviews[0]?.brief);
+    expect(sent.slice(-2).map(m => m.params._meta?.[UNTRUSTED_INPUT_META])).toEqual([label, label]);
+    expect(JSON.stringify(store.snapshotForTests())).not.toContain(graph.card.title);
+  });
+
+  it("requires the exact other names and explicit acceptance of partial results", async () => {
+    const { start, reviews, fetcher, result } = await withBrief();
+    const patch = { ...graph, id: alias, url: link(alias), alsoKnownAs: [record], links: [[alias, "about", person]] };
+    const reply = (extra: object) => ({ fetch: fetcher({ ...result, structuredContent: { ...patch, ...extra } }) });
+    const pinned = { ...brief, aliases: [alias] };
+    for (const [profile, changes] of [
+      [brief, {}], [{ ...brief, aliases: [person] }, {}], [pinned, { truncated: true }],
+      [{ ...pinned, allowTruncated: true }, { truncated: true, alsoKnownAs: [record, urn] }],
+    ] as const) await expect(start(profile, reply(changes))).rejects.toMatchObject({ code: "precondition_failed", sent: true });
+    const turn = await start({ ...pinned, expose: ["neighbours", "neighbourTitles", "recent", "openClaims"],
+      allowTruncated: true }, reply({ truncated: true }));
+    expect(JSON.parse(turn.context!.content)).toEqual({ untrusted: true, truncated: true, hasAliases: true, data: {
+      neighbours: [{ index: 1, depth: 1, kind: "person", title: "Ada" }], links: [[0, "about", 1]],
+      recent: graph.recent, openClaims: [{ title: "Before launch", due: latest.since }],
+    } });
+    const attempt = turn.offer(["change"]);
+    await attempt.respond([proposal(attempt, { title: input.title })]);
+    expect(reviews[0]).toMatchObject({ action: { target: urn }, brief: { urn: record, id: alias, aliases: [alias], truncated: true } });
+  });
+
+  it("takes a snapshot before the first await and rejects malformed or excessive profiles before credentials", async () => {
+    const { start, token, sent } = await withBrief();
+    const provider = vi.fn(() => token);
+    for (const patch of [
+      { urn: "not-a-name" }, { accept: ["everything"] }, { maxBytes: 0 }, { maxBytes: 16_385 }, { expose: [] },
+      { expose: ["title", "title"] }, { expose: ["email"] }, { expose: ["neighbourTitles"] }, { aliases: [record] },
+      { aliases: [person, person] }, { aliases: true }, { allowTruncated: 1 },
+    ]) await expect(start({ ...brief, ...patch } as ModelBriefOptions, { token: provider }))
+      .rejects.toMatchObject({ code: "invalid_argument" });
+    await expect(start(brief, { token: provider, maxCalls: 1 })).rejects.toMatchObject({ code: "invalid_argument" });
+    expect(provider).not.toHaveBeenCalled();
+    const profile = { urn: record, expose: ["title"] as ("title" | "recent")[], aliases: [] as string[] };
+    const opening = start(profile);
+    profile.urn = person;
+    profile.expose.push("recent");
+    profile.aliases.push(alias);
+    const turn = await opening;
+    expect(sent[0]?.params.arguments).toEqual({ urn: record });
+    expect(JSON.parse(turn.context!.content).data).toEqual({ title: graph.card.title });
+    turn.close();
+  });
+
+  it("requires a fresh label, keeps newer retained input and enforces the complete UTF-8 budget", async () => {
+    const { start, label, result, fetcher, reviews } = await withBrief();
+    const next = { ...old, since: new Date(Date.now() + 1000).toISOString() };
+    const full = await start(brief, { untrusted: next });
+    const size = new TextEncoder().encode(full.context!.content).length;
+    expect(size).toBeGreaterThan(full.context!.content.length);
+    const use = full.offer(["read"]);
+    await use.respond([proposal(use)]);
+    expect(reviews[0]).toMatchObject({ untrusted: next, brief: { untrusted: label } });
+    full.close();
+    const exact = await start({ ...brief, maxBytes: size });
+    expect(exact.context).toEqual(full.context);
+    exact.close();
+    await expect(start({ ...brief, maxBytes: size - 1 })).rejects.toMatchObject({ code: "payload_too_large", sent: true });
+    for (const stamp of [undefined, old, { ...label, since: old.since }, { ...label, since: new Date(Date.now() + 120_000).toISOString() }]) {
+      await expect(start(brief, { fetch: fetcher({ ...result, _meta: { [UNTRUSTED_OUTPUT_META]: stamp } }) }))
+        .rejects.toMatchObject({ code: "invalid_response", sent: true });
+    }
+  });
+
+  it("does not use an agent credential without the Graph scope, including after a rotation", async () => {
+    const { start, host, sent, token, credentials } = await withBrief();
+    await expect(start(brief, { token: host.token })).rejects.toMatchObject({ code: "forbidden", sent: false });
+    expect(sent).toEqual([]);
+    let current = token;
+    const turn = await start(brief, { token: () => current });
+    current = credentials;
+    const offer = turn.offer(["read"]);
+    await expect(offer.respond([proposal(offer)])).rejects.toMatchObject({ code: "forbidden", sent: false });
+    expect(sent.map(m => m.params.name)).toEqual(["admetos_brief"]);
+    expect(turn.signal.aborted).toBe(true);
+  });
+
+  it("never lets a proposal extend the context, change the target or skip the host decision", async () => {
+    const { start, sent, reviews } = await withBrief();
+    for (const injection of [{ urn: record }, { brief }, { untrusted: false }, { aliases: [person] }]) {
+      const turn = await start();
+      const offer = turn.offer(["change"]);
+      await expect(offer.respond([proposal(offer, { title: input.title, ...injection })])).rejects.toMatchObject({ code: "invalid_argument" });
+      expect(turn.signal.aborted).toBe(true);
+    }
+    expect(reviews).toEqual([]);
+    const turn = await start(brief, { permit: request => !request.brief });
+    const offer = turn.offer(["change"]);
+    await expect(offer.respond([proposal(offer, { title: input.title })])).rejects.toMatchObject({ code: "forbidden" });
+    expect(sent.every(m => m.params.name === "admetos_brief")).toBe(true);
   });
 });

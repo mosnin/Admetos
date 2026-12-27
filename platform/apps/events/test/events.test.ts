@@ -1142,6 +1142,14 @@ describe("the shared graph", () => {
       expect.objectContaining({ rel: "from", urn: CALL, is: "meeting", title: "Weekly", object: { is: "meeting", title: "Weekly sync" } }),
     ]);
     expect((out.json.outgoing as { object?: unknown }[])[0]!.object).toBeUndefined();
+    expect((await links(`urn=${TASK}&view=full`)).json).toEqual(out.json);
+    const compact = (await links(`urn=${TASK}&view=related`)).json;
+    expect(compact.outgoing).toEqual([
+      { rel: "about", urn: CONTACT, is: "person", title: "Ada", time: at(2) },
+      { rel: "from", urn: CALL, object: { is: "meeting", title: "Weekly sync" }, time: at(2) },
+    ]);
+    expect(compact.next).toEqual(out.json.next);
+    expect((await links(`urn=${TASK}&view=unknown`)).status).toBe(400);
     const back = await links(`urn=${CALL}`);
     expect(back.json.incoming).toEqual([expect.objectContaining({ rel: "from", urn: TASK, object: { is: "work", title: "Send the deck", state: "open" } })]);
     expect(back.json.outgoing).toEqual([]);
@@ -1151,6 +1159,7 @@ describe("the shared graph", () => {
     expect((first.json.outgoing as { urn: string }[]).map((l) => l.urn)).toEqual([CONTACT]);
     expect(first.json.incoming).toBeUndefined();
     const cursor = (first.json.next as { outgoing: string }).outgoing;
+    expect((await links(`urn=${TASK}&view=related&direction=outgoing&limit=1`)).json.next).toEqual(first.json.next);
     const second = await links(`urn=${TASK}&direction=outgoing&limit=1&after=${cursor}`);
     expect((second.json.outgoing as { urn: string }[]).map((l) => l.urn)).toEqual([CALL]);
     expect((second.json.next as { outgoing: string | null }).outgoing).toBeNull();
@@ -1268,6 +1277,27 @@ describe("the Graph: nodes, neighbours, search (ADR 0067)", () => {
     const around = await get(`/v1/graph/neighbours?urn=${CONTACT}`);
     expect(around.json).toMatchObject({ root: MEMBER, truncated: false });
     expect(around.json.edges).toEqual([{ from: TASK, rel: "about", to: MEMBER }]);
+  });
+
+  it("offers a brief projection with the same root names, edge set and cut as the default view", async () => {
+    await seed();
+    const base = `/v1/graph/neighbours?urn=${CONTACT}&depth=2`;
+    for (const limit of [2, 60]) {
+      const path = base + "&limit=" + limit;
+      const regular = (await get(path)).json;
+      expect((await get(path + "&view=full")).json).toEqual(regular);
+      const compact = (await get(path + "&view=brief")).json;
+      expect(compact).toEqual({
+        ...regular,
+        nodes: (regular.nodes as { id: string; depth: number; card?: unknown; urns: string[] }[]).map(
+          ({ id, depth, urns, card }) => depth === 0 ? { id, depth, urns } : { id, depth, card },
+        ),
+      });
+      expect(compact.truncated).toBe(limit === 2);
+      expect((compact.nodes as unknown[])[0]).toEqual({ id: MEMBER, depth: 0, urns: [MEMBER, CONTACT] });
+      expect(JSON.stringify(compact)).not.toContain("Ada Lovelace");
+    }
+    expect((await get(base + "&view=invalid")).status).toBe(400);
   });
 
   it("walks neighbours breadth first, to the depth asked and no further", async () => {
@@ -1525,7 +1555,10 @@ describe("who may read a record in the graph (ObjectAudience)", () => {
     }
     const member = await get("member", `/v1/graph/nodes/${OPEN}`);
     expect((member.json.claims as { urn: string }[]).map((c) => c.urn)).toEqual(["urn:admetos:operate:claim:public1"]);
-    expect((await get("owner", `/v1/graph/nodes/${OPEN}`)).json.claims).toHaveLength(MAX_CLAIMS);
+    const own = await get("owner", `/v1/graph/nodes/${OPEN}`);
+    expect(own.json.claims).toHaveLength(MAX_CLAIMS);
+    expect(own.json.truncated).toBe(true);
+    expect(member.json.truncated).toBeUndefined();
   });
 
   it("does not let restricted neighbours use up a step of the neighbourhood", async () => {
