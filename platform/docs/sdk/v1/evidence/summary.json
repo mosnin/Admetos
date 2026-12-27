@@ -173,6 +173,64 @@
     ],
     "eventsPerClient": 1
   },
+  "retirement": {
+    "beforePayloadBytes": {
+      "backlog": 8408374,
+      "ordinary": 6173238,
+      "prepared": 6763062,
+      "rolling": 1055894
+    },
+    "changes": 8192,
+    "fileBytesBeforeAfterCompact": {
+      "v22.24.0": {
+        "backlog": [
+          15482880,
+          15482880,
+          20480
+        ],
+        "ordinary": [
+          9129984,
+          9129984,
+          7622656
+        ],
+        "prepared": [
+          10579968,
+          10579968,
+          8839168
+        ],
+        "rolling": [
+          2248704,
+          2248704,
+          20480
+        ]
+      },
+      "v24.22.3": {
+        "backlog": [
+          15482880,
+          15482880,
+          20480
+        ],
+        "ordinary": [
+          9129984,
+          9129984,
+          7622656
+        ],
+        "prepared": [
+          10579968,
+          10579968,
+          8839168
+        ],
+        "rolling": [
+          2248704,
+          2248704,
+          20480
+        ]
+      }
+    },
+    "finalRecordsHash": "9f93a949165401feb7c5cd53866f3680f9afa473e30b5205f9a191e2b5fb5ae8",
+    "recordBytes": 5046,
+    "records": 32
+  },
   "routing": {
     "comparisonsPerRuntime": 67108865,
     "lookupRatios": {

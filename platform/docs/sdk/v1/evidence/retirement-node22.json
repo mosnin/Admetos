@@ -1,0 +1,351 @@
+{
+  "experiment": 1,
+  "sdk": "0.9.0",
+  "node": "v22.24.0",
+  "platform": "linux",
+  "arch": "x64",
+  "count": 8192,
+  "subjects": 32,
+  "interval": 128,
+  "hold": 1024,
+  "limit": 128,
+  "start": 1800000000000,
+  "results": [
+    {
+      "policy": "ordinary",
+      "sqlite": "3.54.1",
+      "end": {
+        "items": {
+          "operation": 8192,
+          "record": 32
+        },
+        "rows": 8224,
+        "payloadBytes": 6173238,
+        "pageBytes": 4096,
+        "pages": 2229,
+        "unused": 0,
+        "bytes": 9129984,
+        "recordsHash": "9f93a949165401feb7c5cd53866f3680f9afa473e30b5205f9a191e2b5fb5ae8"
+      },
+      "after": {
+        "items": {
+          "operation": 8192,
+          "record": 32
+        },
+        "rows": 8224,
+        "payloadBytes": 6173238,
+        "pageBytes": 4096,
+        "pages": 2229,
+        "unused": 0,
+        "bytes": 9129984,
+        "recordsHash": "9f93a949165401feb7c5cd53866f3680f9afa473e30b5205f9a191e2b5fb5ae8"
+      },
+      "compact": {
+        "items": {
+          "operation": 8192,
+          "record": 32
+        },
+        "rows": 8224,
+        "payloadBytes": 6173238,
+        "pageBytes": 4096,
+        "pages": 1861,
+        "unused": 0,
+        "bytes": 7622656,
+        "recordsHash": "9f93a949165401feb7c5cd53866f3680f9afa473e30b5205f9a191e2b5fb5ae8"
+      },
+      "retained": 8192,
+      "peak": 8192,
+      "pages": [
+        0
+      ],
+      "total": 0,
+      "rejected": 0,
+      "replayed": 33
+    },
+    {
+      "policy": "prepared",
+      "sqlite": "3.54.1",
+      "end": {
+        "items": {
+          "operation": 8192,
+          "record": 32
+        },
+        "rows": 8224,
+        "payloadBytes": 6763062,
+        "pageBytes": 4096,
+        "pages": 2583,
+        "unused": 0,
+        "bytes": 10579968,
+        "recordsHash": "9f93a949165401feb7c5cd53866f3680f9afa473e30b5205f9a191e2b5fb5ae8"
+      },
+      "after": {
+        "items": {
+          "operation": 8192,
+          "record": 32
+        },
+        "rows": 8224,
+        "payloadBytes": 6763062,
+        "pageBytes": 4096,
+        "pages": 2583,
+        "unused": 0,
+        "bytes": 10579968,
+        "recordsHash": "9f93a949165401feb7c5cd53866f3680f9afa473e30b5205f9a191e2b5fb5ae8"
+      },
+      "compact": {
+        "items": {
+          "operation": 8192,
+          "record": 32
+        },
+        "rows": 8224,
+        "payloadBytes": 6763062,
+        "pageBytes": 4096,
+        "pages": 2158,
+        "unused": 0,
+        "bytes": 8839168,
+        "recordsHash": "9f93a949165401feb7c5cd53866f3680f9afa473e30b5205f9a191e2b5fb5ae8"
+      },
+      "retained": 8192,
+      "peak": 8192,
+      "pages": [
+        0
+      ],
+      "total": 0,
+      "rejected": 0,
+      "replayed": 33
+    },
+    {
+      "policy": "backlog",
+      "sqlite": "3.54.1",
+      "end": {
+        "items": {
+          "operation": 8192,
+          "receipt-retirement": 4096,
+          "record": 32
+        },
+        "rows": 12320,
+        "payloadBytes": 8408374,
+        "pageBytes": 4096,
+        "pages": 3780,
+        "unused": 0,
+        "bytes": 15482880,
+        "recordsHash": "9f93a949165401feb7c5cd53866f3680f9afa473e30b5205f9a191e2b5fb5ae8"
+      },
+      "after": {
+        "items": {
+          "record": 32
+        },
+        "rows": 32,
+        "payloadBytes": 5046,
+        "pageBytes": 4096,
+        "pages": 3780,
+        "unused": 3775,
+        "bytes": 15482880,
+        "recordsHash": "9f93a949165401feb7c5cd53866f3680f9afa473e30b5205f9a191e2b5fb5ae8"
+      },
+      "compact": {
+        "items": {
+          "record": 32
+        },
+        "rows": 32,
+        "payloadBytes": 5046,
+        "pageBytes": 4096,
+        "pages": 5,
+        "unused": 0,
+        "bytes": 20480,
+        "recordsHash": "9f93a949165401feb7c5cd53866f3680f9afa473e30b5205f9a191e2b5fb5ae8"
+      },
+      "retained": 8192,
+      "peak": 8192,
+      "pages": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128
+      ],
+      "total": 8192,
+      "rejected": 66,
+      "replayed": 0
+    },
+    {
+      "policy": "rolling",
+      "sqlite": "3.54.1",
+      "end": {
+        "items": {
+          "operation": 1024,
+          "receipt-retirement": 512,
+          "record": 32
+        },
+        "rows": 1568,
+        "payloadBytes": 1055894,
+        "pageBytes": 4096,
+        "pages": 549,
+        "unused": 37,
+        "bytes": 2248704,
+        "recordsHash": "9f93a949165401feb7c5cd53866f3680f9afa473e30b5205f9a191e2b5fb5ae8"
+      },
+      "after": {
+        "items": {
+          "record": 32
+        },
+        "rows": 32,
+        "payloadBytes": 5046,
+        "pageBytes": 4096,
+        "pages": 549,
+        "unused": 544,
+        "bytes": 2248704,
+        "recordsHash": "9f93a949165401feb7c5cd53866f3680f9afa473e30b5205f9a191e2b5fb5ae8"
+      },
+      "compact": {
+        "items": {
+          "record": 32
+        },
+        "rows": 32,
+        "payloadBytes": 5046,
+        "pageBytes": 4096,
+        "pages": 5,
+        "unused": 0,
+        "bytes": 20480,
+        "recordsHash": "9f93a949165401feb7c5cd53866f3680f9afa473e30b5205f9a191e2b5fb5ae8"
+      },
+      "retained": 1024,
+      "peak": 1152,
+      "pages": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128
+      ],
+      "total": 8192,
+      "rejected": 66,
+      "replayed": 0
+    }
+  ]
+}

@@ -290,6 +290,86 @@ def connectors():
     return dict(clients=list(checks), callsPerClient=9, acceptedPerClient=1, eventsPerClient=1)
 
 
+def retirement():
+    """Recreate all retained payload lengths and the exact ordered record bytes."""
+    n, subjects, hold, step = 8192, 32, 1024, 128
+    start = 1_800_000_000_000
+    org, app = "org_example1", "demo"
+    grant = dict(installationId="00000000-1111-4222-8333-444444444444", revision=7)
+
+    def wire(value):
+        return json.dumps(value, separators=(",", ":"))
+
+    def key(*parts):
+        return wire(["admetos", 1, *parts])
+
+    def subject(i):
+        return "urn:admetos:demo:profile:" + str(i % subjects)
+
+    records = [dict(k=key("record", org, subject(i), grant["installationId"]),
+                    v=wire(dict(schemaVersion=1, version=n//subjects, value=dict(n=i)))) for i in range(n-subjects, n)]
+    records.sort(key=lambda item: item["k"])
+    base = sum(len(item["k"])+len(item["v"]) for item in records)
+    digest = sha256(wire(records).encode()).hexdigest()
+    # Fixed-length synthetic identifiers suffice for byte accounting.
+    sha, receipt_id = "sha256:" + "0"*64, "rec_" + "A"*26
+    permanent, backlog, rolling = base, base, base
+    for i in range(n):
+        name = subject(i)
+        who = dict(kind="agent", id="agt_test0001") if (i//subjects)%2 else dict(kind="person", id="usr_test0001")
+        path = (org, name, who["kind"], who["id"])
+        receipt = dict(receiptVersion=1, id=receipt_id, orgId=org, subject=name, tool="save", principal=who,
+                       argumentsHash=sha, requestHash=sha, version=i//subjects+1, committedAt="2027-01-15T08:00:00.000Z")
+        operation = dict(grant=grant, intent=sha, receipt=receipt)
+        person = who["kind"] == "person"
+        who_queue = key("person-receipts", app, org, who["id"]) if person else ""
+        permanent += len(key("operation", *path, "a"*32)) + len(wire(operation)) + len(who_queue)
+        item = len(key("operation", *path, "a"*104)) + len(wire(dict(operation, retireAt=start+i+hold)))
+        item += len(who_queue) + len(key("receipt-retirements", app))
+        if person:
+            item += len(key("receipt-retirement", *path, "a"*104)) + len(wire(dict(id=receipt_id, at=start+i+hold)))
+        backlog += item
+        if i >= n-hold:
+            rolling += item
+    payloads = dict(ordinary=permanent, prepared=permanent + n*(104-32), backlog=backlog, rolling=rolling)
+    results = {}
+    for version in ("v22.24.0", "v24.22.3"):
+        r = load("retirement-node" + version[1:3])
+        check((r["experiment"], r["sdk"], r["node"], r["platform"], r["arch"]) ==
+              (1, "0.9.0", version, "linux", "x64"), "retention toolchain")
+        check((r["count"], r["subjects"], r["hold"], r["interval"], r["limit"], r["start"]) ==
+              (n, subjects, hold, step, step, start), "receipt population")
+        check([t["policy"] for t in r["results"]] == list(payloads), "retention policies")
+        sizes = {}
+        for trial in r["results"]:
+            policy = trial["policy"]
+            timed, active = policy in ("backlog", "rolling"), policy == "rolling"
+            expected = hold if active else n
+            samples = len(set(range(0, n, 257)) | {n-1})
+            pages = ([0]*(hold//step) if active else []) + ([step]*(n//step) if timed else [0])
+            check(trial["pages"] == pages and trial["total"] == sum(pages) and
+                  trial["retained"] == expected and trial["peak"] == (hold+step if active else n), "sweep counts")
+            check((trial["rejected"], trial["replayed"]) == ((2*samples, 0) if timed else (0, samples)),
+                  "late reuse controls")
+            for stage in ("end", "after", "compact"):
+                measured = trial[stage]
+                cleared = timed and stage != "end"
+                counts = dict(record=subjects)
+                if not cleared:
+                    counts["operation"] = expected
+                    if timed:
+                        counts["receipt-retirement"] = expected//2
+                check(measured["items"] == counts and measured["rows"] == sum(counts.values()), "retained receipts")
+                check(measured["recordsHash"] == digest and measured["payloadBytes"] ==
+                      (base if cleared else payloads[policy]), "independent retention accounting")
+                check(measured["pageBytes"] == 4096 and 0 <= measured["unused"] < measured["pages"] and
+                      measured["bytes"] == 4096*measured["pages"], "SQLite accounting")
+            sizes[policy] = [trial[stage]["bytes"] for stage in ("end", "after", "compact")]
+        results[version] = sizes
+    return dict(changes=n, records=subjects, finalRecordsHash=digest, recordBytes=base,
+                beforePayloadBytes=payloads, fileBytesBeforeAfterCompact=results)
+
+
 def routing():
     """Cross-check all router shapes and replay each timed access sequence independently."""
     before, after = load("workload-joint"), load("workload-compact")
@@ -435,14 +515,14 @@ def main():
     compatibility("compatibility", 17)
     data = dict(evidenceVersion=1, placement=placement(), directory=access(), owners=owners(), delivery=delivery(),
                 handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility(),
-                pythonMcp=connectors(), jointReview=workload(), routing=routing())
+                pythonMcp=connectors(), jointReview=workload(), routing=routing(), retirement=retirement())
     path = BASE / "summary.json"
     output = json.dumps(data, indent=2, sort_keys=True) + "\n"
     if args.check:
         check(path.read_text() == output, "summary drift")
     else:
         path.write_text(output)
-    print("Verified three SDK censuses, independent counts, capacity, 4,096 joint reports, two router comparisons, membership, physical subdivision, bundles, compatibility, two Python clients, nine delivery trials, six receipt bindings and four paired trials.")
+    print("Verified three SDK censuses, independent counts, capacity, 4,096 joint reports, two router comparisons, eight retention trials, membership, physical subdivision, bundles, compatibility, two Python clients, nine delivery trials, six receipt bindings and four paired trials.")
 
 
 if __name__ == "__main__":
