@@ -184,6 +184,8 @@ node "$guide/../../../scripts/sdk-vendor.mjs" "$work/packs/vendor"
   npm test
   node "$guide/../../../scripts/sdk-first-read.mjs" "$work/job-desk" > "$work/first-read.json"
   cmp "$work/first-read.json" "$guide/evidence/first-read.json"
+  node "$guide/../../../scripts/sdk-agent-read.mjs" "$work/job-desk" > "$work/agent-read.json"
+  cmp "$work/agent-read.json" "$guide/evidence/agent-read.json"
 )
 "$create" "$work/offline-notes" --packs "$work/packs" --template notes
 cd "$work/offline-notes"
