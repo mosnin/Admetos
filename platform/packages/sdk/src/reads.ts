@@ -27,7 +27,7 @@ export interface GroupReadOptions<T extends ToolDefinitions, K extends keyof T &
   project(row: Readonly<Row>): OutputOf<T[K]>;
   /** Total callers waiting and inside transactions, 1–4096. Separate from upstream admission. */
   capacity: number;
-  /** Callers per capture, 1–32, up to capacity. Defaults to the smaller of 32 and capacity. */
+  /** Callers per capture, 1–32, up to capacity. Defaults to the smaller of 16 and capacity. */
   size?: number;
   /** Microtask (0) or timer (1–10 ms). A full group always schedules the next microtask. */
   waitMs: number;
@@ -69,7 +69,7 @@ export function groupReads<T extends ToolDefinitions, K extends keyof T & string
   const { app, tool, kind, store, current, load, project, waitMs } = options;
   const capacity = boundedInteger(options.capacity, 4096);
   const limit = Math.min(capacity, 32);
-  const size = options.size === undefined ? limit : boundedInteger(options.size, limit);
+  const size = options.size === undefined ? Math.min(capacity, 16) : boundedInteger(options.size, limit);
   if (waitMs !== 0) boundedInteger(waitMs, 10);
 
   const id = app.manifest.id;
@@ -116,7 +116,7 @@ export function groupReads<T extends ToolDefinitions, K extends keyof T & string
     }
   }
 
-  function observe(g: Group, tx: StoreReader) {
+  function observe(g: Group, tx: StoreReader, denied: Set<Caller>) {
     const view: StoreReader = Object.freeze({ get: tx.get.bind(tx), due: tx.due.bind(tx) });
     const allowed = new Set<Caller>();
     for (const caller of g.callers) {
@@ -125,6 +125,7 @@ export function groupReads<T extends ToolDefinitions, K extends keyof T & string
       const live = GrantRevision.safeParse(sync(current(view, ctx)));
       if (live.success && live.data.installationId === ctx.grant.installationId &&
           live.data.revision === ctx.grant.revision) allowed.add(caller);
+      else denied.add(caller);
     }
     // One check can outlive another caller's permission window. No load if everybody left.
     for (const caller of allowed) if (stopped(caller.ctx)) allowed.delete(caller);
@@ -144,20 +145,29 @@ export function groupReads<T extends ToolDefinitions, K extends keyof T & string
     detach(g);
     inFlight += g.callers.size;
     let result: ReturnType<typeof observe> | undefined;
-    let full = false;
+    let full = false, active = true, attempts = 0;
+    const denied = new Set<Caller>();
     try {
-      const owner = typeof store === "function" ? sync(store(g.point)) : store;
-      result = sync(owner.transaction((tx) => observe(g, tx)));
+      if ([...g.callers].some(({ ctx }) => !stopped(ctx))) {
+        const owner = typeof store === "function" ? sync(store(g.point)) : store;
+        const observation = sync(owner.transaction((tx) => {
+          if (!active || ++attempts !== 1) throw new Error("Expected a single active transaction");
+          return observe(g, tx, denied);
+        }));
+        if (attempts === 1) result = observation;
+      }
     } catch (err) {
       // A shared failure is not another caller's refusal, exception, or data.
       full = err instanceof StoreFull;
     } finally {
+      active = false;
       inFlight -= g.callers.size;
     }
     // Only a successful return from the owner can deliver a value.
     for (const caller of g.callers) {
       const error = stopped(caller.ctx);
       if (error) caller.reject(error);
+      else if (denied.has(caller)) caller.reject(forbidden());
       else if (!result) caller.reject(full ? busy() : new Error("Grouped read failed"));
       else if (!result.allowed.has(caller)) caller.reject(forbidden());
       else if (result.answer === null) caller.reject(new ToolRefusal("not_found"));

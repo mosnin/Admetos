@@ -4,7 +4,7 @@ import { webhookInbox, type InboxOptions } from "@admetos/sdk/inbox";
 import { lifecycle } from "@admetos/sdk/lifecycle";
 import type { mcp20260728 } from "@admetos/sdk/mcp";
 import type { ServiceMetric } from "@admetos/sdk/metrics";
-import { groupReads } from "@admetos/sdk/reads";
+import type { groupReads } from "@admetos/sdk/reads";
 import { sameGrant } from "@admetos/sdk/records";
 import type { AtomicStore, StoreReader, Transaction } from "@admetos/sdk/storage";
 import { jobs, Status, webhook } from "./contract.js";
@@ -17,7 +17,7 @@ export interface Host extends VerifierOptions {
   store: AtomicStore;
   admission?: AdmissionPort;
   /** Opt in only if every permitted reader sees precisely the same fields. */
-  grouping?: { capacity: number; size?: number; waitMs: number };
+  grouping?: { groupReads: typeof groupReads; capacity: number; size?: number; waitMs: number };
   mcp?: typeof mcp20260728;
   onService?: (event: ServiceMetric) => void;
   lookup: InboxOptions["lookup"];
@@ -34,7 +34,7 @@ export function createService({ store, lookup, permit, read, erase, grouping, ..
     const grant = access.authorize(tx, request);
     return grant && permit(tx, request) === true ? grant : null;
   };
-  const group = grouping && groupReads({
+  const group = grouping?.groupReads({
     ...grouping, app: jobs, tool: "status", kind: "job", store, current, load: read,
     project: row => ({ urn: row.urn, state: row.state, version: row.version }),
   });

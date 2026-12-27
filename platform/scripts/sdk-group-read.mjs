@@ -17,6 +17,7 @@ const installed = name => {
   return import(pathToFileURL(path).href);
 };
 const { admission, homeOf } = await installed("@admetos/sdk/geometry");
+const { groupReads } = await installed("@admetos/sdk/reads");
 const { memoryStore, sqliteStore } = await installed("@admetos/sdk/storage");
 const { appAudience } = await installed("@admetos/sdk/auth");
 const { mockIssuer, TEST_AGENT, TEST_ORG, orgClaim } = await installed("@admetos/conformance");
@@ -56,7 +57,7 @@ const idle = { waiting: 0, groups: 0, inFlight: 0, closed: false };
 const marker = "internal product bytes";
 const ids = [target, other, ...Array.from({ length: 126 }, (_,i) => profile("other" + String(i).padStart(3,"0")))];
 
-function shape(n, pattern, i) {
+function shape(pattern, i) {
   const index = pattern === "overflow" ? i+10 : pattern === "unique" ? i : pattern === "pair" ? i % 2 :
     pattern === "skew" && i % 2 ? 1 + (i >> 1) : 0;
   const actor = pattern === "workspaces" && i % 3 === 0 ? "other" : i % 2 ? "agent" : "person";
@@ -92,7 +93,7 @@ function fixture(base, calls, setup, size, wait, limits = {}) {
   const control = admission({ total: 256, perWorkspace: 256, perCell: limits.gate ?? 256 });
   const host = createService({
     issuer: authority.issuer, jwks: authority.jwks, lookup: () => null, erase() {},
-    ...(size ? { grouping: { size, waitMs: wait, capacity: limits.queue ?? 256 } } : {}),
+    ...(size ? { grouping: { groupReads, size, waitMs: wait, capacity: limits.queue ?? 256 } } : {}),
     admission: control,
     onService(event) {
       if (event.phase === "reserve") account.admission++;
@@ -106,7 +107,7 @@ function fixture(base, calls, setup, size, wait, limits = {}) {
         account.transactions++;
         return base.transaction(tx => {
           const result = work({ ...tx, get(key) { account.gets++; return tx.get(key); } });
-          if (change === "fail" && account.loads) throw new Error(marker);
+          if ((change === "fail" || change === "denyFail") && account.loads) throw new Error(marker);
           return result;
         });
       },
@@ -158,7 +159,7 @@ function fixture(base, calls, setup, size, wait, limits = {}) {
       if (change==="replace" || change==="refresh") {
         const i = installation(first);
         access.install(tx, { ...i, expectedRevision: 1, ...(change==="replace" ? {accountsId: "ins_new12345"} : {}) });
-      } else if (change==="deny" || change==="all") {
+      } else if (change==="deny" || change==="denyFail" || change==="all") {
         tx.put(change==="all" ? "app/denyAll" : "app/deny","agent");
       } else if (change==="edit" || change==="later") {
         const p=position({ orgId: first, installationId: entries.get(first), urn: target });
@@ -182,11 +183,11 @@ const controlCases = [
   ...["pair","unique","skew","workspaces"].map(pattern => ({ n: 64, pattern })),
   { n: 32, step: 1 }, { n: 32, step: 4 }, { n: 32, step: 16 }, { n: 32, step: 16, change: "later" },
 ];
-const variations = ["edit","deny","all","cancel","refresh","replace","absent","binding","fail","close"];
+const variations = ["edit","deny","all","cancel","refresh","replace","absent","binding","fail","denyFail","close"];
 
 async function run(base, scenario, size) {
   const { n, step = n, pattern = "one", change = "none", queue, gate } = scenario;
-  const calls = Array.from({length:n},(_,i) => shape(n,pattern,i));
+  const calls = Array.from({length:n},(_,i) => shape(pattern,i));
   const f = fixture(base, calls, { change, width: 1024 }, size, 5, { queue, gate });
   const rows = [];
   const waiting = [];
@@ -229,9 +230,9 @@ async function run(base, scenario, size) {
     const limit = queue ?? gate;
     assert.deepEqual(outcomes, { ok: limit, [gate ? "429" : "capacity_exhausted"]: n-limit });
   } else for (let i=0;i<n;i++) {
-    const code = (change==="deny" && i%2) || ["all","refresh","replace"].includes(change) ? "forbidden" :
+    const code = (["deny","denyFail"].includes(change) && i%2) || ["all","refresh","replace"].includes(change) ? "forbidden" :
       change==="cancel" && i===0 ? "504" : change==="absent" ? "not_found" :
-      ["binding","fail"].includes(change) ? "500" : change==="close" ? "capacity_exhausted" : "ok";
+      ["binding","fail","denyFail"].includes(change) ? "500" : change==="close" ? "capacity_exhausted" : "ok";
     assert.equal(rows[i].outcome,code,change+" "+i);
   }
   const ordered = item => Object.fromEntries(Object.entries(item).sort());
@@ -257,7 +258,7 @@ async function elapsed(storage) {
   const rows=[];
   const policies = [[0,0],[32,0],[8,2],[32,2],[32,8]];
   for (const width of [1024,65536]) for (const n of [1,8,64]) {
-    const calls = Array.from({ length:n },(_,i) => shape(n,"one",i));
+    const calls = Array.from({ length:n },(_,i) => shape("one",i));
     const sessions=[];
     for (const [size,wait] of policies) {
       const db = storage==="memory" ? null : new DatabaseSync(join(temporary,[width,n,size,wait].join("-")+".db"));
@@ -311,7 +312,14 @@ try {
     report.rows[storage] = wall ? await elapsed(storage) : await logical(storage);
   }
   if (!wall) assert.deepEqual(report.rows.memory,report.rows.sqlite);
-  console.log(JSON.stringify(report,null,2));
+  const { rows, ...header } = report;
+  console.log(JSON.stringify(header).slice(0,-1)+',"rows":{');
+  for (const storage of ["memory","sqlite"]) {
+    console.log((storage==="sqlite" ? "," : "")+JSON.stringify(storage)+":[");
+    console.log(rows[storage].map(row => JSON.stringify(row)).join(",\n"));
+    console.log("]");
+  }
+  console.log("}}");
 } finally {
   rmSync(temporary,{ recursive:true,force:true });
 }
