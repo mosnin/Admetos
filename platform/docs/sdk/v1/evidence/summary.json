@@ -169,6 +169,144 @@
     "missed": 236,
     "windows": 12500
   },
+  "gateDemand": {
+    "distinctWorkspaces": {
+      "million": {
+        "available": 1000,
+        "kind": "fits",
+        "minimum": 2,
+        "peak": {
+          "perCell": 306,
+          "perWorkspace": 1,
+          "total": 1000000
+        },
+        "required": {
+          "perCell": 2,
+          "perWorkspace": 1,
+          "total": 1
+        }
+      }
+    },
+    "scenarios": {
+      "billion": {
+        "review": {
+          "available": 1000,
+          "kind": "fits",
+          "minimum": 1000,
+          "peak": {
+            "perCell": 20000000,
+            "perWorkspace": 10000000,
+            "total": 1000000000
+          },
+          "required": {
+            "perCell": 200,
+            "perWorkspace": 1000,
+            "total": 1000
+          }
+        },
+        "rows": 100,
+        "slots": 0,
+        "used": 1000
+      },
+      "burst": {
+        "review": {
+          "available": 293,
+          "kind": "fits",
+          "minimum": 293,
+          "peak": {
+            "perCell": 132,
+            "perWorkspace": 156,
+            "total": 150000
+          },
+          "required": {
+            "perCell": 33,
+            "perWorkspace": 3,
+            "total": 293
+          }
+        },
+        "rows": 12500,
+        "slots": 150000,
+        "used": 293
+      },
+      "cycle": {
+        "review": {
+          "available": 2,
+          "kind": "fits",
+          "minimum": 2,
+          "peak": {
+            "perCell": 2,
+            "perWorkspace": 2,
+            "total": 65536
+          },
+          "required": {
+            "perCell": 2,
+            "perWorkspace": 2,
+            "total": 2
+          }
+        },
+        "rows": 65536,
+        "slots": 0,
+        "used": 2
+      },
+      "five": {
+        "review": {
+          "available": 1,
+          "kind": "fits",
+          "minimum": 1,
+          "peak": {
+            "perCell": 5,
+            "perWorkspace": 5,
+            "total": 5
+          },
+          "required": {
+            "perCell": 1,
+            "perWorkspace": 1,
+            "total": 1
+          }
+        },
+        "rows": 5,
+        "slots": 5,
+        "used": 1
+      },
+      "greedy": {
+        "review": {
+          "available": 2,
+          "kind": "fits",
+          "minimum": 2,
+          "peak": {
+            "perCell": 4,
+            "perWorkspace": 4,
+            "total": 6
+          },
+          "required": {
+            "perCell": 2,
+            "perWorkspace": 2,
+            "total": 2
+          }
+        },
+        "rows": 3,
+        "slots": 6,
+        "used": 2
+      }
+    },
+    "search": {
+      "batches": 3432,
+      "byMinimum": [
+        36,
+        2350,
+        25108,
+        31442,
+        25316,
+        11592,
+        11484,
+        16224
+      ],
+      "digest": "9e47462d74842b8e97b360d2a385d3f822962ef9bbe212a16a41ccbbfefc3ed3",
+      "size": 7,
+      "slots": 756756,
+      "tested": 123552
+    }
+  },
   "generatedImports": {
     "candidate": {
       "agent": 222279,
@@ -322,6 +460,7 @@
   "offlineBundleBytes": {
     "agent": 187703,
     "app": 218516,
+    "demand": 7338,
     "discovery": 142761,
     "gateway": 138015,
     "gatewayWithMcp": 141978,

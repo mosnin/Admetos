@@ -113,6 +113,8 @@ assert.deepEqual({ ...run, change: registration.beforeWeb }, replay(process.argv
 assert.deepEqual({ change, registration }, JSON.parse(readFileSync(process.argv[4], "utf8")));
 JS
 # Check fleet envelopes and the capacity timeline independently of timing and memory.
+node "$guide/../../../scripts/sdk-demand.mjs" "$work/field-notes" --small > "$work/demand.json"
+python3 -IBS "$guide/../../../scripts/sdk-demand.py" --check "$work/demand.json"
 node "$guide/../../../scripts/sdk-fleet.mjs" "$work/field-notes" > "$work/fleet.json"
 node "$guide/../../../scripts/sdk-history.mjs" "$work/field-notes" > "$work/history.json"
 node --input-type=module - "$guide/evidence/fleet-node22.json" "$work/fleet.json" \
