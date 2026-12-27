@@ -323,7 +323,7 @@ for (const [driver, open] of Object.entries(drivers)) describe("independent writ
     cached.transaction(tx => { for (let i = 0; i < 98; i++) tx.delete(agent(String(i))); });
     const stop = stopTransfer(db, plan);
     const send = exchange(stop);
-    const once = await copyTransfer(db, stop, "left", send, { maxPages: 1 });
+    const once = await copyTransfer(db, stop, "left", send, { maxPages: 1, rowsPerPage: 32 });
     expect(once).toMatchObject({ complete: false, trims: 1, pages: 0, scanned: 0 });
     expect(image(target(plan.left))).toHaveLength(66);
     const reports = await copy(stop);
@@ -498,7 +498,7 @@ for (const [driver, open] of Object.entries(drivers)) describe("independent writ
     db.exec("PRAGMA synchronous=FULL");
     const stopped = stopTransfer(db, plan);
     const send = exchange(stopped);
-    for (const options of [{ maxPages: 0 }, { maxPages: 4097 }, { ...many, rowsPerPage: 33 }, { ...many, rowsPerPage: -1 }]) {
+    for (const options of [{ maxPages: 0 }, { maxPages: 4097 }, { ...many, rowsPerPage: 1025 }, { ...many, rowsPerPage: -1 }]) {
       await expect(copyTransfer(db, stopped, "left", send, options)).rejects.toThrow(/bounded/);
     }
     target(plan.left).exec("PRAGMA journal_mode=WAL");
@@ -507,6 +507,87 @@ for (const [driver, open] of Object.entries(drivers)) describe("independent writ
       receiveTransfer(target(plan.left), plan.left, stopped, request), many)).rejects.toThrow(OwnerUnavailable);
     cancelTransfer(db, stopped);
     expect(cached.transaction(tx => tx.get(record(a)))).toBe(row(1));
+  });
+
+  it("retains individual tuples in a changed window, independently verifies the positions and refuses stale patches", async () => {
+    const { db, cached, split } = setup();
+    const { plan, copy, exchange, target, finish } = split();
+    cached.transaction(tx => { for (let n=0; n<300; n++) tx.put(agent(String(n).padStart(3, "0")), "A"); });
+    // The live image and the stopped pass need not use the same page width.
+    await copy(plan, 31);
+    cached.transaction(tx => {
+      tx.delete(agent("000"));
+      tx.put(agent("232"),"B");
+      tx.put(agent("300"),"C");
+    });
+    const expected = image(db);
+    const stop = stopTransfer(db, plan);
+    const send = exchange(stop);
+    const seen: TransferRequest[] = [];
+    const hold: TransferExchange = async (slot, request) => {
+      if (request.kind === "patch") {
+        seen.push(wire(request));
+        throw new Error("paused before patch");
+      }
+      return send(slot,request);
+    };
+    await expect(copyTransfer(db, stop, "left", hold, many)).rejects.toThrow(/paused/);
+    const patch = seen[0]!;
+    if (patch.kind !== "patch") throw Error("Expected a patch");
+    expect(patch.rows).toHaveLength(300);
+    expect(patch.rows[0]).toBe(1);
+    expect(patch.rows[231]).toEqual([agent("232"), "B", null, null]);
+    expect(patch.rows.at(-1)).toEqual([agent("300"), "C", null, null]);
+    const file = target(plan.left);
+    const initial = image(file);
+    for (const take of [0,2,301,-1]) {
+      const rows = [take, ...patch.rows.slice(1)];
+      expect(() => receiveTransfer(file, plan.left, stop, { ...patch, rows })).toThrow();
+      expect(image(file)).toEqual(initial);
+    }
+    // A valid position alone is insufficient. The basis can change between the two calls.
+    const substitute = (v: string) => file.prepare("UPDATE admetos_sdk_v1 SET v=? WHERE k=?").run(v, agent("001"));
+    substitute("Z");
+    expect(() => receiveTransfer(file, plan.left, stop, patch)).toThrow(/mismatch/);
+    substitute("A");
+    const done = await copyTransfer(db, stop, "left", send, many);
+    expect(done).toMatchObject({ complete: true, pages: 1, sentRows: 2, reusedRows: 298 });
+    expect(() => receiveTransfer(file, plan.left, stop, patch)).toThrow(/window/);
+    expect(image(file)).toEqual(expected);
+    const other = await copyTransfer(db, stop, "right", send, { ...many, strategy: "compare", rowsPerPage: 1024 });
+    expect(other).toMatchObject({ complete: true, pages: 1, sentRows: 300, reusedRows: 0 });
+    await finish(stop);
+    expect(image(target(plan.right))).toEqual(expected);
+  });
+
+  it("keeps bounded positions across a lost patch response and accepts a direct replacement on another side", async () => {
+    const { db, cached, split } = setup();
+    const { plan, copy, exchange, target, finish } = split();
+    cached.transaction(tx => { for (let i = 0; i < 1050; i++) tx.put(record(i), row(i)); });
+    const before = await copy(plan, 1024);
+    expect(before.map(r => r.pages)).toEqual([2,2]);
+    cached.transaction(tx => tx.put(record(a),row(3)));
+    // Put a change at the very start of primary key order as well.
+    cached.transaction(tx => tx.put(agent("first"), "grant"));
+    const stop = stopTransfer(db, plan);
+    const send = exchange(stop);
+    let patched = 0;
+    const lose: TransferExchange = async (slot, packet) => {
+      const result = await send(slot, packet);
+      expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(65536);
+      if (packet.kind === "patch" && !patched++) throw Error("lost patch");
+      return result;
+    };
+    await expect(copyTransfer(db, stop, "left", lose, { maxPages: 1, rowsPerPage: 1024 })).rejects.toThrow("lost patch");
+    const left = await copyTransfer(db, stop, "left", send, { maxPages: 1, rowsPerPage: 64 });
+    expect(left).toMatchObject({ complete: true, pages: 1, scanned: 1052 });
+    const right = await copyTransfer(db, stop, "right", send, { maxPages: 10, rowsPerPage: 256, strategy: "replace" });
+    expect(right.sentRows).toBe(stop.right.rows);
+    const decision = await finish(stop);
+    expect(openWriter(target(plan.left), decision.left).transaction(tx => tx.get(record(a)))).toBe(row(3));
+    for (const side of sides) {
+      expect(openWriter(target(plan[side]), decision[side]).transaction(tx => tx.get(agent("first")))).toBe("grant");
+    }
   });
 });
 

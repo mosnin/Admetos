@@ -2050,8 +2050,8 @@
         "subscriptions.d.ts": "bc16d018db943ac1c40fd35a53ad5c7a4d53bb95d27055c903c0e04197692ff2",
         "trace.d.ts": "84cb4d8f54a8b6e523b9abc848e726ce69368a297eec2d260b9f48665fe1d438",
         "transfer-facts.d.ts": "d7ac0a5d7a499305fd206e68105e13f9c59cb901f9a8c6196a0edc1a0ef52dc8",
-        "transfer-image.d.ts": "d822c28b3dca676aa0f7c9e361b6a255e3d2e0b14f5051893b6aa475d572a336",
-        "transfer-page.d.ts": "692da7bf2c6139c03925b61856799a9150846f6b5215e4594b35e58afad6cc42",
+        "transfer-image.d.ts": "959f3cd492e5814880687ecc0675b204dbd29ede07831b84e9f8fd746c899831",
+        "transfer-page.d.ts": "8872f710c6d753be1d1ff11ad23c51868bfe2661b7a787ff035989cccb564ea5",
         "transfer-target.d.ts": "ee57fde4df3cd69eeae5e5814723852bb949066753c043ccf05bfe26b51477f7",
         "transport.d.ts": "f89fc650320f7496f389f724a1dabb3ee2c3cbed2a1d8fdbca00002e9e383e44",
         "version.d.ts": "11b77ff0388876e8fe45b9e353581715b6ee3b5073cd9c25d601826833d24b4b",
@@ -2059,7 +2059,7 @@
         "web.d.ts": "07d590e2e6bd8b3976dcbd3cc20d71fcf77122e384d02f87e97571f3765e7d55",
         "webhooks.d.ts": "23b0dba8a0b5bc6505178a8987d5588507206414d783adb8a3b2e4f4493ffd44",
         "workload.d.ts": "154aedfe022092c37091da8a2f1881dab738bcb6d1adedc9d1f4f90d3b447019",
-        "writer-transfer.d.ts": "a32538e76175407dedde20a72e78f3cfa1fcfcaa6e894d6aa5c936d3e013a7f7"
+        "writer-transfer.d.ts": "89538294ebc848db54f952048da53c64296deba0b51afd9f00587bfe5a6c8ee5"
       }
     },
     "@admetos/conformance": {

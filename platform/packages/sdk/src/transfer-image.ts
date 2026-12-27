@@ -22,6 +22,11 @@ export function rowBytes([key, value, queue]: TransferRow) {
   return Buffer.byteLength(key) + Buffer.byteLength(value) + (queue === null ? 0 : Buffer.byteLength(queue));
 }
 
+/** A hint about one exact tuple. It cannot certify a window or authorize a release. */
+export function reference(row: TransferRow) {
+  return createHash("sha256").update("admetos.writer-row/1\n").update(JSON.stringify(row)).digest("base64url");
+}
+
 export function image() {
   let rows = 0, bytes = 0;
   const hash = createHash("sha256").update("admetos.writer-transfer/1\n");

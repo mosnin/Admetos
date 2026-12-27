@@ -11,9 +11,9 @@ import type { SQLiteConnection as DB } from "./storage.js";
 import {
   child, decision, digest, equal, idSchema, stopSchema, type StoppedTransfer, type TransferPlan, type TransferSide,
 } from "./transfer-facts.js";
-import { fingerprint, image, local, metadata, sideOf, tuple, verifyTarget, type TransferRow } from "./transfer-image.js";
+import { fingerprint, image, local, metadata, reference, sideOf, tuple, verifyTarget, type TransferRow } from "./transfer-image.js";
 import {
-  advance, before, checked, cursorSchema, maximumRows, payloadLimit, requestSchema, sessionSchema, startCursor,
+  advance, before, checked, cursorSchema, payloadLimit, requestSchema, sessionSchema, startCursor,
   type TransferAddress, type TransferReply, type TransferWindow,
 } from "./transfer-page.js";
 
@@ -70,47 +70,59 @@ function start(db: DB, state: State, address: TransferAddress, plan: TransferPla
   return { ...address, kind: "position", seeded: state.seeded, cursor: checked(plan, state.cursor) };
 }
 
-/** A target interval can contain arbitrarily many obsolete rows, even when the source is empty. */
-function compareOrTrim(db: DB, window: TransferWindow) {
-  const current = image();
-  const keys: string[] = [];
+/** A target interval can contain many obsolete rows, even when the source is empty. */
+function previousRows(db: DB, window: TransferWindow) {
+  const rows: TransferRow[] = [];
+  let bytes = 0;
   for (const row of ownerRows(db, "main", window.after, window.through)) {
-    if (keys.length === maximumRows) {
+    if (rows.length === (window.limit ?? 32) || row.size > payloadLimit - bytes) {
+      // Each local commit removes a bounded prefix. The transfer cursor stays
+      // put until the entire replacement interval has been checked.
       const remove = db.prepare("DELETE FROM main.admetos_sdk_v1 WHERE k=?");
-      for (const key of keys) remove.run(key);
-      return "trimmed";
+      for (const [key] of rows) remove.run(key);
+      return undefined;
     }
-    keys.push(row.key);
-    current.add(tuple(row));
+    bytes += row.size;
+    rows.push(tuple(row));
   }
-  return equal(current.finish(), window.image) ? "accepted" : "different";
+  return rows;
 }
 
-function replace(db: DB, plan: TransferPlan, side: TransferSide, window: TransferWindow, rows: TransferRow[]) {
+function replace(
+  db: DB, plan: TransferPlan, side: TransferSide, window: TransferWindow,
+  previous: TransferRow[], rows: (TransferRow | number)[],
+) {
   const binding = child(plan, side);
   const received = image();
-  let previous = window.after, shared = 0, bytes = 0;
-  for (const row of rows) {
+  const keep = new Set<number>();
+  let priorKey = window.after, shared = 0, bytes = 0, last = -1;
+  for (const item of rows) {
+    let row: TransferRow;
+    if (typeof item === "number") {
+      if (item <= last || item >= previous.length) throw new Error("Unexpected transfer reference");
+      keep.add(item);
+      last = item;
+      row = previous[item]!;
+    } else row = item;
     const [key, value, queue, at] = row;
     bytes += Buffer.byteLength(JSON.stringify(row)) + 1;
-    if (bytes > payloadLimit || !before(previous, key) ||
+    if (bytes > payloadLimit || !before(priorKey, key) ||
         (window.through !== null && before(window.through, key))) throw new Error("Unexpected transfer row");
     const schedule = queue === null ? undefined : { queue, at: at! };
     if (classify(binding, key, value, schedule, {}) === "shared") shared++;
-    previous = key;
+    priorKey = key;
     received.add(row);
   }
+  // Interpret positions only in the current transaction. Prove the entire
+  // reconstructed image against this window before changing any existing row.
   if (shared !== window.shared || !equal(received.finish(), window.image)) throw new Error("Transfer page mismatch");
-  // Never let a delayed replacement delete an unbounded pre-copy tail.
-  const clause = " WHERE k>? AND k<>?" + (window.through === null ? "" : " AND k<=?");
-  const args = [window.after, headerKey, ...(window.through === null ? [] : [window.through])];
-  if (db.prepare("SELECT 1 FROM main.admetos_sdk_v1" + clause + " ORDER BY k LIMIT 1 OFFSET 32").all(...args).length) {
-    throw new Error("Compare the pre-copy interval before replacement");
-  }
-  db.prepare("DELETE FROM main.admetos_sdk_v1" + clause).run(...args);
+  const remove = db.prepare("DELETE FROM main.admetos_sdk_v1 WHERE k=?");
+  for (const [i, [key]] of previous.entries()) if (!keep.has(i)) remove.run(key);
   const plain = db.prepare("INSERT INTO main.admetos_sdk_v1(k,v) VALUES (?,?)");
   const due = db.prepare("INSERT INTO main.admetos_sdk_v1(k,v,queue,at) VALUES (?,?,?,?)");
-  for (const [key, value, queue, at] of rows) {
+  for (const item of rows) {
+    if (typeof item === "number") continue;
+    const [key, value, queue, at] = item;
     if (queue === null) plain.run(key, value);
     else due.run(key, value, queue, at!);
   }
@@ -148,12 +160,18 @@ export function receiveTransfer(
     }
     if (state.state === "sealed" || !("window" in request)) throw new OwnerUnavailable();
     const cursor = advance(plan, state.cursor, request.window);
-    if (request.kind === "compare") {
-      if (!state.seeded || !stop) throw new OwnerUnavailable();
-      const kind = compareOrTrim(db, request.window);
-      if (kind !== "accepted") return { ...address, kind };
+    if ((!state.seeded || !stop) && request.kind !== "replace") throw new OwnerUnavailable();
+    const previous = state.seeded ? previousRows(db, request.window) : [];
+    if (!previous) return { ...address, kind: "trimmed" };
+    if (request.kind === "replace" || request.kind === "patch") {
+      replace(db, plan, side, request.window, previous, request.rows);
     } else {
-      replace(db, plan, side, request.window, request.rows);
+      const current = image();
+      for (const row of previous) current.add(row);
+      if (!equal(current.finish(), request.window.image)) {
+        if (request.kind === "match") return { ...address, kind: "basis", references: previous.map(reference) };
+        return { ...address, kind: "different" };
+      }
     }
     metadata(db, { ...state, cursor });
     return { ...address, kind: "accepted" };

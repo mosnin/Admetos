@@ -12,7 +12,7 @@ import {
   decision, equal, planSchema, proof, proofKey, stopSchema,
   type StoppedTransfer, type TransferOptions, type TransferPlan, type TransferSide,
 } from "./transfer-facts.js";
-import { fingerprint, inventory, local, metadata } from "./transfer-image.js";
+import { fingerprint, inventory, local, metadata, reference, rowBytes, type TransferRow } from "./transfer-image.js";
 import {
   advance, checked, maximumRows, page, replySchema, sessionSchema,
   type TransferAddress, type TransferExchange, type TransferRequest,
@@ -34,8 +34,10 @@ export type TransferState =
 export interface CopyOptions {
   /** Bound the work of this invocation, including any removal of pre-copy rows. From 1 to 4,096. */
   readonly maxPages: number;
-  /** Source rows per page, 1 to 32. Smaller pages can reduce retransmission. */
+  /** Source rows per message, 1 to 1,024. Defaults to 512. Each SQLite read fetches at most 32. */
   readonly rowsPerPage?: number;
+  /** For a seeded target. Reuse individual rows, compare entire windows or directly replace them. */
+  readonly strategy?: "reuse" | "compare" | "replace";
 }
 
 export interface CopyReport {
@@ -45,7 +47,7 @@ export interface CopyReport {
   readonly scanned: number;
   readonly rows: number;
   readonly bytes: number;
-  /** This invocation only. Bytes include UTF-8 keys, values and queue names. */
+  /** Accepted pages in this invocation. Bytes count UTF-8 keys, values and queue names. */
   readonly pages: number;
   readonly sentRows: number;
   readonly sentBytes: number;
@@ -126,7 +128,8 @@ async function exchange(send: TransferExchange, request: TransferRequest) {
 export async function copyTransfer(
   db: DB, approved: TransferPlan | StoppedTransfer, side: TransferSide, send: TransferExchange, options: CopyOptions,
 ): Promise<CopyReport> {
-  const { maxPages, rowsPerPage = maximumRows } = options;
+  const { maxPages, rowsPerPage = 512, strategy = "reuse" } = options;
+  if (!["reuse", "compare", "replace"].includes(strategy)) throw new TypeError("Unexpected transfer strategy");
   if (!Number.isSafeInteger(maxPages) || maxPages < 1 || maxPages > 4096 ||
       !Number.isSafeInteger(rowsPerPage) || rowsPerPage < 1 || rowsPerPage > maximumRows) {
     throw new RangeError("Expected bounded copy options");
@@ -155,22 +158,35 @@ export async function copyTransfer(
       return page(db, plan, side, after, rowsPerPage);
     });
     const next = advance(plan, cursor, window);
-    let replace = true;
-    if (first.seeded) {
-      const response = await exchange(send, { ...address, kind: "compare", window });
+    let content: (TransferRow | number)[] | undefined = rows;
+    if (first.seeded && strategy !== "replace") {
+      const kind = strategy === "compare" ? "compare" : "match";
+      const response = await exchange(send, { ...address, kind, window });
       if (response.kind === "trimmed") { cost.trims++; continue; }
-      if (response.kind !== "accepted" && response.kind !== "different") throw new OwnerUnavailable();
-      replace = response.kind === "different";
+      if (response.kind === "accepted") content = undefined;
+      else if (kind === "match" && response.kind === "basis") {
+        const positions = new Map(response.references.map((id, index) => [id, index]));
+        if (positions.size !== response.references.length || positions.size > (window.limit ?? 32)) {
+          throw new TypeError("Invalid transfer basis");
+        }
+        content = rows.map(row => positions.get(reference(row)) ?? row);
+      } else if (kind !== "compare" || response.kind !== "different") throw new OwnerUnavailable();
     }
-    if (replace) {
-      const reply = await exchange(send, { ...address, kind: "replace", window, rows });
+    let sentRows = 0, sentBytes = 0;
+    if (content) {
+      const request: TransferRequest = content === rows ? { ...address, kind: "replace", window, rows } :
+        { ...address, kind: "patch", window, rows: content };
+      const reply = await exchange(send, request);
+      if (reply.kind === "trimmed" && first.seeded) { cost.trims++; continue; }
       if (reply.kind !== "accepted") throw new OwnerUnavailable();
-      cost.sentRows += window.image.rows;
-      cost.sentBytes += window.image.bytes;
-    } else {
-      cost.reusedRows += window.image.rows;
-      cost.reusedBytes += window.image.bytes;
+      for (const row of content) {
+        if (typeof row !== "number") { sentRows++; sentBytes += rowBytes(row); }
+      }
     }
+    cost.sentRows += sentRows;
+    cost.sentBytes += sentBytes;
+    cost.reusedRows += window.image.rows - sentRows;
+    cost.reusedBytes += window.image.bytes - sentBytes;
     cursor = next;
     cost.pages++;
   }
