@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import fc from "fast-check";
+import { AppId, OperationKey, Slug } from "@admetos/contracts";
 import type { PlacementLayout } from "@admetos/contracts/placement";
 import { admission, geometry, HOME_BITS } from "../src/geometry.js";
 import { reviewFleet } from "../src/fleet.js";
@@ -186,4 +187,20 @@ it("keeps demand, authorized installation, active tickets and fleet pressure sep
     open.release();
   }
   expect(gate.stats().active).toBe(0);
+});
+
+it("uses the application, rollout domain and snapshot grammar without loading a schema bundle", () => {
+  const baseInput = history([base]);
+  const row = baseInput.windows[0]!;
+  const spellings = [null, true, false, 0, 123, {}, ["demo"], "", "a", "0", "a-", "a0", "X_Y",
+    "prod-1", "prod\n", "prod.1:release_123", "Δ", "a".repeat(40), "a".repeat(41), "z".repeat(200), "z".repeat(201)];
+  for (const value of spellings) {
+    for (const [field, matcher] of [["appId", AppId], ["domain", Slug], ["snapshot", OperationKey]] as const) {
+      const attempt = () => reviewLayoutHistory({
+        ...baseInput, [field]: value, windows: [{ ...row, [field]: value }],
+      } as LayoutHistoryInput);
+      if (matcher.safeParse(value).success) expect(attempt).not.toThrow();
+      else expect(attempt).toThrow();
+    }
+  }
 });

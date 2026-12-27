@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { OPERATION_KEY_PATTERN_SOURCE } from "./placement.js";
 import { CellLayout } from "./geometry.js";
 import { AgentId, AppId, Slug } from "./ids.js";
 import { MemberRole, MembershipVersion } from "./tokens.js";
@@ -8,7 +9,7 @@ import { ObjectUrn } from "./objects.js";
 import { Sha256Ref, ToolName, argumentsHash } from "./policy.js";
 
 /** The gateway accepts the same alphabet at IDEMPOTENCY_META. A key never grants access. */
-export const OperationKey = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/);
+export const OperationKey = z.string().regex(new RegExp(OPERATION_KEY_PATTERN_SOURCE));
 
 /** Reviewed layout in a private product control store. An audit reference alone carries no authority. */
 export const LayoutEntry = z.strictObject({

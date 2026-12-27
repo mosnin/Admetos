@@ -1,6 +1,12 @@
-import { AppId, OperationKey, Slug } from "@admetos/contracts";
-import { HOME_BITS, MAX_CELL_SPLITS, layoutIssue, type PlacementLayout } from "@admetos/contracts/placement";
-import { freezeJson } from "./definition.js";
+import {
+  HOME_BITS, MAX_CELL_SPLITS, MAX_SLUG_LENGTH, SLUG_PATTERN_SOURCE, OPERATION_KEY_PATTERN_SOURCE, layoutIssue,
+  type PlacementLayout,
+} from "@admetos/contracts/placement";
+import { freezeJson } from "./freeze.js";
+
+const slug = new RegExp(SLUG_PATTERN_SOURCE);
+const reference = new RegExp(OPERATION_KEY_PATTERN_SOURCE);
+const validName = (s: unknown) => typeof s === "string" && s.length <= MAX_SLUG_LENGTH && slug.test(s);
 
 /** A trusted minimum cut for this interval. Source revisions do not authorize transitions. */
 export interface LayoutDemand {
@@ -93,7 +99,7 @@ function frame(layout: PlacementLayout): Frame {
 
 function prepare(input: LayoutHistoryInput) {
   const { appId, domain, start, end, intervalMs, initial, prices, windows } = input;
-  if (!AppId.safeParse(appId).success || !Slug.safeParse(domain).success ||
+  if (!validName(appId) || !validName(domain) ||
       !Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(end) || end <= start ||
       !Number.isSafeInteger(intervalMs) || intervalMs < 1 || !Array.isArray(windows) ||
       !windows.length || windows.length > 4096 || (end - start) % intervalMs !== 0 ||
@@ -106,7 +112,8 @@ function prepare(input: LayoutHistoryInput) {
   let at = start;
   for (const entry of windows) {
     if (!entry || entry.appId !== appId || entry.domain !== domain || entry.start !== at ||
-        entry.end !== at + intervalMs || !OperationKey.safeParse(entry.snapshot).success || seen.has(entry.snapshot)) {
+        entry.end !== at + intervalMs || typeof entry.snapshot !== "string" ||
+        !reference.test(entry.snapshot) || seen.has(entry.snapshot)) {
       throw new TypeError("Inconsistent layout history");
     }
     frames.push(frame(entry.required));
