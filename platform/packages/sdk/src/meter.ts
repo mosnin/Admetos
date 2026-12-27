@@ -30,6 +30,7 @@ import {
   type CallOptions,
 } from "./transport.js";
 
+export { AdmetosError, type CallOptions } from "./transport.js";
 export type { MeterAction, MeterEntry, MeterHold, MeterObservation, MeterRecord } from "@admetos/contracts/meter";
 
 /** Ask Accounts for only this resource and scope using appToken. */

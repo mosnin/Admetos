@@ -431,23 +431,18 @@ export class ResidentHost {
     const b = r.spec.budget;
     if (r.specHash !== turn.specHash || turn.steps >= b.stepsPerTurn || r.microsToday + turn.micros >= b.microsPerDay) return;
     const route = r.spec.model;
-    const price = route.via === "admetos" ? this.d.prices[route.model] : undefined;
+    const price = this.stepPrice(route);
     if (route.via === "admetos" && !price) return;
     // The day is spent before the call: a failure here costs the day's reflection, never a second call.
     if (!(await this.d.store.put({ ...r, lastReflectionDay: day, version: r.version + 1 }, r.version))) return;
     if (await this.fenced(turn)) return;
     t.messages.push({ role: "user", content: REFLECTION_PROMPT });
+    const key = `turn:${turn.id}:reflect`;
+    if (route.via === "admetos" && this.d.wallet.checkHold && !await this.beginPaidStep(turn, r, key)) return;
     const reply = await this.d.model.complete({ org: r.org, route, messages: t.messages, tools: [PROPOSE_SKILL], signal: this.signal() });
     if ((await this.d.store.get(r.id))?.running?.turn !== turn.id) return;
-    turn.steps++;
-    const cost = price ? Math.ceil((reply.usage.inputTokens * price.input + reply.usage.outputTokens * price.output) / 1_000_000) : 0;
-    if (cost > 0 && turn.holdId) await this.d.wallet.capture({ org: r.org, holdId: turn.holdId, idempotencyKey: `turn:${turn.id}:reflect`, micros: cost });
-    turn.micros += cost;
-    if (turn.tiers) {
-      turn.tiers.work.steps++;
-      turn.tiers.work.micros += cost;
-    }
-    if (!await this.d.store.putTurn(turn)) return;
+    const cost = this.stepCost(price, reply.usage);
+    if (!await this.accountStep(turn, "work", key, cost)) return;
     const call = reply.toolCalls.find((c) => c.name === PROPOSE_SKILL.name);
     if (!call) return;
     // The model's words go to a person and may later steer turns: scrubbed of the turn's token and anything shaped like a credential.
@@ -939,7 +934,7 @@ export class ResidentHost {
     }
     this.transcripts.delete(turn);
     // A failed turn that sent nothing gives its wakes back, once: one bad turn must not lose sixteen wakes.
-    const retry = outcome === "failed" && !lead.retried ? batch : undefined;
+    const retry = outcome === "failed" && !turn.meter && !lead.retried ? batch : undefined;
     // The one place home messages leave its inbox (ADR 0076): `turn.home`, the ones it does not hear, the ones it
     // answered (added as each reply went) and the ones an hour old, whichever way the turn ended, even by a throw after
     // a reply; unless its wakes run again and read them again, which happens only when nothing was sent.
@@ -962,6 +957,63 @@ export class ResidentHost {
 
   private signal(): AbortSignal {
     return AbortSignal.timeout(this.deadlineMs);
+  }
+
+  /** Capture a price before the paid call. A reconfiguration while the model runs
+   * applies to the next step. Checked wallets price whole tokens in integer micros. */
+  private stepPrice(route: ModelRoute) {
+    if (route.via !== "admetos") return undefined;
+    const price = this.d.prices[route.model];
+    if (!this.d.wallet.checkHold) return price;
+    if (!price || ![price.input, price.output].every(p => Number.isSafeInteger(p) && p >= 0)) return undefined;
+    return { input: price.input, output: price.output };
+  }
+
+  private stepCost(price: { input: number; output: number } | undefined, usage: { inputTokens: number; outputTokens: number }) {
+    if (!price) return 0;
+    const { inputTokens, outputTokens } = usage;
+    if (!this.d.wallet.checkHold) return Math.ceil((inputTokens * price.input + outputTokens * price.output) / 1_000_000);
+    if (![inputTokens, outputTokens].every(n => Number.isSafeInteger(n) && n >= 0)) throw new Error("Invalid provider usage");
+    const total = BigInt(inputTokens) * BigInt(price.input) + BigInt(outputTokens) * BigInt(price.output);
+    return Number((total + 999_999n) / 1_000_000n);
+  }
+
+  private async beginPaidStep(turn: TurnRecord, r: ResidentRecord, key: string): Promise<boolean> {
+    const agentId = r.governAgentId;
+    if (!agentId || !turn.holdId || !this.d.wallet.checkHold) return false;
+    const allowed = await this.d.wallet.checkHold({
+      org: r.org, holdId: turn.holdId, agentId, spentMicros: turn.micros, signal: this.signal(),
+    });
+    if (!allowed) return false;
+    turn.meter = { phase: "calling", key, agentId };
+    // The store checks the epoch, current principal, hold, previous step and
+    // absence of outstanding effects together before the provider can run.
+    return this.d.store.putTurn(turn);
+  }
+
+  private async accountStep(turn: TurnRecord, tier: ModelTier, key: string, cost: number): Promise<boolean> {
+    const pending = turn.meter?.phase === "calling" ? turn.meter : undefined;
+    if (pending && (pending.key !== key || !Number.isSafeInteger(cost) || cost < 0 ||
+        !Number.isSafeInteger(turn.micros + cost))) throw new Error("Invalid paid step");
+    const capture = () => this.d.wallet.capture({ org: turn.org, holdId: turn.holdId!, idempotencyKey: key, micros: cost });
+    turn.steps++;
+    if (!pending && cost > 0 && turn.holdId) await capture();
+    // The local budget counts reported model usage, even if the debit reply
+    // goes missing. Only an exact receipt completes a positive-cost step.
+    turn.micros += cost;
+    if (turn.tiers) {
+      turn.tiers[tier].steps++;
+      turn.tiers[tier].micros += cost;
+    }
+    if (pending) {
+      if (cost > 0) {
+        turn.meter = { ...pending, phase: "capturing", micros: cost };
+        if (!await this.d.store.putTurn(turn)) return false;
+        await capture();
+      }
+      turn.meter = { ...pending, phase: "accounted", micros: cost };
+    }
+    return this.d.store.putTurn(turn);
   }
 
   private async turn(r: ResidentRecord, turn: TurnRecord, batch: PendingWake[]): Promise<TurnOutcome> {
@@ -1140,20 +1192,16 @@ export class ResidentHost {
             offered = read ? read.tools.filter(t => t.readOnly && allowed(t.name)) : [];
             if (await this.fenced(turn)) return "fenced";
           }
+          const key = `turn:${turn.id}:step:${step}`;
+          const quoted = this.d.wallet.checkHold ? this.stepPrice(route) : undefined;
+          if (route.via === "admetos" && this.d.wallet.checkHold && (!quoted || !await this.beginPaidStep(turn, r, key))) return "fenced";
           const answer = await this.d.model.complete({ org: r.org, route, messages, tools: toolsAt(at), signal: read?.signal ?? this.signal() });
           const reply = general ? answer : structuredClone(answer);
           // Recovery can finish this turn while the provider is still thinking.
           if ((await this.d.store.get(r.id))?.running?.turn !== turn.id) return "fenced";
-          turn.steps++;
-          const price = route.via === "admetos" ? this.d.prices[route.model] : undefined;
-          const cost = price ? Math.ceil((reply.usage.inputTokens * price.input + reply.usage.outputTokens * price.output) / 1_000_000) : 0;
-          if (cost > 0 && turn.holdId) await this.d.wallet.capture({ org: r.org, holdId: turn.holdId, idempotencyKey: `turn:${turn.id}:step:${step}`, micros: cost });
-          turn.micros += cost;
-          if (turn.tiers) {
-            turn.tiers[at].steps++;
-            turn.tiers[at].micros += cost;
-          }
-          if (!await this.d.store.putTurn(turn)) return "fenced";
+          const price = quoted ?? this.stepPrice(route);
+          const cost = this.stepCost(price, reply.usage);
+          if (!await this.accountStep(turn, at, key, cost)) return "fenced";
           messages.push({ role: "assistant", content: reply.text, ...(reply.toolCalls.length ? { toolCalls: reply.toolCalls } : {}) });
           if (reply.toolCalls.length === 0) {
             // Only closing words are an answer: text said alongside tool calls ("let me check") is not.
@@ -1558,7 +1606,9 @@ export class ResidentHost {
     }
     const outcome = turn.state;
     if (outcome === "running") throw new Error("Resident store did not close the turn");
-    if (turn.holdId) await this.d.wallet.release({ org: turn.org, holdId: turn.holdId }).catch((err) => log.warn("turn hold not released; it lapses", { event: "residents.hold_unreleased", turn: turn.id, ...errorFields(err) }));
+    // A delayed capture can still arrive. Recovery leaves this reservation
+    // for explicit inspection and settlement, or ordinary wallet expiry.
+    if (turn.holdId && (!turn.meter || turn.meter.phase === "accounted")) await this.d.wallet.release({ org: turn.org, holdId: turn.holdId }).catch((err) => log.warn("turn hold not released; it lapses", { event: "residents.hold_unreleased", turn: turn.id, ...errorFields(err) }));
     const data: TurnEventData = { resident: turn.resident, turn: turn.id, wake: turn.wake, ...(turn.wakes ? { wakes: turn.wakes.length } : {}), outcome, steps: turn.steps, toolCalls: turn.toolCalls, micros: turn.micros, ...(turn.tiers ? { tiers: turn.tiers } : {}) };
     const type = outcome === "completed" || outcome === "resting" ? RESIDENT_EVENT_TYPES.turnCompleted : RESIDENT_EVENT_TYPES.turnFailed;
     await this.publish(turn.org, [

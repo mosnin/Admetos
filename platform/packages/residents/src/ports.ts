@@ -175,6 +175,11 @@ export interface TurnRecord {
   startedAt: number;
   endedAt?: number;
   holdId?: string;
+  /** Last paid provider step, only for a wallet with a live hold check. No prompt, price table or token. */
+  meter?: { key: string; agentId: string } & (
+    | { phase: "calling" }
+    | { phase: "capturing" | "accounted"; micros: number }
+  );
   traceId: string;
   /** Why it ended other than `completed`, in a sentence. */
   note?: string;
@@ -328,6 +333,8 @@ export interface PrincipalPort {
 
 /** The wallet (billing app): a hold per turn, captured per model call, released at the end. */
 export interface WalletPort {
+  /** Opt in to durable provider checkpoints. The host rechecks before work, including reflection. */
+  checkHold?(req: { org: string; holdId: string; agentId: string; spentMicros: number; signal: AbortSignal }): Promise<boolean>;
   hold(req: { org: string; idempotencyKey: string; micros: number; agentId?: string }): Promise<{ id: string } | { refused: string }>;
   capture(req: { org: string; holdId: string; idempotencyKey: string; micros: number }): Promise<void>;
   release(req: { org: string; holdId: string }): Promise<void>;

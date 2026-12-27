@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./durable": "./src/durable.ts",
+    "./meter": "./src/meter.ts",
     "./sources": "./src/sources.ts"
   },
   "scripts": {

@@ -22,6 +22,30 @@ export function effectKeyFor(change: Change, turn?: TurnRecord) {
   return change.kind === "settle" ? turn?.sending : undefined;
 }
 
+/**
+ * A paid step is claimed exactly once within the running turn. Persist the
+ * provider's reported usage before asking Billing to capture it. An older
+ * local copy must never remove a pending call or skip a capture on recovery.
+ */
+function meterProgress(current: ResidentRecord, saved: TurnRecord | undefined, next: TurnRecord): boolean {
+  const a = saved?.meter, b = next.meter;
+  if (!b) return !a;
+  if (!saved || !saved.holdId || saved.holdId !== next.holdId || saved.sending) return false;
+  if (b.phase === "calling") {
+    return (!a || a.phase === "accounted") && current.state === "active" && current.epoch === saved.epoch &&
+      current.governAgentId === b.agentId && b.key !== a?.key && saved.steps === next.steps && saved.micros === next.micros &&
+      (b.key === `turn:${saved.id}:step:${saved.steps}` || b.key === `turn:${saved.id}:reflect`);
+  }
+  if (!a || a.key !== b.key || a.agentId !== b.agentId || !Number.isSafeInteger(b.micros) || b.micros < 0) return false;
+  if (a.phase === "calling") {
+    return next.steps === saved.steps + 1 && next.micros === saved.micros + b.micros &&
+      b.phase === (b.micros > 0 ? "capturing" : "accounted");
+  }
+  // A later BYOK step can advance the step count without an Admetos debit.
+  return b.phase === "accounted" && a.micros === b.micros && next.micros === saved.micros &&
+    (a.phase === "accounted" || next.steps === saved.steps);
+}
+
 /** Read and apply the returned rows atomically or leave all rows unchanged. */
 export function decide(
   change: Change, current: ResidentRecord | undefined, saved: TurnRecord | undefined, entry: EffectEntry | undefined,
@@ -33,13 +57,14 @@ export function decide(
     if (saved || current.running || current.state !== "active" || current.version !== expected ||
         next.version !== expected + 1 || next.id !== current.id || next.org !== current.org || next.epoch !== current.epoch ||
         next.running?.turn !== turn || next.running.startedAt !== initial.startedAt || initial.state !== "running" ||
-        initial.org !== current.org || initial.epoch !== current.epoch || initial.specHash !== current.specHash || initial.sending || initial.hasEffects) return null;
+        initial.org !== current.org || initial.epoch !== current.epoch || initial.specHash !== current.specHash || initial.sending || initial.hasEffects || initial.meter) return null;
     return { resident: next, turn: { ...initial, ledgerVersion: 1 } };
   }
   if (current.running?.turn !== turn || (saved && (saved.state !== "running" || saved.resident !== resident ||
       saved.id !== turn || saved.org !== current.org || saved.startedAt !== current.running.startedAt))) return null;
   if (change.kind === "progress") {
     const update = change.turn;
+    if (!meterProgress(current, saved, update)) return null;
     if (update.state !== "running" || update.org !== current.org || update.startedAt !== current.running.startedAt ||
         (saved && (saved.steps > update.steps || saved.micros > update.micros || saved.toolCalls > update.toolCalls ||
                    saved.epoch !== update.epoch))) return null;
@@ -52,6 +77,7 @@ export function decide(
   }
   if (!saved) return null;
   if (change.kind === "effect") {
+    if (saved.meter && saved.meter.phase !== "accounted") return null;
     const { next, from, toolCalls = saved.toolCalls } = change;
     if ((entry?.state ?? null) !== from || toolCalls < saved.toolCalls || !Number.isSafeInteger(toolCalls)) return null;
     if (from === null) {
@@ -79,6 +105,18 @@ export function decide(
     ended.note = "the host stopped during the turn; calls it may have made are not repeated";
     ended.state = "indeterminate";
   }
+  if (saved.meter) {
+    ended.meter = saved.meter;
+    ended.holdId = saved.holdId;
+    if (saved.meter.phase !== "accounted") {
+      ended.state = "indeterminate";
+      ended.note = saved.meter.phase === "calling"
+        ? "the provider may have started work. Check its receipt before taking further action"
+        : "the provider reported usage. Check the charge receipt before settling this hold";
+    }
+  } else {
+    delete ended.meter;
+  }
   if (saved.ledgerVersion) ended.ledgerVersion = saved.ledgerVersion;
   if (saved.hasEffects) ended.hasEffects = true;
   delete ended.sending;
@@ -102,7 +140,7 @@ export function decide(
   delete after.running;
   const { retry } = change;
   let dropped: WakeKind[] | undefined;
-  if (ended.state === "failed" && saved.ledgerVersion === 1 && !saved.hasEffects && retry?.length &&
+  if (ended.state === "failed" && saved.ledgerVersion === 1 && !saved.hasEffects && !saved.meter && retry?.length &&
       !retry[0]!.retried && current.state === "active" && current.epoch === saved.epoch) {
     // The host supplies the claimed wake inputs. Verify that they correspond to the saved turn.
     if (retry.length !== saved.wakes?.length ||
