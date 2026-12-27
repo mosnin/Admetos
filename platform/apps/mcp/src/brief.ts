@@ -92,27 +92,47 @@ export function assembleBrief(node: GraphNodeView, around: GraphNeighbourhood | 
     ...(node.truncated || around?.truncated ? { truncated: true as const } : {}),
   };
 
-  const size = () => JSON.stringify(brief).length;
-  while (size() > max && brief.neighbours.length) {
+  // Measure the full document once. Removing an array element removes
+  // its exact encoded length and one comma unless it was the last item.
+  // Index incident edges once, so a link between two removed nodes pays
+  // for one removal only. Preserve order even for equal-valued tuples.
+  let chars = JSON.stringify(brief).length;
+  if (chars <= max) return brief;
+  if (!brief.truncated) {
+    brief.truncated = true;
+    chars += ',"truncated":true'.length;
+  }
+  function dropped(item: unknown, remaining: number) {
+    chars -= JSON.stringify(item).length + (remaining ? 1 : 0);
+  }
+  const incident = new Map<string, Brief["links"]>();
+  const links = new Set(brief.links);
+  for (const link of links) {
+    for (const id of [link[0], link[2]]) {
+      const edges = incident.get(id);
+      if (edges) edges.push(link);
+      else incident.set(id, [link]);
+    }
+  }
+  while (chars > max && brief.neighbours.length) {
     const gone = brief.neighbours.pop()!;
-    brief.links = brief.links.filter(([f, , t]) => f !== gone.urn && t !== gone.urn);
-    brief.truncated = true;
+    dropped(gone, brief.neighbours.length);
+    for (const link of incident.get(gone.urn) ?? []) {
+      if (links.delete(link)) dropped(link, links.size);
+    }
   }
-  while (size() > max && brief.recent.length) {
-    brief.recent.pop();
-    brief.truncated = true;
+  brief.links = [...links];
+  for (const entries of [brief.recent, brief.openClaims]) {
+    while (chars > max && entries.length) dropped(entries.pop(), entries.length);
   }
-  while (size() > max && brief.openClaims.length) {
-    brief.openClaims.pop();
-    brief.truncated = true;
-  }
-  while (size() > max && brief.alsoKnownAs.length) {
+  while (chars > max && brief.alsoKnownAs.length) {
     const last = brief.alsoKnownAs.length - 1;
     const drop = brief.alsoKnownAs[last] === brief.urn ? last - 1 : last;
     if (drop < 0) break;
-    brief.alsoKnownAs.splice(drop, 1);
-    brief.truncated = true;
+    dropped(brief.alsoKnownAs.splice(drop, 1)[0], brief.alsoKnownAs.length);
   }
+  // Recheck the exact output before releasing it.
+  const size = () => JSON.stringify(brief).length;
   if (size() > max && brief.card) {
     const { is, title } = brief.card;
     brief.card = {

@@ -89,3 +89,63 @@ describe("admetos_brief's shape", () => {
     expect(b.card).toMatchObject({ is: "document" });
   });
 });
+
+describe("brief removal accounting", () => {
+  // Deliberately recalculate the whole encoded document for every cut.
+  function slow(initial: ReturnType<typeof assembleBrief>, max: number) {
+    const current = structuredClone(initial);
+    function done() { return JSON.stringify(current).length <= max; }
+    while (!done()) {
+      current.truncated = true;
+      const gone = current.neighbours.pop();
+      if (gone) {
+        current.links = current.links.filter(([f, , t]) => f !== gone.urn && t !== gone.urn);
+      } else if (current.recent.length) current.recent.pop();
+      else if (current.openClaims.length) current.openClaims.pop();
+      else {
+        const removable = current.alsoKnownAs.filter(id => id !== current.urn).at(-1);
+        if (!removable) break;
+        current.alsoKnownAs = current.alsoKnownAs.filter(id => id !== removable);
+      }
+    }
+    if (!done() && current.card) {
+      current.card = { is: current.card.is, title: String(current.card.title).slice(0, 120) };
+    }
+    if (!done()) current.card = null;
+    return done() ? JSON.stringify(current) : null;
+  }
+
+  it("matches full re-encoding at every budget through all removal stages", { timeout: 30_000 }, () => {
+    let cases = 0;
+    const alias = "urn:admetos:stored:note:other";
+    const extra = "urn:admetos:projects:item:another";
+    const time = "2026-12-01T00:00:00Z";
+    for (const [n, requested, cut] of [[0, ROOT, false], [2, alias, true], [4, extra, false]] as const) {
+      const a = around(n, i => i < 2 ? 1 : 2);
+      a.truncated = cut;
+      a.nodes[0]!.urns = [ROOT, extra, alias];
+      if (n) {
+        const from = a.nodes[n]!.id, to = a.nodes[1]!.id;
+        a.edges.push({ from, rel: "part_of", to }, { from, rel: "about", to }, { from: to, rel: "from", to: from });
+        a.nodes[1]!.card = { is: "meeting", title: "\t\u0001📝\"\\" };
+      }
+      const root = node({
+        urn: requested, urns: [ROOT, extra, alias],
+        card: { is: "document", title: "🧭".repeat(90), excerpt: "a\\\n\"".repeat(15) },
+        claims: [{ urn: extra, time, card: { is: "claim", title: "Report\n\"✓\"", due: time } }],
+        recent: [{ id: "e", actortype: "user", type: "com.admetos.notes.created", source: "adm://notes", time }],
+      });
+      const full = assembleBrief(root, a, open);
+      const high = JSON.stringify(full).length + 1;
+      for (let max = 1; max <= high; max++) {
+        const expected = slow(full, max);
+        let actual = null;
+        try { actual = JSON.stringify(assembleBrief(root, a, open, max)); }
+        catch (error) { if (!(error instanceof RangeError)) throw error; }
+        if (actual !== expected) throw new Error("Mismatch at " + n + " neighbours and " + max + " characters");
+        cases++;
+      }
+    }
+    expect(cases).toBeGreaterThan(4_000);
+  });
+});
