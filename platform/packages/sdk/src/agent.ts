@@ -4,6 +4,7 @@ import {
   canonicalJson, hasScope, parseUrn, toolAction, type PolicyAction,
 } from "@admetos/contracts";
 import { verifyAgentToken, type AdmetosAuthOptions } from "./auth.js";
+import type { Continuation, ContinueOptions, ReceiptReader } from "./continuations.js";
 import { commitLog, type ReceiptTool, type Submission } from "./attempts.js";
 import {
   freezeJson, validateShape, type Application, type InputOf, type ListedTool, type OutputOf, type ToolDefinition, type ToolDefinitions,
@@ -101,18 +102,15 @@ export async function openModelTurn<T extends ToolDefinitions, const K extends A
   return views.attach(turn, signal, context);
 }
 
-async function startTurn<T extends ToolDefinitions, K extends AgentTool<T>>(
-  app: Application<T>, options: AgentTurnOptions<K>, brief?: CheckedBrief,
-): Promise<{ turn: AgentTurn<T, K>; signal: AbortSignal; context?: ModelTurn<K>["context"] }> {
-  const { orgId, agentId, slug, issuer, jwks, store, token, permit, signal: parent, traceparent, catalogCheck: check } = options;
-  const maximum = boundedInteger(options.maxCalls, 100);
+type HostOptions<K extends string> = Omit<AgentTurnOptions<K>, "maxCalls" | "permit" | "untrusted" | "mandate">;
+
+async function startHost<T extends ToolDefinitions, K extends AgentTool<T>>(
+  app: Application<T>, options: HostOptions<K>, needsGraph: boolean,
+) {
+  const { orgId, agentId, slug, issuer, jwks, store, token, signal: parent, traceparent, catalogCheck: check } = options;
   const duration = boundedInteger(options.durationMs, 120_000);
-  const mandate = options.mandate === undefined ? undefined : MandateId.parse(options.mandate);
-  let source: BriefSource | undefined;
-  if (brief && maximum < 2) throw new AdmetosError("invalid_argument");
-  let label = options.untrusted === undefined ? undefined : freezeJson(TaintLabel.parse(options.untrusted));
   if (!AgentId.safeParse(agentId).success || typeof orgId !== "string" || !orgId || orgId.length > 128 ||
-      typeof token !== "function" || typeof permit !== "function" || typeof store?.transaction !== "function" ||
+      typeof token !== "function" || typeof store?.transaction !== "function" ||
       !Array.isArray(options.allow) || !options.allow.length || (check !== undefined && check !== "page" && check !== "individual") ||
       (check && options.allow.length > 25)) throw new AdmetosError("invalid_argument");
   const selection = [...options.allow];
@@ -154,7 +152,7 @@ async function startTurn<T extends ToolDefinitions, K extends AgentTool<T>>(
       } catch {
         throw new AdmetosError("unauthenticated");
       }
-      if (brief && !hasScope(scope, "events:read")) throw new AdmetosError("forbidden");
+      if (needsGraph && !hasScope(scope, "events:read")) throw new AdmetosError("forbidden");
       ensureLive();
       return raw;
     },
@@ -164,6 +162,63 @@ async function startTurn<T extends ToolDefinitions, K extends AgentTool<T>>(
     ensureLive();
   }
   const log = commitLog(app, { orgId, client, store, principal: { kind: "agent", id: agentId } });
+  return { catalog, names, client, log, signal, ended, ensureLive, close };
+}
+
+export type AgentContinuationOptions<
+  T extends ToolDefinitions, K extends Writer<T>, R extends Reader<T> & ReceiptReader<T>,
+> = Omit<HostOptions<K | R>, "allow"> & Pick<ContinueOptions<T, R>, "receipt" | "permit" | "untrusted"> & {
+  readonly tool: K;
+  readonly input: InputOf<T[K]>;
+  readonly expectedVersion: number;
+  readonly idempotencyKey: string;
+};
+
+/**
+ * A new trusted host decision, outside the original turn. The only allowed
+ * tools are the original writer and its receipt reader. Check both against
+ * the installed descriptions and verify every new gateway credential.
+ */
+export async function resumeAgentChange<
+  T extends ToolDefinitions, K extends Writer<T>, R extends Reader<T> & ReceiptReader<T>,
+>(app: Application<T>, options: AgentContinuationOptions<T, K, R>): Promise<Continuation> {
+  const { tool, permit, expectedVersion, idempotencyKey, traceparent, durationMs } = options;
+  const spec = Object.hasOwn(app.tools, tool) && app.tools[tool];
+  const input = spec && validateShape(spec.input, options.input);
+  if (!input || typeof permit !== "function" || !OperationKey.safeParse(idempotencyKey).success) {
+    throw new AdmetosError("invalid_argument");
+  }
+  const receipt = { ...options.receipt };
+  const untrusted = options.untrusted === undefined ? undefined : freezeJson(TaintLabel.parse(options.untrusted));
+  const { log, signal, ensureLive, close } = await startHost<T, K | R>(app, {
+    ...options, allow: [tool, receipt.tool], catalogCheck: options.catalogCheck ?? "individual",
+  }, false);
+  try {
+    return await log.resume<K, R>(tool, input as InputOf<T[K]>, {
+      signal, timeoutMs: durationMs, traceparent, receipt, untrusted, expectedVersion, idempotencyKey,
+      permit(request) {
+        ensureLive();
+        const decision = permit(request);
+        ensureLive();
+        return decision;
+      },
+    });
+  } finally {
+    close();
+  }
+}
+
+async function startTurn<T extends ToolDefinitions, K extends AgentTool<T>>(
+  app: Application<T>, options: AgentTurnOptions<K>, brief?: CheckedBrief,
+): Promise<{ turn: AgentTurn<T, K>; signal: AbortSignal; context?: ModelTurn<K>["context"] }> {
+  const { orgId, agentId, issuer, permit, traceparent } = options;
+  if (typeof permit !== "function") throw new AdmetosError("invalid_argument");
+  const maximum = boundedInteger(options.maxCalls, 100);
+  const mandate = options.mandate === undefined ? undefined : MandateId.parse(options.mandate);
+  let source: BriefSource | undefined;
+  if (brief && maximum < 2) throw new AdmetosError("invalid_argument");
+  let label = options.untrusted === undefined ? undefined : freezeJson(TaintLabel.parse(options.untrusted));
+  const { catalog, names, client, log, signal, ended, ensureLive, close } = await startHost(app, options, !!brief);
   let used = 0, busy = false;
 
   async function run<R>(last: boolean, work: () => Promise<R>): Promise<R> {

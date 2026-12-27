@@ -1,9 +1,9 @@
 import { describe, it, expect, expectTypeOf, vi } from "vitest";
 import {
   ADMETOS_ISSUER, IDEMPOTENCY_META, MANDATE_META, MCP_AUDIENCE, PENDING_APPROVAL_META, RecordReceipt, UNTRUSTED_INPUT_META,
-  UNTRUSTED_OUTPUT_META, argumentsHash,
+  UNTRUSTED_OUTPUT_META, OperationKey, argumentsHash, recordHoldBinding,
 } from "@admetos/contracts";
-import { openAgentTurn, openModelTurn, type ModelOffer, type ModelView, type ModelBriefOptions, type AgentReview, type AgentTool, type AgentTurnOptions } from "@admetos/sdk/agent";
+import { openAgentTurn, openModelTurn, resumeAgentChange, type ModelOffer, type ModelView, type ModelBriefOptions, type AgentReview, type AgentTool, type AgentTurnOptions } from "@admetos/sdk/agent";
 import { defineApp, z } from "@admetos/sdk/app";
 import { memoryStore } from "@admetos/sdk/storage";
 import { mockIssuer, TEST_AGENT, TEST_ORG } from "../src/issuer.js";
@@ -17,6 +17,8 @@ const demo = defineApp({
     external: { ...app.tools.write, policy: { effect: "external" }, output: RecordReceipt },
     irreversible: { ...app.tools.change, policy: { ...app.tools.change.policy, irreversible: true }, output: RecordReceipt },
     change: { ...app.tools.change, output: RecordReceipt },
+    receipt: { ...app.tools.read, input: app.tools.read.input.extend({ requestId: OperationKey }),
+      output: z.strictObject({ receipt: RecordReceipt.nullable() }) },
   },
 });
 const input = { urn, requestId: "intent-1", version: 0, title: "Private work" };
@@ -124,7 +126,7 @@ describe("bounded agent host", () => {
   });
 
   it("limits the surface statically and dynamically before acquiring a token", async () => {
-    expectTypeOf<AgentTool<typeof demo.tools>>().toEqualTypeOf<"read" | "change">();
+    expectTypeOf<AgentTool<typeof demo.tools>>().toEqualTypeOf<"read" | "change" | "receipt">();
     const { settings, turn } = await fixture();
     let tokens = 0;
     for (const tool of ["private", "write", "credential", "external", "irreversible", "remove", "admetos_approval"]) {
@@ -662,5 +664,102 @@ describe("a host-selected Graph brief for one model turn", () => {
     const offer = turn.offer(["change"]);
     await expect(offer.respond([proposal(offer, { title: input.title })])).rejects.toMatchObject({ code: "forbidden" });
     expect(sent.every(m => m.params.name === "admetos_brief")).toBe(true);
+  });
+});
+
+describe("separate agent host after an approval", () => {
+  async function heldAgent() {
+    const f = await fixture();
+    const digest = await argumentsHash(input);
+    const expiresAt = "2100-01-01T00:00:00.000Z";
+    const reason = "policy.requires_approval";
+    const binding = await recordHoldBinding({
+      id: approval, expiresAt, orgId: TEST_ORG.id, principal: { kind: "agent", id: TEST_AGENT.id },
+      subject: urn, tool: "change", argumentsHash: digest, idempotencyKey: input.requestId,
+    });
+    const log: string[] = [];
+    let committed = false;
+    const fetch: typeof globalThis.fetch = async (url, init) => {
+      if (init?.method === "GET") {
+        // The URL included in the pending result is never visited.
+        expect(new URL(String(url)).pathname).toBe("/" + TEST_ORG.slug + "/approvals/" + approval + "/record");
+        log.push("status");
+        return Response.json({ holdVersion: 1, id: approval, status: "approved", expiresAt, binding });
+      }
+      const msg = JSON.parse(String(init?.body)) as Message;
+      if (msg.method !== "tools/call" || msg.params.name === "admetos_describe") return f.settings.fetch!(url, init);
+      const { name, arguments: args } = msg.params;
+      const reply = (result: unknown) => Response.json({ jsonrpc: "2.0", id: msg.id, result });
+      log.push(name);
+      const receipt = { receiptVersion: 1, id: "rec_000001", ...f.reviews[0]!.expected, committedAt: new Date().toISOString() };
+      if (name === "demo_change") return reply({ isError: true, content: [], _meta: { [PENDING_APPROVAL_META]: true },
+        structuredContent: {
+          tool: name, argumentsHash: digest, traceId: "1".repeat(32), status: "pending_approval",
+          obligations: [{ type: "approval", reason, count: 1, approvers: ["person"], distinctRoles: false,
+            excludeRequester: true, argumentsHash: digest }], reasons: [{ code: reason }],
+          receipt: { id: "r", at: expiresAt }, approval: { id: approval, expiresAt, url: "https://example.invalid/" },
+        } });
+      if (name === "demo_receipt") {
+        expect(args).toEqual({ urn, requestId: input.requestId });
+        return reply({ content: [], structuredContent: { receipt: committed ? receipt : null },
+          _meta: { [UNTRUSTED_OUTPUT_META]: latest } });
+      }
+      expect(name).toBe("admetos_approval");
+      expect(args).toEqual({ id: approval });
+      expect(msg.params._meta).toBeUndefined();
+      committed = true;
+      return reply({ content: [], structuredContent: receipt });
+    };
+    const turn = await f.turn({ fetch });
+    expect(await turn.submit("change", input, fixed)).toMatchObject({ kind: "attempted", attempt: { approval } });
+    expect(turn.status().phase).toBe("closed");
+    expect("resume" in turn).toBe(false);
+    const opts = { ...f.settings, ...fixed, fetch, tool: "change" as const, input,
+      receipt: { tool: "receipt" as const, keyArgument: "requestId" as const } };
+    return { ...f, opts, log };
+  }
+
+  it("rechecks only two installed tools and presents the original edit for a fresh trusted decision", async () => {
+    const { opts, log, sent, credentials } = await heldAgent();
+    const token = vi.fn(() => credentials);
+    let reviews = 0;
+    const selected = { ...input };
+    const start = resumeAgentChange(demo, { ...opts, input: selected, token, permit(request) {
+      reviews++;
+      expect(request).toMatchObject({ expected: { subject: urn, principal: { kind: "agent", id: TEST_AGENT.id } },
+        untrusted: latest, hold: { id: approval }, input, operation: fixed.idempotencyKey });
+      return request.input.title === input.title;
+    } });
+    selected.title = "changed after review began";
+    expect(await start).toMatchObject({ kind: "confirmed", via: "resume" });
+    expect(reviews).toBe(1);
+    expect(token).toHaveBeenCalledTimes(7);
+    expect(sent.map((m) => m.params.arguments.name).sort()).toEqual(["demo_change", "demo_receipt"]);
+    expect(log).toEqual(["demo_change", "demo_receipt", "status", "admetos_approval"]);
+    expect(await resumeAgentChange(demo, { ...opts, permit: () => { throw Error("No new review"); } }))
+      .toMatchObject({ kind: "confirmed", via: "receipt" });
+    expect(log.filter((v) => v === "admetos_approval")).toHaveLength(1);
+  });
+
+  it("stops if the credential changes after host review and never asks twice", async () => {
+    const { opts, issuer, credentials, log } = await heldAgent();
+    const wrong = await issuer.agentToken({ audience, agent: { id: "agt_other0001", name: "Other" } });
+    let active = credentials;
+    const result = await resumeAgentChange(demo, { ...opts, token: () => active, permit() {
+      active = wrong;
+      return true;
+    } });
+    expect(result).toMatchObject({ kind: "indeterminate", attempt: { continuation: "claimed" } });
+    expect(await resumeAgentChange(demo, { ...opts, permit: () => true })).toMatchObject({ kind: "observe" });
+    expect(log).toEqual(["demo_change", "demo_receipt", "status", "demo_receipt"]);
+  });
+
+  it("requires the chosen writer and matching reader and does not relax the catalog check", async () => {
+    const { opts, log } = await heldAgent();
+    // @ts-expect-error Irreversible tools cannot enter the agent host.
+    await expect(resumeAgentChange(demo, { ...opts, tool: "irreversible", permit: () => true })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(resumeAgentChange(demo, { ...opts, permit: () => true, catalogCheck: "page" }))
+      .rejects.toMatchObject({ code: "unavailable" });
+    expect(log).toEqual(["demo_change"]);
   });
 });
