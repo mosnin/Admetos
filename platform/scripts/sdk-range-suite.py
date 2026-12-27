@@ -54,10 +54,10 @@ def small(project,work):
     ]:
         run(node(script,project,*options,"--check",EVIDENCE/(reference+".json")))
     if sys.platform=="linux":
-        # Only three temporary child processes spawned by the fixture are
-        # stopped. All files and principals are synthetic.
-        observed=run(node("range-move",project),work/"move.json")
-        require(observed["outcomes"]==load(EVIDENCE/"growth-move-node22.json")["outcomes"],"physical replay")
+        # Stop only temporary child processes spawned by these synthetic fixtures.
+        for case, options in [("growth-move",[]),("contraction",["--join"])]:
+            observed=run(node("range-move",project,*options),work/(case+".json"))
+            require(observed["outcomes"]==load(EVIDENCE/(case+"-node22.json"))["outcomes"],case+" replay")
     else:
         print("Skipping forced-stop exercise, which requires Linux.")
 
