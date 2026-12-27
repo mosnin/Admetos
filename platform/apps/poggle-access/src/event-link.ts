@@ -6,7 +6,7 @@ import { createEvent, eventsClient } from '@admetos/sdk/events'
 import { ActivityItem, EVENTS_AUDIENCE, ObjectCard, ObjectUrn, parseUrn } from '@admetos/contracts'
 import { jwtVerify } from 'jose'
 import { keys } from './accounts.js'
-import { allow, issuer, validId, type Env } from './shared.js'
+import { allow, Denied, issuer, validId, type Env } from './shared.js'
 
 const eventsOrigin = 'https://events.admetos.si'
 type Scope = 'events:publish' | 'events:read'
@@ -35,13 +35,14 @@ export async function connection(env: Env, org: string) {
   return { configured: true, read: list.includes('events:read'), publish: list.includes('events:publish') }
 }
 const cacheKey = (env: Env, org: string, scope: Scope) => [env.POGGLE_CLIENT_ID, org, scope].join('/')
-async function machine(env: Env, org: string, scope: Scope) {
+async function machine(env: Env, org: string, scope: Scope, fresh = false) {
   const state = await connection(env, org)
   allow(state.configured, 503, 'events_unconfigured')
   allow(scope === 'events:read' ? state.read : state.publish, 403, 'installation_required')
   const key = cacheKey(env, org, scope)
+  if (fresh) cache.delete(key)
   const cached = cache.get(key)
-  if (cached && cached.until > Date.now() + 30000) return cached.token
+  if (!fresh && cached && cached.until > Date.now() + 30000) return cached.token
   const client = env.POGGLE_CLIENT_ID!
   const signal = AbortSignal.timeout(5000)
   const { access_token: token } = await appToken({
@@ -89,6 +90,17 @@ async function machine(env: Env, org: string, scope: Scope) {
   return token
 }
 
+// Explicit manager check. Request the same two least-privilege grants
+// separately. Never read a record, publish an event, or return a token.
+export async function checkEventGrant(env: Env, org: string, scope: Scope) {
+  try {
+    await machine(env, org, scope, true)
+    return 'confirmed' as const
+  } catch (e) {
+    if (e instanceof Denied && e.status === 403) return 'denied' as const
+    return 'unavailable' as const
+  }
+}
 async function bus(env: Env, org: string, scope: Scope, path: string, init: RequestInit) {
   const res = await env.EVENTS!.fetch(eventsOrigin + path, {
     ...init,
@@ -224,6 +236,30 @@ export async function observe(env: Env, org: string, urn: string) {
 
 // Optional source-owner equality check. Only the exact occurrence can
 // establish an Operate task transition, even if a card shows the same state.
+function operateConfig(env: Env, org: string) {
+  if (!env.OPERATE_PROOF_ORIGIN || !env.OPERATE_PROOF_KEYS || !/^org_[A-Za-z0-9_-]{1,120}$/.test(org))
+    return false
+  const base = new URL(env.OPERATE_PROOF_ORIGIN)
+  allow(
+    base.protocol === 'https:' &&
+      base.href === base.origin + '/' &&
+      (base.hostname === 'operate.admetos.si' || /^[a-z0-9-]+[.]convex[.]site$/.test(base.hostname)) &&
+      !base.port,
+    503,
+    'operate_not_configured',
+  )
+  const key = JSON.parse(env.OPERATE_PROOF_KEYS)[org]
+  if (typeof key !== 'string' || key.length < 32) return false
+
+  return { base, key }
+}
+export function operateAvailable(env: Env, org: string) {
+  try {
+    return !!operateConfig(env, org)
+  } catch {
+    return false
+  }
+}
 export async function confirm(env: Env, org: string, proof: { urn: string; state: string; event: string }) {
   const id = /^urn:admetos:operate:task:([a-zA-Z0-9_-]{1,128})$/.exec(proof.urn)?.[1]
   if (
@@ -238,17 +274,9 @@ export async function confirm(env: Env, org: string, proof: { urn: string; state
     !/^(?:[A-Za-z0-9._~-]{1,128}|version:[0-9]{1,16})$/.test(proof.event)
   )
     return false
-  const base = new URL(env.OPERATE_PROOF_ORIGIN)
-  allow(
-    base.protocol === 'https:' &&
-      base.href === base.origin + '/' &&
-      (base.hostname === 'operate.admetos.si' || /^[a-z0-9-]+[.]convex[.]site$/.test(base.hostname)) &&
-      !base.port,
-    503,
-    'operate_not_configured',
-  )
-  const key = JSON.parse(env.OPERATE_PROOF_KEYS)[org]
-  if (typeof key !== 'string' || key.length < 32) return false
+  const checked = operateConfig(env, org)
+  if (!checked) return false
+  const { base, key } = checked
   if (!(await connection(env, org)).read) return false
   const response = await fetch(base.origin + '/admetos/task-proof', {
     method: 'POST',

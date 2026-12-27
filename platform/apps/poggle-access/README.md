@@ -81,3 +81,20 @@ POGGLE_RUNTIME=/path/to/markdown/workers/platform POGGLE_INCIDENT_E2E=1 pnpm exe
 ```
 
 On sender rollback leave this receiver active until its 30-day replay window expires or all compatible outboxes have drained. Verify the Worker remains private, invocation logs are disabled, and the existing browser namespace and three D1 bindings are unchanged.
+
+
+### Reviewing service access
+
+Open **Settings → Service access** on the Poggle deployment. The private service accepts a versioned readiness request only from its Worker binding. It resolves the browser identity again, requires a current owner or admin and matches the workspace. No browser can select an issuer, gateway origin or expected policy. Poggle supplies the exact release manifest and first checks the project in its Durable Object.
+
+The passive read compares first-party registration, the active Poggle installation, Govern authority, sign-in catalog, release tool declarations and the approved tool policies. Grant counts cover unexpired work grants by type and isolated witnesses. A personal delegation must match the current membership. Counts do not verify the runner. On use, the access service revalidates the sponsor, project, caller and effective scope.
+
+| Check | Outbound request | Evidence |
+| --- | --- | --- |
+| Check gateway | Public metadata for the Accounts workspace slug, 4 second timeout and a 16 KiB cap. No redirects or credentials. | Resource, issuer, authorization header and advertised context scopes |
+| Test read scope | A fresh Accounts service grant for `events:read` only | Verified signature, issuer, audience, scope, app, client, workspace, role and expiration |
+| Test publish scope | The corresponding grant for `events:publish` only | Same checks, independent of read authority |
+
+Explicit service probes share a workspace rate limit in the public Worker. The receiver never calls the Events data plane during a probe. Reports omit credentials, account identifiers, grant IDs and project content. Refresh after any change, then run `doctor` on the intended runner and check a source or acknowledgement separately.
+
+Deploy the private receiver before exposing the UI. No schema or secret change is required for these checks. Missing registration, an unapproved tool or absent service settings must remain visible as unmet requirements. Roll back the public sender first. Run `pnpm test` and the cross-repository integration above to exercise missing, changed, installed and revoked states.

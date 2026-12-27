@@ -1,4 +1,5 @@
 import { connection, inspectDocument, publish, observe, confirm, type Verification } from './event-link.js'
+import { activation, type Probe } from './activation.js'
 import { WorkerEntrypoint } from 'cloudflare:workers'
 import type { SpaceInput } from './library.js'
 import { workspaces, type BrowserIdentity } from './accounts.js'
@@ -128,6 +129,11 @@ export class PoggleAccess extends WorkerEntrypoint<Env> {
   }
   async recipient(org: string, project: string, agent: string) {
     return safe(() => deliveryTarget(this.env, org, project, agent))
+  }
+  async activation(auth: Credential, org: string, manifest: unknown, project: string | null, probe: Probe) {
+    return safe(async () =>
+      activation(this.env, await identity(this.env, auth), org, manifest, project, probe),
+    )
   }
   async busState(org: string) {
     return safe(() => connection(this.env, org))

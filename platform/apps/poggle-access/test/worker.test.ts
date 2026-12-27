@@ -75,7 +75,18 @@ it.skipIf(!project)(
       const r = await auth.app.request(req.url, { headers, method: req.method, body })
       return new Response(await r.arrayBuffer(), { headers: r.headers, status: r.status })
     }
+    let discoveryRequest: (req: Request) => Promise<Response> = async () =>
+      new Response(null, { status: 404 })
+    let attempts = 0
     const access = {
+      outboundService: async (req: Request) => {
+        attempts++
+        expect(req.headers.get('authorization')).toBeNull()
+        expect(req.headers.get('cookie')).toBeNull()
+        expect(req.method).toBe('GET')
+        expect(req.url).toBe('https://admetos.si/.well-known/oauth-protected-resource/mcp/' + team.slug)
+        return discoveryRequest(req)
+      },
       script: readFileSync(resolve(root, 'dist/index.js'), 'utf-8'),
       bindings: { POGGLE_CLIENT_ID: machine.clientId, POGGLE_CLIENT_SECRET: machine.clientSecret! },
       serviceBindings: {
@@ -112,6 +123,10 @@ it.skipIf(!project)(
         ['user', 'id,name,emailVerified'],
         ['member', 'id,userId,organizationId,role'],
         ['organization', 'id,name,slug,metadata'],
+        [
+          'oauthClient',
+          'softwareId,applicationType,disabled,uri,redirectUris,postLogoutRedirectUris,scopes,metadata,clientId',
+        ],
         ['membershipVersion', 'organizationId,userId,version'],
       ] as const) {
         await dir.prepare('CREATE TABLE ' + table + '(' + columns + ')').run()
@@ -125,6 +140,7 @@ it.skipIf(!project)(
             .bind(...row)
             .run()
       }
+      await dir.prepare('CREATE TABLE appInstallation(organizationId,appId,scopes,status,tools)').run()
       const open = async (url: string, cookie?: string) =>
         m.dispatchFetch(url, { redirect: 'manual', headers: cookie ? { cookie } : {} })
       const readiness = await open(origin + '/api/ready')
@@ -167,6 +183,41 @@ it.skipIf(!project)(
       expect(current.body.data.actor.gateway).toMatchObject({ listed: false, pinned: [], write: false })
       const projects = await command('project.create', { name: 'First', goal: 'Test the connection' })
       expect(projects.status).toBe(200)
+      const activation = async (probe?: 'graph' | 'publish' | 'discovery') => {
+        const r = await api.post(
+          '/api/v1/activation',
+          { project: projects.body.data.id, probe },
+          null,
+          team.id,
+          headers,
+        )
+        expect(r.status, JSON.stringify(r.body.error)).toBe(200)
+        const report = r.body.data
+        for (const privateField of [
+          machine.clientId,
+          machine.clientSecret!,
+          team.owner.id,
+          projects.body.data.id,
+          team.id,
+          session,
+          team.owner.email,
+        ])
+          if (privateField) expect(JSON.stringify(report)).not.toContain(privateField)
+        return report
+      }
+      const before = await activation()
+      expect(before).toMatchObject({
+        version: 1,
+        registration: 'current',
+        installation: 'missing',
+        discovery: 'unchecked',
+        services: { credentials: 'configured', read: 'blocked', publish: 'blocked', operate: false },
+        counts: { direct: 0, user: 0, agent: 0, witness: 0 },
+        consent: { listed: false },
+        tools: { aligned: [] },
+      })
+      expect(before.tools.expected).toHaveLength(exposed.mcp.tools.length)
+      expect(attempts).toBe(0)
       const monitor = async (query = 'minutes=60') => {
         const response = await m.dispatchFetch(origin + '/api/v1/monitor?' + query, { headers })
         expect(response.status).toBe(200)
@@ -323,16 +374,17 @@ it.skipIf(!project)(
       )
       expect(ticket.status).toBe(200)
       for (const [table, columns] of [
-        ['appInstallation', 'organizationId,appId,scopes,status'],
+        ['appInstallation', 'organizationId,appId,scopes,status,tools'],
         ['agentPrincipal', 'agentId,organizationId,status,appId'],
       ] as const) {
-        await dir.prepare('CREATE TABLE ' + table + '(' + columns + ')').run()
+        if (table !== 'appInstallation')
+          await dir.prepare('CREATE TABLE ' + table + '(' + columns + ')').run()
         for (const row of auth.sqlite
           .prepare('SELECT ' + columns + ' FROM ' + table)
           .raw()
           .all() as unknown[][])
           await dir
-            .prepare('INSERT INTO ' + table + ' VALUES(?,?,?,?)')
+            .prepare('INSERT INTO ' + table + ' VALUES(' + row.map(() => '?').join() + ')')
             .bind(...row)
             .run()
       }
@@ -406,6 +458,54 @@ it.skipIf(!project)(
         })
       const address = issuer + '/mcp/' + team.slug
       const meta = issuer + '/.well-known/oauth-protected-resource/mcp/' + team.slug
+      discoveryRequest = async (req) => mounted(req)
+      const passive = await activation()
+      expect(passive).toMatchObject({
+        registration: 'current',
+        installation: 'active',
+        govern: true,
+        counts: { direct: 0, agent: 1 },
+        consent: { listed: true, read: true, write: true },
+        services: { credentials: 'configured', read: 'unchecked', publish: 'unchecked' },
+        tools: { pending: 0, changes: 0 },
+      })
+      expect(passive.tools.aligned).toEqual(passive.tools.expected)
+      expect(attempts).toBe(0)
+      const installedPolicy = (await dir
+        .prepare("SELECT tools FROM appInstallation WHERE organizationId=? AND appId='poggle'")
+        .bind(team.id)
+        .first('tools')) as string | null
+      expect(installedPolicy).toBeTruthy()
+      const setPolicy = (tools: string) =>
+        dir
+          .prepare("UPDATE appInstallation SET tools=? WHERE organizationId=? AND appId='poggle'")
+          .bind(tools, team.id)
+          .run()
+      await setPolicy('[]')
+      expect(await activation()).toMatchObject({
+        installation: 'active',
+        tools: { aligned: [], pending: passive.tools.expected.length },
+      })
+      await setPolicy('invalid')
+      expect(await activation()).toMatchObject({ tools: { valid: false, aligned: [] } })
+      await setPolicy(installedPolicy!)
+      expect((await activation()).tools.aligned).toEqual(passive.tools.expected)
+      const messagesBefore = bus.sent.length
+      const checked = await activation('discovery')
+      expect(checked).toMatchObject({
+        discovery: 'confirmed',
+        services: { read: 'unchecked', publish: 'unchecked' },
+      })
+      expect(await activation('graph')).toMatchObject({
+        discovery: 'unchecked',
+        services: { read: 'confirmed', publish: 'unchecked' },
+      })
+      expect(await activation('publish')).toMatchObject({
+        discovery: 'unchecked',
+        services: { read: 'unchecked', publish: 'confirmed' },
+      })
+      expect(attempts).toBe(1)
+      expect(bus.sent.length).toBe(messagesBefore)
       const unauthenticated = await mounted(new Request(address, { method: 'POST', body: '{}' }))
       expect(unauthenticated.status).toBe(401)
       expect(unauthenticated.headers.get('www-authenticate')).toContain(meta)
@@ -576,6 +676,7 @@ it.skipIf(!project)(
       )
       expect((await read()).isError).toBe(true)
       await expect(sdk.focus()).rejects.toHaveProperty('code')
+      expect((await activation()).counts.agent).toBe(0)
       const eventRun = await verifyEventRoundTrip(command, bus.sent)
       const sourceHost = new AdmetosSources({
         team: team.slug,
