@@ -40,6 +40,20 @@ The weighted result leaves only five units of headroom in its busiest cell. **Do
 
 `packages/sdk/test/capacity.test.ts` compares the planner with all 26 cuts over eight homes for each of 6,561 load vectors and checks 250 additional generated populations. `regroup.test.ts` compares admission after each change with a fresh recount over active work. Among 147,212 feasible starting configurations and transitions, 127,912 changes fit and 19,300 had to wait. A further 50,000 mixed operations check repeated homes, arbitrary releases and revision changes. Resetting the active counters during adoption would admit more work than the limit allows. `packages/conformance/test/sdk-layouts.test.ts` tests independent SQLite connections, restart, lost replies, stale updates, separate scopes and explicit reversal with a later revision.
 
+### Two ceilings on the same billion
+
+The [joint run](evidence/workload-joint.json) started with the same 4,096 groups. The limits were **244,300 profiles** and **2,500,000 weighted units** per group. Among the original groups, 1,011 exceeded the first limit only, 862 exceeded the second only, and 532 exceeded both.
+
+| Basis for the cut | Groups | Peak profiles | Peak units | Remaining violations |
+|---|---:|---:|---:|---|
+| Profiles alone | 5,639 | 244,300 | 2,905,132 | 862 activity |
+| Activity alone | 5,490 | 245,818 | 2,499,995 | 1,011 population |
+| Both together | 6,501 | 244,299 | 2,499,995 | 0 |
+
+The packed SDK routed every home through each proposed layout. The direct joint fold agreed with an ordered collector and a second tree reduction over 4,096 separately serialized range reports. Each represented 4,096 homes. The JSON payloads totaled 1,229,702 bytes with a maximum of 306. Reports ran sequentially in one process. The measurement excludes network framing, credentials, source collection and distribution of the question. The remaining headroom is just one profile and five units in the respective busiest groups. These example ceilings would make poor service targets.
+
+The [child histograms](evidence/workload-ranges.json) give counts at depth 13. Python adds siblings and checks their hashes against the independent census, checks that all children fit, reconstructs each ordered report and verifies both reduction and layout hashes. `packages/sdk/test/workload.test.ts` compares the cut and actual peaks with the best of 26 partitions across 65,536 small demand vectors. It also checks 200 irregular covers and 250 single-column cases against the earlier planner.
+
 ## Writes, duplicates and interruption
 
 Four worker threads opened independent SQLite connections with WAL, FULL synchronous commits and a 15 s busy timeout. One configuration used one file. The other used four, selected by the top two home bits for the whole trial. Each worker started behind a barrier. The workload used real transaction, record, receipt, erasure index and outbox code. Validation, digest computation, contention and persistence count toward the timings. Gateway, directory, network, replicas and event publication are outside this measurement.
@@ -103,7 +117,7 @@ Each client made nine tool calls across four sessions. After reading an empty no
 
 `specs/tla/SdkCommit.tla` explored 56,601 distinct states with the checked configuration. Removing the current-grant, version, operation-key, stable-owner or atomic-event guard gave the five intended counterexamples. Four reachability checks exercised races, old work, a reversal and a lost reply. The model describes a bounded state machine. It cannot certify the implementation or the scheduling and liveness of a production system.
 
-[Wire examples](interop.json) record structural and runtime verdicts separately. Eleven of 33 cases have valid shape and fail the semantic check. Seven canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises the exported schemas on the same corpus. It does not implement every application policy. The [API inventory](api.json) includes all 34 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. A separate Node 20.20.2 run imported every entry and passed the compiled starter's 56 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
+[Wire examples](interop.json) record structural and runtime verdicts separately. Seventeen of 43 cases have valid shape and fail the semantic check. Seven canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises the exported schemas on the same corpus. It does not implement every application policy. The [API inventory](api.json) includes all 34 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. A separate Node 20.20.2 run imported every entry and passed the compiled starter's 56 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
 
 [Early bundle measurements](evidence/bundles.json) use esbuild 0.28.2 with a browser ES2022 target and the installed tarballs. The home calculation took 729 minified bytes. Routing, local admission and planning together took 5,953 bytes, 2,711 gzipped, without third-party sources. The gateway, app and agent surfaces took 490,850, 570,314 and 521,151 minified bytes respectively. The [offline kit measurement](evidence/bundles-offline.json) after staged admission and the lockfile install gave 748 bytes for `homeOf` and 6,369 for routing, 2,897 gzipped. The gateway, app and agent yielded 490,850, 571,557 and 521,117 minified bytes. These are isolated imports. Measure the actual application bundle before shipping.
 
@@ -124,7 +138,7 @@ bash scripts/sdk-handoff.sh > handoff.json
 bash scripts/sdk-owners.sh > owners.json
 ```
 
-`pnpm sdk:check` rebuilds the packages, checks the ten schemas, declaration inventory, wire examples and independent vectors and recalculates the retained [summary](evidence/summary.json). It does not rerun the billion or the load tests. For an additional independent structural check install `jsonschema==4.26.0` in a Python environment, then run `python3 -IB scripts/sdk-schema-interop.py`. Pass a kit directory as the final argument to check the extracted files.
+`pnpm sdk:check` rebuilds the packages, checks the twelve schemas, declaration inventory, wire examples and independent vectors and recalculates the retained [summary](evidence/summary.json). It does not rerun the billion or the load tests. For an additional independent structural check install `jsonschema==4.26.0` in a Python environment, then run `python3 -IB scripts/sdk-schema-interop.py`. Pass a kit directory as the final argument to check the extracted files.
 
 Use an otherwise idle host for comparisons. The independent census uses a little-endian machine and a C++17 compiler. Budget at least 1 GiB for the full SDK census, additional space for package builds and enough local storage for temporary databases. Keep each output separate.
 
@@ -132,10 +146,13 @@ Use an otherwise idle host for comparisons. The independent census uses a little
 bash scripts/sdk-geometry.sh --billion > placement.json
 python3 scripts/geometry-crosscheck.py placement.json > recount.json
 bash scripts/sdk-capacity.sh > capacity.json
+bash scripts/sdk-capacity.sh --joint > joint.json
 bash scripts/sdk-owners.sh --full > trial-1.json
 bash scripts/sdk-owners.sh --full --reverse > trial-2.json
 bash scripts/sdk-owners.sh --full > trial-3.json
 bash scripts/sdk-owners.sh --full --reverse > trial-4.json
 ```
+
+To reuse a census, compile `scripts/geometry-crosscheck.cpp` with C++17 and optimization, capture its binary standard output and pass the file path as the final argument to either capacity command. `python3 -IB scripts/workload-ranges.py histograms.bin` emits the portable child counts from that file.
 
 Compare integer counts, digest values, reasons for holds and receipt bindings before comparing times. Preserve raw runs, including failures. Follow [the pilot gates](operations.md) before making a capacity or availability commitment. A billion real people would also require measured sign-in, installation, membership propagation, gateway and policy capacity, physical placement, data volume, fan-out, recovery, cost and abuse controls.

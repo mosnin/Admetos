@@ -351,3 +351,26 @@ refinement satisfying every resource limit simultaneously.
   complete cover even when the totals coincide by accident. Counterexamples
   must distinguish what the coordinator can detect from what only the
   underlying source can prove. A result is advice for review only.
+
+## Follow-up protocol · routing cost · 27 December 2026
+
+The first joint run spent 40,916 ms on three complete routing passes and
+accumulation. Separate lookup time from validation, placement and storage.
+Keep the old router at `4314bc9` as a baseline. Explore numeric prefix
+membership, a bounded shared label dictionary and a compiled branch table.
+The implementation must retain the same address function and portable layout.
+
+- Compare cold creation, warm lookup, retained space and implementation
+  complexity. Do not allocate a table with one entry per possible home.
+  Preserve the constant path for a single free root and bounded import size.
+- Require identical strings for **all** 16,777,216 coordinates at each of
+  a uniform 12-bit cut, the measured joint refinement, a 24-bit cut and a cut
+  with a 24-step path. Include root, random nonuniform layouts, both ends of
+  the address interval, split and merge. Keep numeric input checks.
+- Use installed packages for the selected implementation and the original.
+  Alternate their order, warm both first, retain every trial and checksum,
+  and report medians for sequential, dispersed and concentrated work. Stop
+  on any difference in labels, totals or route identities.
+- Repeat the packed joint recount. Report startup or memory regressions as
+  well as gains. Exclude synthetic routing time from throughput or latency
+  claims about service, persistence, networking or account creation.

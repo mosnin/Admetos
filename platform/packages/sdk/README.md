@@ -16,7 +16,7 @@ For a working app, start with the [Field Notes quickstart](../../docs/sdk/v1/qui
 | `/storage` · `/records` | Commit one ordered record with receipt and outbox. Use `commitLog` in a separate trusted caller to recover uncertain replies. |
 | `/outbox` · `/inbox` | Publish on a durable schedule and apply verified deliveries atomically at the consumer. |
 | `/owners` | Initialize, verify and subdivide a dedicated SQLite record writer during a maintenance window. |
-| `/geometry` · `/capacity` · `/layouts` | Choose a permanent address, plan load groups, check admission and retain reviewed changes. |
+| `/geometry` · `/capacity` · `/layouts` | Choose a permanent address, review resource ceilings across disjoint ranges, check admission and retain reviewed changes. |
 
 ```ts
 import { geometry, homeName } from "@admetos/sdk/geometry";

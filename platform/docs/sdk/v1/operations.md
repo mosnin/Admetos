@@ -98,6 +98,8 @@ Keep labels low in cardinality. Never attach raw subjects, tenants, credential m
 
 ## Roll out a grouping
 
+When several resources limit service, run a [joint review](geometry.md) over the same immutable window with independent control totals. Treat any stale observer, missing interval or partial plan as a reason to hold. Inspect physical owner utilization and apply a safety margin to each ceiling. Track the headroom of the busiest cell per resource, even when those are different cells.
+
 1. Measure a complete time window with independent totals, one additive demand unit and explicit headroom. Identify the hottest single record and owner. Compare a static grouping with the proposed refinement over a separate window containing a burst and a quiet period.
 2. Review the [capacity plan](geometry.md), including per-home contention, added services, withdrawal fan-out and operational cost. Use one authoritative journal per independent rollout domain. Record a non-secret review reference. Supply the expected head and exactly the next revision. On conflict, read the current revision and recompute the proposal.
 3. Stage the complete immutable cut over authenticated control channels. Check application and domain. Verify the new process starts on a current head. Pin a global ceiling outside the process so a partial rollout, restart or extra replica cannot multiply the allowed load.
