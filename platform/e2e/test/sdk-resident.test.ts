@@ -3,6 +3,44 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { build } from "esbuild";
 import { Miniflare, type MiniflareOptions } from "miniflare";
+import { jobs } from "../../packages/conformance/templates/read/src/contract.js";
+import { notes } from "../../packages/conformance/templates/notes/src/contract.js";
+import { residentReads } from "../../packages/residents/src/application.js";
+
+const settings = {
+  orgId: "org_example1", residentId: "res_" + "c".repeat(26), agentId: "agt_example1", slug: "example",
+  permit: () => true, accept: () => true, durationMs: 10_000,
+};
+const view = { description: "Job progress", fixed: { urn: "urn:admetos:jobdesk:job:report" }, accept: [], expose: ["state"] } as const;
+
+it("resolves the configured resident, workspace, agent and visible names before opening a client", async () => {
+  let contacts = 0;
+  const port = residentReads(jobs, {
+    ...settings, tools: { status: view },
+    async fetch() { contacts++; throw new Error("Unexpected request"); },
+  });
+  const task = { ...settings, token: "unused", active: async () => true, allowed: () => true,
+    maxResult: 4000, signal: new AbortController().signal };
+  for (const changed of [{ residentId: "res_" + "z".repeat(26) }, { orgId: "org_example2" }, { agentId: "agt_example2" }]) {
+    await expect(port.openRead({ ...task, ...changed })).rejects.toMatchObject({ code: "forbidden", sent: false });
+  }
+  const filtered: string[] = [];
+  expect(await port.openRead({ ...task, allowed: name => { filtered.push(name); return false; } })).toBeUndefined();
+  expect(filtered).toEqual(["jobdesk_status"]);
+  expect(contacts).toBe(0);
+});
+
+it("rejects an empty selection and excludes writes and undeclared tools from private resident reads", () => {
+  expect(() => residentReads(jobs, { ...settings, tools: {} })).toThrow();
+  expect(() => residentReads(notes, { ...settings, tools: {
+    // @ts-expect-error The host cannot select a write even on an application that declares one.
+    save: view,
+  } })).toThrow();
+  expect(() => residentReads(jobs, { ...settings, tools: {
+    // @ts-expect-error A valid read name from a different application cannot be selected.
+    get: view,
+  } })).toThrow();
+});
 
 it("recovers a single durable resident attempt after restart at fixed history cost", async () => {
   const bundle = await build({
