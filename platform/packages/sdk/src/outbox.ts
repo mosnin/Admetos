@@ -1,5 +1,6 @@
 import {
   ADMETOS_ISSUER, DEFAULT_DELIVERY_POLICY, DeadLetter, EVENTS_AUDIENCE, EventEnvelope, GrantRevision,
+  RECORD_VIEW_PATH, RECORD_VIEW_SCHEMA, recordViewOf,
   claimDelivery, hasScope, publishVerdict, redriveDelivery, settleDelivery, type DeliveryPolicy, type PublishVerdict,
 } from "@admetos/contracts";
 import type { Application } from "./definition.js";
@@ -103,7 +104,8 @@ export function outbox(options: OutboxOptions): Outbox {
     const row = JSON.parse(raw!) as QueueEntry;
     const event = EventEnvelope.parse(row.event);
     const grant = GrantRevision.parse(row.grant);
-    if (key !== deliveryKey(appId, event.orgid, event.id) || event.actorid !== appId ||
+    if ((event.dataschema === RECORD_VIEW_SCHEMA && !recordViewOf(event, appId, event.orgid)) ||
+        key !== deliveryKey(appId, event.orgid, event.id) || event.actorid !== appId ||
         event.actortype !== "system" || !event.subject || event.source !== "adm://" + appId ||
         event.idempotencykey !== "sdk." + event.id) throw new Error("Unexpected outbox identity");
     return { event, grant, delivery: row.delivery };
@@ -111,7 +113,8 @@ export function outbox(options: OutboxOptions): Outbox {
 
   function allowed(tx: StoreReader, row: QueueEntry): boolean {
     const { orgid: orgId, subject, type } = row.event;
-    if (!app.manifest.events.publishes.some((p) => p.type === type)) return false;
+    const declared = app.manifest.events.publishes.find((p) => p.type === type);
+    if (!declared || (declared.schema === RECORD_VIEW_SCHEMA) !== (row.event.dataschema === RECORD_VIEW_SCHEMA)) return false;
     const stamp = current(tx, Object.freeze({ appId, orgId, subject: subject!, grant: Object.freeze(row.grant) }));
     return sameGrant(row.grant, GrantRevision.safeParse(stamp).data ?? null);
   }
@@ -125,7 +128,8 @@ export function outbox(options: OutboxOptions): Outbox {
       const row = load(tx, key);
       // Never skip an intervening owner or mix a redrive with unrelated attempts.
       if (first && (first.event.orgid !== row.event.orgid || first.event.type !== row.event.type ||
-          !sameGrant(first.grant, row.grant) || row.delivery.redrivenAt !== undefined)) break;
+          first.event.dataschema !== row.event.dataschema || !sameGrant(first.grant, row.grant) ||
+          row.delivery.redrivenAt !== undefined)) break;
       first ??= row;
       const envelope = JSON.stringify(row.event);
       bytes += encoder.encode(envelope).length + (held.length ? 1 : 0);
@@ -199,14 +203,16 @@ export function outbox(options: OutboxOptions): Outbox {
     }
     const events = eligible(held);
     if (!events.length) return { verdict: "retry", reason: "expired_claim" };
+    const views = first.dataschema === RECORD_VIEW_SCHEMA;
     const response = await postOnce(http, {
-      operation: "publish", url: bus + "/v1/events", authorization: "Bearer " + data.access_token, signal,
+      operation: "publish", url: bus + (views ? RECORD_VIEW_PATH : "/v1/events"), authorization: "Bearer " + data.access_token, signal,
       traceparent: events[0]!.traceparent, body: JSON.stringify({ events }),
     });
     const verdict = publishVerdict(response.status, response.data);
     if (verdict === "published") {
       const ids = isObject(response.data) && response.data.accepted;
-      if (!Array.isArray(ids) || ids.length !== events.length || events.some((event, index) => ids[index] !== event.id)) {
+      if ((views && (!isObject(response.data) || response.data.viewVersion !== 1)) ||
+          !Array.isArray(ids) || ids.length !== events.length || events.some((event, index) => ids[index] !== event.id)) {
         return { verdict: "retry", reason: "missing_acknowledgement" };
       }
       return { verdict };

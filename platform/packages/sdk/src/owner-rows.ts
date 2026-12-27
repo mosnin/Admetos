@@ -1,10 +1,10 @@
-import { EventEnvelope, GrantRevision, OperationKey, PreparedOperationKey, parseUrn } from "@admetos/contracts";
+import { EventEnvelope, GrantRevision, RECORD_VIEW_SCHEMA, recordViewOf, OperationKey, PreparedOperationKey, parseUrn } from "@admetos/contracts";
 import { erasures, personReceipts } from "./erasure.js";
 import { HOME_BITS, homeOf, type RecordAddress } from "./geometry.js";
 import { inside, type WriterBinding } from "./owner-range.js";
 import { compare, type RangeBoundary } from "./range-order.js";
 import { retirementQueue } from "./retirement.js";
-import { Installation, Membership, Operation, Retirement, Stored } from "./local-rows.js";
+import { Installation, Membership, Operation, Retirement, Stored, ViewPosition } from "./local-rows.js";
 import { deadQueue, pendingQueue, type QueueEntry } from "./queue.js";
 import { storeKey, type Schedule, type Transaction } from "./storage.js";
 
@@ -50,6 +50,11 @@ export function classify(
     return destination;
   };
   switch (kind) {
+    case "view":
+      requireRow(length === 5);
+      at();
+      if (value !== undefined) ViewPosition.parse(JSON.parse(value));
+      return side(a, b);
     case "record":
       requireRow(length === 6);
       at();
@@ -79,6 +84,7 @@ export function classify(
       const row = JSON.parse(value) as QueueEntry;
       const event = EventEnvelope.parse(row.event);
       GrantRevision.parse(row.grant);
+      if (event.dataschema === RECORD_VIEW_SCHEMA) requireRow(recordViewOf(event, appId, event.orgid));
       const { delivery } = row;
       requireRow(event.subject && event.id === c && event.orgid === b && event.source === "adm://" + appId &&
         event.idempotencykey === "sdk." + c && event.actortype === "system" && event.actorid === appId &&

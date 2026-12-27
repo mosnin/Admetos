@@ -1,5 +1,5 @@
 import { PRIVATE_FETCH } from "./http.js";
-import { AGENT_TOKEN_HEADER, EventEnvelope, MAX_INLINE_DATA_BYTES, dataBytes, type EventEnvelopeInput } from "@admetos/contracts";
+import { AGENT_TOKEN_HEADER, EventEnvelope, MAX_INLINE_DATA_BYTES, RECORD_VIEW_PATH, RECORD_VIEW_SCHEMA, dataBytes, type EventEnvelopeInput } from "@admetos/contracts";
 
 /** Time-sortable id: 48-bit ms timestamp + 80 random bits, Crockford base32 (ULID layout). */
 const B32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -79,12 +79,16 @@ export function eventsClient(opts: EventsClientOptions) {
   return {
     async publish(events: EventEnvelope | EventEnvelope[], options: PublishOptions = {}): Promise<{ accepted: string[] }> {
       const batch = Array.isArray(events) ? events : [events];
+      const views = batch.some(e => e.dataschema === RECORD_VIEW_SCHEMA);
+      if (views && (options.agentToken !== undefined || batch.some(e => e.dataschema !== RECORD_VIEW_SCHEMA))) {
+        throw new TypeError("Use a separate machine publication for complete views");
+      }
       const headers: Record<string, string> = { authorization: `Bearer ${await token()}`, "content-type": "application/json" };
       if (options.agentToken !== undefined) {
         if (!options.agentToken) throw new Error("agentToken is empty");
         headers[AGENT_TOKEN_HEADER] = options.agentToken;
       }
-      const res = await doFetch(`${opts.baseUrl}/v1/events`, {
+      const res = await doFetch(opts.baseUrl + (views ? RECORD_VIEW_PATH : "/v1/events"), {
         method: "POST",
         ...PRIVATE_FETCH,
         headers,
@@ -92,7 +96,12 @@ export function eventsClient(opts: EventsClientOptions) {
         signal: AbortSignal.timeout(10000),
       });
       if (!res.ok) throw new Error(`publish failed: ${res.status} ${await res.text()}`);
-      return (await res.json()) as { accepted: string[] };
+      const response = (await res.json()) as { accepted: string[]; viewVersion?: number };
+      if (views && (response?.viewVersion !== 1 || !Array.isArray(response.accepted) ||
+          response.accepted.length !== batch.length || batch.some((e, i) => e.id !== response.accepted[i]))) {
+        throw new Error("Missing complete view acknowledgement");
+      }
+      return response;
     },
   };
 }

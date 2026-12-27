@@ -1,7 +1,7 @@
 import { Stored, Operation } from "./local-rows.js";
 import * as z from "zod";
 import {
-  GrantRevision, OperationKey, PREPARED_OPERATION_PREFIX, PreparedOperationKey, RecordReceipt,
+  GrantRevision, OperationKey, PREPARED_OPERATION_PREFIX, PreparedOperationKey, RecordReceipt, RECORD_VIEW_SCHEMA,
   argumentsHash, parseUrn, preparedOperationKey,
 } from "@admetos/contracts";
 import { ToolRefusal, type ToolContext } from "./app.js";
@@ -11,12 +11,15 @@ import { personReceipts } from "./erasure.js";
 import { eventId } from "./events.js";
 import { address, type RecordAddress } from "./geometry.js";
 import { objectEvent } from "./objects.js";
+import { project, advanceView, viewEvent, type PublishView } from "./record-views.js";
 import { bindRequest } from "./receipts.js";
 import { retirementKey, retirementQueue } from "./retirement.js";
 import { enqueue } from "./queue.js";
 import { StoreFull, storeKey, type AtomicStore, type StoreReader, type Transaction } from "./storage.js";
 
 export { RecordReceipt, OperationKey, GrantRevision, PreparedOperationKey };
+export type { PublishView };
+export { RECORD_VIEW_SCHEMA, type RecordProjection } from "@admetos/contracts";
 export { retireReceipts, type RetirementOptions } from "./retirement.js";
 export { commitLog, type Attempt, type Submission, type SubmitOptions, type CommitLogOptions } from "./attempts.js";
 export { expectCommit, compareReceipt, type ExpectedCommit, type ReceiptComparison, type CommitScope } from "./receipts.js";
@@ -38,8 +41,10 @@ export interface RecordOptions<S extends z.ZodObject> {
   store: AtomicStore | ((address: RecordAddress) => AtomicStore);
   /** Read the effective local grant inside this transaction, including principal and target access. */
   current(tx: StoreReader, ctx: ToolContext): GrantRevision | null;
-  /** Optional verb for a version-only notification declared in the manifest. */
+  /** Manifest save verb. Sends only a version unless publishView is set. */
   event?: string;
+  /** Opt into complete views. Declare the save and deleted verbs with RECORD_VIEW_SCHEMA. */
+  publishView?: PublishView<z.output<S>>;
   /** Only prepared operations may retire. Omit for permanent retention. Run retireReceipts explicitly. */
   retainPreparedForMs?: number;
   /** Commit and delivery schedule clock. Credential expiry always uses the system clock. */
@@ -90,17 +95,27 @@ function positionKey(ctx: ToolContext, expectedVersion: number, nonce: string) {
  * Resolve uncertainty with receipt() before making another decision.
  */
 export function records<S extends z.ZodObject>(options: RecordOptions<S>): RecordCollection<z.output<S>> {
-  const { app, kind, schema, schemaVersion, current, store, event, now: clock = Date.now } = options;
+  const { app, kind, schema, schemaVersion, current, store, event, publishView, now: clock = Date.now } = options;
   const manifest = app.manifest;
   const retention = options.retainPreparedForMs;
   if (retention !== undefined && (!Number.isSafeInteger(retention) || retention < 1)) {
     throw new RangeError("Expected a positive prepared receipt retention in milliseconds");
   }
-  if (!manifest.objects.some((o) => o.kind === kind)) throw new TypeError("Expected a declared object kind");
+  const declared = manifest.objects.find((o) => o.kind === kind);
+  if (!declared) throw new TypeError("Expected a declared object kind");
+  const universal = declared.is;
   if (!Number.isSafeInteger(schemaVersion) || schemaVersion < 1) throw new RangeError("Expected a positive schema version");
   if (typeof current !== "function") throw new TypeError("Expected a transactional access check");
-  if (event !== undefined && !manifest.events.publishes.some((p) => p.type === `com.admetos.${manifest.id}.${kind}.${event}`)) {
-    throw new TypeError("Declare the record event in the manifest");
+  const declaration = (verb: string) => manifest.events.publishes.find(
+    (p) => p.type === `com.admetos.${manifest.id}.${kind}.${verb}`);
+  if (event !== undefined && !declaration(event)) throw new TypeError("Declare the record event in the manifest");
+  if (publishView !== undefined) {
+    if (typeof publishView !== "function" || !event || event === "deleted" ||
+        declaration(event)?.schema !== RECORD_VIEW_SCHEMA || declaration("deleted")?.schema !== RECORD_VIEW_SCHEMA) {
+      throw new TypeError("Declare the save and deleted record view schemas");
+    }
+  } else if (event && declaration(event)?.schema === RECORD_VIEW_SCHEMA) {
+    throw new TypeError("A record view event requires publishView");
   }
   type Value = z.output<S>;
 
@@ -133,19 +148,22 @@ export function records<S extends z.ZodObject>(options: RecordOptions<S>): Recor
     }
   }
 
-  function readStored(tx: StoreReader, key: string): Snapshot<Value> {
+  function readStored(tx: StoreReader, key: string): { snapshot: Snapshot<Value>; viewRevision?: number } {
     const raw = tx.get(key);
-    if (raw === undefined) return { version: 0, etag: recordEtag(0), value: null };
+    if (raw === undefined) return { snapshot: { version: 0, etag: recordEtag(0), value: null } };
     const state = Stored.parse(JSON.parse(raw));
     if (state.schemaVersion !== schemaVersion) throw new Error("Stored schema version requires migration");
     const value = state.value === null ? null : validateShape(schema, state.value);
     if (value === undefined) throw new Error("Stored value does not match the schema");
-    return { version: state.version, etag: recordEtag(state.version), value: value as Value | null };
+    return {
+      snapshot: { version: state.version, etag: recordEtag(state.version), value: value as Value | null },
+      viewRevision: state.viewRevision,
+    };
   }
 
   function read(ctx: ToolContext) {
     if (ctx.action.effect !== "read") throw new ToolRefusal("forbidden");
-    return transaction(ctx, (tx, key) => readStored(tx, key));
+    return transaction(ctx, (tx, key) => readStored(tx, key).snapshot);
   }
 
   return {
@@ -174,6 +192,7 @@ export function records<S extends z.ZodObject>(options: RecordOptions<S>): Recor
       const { operation, opKey } = operationKeys(ctx, ctx.idempotencyKey);
       const next = value === null ? null : validateShape(schema, value);
       if (next === undefined) throw new ToolRefusal("invalid_argument");
+      const view = publishView && project(publishView, next as Value | null, universal, ctx.route.orgId, ctx.route.subject);
       const prepared = operation.startsWith(PREPARED_OPERATION_PREFIX);
       if (prepared) {
         if (!PreparedOperationKey.safeParse(operation).success) throw new ToolRefusal("invalid_argument");
@@ -191,7 +210,9 @@ export function records<S extends z.ZodObject>(options: RecordOptions<S>): Recor
         orgId: ctx.route.orgId, subject: ctx.route.subject, tool: ctx.action.tool, principal,
         argumentsHash: ctx.action.argumentsHash, version,
       }, operation, ctx.ifMatch);
-      const intent = await argumentsHash({ requestHash: binding.requestHash, schemaVersion, event: event ?? null, value: next });
+      const intent = await argumentsHash({
+        requestHash: binding.requestHash, schemaVersion, event: event ?? null, value: next, ...(view ? { view } : {}),
+      });
       const committed = transaction(ctx, (tx, key, id) => {
         const previous = tx.get(opKey);
         if (previous !== undefined) {
@@ -199,7 +220,7 @@ export function records<S extends z.ZodObject>(options: RecordOptions<S>): Recor
           if (!sameGrant(ctx.grant, saved.grant) || saved.intent !== intent) throw new ToolRefusal("conflict");
           return freezeJson(saved.receipt);
         }
-        const before = readStored(tx, key);
+        const { snapshot: before, viewRevision: priorView } = readStored(tx, key);
         if (expectedVersion !== before.version || (ctx.ifMatch !== undefined && ctx.ifMatch !== before.etag)) {
           throw new ToolRefusal("precondition_failed");
         }
@@ -210,7 +231,13 @@ export function records<S extends z.ZodObject>(options: RecordOptions<S>): Recor
           receiptVersion: 1, id: "rec_" + eventId(now), ...binding, committedAt,
           ...(event ? { eventId: eventId(now) } : {}),
         });
-        tx.put(key, serialized);
+        const viewRevision = advanceView(tx, ctx.route.orgId, ctx.route.subject, ctx.grant.installationId,
+          version, priorView, !!view);
+        if (viewRevision !== undefined) {
+          const published = JSON.stringify({ schemaVersion, version, value: next, viewRevision });
+          if (new TextEncoder().encode(published).length > 256 * 1024) throw new ToolRefusal("invalid_argument");
+          tx.put(key, published);
+        } else tx.put(key, serialized);
         let retireAt: number | undefined;
         let index = principal.kind === "person"
           ? { queue: personReceipts(ctx.appId, ctx.route.orgId, principal.id), at: 0 } : undefined;
@@ -228,7 +255,11 @@ export function records<S extends z.ZodObject>(options: RecordOptions<S>): Recor
         if (event && receipt.eventId) {
           // A later process announces the app's durable version, without impersonating
           // a user or retaining their bearer. Name an initiating agent explicitly.
-          const envelope = objectEvent({
+          const envelope = view && viewRevision !== undefined ? viewEvent(
+            manifest.id, kind, event, view, viewRevision, version,
+            { orgid: ctx.route.orgId, subject: ctx.route.subject, time: committedAt, traceparent: ctx.traceparent, id: receipt.eventId },
+            principal.kind === "agent" ? principal.id : undefined,
+          ) : objectEvent({
             app: manifest.id, kind, id, verb: event, orgid: ctx.route.orgId,
             actor: { type: "system", id: manifest.id }, eventId: receipt.eventId,
             time: committedAt, traceparent: ctx.traceparent,
