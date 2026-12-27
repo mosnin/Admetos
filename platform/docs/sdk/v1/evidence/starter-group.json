@@ -1,0 +1,114 @@
+{
+  "experiment": 1,
+  "esbuild": "0.28.2",
+  "target": "es2022",
+  "notes": {
+    "template": "notes",
+    "files": 24,
+    "lines": 2272,
+    "entryLines": 152,
+    "sources": 12,
+    "runtime": [
+      "@admetos/contracts",
+      "@admetos/sdk",
+      "jose",
+      "zod"
+    ],
+    "dev": [
+      "@admetos/conformance",
+      "typescript"
+    ],
+    "scopes": [
+      "openid",
+      "context:read",
+      "context:write",
+      "events:publish",
+      "events:subscribe"
+    ],
+    "agentScopes": [
+      "context:read",
+      "context:write"
+    ],
+    "tools": [
+      [
+        "get",
+        "read"
+      ],
+      [
+        "receipt",
+        "read"
+      ],
+      [
+        "save",
+        "write"
+      ]
+    ],
+    "publishes": 1,
+    "subscribes": 8,
+    "results": {
+      "contract": {
+        "minified": 166215,
+        "gzip": 49170
+      },
+      "server": {
+        "minified": 258171,
+        "gzip": 81703
+      },
+      "client": {
+        "minified": 197386,
+        "gzip": 59856
+      }
+    }
+  },
+  "read": {
+    "template": "read",
+    "files": 6,
+    "lines": 324,
+    "entryLines": 128,
+    "sources": 3,
+    "runtime": [
+      "@admetos/contracts",
+      "@admetos/sdk",
+      "jose",
+      "zod"
+    ],
+    "dev": [
+      "@admetos/conformance",
+      "typescript"
+    ],
+    "scopes": [
+      "openid",
+      "context:read",
+      "events:subscribe"
+    ],
+    "agentScopes": [
+      "context:read"
+    ],
+    "tools": [
+      [
+        "status",
+        "read"
+      ]
+    ],
+    "publishes": 0,
+    "subscribes": 8,
+    "results": {
+      "contract": {
+        "minified": 161635,
+        "gzip": 47800
+      },
+      "server": {
+        "minified": 239686,
+        "gzip": 75381
+      },
+      "client": {
+        "minified": 182616,
+        "gzip": 55297
+      },
+      "grouped": {
+        "minified": 244490,
+        "gzip": 77035
+      }
+    }
+  }
+}

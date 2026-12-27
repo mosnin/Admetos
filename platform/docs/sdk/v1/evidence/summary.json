@@ -608,12 +608,16 @@
         "gzip": 47800,
         "minified": 161635
       },
+      "grouped": {
+        "gzip": 77035,
+        "minified": 244490
+      },
       "server": {
-        "gzip": 75278,
-        "minified": 239486
+        "gzip": 75381,
+        "minified": 239686
       }
     },
-    "sourceLines": 301,
+    "sourceLines": 324,
     "trials": 4
   },
   "fleet": {
@@ -1273,6 +1277,21 @@
     "visibilityChanges": 2,
     "walks": 12288
   },
+  "groupedReads": {
+    "elapsed": 1200,
+    "intervals": {
+      "arrival": 20215,
+      "arrivalFull": 20215,
+      "full": 2919,
+      "loads": 575739,
+      "partitions": 9599692,
+      "uniform": 1300,
+      "variable": 174704
+    },
+    "logical": 268,
+    "requests": 8952,
+    "timed": 29200
+  },
   "handoff": {
     "accessCopies": 20,
     "compared": 12313,
@@ -1580,6 +1599,7 @@
   "offlineBundleBytes": {
     "agent": 188286,
     "app": 218691,
+    "appWithReads": 223555,
     "demand": 7651,
     "discovery": 142935,
     "gateway": 138189,
