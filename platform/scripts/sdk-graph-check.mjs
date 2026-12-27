@@ -102,6 +102,14 @@ fixture("searchGrouped", "search", 200, 50, 0, ({ same }) => {
   for (let i = 1; i < 128; i++) if (i % 32) same(i, i - i % 32);
 });
 
+fixture("sparse", "node", 10004, 200, 2, ({ edge }) => {
+  edge(1, 0);
+  for (let i = 3; i < 10004; i++) edge(i, 2);
+});
+cases.push({ org: "sparse", urn: id(0), cap: 200, depth: 2, mode: "walk" });
+fixture("active", "node", 1, 1, 1, () => {});
+fixture("interleaved", "node", 3, 1, 1, ({ same }) => { same(0, 1); });
+
 async function seed(db) {
   // Load the same bounded parameter blocks through both adapters.
   const select = n => Array.from({ length: n }, (_, i) => "json_extract(value, '$[" + i + "]')").join(", ");
@@ -114,6 +122,24 @@ async function seed(db) {
     SELECT ${select(5)}, 'tasks', 'work', 'fixture', 0 FROM json_each(?)`, objects);
   await add(`INSERT INTO links (orgid, from_urn, rel, to_urn, event_id, event_time)
     SELECT ${select(4)}, 'fixture', 0 FROM json_each(?)`, links);
+  // Agent view tests use synthetic, already indexed cards. Add a long
+  // history of unrelated arrivals and claims in the very same organization.
+  await db.prepare(`UPDATE objects SET is_kind = 'claim', card = '{"is":"claim","title":"Ready","state":"open"}'
+    WHERE orgid = 'sparse' AND urn >= ?`).bind(id(3)).run();
+  const addEvents = `INSERT INTO events
+    (orgid, id, type, source, publisher_org, publisher_app, envelope, received_at, subject, subject_seq)
+    SELECT ?1, 'event_' || printf('%06d', n),
+      CASE WHEN ?1 = 'interleaved' AND n % 3 = 0 THEN 'com.admetos.drive.memory.created'
+           ELSE 'com.admetos.tasks.work.edited' END,
+      'adm://tasks', ?1, 'tasks', '{"time":"2026-12-01T00:00:00Z","actortype":"system"}', n,
+      'urn:admetos:tasks:work:' || printf('%06d', s), row_number() OVER (PARTITION BY s ORDER BY n)
+    FROM (
+      SELECT n, CASE WHEN ?1 = 'sparse' THEN IIF(n = 1, 0, 2)
+                     WHEN ?1 = 'active' THEN 0
+                     WHEN n > 101 THEN 2 ELSE n % 2 END AS s
+      FROM (WITH RECURSIVE ns(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ns WHERE n < 10001) SELECT n FROM ns)
+    ) ORDER BY n`;
+  for (const org of ["sparse", "active", "interleaved"]) await db.prepare(addEvents).bind(org).run();
 }
 
 const raw = new DatabaseSync(":memory:");
@@ -173,10 +199,16 @@ try {
       found.cost.visited = null;
       assert.deepEqual(found, first, "D1 disagrees with SQLite for " + org);
     }
-    const entry = { org, nodes: nodes.length, names, truncated, ...cost, visited, digest: digest(value),
+    if (mode === "node" && ["sparse", "active", "interleaved"].includes(org)) {
+      const eligible = Array.from({ length: org === "sparse" ? 1 : org === "active" ? 10001 : 101 }, (_, i) => i + 1)
+        .filter(n => org !== "interleaved" || n % 3).reverse();
+      assert.deepEqual(value.recent.map(row => row.id), eligible.slice(0, 10).map(i => "event_" + String(i).padStart(6, "0")));
+      assert.equal(truncated, eligible.length > 10);
+    }
+    const entry = { org, mode, nodes: nodes.length, names, truncated, ...cost, visited, digest: digest(value),
       sqliteMedianMs: Number(times[Math.floor(times.length / 2)].toFixed(3)) };
     report.push(entry);
-    console.error(org, nodes.length, names, truncated, cost.sql, visited, entry.sqliteMedianMs);
+    console.error(org, mode, nodes.length, names, truncated, cost.sql, visited, entry.sqliteMedianMs);
   }
   const version = raw.prepare("SELECT sqlite_version() AS v").get().v;
   console.log(JSON.stringify({
