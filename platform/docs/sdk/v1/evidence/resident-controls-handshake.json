@@ -1,0 +1,296 @@
+[
+  {
+    "control": "decline",
+    "state": "completed",
+    "offered": 1,
+    "descriptions": 1,
+    "permitChecks": 0,
+    "requests": 0,
+    "policy": 0,
+    "productCalls": 0,
+    "reads": 0,
+    "comparisons": 0,
+    "effects": [],
+    "providerReplies": 0,
+    "providerRecords": 0,
+    "sensitive": 0
+  },
+  {
+    "control": "no-calls-left",
+    "state": "completed",
+    "offered": 0,
+    "descriptions": 0,
+    "permitChecks": 0,
+    "requests": 0,
+    "policy": 0,
+    "productCalls": 0,
+    "reads": 0,
+    "comparisons": 0,
+    "effects": [],
+    "providerReplies": 1,
+    "providerRecords": 0,
+    "sensitive": 0
+  },
+  {
+    "control": "not-offered",
+    "state": "completed",
+    "offered": 0,
+    "descriptions": 0,
+    "permitChecks": 0,
+    "requests": 0,
+    "policy": 0,
+    "productCalls": 0,
+    "reads": 0,
+    "comparisons": 0,
+    "effects": [],
+    "providerReplies": 1,
+    "providerRecords": 0,
+    "sensitive": 0
+  },
+  {
+    "control": "mixed",
+    "state": "completed",
+    "offered": 1,
+    "descriptions": 1,
+    "permitChecks": 0,
+    "requests": 0,
+    "policy": 0,
+    "productCalls": 0,
+    "reads": 0,
+    "comparisons": 0,
+    "effects": [],
+    "providerReplies": 0,
+    "providerRecords": 0,
+    "sensitive": 0
+  },
+  {
+    "control": "unknown",
+    "state": "completed",
+    "offered": 1,
+    "descriptions": 2,
+    "permitChecks": 0,
+    "requests": 0,
+    "policy": 0,
+    "productCalls": 0,
+    "reads": 0,
+    "comparisons": 0,
+    "effects": [],
+    "providerReplies": 1,
+    "providerRecords": 0,
+    "sensitive": 0
+  },
+  {
+    "control": "malformed",
+    "state": "completed",
+    "offered": 1,
+    "descriptions": 1,
+    "permitChecks": 0,
+    "requests": 0,
+    "policy": 0,
+    "productCalls": 0,
+    "reads": 0,
+    "comparisons": 0,
+    "effects": [
+      "failed"
+    ],
+    "providerReplies": 1,
+    "providerRecords": 0,
+    "sensitive": 0
+  },
+  {
+    "control": "old-step",
+    "state": "completed",
+    "offered": 1,
+    "descriptions": 2,
+    "permitChecks": 0,
+    "requests": 0,
+    "policy": 0,
+    "productCalls": 0,
+    "reads": 0,
+    "comparisons": 0,
+    "effects": [
+      "failed"
+    ],
+    "providerReplies": 2,
+    "providerRecords": 0,
+    "sensitive": 0
+  },
+  {
+    "control": "change-target",
+    "state": "completed",
+    "offered": 1,
+    "descriptions": 1,
+    "permitChecks": 0,
+    "requests": 0,
+    "policy": 0,
+    "productCalls": 0,
+    "reads": 0,
+    "comparisons": 0,
+    "effects": [
+      "failed"
+    ],
+    "providerReplies": 1,
+    "providerRecords": 0,
+    "sensitive": 0
+  },
+  {
+    "control": "host-denied",
+    "state": "completed",
+    "offered": 1,
+    "descriptions": 1,
+    "permitChecks": 1,
+    "requests": 0,
+    "policy": 0,
+    "productCalls": 0,
+    "reads": 0,
+    "comparisons": 0,
+    "effects": [
+      "failed"
+    ],
+    "providerReplies": 1,
+    "providerRecords": 0,
+    "sensitive": 0
+  },
+  {
+    "control": "paused",
+    "state": "fenced",
+    "offered": 1,
+    "descriptions": 1,
+    "permitChecks": 0,
+    "requests": 0,
+    "policy": 0,
+    "productCalls": 0,
+    "reads": 0,
+    "comparisons": 0,
+    "effects": [],
+    "providerReplies": 0,
+    "providerRecords": 0,
+    "sensitive": 0
+  },
+  {
+    "control": "revoked",
+    "state": "completed",
+    "offered": 1,
+    "descriptions": 1,
+    "permitChecks": 1,
+    "requests": 1,
+    "policy": 0,
+    "productCalls": 0,
+    "reads": 0,
+    "comparisons": 0,
+    "effects": [
+      "failed"
+    ],
+    "providerReplies": 1,
+    "providerRecords": 0,
+    "sensitive": 0
+  },
+  {
+    "control": "gateway-denied",
+    "state": "completed",
+    "offered": 1,
+    "descriptions": 1,
+    "permitChecks": 1,
+    "requests": 1,
+    "policy": 1,
+    "productCalls": 0,
+    "reads": 0,
+    "comparisons": 0,
+    "effects": [
+      "failed"
+    ],
+    "providerReplies": 1,
+    "providerRecords": 0,
+    "sensitive": 0
+  },
+  {
+    "control": "held",
+    "state": "indeterminate",
+    "offered": 1,
+    "descriptions": 1,
+    "permitChecks": 1,
+    "requests": 1,
+    "policy": 1,
+    "productCalls": 0,
+    "reads": 0,
+    "comparisons": 0,
+    "effects": [
+      "indeterminate"
+    ],
+    "providerReplies": 0,
+    "providerRecords": 0,
+    "sensitive": 0
+  },
+  {
+    "control": "missing",
+    "state": "completed",
+    "offered": 1,
+    "descriptions": 1,
+    "permitChecks": 1,
+    "requests": 1,
+    "policy": 1,
+    "productCalls": 1,
+    "reads": 1,
+    "comparisons": 0,
+    "effects": [
+      "failed"
+    ],
+    "providerReplies": 1,
+    "providerRecords": 0,
+    "sensitive": 0
+  },
+  {
+    "control": "wrong-record",
+    "state": "indeterminate",
+    "offered": 1,
+    "descriptions": 1,
+    "permitChecks": 1,
+    "requests": 1,
+    "policy": 1,
+    "productCalls": 1,
+    "reads": 1,
+    "comparisons": 1,
+    "effects": [
+      "indeterminate"
+    ],
+    "providerReplies": 0,
+    "providerRecords": 0,
+    "sensitive": 0
+  },
+  {
+    "control": "lost",
+    "state": "indeterminate",
+    "offered": 1,
+    "descriptions": 1,
+    "permitChecks": 1,
+    "requests": 1,
+    "policy": 1,
+    "productCalls": 1,
+    "reads": 1,
+    "comparisons": 0,
+    "effects": [
+      "indeterminate"
+    ],
+    "providerReplies": 0,
+    "providerRecords": 0,
+    "sensitive": 0
+  },
+  {
+    "control": "unreadable",
+    "state": "indeterminate",
+    "offered": 1,
+    "descriptions": 1,
+    "permitChecks": 1,
+    "requests": 1,
+    "policy": 1,
+    "productCalls": 1,
+    "reads": 1,
+    "comparisons": 0,
+    "effects": [
+      "indeterminate"
+    ],
+    "providerReplies": 0,
+    "providerRecords": 0,
+    "sensitive": 0
+  }
+]

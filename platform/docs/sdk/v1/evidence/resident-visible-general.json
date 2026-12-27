@@ -1,0 +1,29 @@
+{
+  "mode": "general",
+  "fields": [
+    [
+      "urn"
+    ],
+    [
+      "urn"
+    ]
+  ],
+  "shown": [
+    "urn",
+    "state",
+    "version"
+  ],
+  "descriptions": 0,
+  "requests": 1,
+  "reads": 1,
+  "permitChecks": 0,
+  "comparisons": 0,
+  "effectAtProduct": "sending",
+  "effectAtClose": "done",
+  "sourceMarked": true,
+  "charges": 2,
+  "releases": 1,
+  "terminal": [
+    "completed"
+  ]
+}

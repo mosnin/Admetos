@@ -1,10 +1,11 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "vitest";
+import { memoryPolicy } from "@admetos/mcp/src/policy.js";
 import type { Installation } from "@admetos/accounts/src/installations.js";
 import { ISSUER } from "@admetos/accounts/test/helpers.js";
 import {
-  IDEMPOTENCY_META, MCP_AUDIENCE, MCP_ORIGIN, RESIDENT_EVENT_TYPES, effectKey, federatedToolName, formatUrn,
+  ACCOUNTS_EVENT_TYPES, accountsUrn, IDEMPOTENCY_META, MCP_AUDIENCE, MCP_ORIGIN, RESIDENT_EVENT_TYPES, effectKey, federatedToolName, formatUrn,
 } from "@admetos/contracts";
 import { memoryStore } from "@admetos/sdk/storage";
 import { createEvent } from "@admetos/sdk/events";
@@ -19,10 +20,20 @@ import type { DemoWorld } from "./demo.test.js";
 const recoveryStops = ["model", "claim", "reply", "two successors"] as const;
 type Stop = typeof recoveryStops[number];
 
+const negatives = [
+  "decline", "no-calls-left", "not-offered", "mixed", "unknown", "malformed", "old-step", "change-target",
+  "host-denied", "paused", "revoked", "gateway-denied", "held", "missing", "wrong-record", "lost", "unreadable",
+] as const;
+type Negative = typeof negatives[number];
+function report(name: string, data: unknown) {
+  const path = process.env.ADMETOS_RESIDENT_REPORTS;
+  if (path) writeFileSync(join(path, name + ".json"), JSON.stringify(data, null, 2) + "\n");
+}
+
 /** Compare the general gateway with a one-record, state-only view of the same product. */
 export async function residentExample(
   w: DemoWorld, installation: Installation, agentId: string, mode: "general" | "projected" | "per-request",
-  stop?: Stop,
+  stop?: Stop, control?: Negative,
 ) {
   const narrow = mode !== "general";
   const mcp = mode === "per-request" ? mcp20260728 : undefined;
@@ -31,7 +42,17 @@ export async function residentExample(
     .get(orgId) as { userId: string };
   const owner: Person = { kind: "person", sub: userId, role: "owner" };
   const name = federatedToolName(jobs.manifest.id, "status");
-  const urn = formatUrn(jobs.manifest.id, "job", "forecast");
+  const urn = formatUrn(jobs.manifest.id, "job", control ?? "forecast");
+  const another = formatUrn(jobs.manifest.id, "job", "other");
+  let permitChecks = 0, comparisons = 0, requests = 0, descriptions = 0, sensitive = 0, otherCalls = 0;
+  let previousStep: string | undefined, reused = false;
+  const policy = memoryPolicy({ rule({ action }) {
+    if (action.tool === "status") {
+      if (control === "gateway-denied") return { decision: "deny", reasons: [{ code: "policy.denied" }] };
+      if (control === "held") return { decision: "require_approval", reasons: [{ code: "policy.requires_approval" }] };
+    }
+  } });
+  if (control) w.policy.decide = policy.decide;
   const source = memoryStore(), store = residentStore();
   source.transaction(tx => {
     const { installationId } = access.install(tx, {
@@ -49,6 +70,7 @@ export async function residentExample(
       principal.id === agentId && (!action || action.target === urn),
     read(tx) {
       reads++;
+      if (control === "missing") return null;
       return JSON.parse(tx.get("product/report")!);
     },
   });
@@ -75,7 +97,23 @@ export async function residentExample(
     return ok;
   };
   const fetch: typeof globalThis.fetch = async (url, init) => {
-    const response = await w.gateway.fetch(new Request(url, init));
+    const request = new Request(url, init);
+    const message = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+    const call = message?.method === "tools/call" && message.params.name === name;
+    if (call) requests++;
+    else if (message?.method === "tools/call") {
+      if (message.params.name === "admetos_describe") descriptions++;
+      else otherCalls++;
+    }
+    const response = await w.gateway.fetch(request);
+    if (call && reads) {
+      if (control === "lost") throw new Error("Dropped read reply");
+      if (control === "unreadable") return new Response("{", { headers: { "content-type": "application/json" } });
+      if (control === "wrong-record") {
+        const text = await response.text();
+        return new Response(text.replaceAll(urn, another), { status: response.status, headers: response.headers });
+      }
+    }
     if ((stop === "reply" || stop === "two successors") && reads && !successors.length) await takeOver();
     return response;
   };
@@ -98,12 +136,33 @@ export async function residentExample(
         if (last?.role === "tool") outputs.push(last.content);
         if (narrow) {
           const wire = JSON.stringify([messages, tools]);
-          expect([urn, "internal-only", installation.id].some(s => wire.includes(s))).toBe(false);
+          if ([urn, "internal-only", installation.id].some(s => wire.includes(s))) sensitive++;
         }
         if (stop === "model" && !successors.length) await takeOver();
         const props = status?.inputSchema.properties as { step?: { enum: string[] } } | undefined;
-        const proposed = narrow ? { step: props?.step?.enum[0] } : { urn };
-        const toolCalls = fields.length === 1 && status ? [{ name, id: "check-1", arguments: proposed }] : [];
+        const proposed: Record<string, unknown> = narrow ? { step: props?.step?.enum[0] } : { urn };
+        if (control === "malformed") delete proposed.step;
+        if (control === "change-target") proposed.urn = another;
+        const toolCalls = [];
+        if (control === "old-step" && fields.length === 2) {
+          reused = !!previousStep && previousStep !== proposed.step;
+          toolCalls.push({ name, id: "check-2", arguments: { step: previousStep } });
+        }
+        if (fields.length === 1 && control !== "decline") {
+          previousStep = props?.step?.enum[0];
+          if (control === "revoked") source.transaction(tx => {
+            access.apply(tx, createEvent({
+              source: "adm://accounts", type: ACCOUNTS_EVENT_TYPES.agentRevoked, orgid: orgId,
+              subject: accountsUrn("agent", agentId), actortype: "system", actorid: "accounts",
+              data: { org: orgId, agentId, by: userId },
+            }));
+          });
+          if (control === "paused") await manager.transition(id, orgId, "pause", owner);
+          if (status || control === "no-calls-left" || control === "not-offered") {
+            toolCalls.push({ name: control === "unknown" || control === "old-step" ? "jobdesk_cancel" : name, id: "check-1", arguments: proposed });
+          }
+          if (control === "mixed") toolCalls.push({ name: "remember", id: "note-2", arguments: { notes: "no" } });
+        }
         return { text: "", toolCalls, usage: { inputTokens: 10, outputTokens: 1 } };
       },
     },
@@ -121,9 +180,9 @@ export async function residentExample(
   const manager = new ResidentHost(deps);
   const draft = await manager.create(orgId, owner, {
     name: "Forecast reader", owner: { kind: "person", sub: userId }, instructions: "Check the forecast.",
-    model: { via: "admetos", model: "offline/analyst" }, tools: [name],
+    model: { via: "admetos", model: "offline/analyst" }, tools: [control === "not-offered" ? "unrelated_status" : name],
     wakes: [{ kind: "event", type: "com.admetos.operate.task.completed" }],
-    ...(narrow && { budget: { turnsPerDay: 1, microsPerDay: 1_000, stepsPerTurn: 2, toolCallsPerTurn: 1 } }),
+    ...(narrow && { budget: { turnsPerDay: 1, microsPerDay: 1_000, stepsPerTurn: control === "old-step" ? 3 : 2, toolCallsPerTurn: control === "no-calls-left" ? 0 : 1 } }),
   });
   if (!draft.ok) throw Error(draft.error);
   const { id } = draft.value;
@@ -134,8 +193,8 @@ export async function residentExample(
       residentId: id, orgId, agentId, slug: "acme", issuer: ISSUER, jwks: w.jwks, fetch, mcp,
       durationMs: 15_000,
       tools: { status: { description: "Check whether the report is ready.", fixed: { urn }, accept: [], expose: ["state"] } },
-      permit(request) { return request.action.target === urn && request.action.effect === "read"; },
-      accept(request, value) { return request.action.target === value.urn; },
+      permit(request) { permitChecks++; return control !== "host-denied" && request.action.target === urn && request.action.effect === "read"; },
+      accept(request, value) { comparisons++; return request.action.target === value.urn; },
     }),
   }) : manager;
   const wake = createEvent({
@@ -152,12 +211,30 @@ export async function residentExample(
   const [turn] = turns;
   const record = (await store.get(id))!;
   const effects = await store.effects(turn!.id);
+  expect(sensitive).toBe(0);
+  expect(otherCalls).toBe(0);
   expect(charged.length).toBe(new Set(charged).size);
   if (stop) return {
     stop, reads, charges: charged.length, releases, winners: successors.filter(Boolean).length,
     modelResults: outputs.length, state: turn!.state, terminal, turns: record.turnsToday,
     steps: turn!.steps, cost: turn!.micros, recorded: record.microsToday, effects: effects.map(e => e.state),
   };
+  if (control) {
+    if (control === "old-step") expect(reused).toBe(true);
+    expect(record.memory).toBe("");
+    expect(releases).toBe(1);
+    expect(terminal).toEqual([turn!.state]);
+    expect(record.microsToday).toBe(turn!.micros);
+    expect(charged.length).toBe(turn!.steps);
+    const attached = markers.every(m => m.key && m.state === "sending" && effects.some(e => e.key === m.key));
+    expect(attached).toBe(true);
+    const result = {
+      control, state: turn!.state, offered: fields[0]?.length ?? 0, descriptions, permitChecks, requests,
+      policy: policy.requests.length, productCalls: markers.length, reads, comparisons, effects: effects.map(e => e.state),
+      providerReplies: outputs.length, providerRecords: outputs.filter(m => m.includes('"state"')).length, sensitive,
+    };
+    return result;
+  }
   expect(turn).toMatchObject({ state: "completed", toolCalls: 1, steps: 2 });
   const key = await effectKey(id, turn!.id, 0);
   expect(markers).toEqual([{ key, state: "sending" }]);
@@ -170,17 +247,22 @@ export async function residentExample(
   expect(terminal).toEqual(["completed"]);
   expect(releases).toBe(1);
   expect(reads).toBe(1);
+  expect([descriptions, requests, permitChecks, comparisons]).toEqual([+narrow, 1, +narrow, +narrow]);
+  report("visible-" + mode, {
+    mode, fields, shown: Object.keys(narrow ? JSON.parse(outputs[0]!).data : JSON.parse(outputs[0]!)),
+    descriptions, requests, reads, permitChecks, comparisons, effectAtProduct: markers[0]!.state, effectAtClose: effects[0]!.state,
+    sourceMarked: true, charges: charged.length, releases, terminal,
+  });
 }
 
 export async function residentRecovery(w: DemoWorld, installation: Installation, agentId: string, modern: boolean) {
   const results = [];
   for (const stop of recoveryStops) {
     const result = await residentExample(w, installation, agentId, modern ? "per-request" : "projected", stop);
-    if (!result) throw Error("Missing recovery result");
+    if (!result || !("stop" in result)) throw Error("Missing recovery result");
     results.push(result);
   }
-  const path = process.env.ADMETOS_RESIDENT_REPORTS;
-  if (path) writeFileSync(join(path, modern ? "per-request.json" : "handshake.json"), JSON.stringify(results, null, 2) + "\n");
+  report(modern ? "per-request" : "handshake", results);
   for (const result of results) {
     const { stop } = result;
     expect(result, stop).toMatchObject({
@@ -190,5 +272,35 @@ export async function residentRecovery(w: DemoWorld, installation: Installation,
       effects: stop === "model" ? [] : ["indeterminate"],
     });
     expect(result.recorded, stop).toBe(result.cost);
+  }
+}
+
+export async function residentControls(
+  w: DemoWorld, installation: Installation, agentId: string, modern: boolean, reset: () => void,
+) {
+  const results = [];
+  for (const control of negatives) {
+    reset();
+    const result = await residentExample(w, installation, agentId, modern ? "per-request" : "projected", undefined, control);
+    if (!result || !("control" in result)) throw Error("Missing control result");
+    results.push(result);
+  }
+  report(modern ? "controls-per-request" : "controls-handshake", results);
+  for (const result of results) {
+    const { control } = result;
+    const read = ["missing", "wrong-record", "unreadable", "lost"].includes(control);
+    const sent = read || ["revoked", "gateway-denied", "held"].includes(control);
+    const offered = !["not-offered", "no-calls-left"].includes(control);
+    const unknown = ["wrong-record", "lost", "unreadable", "held"].includes(control);
+    const pages = ["unknown", "old-step"].includes(control) ? 2 : Number(offered);
+    const marked = sent || ["old-step", "malformed", "change-target", "host-denied"].includes(control);
+    expect(result, control).toMatchObject({
+      offered: Number(offered), descriptions: pages,
+      permitChecks: +(sent || control === "host-denied"), requests: +sent,
+      policy: +(sent && control !== "revoked"), productCalls: +read, reads: +read,
+      providerRecords: 0, sensitive: 0, comparisons: +(control === "wrong-record"),
+      effects: marked ? [unknown ? "indeterminate" : "failed"] : [],
+      state: unknown ? "indeterminate" : control === "paused" ? "fenced" : "completed",
+    });
   }
 }
