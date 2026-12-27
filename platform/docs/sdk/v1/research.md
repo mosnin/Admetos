@@ -60,6 +60,10 @@ The product goals in `docs/goal.md` ask for one account, workspace, set of agent
 31. **An ordered cursor can still cause a full scan.** The disjunctive predicate in `readLinks` reproduced the correct page while visiting 11,013 rows. Comparing both key columns as a pair brought this example to 14 visits. Audience exclusions still have a cost. The [comparison](graph-checks.md) retains that harder case.
 32. **A projection is an authorization decision by the host.** A grant to read an app or the workspace Graph does not authorize sending its unfiltered contents to a provider. The separate two-product example selects one source and two fields. It holds the application, target, version and request key fixed and keeps a source label on the next action.
 
+### A held request can outlive its caller
+
+ADR 0026 makes the gateway's follow tool an action. A successful HTTP status read on the older route can also be a retained app result without its outer labels. An agent host needs to check a decision without interpreting app output or issuing an action. The [record hold path](approvals.md) projects the waitpoint and decision state independently. It omits all app output. A fresh host can authorize one request after a receipt check. The app's independent floor remains in force. Losing a local reservation can sacrifice progress, so production recovery requires durable caller state as well as the gateway and the app.
+
 ## External references and choices
 
 The sources below informed the profile. Conformance is measured against Admetos' own executable contracts. Using a design principle does not imply certification by its author.

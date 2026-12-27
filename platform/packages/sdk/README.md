@@ -14,7 +14,7 @@ For a working app, start with the [Field Notes quickstart](../../docs/sdk/v1/qui
 | `/graph` | Use `workspaceGraph` for a labelled card, a bounded brief or a page of relationships. See [Share a record](../../docs/sdk/v1/shared.md) and try `npm run demo:graph`. |
 | `/http` | Count streamed bytes with `readUtf8` and handle typed `AdmetosError` failures. |
 | `/discovery` | Use `installedApps`, `searchAppTools` and `describeAppTool` on the default connection. `requireCatalogMatch` compares a reviewed selection with one visible page. |
-| `/agent` | Use `openAgentTurn` for a verified agent or `openModelTurn` for a limited model interface. Review exact calls privately and submit at most one record change. |
+| `/agent` | Use `openAgentTurn` for a verified agent or `openModelTurn` for a limited model interface. Review exact calls privately and submit at most one record change. Only a separate host uses [`resumeAgentChange`](../../docs/sdk/v1/approvals.md). |
 | `/signin` · `/auth` | Complete user sign-in with PKCE. Validate tokens and obtain server credentials. |
 | `/lifecycle` | Maintain current installation and enrollment. Enforce product-specific access in addition to the registry. |
 | `/storage` · `/records` | Commit one ordered record with receipt and outbox. Optionally publish a complete view. Use `commitLog` in a separate trusted caller to recover uncertain replies. |

@@ -26,6 +26,7 @@ GROUPS = [
         ("local", "Try a local agent", "local.md"), ("revisions", "MCP revisions", "mcp.md"),
         ("discovery", "Discover workspace tools", "discovery.md"),
         ("shared", "Share a record", "shared.md"),
+        ("approvals", "Continue a held change", "approvals.md"),
         ("kit", "Developer kit", "kit.md"), ("protocol", "Application protocol", "protocol.md"),
     ]),
     ("Scale and operate", [
