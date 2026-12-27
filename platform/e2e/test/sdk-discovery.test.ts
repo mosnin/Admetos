@@ -73,8 +73,55 @@ describe("gateway discovery paths", () => {
         return result;
       },
     };
-    await requireCatalogMatch(serial, app, ["read0", "read7"]);
+    await requireCatalogMatch(serial, app, ["read0", "read7"], { mode: "individual" });
     expect(w.take()).toMatchObject({ lists: 2, calls: 0 });
+    for (live of ["read0", "read7"]) {
+      w.advance(30_000);
+      await expect(requireCatalogMatch(w.client, app, ["read0", "read7"])).rejects.toMatchObject({ code: "unavailable" });
+      expect(w.take()).toMatchObject({ requests: 1, lists: 1, calls: 0 });
+    }
+  });
+
+  it("supports 25 names on a single noninitial page and rejects split, repeated and incomplete views", async () => {
+    const app = product("sample", 26);
+    const [other, ...page] = app.catalog;
+    const selection = page.map((t) => t.name);
+    const hidden = { ...page[0]!, _meta: { [MCP_TOOL_SCOPES_META]: ["context:write"] } };
+    const apps = [catalogApp("sample")];
+    const w = await workspace(apps, (_, cursor) => cursor
+      ? { tools: [...page].reverse() }
+      : { tools: [other, hidden], nextCursor: "last" });
+    expect(w.client.catalogVersion).toBe(1);
+    await requireCatalogMatch(w.client, app, [...selection].reverse());
+    expect(w.take()).toMatchObject({ lists: 2, requests: 1, catalogs: 1, exchanges: 1 });
+    await expect(requireCatalogMatch(w.client, app, [other!.name, selection[0]!])).rejects.toMatchObject({ code: "unavailable" });
+    expect(w.take()).toMatchObject({ lists: 0, requests: 1, calls: 0 });
+    apps.pop();
+    await expect(requireCatalogMatch(w.client, app, selection)).rejects.toMatchObject({ code: "unavailable" });
+    expect(w.take()).toMatchObject({ lists: 0, catalogs: 1, calls: 0 });
+
+    for (const final of [{ tools: [page[0]] }, { tools: [other], nextCursor: true },
+      { tools: [], nextCursor: "more" }, { tools: "bad" }, null]) {
+      const broken = await workspace([catalogApp("sample")], (_, cursor) => cursor ? final : { tools: page, nextCursor: "more" });
+      await expect(requireCatalogMatch(broken.client, app, selection)).rejects.toMatchObject({ code: "unavailable" });
+      expect(broken.take()).toMatchObject({ requests: 1, calls: 0 });
+    }
+    const duplicate = await workspace([catalogApp("sample")], () => [page[0], ...page]);
+    await expect(requireCatalogMatch(duplicate.client, app, selection)).rejects.toMatchObject({ code: "unavailable" });
+    const restricted = await workspace([catalogApp("sample")], () => [...page.slice(1), hidden]);
+    await expect(requireCatalogMatch(restricted.client, app, selection)).rejects.toMatchObject({ code: "unavailable" });
+  });
+
+  it("checks more than the first description and preserves the normal call on a cached list", async () => {
+    const app = product("sample");
+    const w = await workspace([catalogApp("sample")], () => app.catalog.map((item) =>
+      item.name === "read7" ? { ...item, description: "Other" } : item));
+    await requireCatalogMatch(w.client, app, ["read0"]);
+    await expect(requireCatalogMatch(w.client, app, ["read0", "read7"])).rejects.toMatchObject({ code: "conflict" });
+    const normal = await w.client.invoke("admetos_describe", { name: "sample_read0" });
+    expect(normal).toMatchObject({ kind: "result", value: { name: "sample_read0" } });
+    expect(normal).not.toHaveProperty("catalogObservation");
+    expect(w.take()).toMatchObject({ requests: 3, lists: 1, calls: 0 });
   });
 
   it("limits first contact and repeats to the required products with a warm cache", async () => {

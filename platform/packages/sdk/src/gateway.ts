@@ -1,10 +1,10 @@
 import { z } from "zod";
 import {
-  ApprovalHandle, CLIENT_TOOL_NAME, ETAG_META, IDEMPOTENCY_META, INDETERMINATE_META,
+  ApprovalHandle, CatalogSelection, CatalogObservation, CLIENT_TOOL_NAME, ETAG_META, MCP_CATALOG_META, IDEMPOTENCY_META, INDETERMINATE_META,
   IndeterminateCall, JOURNAL_META, JournalId, MANDATE_META, MCP_ORIGIN, MCP_PROTOCOL_VERSIONS,
   MandateId, OperationKey, PENDING_APPROVAL_META, PendingApproval, PolicyReason, Sha256Ref, Slug,
   TaintLabel, TraceId, UNTRUSTED_INPUT_META, UNTRUSTED_OUTPUT_META,
-  argumentsHash, federatedToolName, mcpAddress, strongEtag,
+  argumentsHash, canonicalJson, federatedToolName, mcpAddress, strongEtag,
 } from "@admetos/contracts";
 import { validateShape, type Application, type InputOf, type OutputOf, type ToolDefinition, type ToolDefinitions } from "./definition.js";
 import {
@@ -65,7 +65,7 @@ interface Labelled {
 
 /** Only a matching, valid success is a result. No other branch invites a blind retry. */
 export type ToolOutcome<T = unknown> =
-  | ({ kind: "result"; value: T; content: ContentBlock[]; etag?: string; journal?: string } & Labelled)
+  | ({ kind: "result"; value: T; content: ContentBlock[]; etag?: string; journal?: string; catalogObservation?: CatalogObservation } & Labelled)
   | ({ kind: "pending_approval"; pending: PendingApproval } & Labelled)
   | ({ kind: "indeterminate"; reason: "gateway" | ErrorCode; call?: IndeterminateCall; traceId?: string } & Labelled)
   | ({ kind: "refused"; code: number; reasons: PolicyReason[]; traceId?: string; retryAfterMs?: number } & Labelled)
@@ -159,6 +159,8 @@ async function outcome(
 
 export interface Gateway {
   readonly protocolVersion: string;
+  /** Set only if the peer advertises the optional single-page descriptor check. */
+  readonly catalogVersion?: 1;
   list(options?: CallOptions & { cursor?: string }): Promise<ToolPage>;
   /** Backpressure between pages. Hitting the bound fails explicitly instead of silently truncating. */
   tools(options?: CallOptions & { maxPages?: number }): AsyncIterableIterator<DiscoveredTool>;
@@ -166,7 +168,7 @@ export interface Gateway {
     app: Application<T>, tool: K, input: InputOf<T[K]>, ...rest: OptionsFor<T[K]>
   ): Promise<ToolOutcome<OutputOf<T[K]>>>;
   /** Call a discovered tool. Its effect and output type are unknown to the client. */
-  invoke(name: string, input: Message, options?: InvokeOptions): Promise<ToolOutcome>;
+  invoke(name: string, input: Message, options?: InvokeOptions & { catalogSelection?: CatalogSelection }): Promise<ToolOutcome>;
   /** Observe without running. Uses the configured origin, never a URL from tool output. */
   approval(id: string, options?: CallOptions): Promise<ApprovalStatus>;
   /** May run a previously approved call. Only do this on explicit intent. */
@@ -205,6 +207,9 @@ export async function connectGateway(options: GatewayOptions, init: CallOptions 
   }, init);
   version = read(z.enum(MCP_PROTOCOL_VERSIONS), hello.result?.protocolVersion);
   if (!isObject(hello.result?.capabilities) || !isObject(hello.result.capabilities.tools)) invalid();
+  const experimental = hello.result.capabilities.experimental;
+  const extension = isObject(experimental) ? experimental[MCP_CATALOG_META] : undefined;
+  const catalogVersion = isObject(extension) && extension.catalogVersion === 1 ? 1 : undefined;
   await requestJson(opts, {
     ...common(init), url, operation: "initialized",
     headers: { accept: "application/json, text/event-stream", "mcp-protocol-version": version },
@@ -232,16 +237,24 @@ export async function connectGateway(options: GatewayOptions, init: CallOptions 
     } while (cursor);
   }
 
-  async function send(name: string, input: Message, call: InvokeOptions, spec?: ToolDefinition) {
+  async function send(name: string, input: Message, call: InvokeOptions & { catalogSelection?: CatalogSelection }, spec?: ToolDefinition) {
     if (typeof name !== "string" || !CLIENT_TOOL_NAME.test(name) || !isObject(input)) throw new AdmetosError("invalid_argument");
     // Snapshot before the first await. The approval hash must describe exactly what was sent.
     const args = spec ? validateShape(spec.input, input) : JSON.parse(encodeJson(input)) as Message;
     if (!args) throw new AdmetosError("invalid_argument");
+    const selection = call.catalogSelection === undefined ? undefined : checked(CatalogSelection, call.catalogSelection);
+    if (selection) {
+      if (spec || name !== "admetos_describe" || args.name !== federatedToolName(selection.appId, selection.names[0]!)) {
+        throw new AdmetosError("invalid_argument");
+      }
+      if (!catalogVersion) throw new AdmetosError("unavailable");
+    }
     const key = spec?.keyArgument ? args[spec.keyArgument] : undefined;
     if (key !== undefined && call.idempotencyKey !== undefined && key !== call.idempotencyKey) throw new AdmetosError("invalid_argument");
     const operation = call.idempotencyKey ?? key;
     if (spec && spec.policy.effect !== "read" && operation === undefined) throw new AdmetosError("invalid_argument");
     const meta = {
+      ...(selection ? { [MCP_CATALOG_META]: selection } : {}),
       ...(operation === undefined ? {} : { [IDEMPOTENCY_META]: checked(OperationKey, operation) }),
       ...(call.mandate === undefined ? {} : { [MANDATE_META]: checked(MandateId, call.mandate) }),
       ...(call.untrusted === undefined ? {} : { [UNTRUSTED_INPUT_META]: checked(TaintLabel, call.untrusted) }),
@@ -250,7 +263,15 @@ export async function connectGateway(options: GatewayOptions, init: CallOptions 
     try {
       const reply = await rpc("tools/call", { name, arguments: args, ...(Object.keys(meta).length ? { _meta: meta } : {}) }, call);
       received = true;
-      return reply.error ? rpcError(reply.error) : await outcome(reply.result, name, args, spec);
+      if (reply.error) return rpcError(reply.error);
+      const parsed = await outcome(reply.result, name, args, spec);
+      if (selection && parsed.kind === "result") {
+        const observation = read(CatalogObservation, metaOf(reply.result)[MCP_CATALOG_META]);
+        const { digest: _digest, ...echo } = observation;
+        if (canonicalJson(echo) !== canonicalJson(selection)) invalid();
+        return { ...parsed, catalogObservation: observation };
+      }
+      return parsed;
     } catch (err) {
       if (!received && err instanceof AdmetosError && !err.sent) throw err;
       if (err instanceof AdmetosError && err.status && err.status >= 400 && err.status < 500 && err.status !== 408) {
@@ -264,7 +285,7 @@ export async function connectGateway(options: GatewayOptions, init: CallOptions 
   }
 
   return Object.freeze<Gateway>({
-    protocolVersion: version, list, tools,
+    protocolVersion: version, ...(catalogVersion ? { catalogVersion } : {}), list, tools,
     async call<T extends ToolDefinitions, K extends keyof T & string>(
       app: Application<T>, tool: K, input: InputOf<T[K]>, ...rest: OptionsFor<T[K]>
     ) {

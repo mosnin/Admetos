@@ -547,7 +547,7 @@ describe("application SDK", () => {
     const edit = { urn, version: 1, requestId: "request-2", value: { text: "Reviewed edit" } };
     const agentHost = {
       issuer: ISSUER, jwks: w.jwks, slug: "acme", orgId: owner.orgId, agentId: AGENT.id, store: caller.store,
-      token: () => token, durationMs: 10_000, fetch: fetchGateway, requireCatalogMatch: true,
+      token: () => token, durationMs: 10_000, fetch: fetchGateway, catalogCheck: "page" as const,
     };
     const second = { expectedVersion: 1, idempotencyKey: "request-2" };
     const denied = await openNoteTurn(agentHost, edit);

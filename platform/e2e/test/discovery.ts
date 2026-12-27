@@ -8,7 +8,7 @@ export function catalogApp(id: string, scope = "context:read"): CatalogApp {
   return { id, name: "Example " + id, mcp: "https://" + id + ".example.com/mcp", scopes: [scope] };
 }
 
-export function product(id: string) {
+export function product(id: string, count = 8) {
   const url = "https://" + id + ".example.com";
   const reader = {
     description: "Look up a single example.", policy: { effect: "read" }, scopes: ["context:read"],
@@ -21,7 +21,7 @@ export function product(id: string) {
       auth: { redirectUris: [url + "/callback"], scopes: ["openid", "context:read"] },
       mcp: { url: url + "/mcp" }, objects: [], events: { publishes: [], subscribes: [] },
     },
-    tools: Object.fromEntries(Array.from({ length: 8 }, (_, i) => ["read" + i, reader])),
+    tools: Object.fromEntries(Array.from({ length: count }, (_, i) => ["read" + i, reader])),
   });
 }
 
@@ -32,7 +32,8 @@ function empty() {
 
 /** Real gateway and client. Local Accounts, tokens, clock and application RPC replies. */
 export async function workspace(
-  apps: CatalogApp[], descriptors: (id: string) => readonly unknown[] | null, mode: "all" | "core" = "core",
+  apps: CatalogApp[], descriptors: (id: string, cursor?: string) => readonly unknown[] | null | { tools?: unknown; nextCursor?: unknown },
+  mode: "all" | "core" = "core",
 ) {
   const endpoints = new Map(apps.map((app) => [app.mcp, app]));
   const contacted = new Set<string>();
@@ -59,7 +60,7 @@ export async function workspace(
       const app = endpoints.get(String(url));
       if (!app) throw new Error("Unexpected endpoint");
       contacted.add(app.id);
-      const { method, id } = JSON.parse(String(init?.body)) as { method: string; id: number };
+      const { method, id, params } = JSON.parse(String(init?.body)) as { method: string; id: number; params?: { cursor?: string } };
       const reply = (result: unknown) => Response.json({ jsonrpc: "2.0", id, result });
       switch (method) {
         case "initialize":
@@ -70,8 +71,10 @@ export async function workspace(
           return new Response(null, { status: 202 });
         case "tools/list": {
           counters.lists++;
-          const tools = descriptors(app.id);
-          return tools ? reply({ tools }) : new Response(null, { status: 503 });
+          if (params && "_meta" in params) throw new Error("Client metadata reached a product");
+          const page = descriptors(app.id, params?.cursor);
+          if (page === null) return new Response(null, { status: 503 });
+          return reply(Array.isArray(page) ? { tools: page } : page);
         }
         default:
           counters.calls++;
@@ -96,7 +99,7 @@ export async function workspace(
   };
 }
 
-export const routes = ["all", "installed", "search", "describe", "compare"] as const;
+export const routes = ["all", "installed", "search", "describe", "compare", "page"] as const;
 export async function trial(size: number, route: typeof routes[number]) {
   const apps = Array.from({ length: size }, (_, i) => catalogApp("sample-" + (i + 1)));
   const appId = apps.at(-1)!.id;
@@ -124,6 +127,9 @@ export async function trial(size: number, route: typeof routes[number]) {
         await describeAppTool(w.client, { appId, tool: "read7" });
         break;
       case "compare":
+        await requireCatalogMatch(w.client, app, ["read0", "read7"], { mode: "individual" });
+        break;
+      case "page":
         await requireCatalogMatch(w.client, app, ["read0", "read7"]);
         break;
     }

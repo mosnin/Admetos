@@ -1,12 +1,14 @@
 import { z } from "zod";
 import {
-  CLIENT_TOOL_NAME, Slug, ToolName, WEB_APP, canonicalJson, federatedToolName, splitFederatedToolName,
+  CLIENT_TOOL_NAME, Slug, ToolName, WEB_APP, canonicalJson, catalogPageDigest, federatedToolName, splitFederatedToolName,
+  type CatalogSelection,
 } from "@admetos/contracts";
 import { freezeJson, type Application, type ToolDefinitions } from "./definition.js";
 import type { Gateway } from "./gateway.js";
 import { AdmetosError, httpCode, isObject, type CallOptions } from "./transport.js";
 
-type Client = Pick<Gateway, "invoke">;
+type Client = Pick<Gateway, "invoke" | "catalogVersion">;
+type PageCheck = { selection: CatalogSelection; digest: string };
 type Fields = Record<string, unknown>;
 
 export interface InstalledApp {
@@ -67,14 +69,20 @@ function options({ signal, timeoutMs, traceparent }: CallOptions): CallOptions {
   return { signal, timeoutMs, traceparent };
 }
 
-async function core(client: Client, name: "admetos_search" | "admetos_describe", input: Fields, call: CallOptions) {
+async function core(client: Client, name: "admetos_search" | "admetos_describe", input: Fields, call: CallOptions, page?: PageCheck) {
   if (call.signal?.aborted) throw new AdmetosError("aborted");
-  const result = await client.invoke(name, input, options(call));
+  const result = await client.invoke(name, input, page ? { ...options(call), catalogSelection: page.selection } : options(call));
   if (call.signal?.aborted) throw new AdmetosError("aborted", true);
   if (result.untrusted !== undefined) invalid();
   switch (result.kind) {
     case "result":
       if (result.etag !== undefined || result.journal !== undefined) invalid();
+      if (page) {
+        if (!result.catalogObservation) invalid();
+        if (canonicalJson(result.catalogObservation) !== canonicalJson({ ...page.selection, digest: page.digest })) {
+          throw new AdmetosError("conflict", true);
+        }
+      }
       return result.value;
     case "refused": {
       const status = result.code >= 400 && result.code <= 599 ? result.code : undefined;
@@ -135,7 +143,11 @@ export async function describeAppTool(client: Client, request: {
   if (!args.success) throw new AdmetosError("invalid_argument");
   const { appId, tool } = args.data;
   const name = federatedToolName(appId, tool);
-  const value = await core(client, "admetos_describe", { name }, call);
+  return describe(client, appId, name, call);
+}
+
+async function describe(client: Client, appId: string, name: string, call: CallOptions, page?: PageCheck): Promise<ToolDescription> {
+  const value = await core(client, "admetos_describe", { name }, call, page);
   if (!isObject(value) || value.name !== name || value.app !== appId || !isObject(value.inputSchema) ||
       (value.outputSchema !== undefined && !isObject(value.outputSchema)) ||
       (value.description !== undefined && typeof value.description !== "string")) invalid();
@@ -144,12 +156,14 @@ export async function describeAppTool(client: Client, request: {
 }
 
 /**
- * Compare 1–25 selected local entries, serially, with what the gateway can see.
- * Stops at the first failure. A match is neither a live policy check nor a release identity.
+ * Compare 1–25 selected local entries with what the gateway can see. The default
+ * requires one downstream page. Explicit individual lookups can span releases.
+ * Both modes can see cached entries. Recheck authorization at the action itself.
  * timeoutMs applies to each request. Supply a shared signal for a total deadline.
  */
 export async function requireCatalogMatch<T extends ToolDefinitions>(
-  client: Client, app: Application<T>, names: readonly (keyof T & string)[], call: CallOptions = {},
+  client: Client, app: Application<T>, names: readonly (keyof T & string)[],
+  call: CallOptions & { mode?: "page" | "individual" } = {},
 ): Promise<void> {
   if (!Array.isArray(names) || !names.length || names.length > 25) throw new AdmetosError("invalid_argument");
   const selected = new Set<string>(names);
@@ -157,9 +171,24 @@ export async function requireCatalogMatch<T extends ToolDefinitions>(
   if (entries.length !== names.length) throw new AdmetosError("invalid_argument");
   const appId = app.manifest.id;
   const fixed = options(call);
+  const { mode = "page" } = call;
+  if (mode !== "page" && mode !== "individual" || !Product.safeParse(appId).success) throw new AdmetosError("invalid_argument");
+  let page: PageCheck | undefined;
+  if (mode === "page") {
+    if (client.catalogVersion !== 1) throw new AdmetosError("unavailable");
+    const selection: CatalogSelection = { catalogVersion: 1, appId, names: entries.map((item) => item.name) };
+    let digest: string;
+    try {
+      digest = await catalogPageDigest(appId, entries);
+    } catch {
+      throw new AdmetosError("invalid_argument");
+    }
+    page = { selection, digest };
+  }
   for (const entry of entries) {
-    const observed = await describeAppTool(client, { appId, tool: entry.name }, fixed);
+    const observed = await describe(client, appId, federatedToolName(appId, entry.name), fixed, page);
     const expected = { ...entry, app: appId, name: federatedToolName(appId, entry.name) };
     if (canonicalJson(observed) !== canonicalJson(expected)) throw new AdmetosError("conflict", true);
+    if (page) break;
   }
 }

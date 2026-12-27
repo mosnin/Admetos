@@ -2142,6 +2142,117 @@
       "structural": false,
       "runtime": false,
       "value": "adm.r2.d8e90c9da01c429ebacfadd5910ab528.aed069ead3dbfccf2ad6d313c542c06807f25cf8ebce8dd702682fca90d5c38b"
+    },
+    {
+      "name": "two tool names",
+      "schema": "catalog-selection.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "catalogVersion": 1,
+        "appId": "demo",
+        "names": [
+          "read",
+          "save"
+        ]
+      }
+    },
+    {
+      "name": "empty selection",
+      "schema": "catalog-selection.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "catalogVersion": 1,
+        "appId": "demo",
+        "names": []
+      }
+    },
+    {
+      "name": "duplicated tool",
+      "schema": "catalog-selection.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "catalogVersion": 1,
+        "appId": "demo",
+        "names": [
+          "save",
+          "save"
+        ]
+      }
+    },
+    {
+      "name": "unsorted tool selection",
+      "schema": "catalog-selection.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "catalogVersion": 1,
+        "appId": "demo",
+        "names": [
+          "save",
+          "read"
+        ]
+      }
+    },
+    {
+      "name": "platform core prefix",
+      "schema": "catalog-selection.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "catalogVersion": 1,
+        "appId": "admetos",
+        "names": [
+          "read",
+          "save"
+        ]
+      }
+    },
+    {
+      "name": "same page of two descriptions",
+      "schema": "catalog-observation.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "catalogVersion": 1,
+        "appId": "demo",
+        "names": [
+          "read",
+          "save"
+        ],
+        "digest": "sha256:14888282e35a0c0f17dff42b6a115e1d9d3db82d9ed1cb65a454303c7977ea2b"
+      }
+    },
+    {
+      "name": "missing page digest",
+      "schema": "catalog-observation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "catalogVersion": 1,
+        "appId": "demo",
+        "names": [
+          "read",
+          "save"
+        ]
+      }
+    },
+    {
+      "name": "unknown observation version",
+      "schema": "catalog-observation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "catalogVersion": 2,
+        "appId": "demo",
+        "names": [
+          "read",
+          "save"
+        ],
+        "digest": "sha256:14888282e35a0c0f17dff42b6a115e1d9d3db82d9ed1cb65a454303c7977ea2b"
+      }
     }
   ],
   "json": [
@@ -2172,6 +2283,38 @@
       },
       "canonical": "{\"argumentsHash\":\"sha256:f9f15e439fce787381921b842d517a5f402af0361a082b887d0716e5695e3e8c\",\"idempotencyKey\":\"original\",\"ifMatch\":null,\"orgId\":\"org_example1\",\"principal\":{\"id\":\"usr_0000000001\",\"kind\":\"person\"},\"protocol\":\"admetos.record.request.v1\",\"subject\":\"urn:admetos:demo:profile:1\",\"tool\":\"save\",\"version\":1}",
       "digest": "sha256:ab18a14f3ca3e9d0c0bfb7162092997c69ff5fa5709c28f1d40c30b2d819ba1d"
+    },
+    {
+      "name": "catalog page",
+      "value": {
+        "protocol": "admetos.mcp.catalog.v1",
+        "appId": "demo",
+        "tools": [
+          {
+            "name": "read",
+            "description": "Read • 東京",
+            "inputSchema": {
+              "type": "object"
+            },
+            "_meta": {
+              "com.admetos/scopes": [
+                "context:read"
+              ]
+            }
+          },
+          {
+            "name": "save",
+            "inputSchema": {
+              "type": "object"
+            },
+            "annotations": {
+              "readOnlyHint": false
+            }
+          }
+        ]
+      },
+      "canonical": "{\"appId\":\"demo\",\"protocol\":\"admetos.mcp.catalog.v1\",\"tools\":[{\"_meta\":{\"com.admetos/scopes\":[\"context:read\"]},\"description\":\"Read • 東京\",\"inputSchema\":{\"type\":\"object\"},\"name\":\"read\"},{\"annotations\":{\"readOnlyHint\":false},\"inputSchema\":{\"type\":\"object\"},\"name\":\"save\"}]}",
+      "digest": "sha256:14888282e35a0c0f17dff42b6a115e1d9d3db82d9ed1cb65a454303c7977ea2b"
     },
     {
       "name": "prepared position",

@@ -39,7 +39,7 @@ def verify(path=FIXTURES, schemas=ROOT / "schemas"):
         else:
             rejected.add(name)
     require(covered == rejected == validators.keys(), "missing accept or reject case")
-    require(len(runtime) == 24, "missing semantic controls")
+    require(len(runtime) == 27, "missing semantic controls")
     by_name = {row["name"]: row["value"] for row in data["contracts"]}
     window = {"protocol": "admetos.workload.window.v1", "window": by_name["joint demand interval"]}
     # This case is ASCII with only integer quantities and an already sorted layout.
@@ -50,6 +50,12 @@ def verify(path=FIXTURES, schemas=ROOT / "schemas"):
     public = {"protocol": "admetos.fleet.window.v1", "window": by_name["rolling budget"]}
     encoded = json.dumps(public, sort_keys=True, separators=(",", ":")).encode("utf-8")
     require(public == fleet["value"] and "sha256:" + sha256(encoded).hexdigest() == fleet["digest"], "fleet binding")
+    page = next(row["value"] for row in data["json"] if row["name"] == "catalog page")
+    observation = by_name["same page of two descriptions"]
+    encoded = json.dumps(page, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    require(page["protocol"] == "admetos.mcp.catalog.v1" and observation["appId"] == page["appId"] and
+            [tool["name"] for tool in page["tools"]] == sorted(set(observation["names"])) == observation["names"] and
+            observation["digest"] == "sha256:" + sha256(encoded).hexdigest(), "catalog page binding")
     position = next(row["value"] for row in data["json"] if row["name"] == "prepared position")
     encoded = json.dumps(position, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     require(position["protocol"] == "admetos.record.position.v1" and
