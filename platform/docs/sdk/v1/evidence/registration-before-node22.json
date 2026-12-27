@@ -1,0 +1,81 @@
+{
+  "experiment": 1,
+  "version": "0.9.0",
+  "node": "v22.24.0",
+  "runtime": {
+    "wrangler": "4.171.0",
+    "miniflare": "5.20261201.0-beta",
+    "workerd": "1.20261201.1"
+  },
+  "code": {
+    "app": "164330effdb6ce6dbefb045dfd6a0788fe270bee82152b57c53fc94e1d1c92fb",
+    "queue": "971e1faf34664fc2d462ae2f1dc8769b48dc819b5be4ecf120b8376638b138e7",
+    "installations": "fdd37f2d33aca9ef71fa288dd786da2707598bebb467584beeb1f2c8133e93de",
+    "forget": "509fd53d2cee24e7a7d2655ab67a1ddc794c2f67e2043fc2c026077a411505f3"
+  },
+  "legacy": [
+    {
+      "timing": "before",
+      "active": 1,
+      "answers": [
+        401,
+        204
+      ],
+      "initialFailures": 1,
+      "lookups": 2,
+      "entered": 1,
+      "committed": 1
+    },
+    {
+      "timing": "lost",
+      "active": 1,
+      "answers": [
+        401
+      ],
+      "initialFailures": 1,
+      "lookups": 1,
+      "entered": 0,
+      "committed": 0
+    },
+    {
+      "timing": "after",
+      "active": 1,
+      "answers": [
+        204
+      ],
+      "initialFailures": 0,
+      "lookups": 1,
+      "entered": 1,
+      "committed": 1
+    }
+  ],
+  "limits": [
+    {
+      "kinds": [
+        "register",
+        "register"
+      ],
+      "ok": 2,
+      "conflict": 0,
+      "count": 51
+    },
+    {
+      "kinds": [
+        "register",
+        "enable"
+      ],
+      "ok": 2,
+      "conflict": 0,
+      "count": 51
+    },
+    {
+      "kinds": [
+        "enable",
+        "enable"
+      ],
+      "ok": 2,
+      "conflict": 0,
+      "count": 51
+    }
+  ]
+}
