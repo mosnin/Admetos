@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { argumentsHash, type CellLayout } from "@admetos/contracts";
-import { FleetWindow, openFleetGate, reviewFleet, type FleetBinding } from "../src/fleet.js";
+import { bridgeProfile } from "../src/fleet-bridge.js";
+import { FleetWindow, openFleetGate, planFleetTransition, reviewFleet, type FleetBinding } from "../src/fleet.js";
 import { homeOf } from "../src/geometry.js";
 
 const layout = (depth: number, splits: string[] = [], revision = 1): CellLayout =>
@@ -190,4 +191,106 @@ it("rejects missing and duplicate groups, unknown fields, lost counts and invali
     edit(input);
     expect(FleetWindow.safeParse(input).success).toBe(false);
   }
+});
+
+const proposal = { first: "wave-1", second: "wave-2", intermediateRevision: 2 };
+
+it("checks both halves of a staged change and requires a common middle inventory", async () => {
+  const input = exchange();
+  const refs = { ...proposal };
+  const pending = planFleetTransition(input, refs);
+  refs.second = "later";
+  input.groups.pop();
+  const plan = await pending;
+  if (plan.kind !== "staged") throw new Error(plan.kind);
+  const { first, second } = plan;
+  expect(plan.direct.kind).toBe("hold");
+  expect(first.window.reference).toBe("wave-1");
+  expect(second.window.reference).toBe("wave-2");
+  expect(first.review.after).toEqual(second.review.before);
+  expect(first.review.rolling).toEqual(plan.direct.before);
+  expect(second.review.rolling).toEqual(plan.direct.after);
+  expect(first.window.groups.map(g => g.after)).toEqual(second.window.groups.map(g => g.before));
+  expect(first.window.groups.every(g => g.after?.layout.depth === 1 && !g.after.layout.splits.length)).toBe(true);
+  expect(Object.isFrozen(first.window.groups[0]?.after?.limits)).toBe(true);
+  for (const { window, review } of [first, second]) {
+    expect(await reviewFleet(window)).toEqual(review);
+    expect(review.kind).toBe("fits");
+    await expect(openFleetGate(window, bind(plan.direct.windowHash))).rejects.toThrow();
+    expect((await openFleetGate(window, bind(review.windowHash))).stats().phase).toBe("live");
+  }
+  const reverse = exchange();
+  reverse.groups.reverse();
+  expect(await planFleetTransition(reverse, proposal)).toEqual(plan);
+});
+
+it("blocks a failed endpoint, overlap, missing revision or repeated reference and admits a direct change", async () => {
+  const input = exchange();
+  expect((await planFleetTransition(fits(), proposal)).kind).toBe("direct");
+  for (const intermediateRevision of [1, 3, 4, undefined]) {
+    expect(await planFleetTransition(input, { ...proposal, intermediateRevision })).toMatchObject({
+      kind: "hold", reason: "revision_gap",
+    });
+  }
+  for (const update of [{ first: "wave-2" }, { second: input.reference }, { first: "?" }, { intermediateRevision: 0 }]) {
+    await expect(planFleetTransition(input, { ...proposal, ...update })).rejects.toThrow();
+  }
+  input.groups[0]!.handoff = "overlap";
+  expect(await planFleetTransition(input, proposal)).toMatchObject({ kind: "hold", reason: "overlap" });
+  input.budget.limits.perWorkspace = 3;
+  expect(await planFleetTransition(input, proposal)).toMatchObject({ kind: "hold", reason: "endpoint" });
+});
+
+it("retires removed positions first, adds new ones last and avoids proposing a full stop", async () => {
+  const input = exchange();
+  input.groups[0]!.after = null;
+  input.groups[1]!.before = null;
+  input.expected = { before: 1, after: 1 };
+  expect(await planFleetTransition(input, proposal)).toMatchObject({ kind: "hold", reason: "no_retained_group" });
+  const role = { layout: layout(0), limits: limits(1, 1, 1) };
+  input.groups.push({ name: "steady", copies: 1, handoff: "exclusive", before: role, after: role });
+  input.expected = { before: 2, after: 2 };
+  const plan = await planFleetTransition(input, { first: proposal.first, second: proposal.second });
+  if (plan.kind !== "staged") throw Error(plan.kind);
+  expect(plan.first.window.groups.map(g => g.name)).toEqual(["east", "steady"]);
+  expect(plan.second.window.groups.map(g => g.name)).toEqual(["steady", "west"]);
+  expect(plan.first.window.expected.after).toBe(1);
+  expect(plan.second.window.expected.before).toBe(1);
+});
+
+it("preserves exactly the commonly supported internal prefixes across implicit and exceptional levels", () => {
+  const chain = (n: number, end: number) => Array.from({ length: end - n }, (_, i) => "0".repeat(n + i));
+  const layouts = [
+    layout(0), layout(1), layout(2), layout(0, ["", "0"]), layout(1, ["1"]), layout(0, ["", "0", "1"]),
+    layout(12), layout(12, chain(12, 15)), layout(13, chain(13, 24)), layout(0, chain(0, 17)), layout(24),
+  ];
+  for (const first of layouts) for (const last of layouts) {
+    const a = { layout: first, limits: limits(3, 2, 1) };
+    const b = { layout: { ...last, revision: 3 }, limits: limits(2, 1, 2) };
+    const candidate = bridgeProfile(a, b, 2)!;
+    expect(candidate.limits).toEqual(limits(2, 1, 1));
+    const probes = new Set([...first.splits, ...last.splits, ...candidate.layout.splits,
+      ...chain(0, 24), ...chain(0, 24).map(p => p.replaceAll("0", "1"))]);
+    const internal = (cut: CellLayout, p: string) => p.length < cut.depth || cut.splits.includes(p);
+    for (const p of probes) {
+      if (internal(candidate.layout, p) !== (internal(first, p) && internal(last, p))) throw Error(p);
+    }
+  }
+  // Reuse a uniform representation instead of inventing an intermediate revision.
+  const a = { layout: layout(0, ["", "0"]), limits: limits(2, 1, 2) };
+  const b = { ...a, layout: layout(1, [], 2) };
+  expect(bridgeProfile(a, b)).toEqual(b);
+});
+
+it("stops if a valid intersection would exceed the maximum description of either stage", async () => {
+  const input = exchange();
+  const parts = Array.from({ length: 4096 }, (_, i) => i.toString(2).padStart(16, "0"));
+  input.groups = Array.from({ length: 9 }, (_, n) => ({
+    name: "worker-" + n, copies: 1, handoff: "exclusive",
+    before: { layout: layout(16, parts), limits: limits(n === 0 ? 4 : 2, 2, 1) },
+    after: { layout: layout(17, [], 3), limits: limits(n === 1 ? 4 : 2, 2, 1) },
+  }));
+  input.expected = { before: 9, after: 9 };
+  input.budget = { layout: layout(0), limits: limits(20, 18, 24) };
+  expect(await planFleetTransition(input, proposal)).toMatchObject({ kind: "hold", reason: "description_limit" });
 });

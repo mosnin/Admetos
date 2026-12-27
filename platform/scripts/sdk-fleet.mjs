@@ -15,7 +15,7 @@ async function installed(name) {
   assert(file.startsWith(root + sep), "Expected an installed package");
   return import(pathToFileURL(file).href);
 }
-const { reviewFleet, openFleetGate } = await installed("fleet");
+const { reviewFleet, openFleetGate, planFleetTransition } = await installed("fleet");
 const { SDK_VERSION } = await installed("app");
 const source = new URL("../docs/sdk/v1/evidence/", import.meta.url);
 const base = existsSync(source) ? source : new URL("../architecture/evidence/", import.meta.url);
@@ -64,6 +64,7 @@ const fields = r => [r.total, r.perWorkspace, r.perCell, r.prefix, r.excessCells
 async function enumerate() {
   const start = performance.now();
   const stream = createHash("sha256");
+  const failures = [];
   const member = (i, revision) => profile({ ...shapes[i], revision }, 3, 2, 1);
   const result = { windows: 0, comparisons: 0, excessDuringExclusive: 0, largerMixtures: 0, overlap: 0 };
   for (const c of keys) for (const a of keys) for (const b of keys) for (const x of keys) for (const y of keys) {
@@ -83,7 +84,10 @@ async function enumerate() {
       assert.equal(review.kind, m || active[4] ? "hold" : "fits");
       if (m) result.overlap++;
       else {
-        if (!prior[4] && !next[4] && active[4]) result.excessDuringExclusive++;
+        if (!prior[4] && !next[4] && active[4]) {
+          result.excessDuringExclusive++;
+          failures.push(window);
+        }
         if (active[2] > Math.max(prior[2], next[2])) result.largerMixtures++;
       }
       stream.update(JSON.stringify(record) + "\n");
@@ -91,7 +95,25 @@ async function enumerate() {
       result.comparisons += cut.length;
     }
   }
-  return { ...result, hash: stream.digest("hex"), elapsedMs: ms(start) };
+  const elapsedMs = ms(start);
+  // Post-measurement extension. Leave the measured table and timer unchanged.
+  assert.equal(failures.length, 236);
+  for (const input of failures) {
+    for (const g of input.groups) g.after.layout.revision = 3;
+    const bridge = await planFleetTransition(input, { first: "narrow", second: "restore", intermediateRevision: 2 });
+    assert.equal(bridge.kind, "staged");
+    assert.equal(bridge.first.review.kind, "fits");
+    assert.equal(bridge.second.review.kind, "fits");
+    assert.deepEqual(bridge.first.window.groups.map(g => g.after), bridge.second.window.groups.map(g => g.before));
+    for (const [i, g] of input.groups.entries()) {
+      const middle = bridge.first.window.groups[i].after.layout;
+      for (const prefix of ["", "0", "1"]) {
+        const interior = cut => prefix.length < cut.depth || cut.splits.includes(prefix);
+        assert.equal(interior(middle), interior(g.before.layout) && interior(g.after.layout));
+      }
+    }
+  }
+  return { ...result, hash: stream.digest("hex"), elapsedMs };
 }
 
 const rows = [];
@@ -136,7 +158,16 @@ for (const name of ["exclusive", "overlap", "first", "second"]) {
     name === "second" ? member([], 2) : member(part, 1),
     name === "first" ? member([], 2) : member(sides[1-i], 3),
     name === "overlap" ? "overlap" : "exclusive"));
-  const review = await check(plan(name, 4096, 4096, budget, groups));
+  const config = plan(name, 4096, 4096, budget, groups);
+  const review = await check(config);
+  if (name === "exclusive" || name === "overlap") {
+    const bridge = await planFleetTransition(config, { first: "first", second: "second", intermediateRevision: 2 });
+    if (name === "exclusive") {
+      assert.equal(bridge.kind, "staged");
+      assert.equal(bridge.first.review.rolling.perCell, 6144);
+      assert.equal(bridge.second.review.rolling.perCell, 6144);
+    } else assert.equal(bridge.reason, "overlap");
+  }
   assert.deepEqual(review.before.exceeded, []);
   assert.deepEqual(review.after.exceeded, []);
   assert.equal(review.kind, name === "first" || name === "second" ? "fits" : "hold");

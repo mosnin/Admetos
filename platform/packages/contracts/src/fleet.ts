@@ -5,6 +5,7 @@ import { AppId, Slug } from "./ids.js";
 
 // Even if every old and new copy can run at once, all fleet aggregates
 // remain exact safe integers. The individual caps are positive on a live gate.
+export const MAX_FLEET_SPLITS = 65_536;
 const copies = z.number().int().min(0).max(1_000_000);
 const positive = z.number().int().positive();
 const cap = positive.max(1_000_000_000);
@@ -60,6 +61,6 @@ export const FleetWindow = z.strictObject({
     }
   }
   if (before !== window.expected.before || after !== window.expected.after) issue("Unexpected fleet inventory");
-  if (splits > 65_536) issue("Too many explicit splits in local layouts");
+  if (splits > MAX_FLEET_SPLITS) issue("Too many explicit splits in local layouts");
 });
 export type FleetWindow = z.infer<typeof FleetWindow>;

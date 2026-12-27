@@ -1,8 +1,13 @@
-import { FleetWindow, argumentsHash } from "@admetos/contracts";
+import { FleetWindow, MAX_FLEET_SPLITS, OperationKey, argumentsHash } from "@admetos/contracts";
+import { bridgeProfile } from "./fleet-bridge.js";
 import { freezeJson } from "./definition.js";
 import { HOME_BITS, admission, geometry, type AdmissionController, type AdmissionLimits, type Geometry } from "./geometry.js";
 
 export { FleetWindow };
+
+type Immutable<T> = { readonly [K in keyof T]: Immutable<T[K]> };
+/** Accept snapshots from geometry() without requiring mutable layout arrays. */
+export type FleetInput = Immutable<FleetWindow>;
 
 type Group = FleetWindow["groups"][number];
 type Profile = Group["before"];
@@ -157,7 +162,7 @@ function measure(window: FleetWindow, windowHash: string): FleetReview {
   });
 }
 
-async function evaluate(input: FleetWindow) {
+async function evaluate(input: FleetInput) {
   // Zod copies all nested input before the first suspension.
   const window = FleetWindow.parse(input);
   window.groups.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
@@ -175,7 +180,7 @@ async function evaluate(input: FleetWindow) {
  * The three dimensions are separate maxima. No request or process
  * coordination takes place. A fit neither grants access nor starts gates.
  */
-export async function reviewFleet(input: FleetWindow): Promise<FleetReview> {
+export async function reviewFleet(input: FleetInput): Promise<FleetReview> {
   return (await evaluate(input)).review;
 }
 
@@ -184,7 +189,7 @@ export async function reviewFleet(input: FleetWindow): Promise<FleetReview> {
  * must enforce uniqueness and the declared overlap across processes. A
  * digest binds exact inputs but cannot authenticate or fence an instance.
  */
-export async function openFleetGate(input: FleetWindow, expected: FleetBinding): Promise<FleetGate> {
+export async function openFleetGate(input: FleetInput, expected: FleetBinding): Promise<FleetGate> {
   const { appId, domain, windowHash, group, index, side } = expected;
   const { window, review } = await evaluate(input);
   const role = window.groups.find((g) => g.name === group);
@@ -205,4 +210,62 @@ export async function openFleetGate(input: FleetWindow, expected: FleetBinding):
       return { ...state, phase: !closing ? "live" : state.active ? "draining" : "retired" };
     },
   });
+}
+
+export interface FleetStage {
+  readonly window: FleetInput;
+  readonly review: FleetReview;
+}
+
+export type FleetPlan =
+  | { readonly kind: "direct"; readonly direct: FleetReview }
+  | { readonly kind: "hold"; readonly direct: FleetReview; readonly reason:
+      "endpoint" | "overlap" | "no_retained_group" | "revision_gap" | "description_limit" }
+  | { readonly kind: "staged"; readonly direct: FleetReview; readonly first: FleetStage; readonly second: FleetStage };
+
+/**
+ * Propose an intermediate grouping for an exclusive, over-budget handoff.
+ * Both reviews assume a strict barrier. Finish the first and verify its
+ * entire inventory before starting the second. No operator action is taken.
+ */
+export async function planFleetTransition(input: FleetInput, proposal: {
+  first: string; second: string; intermediateRevision?: number;
+}): Promise<FleetPlan> {
+  const { first, second, intermediateRevision } = proposal;
+  if (!OperationKey.safeParse(first).success || !OperationKey.safeParse(second).success ||
+      new Set([first, second, input.reference]).size !== 3 ||
+      (intermediateRevision !== undefined && (!Number.isSafeInteger(intermediateRevision) || intermediateRevision < 1))) {
+    throw new TypeError("Expected two fresh review references and a valid optional intermediate revision");
+  }
+  const { window, review: direct } = await evaluate(input);
+  if (direct.kind === "fits") return Object.freeze({ kind: "direct", direct });
+  const hold = (reason: Extract<FleetPlan, { kind: "hold" }>["reason"]): FleetPlan =>
+    Object.freeze({ kind: "hold", direct, reason });
+  if (direct.before.exceeded.length || direct.after.exceeded.length) return hold("endpoint");
+  if (window.groups.some(g => g.before && g.after && g.handoff === "overlap")) return hold("overlap");
+  const start: Group[] = [], end: Group[] = [];
+  let retained = 0;
+  for (const group of window.groups) {
+    if (!group.after) { start.push(group); continue; }
+    if (!group.before) { end.push(group); continue; }
+    const bridge = bridgeProfile(group.before, group.after, intermediateRevision);
+    if (!bridge) return hold("revision_gap");
+    start.push({ ...group, after: bridge });
+    end.push({ ...group, before: bridge });
+    retained += group.copies;
+  }
+  if (!retained) return hold("no_retained_group");
+  const tooLarge = (groups: readonly Group[]) => groups.reduce((n, g) =>
+    n + (g.before?.layout.splits.length ?? 0) + (g.after?.layout.splits.length ?? 0), 0) > MAX_FLEET_SPLITS;
+  if (tooLarge(start) || tooLarge(end)) return hold("description_limit");
+  const a = await evaluate({
+    ...window, reference: first, expected: { before: window.expected.before, after: retained }, groups: start,
+  });
+  const b = await evaluate({
+    ...window, reference: second, expected: { before: retained, after: window.expected.after }, groups: end,
+  });
+  if (a.review.kind !== "fits" || b.review.kind !== "fits") {
+    throw new Error("Common coarsening exceeded a verified endpoint");
+  }
+  return freezeJson({ kind: "staged", direct, first: a, second: b });
 }
