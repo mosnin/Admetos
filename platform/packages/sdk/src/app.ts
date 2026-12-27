@@ -9,7 +9,7 @@ import { formatTraceparent, startTrace } from "./context.js";
 import { freezeJson, validateShape, type Application, type OutputOf, type ToolDefinitions } from "./definition.js";
 import { principalSubject } from "./directory.js";
 import { hasCommit } from "./effects.js";
-import { admission, homeName, type AdmissionController, type AdmissionReservation, type Route } from "./geometry.js";
+import { address, admission, homeName, type AdmissionController, type AdmissionReservation, type RecordAddress, type Route } from "./geometry.js";
 import { SECURITY_HEADERS } from "./headers.js";
 import { rateLimitedResponse } from "./ratelimit.js";
 import { principalVerifier, type Principal, type VerifierOptions } from "./principal.js";
@@ -93,6 +93,12 @@ export interface AppOptions<T extends ToolDefinitions> extends ServiceOptions {
   agentEvents?: AgentEventOptions<keyof T & string>;
   /** For a private owner behind routeApp. Compare against the actual binding's identity. */
   owns?: (home: string) => boolean;
+  /** For a private interval writer behind ownerFor. Mutually exclusive with owns. */
+  ownsRecord?: (point: RecordAddress) => boolean;
+}
+
+export interface PrivateOwner {
+  fetch(request: Request): Promise<Response>;
 }
 
 export interface RouterOptions extends ServiceOptions {
@@ -100,7 +106,14 @@ export interface RouterOptions extends ServiceOptions {
    * Resolve only within this app's private service bindings. Receives a
    * versioned name from homeName(), never a URL or caller-selected endpoint.
    */
-  owner(home: string): { fetch(request: Request): Promise<Response> };
+  owner(home: string): PrivateOwner;
+  ownerFor?: never;
+}
+
+export interface RecordRouterOptions extends ServiceOptions {
+  /** Resolve a verified complete record to one private owner. Never construct a URL from the address. */
+  ownerFor(point: RecordAddress): PrivateOwner;
+  owner?: never;
 }
 
 const STAMP = "admetos-internal-route";
@@ -139,14 +152,17 @@ export function serveApp<T extends ToolDefinitions>(app: Application<T>, opts: A
 
 /**
  * Route a record app to private owners. Discovery stays at ingress. A call goes
- * to exactly one home, without a redirect, retry, or fallback to local writes.
+ * to exactly one writer, without a redirect, retry, or fallback to local writes.
  */
-export function routeApp(app: Application, opts: RouterOptions) {
-  if (typeof opts.owner !== "function") throw new TypeError("A private owner binding is required");
+export function routeApp(app: Application, opts: RouterOptions | RecordRouterOptions) {
+  if (!(typeof opts.owner === "function" && opts.ownerFor === undefined ||
+        typeof opts.ownerFor === "function" && opts.owner === undefined)) {
+    throw new TypeError("Exactly one private owner binding is required");
+  }
   return mount(app, opts);
 }
 
-function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<T> | RouterOptions) {
+function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<T> | RouterOptions | RecordRouterOptions) {
   const { manifest, catalog, tools } = app;
   const profile = opts.mcp;
   if (profile && catalog.some(t => !profile.supports(t.inputSchema))) {
@@ -163,8 +179,19 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
   }
   const gate = opts.admission ?? admission({ total: 64, perWorkspace: 16, perCell: 64 });
   const origins = new Set(opts.origins);
-  const router = "owner" in opts ? opts.owner.bind(opts) : undefined;
-  const owns = "owns" in opts ? opts.owns : undefined;
+  const byHome = "owner" in opts ? opts.owner?.bind(opts) : undefined;
+  const byRecord = "ownerFor" in opts ? opts.ownerFor?.bind(opts) : undefined;
+  const ownsHome = "owns" in opts ? opts.owns : undefined;
+  const ownsRecord = "ownsRecord" in opts ? opts.ownsRecord : undefined;
+  if ((ownsHome !== undefined && typeof ownsHome !== "function") ||
+      (ownsRecord !== undefined && typeof ownsRecord !== "function") ||
+      (ownsHome && ownsRecord) || (byHome && byRecord)) {
+    throw new TypeError("Choose one owner check");
+  }
+  const router = byRecord ?? (byHome && ((p: RecordAddress) => byHome(homeName(p.home))));
+  const owns = ownsRecord ?? (ownsHome && ((p: RecordAddress) => ownsHome(homeName(p.home))));
+  // A whole-home check cannot acknowledge a handoff to a narrower interval.
+  const stampVersion = byRecord || ownsRecord ? 2 : 1;
   const handlers = new Map(Object.entries("handlers" in opts ? opts.handlers : {} as Handlers<T>));
   const declarations = new Map(manifest.mcp.tools.map((tool) => [tool.name, tool]));
   if ((router || owns) && manifest.mcp.tools.some((tool) => !tool.target)) {
@@ -189,7 +216,7 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
       }),
     });
     return argumentsHash({
-      v: 1, contract, action: ctx.action, grant: ctx.grant, principal: ctx.principal, home: ctx.route.home,
+      v: stampVersion, contract, action: ctx.action, grant: ctx.grant, principal: ctx.principal, home: ctx.route.home,
       key: ctx.idempotencyKey ?? null, condition: ctx.ifMatch ?? null, receipt: ctx.receiptId ?? null,
     });
   }
@@ -323,14 +350,20 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
         });
       }
       if (!action || !input) return answer(id, { error: { code: -32601, message: "Method not found" } });
+      // Admission can be supplied by the host. Reconstruct the address from
+      // verified inputs and decline an inconsistent ticket before any handoff.
+      const point = address(principal.org.id, subject);
+      const charged = ticket.route;
+      if (charged.orgId !== point.orgId || charged.subject !== point.subject || charged.home !== point.home) return empty(403);
+      const route = Object.freeze({ ...point, cell: charged.cell, revision: charged.revision });
       const ctx = Object.freeze({
-        ...access, action, grant: Object.freeze(grant.data), route: ticket.route, traceparent,
+        ...access, action, grant: Object.freeze(grant.data), route, traceparent,
         receiptId: ReceiptId.safeParse(req.headers.get(RECEIPT_ID_HEADER)).data,
         idempotencyKey, ifMatch,
       });
       if (router) {
         const hop = await stamp(ctx);
-        const binding = router(homeName(ctx.route.home));
+        const binding = router(point);
         const headers: Record<string, string> = {
           "content-type": "application/json", accept: "application/json, text/event-stream",
           // The internal call has its own legacy envelope. No client headers cross.
@@ -368,7 +401,7 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
         const tag = isObject(meta) ? strongEtag(meta[ETAG_META]) : undefined;
         return value ? success(value, tag) : empty(502);
       }
-      if (owns && (owns(homeName(ctx.route.home)) !== true || req.headers.get(STAMP) !== await stamp(ctx))) return empty(403);
+      if (owns && (owns(point) !== true || req.headers.get(STAMP) !== await stamp(ctx))) return empty(403);
       if (!owns && req.headers.has(STAMP)) return empty(403);
       signal.throwIfAborted();
       const live = reports?.(ctx, token);
