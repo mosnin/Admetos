@@ -12,10 +12,19 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-EVIDENCE = HERE.parent / "docs/sdk/v1/evidence/geometry-linux-x64.json"
-REPORT = json.loads((Path(sys.argv[1]) if len(sys.argv) > 1 else EVIDENCE).read_text())
-FULL = next(r for r in REPORT["rows"] if r["users"] == 1_000_000_000)
-SMALL = next(r for r in REPORT["rows"] if r["users"] == 1_000_000 and r["mode"] == "team")
+EVIDENCE = HERE.parent / "docs/sdk/v1/evidence"
+if not EVIDENCE.is_dir():
+    EVIDENCE = HERE.parent / "architecture/evidence"
+if len(sys.argv) > 2 or sys.argv[1:] == ["--help"]:
+    print("Usage: python3 geometry-crosscheck.py [placement.json from a --billion run]")
+    sys.exit(0 if len(sys.argv) == 2 else 2)
+REPORT = json.loads((Path(sys.argv[1]) if len(sys.argv) > 1 else EVIDENCE/"geometry-linux-x64.json").read_text())
+if REPORT.get("experiment") != 1 or REPORT.get("homeBits") != 24 or REPORT.get("split") != "0" * 12:
+    raise SystemExit("Use an Admetos geometry v1 placement report")
+FULL = next((r for r in REPORT["rows"] if r["users"] == 1_000_000_000 and r["mode"] == "team"), None)
+SMALL = next((r for r in REPORT["rows"] if r["users"] == 1_000_000 and r["mode"] == "team"), None)
+if FULL is None or SMALL is None or "homes" not in FULL:
+    raise SystemExit("Generate the complete placement report with --billion first")
 
 
 def census():
@@ -68,9 +77,12 @@ if __name__ == "__main__":
     }
     if cells[0] != FULL["prefixChanges"]:
         raise SystemExit("Wrong membership of the split group")
-    print(json.dumps({
+    report = {
         "version": 1, "matches": matches,
         "requestModel": {"standardUsers": 999_000_000, "popularUsers": 1_000_000, "relativeWeight": 8991},
         "splitChildren": [sum(all_users[:2048]), sum(all_users[2048:4096])],
         "concentration": [peaks(all_users, popular, d) for d in (0, 4, 8, 10, 12, 16, 20, 24)],
-    }, indent=2))
+    }
+    if json.loads((EVIDENCE/"geometry-crosscheck.json").read_text()) != report:
+        raise SystemExit("Independent counts or weighted loads differ from the retained results")
+    print(json.dumps(report, indent=2))

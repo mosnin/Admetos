@@ -4,6 +4,8 @@
 
 **27 December 2026 · preview 0.9.0 · Linux x64.** The strongest scale result is a complete placement census of one billion synthetic profiles in a single workspace. The strongest persistence result is a four-writer SQLite trial with interruption, replay and revocation controls. The strongest integration result is an in-process installation using the real Admetos services and an independent, restartable Workers fixture. They answer different questions.
 
+The [developer kit](kit.md) includes the same streaming JavaScript experiment and independent C++ recount. Use `node checks/sdk-census.mjs field-notes --billion` from the installed kit to regenerate all seven rows. The check drops timing and host memory from comparison, preserves the full histograms' digests and verifies every reported membership count.
+
 ## Where the billion goes
 
 Each profile is `urn:admetos:demo:profile:<decimal counter>` in `org_example1`. The first counter is zero. The SDK computes every home, including the homes of inactive users. A full 24-bit histogram preserves empty coordinates. Three workers process disjoint contiguous ranges and add their integer arrays. The short run checks one worker against three for the first million. One million distinct organizations are a second comparison.

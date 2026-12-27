@@ -45,6 +45,7 @@ sed 's|(../../adr/0079-application-sdk.md)|(decision.md)|g' docs/sdk/v1/README.m
 cp scripts/verify-kit.mjs "$dest/verify.mjs"
 mkdir -p "$dest/checks/tla"
 cp specs/tla/{*.cfg,*.tla,run.sh} "$dest/checks/tla/"
+cp scripts/sdk-census.mjs packages/sdk/bench/geometry.mjs scripts/geometry-crosscheck.py "$dest/checks/"
 cp scripts/sdk-counter{.mjs,-guide.mjs,-trace.mjs,-load.mjs,-evidence.py} "$dest/checks/"
 cp scripts/sdk-guide-blocks.mjs scripts/sdk-meter-{guide.mjs,load.mjs,evidence.py} "$dest/checks/"
 cp scripts/sdk-attachment-{check.mjs,guide.mjs,evidence.py} "$dest/checks/"

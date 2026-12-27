@@ -706,4 +706,15 @@ This amendment adds a local `demo:inbox` to new Field Notes projects. Existing i
 
 ## Graduation criteria
 
-Before external distribution, have the platform and product owners approve the protocol and authority boundaries, resolve the package publishing identity, establish a release and deprecation policy, and pass an independently built integration. Test migration and rollback on data with unresolved effects. Demonstrate revocation and erasure including replicas and backups. Run a production-shaped deployment under realistic skew, partial failure and cost limits with published objectives and on-call ownership. Extend the reference only where the evidence calls for it.
+**Proposed decision for v1.24** — use the kit for local development and review one approved pilot. External distribution still needs an independent product, a supported release channel and operating evidence.
+
+| Decision | Evidence already available | What the team still needs |
+|---|---|---|
+| Can a developer build a product? | [Job Desk](first-read.md) reads an existing record. [Field Notes](quickstart.md) changes one and recovers its receipt. Both install offline. | Have a team outside the SDK implementation build from the packs. Record its time to a first permitted call, the issues it hit and the code it had to write outside the SDK. |
+| Who can act? | A person, an agent and a product have distinct grants. The tests cover changes in membership, agent authority and installation. | Have the product and platform owners approve the actual catalog, side effects and authority boundaries. Rehearse withdrawal during a long operation. |
+| Can a change be reversed? | The [compatibility study](evidence/compatibility-counter.json) and recovery tests exercise prior builds, interruption and incomplete results. | Rehearse mixed readers, a lost reply and a rollback with unresolved work on the target service versions. Assign each outstanding effect to a recovery owner. |
+| What survives deletion? | The [operations guide](operations.md) separates current access, receipt retention, recovery and erasure. | Demonstrate erasure on the chosen product, replicas, backups, logs and any downstream stores. Record retention and restore behavior. |
+| Where does growth stop? | [Measurements](verification.md) cover a billion synthetic placements, exact record movement, concentrated demand and local failure trials. | Measure sustained throughput, latency, regional loss, overload, recovery time and cost on the intended deployment. Name an operator for each shared limit and publish the objectives. |
+| How will others install and upgrade? | Three version-matched npm archives, a Python wheel, public inventories, schemas and replayable fixtures are available for review. | Resolve the registry owner and publishing identity, approve distribution terms, attest released bytes and define support and deprecation windows. Test an upgrade from the first supported release. |
+
+Record the decision, exact source revision, package digests, applicable service migrations, observations and unresolved questions together. Preserve failures and the earlier interpretation. A new claim should identify which measurement or product requirement changed it.

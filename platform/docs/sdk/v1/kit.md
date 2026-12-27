@@ -105,6 +105,19 @@ python3 -IBS checks/sdk-pressure.py --check pressure.json
 
 Omit `--small` to include the million-record streams. Use `python3 -IBS checks/sdk-pressure.py --generate` to reconstruct the full independent reference. To check interoperability in a separate environment with `opentelemetry-proto==1.46.2` and `protobuf==7.37.1` installed, run `python -IB checks/sdk-metrics.py metrics.json --protobuf`. No exporter or network listener is needed.
 
+## Reproduce the profile census
+
+From the kit root after installing Field Notes, run `node checks/sdk-census.mjs field-notes > placement-small.json`. The six local runs cover 5, 1,000 and 1,000,000 profiles, different workspaces, concurrent counting and a single hot record. The script checks every group histogram against the retained results. It uses no service calls.
+
+For a complete [billion-profile placement](geometry.md) and an independent recount, budget at least 1 GiB of free memory and allow several minutes per run on a multicore host. Use a little-endian machine. The second command needs Python 3 and `g++` with C++17 support. The SDK run uses three workers. Timing and resident memory depend on the host.
+
+```sh
+node checks/sdk-census.mjs field-notes --billion > placement.json
+python3 -IBS checks/geometry-crosscheck.py placement.json > independent.json
+```
+
+Compare the home and group digests, the 245,818 profiles in the busiest group and the two child counts after splitting group zero. See [verification](verification.md) for what was measured and the separate assumptions about activity. No user accounts are created.
+
 ## Rehearse a fresh assignment
 
 The [gate demand guide](demand.md) compares a fixed batch with the capacity left when a number of identical gateways are unavailable. From the kit root after installing Field Notes, use Node and Python 3.11+ to compare the packaged solver with direct enumeration of legal placements.

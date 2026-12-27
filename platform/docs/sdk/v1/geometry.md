@@ -4,6 +4,8 @@
 
 A team should be able to start on one transactional store and keep its record names and operation semantics as it grows. The invariant is **one authoritative writer for each exact record at any instant**. An increase in traffic may change the way work is grouped, admitted and scheduled. It must never create a second ledger for a record.
 
+To try the mapping on a few records, start with the [developer kit](kit.md). The short command `node checks/sdk-census.mjs field-notes` checks six populations against the installed package. Add `--billion` to place every synthetic profile in the full census. The kit also includes the independent C++ recount.
+
 ## Three different coordinates
 
 | Coordinate | Example | Permitted use |
