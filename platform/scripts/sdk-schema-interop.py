@@ -41,7 +41,23 @@ def verify(path=FIXTURES, schemas=ROOT / "schemas"):
         else:
             rejected.add(name)
     require(covered == rejected == validators.keys(), "missing accept or reject case")
-    require(len(runtime) == 80, "missing semantic controls")
+    require(len(runtime) == 86, "missing semantic controls")
+    for row in data["contracts"]:
+        if not row["structural"]:
+            continue
+        batch = row["value"]
+        if row["schema"] == "principal-batch.v1.schema.json":
+            questions = batch["questions"]
+            valid = len({q["nonce"] for q in questions}) == len(questions)
+            valid &= all(q["issuedAt"] < q["expiresAt"] and q["appId"] == batch["appId"] and
+                         q["orgId"] == batch["orgId"] for q in questions)
+        elif row["schema"] == "principal-batch-result.v1.schema.json":
+            issued = [a for a in batch["answers"] if a is not None]
+            valid = len({a["queryHash"] for a in issued}) == len(issued)
+            valid &= all(0 < a["validUntil"] - a["checkedAt"] <= 5000 for a in issued)
+        else:
+            continue
+        require(valid == row["runtime"], row["name"])
     # This finite set uses prefix filters and inline JSON with small integers.
     # The common schema cannot compare a payload with its returned position.
     for row in data["contracts"]:

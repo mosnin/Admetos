@@ -2793,6 +2793,469 @@
       }
     },
     {
+      "name": "private questions with independent lifetimes",
+      "schema": "principal-batch.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "batchVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "layoutRevision": 8,
+        "cell": "",
+        "questions": [
+          {
+            "queryVersion": 1,
+            "nonce": "067f8422-0f45-4414-a973-d215996c110e",
+            "appId": "demo",
+            "orgId": "org_example1",
+            "issuedAt": 1798243200,
+            "expiresAt": 1798243500,
+            "keyId": "test-issuer-key",
+            "actor": {
+              "kind": "person",
+              "id": "usr_00000001",
+              "membershipVersion": 5,
+              "role": "member",
+              "teams": []
+            }
+          },
+          {
+            "queryVersion": 1,
+            "nonce": "467f8422-0f45-4414-a973-d215996c110e",
+            "appId": "demo",
+            "orgId": "org_example1",
+            "issuedAt": 1798243200,
+            "expiresAt": 1798243500,
+            "keyId": "test-issuer-key",
+            "actor": {
+              "kind": "agent",
+              "id": "agt_test0001"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "empty directory request",
+      "schema": "principal-batch.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "batchVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "layoutRevision": 8,
+        "cell": "",
+        "questions": []
+      }
+    },
+    {
+      "name": "nonbinary directory cell",
+      "schema": "principal-batch.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "batchVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "layoutRevision": 8,
+        "cell": "01o",
+        "questions": [
+          {
+            "queryVersion": 1,
+            "nonce": "067f8422-0f45-4414-a973-d215996c110e",
+            "appId": "demo",
+            "orgId": "org_example1",
+            "issuedAt": 1798243200,
+            "expiresAt": 1798243500,
+            "keyId": "test-issuer-key",
+            "actor": {
+              "kind": "person",
+              "id": "usr_00000001",
+              "membershipVersion": 5,
+              "role": "member",
+              "teams": []
+            }
+          },
+          {
+            "queryVersion": 1,
+            "nonce": "467f8422-0f45-4414-a973-d215996c110e",
+            "appId": "demo",
+            "orgId": "org_example1",
+            "issuedAt": 1798243200,
+            "expiresAt": 1798243500,
+            "keyId": "test-issuer-key",
+            "actor": {
+              "kind": "agent",
+              "id": "agt_test0001"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "unexpected directory field",
+      "schema": "principal-batch.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "batchVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "layoutRevision": 8,
+        "cell": "",
+        "questions": [
+          {
+            "queryVersion": 1,
+            "nonce": "067f8422-0f45-4414-a973-d215996c110e",
+            "appId": "demo",
+            "orgId": "org_example1",
+            "issuedAt": 1798243200,
+            "expiresAt": 1798243500,
+            "keyId": "test-issuer-key",
+            "actor": {
+              "kind": "person",
+              "id": "usr_00000001",
+              "membershipVersion": 5,
+              "role": "member",
+              "teams": []
+            }
+          },
+          {
+            "queryVersion": 1,
+            "nonce": "467f8422-0f45-4414-a973-d215996c110e",
+            "appId": "demo",
+            "orgId": "org_example1",
+            "issuedAt": 1798243200,
+            "expiresAt": 1798243500,
+            "keyId": "test-issuer-key",
+            "actor": {
+              "kind": "agent",
+              "id": "agt_test0001"
+            }
+          }
+        ],
+        "action": "read"
+      }
+    },
+    {
+      "name": "shared question nonce",
+      "schema": "principal-batch.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "batchVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "layoutRevision": 8,
+        "cell": "",
+        "questions": [
+          {
+            "queryVersion": 1,
+            "nonce": "067f8422-0f45-4414-a973-d215996c110e",
+            "appId": "demo",
+            "orgId": "org_example1",
+            "issuedAt": 1798243200,
+            "expiresAt": 1798243500,
+            "keyId": "test-issuer-key",
+            "actor": {
+              "kind": "person",
+              "id": "usr_00000001",
+              "membershipVersion": 5,
+              "role": "member",
+              "teams": []
+            }
+          },
+          {
+            "queryVersion": 1,
+            "nonce": "067f8422-0f45-4414-a973-d215996c110e",
+            "appId": "demo",
+            "orgId": "org_example1",
+            "issuedAt": 1798243200,
+            "expiresAt": 1798243500,
+            "keyId": "test-issuer-key",
+            "actor": {
+              "kind": "agent",
+              "id": "agt_test0001"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "misbound workspace",
+      "schema": "principal-batch.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "batchVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example2",
+        "layoutRevision": 8,
+        "cell": "",
+        "questions": [
+          {
+            "queryVersion": 1,
+            "nonce": "067f8422-0f45-4414-a973-d215996c110e",
+            "appId": "demo",
+            "orgId": "org_example1",
+            "issuedAt": 1798243200,
+            "expiresAt": 1798243500,
+            "keyId": "test-issuer-key",
+            "actor": {
+              "kind": "person",
+              "id": "usr_00000001",
+              "membershipVersion": 5,
+              "role": "member",
+              "teams": []
+            }
+          },
+          {
+            "queryVersion": 1,
+            "nonce": "467f8422-0f45-4414-a973-d215996c110e",
+            "appId": "demo",
+            "orgId": "org_example1",
+            "issuedAt": 1798243200,
+            "expiresAt": 1798243500,
+            "keyId": "test-issuer-key",
+            "actor": {
+              "kind": "agent",
+              "id": "agt_test0001"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "another application",
+      "schema": "principal-batch.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "batchVersion": 1,
+        "appId": "other",
+        "orgId": "org_example1",
+        "layoutRevision": 8,
+        "cell": "",
+        "questions": [
+          {
+            "queryVersion": 1,
+            "nonce": "067f8422-0f45-4414-a973-d215996c110e",
+            "appId": "demo",
+            "orgId": "org_example1",
+            "issuedAt": 1798243200,
+            "expiresAt": 1798243500,
+            "keyId": "test-issuer-key",
+            "actor": {
+              "kind": "person",
+              "id": "usr_00000001",
+              "membershipVersion": 5,
+              "role": "member",
+              "teams": []
+            }
+          },
+          {
+            "queryVersion": 1,
+            "nonce": "467f8422-0f45-4414-a973-d215996c110e",
+            "appId": "demo",
+            "orgId": "org_example1",
+            "issuedAt": 1798243200,
+            "expiresAt": 1798243500,
+            "keyId": "test-issuer-key",
+            "actor": {
+              "kind": "agent",
+              "id": "agt_test0001"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "entry with a reversed interval",
+      "schema": "principal-batch.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "batchVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "layoutRevision": 8,
+        "cell": "",
+        "questions": [
+          {
+            "queryVersion": 1,
+            "nonce": "067f8422-0f45-4414-a973-d215996c110e",
+            "appId": "demo",
+            "orgId": "org_example1",
+            "issuedAt": 1798243500,
+            "expiresAt": 1798243500,
+            "keyId": "test-issuer-key",
+            "actor": {
+              "kind": "person",
+              "id": "usr_00000001",
+              "membershipVersion": 5,
+              "role": "member",
+              "teams": []
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "one affirmative and one negative answer",
+      "schema": "principal-batch-result.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "batchVersion": 1,
+        "answers": [
+          {
+            "decisionVersion": 1,
+            "queryHash": "sha256:a21958f09c70aca3f350ea8e0f8f4597183808657d400c04e26520f1826e41b3",
+            "grant": {
+              "installationId": "00000000-1111-4222-8333-444444444444",
+              "revision": 7
+            },
+            "checkedAt": 1798243200000,
+            "validUntil": 1798243205000
+          },
+          null
+        ]
+      }
+    },
+    {
+      "name": "all principals denied",
+      "schema": "principal-batch-result.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "batchVersion": 1,
+        "answers": [
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "name": "too many answers",
+      "schema": "principal-batch-result.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "batchVersion": 1,
+        "answers": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "name": "unsupported directory result",
+      "schema": "principal-batch-result.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "batchVersion": 2,
+        "answers": [
+          {
+            "decisionVersion": 1,
+            "queryHash": "sha256:a21958f09c70aca3f350ea8e0f8f4597183808657d400c04e26520f1826e41b3",
+            "grant": {
+              "installationId": "00000000-1111-4222-8333-444444444444",
+              "revision": 7
+            },
+            "checkedAt": 1798243200000,
+            "validUntil": 1798243205000
+          },
+          null
+        ]
+      }
+    },
+    {
+      "name": "repeated directory decision",
+      "schema": "principal-batch-result.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "batchVersion": 1,
+        "answers": [
+          {
+            "decisionVersion": 1,
+            "queryHash": "sha256:a21958f09c70aca3f350ea8e0f8f4597183808657d400c04e26520f1826e41b3",
+            "grant": {
+              "installationId": "00000000-1111-4222-8333-444444444444",
+              "revision": 7
+            },
+            "checkedAt": 1798243200000,
+            "validUntil": 1798243205000
+          },
+          {
+            "decisionVersion": 1,
+            "queryHash": "sha256:a21958f09c70aca3f350ea8e0f8f4597183808657d400c04e26520f1826e41b3",
+            "grant": {
+              "installationId": "00000000-1111-4222-8333-444444444444",
+              "revision": 7
+            },
+            "checkedAt": 1798243200000,
+            "validUntil": 1798243205000
+          }
+        ]
+      }
+    },
+    {
+      "name": "decision too old at issue",
+      "schema": "principal-batch-result.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "batchVersion": 1,
+        "answers": [
+          {
+            "decisionVersion": 1,
+            "queryHash": "sha256:a21958f09c70aca3f350ea8e0f8f4597183808657d400c04e26520f1826e41b3",
+            "grant": {
+              "installationId": "00000000-1111-4222-8333-444444444444",
+              "revision": 7
+            },
+            "checkedAt": 1798243200000,
+            "validUntil": 1798243200000
+          }
+        ]
+      }
+    },
+    {
       "name": "root writer",
       "schema": "owner-binding.v1.schema.json",
       "structural": true,

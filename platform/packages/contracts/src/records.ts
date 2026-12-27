@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { ApprovalHandle } from "./approvals.js";
 import { OPERATION_KEY_PATTERN_SOURCE } from "./placement.js";
-import { CellLayout } from "./geometry.js";
+import { CellLayout, CellPrefix } from "./geometry.js";
 import { AgentId, AppId, Slug } from "./ids.js";
 import { MemberRole, MembershipVersion } from "./tokens.js";
 import { TeamIds } from "./teams.js";
@@ -83,6 +83,32 @@ export const PrincipalDecision = z.strictObject({
 }).refine((d) => d.validUntil > d.checkedAt && d.validUntil - d.checkedAt <= MAX_DIRECTORY_AGE_MS,
   "Expected a positive directory window of at most five seconds");
 export type PrincipalDecision = z.infer<typeof PrincipalDecision>;
+
+export const MAX_PRINCIPAL_BATCH = 32;
+
+/** Private transport only. Bind the expected application, layout and cell independently at the receiver. */
+export const PrincipalBatch = z.strictObject({
+  batchVersion: z.literal(1),
+  appId: AppId,
+  orgId: z.string().min(1).max(128),
+  layoutRevision: z.number().int().positive(),
+  cell: CellPrefix,
+  questions: z.array(PrincipalQuery).min(1).max(MAX_PRINCIPAL_BATCH),
+}).refine(({ appId, orgId, questions }) =>
+  questions.every((q) => q.appId === appId && q.orgId === orgId) &&
+  new Set(questions.map((q) => q.nonce)).size === questions.length,
+  "Expected independent questions for one application and workspace");
+export type PrincipalBatch = z.infer<typeof PrincipalBatch>;
+
+/** Preserve order and cardinality. A null entry can never authorize an action. */
+export const PrincipalBatchResult = z.strictObject({
+  batchVersion: z.literal(1),
+  answers: z.array(PrincipalDecision.nullable()).min(1).max(MAX_PRINCIPAL_BATCH),
+}).refine(({ answers }) => {
+  const hashes = answers.flatMap((item) => item ? [item.queryHash] : []);
+  return new Set(hashes).size === hashes.length;
+}, "Expected distinct question bindings");
+export type PrincipalBatchResult = z.infer<typeof PrincipalBatchResult>;
 
 /** Evidence of a single local record commit. It says nothing about current state or delivery. */
 export const RecordReceipt = z.strictObject({
