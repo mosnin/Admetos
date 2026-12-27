@@ -10,6 +10,7 @@ import {
 } from "./definition.js";
 import { requireCatalogMatch } from "./discovery.js";
 import { connectGateway, type GatewayOptions, type ToolOutcome } from "./gateway.js";
+import { prepareModelTools, type ModelTurnOptions, type ModelTurn } from "./agent-model.js";
 import { expectCommit, type ExpectedCommit } from "./receipts.js";
 import type { AtomicStore } from "./storage.js";
 import { AdmetosError, boundedInteger } from "./transport.js";
@@ -80,6 +81,23 @@ export interface AgentTurn<T extends ToolDefinitions, K extends AgentTool<T>> {
 export async function openAgentTurn<T extends ToolDefinitions, const K extends AgentTool<T>>(
   app: Application<T>, options: AgentTurnOptions<K>,
 ): Promise<AgentTurn<T, K>> {
+  return (await startTurn(app, options)).turn;
+}
+
+export type { ModelTurnOptions, ModelTool, ModelOffer, ModelReplyResult, ModelTurn, ModelView } from "./agent-model.js";
+
+/** Give a model a separate, one-use projection of a reviewed agent turn. */
+export async function openModelTurn<T extends ToolDefinitions, const K extends AgentTool<T>>(
+  app: Application<T>, options: ModelTurnOptions<T, K>,
+): Promise<ModelTurn<K>> {
+  const views = prepareModelTools(app, options.tools);
+  const { turn, signal } = await startTurn<T, K>(app, { ...options, allow: views.allow });
+  return views.attach(turn, signal);
+}
+
+async function startTurn<T extends ToolDefinitions, K extends AgentTool<T>>(
+  app: Application<T>, options: AgentTurnOptions<K>,
+): Promise<{ turn: AgentTurn<T, K>; signal: AbortSignal }> {
   const { orgId, agentId, slug, issuer, jwks, store, token, permit, signal: parent, traceparent, catalogCheck: check } = options;
   const maximum = boundedInteger(options.maxCalls, 100);
   const duration = boundedInteger(options.durationMs, 120_000);
@@ -181,7 +199,7 @@ export async function openAgentTurn<T extends ToolDefinitions, const K extends A
     if (next && (!label || Date.parse(next.since) > Date.parse(label.since))) label = freezeJson(TaintLabel.parse(next));
   }
 
-  return Object.freeze<AgentTurn<T, K>>({
+  const turn = Object.freeze<AgentTurn<T, K>>({
     catalog, close,
     status: () => ({
       phase: ended() ? "closed" : busy ? "busy" : "open",
@@ -215,4 +233,5 @@ export async function openAgentTurn<T extends ToolDefinitions, const K extends A
       });
     },
   });
+  return { turn, signal };
 }

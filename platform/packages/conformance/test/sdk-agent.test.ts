@@ -3,8 +3,8 @@ import {
   IDEMPOTENCY_META, MANDATE_META, MCP_AUDIENCE, PENDING_APPROVAL_META, RecordReceipt, UNTRUSTED_INPUT_META,
   UNTRUSTED_OUTPUT_META, argumentsHash,
 } from "@admetos/contracts";
-import { openAgentTurn, type AgentReview, type AgentTool, type AgentTurnOptions } from "@admetos/sdk/agent";
-import { defineApp } from "@admetos/sdk/app";
+import { openAgentTurn, openModelTurn, type ModelOffer, type ModelView, type AgentReview, type AgentTool, type AgentTurnOptions } from "@admetos/sdk/agent";
+import { defineApp, z } from "@admetos/sdk/app";
 import { memoryStore } from "@admetos/sdk/storage";
 import { mockIssuer, TEST_AGENT, TEST_ORG } from "../src/issuer.js";
 import { app, manifest, urn } from "./sdk-fixture.js";
@@ -242,7 +242,7 @@ describe("bounded agent host", () => {
     it("closes after " + mode + " with no continuation or repeat dispatch", async () => {
       const { turn, settings } = await fixture();
       let calls = 0;
-      const current = await turn({ fetch: async (url, init) => {
+      const fetch: typeof globalThis.fetch = async (url, init) => {
         const msg = JSON.parse(String(init?.body)) as Message;
         if (msg.method !== "tools/call") return settings.fetch!(url, init);
         calls++;
@@ -261,12 +261,246 @@ describe("bounded agent host", () => {
             },
           },
         });
-      } });
+      };
+      const current = await turn({ fetch });
       expect(await current.submit("change", input, fixed)).toMatchObject({ kind: "attempted", outcome: { kind: mode } });
       expect(current.status().phase).toBe("closed");
       await expect(current.submit("change", input, fixed)).rejects.toThrow();
       expect(await (await turn()).submit("change", input, fixed)).toMatchObject({ kind: "observe" });
       expect(calls).toBe(1);
+
+      const model = await openModelTurn(demo, { ...settings, store: memoryStore(), tools: views, fetch });
+      const offer = model.offer(["change"]);
+      const write = await offer.respond([proposal(offer, { title: input.title })]);
+      expect(write).toMatchObject({ kind: "write", submission: { kind: "attempted", outcome: { kind: mode } } });
+      expect(write).not.toHaveProperty("message");
+      await expect(offer.respond([])).rejects.toThrow();
+      expect(calls).toBe(2);
     });
   }
+});
+
+const views = {
+  read: { name: "read_title", description: "Look up the title.", fixed: { urn }, accept: [], expose: ["title"] },
+  change: {
+    name: "edit_title", description: "Propose a new title.", fixed: { urn, requestId: input.requestId, version: 0 },
+    accept: ["title"], intent: fixed,
+  },
+} as const;
+const projection = async () => {
+  const base = await fixture();
+  const { allow: _, ...host } = base.settings;
+  const open = (override: Partial<typeof host> = {}) => openModelTurn(demo, { ...host, ...override, tools: views });
+  return { ...base, host, open };
+};
+function reference(offer: ModelOffer) {
+  const schema = offer.tools[0]!.inputSchema;
+  const { step } = schema.properties as { step: { enum: [string] } };
+  return step.enum[0];
+}
+function proposal(offer: ModelOffer, args: Record<string, unknown> = {}, id = "call_1") {
+  return { id, name: offer.tools[0]!.name, arguments: { step: reference(offer), ...args } };
+}
+
+describe("one model decision at a time", () => {
+  it("projects only reviewed fields and keeps the exact resolved call, mandate and source with the host", async () => {
+    const { open, reviews, sent, store } = await projection();
+    const turn = await open();
+    expect(turn.status()).toMatchObject({ phase: "ready", remaining: 4, untrusted: old });
+    const first = turn.offer(["read"]);
+    expect(turn.status().phase).toBe("waiting");
+    expect(first.tools).toHaveLength(1);
+    expect(first.tools[0]).toMatchObject({ name: "read_title", readOnly: true,
+      inputSchema: { type: "object", additionalProperties: false, required: ["step"] } });
+    expect(Object.isFrozen(first.tools[0]!.inputSchema.properties)).toBe(true);
+    const result = await first.respond([proposal(first)]);
+    expect(result).toEqual({ kind: "read", message: {
+      role: "tool", toolCallId: "call_1", content: JSON.stringify({ untrusted: true, data: { title: "First draft" } }),
+    } });
+    expect(turn.status()).toMatchObject({ phase: "ready", remaining: 3, untrusted: latest });
+    const second = turn.offer(["change"]);
+    expect(reference(first)).not.toBe(reference(second));
+    expect(second.tools[0]).toMatchObject({ name: "edit_title", readOnly: false,
+      inputSchema: { additionalProperties: false, required: ["step", "title"] } });
+    const visible = JSON.stringify([first.tools, result, second.tools]);
+    for (const secret of [TEST_ORG.id, TEST_AGENT.id, urn, mandate, input.requestId, "version", "requestId",
+      latest.since, old.since, "demo_read", "demo_change", "authorization", "receiptVersion"]) {
+      expect(visible).not.toContain(secret);
+    }
+    const write = await second.respond([proposal(second, { title: input.title }, "call_2")]);
+    expect(write).toMatchObject({ kind: "write", submission: { kind: "attempted", outcome: { kind: "result" } } });
+    expect(write).not.toHaveProperty("message");
+    expect(reviews[1]).toMatchObject({ input, mandate, untrusted: latest, operation: input.requestId });
+    expect(sent[1]!.params).toMatchObject({ name: "demo_change", arguments: input,
+      _meta: { [UNTRUSTED_INPUT_META]: latest, [MANDATE_META]: mandate, [IDEMPOTENCY_META]: input.requestId } });
+    expect(JSON.stringify(store.snapshotForTests())).not.toContain(input.title);
+    expect(turn.signal.aborted).toBe(true);
+    const next = await open();
+    const again = next.offer(["change"]);
+    expect(await again.respond([proposal(again, { title: input.title })])).toMatchObject({
+      kind: "write", submission: { kind: "observe" },
+    });
+    expect(sent).toHaveLength(2);
+    expect(next.status().phase).toBe("closed");
+  });
+
+  it("does not dispatch a malformed, overbroad, duplicated or stale provider reply", async () => {
+    const { open, reviews, sent } = await projection();
+    const previous = await open();
+    const earlier = previous.offer(["read"]);
+    previous.close();
+    const malformed: ((p: ReturnType<typeof proposal>) => unknown)[] = [
+      (p) => p, () => null, () => [null], () => [proposal(earlier)], (p) => [p, p],
+      (p) => [{ ...p, id: "" }], (p) => [{ ...p, id: "line\nbreak" }], (p) => [{ ...p, extra: true }],
+      (p) => [{ ...p, name: "edit_title" }], (p) => [{ ...p, name: "read" }],
+      (p) => [{ ...p, arguments: {} }], (p) => [{ ...p, arguments: JSON.stringify(p.arguments) }],
+      (p) => [{ ...p, arguments: { ...p.arguments, urn } }],
+      (p) => [{ ...p, arguments: { ...p.arguments, ["__proto__"]: "unexpected" } }],
+      (p) => [{ ...p, arguments: { ...p.arguments, step: "wrong" } }],
+    ];
+    for (const make of malformed) {
+      const turn = await open();
+      const current = turn.offer(["read"]);
+      await expect(current.respond(make(proposal(current)))).rejects.toMatchObject({ code: "invalid_argument", sent: false });
+      expect(turn.signal.aborted).toBe(true);
+    }
+    for (const extra of [{ urn }, { requestId: "changed" }, { version: 1 }, { _meta: { mandate } }, { title: 1 }]) {
+      const current = (await open()).offer(["change"]);
+      await expect(current.respond([proposal(current, { title: "Title", ...extra })])).rejects.toMatchObject({ code: "invalid_argument" });
+    }
+    const large = (await open()).offer(["change"]);
+    await expect(large.respond([proposal(large, { title: "λ".repeat(32_768) })])).rejects.toMatchObject({ code: "payload_too_large" });
+    expect(sent).toEqual([]);
+    expect(reviews).toEqual([]);
+  });
+
+  it("consumes a proposal before dispatch and never invalidates a later offer by replaying an old one", async () => {
+    const { open, sent } = await projection();
+    const turn = await open();
+    expect(() => turn.offer([])).toThrow();
+    expect(() => turn.offer(["read", "read"])).toThrow();
+    expect(() => turn.offer(["external" as "read"])).toThrow();
+    const first = turn.offer(["read"]);
+    expect(() => turn.offer(["change"])).toThrow(/conflict/);
+    const reply = [proposal(first)];
+    const pending = first.respond(reply);
+    expect(turn.status().phase).toBe("busy");
+    await expect(first.respond(reply)).rejects.toMatchObject({ code: "conflict" });
+    expect(() => turn.offer(["change"])).toThrow(/conflict/);
+    expect(await pending).toMatchObject({ kind: "read" });
+    const second = turn.offer(["read", "change"]);
+    expect(second.tools.map((entry) => entry.name)).toEqual(["read_title", "edit_title"]);
+    await expect(first.respond(reply)).rejects.toMatchObject({ code: "conflict" });
+    expect(turn.status().phase).toBe("waiting");
+    await expect(second.respond([proposal(second)])).rejects.toMatchObject({ code: "invalid_argument" });
+    expect(turn.status().phase).toBe("closed");
+    expect(sent).toHaveLength(1);
+  });
+
+  it("lets a model stop, and aborts a pending step on cancellation or deadline", async () => {
+    const { open, sent } = await projection();
+    const ended = await open();
+    expect(await ended.offer(["read"]).respond([])).toEqual({ kind: "stopped" });
+    expect(ended.signal.aborted).toBe(true);
+    const stop = new AbortController();
+    const cancelled = await open({ signal: stop.signal });
+    const one = cancelled.offer(["read"]);
+    stop.abort();
+    expect(cancelled.signal.aborted).toBe(true);
+    await expect(one.respond([proposal(one)])).rejects.toMatchObject({ code: "aborted" });
+    const expiring = await open({ durationMs: 30_000 });
+    const two = expiring.offer(["read"]);
+    const original = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(original + 30_001);
+    try {
+      await expect(two.respond([proposal(two)])).rejects.toMatchObject({ code: "aborted" });
+      expect(expiring.status().phase).toBe("closed");
+    } finally {
+      expiring.close();
+      clock.mockRestore();
+    }
+    expect(sent).toEqual([]);
+  });
+});
+
+describe("host control of model tools", () => {
+  it("checks declarations before contacting the gateway and rejects every policy field and invalid projection", async () => {
+    const { host } = await projection();
+    const fetch = vi.fn(host.fetch!);
+    expectTypeOf<ModelView<typeof demo.tools.read>["accept"][number]>().toEqualTypeOf<never>();
+    expectTypeOf<ModelView<typeof demo.tools.change>["accept"][number]>().toEqualTypeOf<"title">();
+    expectTypeOf<ModelView<typeof demo.tools.read>["expose"][number]>().toEqualTypeOf<"title">();
+    const { read, change } = views;
+    for (const bad of [
+      {}, { read: {} }, { absent: read }, { read: { ...read, fixed: {} } },
+      { read: { ...read, accept: ["urn"], fixed: {} } }, { read: { ...read, expose: [] } },
+      { read: { ...read, name: "not a tool" } }, { read: { ...read, expose: ["extra"] } },
+      { read: { ...read, expose: ["title", "title"] } }, { read: { ...read, intent: fixed } },
+      { read, change: { ...change, name: read.name } },
+      { change: { ...change, accept: ["title", "requestId"] } },
+      { change: { ...change, accept: ["title", "version"] } },
+      { change: { ...change, accept: ["title", "urn"] } },
+      { change: { ...change, accept: ["title", "step"] } },
+      { change: { ...change, accept: [], fixed: { ...input, title: 42 } } },
+      { change: { ...change, expose: ["id"] } },
+      { change: { ...change, intent: { ...fixed, idempotencyKey: "another" } } },
+      { change: { ...change, intent: { ...fixed, expectedVersion: 1 } } },
+      { credential: read }, { irreversible: change }, { private: read },
+    ]) {
+      await expect(openModelTurn(demo, { ...host, fetch, tools: bad as unknown as typeof views })).rejects.toThrow();
+    }
+    const action = defineApp({ manifest, tools: { count: { ...demo.tools.change,
+      input: demo.tools.change.input.extend({ total: z.number().int().positive() }),
+      policy: { effect: "write", target: { argument: "urn" }, cardinality: { records: { argument: "total" } } },
+    } } });
+    await expect(openModelTurn(action, { ...host, fetch, tools: {
+      count: { ...change, accept: ["title", "total"] },
+    } })).rejects.toMatchObject({ code: "invalid_argument" });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("snapshots the private host selection, the visible schema and the proposed input", async () => {
+    const { host, reviews } = await projection();
+    const change = { ...views.change, fixed: { ...views.change.fixed, version: 0 }, intent: { ...fixed }, name: "review" };
+    const pending = openModelTurn(demo, { ...host, tools: { change } });
+    change.fixed.version = 6;
+    change.intent.idempotencyKey = "another";
+    change.name = "other";
+    const turn = await pending;
+    const offer = turn.offer(["change"]);
+    expect(offer.tools[0]!.name).toBe("review");
+    const args = { ...proposal(offer).arguments, title: "Allowed title" };
+    const submission = offer.respond([{ id: "c", name: "review", arguments: args }]);
+    args.title = "Changed";
+    expect(await submission).toMatchObject({ kind: "write", submission: { kind: "attempted" } });
+    expect(reviews).toMatchObject([{ input: { ...input, title: "Allowed title" }, operation: input.requestId }]);
+  });
+
+  it("keeps application errors and large data out of the transcript and stops after a local denial", async () => {
+    const { open, sent } = await projection();
+    for (const [result, expected] of [
+      [{ content: [{ type: "text", text: "private failure" }], isError: true }, "blocked"],
+      [{ structuredContent: { title: "t".repeat(65_536) }, content: [] }, "too_big"],
+    ] as const) {
+      const turn = await open({ fetch: async (_url, init) => {
+        const msg = JSON.parse(String(init?.body)) as Message;
+        const payload = msg.method === "initialize" ? { protocolVersion: "2025-06-18", capabilities: { tools: {} } } : result;
+        return msg.method === "notifications/initialized" ? new Response(null, { status: 202 }) :
+          Response.json({ jsonrpc: "2.0", id: msg.id, result: payload });
+      } });
+      const offer = turn.offer(["read"]);
+      const work = offer.respond([proposal(offer)]);
+      if (expected === "blocked") {
+        const result = await work;
+        expect(result).toMatchObject({ kind: "blocked", outcome: { kind: "tool_error" } });
+        expect(result).not.toHaveProperty("message");
+      } else await expect(work).rejects.toMatchObject({ code: "payload_too_large", sent: true });
+      expect(turn.status().phase).toBe("closed");
+    }
+    const forbidden = await open({ permit: () => false });
+    const write = forbidden.offer(["change"]);
+    await expect(write.respond([proposal(write, { title: input.title })])).rejects.toMatchObject({ code: "forbidden" });
+    expect(forbidden.signal.aborted).toBe(true);
+    expect(sent).toEqual([]);
+  });
 });

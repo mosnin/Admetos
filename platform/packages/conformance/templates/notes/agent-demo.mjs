@@ -13,7 +13,7 @@ import { mockIssuer, TEST_AGENT, TEST_ORG } from "@admetos/conformance";
 import { appAudience } from "@admetos/sdk/auth";
 import { connectGateway } from "@admetos/sdk/gateway";
 import { memoryStore, sqliteStore } from "@admetos/sdk/storage";
-import { openNoteTurn } from "./dist/agent.js";
+import { openNoteModel, openNoteTurn } from "./dist/agent.js";
 import { recoverNote } from "./dist/client.js";
 import { notes } from "./dist/contract.js";
 import { createService, registry } from "./dist/server.js";
@@ -91,6 +91,18 @@ async function localTransport(_url, init) {
   return Response.json(body);
 }
 
+// This provider fixture knows only public step descriptions and the last
+// projected message. No model, credentials or network service are required.
+function suggest({ tools, message }) {
+  const [tool] = tools;
+  const step = tool.inputSchema.properties.step.enum[0];
+  if (tool.name === "read_note") return [{ id: "read", name: tool.name, arguments: { step } }];
+  assert.equal(tool.name, "propose_edit");
+  assert.deepEqual(JSON.parse(message.content), { untrusted: true, data: { value: null } });
+  const value = { text: "Review the release checklist on Friday." };
+  return [{ id: "draft", name: tool.name, arguments: { step, value } }];
+}
+
 const transport = { slug: TEST_ORG.slug, token: () => gatewayToken, fetch: localTransport };
 const dir = mkdtempSync(join(tmpdir(), "note-turn-"));
 const path = join(dir, "caller.sqlite");
@@ -122,14 +134,35 @@ try {
   assert.deepEqual(dispatches, ["get"]);
   console.log("2. The host blocked a new key and an unreviewed edit before dispatch.");
 
-  const turn = await openNoteTurn(host, edit);
-  const read = await turn.read("get", { urn });
-  assert(read.kind === "result" && read.value.version === version && read.untrusted);
-  const result = await turn.submit("save", edit, intent);
-  assert.equal(result.kind, "attempted");
-  assert.equal(result.outcome.kind, "indeterminate");
+  const selected = { urn, version, requestId };
+  const review = (text) => text === edit.value.text;
+  const interrupted = await openNoteModel(host, selected, review);
+  const old = suggest({ tools: interrupted.offer(["get"]).tools });
+  interrupted.close();
+  const resumed = await openNoteModel(host, selected, review);
+  await assert.rejects(resumed.offer(["get"]).respond(old), { code: "invalid_argument" });
+  assert.deepEqual(dispatches, ["get"]);
+  console.log("3. A late model reply could not act in a new turn.");
+
+  const turn = await openNoteModel(host, selected, review);
+  function provider({ tools }, message) {
+    const outgoing = JSON.stringify({ tools, message });
+    for (const secret of [urn, agentId, orgId, gatewayToken, appToken, requestId, "requestId", "operationKey", "version"]) {
+      assert(!outgoing.includes(secret), "Keep private fields with the host");
+    }
+    return suggest(JSON.parse(outgoing));
+  }
+  const first = turn.offer(["get"]);
+  const read = await first.respond(provider(first));
+  assert.equal(read.kind, "read");
+  const next = turn.offer(["save"]);
+  const result = await next.respond(provider(next, read.message));
+  assert.equal(result.kind, "write");
+  assert.equal(result.submission.kind, "attempted");
+  assert.equal(result.submission.outcome.kind, "indeterminate");
+  assert(!("message" in result));
   assert.equal(turn.status().phase, "closed");
-  console.log("3. The agent submitted one reviewed edit. The test gateway lost the reply.");
+  console.log("4. The model proposed text. The host allowed one exact edit. The test gateway lost the reply.");
 
   caller.close();
   caller = undefined;
@@ -139,14 +172,14 @@ try {
   const observed = await recoverNote(client, scope, urn, requestId);
   assert.equal(observed.evidence?.kind, "match");
   assert.equal(observed.evidence.receipt.version, 1);
-  console.log("4. After a restart the caller matched its original intent to the receipt for version 1.");
+  console.log("5. After a restart the caller matched its original intent to the receipt for version 1.");
 
   // A second host consulting the same intent log cannot post another save.
   const second = await openNoteTurn({ ...host, store }, edit);
   assert.equal((await second.submit("save", edit, intent)).kind, "observe");
   assert.deepEqual(dispatches, ["get", "get", "save", "receipt"]);
-  assert.equal(checks, 5);
-  console.log("5. A second host observed the existing attempt. Only one save request was sent.");
+  assert.equal(checks, 7);
+  console.log("6. A second host observed the existing attempt. Only one save request was sent.");
 } finally {
   caller?.close();
   rmSync(dir, { recursive: true, force: true });

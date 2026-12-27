@@ -1159,7 +1159,14 @@
           "AgentTool",
           "AgentTurn",
           "AgentTurnOptions",
-          "openAgentTurn"
+          "ModelOffer",
+          "ModelReplyResult",
+          "ModelTool",
+          "ModelTurn",
+          "ModelTurnOptions",
+          "ModelView",
+          "openAgentTurn",
+          "openModelTurn"
         ],
         "@admetos/sdk/agents": [
           "AgentsApiError",
@@ -1620,7 +1627,8 @@
       "bin": {},
       "declarations": {
         "agent-events.d.ts": "778c346b58d97cb702eb8028ec08e65570e37d84a24095479466db2417befd9a",
-        "agent.d.ts": "8d3af22be4045835266bffdd022f23dbc267e97abe57c575e3cb004e633610e2",
+        "agent-model.d.ts": "4bcf869e263f6bf11db97935009e07fd2bc83a2a68944c496c0c1d6ed9050213",
+        "agent.d.ts": "9e433891ebd391b14752f2b4ca24a9a1e053e36fd39a5d55910c2659cc60f76c",
         "agents.d.ts": "bea8e2ec275ee7b8a4fe10e635068bb1330f2b35fa0f901b51f1511fd537d66b",
         "alarms.d.ts": "d1fb78c8d2a6a64f0c2efff54b071b239ed073b845e75058118ce89c7b91043e",
         "app.d.ts": "4377b753712a66a54d02f71c589bd2d765f9e0c89bb9f46a2e7760880bb89990",
