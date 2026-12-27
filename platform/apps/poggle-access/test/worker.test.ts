@@ -1,3 +1,5 @@
+import { productFixtures } from './products.js'
+import { httpGraph } from '../../mcp/src/graph.js'
 import { localBus } from './events.js'
 import { dispatch as apex } from '../../edge/src/apex.js'
 import Database from 'better-sqlite3'
@@ -277,8 +279,18 @@ it.skipIf(!project)(
           scopes: ['openid', 'org:read', 'agents:read', 'agents:act'],
         }),
       )
-      const client = await register(auth, manifest({ id: 'mcp', firstParty: true, scopes: ['openid'] }))
-      for (const appId of ['poggle', 'govern'])
+      const products = await productFixtures(auth, team, project!)
+      // This test organization explicitly grants graph access to its agent.
+      const client = await register(
+        auth,
+        manifest({
+          id: 'mcp',
+          firstParty: true,
+          scopes: ['openid', 'org:read', 'events:read'],
+          agentScopes: ['events:read'],
+        }),
+      )
+      for (const appId of ['poggle', 'govern', 'mcp'])
         await installFirstPartyApp(
           auth.auth,
           auth.config,
@@ -355,6 +367,10 @@ it.skipIf(!project)(
         origin: issuer + '/mcp',
         issuer,
         accounts,
+        graph: httpGraph({
+          eventsUrl: 'https://events.admetos.si',
+          fetch: async (url, init) => access.serviceBindings.EVENTS(new Request(url, init)),
+        }),
         verify: gatewayTokenVerifier({ issuer, jwks: createLocalJWKSet(keys) }),
         log: () => {},
         policy,
@@ -363,7 +379,7 @@ it.skipIf(!project)(
         resolve: async () => ['93.184.216.34'],
         fetch: async (input, init) => {
           const req = new Request(input, init)
-          if (req.url !== origin + '/api/mcp') throw new Error('Unexpected app URL')
+          if (req.url !== origin + '/api/mcp') return products.send(req)
           requestHosts.add(req.url)
           const response = await m.dispatchFetch(req.url, {
             method: req.method,
@@ -460,7 +476,7 @@ it.skipIf(!project)(
       const script = pathToFileURL(
         resolve(project!, 'generated/site/skills/poggle/scripts/poggle.mjs'),
       ).href
-      const { Poggle, runWave } = await import(/* @vite-ignore */ script)
+      const { Poggle, runWave, AdmetosSources } = await import(/* @vite-ignore */ script)
       const sdk = new Poggle({
         transport: 'admetos',
         team: team.slug,
@@ -560,7 +576,34 @@ it.skipIf(!project)(
       )
       expect((await read()).isError).toBe(true)
       await expect(sdk.focus()).rejects.toHaveProperty('code')
-      await verifyEventRoundTrip(command, bus.sent)
+      const eventRun = await verifyEventRoundTrip(command, bus.sent)
+      const sourceHost = new AdmetosSources({
+        team: team.slug,
+        org: team.id,
+        project: projects.body.data.id,
+        gatewayToken: String(ticket.json.access_token),
+        fetch: (url: string, options: RequestInit) => mounted(new Request(url, options)),
+        checks: [
+          ...products.checks,
+          {
+            key: 'published',
+            urn: 'urn:admetos:poggle:run:' + eventRun,
+            via: 'graph',
+            expect: { state: 'succeeded' },
+          },
+        ],
+      })
+      const labels = products.checks.map((c: { key: string }) => c.key)
+      const responses = await sourceHost.check([...labels, 'published'])
+      expect(
+        responses.map((r: { key: string; status: string; reason?: string }) => [
+          r.key,
+          r.reason ?? r.status,
+        ]),
+      ).toEqual([...labels, 'published'].map((k: string) => [k, 'match']))
+      expect(JSON.stringify(responses)).not.toContain(products.privateText)
+      expect([...products.called].sort()).toEqual(labels.sort())
+      expect(sourceHost.remaining).toBe(0)
       const closed = await api.post('/auth/logout', {}, null, team.id, headers)
       expect(closed.status).toBe(200)
       expect((await command('workspace')).status).toBe(401)
@@ -713,4 +756,5 @@ async function verifyEventRoundTrip(
   })
   const snapshot = await ok('effect.check', { id: page.id, digest: page.digest })
   expect(snapshot.result).toBe('verified')
+  return run
 }
