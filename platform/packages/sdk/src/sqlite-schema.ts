@@ -1,5 +1,5 @@
 // Only these static database names may enter SQL text. Shared by both adapters and the local mover.
-export type DatabaseName = "main" | "adm_left" | "adm_right";
+export type DatabaseName = "main" | "adm_left" | "adm_right" | "adm_parent" | "adm_target";
 
 export function storageSchema(database?: DatabaseName) {
   const prefix = database ? database + "." : "";
