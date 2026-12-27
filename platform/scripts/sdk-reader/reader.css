@@ -542,11 +542,15 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  #decision li{margin:5pt 0}
  #range-checks{line-height:1.47}
  #operations--capacity-before-and-during-a-loss{break-before:page}
- #webhooks{line-height:1.37}
- #webhooks p,#webhooks li{margin-top:5pt;margin-bottom:5pt}
- #webhooks h2{margin:12pt 0 6pt}
+ :is(#quickstart,#registration){line-height:1.38}
+ :is(#quickstart,#registration) h2{margin:13pt 0 6pt}
+ :is(#quickstart,#registration) th,:is(#quickstart,#registration) td{padding:4pt}
+ :is(#quickstart,#registration) .snippet pre{line-height:1.35}
+ #webhooks{line-height:1.34}
+ #webhooks p,#webhooks li{margin-top:4pt;margin-bottom:4pt}
+ #webhooks h2{margin:11pt 0 5pt}
  #webhooks td,#webhooks th{padding:3.5pt}
- #webhooks .snippet{margin:6pt 0;break-inside:avoid}
+ #webhooks .snippet{margin:6pt 0}
  #webhooks .snippet pre{line-height:1.33}
  #gate-pair{line-height:1.40}
  #gate-pair h2{margin:13pt 0 6pt}
@@ -561,7 +565,7 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  #first-read td,#first-read th{padding:3pt}
  #first-read table{line-height:1.32}
  #overview td,#overview th{padding:2.5pt;font-size:8.5pt}
- #verification td,#verification th{padding:4pt}
+ #verification td,#verification th{padding:3.85pt}
  #kit{font-size:9.8pt;line-height:1.4}
  #kit pre{line-height:1.35}
  #kit p,#kit li{margin-top:4pt;margin-bottom:4pt}
