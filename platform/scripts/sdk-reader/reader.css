@@ -313,7 +313,7 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  .chapter{break-before:page}
  #geometry,#experiments,#verification,#overview,#history,#research{line-height:1.42}
  #research td,#research th{padding:4pt}
- #overview td,#overview th{padding:4pt}
+ #overview td,#overview th{padding:3pt}
  #verification td,#verification th{padding:4pt}
  #kit{font-size:9.6pt;line-height:1.4}
  #kit li{margin-top:4pt;margin-bottom:4pt}

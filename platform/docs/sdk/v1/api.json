@@ -1812,6 +1812,12 @@
           "compareAppContracts",
           "formatAppContract",
           "readAppContract"
+        ],
+        "@admetos/conformance/stdio": [
+          "LocalAgentHost",
+          "StdioAgentOptions",
+          "StdioChannel",
+          "serveStdioAgent"
         ]
       },
       "bin": {
@@ -1835,7 +1841,8 @@
         "ratelimit.d.ts": "61afe2e70961a31c6f953e0e01954d942dee1be4672579035a8c99a902657ed4",
         "review.d.ts": "13fa37c0f1e506187fdec3dc361f7245932a168b21c41df3b8a8387e3f8a805b",
         "run.d.ts": "01cc647c0f5f0c62a1f63cf6d004e4f7211bc7860df006c35a6267c55a794c9f",
-        "shape-inclusion.d.ts": "4d9075d5ff91fef65fc5621a4404b249df0eb7a39dd834982651244f4d6fd668"
+        "shape-inclusion.d.ts": "4d9075d5ff91fef65fc5621a4404b249df0eb7a39dd834982651244f4d6fd668",
+        "stdio.d.ts": "974d79939f1d858a39ffb6ff2f7a9bfda9956bc48a5681b5a375541d593f2bbe"
       }
     }
   }
