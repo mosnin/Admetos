@@ -25,6 +25,7 @@ for (const [name, code, ceiling, portable] of [
   ["gatewayWithMcp", 'export {connectGateway} from "@admetos/sdk/gateway"; export {mcp20260728} from "@admetos/sdk/mcp";', 192 * 1024, false],
   ["discovery", 'export {connectGateway} from "@admetos/sdk/gateway"; export * from "@admetos/sdk/discovery";', 192 * 1024, false],
   ["app", 'export {defineApp,serveApp,routeApp} from "@admetos/sdk/app";', 320 * 1024, false],
+  ["meter", 'export * from "@admetos/sdk/meter";', 192 * 1024, false],
   ["attachments", 'export * from "@admetos/sdk/attachments";', 192 * 1024, false],
   ["appWithReads", 'export {defineApp,serveApp,routeApp} from "@admetos/sdk/app";export {groupReads} from "@admetos/sdk/reads";', 320 * 1024, false],
   ["subscriptions", 'export {webhookRegistry,webhookLookup} from "@admetos/sdk/subscriptions";', 256 * 1024, false],

@@ -192,7 +192,7 @@ async function withDeadline<T>(f: (signal: AbortSignal) => Promise<T>, ms: numbe
   try {
     return await Promise.race([f(ctrl.signal), timeout]);
   } finally {
-    clearTimeout(timer);
+    if (timer !== undefined) clearTimeout(timer);
   }
 }
 
