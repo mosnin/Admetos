@@ -32,6 +32,12 @@ Use the full workspace and URN at storage and authorization boundaries. Many rec
 
 Existing helpers remain available for events (`/events`), webhook signing (`/webhooks`), realtime (`/realtime`), manifests (`/manifest`), records and links (`/objects`), the outbound URL guard (`/ssrf`), traces (`/trace`), agent administration (`/agents`) and other platform services.
 
+## Record evidence
+
+A normal record operation retains its receipt. Use `collection.prepare(ctx)` in an authorized read to obtain a unique `operationKey` with the version and value. The key binds one caller, grant and record position. Keep it stable across the entire operation. Setting `retainPreparedForMs` on `records` schedules only these receipts. A trusted maintenance task may use `retireReceipts` to remove eligible evidence in bounded pages.
+
+Reserve the `adm.r1.` prefix. Every writer must enforce its binding even if cleanup is later disabled. Preserve increasing versions across deletion, fresh installation lifetimes and the durable caller log. Never roll back to a writer without this check. An absent receipt still leaves the outcome unresolved. Review the [operating rules](../../docs/sdk/v1/operations.md) before enabling cleanup.
+
 ## Upgrading
 
 Adopt the three packages together. Token and event requests require the final endpoint and avoid ambient credentials and redirects. The gateway changes in the same source tree retain validated operation keys for new held calls. Reconcile old held work with the product before relying on that behavior. Review the [version history](../../docs/sdk/v1/versions.md) and [operating guide](../../docs/sdk/v1/operations.md) before a pilot.

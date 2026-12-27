@@ -6,7 +6,7 @@
 
 ## Try it locally
 
-In the installed Field Notes project, run `npm run test:owners` on Node 22.13+ or 24. This creates temporary databases, a test issuer and an in-process event recorder. An agent creates five notes. A second connection moves them and retires the first writer. The exercise reopens the parent, recovers its decision and checks the two new owners. A repeat of each original request returns its original receipt. A person reads the notes and each event reaches the test bus exactly once in this run. The fixture removes its own files when finished.
+In the installed Field Notes project, run `npm run test:owners` on Node 22.13+ or 24. This creates temporary databases, a test issuer and an in-process event recorder. An agent and a person create five notes. A second connection moves them and retires the first writer. The exercise reopens the parent, recovers its decision and checks the two new owners. A repeat of each original request returns its original receipt. A person reads the notes. The private maintenance clock advances, four prepared receipts retire and their keys cannot be spent again. One ordinary receipt survives. All five queued events reach the test bus exactly once in this run. The fixture removes its own files when finished.
 
 The example in `owners.mjs` handles synthetic tool calls only. A real app must supply authorization, management of subscriptions and projections, private file bindings, a schedule, backups and a verified way to stop work. The general Field Notes service also keeps a webhook inbox and optional display names. Keep those rows in a separate service when using this adapter. A migration of an existing mixed store needs a product-specific procedure.
 
@@ -67,7 +67,7 @@ Pass the returned `store` function to `records`. Give each active leaf its own p
 
 ## What can move
 
-- **Exactly one child** receives a record or tombstone, its operation keys and receipts, and any pending or dead event about that record. A person receipt's secondary queue, delivery time, retry count, event id and idempotency key stay with the original row. No accepted event is recreated from its receipt.
+- **Exactly one child** receives a record or tombstone, its operation keys and receipts, and any pending or dead event about that record. The person's erasure index, any prepared receipt deadline and retirement pointer, delivery time, retry count, event id and idempotency key stay with the original row. No accepted event is recreated from its receipt.
 - **Both children** receive each local installation, enrollment, agent grant or withdrawal and retired signing-key marker, including any pending erasure schedule. The operator explicitly caps this set using `maxSharedRows`. A system with thousands of owners should use a separate directory for membership. Do not duplicate a large roster at every leaf.
 - **Stop** on an active or abandoned claim, inconsistent schedule, unrelated app, foreign range, unsupported schema, mixed database or excess above the approved limits. Recover an abandoned claim through the normal drain after lease expiry. Never clear its identity manually. Sign-in state, caller logs, subscriptions, inboxes, custom app rows and layout journals require other stores.
 - After subdivision, reconcile access **on every affected leaf**. Recheck current lifetimes, pending withdrawals, erasures, local grants and source freshness before reopening ingress. Never extend a copied observation by treating a move as a refresh.

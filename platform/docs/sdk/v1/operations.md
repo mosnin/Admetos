@@ -43,26 +43,40 @@ The following checked example uses the same store for the example login and appl
 
 ```ts
 import type { Outbox } from "@admetos/sdk/outbox";
+import { retireReceipts } from "@admetos/sdk/records";
+import { notes } from "./contract.js";
 import type { signIn } from "@admetos/sdk/signin";
 import type { AtomicStore } from "@admetos/sdk/storage";
 import { registry } from "./server.js";
 
 export async function maintainOwner(
   store: AtomicStore, login: ReturnType<typeof signIn>,
-  publisher: Outbox, signal: AbortSignal,
+  publisher: Outbox, signal: AbortSignal, retirementApproved = false,
 ) {
   const expired = login.clearExpired(50);
   const erased = store.transaction(tx => registry.eraseReceipts(tx, 50));
+  const retired = retirementApproved
+    ? retireReceipts({ appId: notes.manifest.id, store, limit: 50 })
+    : { deleted: 0, more: false };
   const report = await publisher.drain({ limit: 5, signal });
   const nextPublish = publisher.nextAttemptAt();
   return {
-    expired, erased, report, nextPublish,
-    continueCleanup: expired === 50 || erased.more,
+    expired, erased, retired, report, nextPublish,
+    continueCleanup: expired === 50 || erased.more || retired.more,
   };
 }
 ```
 
 Persist a near-term wake when `continueCleanup` is true. Respect `nextPublish` even after a timeout. An empty pass cannot rule out a new write arriving after the check. A periodic sweep or a wake committed with the new work closes the scheduling gap. Test process loss between the owner commit and scheduling. The SDK does not run an always-on scheduler.
+
+### Before retiring prepared receipts
+
+The [prepared operation](protocol.md) is an optional irreversible storage decision. Default to retained evidence. Establish who can authorize retirement, recovery and audit requirements, a retention period longer than the promised reconciliation window, and any required archive. Review the loss of proof separately from prevention of repeated changes.
+
+1. Reserve `adm.r1.` for these keys. Check old product key conventions. Fence every writer and restore image that lacks the position check before using the reserved format. Update the physical mover before writing scheduled rows. A historical process with direct write access can invalidate the rule.
+2. Keep a unique lifetime for every fresh installation. Never lower a record version or discard a deletion marker in that lifetime. A restore to an earlier position can make an old command valid again. Keep writers stopped until the authoritative log has restored the high-water marks and pending work, or cut over to a distinct lifetime under an explicit recovery plan.
+3. Configure `retainPreparedForMs` privately. Schedule periodic `retireReceipts` on each owner only when approved. Advance through 1–500 receipts per call. A person's operation already uses an erasure index, so a separate pointer carries the deadline. An agent's operation carries its own deadline. The current record must exist at or beyond the committed version. An inconsistent page rolls back. Stop and reconcile instead of skipping a damaged row.
+4. Measure clock error, queue lag, free space and recovery requests. A fast clock can remove proof too soon. A stopped scheduler leaves a growing backlog. Stop the scheduler to suspend normal retirement. Removing the setting only prevents new schedules. An explicit erasure still takes priority. Keep caller attempts and pending events separate. A store's free pages, backup copies and retained product state require their own procedures.
 
 ### Delivery and redrive
 
@@ -70,7 +84,7 @@ The default drain handles up to 25 events, one per attempt. Each row has an 11-m
 
 When measurements justify sharing requests, try `publisher.drain({ limit: 100, batchSize: 16, signal })`. Both limits count events and accept 1–100. The second is an upper bound on adjacent compatible rows. The publisher mints one token for each group and discards it. It never merges queues from separate owners or skips an incompatible row to fill a group. Look for a reduction in token and publish calls alongside the same event count. Track the oldest pending age, dead letters, operator workload and the impact of simultaneous retries on the bus. A rejected group can hold otherwise healthy events. Keep the one-event default when isolation matters more. A redrive always goes alone.
 
-A successful bus acknowledgement must name every expected event exactly once in request order. After success the publisher deletes the payload row while retaining the event id in the operation receipt. On a lost acknowledgement it keeps the event identity. Local acceptance and subscriber completion remain separate. The platform classifies some refusals as permanent, including 403 and a 429 with `unlinked_budget`. Inspect `deadLetters(orgId)` as an authorized operator, repair the cause, reconcile the receiver and use `redrive(orgId,eventId)` only with current authority. A grant change can require stopping permanently. Never manufacture a new event id to escape the dead-letter state.
+A successful bus acknowledgement must name every expected event exactly once in request order. After success the publisher deletes the payload row while leaving any surviving operation receipt unchanged. On a lost acknowledgement it keeps the event identity. Local acceptance and subscriber completion remain separate. The platform classifies some refusals as permanent, including 403 and a 429 with `unlinked_budget`. Inspect `deadLetters(orgId)` as an authorized operator, repair the cause, reconcile the receiver and use `redrive(orgId,eventId)` only with current authority. A grant change can require stopping permanently. Never manufacture a new event id to escape the dead-letter state.
 
 ## Observe and intervene
 

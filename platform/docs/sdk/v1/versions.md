@@ -19,6 +19,7 @@ Status is proposed for internal development and pilot review. No package release
 | Physical writers | `ownerVersion`, `geometryVersion` and `splitVersion` all 1 | Bind the app, tree, owner and home prefix. A committed parent remains retired permanently. Recognize and plan the placement of every row kind before changing the storage format. |
 | Access | `snapshotVersion`, `queryVersion`, `decisionVersion` all 1 | Reject incompatible shapes. Match the installed lifetime, revision, source and freshness. Membership and token issuance have separate ordering. |
 | A committed record | `receiptVersion: 1` and the record's increasing `version` | Preserve operation scope, canonical input and receipt interpretation across upgrades and tombstones for the supported retention period. |
+| Prepared operation keys | `adm.r1.` and `admetos.record.position.v1` | Enforce the lifetime and predecessor binding on every writer regardless of receipt retention. Carry eligibility schedules with the record and old tombstones across migrations. |
 | Stored rows | SDK private versioned keys and product data schemas | Only one current writer. Product owners control migration, backup, retention, compatible readers and restoration. A package reinstall cannot migrate stored rows. |
 | Fixtures and results | [Interop cases](interop.json), [evidence](evidence/summary.json) and [test protocol](experiments.md) | Preserve negative examples, original workloads and raw observations. Record an amended experiment before changing its success conditions. |
 
@@ -112,6 +113,8 @@ Commit references follow the development line based on `7b600ce`. A port may hav
 | `1f1aadc`, `972b043`, `de78605` | Exercised a generated project on two local writers, compared previous package exports and recovered a lost response in two independent Python clients. |
 | `b6b113d`, `5728a9c`, `de1b133`, `06ac9c3` | Bound distributed workload reports to a closed window, tested joint refinements and independently reconstructed the complete billion-profile review. |
 | `dd015a9`, `f528da4`, `443e490` | Specified the lookup experiment, aligned the type-only import inventory, then bounded prefix search and reused labels while preserving v1 coordinates. |
+| `6cdf53f`, `11cd7cc` | Cross-checked four complete cuts, retained both runtime trials and added the joint evidence viewer. |
+| `c3e59da`, `07097d8`, `338b2c3`, `444f808` | Registered receipt controls, separated position safety from evidence lifetime, measured delayed and rolling cleanup and exercised a bounded agent on an installed project. |
 
 ## Graduation criteria
 

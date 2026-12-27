@@ -86,7 +86,7 @@ A downstream request for the generated app can look like this.
 }
 ```
 
-An operation key matches `^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$`. Use opaque random values with no personal data. Every non-read requires one. For clients without custom metadata an explicitly declared, required string `keyArgument` supplies it. If both channels are present they must agree. A held call preserves the validated key on continuation. Strong entity tags travel in `com.admetos/etag`. The gateway uses `com.admetos/if-match` for conditional undo where declared. Normal Field Notes edits carry the expected version explicitly.
+An operation key matches `^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$`. Use opaque random values with no personal data. The `adm.r1.` prefix is reserved for record positions below. Every non-read requires one. For clients without custom metadata an explicitly declared, required string `keyArgument` supplies it. If both channels are present they must agree. A held call preserves the validated key on continuation. Strong entity tags travel in `com.admetos/etag`. The gateway uses `com.admetos/if-match` for conditional undo where declared. Normal Field Notes edits carry the expected version explicitly.
 
 The app constructs the same `toolAction` as the gateway from the actual validated arguments. The gateway may ask for approvals and later re-evaluate. The SDK server conservatively refuses any local floor decision other than allow, even with a decision id. This preview has no approval attestation that would discharge a local obligation. Keep those effects on a service with verified enforcement. Never interpret `admetos-receipt-id`, a mandate id, a declared role, a caller-supplied tag or an approval URL as permission.
 
@@ -134,9 +134,35 @@ request binding  = (workspace, subject, principal, tool, arguments hash,
 owner intent     = (request hash, storage schema version, declared verb or null, new value)
 ```
 
-Compute the digests before taking the lock. Inside the transaction verify cancellation, credential expiry, current access and the recorded grant. An existing operation on the same grant and intent returns the original receipt, including after a later write. A different intent or grant conflicts. Otherwise compare the expected version and any conditional tag, then write the new state, operation and queued event together. A failure rolls the whole transaction back. Retaining the operation across installation lifetimes prevents a removed installation's key from silently authorizing replacement work.
+Compute the digests before taking the lock. Inside the transaction verify cancellation, credential expiry, current access and the recorded grant. An existing operation on the same grant and intent returns the original receipt, including after a later write. A different intent or grant conflicts. Otherwise compare the expected version and any conditional tag, then write the new state, operation and queued event together. A failure rolls the whole transaction back. By default the owner retains the operation across installation lifetimes, preventing a removed installation's key from silently authorizing replacement work.
 
 `ToolRefusal` is reserved for known rejections before effects. After a record commit or a live agent publication attempt, a broken handler reply is ambiguous. The SDK suppresses a false pre-effect refusal on those paths. A handler must await its work and respect `ctx.signal`. A captured context becomes unusable when the handler ends. External systems need their own durable intent, receipt and reconciliation.
+
+### Optional prepared keys and finite receipt availability
+
+An ordinary key is independent of the record version. Suppose a save commits version 1 and the reply disappears. A timer deletes the operation. The caller reads the latest version, reuses the same key and submits version 2. A writer with just a version check can accept this as new work. **Never delete ordinary operations on a timer.** Explicit erasure has a separate permanent denial requirement.
+
+A product that can tolerate a limited period for recovering detailed evidence may offer an authorized read using `collection.prepare(ctx)`. This returns the same snapshot as `read` plus an `operationKey`. The server generates a fresh UUIDv4, removes the hyphens and uses the 32 lowercase hex digits as `nonce`. Compute the following private object using the platform's canonical JSON. The principal is the exact kind and id. The grant is the local installation lifetime and revision. No bearer, scopes or product content enter the object.
+
+```text
+protocol          "admetos.record.position.v1"
+orgId             exact workspace id
+subject           full record URN
+principal         { kind, id }
+grant             { installationId, revision }
+expectedVersion   current nonnegative record version, below Number.MAX_SAFE_INTEGER
+nonce             32 lowercase hexadecimal characters
+
+operationKey      "adm.r1." + nonce + "." + lowercaseHex(SHA-256(canonical UTF-8 bytes))
+```
+
+The digest covers the seven named fields above it. [Wire vectors](interop.json) include the full synthetic input, bytes and key. The 104-character key conveys **no authority**. On every prepared change, regardless of retention settings, check spelling, reconstruct the binding from trusted identity and grant, supplied predecessor and embedded nonce, and reject a mismatch. Then use the ordinary live-grant, receipt, intent and version checks. Before commit the key does not lock the value or authorize a tool. The caller must separately pin the exact intended action.
+
+For an opted-in change, store the eligibility deadline in the transaction that writes the receipt. Use `retainPreparedForMs` in positive safe integer milliseconds. Omission retains the receipt. A changed setting applies to new commits only. An existing scheduled receipt may be returned beyond the deadline until an explicit sweep. Erasure, access loss or a new grant can remove access earlier.
+
+**Why a retired key stays spent.** A successful change from version `v` leaves the same record at least at `v + 1` forever in that installation. A tombstone still counts. The same key pins `v`, so the predecessor check fails. Changing `v`, installation, revision, actor, workspace or subject fails the binding. This depends on durable monotone state, unique lifetimes and every writer honoring the convention. A delayed first use can still succeed at an unchanged position. A newly issued key is a new operation, with no automatic protection against duplicate business intent.
+
+After retirement the old operation cannot provide its receipt. A missing answer or a failed precondition on a subsequent request cannot establish that the old change failed. Keep the caller log, reconcile externally when needed and do not reissue on uncertainty. Read [the activation and recovery rules](operations.md) before enabling cleanup.
 
 ### Evidence across processes and languages
 

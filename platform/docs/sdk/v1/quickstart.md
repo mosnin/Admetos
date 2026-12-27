@@ -25,6 +25,8 @@ The kit builds all three packages, checks their API and wire schemas, packs them
 
 The test prints `One saved note, one receipt and one event.` The local issuer supplies app tokens for a person and an agent. The second identical save returns the first receipt. A test bus records one notification. The suite runs the real handlers against signed deliveries, removal, role changes and erasure. It also drives a scheduled publisher through controlled outages, rejection and redrive. The 422 and 503 log records are intentional fixtures. The final manifest check reads `dist/admetos-app.json`.
 
+Run `npm run demo:agent` to block an unreviewed edit, lose a successful reply and reconcile after reopening a private SQLite file. The script uses the SDK client, host, service and record store with a local gateway fixture. It needs no external model or credential.
+
 Run `npm run test:owners` to exercise five notes on one physical writer, subdivide it, reopen the files and verify original receipts and events. [Physical owners](owners.md) covers the file and recovery requirements.
 
 ## 2. Make the contract yours
@@ -47,6 +49,7 @@ Pick a non-reserved lowercase slug, an HTTPS origin you control and a new direct
 | `src/client.ts` | Use typed gateway calls. Keep the caller's store private and stable for a workflow. |
 | `src/agent.ts` | Review the host's rule for one exact agent edit, including the target, version, content and operation id. |
 | `src/smoke.ts` | Keep the in-process issuer, synthetic enrollment and test permissions confined here. Adapt each conformance rule to the resulting app. |
+| `agent-demo.mjs` · `owners.mjs` | Keep these offline fixtures out of production. Adapt the expected outcomes when changing the product contract. |
 | `manifest.mjs` | Emit the discovery document from the validated contract. Run `npm run build` after each change. |
 
 To add a field such as a title, change the strict `Note` schema, the client that constructs it and the fixtures together. Supply a storage migration if data already exists. Changing a field from optional to required can break a previously accepted caller. Use [the compatibility rules](versions.md).
@@ -96,6 +99,10 @@ export async function inspectSave(
 ```
 
 A match concerns a historical commit. Read the current version separately. For new writes, handle every outcome described in [the protocol](protocol.md). Use `client.tools()` only when dynamic discovery is needed. Always treat tool content as data. Preserve the `untrusted` label when using returned data in another call.
+
+### Prepare an edit with a limited receipt lifetime
+
+The default retains record evidence. If the app has an approved retention period, an authenticated host can pass `{ urn, prepare: true }` to `get`. Store the returned `operationKey` privately with the caller, current `version` and exact approved value. Use that key as `save.requestId` only for this intention. The prepared key remains bound to that original record position. If an edit fails or the reply is missing, reconcile first. Never generate a replacement automatically. See [the binding](protocol.md) and [maintenance rules](operations.md).
 
 ### Give an agent one specific job
 

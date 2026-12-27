@@ -91,6 +91,21 @@ Across independent writes, duplicate deliveries and version races there were **2
 
 The [pre-binding trial](evidence/owners-before-intent.json), [bound-receipt trial](evidence/owners-linux-x64.json) and [first indexed trial](evidence/owners-indexed-linux-x64.json) preserve the development sequence. The first indexed measurement overlapped other compilation. The row checker was corrected to count the newly added erasure index separately from queued events. The paired trials use the corrected checker.
 
+### How much space can bounded retention save?
+
+The [Node 22](evidence/retirement-node22.json) and [Node 24](evidence/retirement-node24.json) installations each made 8,192 changes to 32 records under four policies. People made half the changes and agents the other half. The test used SQLite 3.54.1, 4,096-byte pages, rollback journals, full synchronous commits, no automatic vacuum and no outbox. The synthetic clock advanced one millisecond per change. Scheduled evidence was eligible after 1,024 clock ticks. The rolling case swept every 128 changes in pages of up to 128. These intervals exercise the algorithm and carry no recommendation for production.
+
+| Policy | Peak active operations | Payload after writes, bytes | File after writes, bytes | File after offline compaction, bytes |
+|---|---:|---:|---:|---:|
+| Ordinary 32-character keys | 8,192 | 6,173,238 | 9,129,984 | 7,622,656 |
+| Prepared, no deadline | 8,192 | 6,763,062 | 10,579,968 | 8,839,168 |
+| Prepared, delayed cleanup | 8,192 | 8,408,374 | 15,482,880 | 20,480 |
+| Prepared, rolling cleanup | 1,152 | 1,055,894 | 2,248,704 | 20,480 |
+
+Payload counts UTF-8 keys, values and queue names. It excludes SQLite overhead, the indexed timestamp column and file slack. The rolling case ended its write phase with 1,024 receipts and 512 extra pointers for people. Delaying maintenance cost more than permanent receipts on this trace. The second phase reopened each file and drained all eligible rows. Both scheduled cases retained exactly 32 records at version 256 and 5,046 payload bytes. **Neither file shrank after deletion.** The last column follows a separate offline `VACUUM`. Production owners must independently review locks, workspace, backups and erasure obligations.
+
+On each run Python reconstructs the lengths and ordered record digest from the input schedule. The two runtimes matched on every count and file size. On each scheduled file, all 33 sampled replays and all 33 attempts to reuse a key at the current position failed. Both permanent variants recovered the original 33 receipts. Separate tests exercise publication, identity changes, cancellation, controlled erasure, an interrupted page, a missing record and a physical split with prepared operations. The storage experiment excludes caller attempts, policy, subscriptions, backup retention, delayed first use and external effects.
+
 ## A real physical subdivision
 
 The [handoff run](evidence/handoff-linux-x64.json) began with a dedicated file and five records, grew to 4,102 records, committed a deletion and retained one refused notification. The source contained 4,103 operations, 4,103 queued or dead events and five local access rows. The test stopped a separate process with `SIGKILL` after staging both destinations. It interrupted another run immediately after the engine reported commit, before an application reply. The parent reopened all files and ran SQLite integrity checks.
@@ -135,7 +150,7 @@ Each client made nine tool calls across four sessions. After reading an empty no
 
 `specs/tla/SdkCommit.tla` explored 56,601 distinct states with the checked configuration. Removing the current-grant, version, operation-key, stable-owner or atomic-event guard gave the five intended counterexamples. Four reachability checks exercised races, old work, a reversal and a lost reply. The model describes a bounded state machine. It cannot certify the implementation or the scheduling and liveness of a production system.
 
-[Wire examples](interop.json) record structural and runtime verdicts separately. Seventeen of 43 cases have valid shape and fail the semantic check. Seven canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises the exported schemas on the same corpus. It does not implement every application policy. The [API inventory](api.json) includes all 34 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. A separate Node 20.20.2 run imported every entry and passed the compiled starter's 56 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
+[Wire examples](interop.json) record structural and runtime verdicts separately. Seventeen of 47 cases have valid shape and fail the semantic check. Eight canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises the exported schemas on the same corpus. It does not implement every application policy. The [API inventory](api.json) includes all 34 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. A separate Node 20.20.2 run imported every entry and passed the compiled starter's 56 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
 
 [Early bundle measurements](evidence/bundles.json) use esbuild 0.28.2 with a browser ES2022 target and the installed tarballs. The home calculation took 729 minified bytes. Routing, local admission and planning together took 5,953 bytes, 2,711 gzipped, without third-party sources. The gateway, app and agent surfaces took 490,850, 570,314 and 521,151 minified bytes respectively. The [offline kit measurement](evidence/bundles-offline.json) after staged admission and the lockfile install gave 748 bytes for `homeOf` and 6,369 for routing, 2,897 gzipped. The gateway, app and agent yielded 490,850, 571,557 and 521,117 minified bytes. The [compact router](evidence/bundles-compact.json) kept `homeOf` at 748 bytes. Routing reached 6,808 bytes, 3,086 gzipped, and the app reached 571,947. The other two imports were unchanged. These are isolated imports. Measure the actual application bundle before shipping.
 
@@ -153,10 +168,11 @@ bash scripts/sdk-geometry.sh > short.json
 bash scripts/sdk-directory.sh > directory.json
 bash scripts/sdk-delivery.sh > delivery.json
 bash scripts/sdk-handoff.sh > handoff.json
+bash scripts/sdk-retirement.sh > retirement.json
 bash scripts/sdk-owners.sh > owners.json
 ```
 
-`pnpm sdk:check` rebuilds the packages, checks the twelve schemas, declaration inventory, wire examples and independent vectors and recalculates the retained [summary](evidence/summary.json). It does not rerun the billion or the load tests. For an additional independent structural check install `jsonschema==4.26.0` in a Python environment, then run `python3 -IB scripts/sdk-schema-interop.py`. Pass a kit directory as the final argument to check the extracted files.
+`pnpm sdk:check` rebuilds the packages, checks the thirteen schemas, declaration inventory, wire examples and independent vectors and recalculates the retained [summary](evidence/summary.json). It does not rerun the billion or the load tests. For an additional independent structural check install `jsonschema==4.26.0` in a Python environment, then run `python3 -IB scripts/sdk-schema-interop.py`. Pass a kit directory as the final argument to check the extracted files.
 
 Use an otherwise idle host for comparisons. The independent census uses a little-endian machine and a C++17 compiler. Budget at least 1 GiB for the full SDK census, additional space for package builds and enough local storage for temporary databases. Keep each output separate.
 

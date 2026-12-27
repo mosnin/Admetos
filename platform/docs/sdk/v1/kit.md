@@ -15,7 +15,9 @@ Keep `packs/` next to `field-notes/`. The three Admetos tarballs and their three
 
 A successful run prints `One saved note, one receipt and one event.`, checks the app and its publisher, and validates `dist/admetos-app.json`. The delivery tests deliberately cause failed requests to a local test bus. Look for the ten passing `delivery.` lines at the end.
 
-Run `npm run test:owners` for an optional on-disk example. Five notes move from one writer to two within a temporary directory. The test uses the built-in SQLite driver. It checks interrupted response recovery, stale writer refusal, access as a person and preservation of the original agent receipts and events. See `architecture/owners.md` for the operating limits.
+Run `npm run demo:agent` to watch a bounded agent submit one reviewed change. The example blocks two unreviewed actions before dispatch. A test gateway loses a successful reply. The trusted caller reopens its own SQLite file and matches the receipt without a second save.
+
+Run `npm run test:owners` for an on-disk example. Five notes move from one writer to two within a temporary directory. The test uses the built-in SQLite driver. It checks person and agent access, recovers the five receipts and refuses the old writer. Four prepared receipts retire while the ordinary one and all five queued events survive. See `architecture/owners.md` for the operating limits.
 
 ## Start another application
 
