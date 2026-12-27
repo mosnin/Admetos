@@ -24,7 +24,7 @@ import {
   parseScopes,
   type ToolPolicyDeclaration,
 } from "@admetos/contracts";
-import { AGENT_AUTHORITY_SCOPE, AGENT_STATUS, type AgentPrincipal } from "./agents.js";
+import { AGENT_AUTHORITY_SCOPE, AGENT_STATUS, agentScopesInOrg, type AgentPrincipal } from "./agents.js";
 import { appAudience, clientAppMetadata } from "./apps.js";
 import { activeInstallation, findApp, installedProducts, installedTools, list, type Installation } from "./installations.js";
 import { findOrgClaim, type Db } from "./org.js";
@@ -344,7 +344,12 @@ async function graphToken(
     if (err instanceof Refused) throw grantError(err.code, err.message);
     throw err;
   }
-  if (!subject.scopes.includes(GATEWAY_GRAPH_SCOPE)) throw grantError("invalid_scope", `the subject does not hold ${GATEWAY_GRAPH_SCOPE}`);
+  // A gateway credential can outlive the last installation granting an
+  // agent this read. Graph has no per-product exchange to check it later.
+  if (!subject.scopes.includes(GATEWAY_GRAPH_SCOPE) ||
+      (subject.kind === "agent" && !(await agentScopesInOrg(ctx.context.adapter, subject.org.id, GATEWAY_GRAPH_SCOPE)).length)) {
+    throw grantError("invalid_scope", `the subject does not hold ${GATEWAY_GRAPH_SCOPE}`);
+  }
   if (asked !== undefined && !(parseScopes(asked) as string[]).includes(GATEWAY_GRAPH_SCOPE)) {
     throw grantError("invalid_scope", `only ${GATEWAY_GRAPH_SCOPE} is issued for the events audience`);
   }

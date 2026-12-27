@@ -260,11 +260,20 @@ export function agentTokenGrant(jwtOptions: JwtOptions): OAuthExtensionGrantHand
   };
 }
 
-/** The union, over the org's installed apps, of each app's agent scopes ∩ what its installation granted. */
-async function agentScopesInOrg(db: Pick<DBAdapter, "findOne" | "findMany">, orgId: string): Promise<Scope[]> {
+/**
+ * Agent scopes granted by at least one installed product. The gateway can
+ * ask about one scope at exchange time and stop on the first current grant.
+ */
+export async function agentScopesInOrg(
+  db: Pick<DBAdapter, "findOne" | "findMany">, orgId: string, only?: Scope,
+): Promise<Scope[]> {
   const out = new Set<Scope>();
   for await (const { installation, app } of installedProducts(db, orgId)) {
-    for (const s of app.agentScopes ?? []) if ((installation.scopes as string[]).includes(s)) out.add(s);
+    for (const s of app.agentScopes ?? []) {
+      if (!installation.scopes.includes(s)) continue;
+      if (!only) out.add(s);
+      else if (s === only) return [s];
+    }
   }
   return [...out];
 }
