@@ -16,7 +16,8 @@ _TABLE = (
     "CREATE TABLE admetos_sdk_v1 (k TEXT PRIMARY KEY, v TEXT NOT NULL, queue TEXT, at INTEGER) WITHOUT ROWID"
 )
 _INDEX = "CREATE INDEX admetos_sdk_due_v1 ON admetos_sdk_v1(queue, at, k) WHERE queue IS NOT NULL"
-_READ = "SELECT substr(v,1,65537),queue,at FROM admetos_sdk_v1 WHERE k=?"
+# Bound bytes, preserving embedded NULs for the strict JSON reader.
+_READ = "SELECT substr(CAST(v AS BLOB),1,65537),typeof(v),queue,at FROM admetos_sdk_v1 WHERE k=?"
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -150,7 +151,9 @@ class Journal:
             )
             try:
                 st = self._path.stat()
-                if self._file != (st.st_dev, st.st_ino) or self._path.is_symlink():
+                # SQLite sidecars are named from the file path. A hard link
+                # can route writers to two different sets of sidecars.
+                if st.st_nlink != 1 or self._file != (st.st_dev, st.st_ino) or self._path.is_symlink():
                     raise AdmetosError("storage")
                 db.execute("PRAGMA trusted_schema=OFF")
                 db.execute("PRAGMA synchronous=FULL")
@@ -188,7 +191,7 @@ class Journal:
         record = db.execute(_READ, (key,)).fetchone()
         if record is None:
             return None
-        if type(record[0]) is not str or record[1:] != (None, None):
+        if type(record[0]) is not bytes or record[1:] != ("text", None, None):
             raise AdmetosError("storage")
         try:
             result = _entry(decode(record[0], limit=65536))

@@ -42,7 +42,8 @@ def generate(app: Application) -> str:
                 name = base + str(suffix)
             reserved.add(name)
             entries = []
-            for key, field in node.fields:
+            # Match canonical JSON order across equivalent release files.
+            for key, field in sorted(node.fields, key=lambda item: item[0].encode("utf-16-be")):
                 if key in omit:
                     continue
                 hint = annotation(name + _title(key), field)

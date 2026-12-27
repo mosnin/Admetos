@@ -1,6 +1,7 @@
 import asyncio
 import json
 import tempfile
+import threading
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -13,6 +14,8 @@ from test_records import AGENT, HOLD, KEY, NOTE, SOURCE
 from admetos_agent import (
     AdmetosError,
     AgentTurn,
+    Claim,
+    Expected,
     Gateway,
     Journal,
     Request,
@@ -263,6 +266,85 @@ class Turns(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(AdmetosError, "closed"):
             async with turn:
                 self.fail("reopened")
+
+    async def test_close_during_reservation(self) -> None:
+        loop = asyncio.get_running_loop()
+        arrived = asyncio.Event()
+        release = threading.Event()
+        reserve = Journal.claim
+
+        def paused(journal: Journal, intent: Expected, key: str, label: Source | None) -> Claim:
+            loop.call_soon_threadsafe(arrived.set)
+            if not release.wait(5):
+                raise TimeoutError
+            return reserve(journal, intent, key, label)
+
+        with patch.object(Journal, "claim", paused):
+            async with self.turn() as turn:
+                task = asyncio.create_task(turn.submit("save", INPUT, operation=KEY, expected_version=1))
+                try:
+                    await asyncio.wait_for(arrived.wait(), 2)
+                    turn.close()
+                finally:
+                    release.set()
+                with self.assertRaisesRegex(AdmetosError, "closed"):
+                    await task
+                self.assertTrue(turn.closed)
+        # A completed reservation can outlive the turn. No second host
+        # can treat the lack of an outbound request as permission to submit.
+        self.assertIsNotNone(self.log.lookup(NOTE, KEY))
+        async with self.turn() as second:
+            result = await second.submit("save", INPUT, operation=KEY, expected_version=1)
+            self.assertEqual(result.kind, "observe")
+        self.assertFalse(self.service.log)
+        self.assertFalse(self.service.saves)
+
+    async def test_close_during_credentials(self) -> None:
+        ready = asyncio.Event()
+        resume = asyncio.Event()
+        provider = self.service.token
+
+        async def paused() -> str:
+            if self.reviews:
+                ready.set()
+                await resume.wait()
+            return await provider()
+
+        async with self.turn(replace(self.service.gateway(), token=paused)) as turn:
+            task = asyncio.create_task(turn.submit("save", INPUT, operation=KEY, expected_version=1))
+            await asyncio.wait_for(ready.wait(), 2)
+            turn.close()
+            resume.set()
+            with self.assertRaisesRegex(AdmetosError, "closed"):
+                await task
+        self.assertFalse(self.service.log)
+        self.assertIsNotNone(self.log.lookup(NOTE, KEY))
+
+    async def test_async_authorizer_does_not_grant(self) -> None:
+        class AsyncPolicy:
+            async def __call__(self, review: Review) -> bool:
+                return True
+
+        forbidden: Any = AsyncPolicy()
+        with self.assertRaisesRegex(AdmetosError, "invalid_argument"):
+            AgentTurn(
+                self.service.app,
+                self.service.gateway(),
+                self.log,
+                permit=forbidden,
+                max_calls=1,
+                duration_ms=1000,
+            )
+
+        def mistaken(review: Review) -> Any:
+            return forbidden(review)
+
+        async with AgentTurn(
+            self.service.app, self.service.gateway(), self.log, permit=mistaken, max_calls=1, duration_ms=1000
+        ) as turn:
+            with self.assertRaisesRegex(AdmetosError, "forbidden"):
+                await turn.read("get", {"urn": NOTE})
+        self.assertFalse(self.service.log)
 
     async def test_cancel_while_waiting_for_write(self) -> None:
         waiting, release = asyncio.Event(), asyncio.Event()

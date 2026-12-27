@@ -194,6 +194,28 @@ class Log(unittest.TestCase):
                     self.db.claim(self.first, KEY)
         db.close()
 
+    def test_unreadable_claim_does_not_free_the_key(self) -> None:
+        self.db.claim(self.first, KEY)
+        with sqlite3.connect(self.path) as db:
+            (raw,) = db.execute("SELECT v FROM admetos_sdk_v1").fetchone()
+            for damaged in (raw + "\x00other", raw.encode(), raw + " " * 65536):
+                db.execute("UPDATE admetos_sdk_v1 SET v=?", (damaged,))
+                db.commit()
+                with self.assertRaisesRegex(AdmetosError, "storage"):
+                    self.db.claim(self.first, KEY)
+        db.close()
+
+    def test_multiple_names_for_a_journal(self) -> None:
+        self.db.claim(self.first, KEY)
+        other = self.path.with_suffix(".link")
+        other.hardlink_to(self.path)
+        with self.assertRaisesRegex(AdmetosError, "storage"):
+            Journal(other, AGENT)
+        with self.assertRaisesRegex(AdmetosError, "storage"):
+            self.db.claim(self.first, KEY)
+        other.unlink()
+        self.assertEqual(self.db.claim(self.first, KEY).kind, "observe")
+
     def test_race(self) -> None:
         def claim(i: int) -> str:
             return self.db.claim(self.first, KEY).kind

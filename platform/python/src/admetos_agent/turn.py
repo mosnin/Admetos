@@ -104,6 +104,7 @@ class AgentTurn:
             or type(journal) is not Journal
             or not callable(permit)
             or inspect.iscoroutinefunction(permit)
+            or inspect.iscoroutinefunction(type(permit).__call__)
             or (untrusted is not None and type(untrusted) is not Source)
         ):
             invalid()
@@ -212,10 +213,12 @@ class AgentTurn:
             expected,
         )
         try:
-            decision = self._permit(item)
+            decision: object = self._permit(item)
         except Exception:  # noqa: BLE001 - the host may raise a private diagnostic
             decision = False
         if decision is not True:
+            if inspect.iscoroutine(decision):
+                decision.close()
             raise AdmetosError("forbidden")
         self._live()
 

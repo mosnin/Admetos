@@ -61,6 +61,13 @@ class Generation(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(self.path.read_bytes(), original)
         self.assertEqual(self.run_cli("--check"), 0)
 
+    def test_equivalent_release_has_the_same_bindings(self) -> None:
+        selected = ["get", "receipt", "save"]
+        first = Application(json.dumps(release()), tools=selected)
+        other = Application(json.dumps(release(), sort_keys=True), tools=selected[::-1])
+        self.assertEqual(first.contract_digest, other.contract_digest)
+        self.assertEqual(generate(first), generate(other))
+
     def test_name_ambiguity(self) -> None:
         data = release()
         for i, name in enumerate(["a-b", "a_b", "save"]):
