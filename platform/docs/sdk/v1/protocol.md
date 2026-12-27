@@ -206,6 +206,10 @@ A host may supply `brief` to `openModelTurn`. Preselect the exact source name, e
 
 `readUtf8(requestOrResponse, maxBytes, signal)` from `@admetos/sdk/http` consumes a single unlocked body as strict UTF-8 including an initial byte-order mark. The maximum is a positive safe integer. A declared or observed excess, invalid encoding or cancellation yields a typed error without a partial body. Use the untouched value when validating a signed message. A caller interpreting a JSON or SSE response may separately strip its leading mark. This helper alone cannot know whether a request was sent.
 
+### Optional local read grouping
+
+A product may [combine observation of a common view](reads.md) inside one serializable owner transaction. Authenticate, charge, authorize and respond to every caller independently. Recheck each grant, principal and exact target inside the transaction. Close the group before capture. Preserve each caller's operation key for its own policy and attempt record. Reuse no permission, conditional result, receipt or earlier observation. Personalized or effectful operations must stay separate. This local optimization has no wire negotiation.
+
 ## 5. Interpret the result
 
 | SDK outcome | Meaning and next action |

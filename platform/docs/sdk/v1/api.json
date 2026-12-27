@@ -1742,6 +1742,12 @@
           "tierFor",
           "validLimits"
         ],
+        "@admetos/sdk/reads": [
+          "GroupReadOptions",
+          "ReadGroup",
+          "ReadKey",
+          "groupReads"
+        ],
         "@admetos/sdk/realtime": [
           "RealtimeBrowserFeed",
           "RealtimeProvider",
@@ -2054,6 +2060,7 @@
         "range-reuse.d.ts": "ed572e0af61b5c0c48878001e5635b2618aa21e0557ad037cc0c6ceb8c0162bb",
         "ranges.d.ts": "e6565f504319a5ec21f0d5c78c9868e283ef6f08e68d9a6f9ca1fb067437a22c",
         "ratelimit.d.ts": "12750c4ebdf7256ed3e683c6d13d85533391380f872df09c639b502138d11615",
+        "reads.d.ts": "059198ea29c8e58190a323492e5a4bab35dfda39088113ee0e90721ef55a77a6",
         "realtime.d.ts": "a4c4f4ea106fe082754887019bc84d5552019270fcb7664fcebf986639ebc017",
         "receipts.d.ts": "de38c458ab8ab2c01a3ed492af4a466cbbc73e5e531af780dc3f064bfb053b3d",
         "record-views.d.ts": "d84c9b369760afb052109ca51adc450861d440c534b6965fc943799ad72e47c6",

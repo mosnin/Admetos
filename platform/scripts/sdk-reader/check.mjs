@@ -46,7 +46,7 @@ try {
     }
   };
   const chapters = await page.locator("#chapters a").evaluateAll((items) => items.map((a) => a.hash.slice(1)));
-  assert.equal(chapters.length, 43);
+  assert.equal(chapters.length, 44);
   // All navigation, article cross-references and code controls must point at local resources.
   assert.deepEqual(await page.evaluate(() => {
     const problems = [];
@@ -351,6 +351,71 @@ try {
     if (key === "other job") assert.match(await text("read-explanation"), /3183.*5305.*6,461,956/);
   }
   await page.selectOption("#read-case", "withdrawal before capture");
+  await go("reads");
+  assert.equal(await page.locator("#gr-case option").count(),31);
+  assert.equal(await page.locator("#gr-case").inputValue(),"one-128-128-none");
+  assert.equal(await page.locator("#gr-size").inputValue(),"32");
+  assert.match(await text("gr-finding"), /128 loads fell to 4.*8\.8%/);
+  await page.selectOption("#gr-case","deny");
+  assert(await page.locator("#gr-size").isDisabled());
+  assert.match(await text("gr-finding"),/three agents receive a refusal/);
+  await page.selectOption("#gr-case","one-128-128-none");
+  await page.selectOption("#gr-size","32");
+  // Visit the complete cross product. Calculate expectations from raw records outside the reader.
+  const groups = await page.evaluate(() => {
+    const { assets } = JSON.parse(document.getElementById("materials").textContent);
+    const get = (id) => document.getElementById(id);
+    const choose = (id,x) => {
+      get(id).value = x;
+      get(id).dispatchEvent(new Event("change"));
+    };
+    const options = (id) => [...get(id).options].map(o => o.value);
+    const bars = (id) => [...get(id).querySelectorAll(".bar-value")].map(e => e.textContent);
+    const work = [], elapsed = [];
+    for (const name of options("gr-case")) {
+      choose("gr-case",name);
+      for (const size of options("gr-size")) {
+        choose("gr-size",size);
+        const info = ["transactions","loads","bytes","ok"].map(k => get("gr-"+k).textContent);
+        work.push({ name, size:Number(size), info, counts:bars("gr-graph"), note:get("gr-impact").textContent });
+      }
+    }
+    for (const system of options("gt-system")) for (const n of options("gt-n"))
+      for (const width of options("gt-width")) for (const measure of options("gt-measure")) {
+        for (const [id,x] of Object.entries({system,n,width,measure})) choose("gt-"+id,x);
+        elapsed.push({system,n:Number(n),width:Number(width),measure,counts:bars("gt-bars")});
+      }
+    return {work,elapsed,records:Object.fromEntries(Object.entries(assets)
+      .filter(([k]) => /^evidence\/group-(controlled|elapsed)-node(22|24)\.json$/.test(k))
+      .map(([k,v]) => [k,JSON.parse(v).rows]))};
+  });
+  assert.equal(groups.work.length,49);
+  assert.equal(groups.elapsed.length,72);
+  const observations = groups.records["evidence/group-controlled-node24.json"].sqlite;
+  const formatGets = n => n.toLocaleString("en-US");
+  for (const row of observations.filter(c => c.size)) {
+    const name = row.gate?"gate":row.queue?"queue":["none","later"].includes(row.change)
+      ? [row.pattern,row.n,row.step,row.change].join("-") : row.change;
+    const display = groups.work.find(c => c.name===name && c.size===row.size);
+    assert.deepEqual(display.info,[row.transactions,row.loads,row.sourceBytes,row.replies.ok??0].map(formatGets));
+    const direct = observations.find(c => !c.size && c.pattern===row.pattern &&
+      c.n===row.n && c.step===row.step && c.change===row.change);
+    assert.deepEqual(display.counts,[direct,row].filter(Boolean).map(c => formatGets(c.gets)+" gets"));
+    assert(display.note.includes(formatGets(row.authorizations)+" initial"));
+    if (row.change==="later") assert.match(display.note,/second wave observed/);
+  }
+  for (const {system,n,width,measure,counts} of groups.elapsed) {
+    const [node,db] = system.split("-");
+    const sample = groups.records["evidence/group-elapsed-node"+node+".json"][db];
+    assert.deepEqual(counts,[[0,0],[32,0],[8,2],[32,2],[32,8]].map(([limit,ms]) => {
+      const series = sample.filter(c => c.n===n && c.width===width && c.size===limit && c.wait===ms)
+        .flatMap(c => c[{last:"micros",tail:"durations",loads:"loads"}[measure]]).sort((a,b) => a-b);
+      assert.equal(series.length,measure==="tail"?n*10:10);
+      const mid = series.length/2;
+      const v = measure==="tail" ? series[Math.ceil(0.95*series.length)-1] : (series[mid-1]+series[mid])/2;
+      return measure==="loads" ? formatGets(v) : (v/1000).toFixed(1)+" ms";
+    }));
+  }
   await go("transfer");
   assert(await page.locator("#writer-back").isDisabled());
   for (const [step,source,left,right] of [
@@ -710,7 +775,7 @@ try {
   }
   assert.deepEqual(errors, []);
   assert.deepEqual(accessibility, []);
-  console.log("Verified 29 writer workloads, nine recovery steps, 15 membership placements, 60 directory comparisons, eleven catalog views, 38 service histories, five gate assignments, four reserve plans on two cuts, sixteen first reads, eight browser outcomes, geometry, capacity controls, joint census map, live interval pricing, archived movement budgets, deployment peaks, six temporal histories, search, copying, types, downloads, history and offline isolation.");
+  console.log("Verified 49 read results, 72 clock and load comparisons, 29 writer workloads, nine recovery steps, 15 membership placements, 60 directory comparisons, eleven catalog views, 38 service histories, five gate assignments, four reserve plans on two cuts, sixteen first reads, eight browser outcomes, geometry, capacity controls, joint census map, live interval pricing, archived movement budgets, deployment peaks, six temporal histories, search, copying, types, downloads, history and offline isolation.");
 } finally {
   await browser.close();
 }

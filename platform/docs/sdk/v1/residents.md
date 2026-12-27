@@ -17,6 +17,8 @@ python3 -IBS checks/sdk-resident-evidence.py
 
 The first command runs twelve calls or decisions across two [MCP revisions](mcp.md). It uses a local issuer, a test gateway and the installed Job Desk service. No model service or external network is needed. The second command checks retained observations, including the private runtime tests. It needs Python 3.
 
+To repeat the exercise with [grouped product reads](reads.md), add `--grouped`. The agent's operation key stays private to its own decision, even when two callers share a product observation.
+
 Find the two `projected` entries. Each makes one catalog check and one read. The provider gets `state`. The `switched` proposal never reaches the app. The `wrong-record` case reads one row, then the host withholds it. See [the full result](evidence/agent-read.json).
 
 ## Bind a model reply to the host’s job

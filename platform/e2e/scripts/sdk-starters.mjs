@@ -15,9 +15,11 @@ async function inspect(path, template) {
   const entry = ["src/contract.ts", "src/server.ts"];
   const lines = names => names.reduce((n, file) => n + (read(file).match(/\n/g) ?? []).length, 0);
   const results = {};
-  for (const name of ["contract", "server", "client"]) {
+  for (const name of ["contract", "server", "client", ...(template === "read" ? ["grouped"] : [])]) {
     const client = template === "notes" ? "client" : "contract";
-    const contents = name === "client"
+    const contents = name === "grouped"
+      ? 'export * from "./dist/server.js";export {groupReads} from "@admetos/sdk/reads";'
+      : name === "client"
       ? 'export * from "./dist/' + client + '.js";export {connectGateway} from "@admetos/sdk/gateway";'
       : 'export * from "./dist/' + name + '.js";';
     const product = await build({
@@ -27,9 +29,10 @@ async function inspect(path, template) {
     const [output] = Object.values(product.metafile.outputs);
     assert.equal(output.imports.length, 0);
     const excluded = ["smoke.js", "local.js", "local-web.js", "mailbox.js"];
-    if (name !== "server") excluded.push("server.js");
+    if (name !== "server" && name !== "grouped") excluded.push("server.js");
     const inputs = new Set(Object.keys(output.inputs).map(file => resolve(file)));
     for (const file of excluded) assert(!inputs.has(join(root, "dist", file)), file);
+    assert.equal([...inputs].some(file => file.replaceAll("\\", "/").endsWith("/@admetos/sdk/dist/reads.js")), name === "grouped");
     for (const input of inputs) assert(!input.replaceAll("\\", "/").includes("/@admetos/conformance/"), input);
     const bytes = product.outputFiles[0].contents;
     assert(bytes.length <= 384 * 1024);

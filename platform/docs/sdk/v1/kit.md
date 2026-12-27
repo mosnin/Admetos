@@ -1,6 +1,6 @@
 # Admetos application developer kit
 
-Preview 0.9.0 · Architecture v1.20 · 27 December 2026
+Preview 0.9.0 · Architecture v1.21 · 27 December 2026
 
 Use Node 22.24 or Node 24 and npm. Start in the extracted directory. Verify the files before editing them. Both projects work offline.
 
@@ -28,6 +28,8 @@ npm test
 ```
 
 Look for `A person and an enrolled agent read job demo at version 2.` Use [Start with one read](first-read.md) to adapt the lookup and permission checks to your product. Return to the kit root and run `node checks/sdk-first-read.mjs job-desk` to compare memory and SQLite, including a permission change and two jobs at the same home.
+
+For [many readers of one job](reads.md), run `node checks/sdk-group-guide.mjs job-desk` from the kit root with a trusted copy of this guide. It compiles both server examples in a temporary project. Run `python3 -IBS checks/sdk-group-evidence.py` to check the archived reads independently.
 
 For [one verified agent read](residents.md), run `node checks/sdk-agent-read.mjs job-desk` from the kit root. Observe what reaches a provider when the record matches, the job is different, or the model declines. `python3 -IBS checks/sdk-resident-evidence.py` checks the retained host observations. The private resident runtime remains in the platform repository.
 

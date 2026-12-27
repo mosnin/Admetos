@@ -191,6 +191,11 @@ node "$guide/../../../scripts/sdk-vendor.mjs" "$work/packs/vendor"
   cmp "$work/first-read.json" "$guide/evidence/first-read.json"
   node "$guide/../../../scripts/sdk-agent-read.mjs" "$work/job-desk" > "$work/agent-read.json"
   cmp "$work/agent-read.json" "$guide/evidence/agent-read.json"
+  node "$guide/../../../scripts/sdk-agent-read.mjs" "$work/job-desk" --grouped > "$work/agent-group.json"
+  cmp "$work/agent-group.json" "$guide/evidence/agent-read.json"
+  node "$guide/../../../scripts/sdk-group-guide.mjs" "$work/job-desk"
+  node "$guide/../../../scripts/sdk-group-read.mjs" "$work/job-desk" > "$work/group.json"
+  python3 -IBS "$guide/../../../scripts/sdk-group-evidence.py" "$work/group.json"
 )
 "$create" "$work/offline-notes" --packs "$work/packs" --template notes
 cd "$work/offline-notes"
@@ -202,6 +207,7 @@ npm run demo:agent
 npm run demo:graph
 npm run demo:worker
 npm run demo:inbox
+npm run demo:webhook
 npm run demo:web
 node "$guide/../../../scripts/sdk-local.mjs" "$work/offline-notes"
 node "$guide/../../../e2e/scripts/sdk-starters.mjs" "$work/offline-notes" "$work/job-desk"

@@ -7,6 +7,7 @@ import { ISSUER } from "@admetos/accounts/test/helpers.js";
 import {
   ACCOUNTS_EVENT_TYPES, accountsUrn, IDEMPOTENCY_META, MCP_AUDIENCE, MCP_ORIGIN, RESIDENT_EVENT_TYPES, effectKey, federatedToolName, formatUrn,
 } from "@admetos/contracts";
+import { groupReads } from "@admetos/sdk/reads";
 import { memoryStore } from "@admetos/sdk/storage";
 import { createEvent } from "@admetos/sdk/events";
 import { mcp20260728 } from "@admetos/sdk/mcp";
@@ -66,6 +67,7 @@ export async function residentExample(
   });
   let reads = 0;
   const app = createService({
+    ...(mode === "general" ? {} : { grouping: { groupReads, waitMs: 0, capacity: 8 } }),
     mcp, store: source, issuer: ISSUER, jwks: w.jwks, lookup: () => null, erase() {},
     permit: (_tx, { action, principal }) => principal.kind === "agent" &&
       principal.id === agentId && (!action || action.target === urn),
