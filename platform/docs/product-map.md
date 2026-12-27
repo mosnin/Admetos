@@ -211,7 +211,7 @@ Two shared-model rules this map adds:
 
 ## Pipes
 
-**Fabric1** is the product name. The repository, app ID, object references, events and gateway tool prefix keep `pipes`. People and agents design, test, version and run procedures together.
+**Fabric1** is the product name. The repository, app ID, object references, events and gateway tool prefix keep `pipes`. People and agents design, test and reuse systems. A system can include multiple nested systems, decisions and procedures.
 
 **What is built.** The workflow editor supports tools, agents, routing, loops, approvals, validation and simulation. Runs support MCP step execution, webhooks, schedules, signed events, comments and presence. The registered site is [fabric1.si](https://fabric1.si). The release requires Admetos Accounts for sign-in.
 
@@ -219,7 +219,13 @@ Two shared-model rules this map adds:
 
 **Owns in the shared model.** Workflows, loops and system plans are documents. Runs execute them. An approval is work while it waits. The systems release adds immutable `blueprint` and `benchmark` documents, `project` and `evaluation` runs and optional shared `task` work. The originating workspace retains private input, results and credentials.
 
-**Release status, 26 December 2026.** The [systems release](https://github.com/mosnin/Pipes/pull/15) adds reusable plans, scoped fleet work, comparisons on registered cases, human publication and organization telemetry. A Poggle graph becomes a draft with local dependencies. An Everest or Heat Ray checklist becomes an ordered set of human decisions with optional agent preparation. A published system can prepare a manual process or a supervision checklist for Operate. Creating it requires a separate destination grant. The [public lab](https://docs.admetos.si/pipes/lab) runs examples locally. Verify the signed deployment’s actual tool list, event subscriptions and workspace consent before relying on those capabilities. See the [operating guides](https://docs.admetos.si/pipes) and [product map](https://docs.admetos.si/pipes/lab#/map?view=product).
+**Model and run.** [System studio](https://docs.admetos.si/pipes/studio) builds a model from reusable definitions. Each mounted subsystem can have its own inputs and settings. Check feedback, finite states, timed scenarios and shared failures. A model revision and its simulation results stay in the originating workspace unless explicitly exported. [Compare designs](https://docs.admetos.si/pipes/design-validation) at two simulation steps and inspect the first disagreement. A replayed experiment can become a [review project](https://docs.admetos.si/pipes/study-review). Running a model has no physical effect.
+
+[Executable systems](https://docs.admetos.si/pipes/nested-execution) compose pinned versions, map which upstream results a task can receive and check shared limits before release. Projects run approved plans with scoped workers, a retry policy, budgets and decision records. Keep a measured outcome, a simulated pass and a human publication decision separate.
+
+**Agent access.** Discover the installed surface through [Admetos MCP](https://docs.admetos.si/pipes/mcp). The gateway prefixes tool names with `pipes_`. Start with `pipes_get_product_map` and request the relevant skill before loading larger records. Direct clients use the installation’s advertised tools without that prefix. Use an organization grant for the appropriate workspace. A tool profile reduces discovery size and confers no privileges.
+
+**Release status, 27 December 2026.** The [systems release](https://github.com/mosnin/Pipes/pull/15) adds reusable plans, scoped fleet work, comparisons on registered cases, human publication and organization telemetry. A Poggle graph becomes a draft with local dependencies. An Everest or Heat Ray checklist becomes an ordered set of human decisions with optional agent preparation. A published system can prepare a manual process or a supervision checklist for Operate. Creating it requires a separate destination grant. The [public lab](https://docs.admetos.si/pipes/lab) runs examples locally without a connection to a tenant, a worker or a telemetry destination. Verify the signed deployment’s actual tool list, event subscriptions and workspace consent before relying on those capabilities. See the [operating guides](https://docs.admetos.si/pipes) and [product map](https://docs.admetos.si/pipes/lab#/map?view=product).
 
 ## Cadre
 
