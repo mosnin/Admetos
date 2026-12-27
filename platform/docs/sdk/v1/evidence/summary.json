@@ -54,6 +54,7 @@
     "equivalent": 49,
     "neither": 1728,
     "readerPairs": 2401,
+    "registrationChanges": 1,
     "rollbackOnly": 312,
     "samePinChanges": 3,
     "upgradeOnly": 312

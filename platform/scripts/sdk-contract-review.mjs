@@ -34,6 +34,27 @@ assert.equal(change.candidate.toolsDigest, change.baseline.toolsDigest);
 assert.notEqual(change.candidate.contractDigest, change.baseline.contractDigest);
 assert.deepEqual(change.changes.map((c) => c.field), ["agents", "acceptsIfMatch", "keyArgument"]);
 
+// The new starter registers a receiver. Preserve the pre-web checks against
+// the original baselines, and account for both new contract identities.
+assert.equal(contract.manifest.auth.backchannelLogoutUri,
+  new URL("/backchannel-logout", contract.manifest.homepage).href);
+const previous = structuredClone(contract), altered = structuredClone(example);
+delete previous.manifest.auth.backchannelLogoutUri;
+delete altered.manifest.auth.backchannelLogoutUri;
+const beforeWeb = await compareAppContracts(previous, altered);
+const upgrade = await compareAppContracts(previous, contract);
+const rollback = await compareAppContracts(contract, previous);
+assert.deepEqual(upgrade.changes, [{ area: "manifest", field: "auth.backchannelLogoutUri", kind: "added" }]);
+assert.deepEqual(rollback.changes, [{ area: "manifest", field: "auth.backchannelLogoutUri", kind: "removed" }]);
+assert.deepEqual(upgrade.baseline, beforeWeb.baseline);
+assert.deepEqual(upgrade.candidate, change.baseline);
+assert.deepEqual(rollback.baseline, upgrade.candidate);
+assert.deepEqual(rollback.candidate, upgrade.baseline);
+assert.equal(upgrade.baseline.toolsDigest, upgrade.candidate.toolsDigest);
+assert.deepEqual(change.changes, beforeWeb.changes);
+assert.notEqual(change.candidate.contractDigest, beforeWeb.candidate.contractDigest);
+const registration = { upgrade, rollback, beforeWeb };
+
 const temp = mkdtempSync(join(tmpdir(), "app-review-"));
 const commands = [];
 try {
@@ -94,4 +115,4 @@ for (const before of forms) {
   }
   matrix.push(row);
 }
-console.log(JSON.stringify({ experiment: 1, node: process.version, sdk: SDK_VERSION, commands, change, matrix }, null, 2));
+console.log(JSON.stringify({ experiment: 1, node: process.version, sdk: SDK_VERSION, commands, change, matrix, registration }, null, 2));

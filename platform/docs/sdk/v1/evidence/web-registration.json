@@ -1,0 +1,110 @@
+{
+  "change": {
+    "reviewVersion": 1,
+    "appId": "field-notes",
+    "status": "changed",
+    "baseline": {
+      "contractDigest": "sha256:952223391f339fd7fa9e011f63a40693a4ee40eef12cc496413698c39d7c9907",
+      "toolsDigest": "sha256:cd5ade3fa2d3ba6c5e7d54cd3bef7a6f06db02dfa92d6409d0e814f89ff4fa03"
+    },
+    "candidate": {
+      "contractDigest": "sha256:cc85e06237668e2f0298e449bafb6572beb75e7fe1bff17e9d242aee5c9407b8",
+      "toolsDigest": "sha256:cd5ade3fa2d3ba6c5e7d54cd3bef7a6f06db02dfa92d6409d0e814f89ff4fa03"
+    },
+    "changes": [
+      {
+        "area": "tool",
+        "tool": "save",
+        "field": "agents",
+        "kind": "disabled"
+      },
+      {
+        "area": "tool",
+        "tool": "save",
+        "field": "acceptsIfMatch",
+        "kind": "disabled"
+      },
+      {
+        "area": "tool",
+        "tool": "save",
+        "field": "keyArgument",
+        "kind": "removed"
+      }
+    ]
+  },
+  "registration": {
+    "upgrade": {
+      "reviewVersion": 1,
+      "appId": "field-notes",
+      "status": "changed",
+      "baseline": {
+        "contractDigest": "sha256:82565d611b86c248ec9c03b2323e41995e058c5715ba9051388954192d0d58c0",
+        "toolsDigest": "sha256:cd5ade3fa2d3ba6c5e7d54cd3bef7a6f06db02dfa92d6409d0e814f89ff4fa03"
+      },
+      "candidate": {
+        "contractDigest": "sha256:952223391f339fd7fa9e011f63a40693a4ee40eef12cc496413698c39d7c9907",
+        "toolsDigest": "sha256:cd5ade3fa2d3ba6c5e7d54cd3bef7a6f06db02dfa92d6409d0e814f89ff4fa03"
+      },
+      "changes": [
+        {
+          "area": "manifest",
+          "field": "auth.backchannelLogoutUri",
+          "kind": "added"
+        }
+      ]
+    },
+    "rollback": {
+      "reviewVersion": 1,
+      "appId": "field-notes",
+      "status": "changed",
+      "baseline": {
+        "contractDigest": "sha256:952223391f339fd7fa9e011f63a40693a4ee40eef12cc496413698c39d7c9907",
+        "toolsDigest": "sha256:cd5ade3fa2d3ba6c5e7d54cd3bef7a6f06db02dfa92d6409d0e814f89ff4fa03"
+      },
+      "candidate": {
+        "contractDigest": "sha256:82565d611b86c248ec9c03b2323e41995e058c5715ba9051388954192d0d58c0",
+        "toolsDigest": "sha256:cd5ade3fa2d3ba6c5e7d54cd3bef7a6f06db02dfa92d6409d0e814f89ff4fa03"
+      },
+      "changes": [
+        {
+          "area": "manifest",
+          "field": "auth.backchannelLogoutUri",
+          "kind": "removed"
+        }
+      ]
+    },
+    "beforeWeb": {
+      "reviewVersion": 1,
+      "appId": "field-notes",
+      "status": "changed",
+      "baseline": {
+        "contractDigest": "sha256:82565d611b86c248ec9c03b2323e41995e058c5715ba9051388954192d0d58c0",
+        "toolsDigest": "sha256:cd5ade3fa2d3ba6c5e7d54cd3bef7a6f06db02dfa92d6409d0e814f89ff4fa03"
+      },
+      "candidate": {
+        "contractDigest": "sha256:2a0da2c8c08aca7903c3050135349662ddfaf33ccffa998b4a49ef361e37e542",
+        "toolsDigest": "sha256:cd5ade3fa2d3ba6c5e7d54cd3bef7a6f06db02dfa92d6409d0e814f89ff4fa03"
+      },
+      "changes": [
+        {
+          "area": "tool",
+          "tool": "save",
+          "field": "agents",
+          "kind": "disabled"
+        },
+        {
+          "area": "tool",
+          "tool": "save",
+          "field": "acceptsIfMatch",
+          "kind": "disabled"
+        },
+        {
+          "area": "tool",
+          "tool": "save",
+          "field": "keyArgument",
+          "kind": "removed"
+        }
+      ]
+    }
+  }
+}
