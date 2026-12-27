@@ -12,8 +12,10 @@ export function filterSql(filters: readonly string[]): { sql: string; params: (s
       params.push(filter);
     } else if (filter.endsWith(".*")) {
       const prefix = filter.slice(0, -1);
-      clauses.push("substr(type, 1, ?) = ?");
-      params.push(prefix.length, prefix);
+      // A log read can have 50 prefixes plus a caller, floor and limit.
+      // One parameter per filter keeps the complete query under D1's 100.
+      clauses.push("instr(type, ?) = 1");
+      params.push(prefix);
     } else {
       clauses.push("type = ?");
       params.push(filter);

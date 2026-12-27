@@ -94,6 +94,9 @@ export const AppManifest = z.object({
         .array(z.object({ type: z.string().regex(EVENT_TYPE_PATTERN), description: z.string().max(200).optional(), schema: HttpsUrl.optional() }))
         .max(200)
         .default([]),
+      /** Receive filters without a webhook endpoint. Same installation grant
+       * as subscribes. Merely declaring a filter starts no delivery. */
+      consumes: z.array(TypeFilter.max(200)).max(50).optional(),
       /** `quiet` (ADR 0039): the bus publishes `com.admetos.events.subscription.quiet` when nothing this subscription receives arrives for `after_seconds`. */
       subscribes: z.array(z.object({ filter: TypeFilter, endpoint: HttpsUrl, quiet: QuietWatch.optional() })).max(50).default([]),
     })
@@ -182,6 +185,11 @@ export function isReservedAppId(id: string, firstParty: boolean): boolean {
   return (RESERVED_APP_IDS as readonly string[]).includes(id);
 }
 
+/** The installation reviews a single type allowlist for all event reads. */
+export function receiveFilters(events: Pick<AppManifest["events"], "subscribes" | "consumes">): string[] {
+  return [...new Set([...events.subscribes.map(s => s.filter), ...(events.consumes ?? [])])];
+}
+
 /** Validation beyond the schema. Event types a manifest publishes must sit in the app's own namespace. */
 export function manifestProblems(m: AppManifest): string[] {
   const problems: string[] = [];
@@ -190,7 +198,9 @@ export function manifestProblems(m: AppManifest): string[] {
     if (!p.type.startsWith(`com.admetos.${m.id}.`)) problems.push(`publishes ${p.type} outside com.admetos.${m.id}.*`);
   }
   if (m.events.publishes.length && !m.auth.scopes.includes("events:publish")) problems.push("publishes events without events:publish scope");
-  if (m.events.subscribes.length && !m.auth.scopes.includes("events:subscribe")) problems.push("subscribes to events without events:subscribe scope");
+  const filters = receiveFilters(m.events);
+  if (filters.length > 50) problems.push("events: at most 50 distinct receive filters across subscribes and consumes");
+  if (filters.length && !m.auth.scopes.includes("events:subscribe")) problems.push("subscribes to events without events:subscribe scope");
   // A quiet notice is an ordinary event in the org (ADR 0039): it reaches the app only through a subscription that receives it.
   if (m.events.subscribes.some((s) => s.quiet) && !m.events.subscribes.some((s) => matchesFilter(s.filter, QUIET_TYPE))) {
     problems.push(`events.subscribes: a quiet watch needs a subscription that receives ${QUIET_TYPE}`);

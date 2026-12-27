@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { matchesFilter } from "@admetos/contracts";
-import { logRange } from "../src/consumer-log.js";
+import { filterSql, logRange } from "../src/consumer-log.js";
 import { lagOf, pull } from "../src/consumers.js";
 import { D1_MAX_PARAMS, testD1 } from "./d1.js";
 
@@ -34,6 +34,18 @@ function log() {
 }
 
 describe("ordered sparse subscriptions", () => {
+  it("keeps room for the caller, cursor and limit with fifty prefix grants", async () => {
+    const { d1, raw, add } = log();
+    const types = Array.from({ length: 50 }, (_, i) => `com.admetos.app${i}.note.changed`);
+    for (const type of types) add(type);
+    add(changed);
+    const f = filterSql(types.map(t => t.replace(".note.changed", ".*")));
+    const query = `SELECT type FROM events WHERE orgid = ? AND seq > ?${f.sql} ORDER BY seq LIMIT ?`;
+    const { results } = await d1.prepare(query).bind(orgid, 0, ...f.params, 100).all<{ type: string }>();
+    expect(results.map(row => row.type)).toEqual(types);
+    raw.close();
+  });
+
   it("holds a merged range to the head at which the set of types was complete", async () => {
     const { d1, raw, pos, add } = log();
     add(changed);

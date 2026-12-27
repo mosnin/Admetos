@@ -152,6 +152,36 @@ describe("what an installation grants on the bus", () => {
     expect(await grant(env, acme.id)).toBeNull();
   });
 
+  it("makes a receive-only filter visible on review and records it only at installation", async () => {
+    const env = await setup();
+    const standard = manifest({ scopes: MACHINE }) as Record<string, unknown>;
+    const receive = (consumes: string[]) => register(env, { ...standard, events: { consumes } });
+    await receive([SUBSCRIBES[0]!]);
+    const acme = await org(env, "acme");
+    const { page } = await installThroughPages(acme.owner.browser, "notes", acme.id);
+    expect(await page.text()).toContain(SUBSCRIBES[0]);
+    expect((await grant(env, acme.id))?.subscribes).toEqual(SUBSCRIBES.slice(0, 1));
+    await receive(SUBSCRIBES);
+    expect((await grant(env, acme.id))?.subscribes).toEqual(SUBSCRIBES.slice(0, 1));
+    await installThroughPages(acme.owner.browser, "notes", acme.id);
+    expect((await grant(env, acme.id))?.subscribes).toEqual(SUBSCRIBES);
+    await receive([]);
+    expect((await grant(env, acme.id))?.subscribes).toEqual([]);
+  });
+
+  it("keeps endpoint-free additions out of the legacy implicit filter set", async () => {
+    const env = await setup();
+    const standard = manifest({ scopes: MACHINE, subscribes: [SUBSCRIBES[0]!] }) as { events: object };
+    await register(env, { ...standard, events: { ...standard.events, consumes: SUBSCRIBES } });
+    const acme = await org(env, "acme");
+    await installThroughPages(acme.owner.browser, "notes", acme.id);
+    expect((await grant(env, acme.id))?.subscribes).toEqual(SUBSCRIBES);
+    env.sqlite.prepare(`update "appInstallation" set "subscribes" = null`).run();
+    expect((await grant(env, acme.id))?.subscribes).toEqual([SUBSCRIBES[0]]);
+    await installThroughPages(acme.owner.browser, "notes", acme.id);
+    expect((await grant(env, acme.id))?.subscribes).toEqual(SUBSCRIBES);
+  });
+
   it("narrows at once when the manifest narrows, and widens only when the workspace installs again", async () => {
     const env = await setup();
     await register(env, manifest({ scopes: MACHINE, subscribes: SUBSCRIBES }));

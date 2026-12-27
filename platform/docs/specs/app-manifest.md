@@ -31,6 +31,10 @@ Schema: `@admetos/contracts` `AppManifest`; JSON Schema at `schemas/admetos.app.
 
 `auth.agents` (optional), `{ "scopes": [...] }`, says the app accepts agent tokens and what they may carry: scopes from `auth.scopes`, never a person's (`openid`, `profile`, `email`, `offline_access`, `org:admin`). Absent, Accounts mints no agent token for the app and the app must refuse them everywhere (`specs/tokens.md`, "Agent tokens"; ADR 0011).
 
+A product that reads events without publishing a webhook endpoint can declare `events.consumes`, an optional list of type filters such as `["com.admetos.operate.task.*"]`. The endpoint form `events.subscribes` stays unchanged. Either requires `events:subscribe`. Up to 50 distinct filters across both fields form one receive grant. All delivery transports check the same grant, including requests to register a webhook. Endpoint declarations alone can request quiet watches. Registration and installation do not start delivery.
+
+Accounts presents the filters at installation and takes the intersection with the current declaration when serving the grant. Widening the declared set requires a new workspace decision. For legacy installations without a recorded set, the existing fallback to declared webhook filters excludes new endpoint-free declarations. Upgrade Accounts before relying on this field. An old registrar can ignore it.
+
 Scopes `events:publish`, `events:subscribe`, `events:read` or `realtime:subscribe` also link the app's clients (web and native) to the event bus's resource, `urn:admetos:events`, so a refresh token can be exchanged for a bus token (`specs/tokens.md`, "Event bus tokens"). Re-registering without them unlinks the clients, and the bus audience is refused from then on.
 
 Scopes `connections:read` or `connections:use` link the clients to the connections service's resource, `urn:admetos:connections`, the same way (`specs/tokens.md`, "Connections tokens"; `specs/connections.md`). They let the app use the workspace's connected apps as far as each connection's grants allow; the connect flow itself stays in Accounts.
