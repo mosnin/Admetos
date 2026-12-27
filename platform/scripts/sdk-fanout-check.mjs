@@ -9,12 +9,14 @@ import { compileEvents, localEvents, localVersions, migrate, migrations } from "
 import { EventEnvelope, TypeFilter, matchesFilter, accountsUrn } from "../packages/contracts/dist/index.js";
 
 const { values } = parseArgs({ options: {
-  worker: {type:"boolean"}, prior: {type:"string"}, legacy: {type:"boolean"},
+  worker: {type:"boolean"}, prior: {type:"string"}, legacy: {type:"boolean"}, missingFinal: {type:"boolean"},
 } });
 const digest = text => createHash("sha256").update(text).digest("hex");
 const control = "59bae1a1f42a6ef5c30d34100fc6564c38f3282ba1ed9f29c5cce535d59dac9c";
 const entry = readFileSync(values.prior ?? "apps/events/src/queue.ts", "utf8");
 if (values.prior) assert.equal(digest(entry), control, "Use the reviewed previous queue");
+if (values.missingFinal && values.legacy) throw Error("Choose one database layout");
+const current = digest(entry)!==control;
 const options = {plugins:[{name:"review", setup(build) {
   build.onLoad({filter:/\/events\/src\/queue\.ts$/}, () => ({contents:entry, loader:"ts"}));
 }}]};
@@ -24,15 +26,18 @@ export async function exercise(raw, {org, id, now, unavailable}) {
   const selection = [];
   const output = {grants:[], finals:[], queue:[], timers:[], realtime:[], settle:[]};
   let calls = 0;
+  let attempts = 0;
   const db = {
     prepare(sql) {
+      const selecting = /^\s*SELECT\b/i.test(sql) && /\bFROM subscriptions\b/i.test(sql);
+      if (selecting) attempts++;
       return {bind(...params) {
         const statement = raw.prepare(sql).bind(...params);
         return {
           async all() {
-            calls++;
             const result = await statement.all();
-            if (/^\s*SELECT\b/i.test(sql) && /\bFROM subscriptions\b/i.test(sql)) {
+            calls++;
+            if (selecting) {
               selection.push({ sql:sql.replace(/\s+/g," ").trim(), params,
                 count:result.results.length, read:result.meta.rows_read ?? null,
                 bytes:JSON.stringify(result.results).length,
@@ -79,7 +84,7 @@ export async function exercise(raw, {org, id, now, unavailable}) {
     "SELECT subscription_id AS id, inflight_at AS t FROM held_deliveries WHERE orgid=? ORDER BY subscription_id"
   ).bind(org).all();
   output.held = held.results.map(row => [row.id,row.t!==null]);
-  return {output, selection, calls};
+  return {output, selection, calls, attempts};
 }
 export default {async fetch(req,env) {
   try {return Response.json(await exercise(env.DB,await req.json()));}
@@ -111,7 +116,8 @@ const approval = "com.admetos.govern.call_approval.requested";
 const all = "com.admetos.*";
 const run = (sql,...params)=>raw.prepare(sql).bind(...params).run();
 const watch = {after_seconds:120,match:{}};
-const ddl = migrations.filter(sql => !values.legacy || !sql.includes("subscription_filter"));
+const ddl = migrations.filter(sql => (!values.legacy || !sql.includes("subscription_filter")) &&
+  (!values.missingFinal || !sql.includes("subscription_filter_final")));
 const ids = new Map();
 const choices = [
   ["exact", "desk", type, {quiet:watch}],
@@ -197,7 +203,7 @@ const outcomes = {
   private:["permitted"], final:["control"], approval:["accepted"], "old shape":["prefix","global"],
 };
 
-function verify(fixture, {output, selection, calls}) {
+function verify(fixture, {output, selection, calls, attempts}) {
   const {name, org, eventType} = fixture;
   const gone = name==="gone";
   const extra = name==="matching history" ? fixture.n : 0;
@@ -232,7 +238,8 @@ function verify(fixture, {output, selection, calls}) {
   assert(calls > 0);
   const sql = selection[0]?.sql;
   const params = selection[0]?.params ?? [];
-  const mode = digest(entry)===control ? "before" : "after";
+  const retry = current && name!=="old shape" && (values.legacy || (values.missingFinal && eventType===removal));
+  assert.equal(attempts, gone ? 0 : retry ? 2 : 1, name);
   if (!gone) {
     const planned = sqlite.prepare("EXPLAIN QUERY PLAN "+sql).all(...params).map(p=>p.detail);
     const label = eventType===removal ? "final" : name==="old shape" ? "legacy" : "normal";
@@ -242,9 +249,9 @@ function verify(fixture, {output, selection, calls}) {
   }
   const active = tracked + fixture.rows.filter(row=>row[8]===null ||
     (name==="final" && row[2]==="removed" && row[9]==="uninstalled")).length;
-  assert.equal(candidates.length,gone ? 0 : mode==="before" || name==="old shape" ? active : relevant.length + extra);
+  assert.equal(candidates.length,gone ? 0 : !current || name==="old shape" ? active : relevant.length + extra);
   return {name, subscriptions:fixture.n+fixture.rows.length, candidates:candidates.length, relevant:relevant.length + extra,
-    bytes:selection[0]?.bytes ?? 0, rowsRead:selection[0]?.read ?? null, calls, granted:output.grants.length,
+    ...(current && {attempts}), bytes:selection[0]?.bytes ?? 0, rowsRead:selection[0]?.read ?? null, calls, granted:output.grants.length,
     queued:output.queue.length, held:output.held.length, timers:output.timers.length, result:output.settle[0],
     signature:digest(JSON.stringify(output))};
 }
@@ -268,6 +275,11 @@ try {
   }
   console.log(JSON.stringify({experiment:1, node:process.version, sqlite:sqlite.prepare("SELECT sqlite_version() AS v").get().v,
     runtime:mf?localVersions():null, implementation:digest(entry), index:ddl.some(s=>s.includes("subscription_filter")),
+    ...(current && {
+      finalIndex:ddl.some(s=>s.includes("subscription_filter_final")),
+      selection:digest(readFileSync("apps/events/src/webhook-selection.ts")),
+      contract:digest(readFileSync("packages/contracts/src/events.ts")),
+    }),
     statements, rows},null,2));
 } finally {
   sqlite.close();
