@@ -192,3 +192,51 @@ it('counts incident transitions once and previews only service traffic in privat
   }
   db.close()
 })
+
+it('accepts only aggregate reader usage and outcomes, emits operator warnings and isolates organizations', async () => {
+  const db = new Database(':memory:')
+  for (const file of ['0001_poggle_windows.sql', '0002_poggle_receipts.sql'])
+    db.exec(readFileSync(new URL('../telemetry/' + file, import.meta.url), 'utf-8'))
+  const env = { METRICS: d1(db) } as Env
+  const org = 'org_evidence'
+  const signals = {
+    readerStarted: 9,
+    readerCompleted: 6,
+    readerBlocked: 2,
+    readerTimeouts: 1,
+    readerNoMatch: 1,
+    readerUnknown: 1,
+    readerApproved: 3,
+    readerReturned: 2,
+    readerInputTokens: 6000,
+    readerOutputTokens: 60,
+    readerMicros: 397,
+    readerElapsedMs: 9024,
+  }
+  const frame = {
+    id: 'd'.repeat(32),
+    start: Math.floor(Date.now() / 60000) * 60000 - 60000,
+    org,
+    bins: [],
+    signals,
+  }
+  const receipt = await ingest(env, frame)
+  expect(await ingest(env, frame)).toEqual(receipt)
+  const report = await monitor(env, org, 60)
+  expect(report.signals).toEqual(signals)
+  expect(report.warnings).toHaveLength(3)
+  expect((await monitor(env, 'org_unrelated', 60)).signals).toEqual({})
+  for (const k of [
+    'question',
+    'passages',
+    'source',
+    'readerActor',
+    'readerProject',
+    'readerId',
+    'selection',
+  ])
+    await expect(ingest(env, { ...frame, id: 'e'.repeat(32), signals: { [k]: 1 } })).rejects.toThrow(
+      'invalid_signals',
+    )
+  db.close()
+})

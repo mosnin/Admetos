@@ -92,6 +92,18 @@ const acceptedSignals = new Set([
   'effectsUnknown',
   'builtinsFinished',
   'builtinsBlocked',
+  'readerStarted',
+  'readerCompleted',
+  'readerBlocked',
+  'readerTimeouts',
+  'readerNoMatch',
+  'readerUnknown',
+  'readerApproved',
+  'readerReturned',
+  'readerInputTokens',
+  'readerOutputTokens',
+  'readerMicros',
+  'readerElapsedMs',
   'receiverReports',
   'busConfirmed',
   'deliveryRetries',
@@ -297,6 +309,14 @@ export async function monitor(env: Env, org: string, minutes: number, now = Date
   if (signals.mismatch) warnings.push('An independent reproduction disagreed with a submitted result.')
   if (signals.builtinsBlocked)
     warnings.push('A built-in step stopped. Review the workflow inputs and verification results.')
+  if (signals.readerUnknown)
+    warnings.push('A reader charge is unconfirmed. Compare the reservation with provider usage.')
+  if (signals.readerTimeouts)
+    warnings.push(
+      'An evidence reader timed out. Check workload and service latency before another attempt.',
+    )
+  if (signals.readerReturned)
+    warnings.push('A reviewer returned an evidence selection. Check the approved question and sources.')
   if (signals.deliveryHolds)
     warnings.push('A subscription stopped. Review pending deliveries in Connections.')
   if (signals.effectsRefuted) warnings.push('A destination disagreed with an expected effect.')

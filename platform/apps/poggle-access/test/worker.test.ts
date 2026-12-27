@@ -104,7 +104,14 @@ it.skipIf(!project)(
       durableObjects: { BROWSERS: { className: 'BrowserSession', useSQLite: true } },
       d1Databases: { CONTROL: 'test-control', DIRECTORY: 'test-dir', METRICS: 'test-metrics' },
     }
-    const m = await runtime({ artifact: resolve(project!, 'dist/index.js'), access })
+    const readingFixture = process.env.POGGLE_READER_E2E
+      ? await import(/* @vite-ignore */ pathToFileURL(resolve(project!, 'test/reading-fixture.mjs')).href)
+      : null
+    const m = await runtime({
+      artifact: resolve(project!, 'dist/index.js'),
+      access,
+      model: readingFixture?.model,
+    })
     try {
       const database = async (name: string) => m.getD1Database(name, 'access')
       const provision = async (name: string, file: string) => {
@@ -763,6 +770,90 @@ it.skipIf(!project)(
           await new Promise((resolve) => setTimeout(resolve, 3000))
         }
       }
+      if (readingFixture) {
+        const scope = projects.body.data.id
+        const call = async (op: string, input: Record<string, unknown>) => {
+          const r = await command(op, input)
+          expect(r.status, JSON.stringify(r.body.error)).toBe(200)
+          return r.body.data
+        }
+        const ws = await call('workspace', {})
+        await call('policy.save', {
+          expected: ws.policyVersion,
+          values: { ...ws.policy, readersPerDay: 4 },
+        })
+        const note = await call('note.save', {
+          project: scope,
+          expected: 0,
+          title: 'Review release',
+          body: readingFixture.body,
+        })
+        const steps = [readingFixture.question, 'No evidence', 'Service unavailable'].map(
+          (question, i) => ({
+            title: 'Review release',
+            ref: 'entry' + i,
+            acceptance: 'Direct evidence',
+            notes: [note.id],
+            tokens: 8192,
+            cents: 1,
+            attempts: 1,
+            review: true,
+            reader: { v: 1, question, limit: 1 },
+          }),
+        )
+        const d = await call('workflow.save', {
+          project: scope,
+          expected: 0,
+          definition: { trigger: { kind: 'manual' }, limit: 1, steps, name: 'Collect exact lines' },
+        })
+        await call('workflow.state', {
+          id: d.id,
+          expected: d.version,
+          action: 'activate',
+          confirm: d.digest,
+          approveReading: true,
+        })
+        const started = await call('workflow.start', {
+          id: d.id,
+          revision: d.revision,
+          occurrence: 'release.ack.01',
+        })
+        const until = Date.now() + 85000
+        for (;;) {
+          const report = await monitor()
+          if (report.signals?.readerCompleted === 1 && report.signals.readerBlocked === 2) {
+            expect(report.signals).toMatchObject({
+              readerStarted: 3,
+              readerNoMatch: 1,
+              readerUnknown: 1,
+              readerInputTokens: 560,
+              readerOutputTokens: 16,
+              readerMicros: 42,
+            })
+            expect(report.warnings.some((s: string) => s.includes('reader charge'))).toBe(true)
+            const saved = await (
+              await database('METRICS')
+            )
+              .prepare('SELECT payload FROM poggle_worker_windows')
+              .all()
+            for (const text of [
+              scope,
+              note.id,
+              started.id,
+              d.id,
+              readingFixture.question,
+              'approved by June',
+              'Collect exact lines',
+            ]) {
+              expect(JSON.stringify(saved.results)).not.toContain(text)
+              expect(JSON.stringify(report)).not.toContain(text)
+            }
+            break
+          }
+          if (Date.now() > until) throw Error('No complete reader window from the receiver')
+          await new Promise((resolve) => setTimeout(resolve, 1700))
+        }
+      }
       const closed = await api.post('/auth/logout', {}, null, team.id, headers)
       expect(closed.status).toBe(200)
       expect((await command('workspace')).status).toBe(401)
@@ -830,7 +921,8 @@ it.skipIf(!project)(
       bus.raw.close()
     }
   },
-  process.env.POGGLE_INCIDENT_E2E ? 295000 : process.env.POGGLE_METRICS_E2E ? 130000 : 40000,
+  (process.env.POGGLE_INCIDENT_E2E ? 295000 : process.env.POGGLE_METRICS_E2E ? 130000 : 40000) +
+    (process.env.POGGLE_READER_E2E ? 90000 : 0),
 )
 
 // One approved verdict crosses both compiled Workers and the actual Events
