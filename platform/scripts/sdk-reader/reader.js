@@ -441,6 +441,7 @@
   setupSlotReview({ $, assets, count, bars, set, el });
   setupTurnReplay({ $, assets, el, set });
   setupFirstRead({ $, assets, el, set, homeOf, count });
+  setupGroupedReads({ $, assets, set, count, el, bars });
   setupAdoption({ $, assets, el, set });
   setupDirectory({ $, assets, set, count, bars });
   setupInterruptions({ $, assets, el, set });

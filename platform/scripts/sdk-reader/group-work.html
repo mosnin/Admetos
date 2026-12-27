@@ -1,0 +1,25 @@
+<figure class="screen survey" id="group-work" data-squircle aria-label="Compare measured job lookups">
+  <div class="writer-inputs">
+    <label>Calls to the job service
+      <select id="gr-case" data-squircle></select>
+    </label>
+    <label>Callers per group
+      <select id="gr-size" data-squircle></select>
+    </label>
+  </div>
+  <div role="status" aria-atomic="true">
+    <p id="gr-finding"></p>
+    <div class="gr-legend">
+      <span>Access checks</span><span>Product loads</span>
+    </div>
+    <div id="gr-graph"></div>
+    <dl class="stats">
+      <div><dt>Transactions</dt><dd id="gr-transactions"></dd></div>
+      <div><dt>Job loads</dt><dd id="gr-loads"></dd></div>
+      <div><dt>Bytes loaded</dt><dd id="gr-bytes"></dd></div>
+      <div><dt>Jobs returned</dt><dd id="gr-ok"></dd></div>
+    </dl>
+    <p id="gr-impact"></p>
+  </div>
+  <figcaption>Each bar counts store gets. The last four figures describe the selected group. The two runtimes and storage adapters agreed across all <a href="#data~evidence/group-controlled-node22.json">67 controlled workloads</a>.</figcaption>
+</figure>
