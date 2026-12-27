@@ -7,6 +7,7 @@ import { createApp, type QueueMessage } from "../src/app.js";
 import { forget } from "../src/forget.js";
 import { memoryQuietTimers } from "../src/quiet.js";
 import { importSecretKey } from "../src/secrets.js";
+import { handleQueue } from "../src/queue.js";
 import { pruneWebhooks } from "../src/webhook-store.js";
 import { testD1 } from "./d1.js";
 
@@ -23,11 +24,16 @@ function fixture() {
   const { raw, d1 } = testD1();
   close.push(() => raw.close());
   const state = { now: start, scopes: [scope], filters: [filter], generation: 1, removed: false,
-    identity: "reader", key: true, watches: true, armed: 0, beforeArm: undefined as (() => Promise<void>) | undefined };
+    identity: "reader", key: true, watches: true, armed: 0, afterObservation: undefined as (() => Promise<void>) | undefined,
+    beforeArm: undefined as (() => Promise<void>) | undefined };
   const directory = {
     async grant() {
-      return state.removed ? null : { scopes: state.scopes, subscribes: state.filters,
+      const answer = state.removed ? null : { scopes: state.scopes, subscribes: state.filters,
         installation: { ...installation, generation: state.generation } };
+      const resume = state.afterObservation;
+      state.afterObservation = undefined;
+      if (resume) await resume();
+      return answer;
     },
     async removedGrant() { return null; },
   };
@@ -86,10 +92,101 @@ function fixture() {
   const get = (b: WebhookBinding) => call("webhooks/" + b.id);
   const retire = (b: WebhookBinding) => call(`webhooks/${b.id}/retire`, b);
   const count = (table: string) => raw.prepare("SELECT count(*) n FROM " + table).get()!.n;
-  return { prepare, call, activate, get, retire, count, raw, d1, timers, state, queue };
+  async function unsubscribe(id: string) {
+    const r = await server.request("/v1/subscriptions/" + id, {
+      method: "DELETE", headers: { authorization: "Bearer fixture" },
+    });
+    return r.status;
+  }
+  return { prepare, call, activate, get, retire, unsubscribe, count, raw, d1, timers, state, queue, directory };
 }
 
 describe("staged webhook registration", () => {
+  it("keeps the replacement active when a previous grant observation completes late", async () => {
+    const h = fixture();
+    const { binding: old } = await h.prepare();
+    const { binding: pending } = await h.prepare();
+    expect((await h.activate(old)).status).toBe(200);
+    let fresh: WebhookBinding | undefined;
+    h.state.removed = true;
+    h.state.afterObservation = async () => {
+      h.state.removed = false;
+      h.state.generation = 2;
+      h.state.identity = "next";
+      fresh = (await h.prepare()).binding;
+      expect((await h.activate(fresh)).status).toBe(200);
+    };
+    expect((await h.activate(pending)).status).toBe(403);
+    expect(fresh).toBeDefined();
+    expect((await h.get(fresh!)).json).toMatchObject({ state: "active" });
+    expect(h.count("subscriptions WHERE disabled_at IS NULL")).toBe(1);
+  });
+
+  it("keeps a replacement's activation separate from earlier management requests", async () => {
+    const h = fixture();
+    h.state.identity = "next";
+    h.state.generation = 2;
+    const { binding } = await h.prepare();
+    expect((await h.activate(binding)).status).toBe(200);
+    for (const id of ["reader", "person", "legacy"]) {
+      h.state.identity = id;
+      expect(await h.unsubscribe(binding.id)).toBe(404);
+    }
+    h.state.identity = "next";
+    expect((await h.get(binding)).json).toMatchObject({ state: "active" });
+    expect(await h.unsubscribe(binding.id)).toBe(204);
+    expect((await h.get(binding)).status).toBe(404);
+  });
+
+  it("admits a replacement at capacity without reclaiming an unrelated registration", async () => {
+    const h = fixture();
+    const full = h.raw.prepare(`INSERT INTO subscriptions (orgid, app, id, filter, endpoint, secret, created_at, webhook_installation)
+      VALUES (?, ?, ?, ?, ?, 'sealed', ?, ?)`);
+    for (let i = 0; i < WEBHOOK_LIMITS.active; i++) {
+      full.run(org, app, "prior_" + i, filter, endpoint, start, JSON.stringify(installation));
+    }
+    h.state.identity = "next";
+    h.state.generation = 2;
+    const { binding } = await h.prepare();
+    expect((await h.activate(binding)).status).toBe(200);
+    expect(h.count("subscriptions WHERE disabled_at IS NULL")).toBe(1);
+    for (const ref of [null, { id: "other", generation: 1 }, binding.installation, { ...installation, generation: 3 }]) {
+      full.run(org, app, "other_" + String(ref?.generation ?? 0), filter, endpoint, start, ref && JSON.stringify(ref));
+    }
+    expect((await h.activate((await h.prepare()).binding)).status).toBe(200);
+    expect(h.count("subscriptions WHERE disabled_at IS NULL")).toBe(6);
+  });
+
+  it("rechecks the installation between two stamped sends in a single queue batch", async () => {
+    const h = fixture();
+    const { binding } = await h.prepare();
+    expect((await h.activate(binding)).status).toBe(200);
+    const type = "com.admetos.operate.task.done";
+    const results: string[] = [];
+    const messages = ["first", "second"].map(eventId => {
+      h.raw.prepare(`INSERT INTO events (orgid,id,type,source,publisher_org,publisher_app,envelope,received_at)
+        VALUES (?,?,?,'operate',?,'operate',?,?)`).run(org, eventId, type, org,
+        JSON.stringify({ id:eventId, orgid:org, type }), start);
+      h.raw.prepare(`INSERT INTO held_deliveries (orgid,subscription_id,event_id,held_at,inflight_at)
+        VALUES (?,?,?,?,?)`).run(org, binding.id, eventId, start, start);
+      return { body: { kind:"deliver", orgid:org, eventId, subscriptionId:binding.id }, attempts:1,
+        ack() { results.push("ack"); }, retry() { results.push("retry"); } } as Message<QueueMessage>;
+    });
+    const posts: string[] = [];
+    await handleQueue({messages}, {
+      db:h.d1, queue:h.queue, realtime:memoryProvider(), installations:h.directory,
+      secretKey:() => importSecretKey(btoa("fixture-".repeat(4))), resolve:async () => ["93.184.216.34"],
+      fetch:async (_url, init) => {
+        posts.push(JSON.parse(String(init!.body)).id);
+        h.state.generation = 2;
+        return new Response(null, {status:204});
+      },
+    });
+    expect(results).toEqual(["ack","ack"]);
+    expect(posts).toEqual(["first"]);
+    expect(h.count("held_deliveries")).toBe(0);
+  });
+
   it("isolates an offer from delivery, listing, enable and every subsequent keyless answer", async () => {
     const h = fixture();
     const { binding, expiresAt } = await h.prepare();
@@ -188,6 +285,16 @@ describe("staged webhook registration", () => {
     h.state.generation--;
     expect((await h.activate(binding)).status).toBe(409);
     expect((await h.retire(binding)).status).toBe(200);
+  });
+
+  it("rechecks authority when a quiet timer returns after the installation changes", async () => {
+    const h = fixture();
+    const { binding } = await h.prepare({ ...target, quiet });
+    h.state.beforeArm = async () => { h.state.generation = 2; };
+    expect((await h.activate(binding)).status).toBe(403);
+    expect(h.count("subscriptions")).toBe(0);
+    expect(await h.timers.fire(h.d1, h.queue, start + 61_000)).toBe(0);
+    expect(h.timers.states.size).toBe(0);
   });
 
   it("keeps a preparation inactive after losing the key service or a full quiet window during setup", async () => {

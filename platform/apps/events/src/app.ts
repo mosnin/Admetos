@@ -259,7 +259,7 @@ export function createApp(deps: Deps) {
       return c.json({ error: "installations cannot be checked right now" }, 503);
     }
     if (grant) return grant;
-    await disableAppSubscriptions(db, org.id, app, clock());
+    await disableAppSubscriptions(db, org.id, app, clock(), installationRef(machineLifetime(c)));
     return c.json({ error: `${app} is not installed in this workspace` }, 403);
   };
   /** A machine token (client credentials) speaks for an installation; a person's token for the person. */
@@ -706,9 +706,10 @@ export function createApp(deps: Deps) {
     const r = await db
       .prepare(
         `UPDATE subscriptions SET disabled_at = COALESCE(disabled_at, ?), disabled_reason = 'unsubscribed', secret = ''
-         WHERE id = ? AND orgid = ? AND app = ? AND (disabled_at IS NULL OR disabled_reason IN ${ENABLEABLE_SQL})`,
+         WHERE id = ? AND orgid = ? AND app = ? AND (disabled_at IS NULL OR disabled_reason IN ${ENABLEABLE_SQL})
+           AND (webhook_installation IS NULL OR webhook_installation = ?)`,
       )
-      .bind(clock(), c.req.param("id"), claims.org.id, claims.app)
+      .bind(clock(), c.req.param("id"), claims.org.id, claims.app, installationRef(machineLifetime(c)))
       .run();
     if (!r.meta.changes) return c.json({ error: "not found" }, 404);
     await disarmQuietly(deps.quietTimers, claims.org.id, c.req.param("id") ?? "");

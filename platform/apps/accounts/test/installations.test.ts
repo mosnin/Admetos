@@ -8,7 +8,7 @@ import { importSecretKey } from "../../events/src/secrets.js";
 import { httpBusPublisher } from "../src/outbox.js";
 import { MACHINE_TOKEN_TTL_SECONDS } from "../src/auth.js";
 import { installFirstPartyApp, InstallRefused, type RegisteredApp } from "../src/clients.js";
-import { installationGrant, removeInstallation, removedInstallationGrant } from "../src/installations.js";
+import { install, installationGrant, removeInstallation, removedInstallationGrant } from "../src/installations.js";
 import { handleQueue } from "../../events/src/queue.js";
 import { Browser, ISSUER, appAudience, location, manifest, org, register, setup, tokenRequest, verifier, type Env } from "./helpers.js";
 
@@ -289,6 +289,23 @@ describe("machine tokens (client credentials)", () => {
       await installThroughPages(acme.owner.browser, "notes", acme.id);
       expect(await reference()).toEqual({ id: first.id, generation: generation + 1 });
     }
+  });
+
+  it("keeps a concurrent removal in force when a refresh resumes", async () => {
+    const { env, acme } = await installed();
+    const db = (await env.auth.$context).adapter;
+    const changed = new Proxy(db, {
+      get(target, key) {
+        if (key !== "update") return Reflect.get(target, key);
+        return async (input: Parameters<typeof db.update>[0]) => {
+          await removeInstallation(db, { orgId: acme.id, appId: "notes", by: acme.owner.id });
+          return target.update(input);
+        };
+      },
+    });
+    const refresh = install(changed, { orgId: acme.id, appId: "notes", by: acme.owner.id, declared: MACHINE });
+    await expect(refresh).rejects.toThrow("Installation changed");
+    expect(await installationGrant(db, acme.id, "notes")).toBeNull();
   });
 
   it("does not remove a new installation from an old observation", async () => {

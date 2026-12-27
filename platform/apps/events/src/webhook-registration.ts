@@ -101,6 +101,12 @@ export function webhookRoutes(app: Hono<Env>, deps: Dependencies) {
       return c.json({ retired: binding });
     }
 
+    // For a new activation, check the key service before the last grant
+    // read. Only delivery opens the sealed key.
+    if (prior.state === "prepared") {
+      try { await deps.secretKey(); }
+      catch { return unavailable(c); }
+    }
     const grant = await installed(c);
     if (grant instanceof Response) return grant;
     if (!permits(grant, binding.installation, binding.filter)) return denied(c);
@@ -109,10 +115,6 @@ export function webhookRoutes(app: Hono<Env>, deps: Dependencies) {
     // Restating an activation does not enable a disabled endpoint, unpause
     // a backlog or restart a live quiet timer.
     if (prior.state !== "prepared") return c.json(prior);
-    // Configuration can disappear between preparation and activation.
-    // The key stays sealed here. Only delivery opens it.
-    try { await deps.secretKey(); }
-    catch { return unavailable(c); }
     if (binding.quiet) {
       if (!deps.quietTimers) return unavailable(c);
       const at = clock();
@@ -125,6 +127,9 @@ export function webhookRoutes(app: Hono<Env>, deps: Dependencies) {
       await deps.quietTimers.arm({ orgid: org.id, subscriptionId: id, at, afterSeconds: binding.quiet.after_seconds });
       // If the timer could already have fired while pending, keep the
       // preparation inactive. A later explicit retry can arm a fresh window.
+      const current = await installed(c);
+      if (current instanceof Response) return current;
+      if (!permits(current, binding.installation, binding.filter)) return denied(c);
       const returned = clock();
       if (returned >= prior.expiresAt) return absent(c);
       if (returned - at >= 1000 * binding.quiet.after_seconds) return unavailable(c);

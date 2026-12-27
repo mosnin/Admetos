@@ -125,11 +125,15 @@ export type DisabledReason = "unsubscribed" | "failing" | "uninstalled" | "not_g
 /** The reasons the bus disables for, which the app may undo with an explicit enable. */
 export const ENABLEABLE_REASONS: readonly DisabledReason[] = ["failing", "uninstalled", "not_granted"];
 
-/** Turn off every active subscription the app holds in the org: it is no longer installed there. */
-export function disableAppSubscriptions(db: D1Database, orgid: string, app: string, now: number): Promise<D1Result> {
+/** An absence observed for a particular lifetime can reach its rows and
+ * legacy registrations. It cannot turn off a replacement installed while
+ * the directory reply was in flight. A legacy observation is unversioned. */
+export function disableAppSubscriptions(db: D1Database, orgid: string, app: string, now: number, instance: string | null = null): Promise<D1Result> {
   return db
-    .prepare("UPDATE subscriptions SET disabled_at = ?, disabled_reason = 'uninstalled' WHERE orgid = ? AND app = ? AND disabled_at IS NULL")
-    .bind(now, orgid, app)
+    .prepare(`UPDATE subscriptions SET disabled_at = ?, disabled_reason = 'uninstalled'
+              WHERE orgid = ? AND app = ? AND disabled_at IS NULL
+              AND (webhook_installation IS NULL OR webhook_installation = ?)`)
+    .bind(now, orgid, app, instance)
     .run();
 }
 

@@ -62,6 +62,16 @@ export interface Installation {
   removedBy?: string | null;
 }
 
+/** A concurrent change superseded an administrator's installation decision. */
+export class InstallationChanged extends Error {
+  constructor() { super("Installation changed during review"); }
+}
+
+function atObservation(row: Installation) {
+  return [{ field: "id", value: row.id }, { field: "status", value: row.status },
+    { field: "generation", value: row.generation }];
+}
+
 type Writable = Pick<DBAdapter, "findOne" | "findMany" | "create" | "update">;
 
 /**
@@ -279,8 +289,9 @@ export async function approveTools(db: Writable, input: { orgId: string; appId: 
   if ((await toolsDigest(current)) !== input.digest) return { ok: false, reason: "stale" };
   const changes = toolChanges(installation.tools ?? [], current);
   if (!changes.length && installation.tools) return { ok: false, reason: "nothing_pending" };
-  await db.update({ model: "appInstallation", where: [{ field: "id", value: installation.id }], update: { tools: JSON.stringify(current), updatedAt: new Date() } });
-  return { ok: true, changes };
+  const accepted = await db.update({ model: "appInstallation", where: atObservation(installation),
+    update: { tools: JSON.stringify(current), updatedAt: new Date() } });
+  return accepted ? { ok: true, changes } : { ok: false, reason: "stale" };
 }
 
 /**
@@ -375,11 +386,17 @@ export async function install(
   const existing = await findInstallation(db, input.orgId, input.appId);
   if (existing) {
     const update = { scopes, subscribes, tools: JSON.stringify(tools), status: INSTALLATION_STATUS.active, installedBy: input.by, updatedAt: now, removedAt: null, removedBy: null };
-    await db.update({ model: "appInstallation", where: [{ field: "id", value: existing.id }], update });
+    // A delayed refresh of a live row must never reactivate it after removal.
+    const changed = await db.update({
+      model: "appInstallation",
+      where: atObservation(existing),
+      update,
+    });
+    if (!changed) throw new InstallationChanged();
     // An UPDATE ... RETURNING can still show the value before an AFTER trigger.
     if (existing.status !== INSTALLATION_STATUS.active) {
       const live = await activeInstallation(db, input.orgId, input.appId);
-      if (!live || live.id !== existing.id) throw new Error("Installation changed during reactivation");
+      if (!live || live.id !== existing.id || live.generation !== existing.generation + 1) throw new InstallationChanged();
       return live;
     }
     return { ...existing, ...update, tools };
@@ -414,8 +431,7 @@ export async function removeInstallation(db: Writable, input: { orgId: string; a
   // admin removes and reinstalls between the read and the mutation.
   const changed = await db.update({
     model: "appInstallation",
-    where: [{ field: "id", value: row.id }, { field: "status", value: INSTALLATION_STATUS.active },
-      { field: "generation", value: row.generation }],
+    where: atObservation(row),
     update: { status: INSTALLATION_STATUS.removed, removedAt: now, removedBy: input.by, updatedAt: now },
   });
   return changed ? row : null;

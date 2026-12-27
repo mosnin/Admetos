@@ -63,7 +63,23 @@ export async function inspectWebhook(db: D1Database, org: string, app: string, i
 export async function activateWebhook(db: D1Database, binding: WebhookBinding, now: number) {
   const { orgId, appId, id, installation } = binding;
   const args = [orgId, appId, id, installationRef(installation), now];
-  const [, , result] = await db.batch<Observation>([
+  // No future delivery can belong to an earlier generation of this same
+  // Accounts row. Release its positions even if no worker saw a removal.
+  // Never infer ordering between distinct ids, or for a legacy row.
+  const cleanup = installation.generation === 1 ? [] : [
+    db.prepare(
+      `UPDATE subscriptions INDEXED BY live_app_subscriptions
+          SET disabled_at = ?5, disabled_reason = 'unsubscribed', secret = ''
+        WHERE orgid = ?1 AND app = ?2 AND disabled_at IS NULL AND webhook_installation IS NOT NULL
+          AND json_extract(webhook_installation, '$.id') = ?6
+          AND json_extract(webhook_installation, '$.generation') < ?7
+          AND EXISTS (SELECT 1 FROM pending_webhooks WHERE orgid = ?1 AND app = ?2
+            AND id = ?3 AND webhook_installation = ?4 AND expires_at > ?5)
+          AND NOT EXISTS (SELECT 1 FROM org_purges WHERE orgid = ?1)`,
+    ).bind(...args, installation.id, installation.generation),
+  ];
+  const results = await db.batch<Observation>([
+    ...cleanup,
     db.prepare(
       `INSERT INTO subscriptions (orgid, app, id, webhook_installation, filter, endpoint, quiet, secret, created_at)
        SELECT orgid, app, id, webhook_installation, filter, endpoint, quiet, secret, created_at
@@ -77,7 +93,7 @@ export async function activateWebhook(db: D1Database, binding: WebhookBinding, n
     ).bind(...args.slice(0, 4)),
     observation(db, orgId, appId, id, now),
   ]);
-  return view(result!.results[0]);
+  return view(results.at(-1)!.results[0]);
 }
 
 /** Cover a simultaneous promotion in either direction. A retired signing key

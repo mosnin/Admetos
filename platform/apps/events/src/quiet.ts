@@ -77,7 +77,7 @@ export async function fireQuiet(db: D1Database, queue: Queue<QueueMessage>, s: Q
     const grant = await directory.grant(s.orgid, row.app);
     if (!grant || !grantCovers(grant, row.filter, row.instance)) {
       if (grant) await disableUngranted(db, s.orgid, s.subscriptionId, now);
-      else await disableAppSubscriptions(db, s.orgid, row.app, now);
+      else await disableAppSubscriptions(db, s.orgid, row.app, now, row.instance);
       return { kind: "gone" };
     }
   }

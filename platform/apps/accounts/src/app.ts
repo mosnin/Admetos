@@ -47,7 +47,7 @@ import { tokenGrant } from "./bus.js";
 import { registerCardRoutes } from "./cards.js";
 import { appForClient, ManifestRejected, registerAppFromManifest } from "./clients.js";
 import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./device.js";
-import { approveTools, canManageApps, findApp, findInstallation, findOrg, install, installationTerms, installedTools, listInstallations, removeInstallation } from "./installations.js";
+import { approveTools, canManageApps, findApp, findInstallation, findOrg, install, InstallationChanged, installationTerms, installedTools, listInstallations, removeInstallation } from "./installations.js";
 import { CODE_ATTEMPTS, CODE_TTL_SECONDS, codeMail, invitationMail, type CodePurpose, type Mailer } from "./mailer.js";
 import { gatewayResource, isMcpClient, mcpCatalog, Refused, registrationBody, resolveSubject, selfChosenName, verifyGatewayToken } from "./mcp.js";
 import {
@@ -1316,7 +1316,15 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       if (!orgs.length) return forbiddenPage(NOT_ADMIN);
       return installPage({ ...terms, orgs, error: "Review the current permissions before installing this app." }, 409);
     }
-    const installed = await install(db, { orgId: org.id, appId: known.appId, declared: known.scopes, subscribes: known.subscribes, tools: known.mcpTools ?? [], by: user.id });
+    let installed;
+    try {
+      installed = await install(db, { orgId: org.id, appId: known.appId, declared: known.scopes, subscribes: known.subscribes, tools: known.mcpTools ?? [], by: user.id });
+    } catch (error) {
+      if (!(error instanceof InstallationChanged)) throw error;
+      const orgs = await adminOrgs(user.id, org.id);
+      if (!orgs.length) return forbiddenPage(NOT_ADMIN);
+      return installPage({ ...terms, orgs, error: "The installation changed. Review these permissions again before installing." }, 409);
+    }
     await record(c, {
       action: "installation.created",
       actorType: "user",
