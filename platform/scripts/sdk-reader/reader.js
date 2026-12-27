@@ -391,6 +391,7 @@
   }
 
   setupHistory({ $, all, set, count, assets, ranges });
+  setupIntervals({ $, all, el, set, count, assets });
 
   // A two-pool illustration of the retained experiment. Evaluate a
   // single snapshot on paper and compare its extrema with the SDK run.
