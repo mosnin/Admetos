@@ -6,12 +6,13 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { readFileSync } from "node:fs";
 
-const [project, check, file] = process.argv.slice(2);
+const peakCheck = process.argv.includes("--peak");
+const [project, check, file] = process.argv.slice(2).filter(a => a !== "--peak");
 assert(project && (!check || check === "--check" && file), "Supply an installed project and optionally --check FILE");
 const req = createRequire(resolve(project, "package.json"));
 const load = name => import(pathToFileURL(req.resolve("@admetos/sdk/" + name)));
 const { address } = await load("geometry");
-const { rangeSurvey, rangeDirectory } = await load("ranges");
+const { rangeSurvey, rangeDirectory, minimizeRangePeak } = await load("ranges");
 const key = (i, org="org_example1") => address(org,"urn:admetos:demo:profile:"+i);
 // Three occupied homes, including a mixed workspace and lexical vs numeric order.
 const points = [key(195558), key(200003,"org_水"), key(136335), key(165658), key(29029),
@@ -28,7 +29,7 @@ function optimum(items, k) {
     }
     if (groups.length > k) continue;
     const peak = Math.max(...groups);
-    if (peak < best) { best = peak; witness = groups; }
+    if (peak < best || (peak === best && groups.length < witness.length)) { best = peak; witness = groups; }
   }
   return { best, witness };
 }
@@ -71,6 +72,46 @@ function* vectors(n, prefix = []) {
   if (!n) { yield prefix; return; }
   for (let x=1;x<=4;x++) yield* vectors(n-1,[...prefix,x]);
 }
+const certificate = { checked: 0, fewerPositions: 0,
+  singleRecordExceedsLimit: 0, budgetReached: 0, maximumReduction: 0, confirmedEdges: 0 };
+function confirmPeak(rows, sample, k, best, positions, snapped) {
+  const proposal = minimizeRangePeak(sample, k, rows.map(r=>({records:1, weight:r.units})));
+  assert.equal(proposal.peak, best);
+  assert.equal(proposal.loads.length, positions);
+  let units = 0, rank = 0;
+  const evidence = [];
+  for (const load of proposal.loads) {
+    let current = 0;
+    for (let i=0;i<load.records;i++) current += rows[rank++].units;
+    assert.equal(current, load.units);
+    units += current;
+    if (rank < rows.length) {
+      assert(current + rows[rank].units > best);
+      evidence.push({ rank, unitsBefore: units, previous: rows[rank-1], next:rows[rank] });
+    }
+  }
+  assert.equal(rank, rows.length);
+  const map = rangeDirectory(proposal.bind(sample,evidence));
+  rank = 0;
+  for (const [i,group] of proposal.loads.entries()) {
+    for (let j=0;j<group.records;j++) assert.equal(map.locate(rows[rank++]),i);
+  }
+  let used = 0, count = 0, offset = 0;
+  for (;count<k && rows[offset].units < best;count++) {
+    let sum = 0;
+    while (offset<rows.length && sum+rows[offset].units < best) sum += rows[offset++].units;
+    used += sum;
+    assert(offset < rows.length);
+  }
+  assert.deepEqual(proposal.rejected, {limit:best-1, positions:count, covered:{records:offset,units:used}, nextWeight:rows[offset].units});
+  certificate.checked++;
+  certificate.fewerPositions += Number(positions < k);
+  certificate.singleRecordExceedsLimit += Number(rows[offset].units >= best);
+  certificate.budgetReached += Number(count === k);
+  certificate.maximumReduction = Math.max(certificate.maximumReduction, snapped.peak - best);
+  certificate.confirmedEdges += evidence.length;
+}
+
 let cases = 0, populations = 0, tied = 0, improved = 0, regressed = 0, higherThanMinimum = 0;
 let exactShort = 0, wholeShort = 0, queries = 0, peakGap = 0;
 let firstGap, firstRegression, largestGap;
@@ -94,6 +135,7 @@ for (let n=1;n<=points.length;n++) for (const values of vectors(n)) {
     assert(exact.maximumError <= whole.maximumError);
     const { best, witness } = optimum(rows,k);
     assert(exact.peakLowerBound <= best && best <= exact.peak);
+    if (peakCheck) confirmPeak(rows, sample, k, best, witness.length, exact);
     const explain = () => ({ values, k, whole: whole.loads.map(r=>r.units), exact: exact.loads.map(r=>r.units), optimum:witness });
     if (whole.peak < exact.peak) {
       regressed++;
@@ -114,6 +156,7 @@ for (let n=1;n<=points.length;n++) for (const values of vectors(n)) {
 assert(firstGap && firstRegression && cases===174752);
 const result = { experiment:1, populations, cases, queries, improved, regressed, tied,
                  wholeShort, exactShort, higherThanMinimum, peakGap, firstGap, firstRegression, largestGap };
+if (peakCheck) result.certificate = certificate;
 if (!check) console.log(JSON.stringify(result,null,2));
 else {
   assert.deepEqual(result,JSON.parse(readFileSync(file,"utf8")));
