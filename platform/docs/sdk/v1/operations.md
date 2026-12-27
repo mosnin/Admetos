@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Geometry](geometry.md) · [Version policy](versions.md)
 
-**Decision for v1.0** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
+**Decision for v1.1** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
 
 ## Minimum deployment
 
@@ -12,7 +12,7 @@ Start with a single Web Request/Response service, a dedicated SQLite owner, a pr
 |---|---|---|
 | Installations and sessions | Commit the verified grant in the owner transaction store. Set an opaque server session after verifying the callback and current membership. | Separate an authoritative installation directory from its short-lived observations. Bound withdrawal lag and monitor clock drift. |
 | People and agents | Explicitly enroll verified members and admit only currently authorized agents. Recheck product and record access synchronously. | Choose colocated authorization or the [optional partitioned directory](protocol.md). Keep one exact identity and deny stale or unknown grants. |
-| Writes | Single dedicated SQLite file with backups, a connection busy timeout chosen for the deadline, durable commits and capacity monitoring. | One fenced writer for each exact record. Maintain fixed home-to-owner bindings. Never choose another owner because the first is slow. |
+| Writes | Single dedicated SQLite file with backups, a connection busy timeout chosen for the deadline, durable commits and capacity monitoring. | One fenced writer for each exact record. Maintain authoritative private writer bindings by home or exact interval. Never choose another owner because the first is slow. |
 | Applications | Serve the declared manifest, HTTPS callback, tool endpoint and signed webhook endpoints. Keep private operations inaccessible from this router. | Use `routeApp` only with private bindings. A downstream `serveApp` must compare `owns` with the runtime binding's identity. Both services verify credentials and current authority. |
 | Delivery | Per-owner scheduled publication, erasure and reconciliation. Persist subscription bindings and dead letters. | Stagger work, cap concurrent drains, isolate critical control traffic and ensure every owner with pending work has a durable wake. |
 | Caller state | Persist `commitLog` in a private transactional store shared by processes for the same workflow. | Route attempts by their full caller scope. Keep independent erasure and recovery paths. Never let a public caller select another caller's log. |
@@ -185,7 +185,7 @@ Use `onRequest` for client request metrics and the existing SDK tracing, logging
 | Alarm arm and settlement failures, handler duration, overdue age and remaining host retries | Inspect owner delivery, pending leases, expired state and the last confirmed timer. Repair privately after checking writer identity. |
 | Withdrawal lag, key age, missing membership versions, lease expiry and directory holds | Authoritative roster, subscription health, retired keys and clock offset on each owner | Suspend the affected scope and refresh from an authenticated source. Do not extend an expired copy locally. |
 | Queued age, claim expiry, dead-letter counts, duplicate rate and recipient lag | Scheduled wake, machine grant, bus acknowledgement, event identity and subscription health | Reconcile the receiver before authorized redrive. Do not change an event's actor to obtain delivery. |
-| Request latency, writer lock duration, concurrency, denial reason and CPU | Compare saturation by process, workspace, cell and home. Look at the top few in a restricted sample. | Shed optional work at the bottleneck. Protect control traffic. Split only when multiple independent homes are responsible. |
+| Request latency, writer lock duration, concurrency, denial reason and CPU | Compare saturation by process, workspace, cell and home. Look at the top few in a restricted sample. | Shed optional work at the bottleneck. Protect control traffic. Use prefix splits across homes. Use [intervals](ranges.md) for independent records at one home. |
 | Layout revision skew, group holds, owner mismatches and evidence of a second writer | Authoritative control record and actual private binding | Stop writes to the affected range on any ownership ambiguity. A historical admission revision alone does not change the owner. |
 | Storage bytes, tombstone count, erasure queue age, backup lag and last verified restore | Retention decisions, per-record evidence growth, oldest unserved deletion and backup coverage | Increase capacity or stop admitting writes before running out of durable space. Do not evict operation evidence to make a request fit. |
 
@@ -214,6 +214,8 @@ When several resources limit service, run a [joint review](geometry.md) over the
 ## Move a physical writer or storage schema
 
 Moving rows between stores is independent of changing grouping. Use a maintenance window for the first migration. For a dedicated local record store, follow the [SQLite procedure](owners.md) to move a single writer to two child files. The SDK does not supply a distributed fencing service or a live data mover.
+
+When refining [ordered intervals](ranges.md), capture a closed authority inventory, including tombstones. Check the peak, movement ceiling, total schedule of record copies, other rows, shared access copies and maximum depth. Deploy mixed readers and matching route checks first. Confirm each exact child identity from the retained decision before the next step. If the sequence stops, recover each completed subdivision separately. Rebuild the actual intermediate partition and obtain a fresh review of remaining costs and operator approvals. Never resume at a step number taken from a log alone.
 
 1. **Fence.** Identify the exact source, destination and full key range including collisions. Prevent new writes at both ends through the authoritative ownership mechanism. Drain active requests, claims and erasure work. Record a cutover generation outside the data being moved. Require the old writer to stay closed even after a restart.
 2. **Capture.** Use the storage engine's consistent backup facility. Include records, tombstones, grant state, negative markers, original operations, per-person indexes, inbox, outbox, claims, dead letters, schedules and product data. Do not copy an open SQLite main database without its committed WAL state.

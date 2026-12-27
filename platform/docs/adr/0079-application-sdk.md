@@ -1,6 +1,6 @@
 # 0079 Application SDK, ordered records and stable placement
 
-**Proposed on 26 December 2026.** Design [v1.0](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
+**Proposed on 26 December 2026.** Amended 27 December. Design [v1.1](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
 
 ## Context
 
@@ -28,6 +28,7 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 16. **Price regrouping across time.** Compare complete, consecutive demand cuts with explicit prices for keeping, opening and retiring a split. Show the minimum with hindsight separately from the three strategies available without future data. Report when the layout format would require additional capacity. Keep the journal, fleet admission, physical writers and operator authority independent of this [replay](../sdk/v1/history.md).
 17. **Run the same local app from an agent client.** Offer a disposable read-only agent with explicit writable test mode over MCP stdio. Keep the process, issuer, simulated installation and effects separate from the workspace gateway. Preserve strict success validation by carrying error details in [MCP metadata](../sdk/v1/protocol.md) for tools that opt in. Accept the earlier error location during adoption.
 18. **Negotiate at the boundary.** Keep the existing three handshake revisions as the default. Support a separately chosen [per-request MCP tools profile](../sdk/v1/mcp.md). Preserve authentication and action checks on every call, keep application errors distinct from negotiation and never retry a command by changing protocol. Verify the generated and bundled applications through independent clients.
+19. **Refine a home without renaming records.** Keep the v1 coordinate and exact record key. Allow [ordered intervals](../sdk/v1/ranges.md) inside existing prefixes. Preserve prior boundaries under a migration budget. Require both private hops to agree on routing mode, carry every in-flight charge across an admission change and require explicit, permanent storage decisions. Keep the earlier readers and prefix representation. A version 2 interval child requires a mixed reader.
 
 ## Alternatives considered
 
@@ -36,6 +37,7 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 - A simple expiry time allows an old identifier to be reused for a later version. Permanent operation rows remain the default. Prepared positions trade storage work and finite evidence for bounded retirement under a stronger migration rule.
 - Blind resubmission after a timeout can repeat an effect. A request id or a successful policy decision alone cannot establish what a product wrote.
 - Duplicating every roster at every writer multiplies state and withdrawal work. Private lookups introduce latency and a bounded observation gap. Keep both options explicit.
+- Equal cumulative targets can put more activity on the busiest writer. Minimizing peak globally can change hundreds of millions of position numbers. Keep those calculations distinct from a plan that retains existing boundaries and charges each affected key once.
 - Automatic splitting on instantaneous demand can oscillate and cannot rescue a single hot ordered record. The current planner offers advice against a closed window with stated limits.
 
 ## Consequences and tests

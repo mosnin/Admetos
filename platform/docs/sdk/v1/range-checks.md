@@ -1,0 +1,67 @@
+# Replay the placement decisions
+
+[Architecture](README.md) · [Ordered ranges](ranges.md) · [Experiments](experiments.md) · [Verification](verification.md)
+
+These checks run against an **installed consumer**. Use a fresh [developer kit](kit.md) after `npm ci` and `npm test`. Run the commands below from the extracted kit root. They use synthetic identities and private files on the local machine. No workspace credentials, service access or deployed writers are needed.
+
+## Select the scope
+
+| Goal | Procedure |
+|---|---|
+| See two workspaces share a home | `npm --prefix field-notes run test:ranges` |
+| Cross-check the archived results | `python3 -IBS checks/sdk-range-evidence.py` |
+| Recalculate all small plans, compare the two index types and interrupt disposable writers on Linux | `python3 -IBS checks/sdk-range-suite.py` |
+| Rebuild a population and verify its routing | Use `--scale million` or `--scale billion` with a new output directory as below. |
+
+Use recent Node 22 or 24, Python 3.12 and a little-endian host. The complete procedure was exercised on Linux x64. The small suite skips the forced-stop exercise on other systems. The optional independent schema check uses `jsonschema==4.26.0`. The population procedures additionally use `g++` with C++17 support.
+
+From the source checkout, substitute `scripts/` for `checks/` and supply the absolute path to a separately installed `field-notes` project as the suite's first argument. Neither location needs a local TypeScript build to repeat the calculations.
+
+## Check the small examples
+
+The main interval suite handles both index choices and the disposable migration. To investigate one result separately, run the relevant command.
+
+```sh
+ev=architecture/evidence
+python3 -IBS checks/sdk-intervals.py
+node checks/sdk-range-cuts.mjs field-notes --peak --check "$ev/range-peak-cuts.json"
+node checks/sdk-growth-cuts.mjs field-notes --check "$ev/growth-order-node22.json"
+node checks/sdk-range-pressure.mjs field-notes --check "$ev/range-pressure-node22.json"
+node checks/sdk-growth-size.mjs field-notes --check "$ev/growth-size-node22.json"
+```
+
+- Add `--pages` before `--check` on either cut comparison to test the page source. The same expected decisions apply. The first compares every subset of gaps in 21,844 populations. The second retains every initial subset and varies migration budgets across 106,095 requests.
+- The reservation grid counts 47,872 changes and 118,784 releases. The size check uses a single compressed run of `2^53 − 1` unit records and seven position counts. No database of that size is built.
+- `python3 -IB checks/sdk-schema-interop.py` with the optional dependency checks the [partition](../../../schemas/range-partition.v1.schema.json), [writer](../../../schemas/owner-binding.v2.schema.json) and [decision](../../../schemas/owner-split.v2.schema.json) alongside the other SDK schemas. The separate interval reader checks the 24 fixtures that passed structural validation, including semantic refusals.
+- `node checks/sdk-range-move.mjs field-notes` on Linux uses the 104 synthetic ids of the busiest home in [this census](evidence/ranges-billion-independent.json). It stops three of its own disposable child processes during copy, immediately before commit and immediately after commit. A Python reader reconstructs the permanent decisions, old files, new files and schedules without the SDK. Compare the `outcomes` field to [the retained run](evidence/growth-move-node22.json). This exercises process loss under SQLite's rollback journal. Power loss, unreliable devices, restoration, network storage and regional failover need separate tests.
+
+## Recalculate the population
+
+Start with one million. A fresh run retains the reports and generated observations in a new directory. Select `--workers` from 1 to 8 for the two full SDK scans. The other checks run sequentially. Each additional worker can require hundreds of MiB for full address histograms.
+
+```sh
+work="$(mktemp -d)"
+python3 -IBS checks/sdk-range-suite.py --scale million --workers 2 --output "$work/million"
+```
+
+To repeat at full size, replace `million` in the command and output path with `billion`. Reserve several GiB of free disk and memory and allow hours for the full scans. The dense file alone contains one billion bytes. Keep the output outside the verified kit. The suite compares decisions and digests. Run times and high-water memory use are descriptive observations, with no timing threshold.
+
+1. **Count and place.** The SDK visits every profile to determine home totals, collects the selected homes on a second pass, then applies the 4,096-position count directory to every profile. `sdk-ranges-recount.py` compiles `geometry-crosscheck.cpp`, builds an independent census, finds nearest prefixes and checks counts, activity, ordinals and every selected cut against both JSON reports.
+2. **Minimize the free peak.** `sdk-range-peak.mjs` finds the exact ordered ranks of the popular profiles and inspects both neighboring keys at the chosen boundaries. The Python reader uses the independent C++ ordering, verifies the pricing and reconstructs the failed threshold.
+3. **Keep the deployed cut.** `sdk-growth-recount.py` writes a histogram, ranks of the popular records and the full contents of the selected homes. It solves each original writer separately and uses a heap to find the global price. The SDK sees the observations and limits. It independently calculates its cuts. The comparison covers 53 requests at one million and 54 at one billion. `sdk-growth-compare.mjs` then runs fresh processes in the order single, reuse, reuse, single. Each result must match the independent result.
+4. **Vary every weight.** `sdk-dense-recount.py` generates the bytes with `sdk-dense.cpp`. The independent reader stores one total every 250 ranks, uses short linear scans, prices the original writers and resolves selected keys. The SDK verifies the input byte by byte and uses 4,096-entry pages. Every neighboring weight differs. Both free plans and 16 retained-boundary requests are compared.
+
+To repeat just the planner against the saved observations, point `dir` to the completed output. These checks do not re-enumerate every original profile.
+
+```sh
+dir="$work/million"
+node checks/sdk-growth.mjs field-notes "$dir/growth" --reuse --check "$dir/growth-recount.json"
+node checks/sdk-growth.mjs field-notes "$dir/dense" --dense --check "$dir/dense-recount.json"
+node checks/sdk-growth-compare.mjs field-notes "$dir/growth" "$dir/growth-recount.json"
+```
+
+## Inspect a discrepancy
+
+Check the installation, [public declarations](api.json), population, workload, ordering, snapshot and source digests before looking at time or memory. Compare `histogram` first, then the hot-rank digest or dense byte digest. Compare the counts at the original boundaries and the unit budget. Finally compare the selected loads, rank neighbors, key boundaries, rejected threshold and copy schedule. The compact digest for a window covers the numeric loads, rank marks, concrete cuts and first failed trial in that order.
+
+A disagreement is a failed reproduction. Preserve the original inputs, runtime, script revision and failing report. A trial with a different policy, cost model or transaction engine belongs under a new hypothesis in [experiments](experiments.md). None of these runs establish a live traffic limit, a service level, a migration duration or permission to move a writer.

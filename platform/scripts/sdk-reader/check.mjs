@@ -44,7 +44,7 @@ try {
     }
   };
   const chapters = await page.locator("#chapters a").evaluateAll((items) => items.map((a) => a.hash.slice(1)));
-  assert.equal(chapters.length, 20);
+  assert.equal(chapters.length, 22);
   // All navigation, article cross-references and code controls must point at local resources.
   assert.deepEqual(await page.evaluate(() => {
     const problems = [];
@@ -227,7 +227,7 @@ try {
     assert(process.argv[3].endsWith(".pdf"));
     await page.emulateMedia({ media: "print", colorScheme: "light" });
     await page.evaluate(() => {
-      document.title = "Admetos application SDK · Architecture v1.0";
+      document.title = "Admetos application SDK · Architecture v1.1";
       for (const a of document.querySelectorAll('a[href^="#data~"]')) a.replaceWith(a.innerText);
     });
     await page.pdf({ path: process.argv[3], preferCSSPageSize: true, printBackground: true, tagged: true, outline: true });

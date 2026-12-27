@@ -72,6 +72,60 @@ Entries are the median trial time divided by 262,144 lookups, rounded. After war
 
 Construction and residency matter too. The first joint construction took 7.95 → 2.11 ms on Node 22 and 10.79 → 7.25 ms on Node 24 with modules already loaded. Median repeated construction took 520 → 628 μs and 603 → 454 μs respectively. Batch estimates of retained heap and array buffers fell from about 102 KB to 24 KB per joint router on both runtimes. The deep chain went from 1.5 KB to 5.5 KB. Its repeated construction took 6.2 → 12.6 μs on Node 22. These estimates exclude the already populated, shared dictionary of up to 4,096 spellings. Treat differences on tiny layouts and single cold samples as indicative only.
 
+## Inside the busiest home
+
+The [ordered survey](evidence/ranges-billion-node22.json) used the same billion profiles. It computed the home histograms, revisited records in the selected homes and then used the installed count directory on **every address**. The direct result matched the assigned sizes of all 4,096 positions. The [independent reader](evidence/ranges-billion-independent.json) reconstructed the decisions with C++ and Python. Separate [peak trials](evidence/range-peak-billion-node24.json) and an [independent pricing calculation](evidence/range-peak-billion-independent.json) used the ordered ranks of the popular profiles. See [the algorithms](ranges.md) and [replay instructions](range-checks.md).
+
+| Plan for 4,096 positions | Largest count | Largest weighted activity |
+|---|---:|---:|
+| Existing depth-12 groups | 245,818 | 2,905,876 |
+| Target cumulative count, whole homes | 244,210 | 2,905,177 |
+| Target cumulative count, exact records | 244,141 | 2,905,180 |
+| Minimize peak count | 244,141 | 2,896,191 |
+| Target cumulative activity, whole homes | 301,426 | 2,452,347 |
+| Target cumulative activity, exact records | 301,464 | 2,447,566 |
+| Minimize peak activity | 300,066 | 2,442,955 |
+
+The exact count survey inspected 247,306 records in 4,083 homes. Each position held 244,140 or 244,141 profiles. The exact activity survey inspected 248,356 in 4,094 homes. The lowest possible peak activity is **2,442,955** under free ordered placement. At 2,442,954 the 4,096 longest affordable prefixes still leave 11,552 records. Giving priority to activity can increase the record peak by more than 20%. Each objective needs its own limit.
+
+The [small comparison](evidence/range-peak-cuts.json) checked 21,844 sequences of length one to seven, weights one to four and eight writer budgets. The nearest boundary at record resolution reduced peak in 139,025 cases, tied in 35,469 and increased it in 258. In 12,835 it exceeded the attainable minimum. Separate free-peak calculations from both index types matched direct enumeration for every case. These frequencies concern the enumerated population alone.
+
+### What a movement budget buys
+
+Renumbering ordered positions after going from 4,096 to 4,097 equal-count targets changes the ordinal of 499,999,744 records. With the existing 4,096 depth-12 boundaries preserved, an activity review with one additional writer can improve the peak by replacing the writer of 244,836 records. Keep physical identities distinct from those ordinals.
+
+| Maximum positions | Affected-record cap | Positions used | Records affected | Peak activity |
+|---|---:|---:|---:|---:|
+| 4,096 | All | 4,096 | 0 | 2,905,876 |
+| 4,097 | All | 4,097 | 244,836 | 2,905,132 |
+| 4,608 | 1,000,000 | 4,100 | 977,152 | 2,869,449 |
+| 4,608 | 10,000,000 | 4,136 | 9,769,387 | 2,770,722 |
+| 4,608 | 125,001,978 | 4,607 | 124,758,501 | 2,598,858 |
+| 4,608 | 125,001,979 | 4,608 | 125,001,979 | 2,598,730 |
+
+[Node 22](evidence/growth-billion-node22.json), [Node 24](evidence/growth-billion-node24.json) and the [independent heap calculation](evidence/growth-billion-independent.json) agreed across 54 windows, including both adjacent keys for each new boundary. The [small migration comparison](evidence/growth-order-node22.json) priced every permitted refinement in 106,095 requests. In 40,524 the movement cap cost peak capacity. Optimizing the installation order at the same depth reduced record copies from 117,671 to 117,030, improving 626 requests. The [size trial](evidence/growth-size-node22.json) checks the bounded fallback and exact prices through 65,536 positions with a compressed input of `2^53 − 1` units.
+
+The [pressure grid](evidence/range-pressure-node22.json) examined 47,872 changes with existing reservations. Of those, 21,096 fit. Deciding from the previous counters would have accepted 3,807 unsafe changes and withheld 2,799 feasible changes. The test recalculated charges after 118,784 releases.
+
+### Record copies and actual rows
+
+The [physical trial](evidence/growth-move-node22.json) and [second runtime](evidence/growth-move-node24.json) used all 104 records at home 198738. A person and an agent each made 52 changes. The original writer held 367 rows before headers, including 260 scheduled rows. A movement cap of 103 stopped subdivision. At 104 the seven-step schedule produced eight writers of 13 records each. The maximum depth was three. It copied 312 records and 1,134 rows in the committed transactions. The eight live files held 388 data rows before retirement and delivery.
+
+The test killed a disposable child after 110 copies, another after 370 copies before commit and a third after commit. On reopening, the first two left the original writer intact. The third left a retired parent and two children with 185 rows each. An independent Python process followed all seven retained decisions, compared the contents and schedules with the original and checked 15 tree files plus four unused files. All 104 original requests replayed, other principals missed every private receipt, prepared receipts retired and all 104 events reached the test bus. This covers forced process loss with one supported local storage configuration.
+
+### Repeated and dense activity
+
+The [Node 22](evidence/growth-reuse-node22.json) and [Node 24](evidence/growth-reuse-node24.json) comparisons each used four fresh processes in alternating pairs. Each produced the same 54 windows. Reusing one index per weighting reduced reads from 53,973,621 input rows over 54 scans to 1,999,023 rows over two scans. The latter include one uniform row. The weighted input coalesced into 1,998,043 maximal runs. Time and memory include work outside planning. Only decision equivalence and source reads are stable comparison criteria.
+
+The [dense experiment](evidence/dense-billion-independent.json) assigned a different weight to every pair of neighbors. The actual file contained one billion bytes and represented 127,492,449,952 activity units. Free placement peaked at 31,126,172 units with 4,096 positions and 31,118,573 with 4,097. The original depth-12 groups peaked at 31,352,419. With 512 additional positions under retained boundaries the peak reached 31,202,606 at a cost of 125,387,777 affected records. Every cut, load and failed threshold matched the independent reader.
+
+| Installed index | Build | Whole trial | Process peak | Page rereads |
+|---|---:|---:|---:|---:|
+| [Node 22](evidence/dense-billion-node22.json) | 19.04 s | 46.83 s | 267,920 KiB | 183,160 |
+| [Node 24](evidence/dense-billion-node24.json) | 15.77 s | 35.16 s | 300,956 KiB | 183,160 |
+
+Each initial scan read 244,141 pages. The directory contained 9,765,648 bytes of totals and checksums. The numeric cache held at most 8 MiB. There were 20,874 cache hits. The trial includes independent verification of the input bytes, per-writer totals, key checks and 18 queries. It starts with a generated weight file, a home census and selected key data. It excludes export creation, database ordering, remote I/O and actual migration. Machine and filesystem caches were uncontrolled. These observations cannot predict serving throughput.
+
 ## How long should a group stay open?
 
 [Capacity over time](history.md) defines the three prices, four strategies, proof, representation limits and exact day totals. The [Node 22](evidence/history-node22.json) and [Node 24](evidence/history-node24.json) installations matched. The smaller imports on [22](evidence/history-light22.json) and [24](evidence/history-light24.json) reproduced all recorded outcomes except for elapsed time.
@@ -259,7 +313,7 @@ From `platform/` set `KIT` to the absolute directory of an installed developer k
 
 `specs/tla/SdkWake.tla` explored 1,031 distinct states. It checks coverage across a single interruption and eventual quiescence separately. Progress requires finite work, fair execution, lease expiry and resumed delivery. Six negative controls remove the guard before entry, protection for overlapping producers, ordering of timer changes, visibility of erasure, preservation of an earlier timer or the runtime retry. Five reachability checks include an interrupted claim and a firing while a timer decision is outstanding.
 
-[Wire examples](interop.json) record structural and runtime verdicts separately. Twenty-seven of 67 cases have valid shape and fail the semantic check. Ten canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises the exported schemas on the same corpus. It does not implement every application policy. The [API inventory](api.json) includes all 39 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. A separate Node 20.20.2 run imported every entry and passed the compiled starter's 56 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
+[Wire examples](interop.json) record structural and runtime verdicts separately. Forty-six of 96 cases have valid shape and fail the semantic check. Ten canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises all 20 exported schemas on the same corpus. A separate reader evaluates interval ordering, placement, parent and child relations and counts on 24 structurally admissible examples. It does not implement every application policy. The [API inventory](api.json) includes all 43 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. A separate Node 20.20.2 run imported every entry and passed the compiled starter's 56 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
 
 ### Installed bundle size
 
@@ -279,6 +333,8 @@ The measurements below use esbuild 0.28.2, an ES2022 browser target, minificatio
 | [Local clients](evidence/bundles-stdio.json) | 748 | 6,808 | 494,740 | 572,744 | 528,701 |
 | [Per-request control](evidence/bundles-modern-control.json) | 748 | 6,808 | 495,219 | 573,401 | 529,197 |
 | [Isolated wire and validators](evidence/bundles-modern.json) | 748 | 6,808 | 137,021 | 214,909 | 175,861 |
+
+The [ordered placement build](evidence/bundles-pages.json) measured 748 bytes for `homeOf`, 3,114 for the exact directory and 16,071 for the complete portable range module. The latter two gzip to 1,366 and 6,329 bytes. All three bundle without external sources. The optional page index separately imports `node:crypto`. The app import grew to 215,531 bytes after adding the exact routing mode.
 
 In the model steps build the gateway including discovery helpers took 499,148 bytes, 107,319 gzipped. The model turn took 532,873 bytes, 119,013 gzipped. The narrower agent host took 117,502 gzipped. Routing took 3,086 gzipped.
 
