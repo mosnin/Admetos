@@ -121,6 +121,9 @@ test("operator page embeds the real inventory and decisions with a locked-down c
   }
   const data = JSON.parse(/id="source" type="application\/json">([^<]+)<\/script>/.exec(html)[1]);
   assert.deepEqual(data.settings, config);
+  const paths = Object.keys(data.assets);
+  assert.deepEqual(paths, [...paths].sort(), "The embedded release must have a stable byte order");
+  assert.equal(digest(await consoleHtml(config)), digest(html));
   assert.equal(new Set(data.tools.map(t => t.name)).size, data.tools.length);
   assert.ok(data.tools.length >= 125 && data.decisions.length >= 376);
   const choices = data.tools.filter(t => t.readList);

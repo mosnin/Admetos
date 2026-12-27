@@ -72,12 +72,16 @@ async function references() {
 export async function consoleData({ base, issuer } = {}) {
   const pinned = target({ base, issuer, workspace: "sample" });
   const settings = { base: pinned.url.slice(0, -"/sample".length), issuer: pinned.issuer };
-  const assets = Object.create(null);
+  const loaded = new Map();
   await renderClients({ ...settings, workspace: "sample", product: products }, async path => {
     const bytes = await readFile(local("../" + path));
-    assets[path] = bytes.toString(path.endsWith(".png") ? "base64" : "utf8");
+    loaded.set(path, bytes.toString(path.endsWith(".png") ? "base64" : "utf8"));
     return path.endsWith(".png") ? bytes : bytes.toString("utf8");
   });
+  // Parallel guide reads finish in arbitrary order. Only the keys need
+  // sorting, so preserve the reviewed asset bytes and keep reads concurrent.
+  const assets = Object.create(null);
+  for (const path of [...loaded.keys()].sort()) assets[path] = loaded.get(path);
   return { assets, settings, ...await references() };
 }
 
