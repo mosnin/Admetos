@@ -8,7 +8,7 @@ import { parseArgs } from "node:util";
 import { compileEvents, localEvents, migrate, migrations } from "./sdk-worker-sql.mjs";
 
 const { values } = parseArgs({
-  options: { worker: { type: "boolean" }, control: { type: "string" }, plan: { type: "boolean" }, runs: { type: "string" } },
+  options: { wide: { type: "boolean" }, noIndex: { type: "boolean" }, worker: { type: "boolean" }, control: { type: "string" }, plan: { type: "boolean" }, runs: { type: "string" } },
 });
 const runs = Number(values.runs ?? 3);
 assert(Number.isInteger(runs) && runs > 0 && runs <= 100);
@@ -102,6 +102,20 @@ fixture("searchGrouped", "search", 200, 50, 0, ({ same }) => {
   for (let i = 1; i < 128; i++) if (i % 32) same(i, i - i % 32);
 });
 
+if (values.wide) {
+  for (const n of [59, 199]) for (const pattern of ["fan", "line"]) {
+    fixture(pattern + n, "walk", 1 + n * 32, n + 1, 2, ({ edge, same }) => {
+      for (let i = 1; i <= n; i++) {
+        edge(i, 0);
+        for (let j = 1; j < 32; j++) {
+          const other = pattern === "fan" ? i : i + (j - 1) * n;
+          if (j % 2) same(i + j * n, other);
+          else same(other, i + j * n);
+        }
+      }
+    });
+  }
+}
 fixture("sparse", "node", 10004, 200, 2, ({ edge }) => {
   edge(1, 0);
   for (let i = 3; i < 10004; i++) edge(i, 2);
@@ -163,7 +177,7 @@ const regular = value => JSON.parse(JSON.stringify(value));
 const digest = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const report = [];
 try {
-  const ddl = migrations.filter(statement => !values.control || !statement.includes("links_same_as_"));
+  const ddl = migrations.filter(statement => (!values.control && !values.noIndex) || !statement.includes("links_same_as_"));
   for (const statement of ddl) raw.exec(statement);
   await seed(local);
   const stats = () => raw.prepare("SELECT name, sum(pgsize) AS bytes FROM dbstat GROUP BY name").all();
@@ -205,6 +219,11 @@ try {
       assert.deepEqual(value.recent.map(row => row.id), eligible.slice(0, 10).map(i => "event_" + String(i).padStart(6, "0")));
       assert.equal(truncated, eligible.length > 10);
     }
+    if (/^(fan|line)/.test(org)) {
+      assert.equal(nodes.length, request.cap);
+      assert.equal(names, 1 + (request.cap - 1) * 32);
+      assert.equal(truncated, false);
+    }
     const entry = { org, mode, nodes: nodes.length, names, truncated, ...cost, visited, digest: digest(value),
       sqliteMedianMs: Number(times[Math.floor(times.length / 2)].toFixed(3)) };
     report.push(entry);
@@ -213,7 +232,7 @@ try {
   const version = raw.prepare("SELECT sqlite_version() AS v").get().v;
   console.log(JSON.stringify({
     runtime: process.version, sqlite: version, control: !!values.control, workerd: !!runtime, runs,
-    statements: ddl.length, objects: objects.length, links: links.length, indexes, report,
+    wide: !!values.wide, statements: ddl.length, objects: objects.length, links: links.length, indexes, report,
     ...(values.plan ? { plans: [...plans.entries()] } : {}),
   }, null, 2));
 } finally {

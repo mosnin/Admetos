@@ -215,6 +215,32 @@ describe("the fitness ledger (ADR 0068)", () => {
     expect((await readFitnessRanking(h.d1, ORG, 30, 2, NOW, MEMBER)).agents).toHaveLength(2);
   });
 
+  it("ranks two visible agents separately when the only link passes through a restricted record", async () => {
+    const h = harness();
+    const second = "agt_scheduler0001";
+    const other = "urn:admetos:govern:agent:" + second;
+    const bridge = "urn:admetos:operate:agent:bridge";
+    for (const urn of [GOV, other, bridge]) h.card(urn, { is: "agent", title: "Agent" });
+    h.raw.prepare("UPDATE objects SET audience = ? WHERE orgid = ? AND urn = ?")
+      .run(JSON.stringify({ principals: ["usr_owner01"] }), ORG, bridge);
+    h.sameAs(GOV, bridge);
+    h.sameAs(bridge, other);
+    h.claimed("first", { outcome: "met" });
+    h.claimed("second", { outcome: "missed", agent: second });
+    const ranked = await readFitnessRanking(h.d1, ORG, 30, 25, NOW, MEMBER);
+    expect(ranked.agents.map(a => a.id).sort()).toEqual([GOV, other]);
+    for (const item of ranked.agents) {
+      expect(item.urns).toEqual([item.id]);
+      expect(item.claims.made).toBe(1);
+      expect(await readAgentFitness(h.d1, ORG, item.id, 30, NOW, MEMBER)).toEqual(item);
+    }
+    const owner = { ...MEMBER, principals: ["usr_owner01"] };
+    const grouped = await readFitnessRanking(h.d1, ORG, 30, 25, NOW, owner);
+    expect(grouped.agents).toHaveLength(1);
+    expect(grouped.agents[0]).toMatchObject({ id: GOV, urns: [GOV, other, bridge], claims: { made: 2 } });
+    expect(await readAgentFitness(h.d1, ORG, other, 30, NOW, owner)).toEqual(grouped.agents[0]);
+  });
+
   it("stays within D1's 100 parameters a query, with hundreds of agents and subjects", async () => {
     const h = harness();
     for (let i = 0; i < 150; i++) {

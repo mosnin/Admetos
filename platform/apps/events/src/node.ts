@@ -28,8 +28,8 @@ export const MAX_NODES = 200;
 const ROWS_PER_STEP = 500;
 // A link either end of which the reader may not read (a tombstone keeps its
 // audience) is left out in the query, so hidden neighbours never use up a step.
-const visibleEnd = (end: string) =>
-  `NOT EXISTS (SELECT 1 FROM objects o WHERE o.orgid = ?1 AND o.urn = ${end} AND NOT ${readableSql(4)})`;
+const visibleEnd = (end: string, first = 4) =>
+  `NOT EXISTS (SELECT 1 FROM objects o WHERE o.orgid = ?1 AND o.urn = ${end} AND NOT ${readableSql(first)})`;
 
 // Each side has a covering index ordered by its free endpoints. No row
 // after the first k for one name can enter the first k of their union.
@@ -103,55 +103,133 @@ export function canonical(urns: readonly string[]): string {
   return [...urns].sort(compareGraphNames)[0]!;
 }
 
-const placeholders = (n: number) => Array.from({ length: n }, () => "?").join(", ");
+// Each directed lookup needs at most 33 distinct visible endpoints to
+// decide any 32-member identity, even with a self-link. Examine both sides
+// independently. A hidden bridge cannot connect two readable records.
+function aliases(out: boolean) {
+  const here = out ? "from_urn" : "to_urn";
+  const there = out ? "to_urn" : "from_urn";
+  return `(SELECT json_group_array(name) FROM (
+    SELECT a.${there} AS name FROM links a
+      WHERE a.orgid = ?1 AND a.${here} = u.value AND a.rel = 'same_as'
+        AND ${visibleEnd("a." + there, 3)}
+      ORDER BY a.${there} LIMIT ${MAX_IDENTITY + 1}
+  ))`;
+}
 
-/**
- * The URNs `urn` reads as in the org: the closure of `same_as` both ways,
- * breadth first, at most `MAX_IDENTITY`.
- */
-export async function identity(db: D1Database, orgid: string, urn: string): Promise<{ urns: string[]; truncated: boolean }> {
-  const seen = new Set([urn]);
-  let frontier = [urn];
-  let truncated = false;
-  while (frontier.length && !truncated) {
-    const ph = placeholders(frontier.length);
-    const { results } = await db
-      .prepare(
-        `SELECT from_urn AS a, to_urn AS b FROM links WHERE orgid = ? AND rel = 'same_as' AND from_urn IN (${ph})
-         UNION SELECT from_urn AS a, to_urn AS b FROM links WHERE orgid = ? AND rel = 'same_as' AND to_urn IN (${ph})
-         LIMIT ?`,
-      )
-      .bind(orgid, ...frontier, orgid, ...frontier, ROWS_PER_STEP)
-      .all<{ a: string; b: string }>();
-    const next: string[] = [];
-    for (const r of results) {
-      for (const u of [r.a, r.b]) {
-        if (seen.has(u)) continue;
+// One bind for names. Keep the indexed seek over (org, urn) and get both
+// visible adjacency and the current card for the same name in one statement.
+const PAGE_NAMES = 256;
+const SELECT_NAMES = (source: string) => `SELECT u.value AS urn, o.app, CASE WHEN o.deleted = 0 THEN o.card END AS card,
+  o.event_time, o.audience, ${aliases(true)} AS outgoing, ${aliases(false)} AS incoming
+  FROM ${source} AS u LEFT JOIN objects o ON o.orgid = ?1 AND o.urn = u.value
+  WHERE ${readableSql(3)}`;
+const DIRECT_NAMES = SELECT_NAMES("json_each(?2)");
+// When an alias chain continues past the first two waves, read ahead.
+// This limit bounds prefetch only. The outer union always includes the
+// requested names. A separate walk below checks actual reachability,
+// visibility and the maximum identity size for each individual root.
+const CHAIN_NAMES = `WITH RECURSIVE walk(value) AS (
+    SELECT root.value FROM json_each(?2) root WHERE ${visibleEnd("root.value", 3)}
+    UNION SELECT v.value FROM walk u CROSS JOIN json_each(${aliases(true)}) v
+    UNION SELECT v.value FROM walk u CROSS JOIN json_each(${aliases(false)}) v
+    LIMIT ${PAGE_NAMES}
+  ) ${SELECT_NAMES("(SELECT value FROM json_each(?2) UNION SELECT value FROM walk)")}`;
+
+interface NameRow {
+  urn: string;
+  app: string | null;
+  card: string | null;
+  event_time: number | null;
+  audience: string | null;
+  outgoing: string;
+  incoming: string;
+}
+type Name = { adjacent: string[]; record?: NodeRecord };
+
+async function loadNames(
+  db: D1Database, orgid: string, missing: Set<string>, found: Map<string, Name | null>, reader: Reader, wave: number,
+) {
+  const input = [...missing];
+  for (let at = 0; at < input.length; at += PAGE_NAMES) {
+    const slice = input.slice(at, at + PAGE_NAMES);
+    // Prefetch only when one page can hold every requested component
+    // at its independent maximum. Wider chains use the normal wave.
+    const ahead = wave >= 2 && slice.length * MAX_IDENTITY <= PAGE_NAMES;
+    const { results } = await db.prepare(ahead ? CHAIN_NAMES : DIRECT_NAMES)
+      .bind(orgid, JSON.stringify(slice), ...readableArgs(reader)).all<NameRow>();
+    for (const row of results) {
+      if (found.has(row.urn)) continue;
+      const { urn, app, audience, event_time: time } = row;
+      if (app && !mayRead(reader, { app, audience })) continue;
+      const adjacent: string[] = [...JSON.parse(row.outgoing), ...JSON.parse(row.incoming)];
+      const entry: Name = { adjacent };
+      const card = row.card && parseCard(row.card);
+      if (card && app && time !== null) {
+        entry.record = { urn, app, kind: parseUrn(urn)?.kind ?? "", card, time: new Date(time).toISOString() };
+      }
+      found.set(urn, entry);
+    }
+    for (const u of slice) if (!found.has(u)) found.set(u, null);
+  }
+}
+
+/** Share lookups within a batch, never a name budget, answer or authorization between readers. */
+async function readNodes(db: D1Database, orgid: string, roots: string[], reader: Reader) {
+  if (roots.length > PAGE_NAMES) throw new RangeError("Too many graph roots");
+  const found = new Map<string, Name | null>();
+  const walks = roots.map(root => ({ root, frontier: [root], seen: new Set([root]), truncated: false }));
+  for (let round = 0; ; round++) {
+    const missing = new Set<string>();
+    let active = false;
+    for (const walk of walks) {
+      if (walk.frontier.length) active = true;
+      for (const u of walk.frontier) if (!found.has(u)) missing.add(u);
+    }
+    if (!active) break;
+    await loadNames(db, orgid, missing, found, reader, round);
+    for (const walk of walks) {
+      const { frontier, seen } = walk;
+      walk.frontier = [];
+      // A cut still loads the cards of the last names admitted.
+      if (!frontier.length || walk.truncated) continue;
+      const wave = new Set<string>();
+      for (const u of frontier) {
+        const name = found.get(u);
+        if (name) for (const v of name.adjacent) if (!seen.has(v)) wave.add(v);
+      }
+      for (const v of [...wave].sort()) {
         if (seen.size >= MAX_IDENTITY) {
-          truncated = true;
+          walk.truncated = true;
           break;
         }
-        seen.add(u);
-        next.push(u);
+        seen.add(v);
+        walk.frontier.push(v);
       }
     }
-    frontier = next;
   }
-  return { urns: [...seen].sort(), truncated };
+  return walks.map(({ root, seen, truncated }) => {
+    if (!found.get(root)) return null;
+    const names = [...seen].filter(u => found.get(u)).sort();
+    const records = names.flatMap(u => found.get(u)?.record ?? []);
+    return nodeOf(names, records, truncated);
+  });
 }
 
 /** Most URNs `identities` reads in one call, all groups together. Past this the groups are cut, and say so. */
 export const MAX_GROUPED = 4000;
 
 /**
- * `identity` for many URNs at once: the `same_as` closure of each, both ways,
+ * The agent ranking groups many seeds by visible `same_as` edges, both ways,
  * as groups that partition every URN reached. One query per step of the walk
  * whatever the number of URNs (the frontier goes in as one JSON array), so a
  * reader that groups hundreds of agents stays a handful of queries. A group
  * may be larger than `MAX_IDENTITY` here; the walk as a whole stops at
  * `MAX_GROUPED` URNs or `MAX_IDENTITY` steps, and says so.
  */
-export async function identities(db: D1Database, orgid: string, urns: readonly string[]): Promise<{ groups: string[][]; truncated: boolean }> {
+export async function identities(
+  db: D1Database, orgid: string, urns: readonly string[], reader: Reader,
+): Promise<{ groups: string[][]; truncated: boolean }> {
   const parent = new Map<string, string>();
   const find = (x: string): string => {
     let r = x;
@@ -168,18 +246,24 @@ export async function identities(db: D1Database, orgid: string, urns: readonly s
     const rb = find(b);
     if (ra !== rb) parent.set(ra < rb ? rb : ra, ra < rb ? ra : rb);
   };
-  let frontier = [...new Set(urns)];
+  const hidden = await hiddenAmong(db, orgid, urns, reader);
+  const visible = [...new Set(urns)].filter(u => !hidden.has(u));
+  let frontier = visible.slice(0, MAX_GROUPED);
   for (const u of frontier) parent.set(u, u);
-  let truncated = false;
+  let truncated = visible.length > MAX_GROUPED;
   const step = MAX_GROUPED + 1;
   for (let level = 0; frontier.length && level < MAX_IDENTITY; level++) {
     const { results } = await db
       .prepare(
-        `SELECT from_urn AS a, to_urn AS b FROM links WHERE orgid = ?1 AND rel = 'same_as' AND from_urn IN (SELECT value FROM json_each(?2))
-         UNION SELECT from_urn AS a, to_urn AS b FROM links WHERE orgid = ?1 AND rel = 'same_as' AND to_urn IN (SELECT value FROM json_each(?2))
-         LIMIT ?3`,
+        `SELECT l.from_urn AS a, l.to_urn AS b FROM json_each(?2) u
+           CROSS JOIN links l ON l.orgid = ?1 AND l.from_urn = u.value AND l.rel = 'same_as'
+           WHERE ${visibleEnd("u.value")} AND ${visibleEnd("l.to_urn")}
+         UNION SELECT l.from_urn AS a, l.to_urn AS b FROM json_each(?2) u
+           CROSS JOIN links l ON l.orgid = ?1 AND l.to_urn = u.value AND l.rel = 'same_as'
+           WHERE ${visibleEnd("u.value")} AND ${visibleEnd("l.from_urn")}
+         ORDER BY 1, 2 LIMIT ?3`,
       )
-      .bind(orgid, JSON.stringify(frontier), step)
+      .bind(orgid, JSON.stringify(frontier), step, ...readableArgs(reader))
       .all<{ a: string; b: string }>();
     if (results.length >= step) truncated = true;
     const next: string[] = [];
@@ -252,11 +336,7 @@ function nodeOf(urns: string[], records: NodeRecord[], truncated: boolean): Grap
  * records, without the records they may not read. Null when `urn` is one.
  */
 export async function readNode(db: D1Database, orgid: string, urn: string, reader: Reader): Promise<GraphNode | null> {
-  const found = await identity(db, orgid, urn);
-  const hidden = await hiddenAmong(db, orgid, found.urns, reader);
-  if (hidden.has(urn)) return null;
-  const urns = found.urns.filter((u) => !hidden.has(u));
-  return nodeOf(urns, await liveRecords(db, orgid, urns, reader), found.truncated);
+  return (await readNodes(db, orgid, [urn], reader))[0] ?? null;
 }
 
 /**
@@ -339,27 +419,39 @@ export async function readNeighbours(db: D1Database, orgid: string, urn: string,
   const edges = new Map<string, Edge>();
   let truncated = false;
 
-  const hidden = new Set<string>();
-  async function admit(u: string, at: number): Promise<string | null> {
-    const known = byUrn.get(u);
-    if (known) return known;
-    if (hidden.has(u)) return null;
-    if (nodes.size >= cap) {
-      truncated = true;
-      return null;
+  const omitted = new Set<string>();
+  async function admit(names: string[], at: number) {
+    let pos = 0;
+    while (pos < names.length) {
+      const room = Math.min(PAGE_NAMES, cap - nodes.size);
+      const seeds: string[] = [];
+      while (pos < names.length && (!room || seeds.length < room)) {
+        const u = names[pos++]!;
+        if (byUrn.has(u) || omitted.has(u)) continue;
+        if (!room) { truncated = true; return; }
+        seeds.push(u);
+      }
+      const batch = await readNodes(db, orgid, seeds, reader);
+      for (const [i, u] of seeds.entries()) {
+        if (byUrn.has(u)) continue; // a previous seed resolved this same identity
+        const node = batch[i];
+        if (!node) { omitted.add(u); continue; }
+        if (node.truncated) truncated = true;
+        if (node.urns.some(v => byUrn.has(v))) {
+          // Two different witnesses of an oversized or changing identity
+          // overlap. Never give a published name two contradictory owners.
+          omitted.add(u);
+          truncated = true;
+          continue;
+        }
+        for (const v of node.urns) byUrn.set(v, node.id);
+        nodes.set(node.id, { ...node, depth: at });
+      }
     }
-    const node = await readNode(db, orgid, u, reader);
-    if (!node) {
-      hidden.add(u);
-      return null;
-    }
-    if (node.truncated) truncated = true;
-    for (const m of node.urns) byUrn.set(m, node.id);
-    if (!nodes.has(node.id)) nodes.set(node.id, { ...node, depth: at });
-    return node.id;
   }
 
-  const root = await admit(urn, 0);
+  await admit([urn], 0);
+  const root = byUrn.get(urn);
   if (!root) return null;
   let frontier = [root];
   for (let level = 1; level <= d && frontier.length; level++) {
@@ -371,15 +463,17 @@ export async function readNeighbours(db: D1Database, orgid: string, urn: string,
       .bind(orgid, urns, ROWS_PER_STEP + 1, ...readableArgs(reader))
       .all<{ from_urn: string; rel: string; to_urn: string }>();
     if (results.length > ROWS_PER_STEP) truncated = true;
-    const next: string[] = [];
-    for (const r of results.slice(0, ROWS_PER_STEP)) {
-      const from = await admit(r.from_urn, level);
-      const to = await admit(r.to_urn, level);
+    const rows = results.slice(0, ROWS_PER_STEP);
+    const next = new Set<string>();
+    await admit([...new Set(rows.flatMap(r => [r.from_urn, r.to_urn]))], level);
+    for (const r of rows) {
+      const from = byUrn.get(r.from_urn);
+      const to = byUrn.get(r.to_urn);
       if (!from || !to || from === to) continue;
       edges.set(`${from} ${r.rel} ${to}`, { from, rel: r.rel, to });
-      for (const id of [from, to]) if (nodes.get(id)!.depth === level && !next.includes(id)) next.push(id);
+      for (const id of [from, to]) if (nodes.get(id)!.depth === level) next.add(id);
     }
-    frontier = next;
+    frontier = [...next];
   }
   return {
     root,
@@ -429,13 +523,19 @@ export async function searchNodes(
       .prepare(`SELECT urn FROM objects o WHERE ${where.join(" AND ")} ORDER BY event_time DESC, urn LIMIT ? OFFSET ?`)
       .bind(...params, page, offset)
       .all<{ urn: string }>();
-    for (const r of results) {
-      if (out.length >= q.limit) break;
-      if (seen.has(r.urn)) continue;
-      const node = await readNode(db, orgid, r.urn, reader);
-      if (!node) continue;
-      for (const u of node.urns) seen.add(u);
-      out.push(node);
+    for (let at = 0; at < results.length && out.length < q.limit;) {
+      const width = Math.min(PAGE_NAMES, q.limit - out.length);
+      const seeds: string[] = [];
+      while (at < results.length && seeds.length < width) {
+        const root = results[at++]!.urn;
+        if (!seen.has(root)) seeds.push(root);
+      }
+      const batch = await readNodes(db, orgid, seeds, reader);
+      for (const node of batch) {
+        if (!node || node.urns.some(u => seen.has(u))) continue;
+        for (const u of node.urns) seen.add(u);
+        out.push(node);
+      }
     }
     if (results.length < page) break;
   }
