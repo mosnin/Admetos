@@ -5,6 +5,7 @@ import {
   AGENT_ROLE,
   COMPENSATION_META,
   ETAG_META,
+  MCP_TOOL_ERROR_META,
   IF_MATCH_META,
   IDEMPOTENCY_META,
   JOURNAL_META,
@@ -51,7 +52,7 @@ const personToken = (role: OrgClaim["role"] = "owner", sub = "usr_ada00001") => 
 const GITHUB_TOOLS = ["github_create_pull_request", "github_get_pull_request", "github_close_pull_request", "github_create_an_issue"];
 const PR = { owner: "acme-inc", repo: "site", title: "Fix the build", head: "feature", base: "main" };
 
-function world(opts: { noObserve?: boolean; conditional?: boolean } = {}) {
+function world(opts: { noObserve?: boolean; conditional?: boolean; metadata?: boolean } = {}) {
   const declared = connectionsToolDeclarations()
     .filter((d) => GITHUB_TOOLS.includes(d.name))
     .map((d) => (opts.noObserve ? { ...d, observe: undefined } : opts.conditional && d.observe ? { ...d, observe: { ...d.observe, precondition: "etag" as const } } : d));
@@ -96,7 +97,11 @@ function world(opts: { noObserve?: boolean; conditional?: boolean } = {}) {
     if (name === "github_close_pull_request") {
       const pr = pulls.get(Number(args.pull_number));
       if (!pr || served.closeFails) return answer(false, { error: { code: "provider_error", message: "the tool failed" } });
-      if (ifMatch !== undefined && ifMatch !== tag(Number(args.pull_number))) return answer(false, { error: { code: "precondition_failed", message: "the record changed since it was read; nothing ran" } });
+      if (ifMatch !== undefined && ifMatch !== tag(Number(args.pull_number))) {
+        if (opts.metadata) return reply({ isError: true, content: [{ type: "text", text: "precondition_failed" }],
+          _meta: { [MCP_TOOL_ERROR_META]: { error: { code: "precondition_failed" } } } });
+        return answer(false, { error: { code: "precondition_failed", message: "the record changed since it was read; nothing ran" } });
+      }
       pr.state = "closed";
       pr.version = (pr.version ?? 0) + 1;
       return answer(true, { data: { number: args.pull_number, state: "closed" } });
@@ -363,8 +368,8 @@ describe("reading the record back first (ADR 0032 decision 5)", () => {
     expect(w.calls.filter((c) => c.name === "github_close_pull_request")).toEqual([]);
   });
 
-  it("makes the inverse conditional on the version it checked, where the app honours one, and refuses when the record moved in between", async () => {
-    w = world({ conditional: true });
+  it.each([false, true])("keeps the entry intact after a conditional inverse loses a race (metadata %s)", async metadata => {
+    w = world({ conditional: true, metadata });
     const agent = await agentToken();
     const { journal } = await openPullRequest(agent);
     // Someone retitles it after the check read it and before the inverse runs: the check alone cannot see that.

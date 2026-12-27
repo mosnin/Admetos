@@ -1,10 +1,10 @@
 import { z } from "zod";
 import {
-  ApprovalHandle, CatalogSelection, CatalogObservation, CLIENT_TOOL_NAME, ETAG_META, MCP_CATALOG_META, IDEMPOTENCY_META, INDETERMINATE_META,
+  ApprovalHandle, CatalogSelection, CatalogObservation, CLIENT_TOOL_NAME, ETAG_META, MCP_CATALOG_META, MCP_TOOL_ERROR_META, IDEMPOTENCY_META, INDETERMINATE_META,
   IndeterminateCall, JOURNAL_META, JournalId, MANDATE_META, MCP_ORIGIN, MCP_PROTOCOL_VERSIONS,
   MandateId, OperationKey, PENDING_APPROVAL_META, PendingApproval, PolicyReason, Sha256Ref, Slug,
   TaintLabel, TraceId, UNTRUSTED_INPUT_META, UNTRUSTED_OUTPUT_META,
-  argumentsHash, canonicalJson, federatedToolName, mcpAddress, strongEtag,
+  argumentsHash, canonicalJson, federatedToolName, mcpAddress, strongEtag, toolErrorDetails,
 } from "@admetos/contracts";
 import { validateShape, type Application, type InputOf, type OutputOf, type ToolDefinition, type ToolDefinitions } from "./definition.js";
 import {
@@ -125,8 +125,10 @@ async function outcome(
   const content = read(Content, result.content);
   const meta = metaOf(result);
   const labels = label(meta);
-  const value = result.structuredContent;
   if (result.isError !== undefined && typeof result.isError !== "boolean") invalid();
+  const detail = toolErrorDetails(result);
+  if (MCP_TOOL_ERROR_META in meta && !detail) invalid();
+  const value = result.isError ? detail : result.structuredContent;
   const pending = meta[PENDING_APPROVAL_META], uncertain = meta[INDETERMINATE_META];
   if (pending !== undefined || uncertain !== undefined) {
     if (!result.isError || (pending !== undefined && uncertain !== undefined)) invalid();

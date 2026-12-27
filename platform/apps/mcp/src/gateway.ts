@@ -3,6 +3,8 @@ import {
   CLIENT_TOOL_NAME,
   CatalogSelection,
   MCP_CATALOG_META,
+  MCP_TOOL_ERROR_META,
+  toolErrorDetails,
   MCP_CORS_EXPOSED_HEADERS,
   MCP_CORS_REQUEST_HEADERS,
   MCP_PROTOCOL_VERSIONS,
@@ -584,7 +586,8 @@ export function createGateway(deps: GatewayDeps) {
       log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/list", reason: reason(err) });
       return unavailable(app, true);
     }
-    if (!tools.some((tool) => tool.name === split.tool)) return unknown;
+    const selected = tools.find((tool) => tool.name === split.tool);
+    if (!selected) return unknown;
     const args = params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments) ? (params.arguments as Record<string, unknown>) : {};
     // A mandate the agent names (ADR 0040): passed on as a claim, which Govern checks against the grant.
     const meta = params._meta && typeof params._meta === "object" ? (params._meta as Record<string, unknown>) : {};
@@ -615,8 +618,10 @@ export function createGateway(deps: GatewayDeps) {
     // Nothing is forwarded until the decision point allows it (ADR 0025).
     const served = new Set(tools.map((tool) => tool.name));
     const gate = await checkPolicy(caller, app, split.tool, args, (name) => served.has(name), mandate, undefined, idem);
-    if ("allowed" in gate) return forward(token, caller, app, split.tool, args, gate.allowed, idem, (name) => served.has(name));
-    return gate;
+    const outcome = "allowed" in gate
+      ? await forward(token, caller, app, split.tool, args, gate.allowed, idem, (name) => served.has(name))
+      : gate;
+    return forToolSchema(selected, outcome);
   }
 
   /**
@@ -1448,7 +1453,7 @@ export function createGateway(deps: GatewayDeps) {
       await journal.release(id, since);
       return result;
     }
-    if (conditional[IF_MATCH_META] && result?.isError === true && (result.structuredContent as { error?: { code?: unknown } } | undefined)?.error?.code === "precondition_failed") {
+    if (conditional[IF_MATCH_META] && (toolErrorDetails(result)?.error as { code?: unknown } | undefined)?.code === "precondition_failed") {
       // The app ran nothing: the record moved after the check. The entry goes back as it was, so undo can be asked again.
       await journal.release(id, since);
       log({ event: "mcp.compensation_conflict", ...base, precondition: true });
@@ -2205,6 +2210,17 @@ function indeterminate(app: CatalogApp, tool: string, effect: Exclude<PolicyEffe
     structuredContent: data,
     _meta: { [INDETERMINATE_META]: true },
   };
+}
+
+// Keep a strict success schema valid for clients that validate every structured
+// result. Project only at the final reply, after policy, journaling and taint.
+// An older app or an opaque error never acquires a new payload by inference.
+function forToolSchema(tool: Tool, outcome: CallOutcome): CallOutcome {
+  if ((tool._meta as Record<string, unknown> | undefined)?.[MCP_TOOL_ERROR_META] !== 1 || !tool.outputSchema) return outcome;
+  const result = outcome.result as ToolResult | undefined;
+  if (result?.isError !== true || !result.structuredContent || result._meta?.[MCP_TOOL_ERROR_META] !== undefined) return outcome;
+  const { structuredContent, ...rest } = result;
+  return { ...outcome, result: { ...rest, _meta: { ...rest._meta, [MCP_TOOL_ERROR_META]: structuredContent } } };
 }
 
 function permitted(tool: unknown, held: Set<string>): tool is Tool {

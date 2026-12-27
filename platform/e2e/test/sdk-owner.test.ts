@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { build } from "esbuild";
 import { Miniflare, type MiniflareOptions } from "miniflare";
+import { toolErrorDetails } from "@admetos/contracts";
 import { mockIssuer } from "@admetos/conformance";
 import { appAudience } from "@admetos/sdk/auth";
 import { lifecycle } from "@admetos/sdk/lifecycle";
@@ -53,7 +54,12 @@ it("keeps one SQLite owner through restarts, a reversible split and native alarm
     const result = await reply.text();
     if (reply.status !== 200) return { status: reply.status, detail: result };
     expect(reply.headers.get("traceparent")).toMatch(/^00-/);
-    return JSON.parse(result).result.structuredContent;
+    const body = JSON.parse(result).result;
+    if (body.isError) {
+      expect(body.structuredContent).toBeUndefined();
+      return toolErrorDetails(body);
+    }
+    return body.structuredContent;
   };
   const urn = "urn:admetos:fieldnotes:note:one";
   const two = "urn:admetos:fieldnotes:note:two";

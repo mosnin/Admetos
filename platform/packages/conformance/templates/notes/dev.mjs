@@ -1,7 +1,7 @@
 // This command is the test process. It never listens on a port or reads workspace credentials.
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
-import { MCP_PROTOCOL_VERSIONS } from "@admetos/contracts";
+import { MCP_PROTOCOL_VERSIONS, toolErrorDetails } from "@admetos/contracts";
 import { localNotes, sample } from "./dist/local.js";
 
 const { values: { stdio, edit, help } } = parseArgs({ options: {
@@ -75,7 +75,7 @@ function terminal() {
       if (result.nextCursor) await write("Next page with /tools " + result.nextCursor + "\n");
       return write("\n");
     }
-    return write(JSON.stringify(result.structuredContent ?? result.content, null, 2) + "\n");
+    return write(JSON.stringify(toolErrorDetails(result) ?? result.structuredContent ?? result.content, null, 2) + "\n");
   }
   return { input: commands(), write: show };
 }

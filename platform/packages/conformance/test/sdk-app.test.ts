@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import {
-  ETAG_META, IDEMPOTENCY_META, IF_MATCH_META, MANIFEST_WELL_KNOWN_PATH, RECEIPT_ID_HEADER, argumentsHash,
+  ETAG_META, IDEMPOTENCY_META, IF_MATCH_META, MCP_TOOL_ERROR_META, MANIFEST_WELL_KNOWN_PATH, RECEIPT_ID_HEADER, argumentsHash,
 } from "@admetos/contracts";
 import { defineApp, serveApp, ToolRefusal, withEtag, z, type ToolContext, type Handlers } from "@admetos/sdk/app";
 import { appAudience } from "@admetos/sdk/auth";
@@ -44,7 +44,7 @@ function make(override: Partial<Handlers<typeof app.tools>> = {}, timeoutMs?: nu
   const rpc = async (token: string, method: string, params: object = {}, headers?: Record<string, string>) => {
     const res = await send(token, JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), headers);
     const data = (res.ok ? await res.json() : {}) as {
-      result: { protocolVersion: string; tools: unknown[]; _meta: Record<string, string>; isError: boolean; structuredContent: { error: { code: string } } };
+      result: { protocolVersion: string; tools: unknown[]; _meta: Record<string, string>; isError: boolean; structuredContent?: unknown };
       error: { code: number };
     };
     return { status: res.status, headers: res.headers, ...data };
@@ -109,7 +109,11 @@ describe("SDK app contract", () => {
 
   it("keeps keys, record names, conditional versions and policy facts bound to one call", async () => {
     const { call, calls } = make();
-    expect((await call("write", change)).result.structuredContent.error.code).toBe("idempotency_key_required");
+    const refused = (await call("write", change)).result;
+    expect(refused).toEqual({
+      isError: true, _meta: { [MCP_TOOL_ERROR_META]: { error: { code: "idempotency_key_required" } } },
+      content: [{ type: "text", text: "idempotency_key_required" }],
+    });
     expect((await call("write", change, { [IF_MATCH_META]: 'W/"v1"' })).result.isError).toBe(true);
     expect((await call("change", { ...change, requestId: "a" }, { [IDEMPOTENCY_META]: "b" })).error.code).toBe(-32602);
     for (const args of [{ ...change, extra: "no" }, { ...change, version: "0" }, { ...change, urn: urn.replace("demo", "other") },
@@ -126,7 +130,8 @@ describe("SDK app contract", () => {
     expect(calls[1]!.idempotencyKey).toBe("turn-2");
     // Neither caller metadata nor a receipt reference establishes approval.
     const denied = await call("remove", change, { [IDEMPOTENCY_META]: "turn-3", approved: true }, agent, { [RECEIPT_ID_HEADER]: "approved" });
-    expect(denied.result.structuredContent.error.code).toBe("forbidden");
+    expect(denied.result._meta[MCP_TOOL_ERROR_META]).toEqual({ error: { code: "forbidden" } });
+    expect(denied.result.structuredContent).toBeUndefined();
     expect(calls).toHaveLength(2);
   });
 
@@ -188,7 +193,7 @@ describe("SDK app contract", () => {
       private: () => { throw new Error("private data"); },
       write: () => ({ version: NaN }),
     });
-    expect((await call("read", { urn })).result.structuredContent.error.code).toBe("not_found");
+    expect((await call("read", { urn })).result._meta[MCP_TOOL_ERROR_META]).toEqual({ error: { code: "not_found" } });
     expect((await call("private", { urn })).status).toBe(500);
     expect((await call("write", change, { [IDEMPOTENCY_META]: "k" })).status).toBe(500);
     expect(gate.stats().active).toBe(0);

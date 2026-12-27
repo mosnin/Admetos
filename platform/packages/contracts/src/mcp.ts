@@ -62,6 +62,28 @@ export function isMcpAccessKey(bearer: string): boolean {
  */
 export const MCP_TOOL_SCOPES_META = "com.admetos/scopes";
 
+/**
+ * A tool descriptor opts in with `1` when outputSchema describes success only.
+ * On an execution error the same key in result._meta holds the failure data.
+ * This leaves structuredContent absent for readers that always validate it.
+ */
+export const MCP_TOOL_ERROR_META = "com.admetos/tool-error";
+
+/**
+ * Error data is untrusted. Check the expected schema before interpreting it.
+ * Earlier products use structuredContent. Never choose between two payloads.
+ */
+export function toolErrorDetails(result: unknown): Record<string, unknown> | undefined {
+  if (!result || typeof result !== "object" || Array.isArray(result)) return;
+  const { isError, _meta, structuredContent } = result as Record<string, unknown>;
+  if (isError !== true) return;
+  const detail = _meta && typeof _meta === "object" && !Array.isArray(_meta)
+    ? (_meta as Record<string, unknown>)[MCP_TOOL_ERROR_META] : undefined;
+  if (detail !== undefined && structuredContent !== undefined) return;
+  const value = detail === undefined ? structuredContent : detail;
+  if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
+}
+
 /** The address of an org's gateway. */
 export function mcpAddress(slug: string, origin: string = MCP_ORIGIN): string {
   return `${origin}/${slug}`;
