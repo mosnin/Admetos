@@ -22,6 +22,7 @@ import workspaceSetup from "../migrations/0015_workspace_setup.sql?raw";
 import approvalRequester from "../migrations/0016_approval_requester.sql?raw";
 import agentColor from "../migrations/0017_agent_color.sql?raw";
 import catalogIndex from "../migrations/0019_mcp_catalog.sql?raw";
+import installationGeneration from "../migrations/0021_installation_generation.sql?raw";
 import toolReleaseAudit from "../migrations/0020_tool_release_audit.sql?raw";
 import type { ActivityOptions } from "../src/activity.js";
 import { createApp, type AppOptions } from "../src/app.js";
@@ -35,7 +36,7 @@ import type { GoogleConfig } from "../src/google.js";
 export const ISSUER = ADMETOS_ISSUER;
 
 /** Every file in migrations/, in order, as wrangler applies them. */
-export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal, twoFactor, personalWorkspaceName, installationSubscribes, security, dataRights, installationTools, signingKeyRetirement, membershipVersion, teams, mcpAccess, workspaceSetup, approvalRequester, agentColor, catalogIndex, toolReleaseAudit];
+export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal, twoFactor, personalWorkspaceName, installationSubscribes, security, dataRights, installationTools, signingKeyRetirement, membershipVersion, teams, mcpAccess, workspaceSetup, approvalRequester, agentColor, catalogIndex, toolReleaseAudit, installationGeneration];
 
 /**
  * A real salted hash, without scrypt's cost: for tests whose subject is how

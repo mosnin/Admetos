@@ -3,7 +3,7 @@ import { ApprovalHandle } from "./approvals.js";
 import { OPERATION_KEY_PATTERN_SOURCE } from "./placement.js";
 import { CellLayout } from "./geometry.js";
 import { AgentId, AppId, Slug } from "./ids.js";
-import { MemberRole, MembershipVersion } from "./tokens.js";
+import { InstallationLifetime, MemberRole, MembershipVersion } from "./tokens.js";
 import { TeamIds } from "./teams.js";
 import { Scope } from "./scopes.js";
 import { ObjectUrn } from "./objects.js";
@@ -42,7 +42,9 @@ export const InstallationSnapshot = z.strictObject({
   observedAt: z.number().int().nonnegative(),
   expiresAt: z.number().int().positive(),
   installation: z.strictObject({
-    accountsId: z.string().min(1).max(128),
+    accountsId: InstallationLifetime.shape.id,
+    /** Opt in after every strict reader accepts generation-aware installation snapshots. */
+    accountsGeneration: InstallationLifetime.shape.generation.optional(),
     grant: GrantRevision,
     scopes: z.array(Scope).min(1).max(128),
     status: z.enum(["active", "removed", "deleted"]),

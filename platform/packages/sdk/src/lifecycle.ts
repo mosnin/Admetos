@@ -33,6 +33,8 @@ export interface InstallationInput {
   orgId: string;
   /** Authoritative Accounts row id. Accounts can reuse it on reinstall. */
   accountsId: string;
+  /** From current trusted Accounts state. Once supplied, keep it on every subsequent refresh. */
+  accountsGeneration?: number;
   /** Effective scopes already granted at installation, never a caller's request. */
   scopes: readonly Scope[];
   /** Zero only for the first local installation. */
@@ -84,9 +86,16 @@ export function lifecycle(app: Application) {
       throw new TypeError("Expected granted scopes from this manifest");
     }
     // A refresh can narrow or broaden a live grant. A re-install always gets a new lifetime.
-    const renew = previous?.status === "active" && previous.accountsId === accountsId;
+    const accountsGeneration = input.accountsGeneration;
+    const sameRow = previous?.accountsId === accountsId;
+    if (previous?.accountsGeneration !== undefined && (accountsGeneration === undefined ||
+        sameRow && (accountsGeneration < previous.accountsGeneration ||
+          previous.status === "removed" && accountsGeneration === previous.accountsGeneration))) {
+      throw new Error("Installation generation missing or retired");
+    }
+    const renew = previous?.status === "active" && sameRow && previous.accountsGeneration === accountsGeneration;
     const entry = Installation.parse({
-      accountsId, status: "active", scopes: [...new Set(scopes)], validFrom: previous ? newTokenRequired() : 0,
+      accountsId, ...(accountsGeneration !== undefined && { accountsGeneration }), status: "active", scopes: [...new Set(scopes)], validFrom: previous ? newTokenRequired() : 0,
       grant: { installationId: renew ? previous.grant.installationId : crypto.randomUUID(), revision: expectedRevision + 1 },
     });
     tx.put(installationKey(orgId), JSON.stringify(entry));
@@ -119,6 +128,12 @@ export function lifecycle(app: Application) {
       const { copy, ...old } = current;
       if (!copy || observedAt < copy.observedAt || incoming.grant.revision < old.grant.revision) return false;
       if (old.status === "deleted" && incoming.status !== "deleted") return false;
+      const sameRow = old.accountsId === incoming.accountsId;
+      if (old.accountsGeneration !== undefined && (incoming.accountsGeneration === undefined ||
+          sameRow && (incoming.accountsGeneration < old.accountsGeneration ||
+            old.status === "removed" && incoming.status === "active" && incoming.accountsGeneration === old.accountsGeneration))) return false;
+      if ((!sameRow || old.accountsGeneration !== incoming.accountsGeneration) &&
+          old.grant.installationId === incoming.grant.installationId) return false;
       if (old.status !== "active" && incoming.status === "active" && old.grant.installationId === incoming.grant.installationId) return false;
       if (incoming.grant.revision === old.grant.revision &&
           (canonicalJson(incoming) !== canonicalJson(old) || expiresAt < copy.expiresAt)) return false;
@@ -227,6 +242,12 @@ export function lifecycle(app: Application) {
         const d = InstallationRemovedData.parse(e.data);
         if (d.org !== org || d.appId !== id || d.installationId !== entry.accountsId ||
             e.subject !== accountsUrn("installation", d.installationId)) return;
+        // Older stamped removals cannot end a later lifetime. An unstamped
+        // notice remains conservative during a mixed deployment.
+        if (entry.accountsGeneration !== undefined && d.generation !== undefined) {
+          if (d.generation < entry.accountsGeneration) return;
+          entry.accountsGeneration = d.generation;
+        }
         entry.status = "removed";
       }
       entry.grant.revision++;

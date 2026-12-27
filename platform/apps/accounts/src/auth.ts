@@ -473,6 +473,8 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
           updatedAt: { type: "date", required: true },
           removedAt: { type: "date", required: false },
           removedBy: { type: "string", required: false },
+          // Stored by the installation generation migration, including on existing rows.
+          generation: { type: "number", required: false },
           // The event types granted at install (the manifest's subscribes then); null on rows from before grants were recorded.
           subscribes: { type: "string[]", required: false },
           // The manifest's tool declarations granted at install, as JSON (ADR 0026); null on rows from before pins were recorded.

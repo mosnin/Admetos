@@ -15,6 +15,7 @@ import {
   pendingToolChanges,
   toolChanges,
   toolsDigest,
+  InstallationLifetime,
   type InstallationGrant,
   type RemovedInstallationGrant,
   type Scope,
@@ -39,6 +40,8 @@ export type InstallationStatus = (typeof INSTALLATION_STATUS)[keyof typeof INSTA
 
 export interface Installation {
   id: string;
+  /** Incremented by the database only on a return from removed to active. */
+  generation: number;
   organizationId: string;
   appId: string;
   /** Granted at install: the app's machine scopes as declared then. Never wider than its manifest. */
@@ -326,6 +329,10 @@ async function installedGrant(db: Db, orgId: string, appId: string): Promise<Ins
   return installation && app ? grantOf(installation, app.subscribes, app.legacySubscribes) : null;
 }
 
+function lifetime({ id, generation }: Installation): InstallationLifetime {
+  return InstallationLifetime.parse({ id, generation });
+}
+
 /** What an installation row grants on the bus, given the filters its app's manifest declares now. */
 function grantOf(installation: Installation, declared: readonly string[], legacy = declared): InstallationGrant {
   const scopes: string[] = installation.scopes;
@@ -333,7 +340,7 @@ function grantOf(installation: Installation, declared: readonly string[], legacy
   // Preserve the old rule only for endpoint declarations supported then.
   // New receive filters need a recorded installation decision.
   const granted = installation.subscribes ?? legacy;
-  return { scopes, subscribes: granted.filter((g) => declared.some((d) => filterCovers(d, g))) };
+  return { installation: lifetime(installation), scopes, subscribes: granted.filter((g) => declared.some((d) => filterCovers(d, g))) };
 }
 
 /**
@@ -369,6 +376,12 @@ export async function install(
   if (existing) {
     const update = { scopes, subscribes, tools: JSON.stringify(tools), status: INSTALLATION_STATUS.active, installedBy: input.by, updatedAt: now, removedAt: null, removedBy: null };
     await db.update({ model: "appInstallation", where: [{ field: "id", value: existing.id }], update });
+    // An UPDATE ... RETURNING can still show the value before an AFTER trigger.
+    if (existing.status !== INSTALLATION_STATUS.active) {
+      const live = await activeInstallation(db, input.orgId, input.appId);
+      if (!live || live.id !== existing.id) throw new Error("Installation changed during reactivation");
+      return live;
+    }
     return { ...existing, ...update, tools };
   }
   const data = {
@@ -393,16 +406,23 @@ export async function install(
  * The one thing the bus still sends the app is the `installation.removed`
  * event the caller publishes next (`removedInstallationGrant`).
  */
-export async function uninstall(db: Writable, input: { orgId: string; appId: string; by: string }): Promise<boolean> {
+export async function removeInstallation(db: Writable, input: { orgId: string; appId: string; by: string }): Promise<Installation | null> {
   const row = await activeInstallation(db, input.orgId, input.appId);
-  if (!row) return false;
+  if (!row) return null;
   const now = new Date();
-  await db.update({
+  // Tie the removal notice to the observed lifetime even if a concurrent
+  // admin removes and reinstalls between the read and the mutation.
+  const changed = await db.update({
     model: "appInstallation",
-    where: [{ field: "id", value: row.id }],
+    where: [{ field: "id", value: row.id }, { field: "status", value: INSTALLATION_STATUS.active },
+      { field: "generation", value: row.generation }],
     update: { status: INSTALLATION_STATUS.removed, removedAt: now, removedBy: input.by, updatedAt: now },
   });
-  return true;
+  return changed ? row : null;
+}
+
+export async function uninstall(db: Writable, input: { orgId: string; appId: string; by: string }): Promise<boolean> {
+  return (await removeInstallation(db, input)) !== null;
 }
 
 /**
@@ -429,7 +449,10 @@ export async function machineOrgClaim(db: Db, body: unknown, client: { metadata?
   if (!org || !installation) throw tokenError("invalid_grant", "the app is not installed in that organization");
   const ungranted = scopes.filter((s) => !(installation.scopes as string[]).includes(s));
   if (ungranted.length) throw tokenError("invalid_scope", `not granted by the installation: ${ungranted.join(" ")}`);
-  return OrgClaim.parse({ id: org.id, slug: org.slug, name: org.name, role: APP_ROLE });
+  return OrgClaim.parse({
+    id: org.id, slug: org.slug, name: org.name, role: APP_ROLE,
+    ...(scopes.includes("events:subscribe") && { installation: lifetime(installation) }),
+  });
 }
 
 function tokenError(error: string, description: string): APIError {

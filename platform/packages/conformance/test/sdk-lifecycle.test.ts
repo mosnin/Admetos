@@ -166,6 +166,45 @@ describe("owner lifecycle", () => {
   function notice(type: string, subject: string, data: object) {
     return createEvent({ type, subject, source: "adm://accounts", actortype: "system", actorid: "accounts", orgid: orgId, data: { org: orgId, by: "usr_owner001", ...data } });
   }
+  it("recognizes a missed removal on the same Accounts row and ignores an older notice", () => {
+    const authority = memoryStore(), local = memoryStore();
+    function sync() {
+      const snapshot = authority.transaction(tx => registry.snapshot(tx, orgId, 30_000))!;
+      expect(local.transaction(tx => registry.applySnapshot(tx, orgId, snapshot))).toBe(true);
+      return snapshot;
+    }
+    const removal = (generation: number) => notice(types.installationRemoved, accountsUrn("installation", accountsId), {
+      installationId: accountsId, appId: "demo", generation,
+    });
+    const update = (expectedRevision: number, accountsGeneration?: number) =>
+      authority.transaction(tx => registry.install(tx, { ...bind, expectedRevision, accountsGeneration }));
+    const first = update(0, 1);
+    const old = sync();
+    expect(update(1, 1).installationId).toBe(first.installationId);
+    authority.transaction(tx => registry.enroll(tx, who));
+    const next = update(2, 2);
+    expect(next.installationId).not.toBe(first.installationId);
+    expect(authority.transaction(tx => registry.member(tx, orgId, userId))).toBeNull();
+    const current = sync();
+    expect(current.installation.accountsGeneration).toBe(2);
+    expect(local.transaction(tx => registry.applySnapshot(tx, orgId, {
+      ...old, observedAt: current.observedAt, expiresAt: current.expiresAt,
+      installation: { ...old.installation, grant: { ...first, revision: 4 } },
+    }))).toBe(false);
+    expect(() => update(3, 1)).toThrow(/generation/);
+    expect(() => update(3)).toThrow(/generation/);
+    for (const store of [authority, local]) {
+      store.transaction(tx => {
+        registry.apply(tx, removal(1));
+        expect(registry.grant(tx, orgId)).toEqual(next);
+        registry.apply(tx, removal(2));
+        expect(registry.grant(tx, orgId)).toBeNull();
+      });
+    }
+    expect(() => update(4, 2)).toThrow(/generation/);
+    expect(update(4, 3).installationId).not.toBe(next.installationId);
+  });
+
   it("requires an explicitly enrolled principal and refuses replay across a reused Accounts row", () => {
     const store = memoryStore();
     const req = request();

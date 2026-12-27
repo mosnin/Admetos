@@ -35,6 +35,11 @@
           "minLength": 1,
           "maxLength": 128
         },
+        "accountsGeneration": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
         "grant": {
           "type": "object",
           "properties": {

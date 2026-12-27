@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { ActorType, Slug } from "./ids.js";
-import { MembershipVersion } from "./tokens.js";
+import { InstallationLifetime, MembershipVersion } from "./tokens.js";
 import { TeamId, TeamIds, TeamName } from "./teams.js";
 import { stableHash } from "./placement.js";
 export { stableHash };
@@ -269,6 +269,8 @@ export function filterCovers(outer: string, inner: string): boolean {
  * No installation (never installed, or removed) is `null`.
  */
 export interface InstallationGrant {
+  /** Present on installation-backed receive grants from lifetime-aware Accounts. */
+  installation?: InstallationLifetime;
   scopes: string[];
   subscribes: string[];
 }
@@ -396,7 +398,10 @@ export const MemberRoleChangedData = z.object({
 /** `organization.deleted`: subject is the workspace's URN. */
 export const OrganizationDeletedData = z.object({ org: Id, by: Id });
 /** `installation.removed`: subject is the installation's URN. */
-export const InstallationRemovedData = z.object({ org: Id, appId: Id, installationId: Id, by: Id });
+export const InstallationRemovedData = z.object({
+  org: Id, appId: Id, installationId: Id, by: Id,
+  generation: InstallationLifetime.shape.generation.optional(),
+});
 /** `agent.revoked`: subject is the agent's URN. Accounts' own kill switch; Govern publishes its own agent events. */
 export const AgentRevokedData = z.object({ org: Id, agentId: Id, by: Id });
 /**
