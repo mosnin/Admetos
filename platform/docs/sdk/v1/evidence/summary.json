@@ -1336,6 +1336,20 @@
       11438
     ]
   },
+  "starters": {
+    "notes": {
+      "addedBytes": 6262799,
+      "portableFiles": 33,
+      "sharedFiles": 25,
+      "vendorBytes": 6259492
+    },
+    "read": {
+      "addedBytes": 6262774,
+      "portableFiles": 16,
+      "sharedFiles": 8,
+      "vendorBytes": 6259492
+    }
+  },
   "web": {
     "databaseFiles": [
       1,
