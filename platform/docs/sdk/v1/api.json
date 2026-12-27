@@ -1118,6 +1118,25 @@
           "rangeLimits",
           "stableHash",
           "stableHashLanes"
+        ],
+        "@admetos/contracts/writer-transfer": [
+          "StoppedTransfer",
+          "TransferAddress",
+          "TransferCursor",
+          "TransferImage",
+          "TransferOptions",
+          "TransferPlan",
+          "TransferReply",
+          "TransferRequest",
+          "TransferRow",
+          "TransferSession",
+          "TransferSide",
+          "TransferSlot",
+          "TransferState",
+          "TransferWindow",
+          "rangeChild",
+          "transferChild",
+          "transferLimits"
         ]
       },
       "bin": {},
@@ -1174,7 +1193,8 @@
         "views.d.ts": "d39ce95b7abf0290fdfcc805a17067d69d9651dfe2bcdd686c8aa8a5691c521c",
         "webhook-registration.d.ts": "98a0c23e46e6b063a10125d465c63e73d6b85ddb2222a95a157368e6c530f864",
         "wire-contract.d.ts": "8997fdb30ae442e4015b9fdfe313a417180fb87a8dac9582d0d0629bf499b211",
-        "workload.d.ts": "06fa263fd003459268b28b7729fbf24766a0035cd9bbd2937a247683f168866e"
+        "workload.d.ts": "06fa263fd003459268b28b7729fbf24766a0035cd9bbd2937a247683f168866e",
+        "writer-transfer.d.ts": "59189ac4386bf1c92c07a095bcbd41716a035b6c416770e33f66639735977326"
       }
     },
     "@admetos/sdk": {
@@ -1924,6 +1944,32 @@
         "@admetos/sdk/webhooks": [
           "signWebhook",
           "verifyWebhook"
+        ],
+        "@admetos/sdk/writer-transfer": [
+          "CopyOptions",
+          "CopyReport",
+          "StoppedTransfer",
+          "TransferAddress",
+          "TransferCursor",
+          "TransferExchange",
+          "TransferImage",
+          "TransferOptions",
+          "TransferPlan",
+          "TransferReply",
+          "TransferRequest",
+          "TransferRow",
+          "TransferSide",
+          "TransferState",
+          "TransferWindow",
+          "activateTransfer",
+          "cancelTransfer",
+          "commitTransfer",
+          "copyTransfer",
+          "inspectTransfer",
+          "planTransfer",
+          "receiveTransfer",
+          "reserveTransferTarget",
+          "stopTransfer"
         ]
       },
       "bin": {},
@@ -1986,13 +2032,14 @@
         "oauth.d.ts": "86c6a405819c1e3516902c1c6916827bfac8d4348a863eb70eb9c7d3a288b339",
         "objects.d.ts": "7496132af1df35f474b5999a16da815df5bfa376c9d9adfbf7a42a169596c928",
         "outbox.d.ts": "a547cf953c74596c30a1b8ed98bb37f2ccae4eb481fb017519af1a570ff922ee",
-        "owner-db.d.ts": "b357b5b7a10657c0884d4187cf2ad04cdb702dd616bac01ddce44f591eb9245d",
+        "owner-db.d.ts": "85a1f2be21c0708c761f39a83d659b256c4f659966c5005dafc164d61f40e25d",
         "owner-history.d.ts": "1b1b1662fc428987ab4e553368f0ec3f6550dbe0b0476f5ec6a0988bb0f8f229",
         "owner-join.d.ts": "46f6bb60b8c1fd9242504a9e4ff2323b270658d95b9d85642f37ae9c11983455",
         "owner-measure.d.ts": "c4f01015b4936d51f07961edd3948e3cd322124b83cd4cb2d20c5e9be7e30ec6",
         "owner-plan.d.ts": "3f61a6acec503829f75d25bf5efcd972761b73c40c72e8969997a39c56bf7c8e",
-        "owner-range.d.ts": "aae3fd101bb29ced03852c6b5835bd2fc8977c99787522816d54809ce9b8abfd",
+        "owner-range.d.ts": "bbcbbc6b60fe82d0e586e95e5af018020e6935ef196060111f393160b28cca51",
         "owner-rows.d.ts": "cd959f8e32ad437a4b798074b25f00128980ab0eb2a29bece05abd0ff87a8b93",
+        "owner-scan.d.ts": "5f6fe4e3c5baa6e06d54532e508690af54cab6ad9196bff68bde967d5432dd40",
         "owners.d.ts": "a6b7bdf8d2bbb10e35aa102bed191edfdba4826364852d2d61ba39d96b1bbfa8",
         "pressure.d.ts": "9df0dd49637790a8ef3510d359d5bb6b177566625b78604f963b6b18dca0cf50",
         "principal.d.ts": "1dc2366ab4af145cdbe05f71a3bc74b6a78806468d4249b0f33dced53cc55454",
@@ -2023,12 +2070,17 @@
         "storage.d.ts": "f4d68b166ec750473e810635efa72589cb5b117a0aa02f26c284819671607038",
         "subscriptions.d.ts": "bc16d018db943ac1c40fd35a53ad5c7a4d53bb95d27055c903c0e04197692ff2",
         "trace.d.ts": "84cb4d8f54a8b6e523b9abc848e726ce69368a297eec2d260b9f48665fe1d438",
+        "transfer-facts.d.ts": "b8ce41b7de6e3d7fbfa2e7d5c2e7589178b92ef947ac7665352073945c312b65",
+        "transfer-image.d.ts": "0ea53f5e39fdc6b05c947068b4019a21938923e3f8e390960257aad4fb636621",
+        "transfer-page.d.ts": "606851f801ea507d54e79fb647eb3a7e4e00833bf61ca2d4eb195da0f88e0f0e",
+        "transfer-target.d.ts": "293a7aa614cd4389fba5c9fabc90b4db76798003f071582b236f99fb1dda8c01",
         "transport.d.ts": "f89fc650320f7496f389f724a1dabb3ee2c3cbed2a1d8fdbca00002e9e383e44",
         "version.d.ts": "11b77ff0388876e8fe45b9e353581715b6ee3b5073cd9c25d601826833d24b4b",
         "web-binding.d.ts": "2ccef759445450f2eef444bca064ec8a719e207d9994e2bd5b6a9804acff27cb",
         "web.d.ts": "07d590e2e6bd8b3976dcbd3cc20d71fcf77122e384d02f87e97571f3765e7d55",
         "webhooks.d.ts": "23b0dba8a0b5bc6505178a8987d5588507206414d783adb8a3b2e4f4493ffd44",
-        "workload.d.ts": "154aedfe022092c37091da8a2f1881dab738bcb6d1adedc9d1f4f90d3b447019"
+        "workload.d.ts": "154aedfe022092c37091da8a2f1881dab738bcb6d1adedc9d1f4f90d3b447019",
+        "writer-transfer.d.ts": "ccd3ca5ceb7337ec69e3627e4931232c2f0ea1f97ab1844062e62f3bd1281b39"
       }
     },
     "@admetos/conformance": {

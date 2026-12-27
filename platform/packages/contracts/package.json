@@ -16,7 +16,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./placement": "./src/placement.ts",
-    "./mcp-wire": "./src/mcp-wire.ts"
+    "./mcp-wire": "./src/mcp-wire.ts",
+    "./writer-transfer": "./src/writer-transfer.ts"
   },
   "files": [
     "dist",
@@ -33,6 +34,10 @@
       "./mcp-wire": {
         "types": "./dist/mcp-wire.d.ts",
         "default": "./dist/mcp-wire.js"
+      },
+      "./writer-transfer": {
+        "types": "./dist/writer-transfer.d.ts",
+        "default": "./dist/writer-transfer.js"
       },
       "./placement": {
         "types": "./dist/placement.d.ts",

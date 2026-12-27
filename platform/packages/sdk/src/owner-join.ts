@@ -8,6 +8,7 @@ import {
 import type { WriterChange } from "./owner-history.js";
 import { classify } from "./owner-rows.js";
 import { storageSchema } from "./sqlite-schema.js";
+import { proof } from "./transfer-facts.js";
 import type { SQLiteConnection as DB } from "./storage.js";
 
 export interface JoinOptions {
@@ -32,12 +33,13 @@ function sameRegion(old: WriterBinding, active: WriterBinding) {
 
 function checkParent(db: DB, pair: WriterPair, target: WriterBinding) {
   const fact = readChange(db, pair.parent, "adm_parent");
-  if (!fact || !("splitVersion" in fact) || count(db, "adm_parent") !== 1 ||
+  if (!fact || !("splitVersion" in fact) ||
       !sameRegion(fact.left, pair.left) || !sameRegion(fact.right, pair.right) ||
       [target.ownerId, pair.right.ownerId].includes(fact.left.ownerId) ||
       [target.ownerId, pair.left.ownerId].includes(fact.right.ownerId)) {
     throw new OwnerUnavailable();
   }
+  proof(db, "adm_parent", fact);
 }
 
 function exact(decision: WriterChange, pair: WriterPair, review: JoinReview): WriterJoin {

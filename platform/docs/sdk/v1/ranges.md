@@ -205,4 +205,6 @@ Use `ownerFor` on `routeApp` and an independently checked `ownsRecord` on `serve
 
 Follow the [offline SQLite procedure](owners.md) for each `splitRange`. Each side must contain a positive number of distinct records. The operator supplies the exact counts and pivot. An exact pivot must be a real record on the right. The transaction rechecks row placement, schedules, shared-row limits and the distinct counts. A repeat must match both review and cut. Only the retained parent decision can authorize recovery of its named descendants under the operator's own controls.
 
+For independent files, supply the same `cut` to [writer transfer v1](transfer.md). The source verifies both counts and any exact pivot after stopping, then checks them again when retiring. Treat a plan or a partially copied interval as private maintenance state. Only the matching permanent decision and the complete sealed file can open a child.
+
 [Verification](verification.md) compares the algorithms, the full synthetic census and the physical experiment. [Reproduce the interval checks](range-checks.md) from the kit without access to live workspaces.

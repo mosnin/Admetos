@@ -7,9 +7,9 @@ import {
 } from "@admetos/contracts";
 import { freezeJson } from "./definition.js";
 import type { RecordAddress } from "./geometry.js";
-import { classify, guard, headerKey, homeBits, type Migration } from "./owner-rows.js";
+import { guard, headerKey, homeBits } from "./owner-rows.js";
 import { RangeBinding, RangeCut, RangeSplit, WriterBinding, WriterSplit, rangeChild } from "./owner-range.js";
-import { compare } from "./range-order.js";
+import { scanSplit } from "./owner-scan.js";
 import { storageSchema } from "./sqlite-schema.js";
 import {
   assertSchema, attach, count, dedicated, insertHead, objects, ownerRows, OwnerUnavailable, readHead, requireJournal, write,
@@ -141,35 +141,14 @@ function target(db: DB, name: Side) {
 }
 
 function copyRows(db: DB, parent: WriterBinding, review: OwnerReview, cut?: RangeCut) {
-  // Canonical array keys and ORDER BY k keep all lifetimes of the same
-  // record adjacent. Count each exact address once, across page boundaries.
-  let previous: RecordAddress | undefined, matched = false;
-  const distinct = { left: 0, right: 0 };
-  const migration: Migration = !cut ? {} : {
-    at: cut.at,
-    record(point, side) {
-      if (previous && !compare(previous, point)) return;
-      previous = point;
-      distinct[side]++;
-      if (!compare(cut.at, point)) matched = true;
-    },
-  };
-  const counts = { parent: count(db, "main") - 1, left: 0, right: 0, shared: 0 };
-  if (counts.parent > review.maxRows) throw new Error("Owner exceeds reviewed row limit");
   const left = target(db, "adm_left"), right = target(db, "adm_right");
-  let seen = 0;
-  for (const { key: k, value, schedule } of ownerRows(db, "main")) {
-    const side = classify(parent, k, value, schedule, migration);
-    if (side === "shared" && ++counts.shared > review.maxSharedRows) throw new Error("Owner exceeds shared row limit");
-    if (side !== "right") { left.copy(k); counts.left++; }
-    if (side !== "left") { right.copy(k); counts.right++; }
-    if (++seen > counts.parent) throw new Error("Inconsistent source ordering");
-  }
-  if (seen !== counts.parent || count(db, "adm_left") !== counts.left || count(db, "adm_right") !== counts.right) {
+  const { counts } = scanSplit(db, parent, review, cut, ({ key }, side) => {
+    if (side !== "right") left.copy(key);
+    if (side !== "left") right.copy(key);
+  });
+  if (count(db, "adm_left") !== counts.left || count(db, "adm_right") !== counts.right) {
     throw new Error("Physical row count mismatch");
   }
-  if (cut && (distinct.left !== cut.leftRecords || distinct.right !== cut.rightRecords ||
-      (cut.at.subject !== undefined && !matched))) throw new Error("Records do not match the reviewed range cut");
   return counts;
 }
 

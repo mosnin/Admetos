@@ -43,7 +43,11 @@ export function requireJournal(db: DB, name: DatabaseName) {
 }
 
 export function write<T>(db: DB, action: () => T): T {
-  db.exec("BEGIN IMMEDIATE");
+  return transaction(db, "BEGIN IMMEDIATE", action);
+}
+
+export function transaction<T>(db: DB, begin: "BEGIN" | "BEGIN IMMEDIATE", action: () => T): T {
+  db.exec(begin);
   try {
     const result = action();
     db.exec("COMMIT");
@@ -64,25 +68,31 @@ export function count(db: DB, name: DatabaseName) {
   return row.n;
 }
 
-/** Reconstruct one file's retained decision. Both sides of a join retain it. */
-export function readChange(db: DB, binding: WriterBinding, name: DatabaseName = "main"): WriterChange | null {
+/** Read one canonical metadata value. Keep the same byte bound across all writer states. */
+export function readMetadata(db: DB, name: DatabaseName, key: string): string {
   const sql = "SELECT v FROM " + name + ".admetos_sdk_v1 WHERE k=? AND queue IS NULL AND at IS NULL" +
     " AND typeof(v)='text' AND length(CAST(v AS BLOB))<=262144 AND instr(v, char(0))=0";
-  const row = db.prepare(sql).all(headerKey)[0] as { v: string } | undefined;
+  const row = db.prepare(sql).all(key)[0] as { v: string } | undefined;
   if (!row) throw new OwnerUnavailable();
+  return row.v;
+}
+
+/** Reconstruct one file's retained decision. Both sides of a join retain it. */
+export function readChange(db: DB, binding: WriterBinding, name: DatabaseName = "main"): WriterChange | null {
+  const valueText = readMetadata(db, name, headerKey);
   const expected = canonicalJson(binding);
-  if (row.v === expected) return null;
+  if (valueText === expected) return null;
   let value: unknown;
-  try { value = JSON.parse(row.v); } catch { throw new OwnerUnavailable(); }
+  try { value = JSON.parse(valueText); } catch { throw new OwnerUnavailable(); }
   if (value && typeof value === "object" && "joinVersion" in value) {
     const read = WriterJoin.safeParse(value);
-    if (!read.success || row.v !== canonicalJson(read.data)) throw new OwnerUnavailable();
+    if (!read.success || valueText !== canonicalJson(read.data)) throw new OwnerUnavailable();
     const { left, right } = read.data.pair;
     if (canonicalJson(left) !== expected && canonicalJson(right) !== expected) throw new OwnerUnavailable();
     return freezeJson(read.data);
   }
   const read = WriterSplit.safeParse(value);
-  if (!read.success || row.v !== canonicalJson(read.data) ||
+  if (!read.success || valueText !== canonicalJson(read.data) ||
       canonicalJson(read.data.parent) !== expected) throw new OwnerUnavailable();
   return freezeJson(read.data);
 }
@@ -150,17 +160,20 @@ export function requireUtf8(db: DB) {
 }
 
 /** Read bounded raw bytes. No implicit replacement of invalid UTF-8 or truncation at NUL. */
-export function* ownerRows(db: DB, from: Source) {
+export function* ownerRows(db: DB, from: Source, after = "", through: string | null = null, pageSize = 32) {
+  if (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 32) throw new RangeError("Invalid owner page size");
   requireUtf8(db);
   const table = from + ".admetos_sdk_v1";
   const page = db.prepare(
     "SELECT substr(CAST(k AS BLOB),1,4097) AS k, substr(CAST(v AS BLOB),1,262145) AS v," +
     " substr(CAST(queue AS BLOB),1,4097) AS q, at, (typeof(k)='text' AND typeof(v)='text'" +
     " AND ((queue IS NULL AND at IS NULL) OR (typeof(queue)='text' AND typeof(at)='integer'))) AS valid" +
-    " FROM " + table + " AS src WHERE src.k>? AND src.k<>? ORDER BY src.k LIMIT 32");
-  let cursor = "";
+    " FROM " + table + " AS src WHERE src.k>? AND src.k<>?" +
+    (through === null ? "" : " AND src.k<=?") + " ORDER BY src.k LIMIT ?");
+  const bounds = through === null ? [headerKey] : [headerKey, through];
+  let cursor = after;
   for (;;) {
-    const batch = page.all(cursor, headerKey) as Raw[];
+    const batch = page.all(cursor, ...bounds, pageSize) as Raw[];
     if (!batch.length) break;
     for (const row of batch) {
       const { k, v, q, at } = row;
@@ -174,5 +187,6 @@ export function* ownerRows(db: DB, from: Source) {
       yield { key, value, schedule, size };
       cursor = key;
     }
+    if (batch.length < pageSize) break;
   }
 }

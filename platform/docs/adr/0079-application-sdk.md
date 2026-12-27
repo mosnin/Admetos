@@ -1,6 +1,6 @@
 # 0079 Application SDK, ordered records and stable placement
 
-**Proposed on 26 December 2026.** Amended 27 December. Design [v1.19](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
+**Proposed on 26 December 2026.** Amended 27 December. Design [v1.20](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
 
 ## Context
 
@@ -63,6 +63,8 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 
 36. **Keep delivery ownership local to Events.** A [webhook send](../sdk/v1/webhooks.md) owns a specific queue entry until it ends or returns to waiting. Share transport calls across eligible subscriptions in one workspace. Recheck authority per delivery. Keep durable inbox markers in the app across transport retries and replays.
 
+37. **Retain one permanent source decision across independent files.** A [writer transfer](../sdk/v1/transfer.md) can seed both destinations during service. Stop the parent and check a complete image for each side. Require two durable seals for this exact attempt before retiring it. Keep one additional proof row beside its ordinary split. A destination must see that permanent decision and verify its own local image before opening. A confirmed cancellation leaves both destinations dormant.
+
 ## Alternatives considered
 
 - A new identity, authorization system or agent runtime would duplicate an existing authority and create different paths for first- and third-party products.
@@ -89,6 +91,8 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 - A single target per filter lost overlapping subscriptions. Sorting every endpoint across a workspace made dense broadcasts more expensive. A planner without explicit index selection sometimes scanned all the retained history after collecting statistics. Two targeted indexes cost space and additional writes.
 
 - Immediate registration can route a signed POST before the receiver has its key. Losing the setup response can leave an active key with no reader. [Prepared delivery](../sdk/v1/registration.md) isolates the offer until the host activates its exact binding. A selector reduces private lookup work to one key per POST. The signature still covers the original payload. Keep a generation on reused installation rows and require it on every new delivery. A host must still prove its own vault visibility, resolve uncertain calls and handle in-flight sends.
+
+- A sealed file cannot distinguish a cancelable stop from a permanent retirement. Reopening after a timeout or accepting a prior stop's promise can create two writers. [The interruption and model checks](../sdk/v1/transfer-checks.md) justify waiting for the exact decision, even when that delays service. A replicated authority would require an additional deployed system and a separate failure model.
 
 ## Consequences and tests
 

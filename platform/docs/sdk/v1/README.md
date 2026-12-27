@@ -1,6 +1,6 @@
 # Admetos application SDK
 
-**Architecture v1.19 · SDK preview 0.9.0 · 27 December 2026**
+**Architecture v1.20 · SDK preview 0.9.0 · 27 December 2026**
 
 An app owns a product decision, its records and its tools. Admetos supplies the workspace, identities, installation, gateway, policy, shared object names and event bus. A person and an authorized agent can use the same tool. Each uses their own identity and permissions.
 
@@ -25,6 +25,7 @@ An app owns a product decision, its records and its tools. Admetos supplies the 
 | Implement the protocol in another runtime | [Application protocol](protocol.md) · [MCP revisions](mcp.md) · [API inventory](api.json) |
 | Decide where to check a person or an agent | [Place membership checks](directory.md) |
 | Size a deployment or change its grouping | [Geometry and capacity](geometry.md) · [Gate demand](demand.md) · [Two layouts](gate-pair.md) · [Capacity over time](history.md) · [Fleet budgets](fleet.md) · [Ordered ranges](ranges.md) · [Physical owners](owners.md) · [Return to fewer writers](contraction.md) |
+| Divide a writer between two independent destinations | [Move a writer](transfer.md) · [Check the costs and recovery](transfer-checks.md) |
 | Check an uncertain save or plan a pilot | [Measure a running app](metrics.md) · [Operations](operations.md) |
 | Understand what was reused and why | [Research and design decisions](research.md) · [ADR 0079](../../adr/0079-application-sdk.md) |
 | Challenge the scale and reliability claims | [Experiments](experiments.md) · [Verification and limitations](verification.md) · [Reproduce placement](range-checks.md) |
@@ -63,6 +64,8 @@ Choose the smallest record that needs a single order. A profile, invoice, note o
 
 The compiled SDK placed **one billion synthetic profiles** in a single workspace across 4,096 groups. The busiest group held 245,818, about 0.69% over the mean. Three SDK runs on two Node versions agreed with an independent implementation. A weighted case needed 1,394 extra splits under its chosen ceiling. A joint review based on 4,096 range reports met both a profile ceiling and an activity ceiling in 6,501 groups.
 
+We put that entire busiest group in one local SQLite writer and [moved its records](transfer-checks.md) to two independent files. After a pre-copy, changing one profile in 64 required resending 3,841 profiles. Each new writer still had to verify all its data, and the source retired permanently before either child could serve.
+
 A second census assigned a billion distinct synthetic workspace labels, one per profile. Under the [example gate limits](demand.md), total work fits 1,000 gates while the busiest cell needs 1,009. The [membership comparison](directory.md) measures a different cost. A well-balanced writer can still need a remote permission check on nearly every read.
 
 When two versions use different prefix groups, [place work during a rollout](gate-pair.md) checks both at once. A three-request example shows why four slots may still be insufficient. A second, billion-unit example shows when a single spare gate helps.
@@ -93,6 +96,7 @@ The three npm packages and the Python caller share one preview version. JavaScri
 | `@admetos/sdk/ranges` | Exact-key routing within homes, ordered load reviews, growth under movement limits and local pressure |
 | `@admetos/sdk/range-pages` | Optional Node maintenance index for a dense, immutable weight source |
 | `@admetos/sdk/owners` | Dedicated SQLite writers, guarded transactions, on-host splits, costed sibling joins and recovery from the original files |
+| `@admetos/sdk/writer-transfer` · `@admetos/contracts/writer-transfer` | Private Node adapter and portable message rules for a split across separate files |
 | `@admetos/sdk/archive` | Offline transfer of current values and deletions, independent approval and observation before activation |
 | `@admetos/sdk/layouts` | Joint capacity review, costs over time, private layout history and forward-only changes |
 | `@admetos/sdk/storage` · `/records` | Transaction port, in-memory fixture, SQLite adapters, versions, complete record views, receipts, `commitLog`, prepared keys and bounded retirement |

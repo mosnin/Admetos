@@ -218,6 +218,40 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  .demand-inputs{grid-template-columns:minmax(0,1fr)}
  #demand-shares b{width:100%}
 }
+#writer-recovery .writer-files{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:.75rem;margin:1.25rem 0}
+.writer-files dd{display:flex;align-items:center;gap:.45rem;font-size:1rem}
+.writer-files dd::before{content:"";height:.625rem;width:.625rem;border:2px solid var(--edge);border-radius:50%;box-sizing:border-box}
+.writer-files dd[data-active="true"]::before{background:var(--accent);border-color:var(--accent)}
+#writer-next,#wc-scenario{color:var(--accent);font-weight:560}
+#writer-explain,#wc-result,#wc-scenario{margin:.375rem 0 0;font-size:.9375rem}
+.writer-steps{display:flex;align-items:center;justify-content:space-between;gap:.35rem;font-size:.8125rem;margin-top:1rem}
+.writer-inputs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.875rem;align-items:end}
+#wc-bars{margin:1.25rem 0}
+#wc-bars .bar-row{grid-template-columns:5.25rem minmax(0,1fr) 7rem}
+#wc-bars .bar-row:first-child .track i{background:var(--edge)}
+#writer-cost .stats{grid-template-columns:1.5fr 1.3fr 1fr 1fr}
+#writer-cost [role=status]{margin-top:1rem}
+#wc-delay[aria-invalid="true"]{border-color:var(--warm)}
+@media(max-width:70rem){
+ .writer-inputs{grid-template-columns:minmax(0,1fr)}
+ #writer-cost .stats{grid-template-columns:1fr 1fr}
+}
+@media(max-width:36rem){
+ #writer-recovery .writer-files{grid-template-columns:1fr;gap:.25rem}
+ .writer-files div{display:flex;align-items:center;justify-content:space-between}
+ .writer-files dd{font-size:.9375rem}
+ .writer-steps button{padding-inline:.5rem}
+ #wc-bars .bar-row{grid-template-columns:1fr auto;gap:.25rem .5rem}
+ #wc-bars .track{grid-column:1/-1;grid-row:2}
+ #writer-cost .stats dd{font-size:1rem}
+}
+@media(max-width:23rem){
+ .writer-steps{font-size:.75rem}
+ .writer-steps button{padding-inline:.4rem;font-size:.75rem}
+}
+@media(forced-colors:active){
+ #wc-bars .bar-row .track i,.writer-files dd[data-active="true"]::before{background:Highlight}
+}
 #pair-review .demand-inputs{grid-template-columns:1.6fr 1fr}
 #pair-help,#pair-change{font-size:.8125rem;color:var(--muted);margin:.625rem 0}
 #pair-chart{margin:1.25rem 0}
@@ -508,8 +542,8 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  #cover h1{font-size:30pt;margin:5mm 0}
  #cover p{font-size:12pt;margin:4mm 0}
  #cover .abstract{max-width:135mm;margin:5mm 0;color:var(--muted)}
- #cover div{display:grid;grid-template-columns:1fr 1fr;gap:.6mm 10mm;counter-reset:chapter;margin:4mm 0;font-size:10pt}
- #cover div a{counter-increment:chapter;display:flex;align-items:center;border-bottom:1px solid var(--line);padding:.7mm 0}
+ #cover div{display:grid;grid-template-columns:1fr 1fr;gap:.35mm 9mm;counter-reset:chapter;margin:3.5mm 0;font-size:9.8pt}
+ #cover div a{counter-increment:chapter;display:flex;align-items:center;border-bottom:1px solid var(--line);padding:.5mm 0}
  #cover div a::before{content:counter(chapter,decimal-leading-zero);font-size:9pt;color:var(--muted);margin-right:4mm}
  #cover div a span{font-size:9pt;color:var(--ink);margin-left:auto;padding-left:2mm}
  #cover .fine{font-size:9pt;color:var(--muted)}
@@ -524,7 +558,9 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  #overview{font-size:9.6pt;line-height:1.35}
  #overview p,#overview li,#overview ol{margin-top:5pt;margin-bottom:5pt}
  #overview table{line-height:1.32}
- #owners{font-size:9.65pt;line-height:1.4}
+ #owners{font-size:9.45pt;line-height:1.33}
+ #owners li{margin:4pt 0}
+ #owners h2{margin:12pt 0 6pt}
  #owners td,#owners th{padding:4pt}
  #overview h2{margin:12pt 0 6pt}
  :is(#geometry,#directory,#owners,#operations,#graph-checks){line-height:1.355}
@@ -542,11 +578,15 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  #decision li{margin:5pt 0}
  #range-checks{line-height:1.47}
  #operations--capacity-before-and-during-a-loss{break-before:page}
- #webhooks{line-height:1.37}
- #webhooks p,#webhooks li{margin-top:5pt;margin-bottom:5pt}
- #webhooks h2{margin:12pt 0 6pt}
+ :is(#quickstart,#registration){line-height:1.38}
+ :is(#quickstart,#registration) h2{margin:13pt 0 6pt}
+ :is(#quickstart,#registration) th,:is(#quickstart,#registration) td{padding:4pt}
+ :is(#quickstart,#registration) .snippet pre{line-height:1.35}
+ #webhooks{line-height:1.34}
+ #webhooks p,#webhooks li{margin-top:4pt;margin-bottom:4pt}
+ #webhooks h2{margin:11pt 0 5pt}
  #webhooks td,#webhooks th{padding:3.5pt}
- #webhooks .snippet{margin:6pt 0;break-inside:avoid}
+ #webhooks .snippet{margin:6pt 0}
  #webhooks .snippet pre{line-height:1.33}
  #gate-pair{line-height:1.40}
  #gate-pair h2{margin:13pt 0 6pt}
@@ -561,8 +601,12 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  #first-read td,#first-read th{padding:3pt}
  #first-read table{line-height:1.32}
  #overview td,#overview th{padding:2.5pt;font-size:8.5pt}
- #verification td,#verification th{padding:4pt}
- #kit{font-size:9.8pt;line-height:1.4}
+ #verification td,#verification th{padding:3.45pt}
+ #verification{line-height:1.375}
+ #verification p,#verification li{margin:5pt 0}
+ #verification .snippet{margin:8pt 0}
+ #kit{font-size:9.6pt;line-height:1.38}
+ #kit .snippet{margin:7pt 0}
  #kit pre{line-height:1.35}
  #kit p,#kit li{margin-top:4pt;margin-bottom:4pt}
  #kit .snippet figcaption{display:none}

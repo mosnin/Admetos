@@ -26,6 +26,7 @@ for (const [name, code, ceiling, portable] of [
   ["discovery", 'export {connectGateway} from "@admetos/sdk/gateway"; export * from "@admetos/sdk/discovery";', 192 * 1024, false],
   ["app", 'export {defineApp,serveApp,routeApp} from "@admetos/sdk/app";', 320 * 1024, false],
   ["subscriptions", 'export {webhookRegistry,webhookLookup} from "@admetos/sdk/subscriptions";', 256 * 1024, false],
+  ["writerTransfer", 'export * from "@admetos/contracts/writer-transfer";', 256 * 1024, false],
   ["agent", 'export {openAgentTurn} from "@admetos/sdk/agent";', 256 * 1024, false],
   ["model", 'export {openModelTurn} from "@admetos/sdk/agent";', 256 * 1024, false],
 ]) {

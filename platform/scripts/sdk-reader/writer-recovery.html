@@ -1,0 +1,20 @@
+<figure id="writer-recovery" class="screen survey" data-squircle aria-label="Replay the three storage processes">
+  <label>Where did the operation stop?
+    <select id="writer-stage" data-squircle></select>
+  </label>
+  <div role="status" aria-atomic="true">
+    <dl class="writer-files">
+      <div><dt>Source</dt><dd id="writer-source"></dd></div>
+      <div><dt>Left file</dt><dd id="writer-left"></dd></div>
+      <div><dt>Right file</dt><dd id="writer-right"></dd></div>
+    </dl>
+    <strong id="writer-next"></strong>
+    <p id="writer-explain"></p>
+  </div>
+  <div class="writer-steps">
+    <button id="writer-back" type="button" data-squircle>← Previous</button>
+    <span id="writer-step"></span>
+    <button id="writer-forward" type="button" data-squircle>Next →</button>
+  </div>
+  <figcaption>Selected moments in the local interruption test. The first attempt is canceled. The second uses two fresh files. “Open” means the binding is installed. Resuming traffic still requires an access and scheduling review.</figcaption>
+</figure>

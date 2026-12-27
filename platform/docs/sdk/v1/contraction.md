@@ -8,6 +8,8 @@ A quiet app may be able to run on one writer again. Start by estimating the cost
 
 In the generated Field Notes app run `npm run test:ranges` on Node 22.13+ or 24. A person and an agent write records at one home. The app separates the records, makes a third edit, drains its outboxes, inspects the files, refuses a zero-byte proposal and returns to **one new file**. The two prior writers and the original root stay retired. The app reads and replays all three receipts. See `ranges.mjs` for the complete example.
 
+If the pair came from [an independent transfer](transfer.md), the retired parent holds the ordinary split and one additional row containing the exact stop. Keep both. The join adapter checks the companion row when present. A join still requires the original parent and both active files to be safely accessible as local SQLite databases together. Bringing them together under one trusted authority needs a separately reviewed procedure.
+
 ## Read the actual split history
 
 A boundary describes where a key belongs. To know whether two writers can reunite, also retain **which split created their spans**. For example, start with A, B, C and D in order. One history divided AB from CD, another divided A from BCD and then BC from D. In the first case AB and CD may join. In the second case only BC may join. Both histories end with the same four visible intervals.

@@ -46,7 +46,7 @@ try {
     }
   };
   const chapters = await page.locator("#chapters a").evaluateAll((items) => items.map((a) => a.hash.slice(1)));
-  assert.equal(chapters.length, 41);
+  assert.equal(chapters.length, 43);
   // All navigation, article cross-references and code controls must point at local resources.
   assert.deepEqual(await page.evaluate(() => {
     const problems = [];
@@ -351,6 +351,62 @@ try {
     if (key === "other job") assert.match(await text("read-explanation"), /3183.*5305.*6,461,956/);
   }
   await page.selectOption("#read-case", "withdrawal before capture");
+  await go("transfer");
+  assert(await page.locator("#writer-back").isDisabled());
+  for (const [step,source,left,right] of [
+    [1,"Stopped","Sealed","Sealed"], [2,"Active","Sealed","Sealed"], [3,"Active","Seeded","Seeded"],
+    [4,"Stopped","Seeded","Seeded"], [5,"Stopped","Sealed","Sealed"], [6,"Committed","Sealed","Sealed"],
+    [7,"Unreachable","Sealed","Sealed"], [8,"Committed","Sealed","Open"], [9,"Committed","Open","Open"],
+  ]) {
+    assert.equal(await text("writer-step"),step+" of 9");
+    assert.deepEqual(await page.locator(".writer-files dd").allTextContents(),[source,left,right]);
+    assert((await text("writer-explain")).length>65);
+    if (step===7) assert.match(await text("writer-next"),/closed/);
+    if (step<9) await page.locator("#writer-forward").click();
+  }
+  assert(await page.locator("#writer-forward").isDisabled());
+  await page.locator("#writer-back").click();
+  assert.equal(await text("writer-step"),"8 of 9");
+  await page.selectOption("#writer-stage","0");
+  assert.equal(await text("writer-step"),"1 of 9");
+  assert.equal(await text("wc-total"),"173,188,708");
+  assert.equal(await text("wc-sent"),"3,841");
+  assert.equal(await text("wc-left"),"959");
+  assert.equal(await text("wc-right"),"961");
+  assert.match(await text("wc-scenario"),/9\.61 s/);
+  await page.selectOption("#wc-links","serial");
+  assert.match(await text("wc-scenario"),/19\.2 s/);
+  for (const entry of ["","-1","2.5","5001"]) {
+    await page.fill("#wc-delay",entry);
+    assert.equal(await page.locator("#wc-delay").getAttribute("aria-invalid"),"true");
+    assert.match(await text("wc-scenario"),/whole number/);
+  }
+  await page.fill("#wc-delay","0");
+  assert.match(await text("wc-scenario"),/take 0 s/);
+  await page.fill("#wc-delay","10");
+  await page.selectOption("#wc-links","parallel");
+  const measuredCases = await page.evaluate(() => {
+    const { assets } = JSON.parse(document.getElementById("materials").textContent);
+    return ["small","peak","grouped","grouped-peak"].flatMap(name => {
+      const trials = JSON.parse(assets["evidence/transfer-"+name+"-node24.json"]).outcomes;
+      return trials.map(row => {
+        const bytes = phase => Object.values(phase.wires).reduce((n,w) => n+w.reply+w.request,0);
+        return { sample:row.profiles+"-"+row.trace, method:(row.seed ? row.strategy ?? "compare" : "cold")+"-"+row.width,
+          cost:[row.initial ? bytes(row.costs.seed) : 0,bytes(row.costs.copy)],
+          sent:Object.values(row.final).reduce((n,w) => n+w.sentRows,0) };
+      });
+    });
+  });
+  assert.equal(measuredCases.length,29);
+  for (const { sample,method,cost,sent } of measuredCases) {
+    await page.selectOption("#wc-case",sample);
+    await page.selectOption("#wc-method",method);
+    assert.deepEqual(await page.locator("#wc-bars .bar-value").allTextContents(),cost.map(n => n.toLocaleString("en-US")+" B"));
+    assert.equal(await text("wc-total"),(cost[0]+cost[1]).toLocaleString("en-US"));
+    assert.equal(await text("wc-sent"),sent.toLocaleString("en-US"));
+  }
+  await page.selectOption("#wc-case","245818-spread");
+  await page.selectOption("#wc-method","reuse-512");
   await go("registration");
   assert.equal(await page.locator("#setup-case option").count(), 12);
   assert.equal(await text("setup-observed"), "active");
@@ -654,7 +710,7 @@ try {
   }
   assert.deepEqual(errors, []);
   assert.deepEqual(accessibility, []);
-  console.log("Verified 15 membership placements, 60 directory comparisons, eleven catalog views, 38 service histories, five gate assignments, four reserve plans on two cuts, sixteen first reads, eight browser outcomes, geometry, capacity controls, joint census map, live interval pricing, archived movement budgets, deployment peaks, six temporal histories, search, copying, types, downloads, history and offline isolation.");
+  console.log("Verified 29 writer workloads, nine recovery steps, 15 membership placements, 60 directory comparisons, eleven catalog views, 38 service histories, five gate assignments, four reserve plans on two cuts, sixteen first reads, eight browser outcomes, geometry, capacity controls, joint census map, live interval pricing, archived movement budgets, deployment peaks, six temporal histories, search, copying, types, downloads, history and offline isolation.");
 } finally {
   await browser.close();
 }

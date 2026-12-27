@@ -34,6 +34,7 @@
     "./messaging": "./src/messaging.ts",
     "./logs": "./src/logs.ts",
     "./owners": "./src/owners.ts",
+    "./writer-transfer": "./src/writer-transfer.ts",
     "./geometry": "./src/geometry.ts",
     "./ranges": "./src/ranges.ts",
     "./range-pages": "./src/range-pages.ts",
@@ -142,6 +143,10 @@
       "./logs": {
         "types": "./dist/logs.d.ts",
         "default": "./dist/logs.js"
+      },
+      "./writer-transfer": {
+        "types": "./dist/writer-transfer.d.ts",
+        "default": "./dist/writer-transfer.js"
       },
       "./owners": {
         "types": "./dist/owners.d.ts",

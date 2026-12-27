@@ -1,0 +1,33 @@
+<figure id="writer-cost" class="screen survey" data-squircle aria-label="Compare the measured copy workloads">
+  <div class="writer-inputs">
+    <label>Records and changes
+      <select id="wc-case" data-squircle></select>
+    </label>
+    <label>Copy method and rows per window
+      <select id="wc-method" data-squircle></select>
+    </label>
+  </div>
+  <div id="wc-bars"></div>
+  <dl class="stats">
+    <div><dt>Both passes, bytes</dt><dd id="wc-total"></dd></div>
+    <div><dt>Rows sent at stop</dt><dd id="wc-sent"></dd></div>
+    <div><dt>Left calls</dt><dd id="wc-left"></dd></div>
+    <div><dt>Right calls</dt><dd id="wc-right"></dd></div>
+  </dl>
+  <div class="writer-inputs">
+    <label>Round trip in ms
+      <input id="wc-delay" type="number" min="0" max="5000" step="1" value="10" required data-squircle>
+    </label>
+    <label>Links during the stopped copy
+      <select id="wc-links" data-squircle>
+        <option value="parallel" selected>Both sides in parallel</option>
+        <option value="serial">One side at a time</option>
+      </select>
+    </label>
+  </div>
+  <div role="status" aria-atomic="true">
+    <p id="wc-result"></p>
+    <p id="wc-scenario"></p>
+  </div>
+  <figcaption>Only combinations measured on both runtimes appear. The bars use one byte scale for all methods in a workload. The scenario prices waiting for replies alone. Data transmission, local work, failures, sealing and opening take additional time.</figcaption>
+</figure>

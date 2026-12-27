@@ -7332,6 +7332,1414 @@
         "digest": "sha256:a2adc7df591a519cbbaa46d105b9456d8d1b52eeb2f4ff6767dd162dd231dc16",
         "recordsDigest": "sha256:476a90fba10fb91a21778c253b881da7775336b7a63b036dd400c640ea44d9bc"
       }
+    },
+    {
+      "name": "two independent transfer slots",
+      "schema": "writer-transfer-plan.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "transferVersion": 1,
+        "parent": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "11111111-2222-4333-8444-555555555555",
+          "prefix": ""
+        },
+        "review": {
+          "reference": "maintenance-5",
+          "maxRows": 50,
+          "maxSharedRows": 4
+        },
+        "left": "22222222-2222-4222-8222-222222222222",
+        "right": "33333333-3333-4333-8333-333333333333",
+        "maxBytes": 4096
+      }
+    },
+    {
+      "name": "unknown transfer version",
+      "schema": "writer-transfer-plan.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "transferVersion": 2,
+        "parent": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "11111111-2222-4333-8444-555555555555",
+          "prefix": ""
+        },
+        "review": {
+          "reference": "maintenance-5",
+          "maxRows": 50,
+          "maxSharedRows": 4
+        },
+        "left": "22222222-2222-4222-8222-222222222222",
+        "right": "33333333-3333-4333-8333-333333333333",
+        "maxBytes": 4096
+      }
+    },
+    {
+      "name": "same slot on both sides",
+      "schema": "writer-transfer-plan.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "transferVersion": 1,
+        "parent": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "11111111-2222-4333-8444-555555555555",
+          "prefix": ""
+        },
+        "review": {
+          "reference": "maintenance-5",
+          "maxRows": 50,
+          "maxSharedRows": 4
+        },
+        "left": "22222222-2222-4222-8222-222222222222",
+        "right": "22222222-2222-4222-8222-222222222222",
+        "maxBytes": 4096
+      }
+    },
+    {
+      "name": "source reused as destination",
+      "schema": "writer-transfer-plan.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "transferVersion": 1,
+        "parent": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "11111111-2222-4333-8444-555555555555",
+          "prefix": ""
+        },
+        "review": {
+          "reference": "maintenance-5",
+          "maxRows": 50,
+          "maxSharedRows": 4
+        },
+        "left": "22222222-2222-4222-8222-222222222222",
+        "right": "11111111-2222-4333-8444-555555555555",
+        "maxBytes": 4096
+      }
+    },
+    {
+      "name": "exact stopped transfer",
+      "schema": "writer-transfer-stop.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "plan": {
+          "transferVersion": 1,
+          "parent": {
+            "ownerVersion": 1,
+            "geometryVersion": 1,
+            "appId": "demo",
+            "treeId": "11111111-2222-4333-8444-555555555555",
+            "ownerId": "11111111-2222-4333-8444-555555555555",
+            "prefix": ""
+          },
+          "review": {
+            "reference": "maintenance-5",
+            "maxRows": 50,
+            "maxSharedRows": 4
+          },
+          "left": "22222222-2222-4222-8222-222222222222",
+          "right": "33333333-3333-4333-8333-333333333333",
+          "maxBytes": 4096
+        },
+        "attempt": "77777777-1234-4333-8444-555555555555",
+        "stoppedAt": "2026-12-26T00:00:00.000Z",
+        "counts": {
+          "parent": 2,
+          "left": 2,
+          "right": 2,
+          "shared": 2
+        },
+        "bytes": 246,
+        "sharedBytes": 246,
+        "left": {
+          "rows": 2,
+          "bytes": 246,
+          "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+        },
+        "right": {
+          "rows": 2,
+          "bytes": 246,
+          "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+        }
+      }
+    },
+    {
+      "name": "stop without attempt",
+      "schema": "writer-transfer-stop.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "plan": {
+          "transferVersion": 1,
+          "parent": {
+            "ownerVersion": 1,
+            "geometryVersion": 1,
+            "appId": "demo",
+            "treeId": "11111111-2222-4333-8444-555555555555",
+            "ownerId": "11111111-2222-4333-8444-555555555555",
+            "prefix": ""
+          },
+          "review": {
+            "reference": "maintenance-5",
+            "maxRows": 50,
+            "maxSharedRows": 4
+          },
+          "left": "22222222-2222-4222-8222-222222222222",
+          "right": "33333333-3333-4333-8333-333333333333",
+          "maxBytes": 4096
+        },
+        "attempt": "",
+        "stoppedAt": "2026-12-26T00:00:00.000Z",
+        "counts": {
+          "parent": 2,
+          "left": 2,
+          "right": 2,
+          "shared": 2
+        },
+        "bytes": 246,
+        "sharedBytes": 246,
+        "left": {
+          "rows": 2,
+          "bytes": 246,
+          "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+        },
+        "right": {
+          "rows": 2,
+          "bytes": 246,
+          "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+        }
+      }
+    },
+    {
+      "name": "stopped byte imbalance",
+      "schema": "writer-transfer-stop.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "plan": {
+          "transferVersion": 1,
+          "parent": {
+            "ownerVersion": 1,
+            "geometryVersion": 1,
+            "appId": "demo",
+            "treeId": "11111111-2222-4333-8444-555555555555",
+            "ownerId": "11111111-2222-4333-8444-555555555555",
+            "prefix": ""
+          },
+          "review": {
+            "reference": "maintenance-5",
+            "maxRows": 50,
+            "maxSharedRows": 4
+          },
+          "left": "22222222-2222-4222-8222-222222222222",
+          "right": "33333333-3333-4333-8333-333333333333",
+          "maxBytes": 4096
+        },
+        "attempt": "77777777-1234-4333-8444-555555555555",
+        "stoppedAt": "2026-12-26T00:00:00.000Z",
+        "counts": {
+          "parent": 2,
+          "left": 2,
+          "right": 2,
+          "shared": 2
+        },
+        "bytes": 246,
+        "sharedBytes": 1,
+        "left": {
+          "rows": 2,
+          "bytes": 246,
+          "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+        },
+        "right": {
+          "rows": 2,
+          "bytes": 246,
+          "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+        }
+      }
+    },
+    {
+      "name": "stopped image over byte cap",
+      "schema": "writer-transfer-stop.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "plan": {
+          "transferVersion": 1,
+          "parent": {
+            "ownerVersion": 1,
+            "geometryVersion": 1,
+            "appId": "demo",
+            "treeId": "11111111-2222-4333-8444-555555555555",
+            "ownerId": "11111111-2222-4333-8444-555555555555",
+            "prefix": ""
+          },
+          "review": {
+            "reference": "maintenance-5",
+            "maxRows": 50,
+            "maxSharedRows": 4
+          },
+          "left": "22222222-2222-4222-8222-222222222222",
+          "right": "33333333-3333-4333-8333-333333333333",
+          "maxBytes": 10
+        },
+        "attempt": "77777777-1234-4333-8444-555555555555",
+        "stoppedAt": "2026-12-26T00:00:00.000Z",
+        "counts": {
+          "parent": 2,
+          "left": 2,
+          "right": 2,
+          "shared": 2
+        },
+        "bytes": 246,
+        "sharedBytes": 246,
+        "left": {
+          "rows": 2,
+          "bytes": 246,
+          "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+        },
+        "right": {
+          "rows": 2,
+          "bytes": 246,
+          "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+        }
+      }
+    },
+    {
+      "name": "shared images with different content",
+      "schema": "writer-transfer-stop.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "plan": {
+          "transferVersion": 1,
+          "parent": {
+            "ownerVersion": 1,
+            "geometryVersion": 1,
+            "appId": "demo",
+            "treeId": "11111111-2222-4333-8444-555555555555",
+            "ownerId": "11111111-2222-4333-8444-555555555555",
+            "prefix": ""
+          },
+          "review": {
+            "reference": "maintenance-5",
+            "maxRows": 50,
+            "maxSharedRows": 4
+          },
+          "left": "22222222-2222-4222-8222-222222222222",
+          "right": "33333333-3333-4333-8333-333333333333",
+          "maxBytes": 4096
+        },
+        "attempt": "77777777-1234-4333-8444-555555555555",
+        "stoppedAt": "2026-12-26T00:00:00.000Z",
+        "counts": {
+          "parent": 2,
+          "left": 2,
+          "right": 2,
+          "shared": 2
+        },
+        "bytes": 246,
+        "sharedBytes": 246,
+        "left": {
+          "rows": 2,
+          "bytes": 246,
+          "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+        },
+        "right": {
+          "rows": 2,
+          "bytes": 246,
+          "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      }
+    },
+    {
+      "name": "start transfer pass",
+      "schema": "writer-transfer-request.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "transferVersion": 1,
+        "slot": "22222222-2222-4222-8222-222222222222",
+        "session": "3f582d3b4c1dc012ac4495691fc5dc902ecca0c3aaa03eea82212468c36a1076",
+        "kind": "start"
+      }
+    },
+    {
+      "name": "compare entire window",
+      "schema": "writer-transfer-request.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "transferVersion": 1,
+        "slot": "22222222-2222-4222-8222-222222222222",
+        "session": "3f582d3b4c1dc012ac4495691fc5dc902ecca0c3aaa03eea82212468c36a1076",
+        "kind": "compare",
+        "window": {
+          "after": "",
+          "through": null,
+          "limit": 512,
+          "scanned": 2,
+          "sourceBytes": 246,
+          "shared": 2,
+          "image": {
+            "rows": 2,
+            "bytes": 246,
+            "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+          }
+        }
+      }
+    },
+    {
+      "name": "request local fingerprints",
+      "schema": "writer-transfer-request.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "transferVersion": 1,
+        "slot": "22222222-2222-4222-8222-222222222222",
+        "session": "3f582d3b4c1dc012ac4495691fc5dc902ecca0c3aaa03eea82212468c36a1076",
+        "kind": "match",
+        "window": {
+          "after": "",
+          "through": null,
+          "limit": 512,
+          "scanned": 2,
+          "sourceBytes": 246,
+          "shared": 2,
+          "image": {
+            "rows": 2,
+            "bytes": 246,
+            "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+          }
+        }
+      }
+    },
+    {
+      "name": "replace complete writer window",
+      "schema": "writer-transfer-request.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "transferVersion": 1,
+        "slot": "22222222-2222-4222-8222-222222222222",
+        "session": "3f582d3b4c1dc012ac4495691fc5dc902ecca0c3aaa03eea82212468c36a1076",
+        "kind": "replace",
+        "window": {
+          "after": "",
+          "through": null,
+          "limit": 512,
+          "scanned": 2,
+          "sourceBytes": 246,
+          "shared": 2,
+          "image": {
+            "rows": 2,
+            "bytes": 246,
+            "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+          }
+        },
+        "rows": [
+          [
+            "[\"admetos\",1,\"agent\",\"demo\",\"org_example1\",\"agt_00000001\"]",
+            "withdrawn · 東京",
+            null,
+            null
+          ],
+          [
+            "[\"admetos\",1,\"member\",\"demo\",\"org_example1\",\"usr_00000001\"]",
+            "{\"installationId\":\"i\",\"role\":null,\"teams\":[],\"erased\":true,\"validFrom\":1}",
+            "[\"admetos\",1,\"person-erasure\",\"demo\"]",
+            0
+          ]
+        ]
+      }
+    },
+    {
+      "name": "reuse one erasure schedule",
+      "schema": "writer-transfer-request.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "transferVersion": 1,
+        "slot": "22222222-2222-4222-8222-222222222222",
+        "session": "3f582d3b4c1dc012ac4495691fc5dc902ecca0c3aaa03eea82212468c36a1076",
+        "kind": "patch",
+        "window": {
+          "after": "",
+          "through": null,
+          "limit": 512,
+          "scanned": 2,
+          "sourceBytes": 246,
+          "shared": 2,
+          "image": {
+            "rows": 2,
+            "bytes": 246,
+            "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+          }
+        },
+        "rows": [
+          [
+            "[\"admetos\",1,\"agent\",\"demo\",\"org_example1\",\"agt_00000001\"]",
+            "withdrawn · 東京",
+            null,
+            null
+          ],
+          1
+        ]
+      }
+    },
+    {
+      "name": "request durable transfer promise",
+      "schema": "writer-transfer-request.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "transferVersion": 1,
+        "slot": "22222222-2222-4222-8222-222222222222",
+        "session": "3f582d3b4c1dc012ac4495691fc5dc902ecca0c3aaa03eea82212468c36a1076",
+        "kind": "seal"
+      }
+    },
+    {
+      "name": "unknown transfer command",
+      "schema": "writer-transfer-request.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "transferVersion": 1,
+        "slot": "22222222-2222-4222-8222-222222222222",
+        "session": "3f582d3b4c1dc012ac4495691fc5dc902ecca0c3aaa03eea82212468c36a1076",
+        "kind": "serve"
+      }
+    },
+    {
+      "name": "transfer frame too wide",
+      "schema": "writer-transfer-request.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "transferVersion": 1,
+        "slot": "22222222-2222-4222-8222-222222222222",
+        "session": "3f582d3b4c1dc012ac4495691fc5dc902ecca0c3aaa03eea82212468c36a1076",
+        "kind": "patch",
+        "window": {
+          "after": "",
+          "through": null,
+          "limit": 1025,
+          "scanned": 2,
+          "sourceBytes": 246,
+          "shared": 2,
+          "image": {
+            "rows": 2,
+            "bytes": 246,
+            "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+          }
+        },
+        "rows": [
+          [
+            "[\"admetos\",1,\"agent\",\"demo\",\"org_example1\",\"agt_00000001\"]",
+            "withdrawn · 東京",
+            null,
+            null
+          ],
+          1
+        ]
+      }
+    },
+    {
+      "name": "unordered local references",
+      "schema": "writer-transfer-request.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "transferVersion": 1,
+        "slot": "22222222-2222-4222-8222-222222222222",
+        "session": "3f582d3b4c1dc012ac4495691fc5dc902ecca0c3aaa03eea82212468c36a1076",
+        "kind": "patch",
+        "window": {
+          "after": "",
+          "through": null,
+          "limit": 512,
+          "scanned": 2,
+          "sourceBytes": 246,
+          "shared": 2,
+          "image": {
+            "rows": 2,
+            "bytes": 246,
+            "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+          }
+        },
+        "rows": [
+          1,
+          0
+        ]
+      }
+    },
+    {
+      "name": "omitted tuple",
+      "schema": "writer-transfer-request.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "transferVersion": 1,
+        "slot": "22222222-2222-4222-8222-222222222222",
+        "session": "3f582d3b4c1dc012ac4495691fc5dc902ecca0c3aaa03eea82212468c36a1076",
+        "kind": "patch",
+        "window": {
+          "after": "",
+          "through": null,
+          "limit": 512,
+          "scanned": 2,
+          "sourceBytes": 246,
+          "shared": 2,
+          "image": {
+            "rows": 2,
+            "bytes": 246,
+            "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+          }
+        },
+        "rows": [
+          [
+            "[\"admetos\",1,\"agent\",\"demo\",\"org_example1\",\"agt_00000001\"]",
+            "withdrawn · 東京",
+            null,
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "schedule without time",
+      "schema": "writer-transfer-request.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "transferVersion": 1,
+        "slot": "22222222-2222-4222-8222-222222222222",
+        "session": "3f582d3b4c1dc012ac4495691fc5dc902ecca0c3aaa03eea82212468c36a1076",
+        "kind": "replace",
+        "window": {
+          "after": "",
+          "through": null,
+          "limit": 512,
+          "scanned": 2,
+          "sourceBytes": 246,
+          "shared": 2,
+          "image": {
+            "rows": 2,
+            "bytes": 246,
+            "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+          }
+        },
+        "rows": [
+          [
+            "[\"admetos\",1,\"agent\",\"demo\",\"org_example1\",\"agt_00000001\"]",
+            "withdrawn · 東京",
+            null,
+            null
+          ],
+          [
+            "[\"admetos\",1,\"member\",\"demo\",\"org_example1\",\"usr_00000001\"]",
+            "{\"installationId\":\"i\",\"role\":null,\"teams\":[],\"erased\":true,\"validFrom\":1}",
+            "[\"admetos\",1,\"person-erasure\",\"demo\"]",
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "reverse source window",
+      "schema": "writer-transfer-request.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "transferVersion": 1,
+        "slot": "22222222-2222-4222-8222-222222222222",
+        "session": "3f582d3b4c1dc012ac4495691fc5dc902ecca0c3aaa03eea82212468c36a1076",
+        "kind": "patch",
+        "window": {
+          "after": "zz",
+          "through": "a",
+          "limit": 512,
+          "scanned": 2,
+          "sourceBytes": 246,
+          "shared": 2,
+          "image": {
+            "rows": 2,
+            "bytes": 246,
+            "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+          }
+        },
+        "rows": [
+          [
+            "[\"admetos\",1,\"agent\",\"demo\",\"org_example1\",\"agt_00000001\"]",
+            "withdrawn · 東京",
+            null,
+            null
+          ],
+          1
+        ]
+      }
+    },
+    {
+      "name": "overfull source window",
+      "schema": "writer-transfer-request.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "transferVersion": 1,
+        "slot": "22222222-2222-4222-8222-222222222222",
+        "session": "3f582d3b4c1dc012ac4495691fc5dc902ecca0c3aaa03eea82212468c36a1076",
+        "kind": "patch",
+        "window": {
+          "after": "",
+          "through": null,
+          "limit": 512,
+          "scanned": 1,
+          "sourceBytes": 246,
+          "shared": 2,
+          "image": {
+            "rows": 2,
+            "bytes": 246,
+            "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+          }
+        },
+        "rows": [
+          [
+            "[\"admetos\",1,\"agent\",\"demo\",\"org_example1\",\"agt_00000001\"]",
+            "withdrawn · 東京",
+            null,
+            null
+          ],
+          1
+        ]
+      }
+    },
+    {
+      "name": "one omitted source row without bytes",
+      "schema": "writer-transfer-request.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "transferVersion": 1,
+        "slot": "22222222-2222-4222-8222-222222222222",
+        "session": "3f582d3b4c1dc012ac4495691fc5dc902ecca0c3aaa03eea82212468c36a1076",
+        "kind": "patch",
+        "window": {
+          "after": "",
+          "through": null,
+          "limit": 512,
+          "scanned": 3,
+          "sourceBytes": 246,
+          "shared": 2,
+          "image": {
+            "rows": 2,
+            "bytes": 246,
+            "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+          }
+        },
+        "rows": [
+          [
+            "[\"admetos\",1,\"agent\",\"demo\",\"org_example1\",\"agt_00000001\"]",
+            "withdrawn · 東京",
+            null,
+            null
+          ],
+          1
+        ]
+      }
+    },
+    {
+      "name": "extra byte in full replacement",
+      "schema": "writer-transfer-request.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "transferVersion": 1,
+        "slot": "22222222-2222-4222-8222-222222222222",
+        "session": "3f582d3b4c1dc012ac4495691fc5dc902ecca0c3aaa03eea82212468c36a1076",
+        "kind": "replace",
+        "window": {
+          "after": "",
+          "through": null,
+          "limit": 512,
+          "scanned": 2,
+          "sourceBytes": 246,
+          "shared": 2,
+          "image": {
+            "rows": 2,
+            "bytes": 246,
+            "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+          }
+        },
+        "rows": [
+          [
+            "[\"admetos\",1,\"agent\",\"demo\",\"org_example1\",\"agt_00000001\"]",
+            "withdrawn · 東京!",
+            null,
+            null
+          ],
+          [
+            "[\"admetos\",1,\"member\",\"demo\",\"org_example1\",\"usr_00000001\"]",
+            "{\"installationId\":\"i\",\"role\":null,\"teams\":[],\"erased\":true,\"validFrom\":1}",
+            "[\"admetos\",1,\"person-erasure\",\"demo\"]",
+            0
+          ]
+        ]
+      }
+    },
+    {
+      "name": "writer transfer progress",
+      "schema": "writer-transfer-reply.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "transferVersion": 1,
+        "slot": "22222222-2222-4222-8222-222222222222",
+        "session": "3f582d3b4c1dc012ac4495691fc5dc902ecca0c3aaa03eea82212468c36a1076",
+        "kind": "position",
+        "seeded": true,
+        "cursor": {
+          "after": null,
+          "scanned": 2,
+          "shared": 2,
+          "rows": 2,
+          "bytes": 246,
+          "sourceBytes": 246
+        }
+      }
+    },
+    {
+      "name": "prior writer fingerprints",
+      "schema": "writer-transfer-reply.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "transferVersion": 1,
+        "slot": "22222222-2222-4222-8222-222222222222",
+        "session": "3f582d3b4c1dc012ac4495691fc5dc902ecca0c3aaa03eea82212468c36a1076",
+        "kind": "basis",
+        "references": [
+          "EFrq0uaLEN4OjdUvre4glsQfICf3mu6Breq2129Pyxw",
+          "kT3qbYkd8EsoZMPPYO4P3UJ3ND2wENGITyYXvBpkM20"
+        ]
+      }
+    },
+    {
+      "name": "destination promise",
+      "schema": "writer-transfer-reply.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "transferVersion": 1,
+        "slot": "22222222-2222-4222-8222-222222222222",
+        "session": "3f582d3b4c1dc012ac4495691fc5dc902ecca0c3aaa03eea82212468c36a1076",
+        "kind": "sealed"
+      }
+    },
+    {
+      "name": "unknown promise status",
+      "schema": "writer-transfer-reply.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "transferVersion": 1,
+        "slot": "22222222-2222-4222-8222-222222222222",
+        "session": "3f582d3b4c1dc012ac4495691fc5dc902ecca0c3aaa03eea82212468c36a1076",
+        "kind": "ready"
+      }
+    },
+    {
+      "name": "inconsistent copy position",
+      "schema": "writer-transfer-reply.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "transferVersion": 1,
+        "slot": "22222222-2222-4222-8222-222222222222",
+        "session": "3f582d3b4c1dc012ac4495691fc5dc902ecca0c3aaa03eea82212468c36a1076",
+        "kind": "position",
+        "seeded": true,
+        "cursor": {
+          "after": null,
+          "scanned": 0,
+          "shared": 2,
+          "rows": 2,
+          "bytes": 246,
+          "sourceBytes": 246
+        }
+      }
+    },
+    {
+      "name": "all rows without all bytes",
+      "schema": "writer-transfer-reply.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "transferVersion": 1,
+        "slot": "22222222-2222-4222-8222-222222222222",
+        "session": "3f582d3b4c1dc012ac4495691fc5dc902ecca0c3aaa03eea82212468c36a1076",
+        "kind": "position",
+        "seeded": true,
+        "cursor": {
+          "after": null,
+          "scanned": 2,
+          "shared": 2,
+          "rows": 2,
+          "bytes": 245,
+          "sourceBytes": 246
+        }
+      }
+    },
+    {
+      "name": "repeated previous tuple",
+      "schema": "writer-transfer-reply.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "transferVersion": 1,
+        "slot": "22222222-2222-4222-8222-222222222222",
+        "session": "3f582d3b4c1dc012ac4495691fc5dc902ecca0c3aaa03eea82212468c36a1076",
+        "kind": "basis",
+        "references": [
+          "EFrq0uaLEN4OjdUvre4glsQfICf3mu6Breq2129Pyxw",
+          "EFrq0uaLEN4OjdUvre4glsQfICf3mu6Breq2129Pyxw"
+        ]
+      }
+    },
+    {
+      "name": "writer still active",
+      "schema": "writer-transfer-state.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "state": "active",
+        "binding": {
+          "ownerVersion": 1,
+          "geometryVersion": 1,
+          "appId": "demo",
+          "treeId": "11111111-2222-4333-8444-555555555555",
+          "ownerId": "11111111-2222-4333-8444-555555555555",
+          "prefix": ""
+        }
+      }
+    },
+    {
+      "name": "writer temporarily stopped",
+      "schema": "writer-transfer-state.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "state": "stopped",
+        "transfer": {
+          "plan": {
+            "transferVersion": 1,
+            "parent": {
+              "ownerVersion": 1,
+              "geometryVersion": 1,
+              "appId": "demo",
+              "treeId": "11111111-2222-4333-8444-555555555555",
+              "ownerId": "11111111-2222-4333-8444-555555555555",
+              "prefix": ""
+            },
+            "review": {
+              "reference": "maintenance-5",
+              "maxRows": 50,
+              "maxSharedRows": 4
+            },
+            "left": "22222222-2222-4222-8222-222222222222",
+            "right": "33333333-3333-4333-8333-333333333333",
+            "maxBytes": 4096
+          },
+          "attempt": "77777777-1234-4333-8444-555555555555",
+          "stoppedAt": "2026-12-26T00:00:00.000Z",
+          "counts": {
+            "parent": 2,
+            "left": 2,
+            "right": 2,
+            "shared": 2
+          },
+          "bytes": 246,
+          "sharedBytes": 246,
+          "left": {
+            "rows": 2,
+            "bytes": 246,
+            "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+          },
+          "right": {
+            "rows": 2,
+            "bytes": 246,
+            "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+          }
+        }
+      }
+    },
+    {
+      "name": "writer transfer committed",
+      "schema": "writer-transfer-state.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "state": "committed",
+        "transfer": {
+          "plan": {
+            "transferVersion": 1,
+            "parent": {
+              "ownerVersion": 1,
+              "geometryVersion": 1,
+              "appId": "demo",
+              "treeId": "11111111-2222-4333-8444-555555555555",
+              "ownerId": "11111111-2222-4333-8444-555555555555",
+              "prefix": ""
+            },
+            "review": {
+              "reference": "maintenance-5",
+              "maxRows": 50,
+              "maxSharedRows": 4
+            },
+            "left": "22222222-2222-4222-8222-222222222222",
+            "right": "33333333-3333-4333-8333-333333333333",
+            "maxBytes": 4096
+          },
+          "attempt": "77777777-1234-4333-8444-555555555555",
+          "stoppedAt": "2026-12-26T00:00:00.000Z",
+          "counts": {
+            "parent": 2,
+            "left": 2,
+            "right": 2,
+            "shared": 2
+          },
+          "bytes": 246,
+          "sharedBytes": 246,
+          "left": {
+            "rows": 2,
+            "bytes": 246,
+            "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+          },
+          "right": {
+            "rows": 2,
+            "bytes": 246,
+            "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+          }
+        },
+        "decision": {
+          "splitVersion": 1,
+          "parent": {
+            "ownerVersion": 1,
+            "geometryVersion": 1,
+            "appId": "demo",
+            "treeId": "11111111-2222-4333-8444-555555555555",
+            "ownerId": "11111111-2222-4333-8444-555555555555",
+            "prefix": ""
+          },
+          "left": {
+            "ownerVersion": 1,
+            "geometryVersion": 1,
+            "appId": "demo",
+            "treeId": "11111111-2222-4333-8444-555555555555",
+            "ownerId": "22222222-2222-4222-8222-222222222222",
+            "prefix": "0"
+          },
+          "right": {
+            "ownerVersion": 1,
+            "geometryVersion": 1,
+            "appId": "demo",
+            "treeId": "11111111-2222-4333-8444-555555555555",
+            "ownerId": "33333333-3333-4333-8333-333333333333",
+            "prefix": "1"
+          },
+          "review": {
+            "reference": "maintenance-5",
+            "maxRows": 50,
+            "maxSharedRows": 4
+          },
+          "recordedAt": "2026-12-26T00:00:00.000Z",
+          "counts": {
+            "parent": 2,
+            "left": 2,
+            "right": 2,
+            "shared": 2
+          }
+        }
+      }
+    },
+    {
+      "name": "different well-formed transfer attempt",
+      "schema": "writer-transfer-state.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "state": "committed",
+        "decision": {
+          "splitVersion": 1,
+          "parent": {
+            "ownerVersion": 1,
+            "geometryVersion": 1,
+            "appId": "demo",
+            "treeId": "11111111-2222-4333-8444-555555555555",
+            "ownerId": "11111111-2222-4333-8444-555555555555",
+            "prefix": ""
+          },
+          "left": {
+            "ownerVersion": 1,
+            "geometryVersion": 1,
+            "appId": "demo",
+            "treeId": "11111111-2222-4333-8444-555555555555",
+            "ownerId": "22222222-2222-4222-8222-222222222222",
+            "prefix": "0"
+          },
+          "right": {
+            "ownerVersion": 1,
+            "geometryVersion": 1,
+            "appId": "demo",
+            "treeId": "11111111-2222-4333-8444-555555555555",
+            "ownerId": "33333333-3333-4333-8333-333333333333",
+            "prefix": "1"
+          },
+          "review": {
+            "reference": "maintenance-5",
+            "maxRows": 50,
+            "maxSharedRows": 4
+          },
+          "recordedAt": "2026-12-26T00:00:00.000Z",
+          "counts": {
+            "parent": 2,
+            "left": 2,
+            "right": 2,
+            "shared": 2
+          }
+        },
+        "transfer": {
+          "plan": {
+            "transferVersion": 1,
+            "parent": {
+              "ownerVersion": 1,
+              "geometryVersion": 1,
+              "appId": "demo",
+              "treeId": "11111111-2222-4333-8444-555555555555",
+              "ownerId": "11111111-2222-4333-8444-555555555555",
+              "prefix": ""
+            },
+            "review": {
+              "reference": "maintenance-5",
+              "maxRows": 50,
+              "maxSharedRows": 4
+            },
+            "left": "22222222-2222-4222-8222-222222222222",
+            "right": "33333333-3333-4333-8333-333333333333",
+            "maxBytes": 4096
+          },
+          "attempt": "88888888-1234-4333-8444-555555555555",
+          "stoppedAt": "2026-12-26T00:00:00.000Z",
+          "counts": {
+            "parent": 2,
+            "left": 2,
+            "right": 2,
+            "shared": 2
+          },
+          "bytes": 246,
+          "sharedBytes": 246,
+          "left": {
+            "rows": 2,
+            "bytes": 246,
+            "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+          },
+          "right": {
+            "rows": 2,
+            "bytes": 246,
+            "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+          }
+        }
+      }
+    },
+    {
+      "name": "separate local writer retirement",
+      "schema": "writer-transfer-state.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "state": "retired",
+        "decision": {
+          "splitVersion": 1,
+          "parent": {
+            "ownerVersion": 1,
+            "geometryVersion": 1,
+            "appId": "demo",
+            "treeId": "11111111-2222-4333-8444-555555555555",
+            "ownerId": "11111111-2222-4333-8444-555555555555",
+            "prefix": ""
+          },
+          "left": {
+            "ownerVersion": 1,
+            "geometryVersion": 1,
+            "appId": "demo",
+            "treeId": "11111111-2222-4333-8444-555555555555",
+            "ownerId": "22222222-2222-4222-8222-222222222222",
+            "prefix": "0"
+          },
+          "right": {
+            "ownerVersion": 1,
+            "geometryVersion": 1,
+            "appId": "demo",
+            "treeId": "11111111-2222-4333-8444-555555555555",
+            "ownerId": "33333333-3333-4333-8333-333333333333",
+            "prefix": "1"
+          },
+          "review": {
+            "reference": "maintenance-5",
+            "maxRows": 50,
+            "maxSharedRows": 4
+          },
+          "recordedAt": "2026-12-26T00:00:00.000Z",
+          "counts": {
+            "parent": 2,
+            "left": 2,
+            "right": 2,
+            "shared": 2
+          }
+        }
+      }
+    },
+    {
+      "name": "commit without retained transfer",
+      "schema": "writer-transfer-state.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "state": "committed",
+        "decision": {
+          "splitVersion": 1,
+          "parent": {
+            "ownerVersion": 1,
+            "geometryVersion": 1,
+            "appId": "demo",
+            "treeId": "11111111-2222-4333-8444-555555555555",
+            "ownerId": "11111111-2222-4333-8444-555555555555",
+            "prefix": ""
+          },
+          "left": {
+            "ownerVersion": 1,
+            "geometryVersion": 1,
+            "appId": "demo",
+            "treeId": "11111111-2222-4333-8444-555555555555",
+            "ownerId": "22222222-2222-4222-8222-222222222222",
+            "prefix": "0"
+          },
+          "right": {
+            "ownerVersion": 1,
+            "geometryVersion": 1,
+            "appId": "demo",
+            "treeId": "11111111-2222-4333-8444-555555555555",
+            "ownerId": "33333333-3333-4333-8333-333333333333",
+            "prefix": "1"
+          },
+          "review": {
+            "reference": "maintenance-5",
+            "maxRows": 50,
+            "maxSharedRows": 4
+          },
+          "recordedAt": "2026-12-26T00:00:00.000Z",
+          "counts": {
+            "parent": 2,
+            "left": 2,
+            "right": 2,
+            "shared": 2
+          }
+        }
+      }
+    },
+    {
+      "name": "committed under different review",
+      "schema": "writer-transfer-state.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "state": "committed",
+        "transfer": {
+          "plan": {
+            "transferVersion": 1,
+            "parent": {
+              "ownerVersion": 1,
+              "geometryVersion": 1,
+              "appId": "demo",
+              "treeId": "11111111-2222-4333-8444-555555555555",
+              "ownerId": "11111111-2222-4333-8444-555555555555",
+              "prefix": ""
+            },
+            "review": {
+              "reference": "maintenance-5",
+              "maxRows": 50,
+              "maxSharedRows": 4
+            },
+            "left": "22222222-2222-4222-8222-222222222222",
+            "right": "33333333-3333-4333-8333-333333333333",
+            "maxBytes": 4096
+          },
+          "attempt": "77777777-1234-4333-8444-555555555555",
+          "stoppedAt": "2026-12-26T00:00:00.000Z",
+          "counts": {
+            "parent": 2,
+            "left": 2,
+            "right": 2,
+            "shared": 2
+          },
+          "bytes": 246,
+          "sharedBytes": 246,
+          "left": {
+            "rows": 2,
+            "bytes": 246,
+            "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+          },
+          "right": {
+            "rows": 2,
+            "bytes": 246,
+            "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+          }
+        },
+        "decision": {
+          "splitVersion": 1,
+          "parent": {
+            "ownerVersion": 1,
+            "geometryVersion": 1,
+            "appId": "demo",
+            "treeId": "11111111-2222-4333-8444-555555555555",
+            "ownerId": "11111111-2222-4333-8444-555555555555",
+            "prefix": ""
+          },
+          "left": {
+            "ownerVersion": 1,
+            "geometryVersion": 1,
+            "appId": "demo",
+            "treeId": "11111111-2222-4333-8444-555555555555",
+            "ownerId": "22222222-2222-4222-8222-222222222222",
+            "prefix": "0"
+          },
+          "right": {
+            "ownerVersion": 1,
+            "geometryVersion": 1,
+            "appId": "demo",
+            "treeId": "11111111-2222-4333-8444-555555555555",
+            "ownerId": "33333333-3333-4333-8333-333333333333",
+            "prefix": "1"
+          },
+          "review": {
+            "reference": "other",
+            "maxRows": 50,
+            "maxSharedRows": 4
+          },
+          "recordedAt": "2026-12-26T00:00:00.000Z",
+          "counts": {
+            "parent": 2,
+            "left": 2,
+            "right": 2,
+            "shared": 2
+          }
+        }
+      }
+    },
+    {
+      "name": "committed to a different file",
+      "schema": "writer-transfer-state.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "state": "committed",
+        "transfer": {
+          "plan": {
+            "transferVersion": 1,
+            "parent": {
+              "ownerVersion": 1,
+              "geometryVersion": 1,
+              "appId": "demo",
+              "treeId": "11111111-2222-4333-8444-555555555555",
+              "ownerId": "11111111-2222-4333-8444-555555555555",
+              "prefix": ""
+            },
+            "review": {
+              "reference": "maintenance-5",
+              "maxRows": 50,
+              "maxSharedRows": 4
+            },
+            "left": "22222222-2222-4222-8222-222222222222",
+            "right": "33333333-3333-4333-8333-333333333333",
+            "maxBytes": 4096
+          },
+          "attempt": "77777777-1234-4333-8444-555555555555",
+          "stoppedAt": "2026-12-26T00:00:00.000Z",
+          "counts": {
+            "parent": 2,
+            "left": 2,
+            "right": 2,
+            "shared": 2
+          },
+          "bytes": 246,
+          "sharedBytes": 246,
+          "left": {
+            "rows": 2,
+            "bytes": 246,
+            "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+          },
+          "right": {
+            "rows": 2,
+            "bytes": 246,
+            "sha256": "4a8fb7c4fd678a45f18a27f2279c361e9533faec9893ba339a0b9feebf7bfe08"
+          }
+        },
+        "decision": {
+          "splitVersion": 1,
+          "parent": {
+            "ownerVersion": 1,
+            "geometryVersion": 1,
+            "appId": "demo",
+            "treeId": "11111111-2222-4333-8444-555555555555",
+            "ownerId": "11111111-2222-4333-8444-555555555555",
+            "prefix": ""
+          },
+          "left": {
+            "ownerVersion": 1,
+            "geometryVersion": 1,
+            "appId": "demo",
+            "treeId": "11111111-2222-4333-8444-555555555555",
+            "ownerId": "22222222-2222-4222-8222-222222222222",
+            "prefix": "0"
+          },
+          "right": {
+            "ownerVersion": 1,
+            "geometryVersion": 1,
+            "appId": "demo",
+            "treeId": "11111111-2222-4333-8444-555555555555",
+            "ownerId": "88888888-1234-4333-8444-555555555555",
+            "prefix": "1"
+          },
+          "review": {
+            "reference": "maintenance-5",
+            "maxRows": 50,
+            "maxSharedRows": 4
+          },
+          "recordedAt": "2026-12-26T00:00:00.000Z",
+          "counts": {
+            "parent": 2,
+            "left": 2,
+            "right": 2,
+            "shared": 2
+          }
+        }
+      }
     }
   ],
   "json": [
