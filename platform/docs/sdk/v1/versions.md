@@ -449,6 +449,18 @@ The [service observations](verification.md) extend the 1.11 decision record. The
 | `fb2f03c` | Add the private catalog review and directional checks. |
 | `b301ac6` | Compare eleven catalogs through the installed CLI and library and retain totals across runtimes. |
 
+### Message recovery on 1.12
+
+This amendment adds a local `demo:inbox` to new Field Notes projects. Existing installations keep their contract and permissions. To adopt, copy `src/mailbox.ts`, confirm that the authorized source can mark separately and test with a disposable local store. Stop and reconcile the old reader before allowing another to process its backlog. On rollback, preserve markers and local effects through the redelivery horizon. A reader that ignores existing markers can repeat committed work.
+
+| Checkpoint | Change and reason |
+|---|---|
+| `0c11926` | Publish the migration guide and caller-view exercise for 1.12. |
+| `27d6da0` | Specify the consuming read and two independent acknowledgment channels. |
+| `b66c60e` | Recheck the 54 placement windows against independently rebuilt inputs on both runtimes. |
+| `9286c54` | Review the two Messaging declarations and record what a second observation can recover. |
+| `09d42d4` | Demonstrate a single local commit across interruption, restart and overlapping readers. |
+
 ## Graduation criteria
 
 Before external distribution, have the platform and product owners approve the protocol and authority boundaries, resolve the package publishing identity, establish a release and deprecation policy, and pass an independently built integration. Test migration and rollback on data with unresolved effects. Demonstrate revocation and erasure including replicas and backups. Run a production-shaped deployment under realistic skew, partial failure and cost limits with published objectives and on-call ownership. Extend the reference only where the evidence calls for it.

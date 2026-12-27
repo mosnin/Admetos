@@ -26,7 +26,7 @@ async function inspect(path, template) {
     });
     const [output] = Object.values(product.metafile.outputs);
     assert.equal(output.imports.length, 0);
-    const excluded = ["smoke.js", "local.js", "local-web.js"];
+    const excluded = ["smoke.js", "local.js", "local-web.js", "mailbox.js"];
     if (name !== "server") excluded.push("server.js");
     const inputs = new Set(Object.keys(output.inputs).map(file => resolve(file)));
     for (const file of excluded) assert(!inputs.has(join(root, "dist", file)), file);

@@ -75,3 +75,27 @@ Expect `receipt` and `save` to be unseen and `get` to need `outputShape`. The re
 | `handlers` | The product checks current access at use, returns the promised success or error shape, and commits any effect with its evidence. |
 
 For a read-only tool record why mutation checks do not apply. For a write rehearse a [lost reply](operations.md). Compare [five existing products](verification.md) to see where descriptor information typically runs out.
+
+## When a read consumes its input
+
+Check whether a read can be repeated after a lost reply. Messaging's `inbox` has `effect: "read"`. Its description says it marks messages read. Losing the reply can lose the caller's only view of the message in that inbox. A later empty result cannot establish that the earlier list was empty. Keep that outcome open and never tell an agent that another call will retrieve the original page.
+
+| Authorized reader | Service behavior | Implication for an app |
+|---|---|---|
+| Agent through the MCP gateway | The service marks the selected messages before returning them | Treat a missing response as uncertain. Keep the one-call contract explicit. |
+| Installed product with its own Messaging grant | Read and acknowledge its own destination separately | Commit the local reduction before marking the exact id. |
+| Agent layer for a resident it hosts | The host can read and acknowledge that resident's messages separately | Use the same local ordering in the authorized host. Keep each resident's destination distinct. |
+
+A product cannot read for an agent. An ordinary agent grant does not grant access to the hosted layer. Never substitute one destination for another to recover a missing message.
+
+Run `npm run demo:inbox` from an installed Field Notes project. This local example uses no Messaging service or grant. First the request to acknowledge an item never arrives. After SQLite restarts, the same item returns. The worker sees the committed marker and issues only an acknowledgement. Its reply goes missing. The next inbox is empty and the **local** result is still present exactly once.
+
+When adapting `src/mailbox.ts` to a destination with explicit acknowledgements, keep all of these conditions.
+
+- Bind the source and workspace together in trusted host code. Use a separately authorized, time-limited client. The host manages deadlines for each transport call. The example checks cancellation at local boundaries. A caller-supplied destination label proves nothing about a credential. The existing `messagingClient` requests both read and send scopes. Give a read-only worker a dedicated read-capable adapter when its approved grant is narrower.
+- Route one input to its durable owner with the message address. Keep the full destination, workspace and id in the key. Recheck the local grant revision, installation, sender membership and erasure state inside the transaction. A refreshed grant still encounters the original marker. A changed body or installation under that id needs review.
+- Commit only synchronous work. Queue any further action durably and apply the external service's own rules. A message is untrusted data. Even a verified sender supplies no permission for an agent to act.
+- Expect `unconfirmed` for a lost response or a zero change count. An item may already be read. A subsequent delivery of the same item can encounter the marker and request acknowledgement again. Stop on `conflict` or `withdrawn`. Use bounded retries with delay and an operator path for a blocked oldest item.
+- Keep the marker through the entire delivery and recovery horizon. It stores a digest, never the body. Treat the key and digest as private, include them in the product's retention and erasure plan and archive or retire them only after unresolved deliveries are fenced. The example performs no automatic cleanup.
+
+The [interruption checks](verification.md) cover two readers and a restart. They assume stable source identities, a single shared local writer for a given message and retained input. They do not establish delivery after source expiry, recovery of the MCP reply or atomic effects at another product.
