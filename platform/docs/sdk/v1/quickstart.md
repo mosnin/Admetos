@@ -8,7 +8,7 @@ Build Field Notes first. A person reads a workspace note. An authorized agent ca
 
 **From a prepared kit**, open the extracted directory and follow [the kit instructions](kit.md).
 
-**From source**, use a current Node 22 or 24 installation with npm, Bash and pnpm 10.28.0. Start at the repository root. Choose a fresh directory outside the pnpm workspace.
+**From source**, use a current Node 22 or 24 installation with npm, Bash, pnpm 10.28.0 and Python 3.11+ with `venv`. Start at the repository root. Choose a fresh directory outside the pnpm workspace.
 
 ```sh
 cd platform
@@ -22,6 +22,8 @@ npm test
 ```
 
 The kit builds all three packages, checks their API and wire schemas, packs them and runs the installed generator. Building the kit requires the pinned third-party packages from npm or a populated cache. Their archives are checked against the workspace lockfile and included in `packs/vendor/` with licences. The generated project has a lockfile and relative `file:` dependencies on its sibling `packs/`. It installs and runs offline. Move the parent directory as a unit.
+
+The kit also builds a Python caller from source using the pinned wheels in `python/requirements-build.txt`. Make them available through your package index or an offline wheel directory. The [Python example](python.md) runs with the resulting wheel and no third-party runtime dependencies. A TypeScript consumer of a prepared kit needs only Node and npm.
 
 The test prints `One saved note, one receipt and one event.` The local issuer supplies app tokens for a person and an agent. The second identical save returns the first receipt. A test bus records one notification. The suite runs the real handlers against signed deliveries, removal, role changes and erasure. It also drives a scheduled publisher through controlled outages, rejection and redrive. The 422 and 503 log records are intentional fixtures. The final manifest check reads `dist/admetos-app.json`.
 

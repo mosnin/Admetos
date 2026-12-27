@@ -32,7 +32,7 @@ trap 'rm -rf "$bootstrap"' EXIT
   npm run build
 )
 bash scripts/sdk-python-kit.sh "$bootstrap/field-notes/.admetos/contract.v1.json" "$dest/python"
-sed -e 's|(approvals.md)|(architecture/approvals.md)|g' -e 's|(consumers.md)|(architecture/consumers.md)|g' docs/sdk/v1/kit.md > "$dest/README.md"
+sed -e 's|(approvals.md)|(architecture/approvals.md)|g' -e 's|(consumers.md)|(architecture/consumers.md)|g' -e 's|(python.md)|(architecture/python.md)|g' docs/sdk/v1/kit.md > "$dest/README.md"
 cp -R schemas "$dest/schemas"
 cp -R docs/sdk/v1 "$dest/architecture"
 # Preserve cross-references when the versioned guide travels without the repository.

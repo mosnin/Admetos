@@ -54,9 +54,16 @@
     $("signature").replaceChildren();
     if (!row) return;
     const { path, name, typed, docs, signature } = row;
-    const line = "import " + (typed ? "type " : "") + "{ " + name + ' } from "' + path + '";';
+    const line = row.python ? "from " + path + " import " + name :
+      "import " + (typed ? "type " : "") + "{ " + name + ' } from "' + path + '";';
     const sharing = entries.filter((entry) => entry.name === name && entry.path !== path);
-    $("signature").append(el("h2", name), el("span", path + (typed ? "  /  Type only" : "  /  Value"), "fine"));
+    const kind = row.python ? "Python" : typed ? "Type only" : "Value";
+    $("signature").append(el("h2", name), el("span", path + "  /  " + kind, "fine"));
+    if (row.python) {
+      const intro = el("p", path.endsWith(".https") ? "Install the gateway extra. " : "");
+      intro.append(link("python", "Use the Python caller →"));
+      $("signature").append(intro);
+    }
     if (docs) $("signature").append(el("p", docs));
     $("signature").append(codeBlock("Import", line, "public-import"), codeBlock("Declaration", signature, "public-type"));
     if (sharing.length) {
@@ -74,7 +81,7 @@
     const pick = matches.find((row) => row === target) ??
       matches.find((row) => row.name.toLowerCase() === query) ?? matches[0];
     set("api-count", matches.length ? count(matches.length) + " of " + count(entries.length) +
-      " exports across the three packages, counting re-exports." : "No matching export. Clear the name or change the package path.");
+      " exports across TypeScript and Python, counting re-exports." : "No matching export. Clear the name or change the package path.");
     const fragment = new DocumentFragment();
     let selected;
     for (const row of matches) {

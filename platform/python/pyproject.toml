@@ -11,6 +11,7 @@ requires-python = ">=3.11"
 dependencies = []
 classifiers = [
   "Development Status :: 3 - Alpha",
+  "Private :: Do Not Upload",
   "Programming Language :: Python :: 3 :: Only",
   "Typing :: Typed",
 ]

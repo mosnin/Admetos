@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Evidence](verification.md) · [Research](research.md)
 
-**Architecture 1.4 · SDK 0.9.0 preview · 27 December 2026**
+**Architecture 1.5 · SDK 0.9.0 preview · 27 December 2026**
 
 Status is proposed for internal development and pilot review. No package release, listing or change in production authority is implied. The three packages move together. The wire and storage rules have their own lifetimes.
 
@@ -10,7 +10,8 @@ Status is proposed for internal development and pilot review. No package release
 
 | Surface | Current identity | Compatibility obligation |
 |---|---|---|
-| This decision record | `docs/sdk/v1/`, revision 1.4 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
+| This decision record | `docs/sdk/v1/`, revision 1.5 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
+| Python caller | `admetos-agent` 0.9.0, profile 1 | Compare the [Python API](python-api.json), credential checks, selected tools, generated types and [journal handoff](evidence/python.json). Live deployments pin the whole private app contract. |
 | JavaScript packages | `@admetos/contracts`, `@admetos/sdk`, `@admetos/conformance` 0.9.0 | Pin the same release and run a packed consumer. Review the [entry points and declarations](api.json), CLI, defaults and observable behavior. |
 | Platform protocols | Manifest v1, Accounts, shared model, negotiated MCP versions, application events | Their owning specifications govern compatibility. The SDK cannot upgrade an issuer, change policy or add permission by itself. |
 | [Pull worker](consumers.md) | `consumerVersion: 1`, Events migrations 0016 and 0017 | Preserve the complete binding, original lease handle, reviewed grant and durable inbox. Identity, position and local reduction have separate lifetimes. |
@@ -40,6 +41,14 @@ Status is proposed for internal development and pilot review. No package release
 | Fixtures and results | [Interop cases](interop.json), [evidence](evidence/summary.json) and [test protocol](experiments.md) | Preserve negative examples, original workloads and raw observations. Record an amended experiment before changing its success conditions. |
 
 Independent versions prevent an application deploy from quietly changing the address of a receipt or treating a stale grant as current.
+
+## From architecture 1.4 to 1.5
+
+The 1.4 checkpoint is `9a22004` on the primary development line. The [Python caller](python.md) uses the existing v1 contract, record, placement and receipt formats. TypeScript services and the original manifest need no upgrade to run the existing TypeScript client. The application runtime remains TypeScript. Building the full kit now also requires Python 3.11+ with `venv` and access to the pinned build wheels. Consumers of the prepared npm starter need only Node and npm.
+
+- Upgrade the host only after running the installed example, regenerating bindings and reviewing the private input. A new digest requires a new host decision. A successful descriptor check is insufficient to adopt a changed release.
+- Keep one supported owner of the caller journal. Both languages preserve v1 claims and v2 holds. New Python submits can record a hold. Use the reviewed TypeScript procedure to consider continuation. A v1-only host cannot safely take over v2 held changes.
+- To roll back, stop submissions and move the exact current journal with the host. Compare active operation and continuation claims before allowing more sends. Never roll back the journal contents with the binary.
 
 ## From architecture 1.3 to 1.4
 
@@ -272,6 +281,16 @@ Commit references follow the development line based on `7b600ce`. A port may hav
 | `c1ffb67`, `320ee7b` | Share an inbox across delivery paths and interrupt acknowledgements in a generated application. |
 | `6b24d1b`, `6325344`, `0a27e09` | Upgrade local D1 with a working lease and avoid repeated sorts during an incomplete rollout. |
 | `e5d8e39`, `d0be2e9` | Compare reviewed installation terms on submission before writing the grant. |
+
+### Revision 1.5
+
+| Checkpoint | Change and reason |
+|---|---|
+| `fa1f665`, `4c304f4`, `89c39a2` | Set the caller criteria. Compare canonical bytes, record placement, receipts, shared SQLite claims and interruption across languages. |
+| `15a39c4`, `9296a14` | Select tools from a reviewed contract, check a credential on every POST and expose a bounded, serial turn. |
+| `93ee941`, `6e4db76` | Pass a held edit from Python to TypeScript through local platform services. Generate a typed client with a complete release pin. |
+| `f162892`, `000dd45` | Build from pinned dependencies, test the installed wheel, preserve claims across closure and make generation independent of object member order. |
+| `023c0da` | Check the 28-name API and protocol version and retain a replayable interop result. |
 
 ## Graduation criteria
 

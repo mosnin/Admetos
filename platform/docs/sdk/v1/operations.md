@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Geometry](geometry.md) · [Version policy](versions.md)
 
-**Decision for v1.4** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
+**Decision for v1.5** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
 
 ## Minimum deployment
 
@@ -36,6 +36,16 @@ The SQLite implementation stores rows in `admetos_sdk_v1` with a partial index o
 6. **Install withdrawal and erasure controls.** Deliver the declared Accounts events. Reconcile membership, team, agent, installation, key and organization state from the authority after any gap. Record the last current observation. Deny new work while its freshness is uncertain. Verify access closes at every active binding before expanding the pilot.
 7. **Exercise the service.** Save as a person and an agent, lose the reply, look up the receipt after restart, redeliver the event, remove a member, withdraw an agent, erase a test person, remove and reinstall the app, then restore from a backup in isolation. Verify the old credentials, receipts, subscriptions and private bindings cannot resume work.
 8. **Set a go/no-go rule.** Require successful packed-consumer tests, critical service drills, a reviewed rollback path, production-representative measurements and explicit operator approval for the chosen traffic ceiling. Halt expansion on an authority gap, duplicate effect, recovery discrepancy or exhausted error budget.
+
+### Roll out the Python caller
+
+Start with a read-only selection. Pin the [wheel, generated module and reviewed release](python.md). Use an agent granted the minimum current access. Check resource limits, current signing keys, revocation behavior and how a failed provider behaves. Measure setup time separately from application time. Each selected name adds a descriptor call. Never relax a mismatch to keep an agent running.
+
+Before writes, provide one recoverable private journal on the caller machine. Record its data owner, mount, backup, retention and incident policy. Test process death before dispatch, after a service commit and after a hold. A local SQLite transaction prevents a competing local host with that same log from acquiring a second first-send claim. It cannot arbitrate independent machines, logs or stale snapshots. Keep one owner for submission or first design an equivalent shared authority.
+
+Track counts for each category including `observe`, `conflict`, `discrepancy`, `indeterminate` and `storage_busy`. Keep operation identifiers, raw prompts, inputs, receipts, holds and tokens out of metric labels. On migration, withdraw the old sender, confirm the exact journal and latest durable state on the new machine, verify reading prior and held claims and only then admit new submissions. On uncertain storage, stop both hosts. Preserve evidence and ask the service owner to reconcile. A rollback must preserve the journal and the ability to read v2 holds.
+
+The private Python distribution has no public publishing workflow. Before any external distribution, settle namespace ownership, licence, signing, dependency policy and support windows with the platform team. Review the private classifier as part of that separate release decision.
 
 ### Roll out workspace discovery
 

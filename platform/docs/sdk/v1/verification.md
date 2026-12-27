@@ -389,6 +389,29 @@ A [separate host](approvals.md) can ask the gateway to continue. It cannot grant
 - `e2e/test/sdk-approvals.ts` runs through Accounts, the gateway, a memory policy, a simulated admin decision and the app under both the handshake and the per-request profile. Each run requests four continuations and makes two ordinary changes. An interrupted successful reply is recovered with the original receipt. A new policy denial blocks the third operation. A fourth operation targeting a sensitive area still fails the app's local floor. These results do not establish live Govern timing or human eligibility.
 - The offline starter's `npm run demo:agent` now includes an interrupted approved edit, a closed agent turn and a reopened caller file. Its fixture substitutes for the workspace and Govern.
 
+### A second agent host
+
+The [paired run](evidence/python.json) compares the [Python caller](python.md) with installed TypeScript packages. Both Node 22.24 and 24.22 reproduced the same result with Python 3.12 on Linux. The example contract is for the generated `field-notes` app. The local service exercise uses its separately built `fieldnotes` fixture. Different ids produce different pins.
+
+| Check | Result and limitation |
+|---|---|
+| Canonical JSON | The hosts agreed on the digest of 65,536 finite binary64 spellings, including fixed versus exponent boundaries and adjacent values. This is a sample. The profile rejects arbitrary-precision integer input outside the JSON safe-integer range. |
+| Placement and evidence | Every retained placement and canonical example matched, including a shared home. All 1,024 generated home and request comparisons, 4,096 receipt classifications, three tool descriptions and the whole contract digest matched. |
+| Ownership | Four processes, two per language, competed in forward and reverse order for 48 operations. Each had one first claim and three observations, with exactly 48 dispatches. A separate file let another process acquire the same key. |
+| Interruption | In each language order the first process stopped after reserving before dispatch and in another case just after dispatch. Both became observation-only. A v2 hold retained the proposal label and latest source. After marking continuation claimed the other host observed it. The harness counts dispatches to a fixture, independently of service commits. |
+| User-facing API | An installed wheel passed 43 base tests and two adapter tests on CPython 3.11.18, 3.12.14, 3.13.5, 3.14.10 and 3.15.2. Strict mypy checked the example and generated module. A separate check requires diagnostics for six incorrect uses. |
+
+In `e2e/test/sdk-python.ts`, three independent Python processes made 25 POSTs through a local pipe to the in-process Accounts and MCP test system. HTTPX used its mock transport with the actual request adapter and PyJWT verified the test issuer's signature. The first service save succeeded, its response was discarded and TypeScript could only observe. Python recovered the matching receipt, read the labelled note and proposed another edit. The host found a pending decision, tested a separate vote and reviewed the precise operation before continuing. The final Python process verified the new receipt. The product recorded **two saves**. The exercise covers service logic and cross-language handoff. It does not exercise real TLS, key distribution, an external installation or a distributed lock.
+
+Run the paired check from a prepared kit with the [Python instructions](python.md). To repeat the full installation, compile the checkout, build the starter and use the following from `platform/`. The second command uses a temporary Python environment with the reviewed build and CI hashes. A package index or preloaded wheels are required for that environment. Platform CI runs it inside the installed consumer check.
+
+```sh
+pnpm build:packages
+bash scripts/sdk-python-review.sh ../../admetos-kit/field-notes
+```
+
+`scripts/sdk-python-profile.mjs` derives the Python identifiers and schema subset from the contract build. `scripts/sdk-python-api.py` compares the Python release, public fields, call signatures, type aliases and optional dependency declarations without importing the adapters. Use `--write` on the relevant generator only after reviewing an intentional change.
+
 ## Workspace discovery
 
 Two different experiments test the [discovery workflow](discovery.md). One measures a packed SDK client and the actual gateway with an injected, complete directory. The other measures an Accounts directory with the pinned adapter and real local SQLite tables. Neither measures production latency.
@@ -472,7 +495,7 @@ python3 -IBS scripts/sdk-registration-sql.py --compare > publication-comparison.
 
 ## Reproduce
 
-Run from `platform/` with a clean checkout. Pin pnpm 10.28.0 and use Node 22.24 or Node 24, npm, Python 3 and Bash. Install Java 11+ for the pinned TLC runner. The direct SQLite experiments here used Node 24.22.3 and SQLite 3.54.1. The first run can need the network for packages and the verified TLC jar.
+Run from `platform/` with a clean checkout. Pin pnpm 10.28.0 and use Node 22.24 or Node 24, npm, Python 3.11+ with `venv` and Bash. Install Java 11+ for the pinned TLC runner. The direct SQLite experiments here used Node 24.22.3 and SQLite 3.54.1. The first run can need the network for packages and the verified TLC jar.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -490,7 +513,7 @@ bash scripts/sdk-alarms.sh > alarms.json
 bash scripts/sdk-owners.sh > owners.json
 ```
 
-`pnpm sdk:check` rebuilds the packages, checks the 25 schemas, declaration inventory, wire examples and independent vectors and recalculates the retained [summary](evidence/summary.json). It does not rerun the billion or the load tests. For an additional independent structural check install `jsonschema==4.26.0` in a Python environment, then run `python3 -IB scripts/sdk-schema-interop.py`. Pass a kit directory as the final argument to check the extracted files.
+`pnpm sdk:check` rebuilds the packages, checks the 25 schemas, both API inventories, Python profile, base Python tests, wire examples and independent vectors and recalculates the retained [summary](evidence/summary.json). It does not rerun the billion or the load tests. For an additional independent structural check install `jsonschema==4.26.0` in a Python environment, then run `python3 -IB scripts/sdk-schema-interop.py`. Pass a kit directory as the final argument to check the extracted files.
 
 Use an otherwise idle host for comparisons. The independent census uses a little-endian machine and a C++17 compiler. Budget at least 1 GiB for the full SDK census, additional space for package builds and enough local storage for temporary databases. Keep each output separate.
 

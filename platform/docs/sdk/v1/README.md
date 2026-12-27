@@ -1,6 +1,6 @@
 # Admetos application SDK
 
-**Architecture v1.4 · TypeScript preview 0.9.0 · 27 December 2026**
+**Architecture v1.5 · SDK preview 0.9.0 · 27 December 2026**
 
 An app owns a product decision, its records and its tools. Admetos supplies the workspace, identities, installation, gateway, policy, shared object names and event bus. A person and an authorized agent can use the same tool. Each uses their own identity and permissions.
 
@@ -9,6 +9,7 @@ An app owns a product decision, its records and its tools. Admetos supplies the 
 | If you need to… | Open |
 |---|---|
 | Build an app, connect an agent or generate another project | [Quickstart](quickstart.md) · [Try a local agent](local.md) · [Kit instructions](kit.md) |
+| Call selected tools from Python or check a lost reply across languages | [Python agent](python.md) · [Python surface](python-api.json) |
 | Process events with a durable worker or migrate from a webhook | [Run a pull worker](consumers.md) · [Verify delivery](pull-checks.md) |
 | Check an approval, continue a held edit or recover the result | [Continue a held change](approvals.md) |
 | Connect records across products or use a task title in an agent proposal | [Share a record](shared.md) · [Check Graph reads](graph-checks.md) |
@@ -57,10 +58,11 @@ Prefix groups stop at one home. A private [ordered partition](ranges.md) can dis
 
 ## What ships
 
-All three packages are versioned together. JavaScript and TypeScript consumers can install their packed ESM builds outside this repository. An app chooses the imports it needs.
+The three npm packages and the Python caller share one preview version. JavaScript and TypeScript consumers can install their packed ESM builds outside this repository. An app chooses the imports it needs.
 
 | Package or SDK import | Product-facing responsibility |
 |---|---|
+| `admetos_agent` in Python | Typed agent client generated from a private release, host review, one terminal submission and a read-only recovery path |
 | `@admetos/contracts` | Shared types, runtime validators, manifest, scopes, actor and event schemas, tool policy, layout and receipts |
 | `@admetos/sdk/app` | `defineApp`, inferred handlers, discovery, `serveApp`, `routeApp`, principal verification and typed refusals |
 | `@admetos/sdk/mcp` | Optional tools profile of MCP 2026-07-28. Shared wire names live in `@admetos/contracts/mcp-wire`. |
