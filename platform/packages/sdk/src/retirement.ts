@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { AppId, PreparedOperationKey, parseUrn } from "@admetos/contracts";
 import { Operation, Retirement, Stored } from "./local-rows.js";
 import { storeKey, type AtomicStore, type StoreReader } from "./storage.js";

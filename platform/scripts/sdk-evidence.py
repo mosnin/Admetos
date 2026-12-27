@@ -308,13 +308,20 @@ def local_clients():
         ("stdio-typescript", "typescript", [("1.32.2", "default"), ("2.3.1", "default"), ("2.3.1", "auto")]),
         ("stdio-python-1.30.0", "python", [("1.30.0", "default")]),
         ("stdio-python-2.4.1", "python", [("2.4.1", "default"), ("2.4.1", "legacy")]),
+        ("stdio-typescript-modern", "typescript", [("1.32.2", "default"), ("2.3.1", "default"),
+                                                   ("2.3.1", "auto"), ("2.3.1", "2026-07-28")]),
+        ("stdio-python-1.30.0-modern", "python", [("1.30.0", "default")]),
+        ("stdio-python-2.4.1-modern", "python", [("2.4.1", "default"), ("2.4.1", "legacy"), ("2.4.1", "2026-07-28")]),
     ):
         row = load(name)
-        check((row["experiment"], row["app"], row["language"]) == (1, "field-notes", language), "local client")
+        modern = name.endswith("-modern")
+        check((row["experiment"], row["app"], row["language"]) == (2 if modern else 1, "field-notes", language), "local client")
         check(row["fields"] == fields and row["requestHash"] == expected, "local intent")
         check([(v["version"], v["mode"]) for v in row["results"]] == choices, "local versions")
         for v in row["results"]:
             protocol = None if v["version"] == "1.32.2" else "2025-11-25"
+            if modern and (v["mode"] in ("auto", "2026-07-28") or (v["version"], v["mode"]) == ("2.4.1", "default")):
+                protocol = "2026-07-28"
             check(v["sessions"] == [
                 dict(stage=stage, tools=["get", "receipt"] + ["save"] * edit, protocol=protocol, calls=2 + 6*edit)
                 for stage, edit in [("default", 0), ("edit", 1), ("restart", 0)]], "local sessions")
@@ -336,7 +343,55 @@ def local_clients():
             check(row["toolBytes"] == dict(initial=191, omit=50, union=472, metadata=191)[mode] and
                   row["totalBytes"] == (925 if mode == "metadata" else 900), "result bytes")
             outcomes += len(row["outcomes"])
-    return dict(sessions=sessions, calls=calls, requestHash=expected, validatorCases=outcomes)
+    return dict(sessions=sessions, calls=calls, requestHash=expected, validatorCases=outcomes,
+                transcripts=wire_costs(subject))
+
+
+def wire_costs(urn):
+    report = load("mcp-wire")
+    check((report["experiment"], report["app"], report["legacy"], report["modern"]) ==
+          (1, "field-notes", "2025-11-25", "2026-07-28"), "transcript versions")
+    headers = {"io.modelcontextprotocol/protocolVersion": report["modern"],
+               "io.modelcontextprotocol/clientCapabilities": {},
+               "io.modelcontextprotocol/clientInfo": dict(name="fixture", version="1")}
+    catalog = list(report["trials"])
+    check(len(catalog) == 6 and catalog[0]["results"] == catalog[1]["results"], "older client byte cost")
+    pairs = [("initialize", False, True), ("initialize", True, True), ("fallback", False, True),
+             ("discover", True, True), ("initialize", True, False), ("direct", True, False)]
+    sizes = []
+    for trial, flags in zip(catalog, pairs):
+        start, enabled, listing = flags
+        check((trial["start"], trial["enabled"], trial["list"]) == flags, "client workflow")
+        per_request = start in ("direct", "discover")
+        setup = dict(initialize=2, fallback=3, discover=1, direct=0)[start] + int(listing)
+        controls = dict(name="get", arguments=dict(urn=urn))
+        state = dict(version=0, value=None)
+        meta = {"com.admetos/etag": '"admetos-v1-0"'}
+        body = dict(content=[dict(type="text", text='{"version":0,"value":null}')], structuredContent=state, _meta=meta)
+        if per_request:
+            controls["_meta"] = headers
+            meta["io.modelcontextprotocol/serverInfo"] = dict(name="field-notes", version="0.9.0")
+            body["resultType"] = "complete"
+        def length(value):
+            return len(json.dumps(value, separators=(",", ":")).encode()) + 1
+        readings = trial["results"]
+        check([r["calls"] for r in readings] == [1, 8, 64], "read prefixes")
+        overhead = None
+        for row in readings:
+            n = row["calls"]
+            sent = setup + n
+            check(row["sent"] == sent and row["received"] == sent - int(not per_request), "read frame counts")
+            ids = range(setup + 1, sent + 1)
+            incoming = sum(length(dict(jsonrpc="2.0", id=i, method="tools/call", params=controls)) for i in ids)
+            outgoing = sum(length(dict(jsonrpc="2.0", id=i, result=body)) for i in ids)
+            setup_bytes = row["requestBytes"] - incoming, row["responseBytes"] - outgoing
+            check(min(setup_bytes) >= 0 and (overhead is None or overhead == setup_bytes), "per-message bytes")
+            overhead = setup_bytes
+        if start == "direct":
+            check(overhead == (0, 0), "direct request")
+        sizes.append([r["requestBytes"] + r["responseBytes"] for r in readings])
+    check(sizes[5][0] < sizes[4][0] and sizes[5][-1] > sizes[4][-1], "metadata break-even")
+    return dict(reads=64 * len(catalog), totals=sizes)
 
 
 def retirement():
@@ -964,7 +1019,7 @@ def compatibility(name="compatibility-history-light", additions=29, canonical=10
           "separate installations")
     # The earlier builds reordered enum properties in declarations for two event maps.
     changes = [] if name in ("compatibility-discovery", "compatibility-model",
-                             "compatibility-history", "compatibility-history-light", "compatibility-stdio") else [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]]
+                             "compatibility-history", "compatibility-history-light", "compatibility-stdio", "compatibility-modern-control") else [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]]
     check(r["changedDeclarations"] == changes, "changed declarations")
     check(r["examples"] == dict(urn=11, hash=8, canonical=canonical, manifest=2, event=2, trace=5, publish=14),
           "observations")
@@ -975,21 +1030,24 @@ def compatibility(name="compatibility-history-light", additions=29, canonical=10
 def bundles():
     final = {}
     for name in ("bundles", "bundles-offline", "bundles-compact", "bundles-position", "bundles-review", "bundles-fleet",
-                 "bundles-discovery", "bundles-model", "bundles-history-control", "bundles-history", "bundles-stdio"):
+                 "bundles-discovery", "bundles-model", "bundles-history-control", "bundles-history", "bundles-stdio", "bundles-modern-control"):
         r = load(name)
         check((r["esbuild"], r["platform"], r["target"]) == ("0.28.2", "browser", "es2022"), "bundle toolchain")
         rows = {row["name"]: row for row in r["results"]}
         expected = {"home", "routing", "app", "agent", "gateway"}
-        if name in ("bundles-discovery", "bundles-model", "bundles-history-control", "bundles-history", "bundles-stdio"):
+        if name in ("bundles-discovery", "bundles-model", "bundles-history-control", "bundles-history", "bundles-stdio", "bundles-modern-control"):
             expected.add("discovery")
-        if name in ("bundles-model", "bundles-history-control", "bundles-history", "bundles-stdio"):
+        if name in ("bundles-model", "bundles-history-control", "bundles-history", "bundles-stdio", "bundles-modern-control"):
             expected.add("model")
-        if name in ("bundles-history-control", "bundles-history", "bundles-stdio"):
+        if name in ("bundles-history-control", "bundles-history", "bundles-stdio", "bundles-modern-control"):
             expected.update(("history", "lab"))
             portable = name != "bundles-history-control"
             for k in ("history", "lab"):
                 check((rows[k]["nonAdmetosSources"] == 0) == portable and
                       (rows[k]["minifiedBytes"] <= 16384) == portable, "history runtime cost")
+        if name == "bundles-modern-control":
+            expected.update(("mcp", "gatewayWithMcp"))
+            check(rows["mcp"]["nonAdmetosSources"] > 0, "MCP import control")
         check(set(rows) == expected and len(r["results"]) == len(expected), "bundle set")
         for key, row in rows.items():
             check(0 < row["gzipBytes"] < row["minifiedBytes"] <= row["ceiling"], "bundle size")
@@ -1014,8 +1072,9 @@ def main():
     compatibility("compatibility-model")
     compatibility("compatibility-history")
     compatibility("compatibility-history-light")
+    compatibility("compatibility-stdio", 31, 10, 39)
     data = dict(evidenceVersion=1, placement=placement(), directory=access(), owners=owners(), delivery=delivery(),
-                handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility("compatibility-stdio", 31, 10, 39),
+                handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility("compatibility-modern-control", 31, 10, 40),
                 pythonMcp=connectors(), localClients=local_clients(), jointReview=workload(), routing=routing(), retirement=retirement(), alarms=alarms(),
                 applicationReview=application_review(), fleet=fleet(), history=layout_history(), discovery=discovery(), publication=publication())
     path = BASE / "summary.json"
@@ -1024,7 +1083,7 @@ def main():
         check(path.read_text() == output, "summary drift")
     else:
         path.write_text(output)
-    print("Verified three SDK censuses, independent counts, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, six capacity histories, workspace discovery, 136 SQLite publication runs, membership, physical subdivision, bundles, compatibility, two Python HTTP clients, 18 stdio sessions, 56 validator outcomes, nine delivery trials, six receipt bindings and four paired trials.")
+    print("Verified three SDK censuses, independent counts, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, six capacity histories, workspace discovery, 136 SQLite publication runs, membership, physical subdivision, bundles, compatibility, two Python HTTP clients, 42 stdio sessions, 384 transcript reads, 56 validator outcomes, nine delivery trials, six receipt bindings and four paired trials.")
 
 
 if __name__ == "__main__":

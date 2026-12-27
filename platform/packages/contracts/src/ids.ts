@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { MAX_SLUG_LENGTH, SLUG_PATTERN_SOURCE } from "./placement.js";
 
 /** Lowercase slug: a product, app or org handle. */

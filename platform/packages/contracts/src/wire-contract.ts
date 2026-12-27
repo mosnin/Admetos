@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { AppManifest, manifestProblems } from "./manifest.js";
 import { CLIENT_TOOL_NAME, federatedToolName } from "./mcp.js";
 import { ToolName, declaredArguments, isIrreversibleEffect } from "./policy.js";

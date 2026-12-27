@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { AgentId, Slug } from "./ids.js";
 import { TeamIds } from "./teams.js";
 

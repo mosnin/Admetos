@@ -10,6 +10,9 @@ import { Client as Client2 } from "@modelcontextprotocol/client";
 import { StdioClientTransport as Pipe2 } from "@modelcontextprotocol/client/stdio";
 
 const root = resolve(process.argv[2]);
+const modern = process.argv.includes("--modern");
+const revision = "2026-07-28";
+const server = "io.modelcontextprotocol/serverInfo";
 const { id: app } = JSON.parse(readFileSync(join(root, "dist/admetos-app.json"), "utf8"));
 const subject = "urn:admetos:" + app + ":note:welcome";
 const location = { urn: subject };
@@ -46,10 +49,10 @@ async function exercise(version, Client, Transport, mode) {
     const writable = stage === "edit";
     const transport = new Transport({
       command: process.execPath,
-      args: [join(root, "dev.mjs"), "--stdio", ...(writable ? ["--edit"] : [])],
+      args: [join(root, "dev.mjs"), "--stdio", ...(modern ? ["--modern"] : []), ...(writable ? ["--edit"] : [])],
     });
     const client = new Client({ name: "local-test", version: "1" },
-      mode === "auto" ? { versionNegotiation: { mode } } : {});
+      mode === "auto" ? { versionNegotiation: { mode } } : mode === revision ? { versionNegotiation: { mode: { pin: mode } } } : {});
     try {
       await client.connect(transport, { timeout: 15000 });
       assert.equal(client.getServerVersion().name, app);
@@ -57,8 +60,17 @@ async function exercise(version, Client, Transport, mode) {
       assert(client.getInstructions().includes(subject));
       // The 1.x Client does not expose this value.
       const protocol = client.getNegotiatedProtocolVersion?.() ?? null;
-      if (Client === Client2) assert.equal(protocol, "2025-11-25");
+      const perRequest = modern && (mode === "auto" || mode === revision);
+      if (Client === Client2) assert.equal(protocol, perRequest ? revision : "2025-11-25");
       const page = await client.listTools();
+      if (perRequest) {
+        // 2.3.1 validates and removes resultType in its public return value.
+        // sdk-mcp-wire.mjs checks the actual bytes, including the required tag.
+        assert.equal(page.resultType, undefined);
+        assert.equal(page.ttlMs, 0);
+        assert.equal(page.cacheScope, "private");
+        assert.equal(page._meta[server].name, app);
+      }
       assert.equal(page.nextCursor, undefined);
       for (const tool of page.tools) {
         assert.equal(tool._meta["com.admetos/tool-error"], 1);
@@ -70,7 +82,12 @@ async function exercise(version, Client, Transport, mode) {
       let calls = 0;
       const call = async (name, args, failure) => {
         calls++;
-        return verify(await client.callTool({ name, arguments: args }), failure);
+        const response = await client.callTool({ name, arguments: args });
+        if (perRequest) {
+          assert.equal(response.resultType, undefined);
+          assert.equal(response._meta[server].name, app);
+        }
+        return verify(response, failure);
       };
       assert.deepEqual(await call("get", location), { version: 0, value: null });
       assert.deepEqual(await call("receipt", key), { receipt: null });
@@ -97,9 +114,11 @@ const results = [
   await exercise(library("client"), Client2, Pipe2, "default"),
   await exercise(library("client"), Client2, Pipe2, "auto"),
 ];
-const report = { experiment: 1, app, language: "typescript", results, fields, requestHash };
-if (process.argv[3] === "--check") {
-  const expected = fileURLToPath(new URL("../../docs/sdk/v1/evidence/stdio-typescript.json", import.meta.url));
+if (modern) results.push(await exercise(library("client"), Client2, Pipe2, revision));
+const report = { experiment: modern ? 2 : 1, app, language: "typescript", results, fields, requestHash };
+if (process.argv.includes("--check")) {
+  const path = "stdio-typescript" + (modern ? "-modern" : "") + ".json";
+  const expected = fileURLToPath(new URL("../../docs/sdk/v1/evidence/" + path, import.meta.url));
   assert.deepEqual(report, JSON.parse(readFileSync(expected, "utf8")));
-  console.log("Verified two TypeScript MCP clients, nine sessions and 36 tool calls.");
+  console.log("Verified two TypeScript MCP clients, %d sessions and %d tool calls.", results.length * 3, results.length * 12);
 } else console.log(JSON.stringify(report, null, 2));

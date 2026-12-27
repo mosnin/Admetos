@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import type { CatalogTool, CatalogToolkit, ProviderExecution } from "./connections.js";
 import type { PolicyEnvironment, SensitiveArea, ToolCompensation } from "./policy.js";
 

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /**
  * The closed scope vocabulary. Apps request a subset in their manifest; an org

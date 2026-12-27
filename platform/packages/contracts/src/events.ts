@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { ActorType, Slug } from "./ids.js";
 import { MembershipVersion } from "./tokens.js";
 import { TeamId, TeamIds, TeamName } from "./teams.js";

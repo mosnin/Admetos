@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { CLIENT_TOOL_NAME, OperationKey, declaredArguments, type TaintLabel } from "@admetos/contracts";
 import type { AgentTool, AgentTurn, AgentTurnOptions } from "./agent.js";
 import type { Submission } from "./attempts.js";

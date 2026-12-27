@@ -1,5 +1,5 @@
 // Private data formats shared by the record owner, access projection and offline mover.
-import { z } from "zod";
+import * as z from "zod";
 import { GrantRevision, InstallationSnapshot, MemberRole, MembershipVersion, RecordReceipt, TeamIds } from "@admetos/contracts";
 
 export const Stored = z.strictObject({

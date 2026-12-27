@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { Slug } from "./ids.js";
 import { TeamIds } from "./teams.js";
 import { OBJECT_URN_PATTERN, parseUrn, type ParsedUrn } from "./placement.js";

@@ -90,9 +90,7 @@ export async function readBody(message: Request | Response, max: number, signal?
   }
 }
 
-export function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+export { isObject } from "./json.js";
 
 /** Bound recursive validators and reject values whose JSON representation changes their meaning. */
 function inspectJson(parsed: unknown, outgoing: boolean): void {

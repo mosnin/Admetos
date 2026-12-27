@@ -1,4 +1,5 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { mcp20260728 } from "@admetos/sdk/mcp";
 import { dohResolver } from "@admetos/sdk/ssrf";
 import { MCP_ORIGIN } from "@admetos/contracts";
 import { httpAccounts } from "./accounts.js";
@@ -35,6 +36,8 @@ export interface Env extends TracingEnv {
   ISSUER: string;
   /** Public origin; defaults to https://mcp.admetos.org. */
   PUBLIC_ORIGIN?: string;
+  /** Opt-in tools profile for a complete origin. Omit for the established handshake. */
+  MCP_TOOL_REVISION?: string;
   /** The gateway's web client at Accounts (manifest id `mcp`, first party). */
   MCP_CLIENT_ID: string;
   /** Secret binding, never a var. */
@@ -106,7 +109,7 @@ function credentialFor(env: Env): ServiceCredential {
 
 function gatewayFor(env: Env) {
   if (!env.ISSUER || !env.MCP_CLIENT_ID || !env.MCP_CLIENT_SECRET) throw new Error("ISSUER, MCP_CLIENT_ID and MCP_CLIENT_SECRET are required");
-  const key = [env.ISSUER, env.PUBLIC_ORIGIN, env.MCP_CLIENT_ID, env.MCP_CLIENT_SECRET, env.EVENTS_URL, env.RATE_LIMITS, Boolean(env.RATE_LIMITER), env.POLICY_URL, env.POLICY_SECRET, Boolean(env.HELD_CALLS), Boolean(env.TAINT), Boolean(env.JOURNAL)].join("\n");
+  const key = [env.ISSUER, env.PUBLIC_ORIGIN, env.MCP_TOOL_REVISION, env.MCP_CLIENT_ID, env.MCP_CLIENT_SECRET, env.EVENTS_URL, env.RATE_LIMITS, Boolean(env.RATE_LIMITER), env.POLICY_URL, env.POLICY_SECRET, Boolean(env.HELD_CALLS), Boolean(env.TAINT), Boolean(env.JOURNAL)].join("\n");
   const metered = metersFor(env);
   if (cached?.key !== key || cached.meters !== metered) {
     // Fail closed, loudly: without a decision point the gateway lists tools but runs none.
@@ -118,6 +121,7 @@ function gatewayFor(env: Env) {
     cached = {
       key,
       gateway: createGateway({
+        ...(env.MCP_TOOL_REVISION === mcp20260728.version ? { mcp: mcp20260728 } : {}),
         origin: env.PUBLIC_ORIGIN || MCP_ORIGIN,
         issuer: env.ISSUER,
         verify: gatewayTokenVerifier({ issuer: env.ISSUER }),

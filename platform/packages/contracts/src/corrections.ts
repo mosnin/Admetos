@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { CLAIM_VERSION, Claim, ClaimCapability, ClaimGradedData, ClaimMadeData, Verdict, parseClaimEventType, personGraderProblems } from "./claims.js";
 import { AgentId } from "./ids.js";
 import { ObjectUrn, Ref, parseUrn } from "./objects.js";

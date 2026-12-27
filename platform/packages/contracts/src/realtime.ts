@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /**
  * Realtime channel naming. Every channel is org-scoped so a subscribe token

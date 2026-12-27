@@ -1,5 +1,5 @@
 import { base64url, jwtVerify } from "jose";
-import { z } from "zod";
+import * as z from "zod";
 import {
   ADMETOS_ISSUER, AppManifest, IdTokenClaims, MemberRole, OrgId, canonicalJson,
   type AccessTokenClaims, type Scope,

@@ -12,6 +12,8 @@ from mcp.client.stdio import stdio_client
 
 CLIENT = version("mcp")
 KEY = "com.admetos/tool-error"
+REVISION = "2026-07-28"
+SERVER = "io.modelcontextprotocol/serverInfo"
 if CLIENT == "2.4.1":
     from mcp import Client
 elif CLIENT != "1.30.0":
@@ -34,8 +36,9 @@ def digest(value):
 
 
 @asynccontextmanager
-async def connect(entry, edit, mode):
-    command = StdioServerParameters(command="node", args=[str(entry), "--stdio"] + (["--edit"] if edit else []))
+async def connect(entry, edit, mode, modern):
+    args = [str(entry), "--stdio"] + (["--modern"] if modern else []) + (["--edit"] if edit else [])
+    command = StdioServerParameters(command="node", args=args)
     if CLIENT == "1.30.0":
         async with stdio_client(command) as streams:
             async with ClientSession(*streams) as client:
@@ -44,10 +47,10 @@ async def connect(entry, edit, mode):
     else:
         config = {} if mode == "default" else {"mode": mode}
         async with Client(command, **config) as client:
-            yield client, wire(client.server_info), client.protocol_version, client.instructions
+            yield client, wire(client.server_info) if client.server_info else None, client.protocol_version, client.instructions
 
 
-async def exercise(root):
+async def exercise(root, modern):
     app = json.loads((root / "dist/admetos-app.json").read_text(encoding="utf-8"))["id"]
     subject = f"urn:admetos:{app}:note:welcome"
     location = dict(urn=subject)
@@ -58,14 +61,25 @@ async def exercise(root):
     request_hash = digest(dict(protocol="admetos.record.request.v1", **fields,
                                idempotencyKey=key["requestId"], ifMatch=None))
     results = []
-    for mode in (["default"] if CLIENT == "1.30.0" else ["default", "legacy"]):
+    modes = ["default"] if CLIENT == "1.30.0" else ["default", "legacy"] + ([REVISION] if modern else [])
+    for mode in modes:
         sessions = []
         for stage in ["default", "edit", "restart"]:
             writable = stage == "edit"
-            async with connect(root / "dev.mjs", writable, mode) as (client, server, protocol, instructions):
-                check(server["name"] == app and server["version"] == "0.9.0", "wrong application")
-                check(protocol == "2025-11-25" and subject in instructions, "initialization")
-                items = wire(await client.list_tools())["tools"]
+            async with connect(root / "dev.mjs", writable, mode, modern) as (client, server, protocol, instructions):
+                per_request = modern and CLIENT == "2.4.1" and mode != "legacy"
+                check(protocol == (REVISION if per_request else "2025-11-25"), "version")
+                identity = dict(name=app, version="0.9.0")
+                if mode == REVISION:
+                    # This mode skips discovery altogether. List tools in the first request.
+                    check(server is None and instructions is None, "expected a direct request")
+                else:
+                    check(server == identity and subject in instructions, "discovery")
+                page = wire(await client.list_tools())
+                if per_request:
+                    check(page["resultType"] == "complete" and page["ttlMs"] == 0 and
+                          page["cacheScope"] == "private" and page["_meta"][SERVER] == identity, "catalog freshness")
+                items = page["tools"]
                 tools = sorted(t["name"] for t in items)
                 check(tools == ["get", "receipt"] + (["save"] if writable else []), "catalog")
                 check(all(t["_meta"][KEY] == 1 and t["outputSchema"]["type"] == "object" for t in items), "schemas")
@@ -75,6 +89,8 @@ async def exercise(root):
                     nonlocal calls
                     calls += 1
                     response = wire(await client.call_tool(name, args))
+                    if per_request:
+                        check(response["resultType"] == "complete" and response["_meta"][SERVER] == identity, "identity")
                     content = response["content"]
                     check(len(content) == 1 and content[0]["type"] == "text", "content type")
                     if failure:
@@ -99,18 +115,20 @@ async def exercise(root):
                     check(await call("get", location) == dict(version=1, value=save["value"]), "unexpected record")
                 sessions.append(dict(stage=stage, protocol=protocol, tools=tools, calls=calls))
         results.append(dict(version=CLIENT, mode=mode, sessions=sessions))
-    return dict(experiment=1, app=app, language="python", results=results, fields=fields, requestHash=request_hash)
+    return dict(experiment=2 if modern else 1, app=app, language="python", results=results, fields=fields, requestHash=request_hash)
 
 
 async def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("app", type=Path)
     parser.add_argument("--check", type=Path)
+    parser.add_argument("--modern", action="store_true")
     args = parser.parse_args()
-    async with asyncio.timeout(60):
-        report = await exercise(args.app.resolve())
+    async with asyncio.timeout(90):
+        report = await exercise(args.app.resolve(), args.modern)
     if args.check:
-        prior = args.check / f"stdio-python-{CLIENT}.json"
+        suffix = "-modern" if args.modern else ""
+        prior = args.check / f"stdio-python-{CLIENT}{suffix}.json"
         check(report == json.loads(prior.read_text(encoding="utf-8")), "changed stdio result")
         count = len(report["results"])
         print(f"Verified mcp {CLIENT}, {3*count} sessions and {12*count} tool calls.")

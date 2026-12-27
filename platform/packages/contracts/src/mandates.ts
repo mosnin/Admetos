@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { AgentId, Slug } from "./ids.js";
 import { CREDENTIAL_AREAS, MandateId, ToolName, type PolicyRequest } from "./policy.js";
 

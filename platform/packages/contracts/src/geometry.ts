@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 import { CELL_BITS, HOME_BITS, MAX_CELL_SPLITS, layoutIssue } from "./placement.js";
 export { HOME_BITS, MAX_CELL_SPLITS };

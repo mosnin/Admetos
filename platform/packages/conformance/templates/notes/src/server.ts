@@ -1,4 +1,5 @@
 import type { OwnerAlarms } from "@admetos/sdk/alarms";
+import type { mcp20260728 } from "@admetos/sdk/mcp";
 import { serveApp, withEtag, type AccessRequest, type AdmissionPort, type Handlers, type VerifierOptions } from "@admetos/sdk/app";
 import { records, type RecordOptions } from "@admetos/sdk/records";
 import { lifecycle, type Enrollment } from "@admetos/sdk/lifecycle";
@@ -19,6 +20,8 @@ export function enrollMember(tx: Transaction, entry: Enrollment, displayName?: s
 }
 
 export interface Host extends VerifierOptions {
+  /** Optional per-request tools revision. Keep off until every instance at this origin is ready. */
+  mcp?: typeof mcp20260728;
   store: AtomicStore;
   /** One local gate shared by every MCP request in this process. */
   admission?: AdmissionPort;

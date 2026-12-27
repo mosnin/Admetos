@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { ApprovalHandle, OperationKey, RecordReceipt, TaintLabel, canonicalJson, parseUrn } from "@admetos/contracts";
 import { freezeJson, validateShape, type Application, type InputOf, type OutputOf, type ToolDefinitions } from "./definition.js";
 import { personReceipts } from "./erasure.js";

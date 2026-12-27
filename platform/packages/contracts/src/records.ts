@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { OPERATION_KEY_PATTERN_SOURCE } from "./placement.js";
 import { CellLayout } from "./geometry.js";
 import { AgentId, AppId, Slug } from "./ids.js";

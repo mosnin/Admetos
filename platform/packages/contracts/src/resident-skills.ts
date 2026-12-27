@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { PROPOSAL_VERSION, type ChangeProposal, type ReplayReport } from "./proposals.js";
 
 /**

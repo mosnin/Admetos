@@ -3,6 +3,7 @@
  * The host supplies test policy and handlers. No request can configure the host.
  */
 import { MCP_PROTOCOL_VERSIONS, type Scope } from "@admetos/contracts";
+import type { mcp20260728 } from "@admetos/sdk/mcp";
 import type { Application } from "@admetos/sdk/app";
 import { appAudience } from "@admetos/sdk/auth";
 import { memoryStore, type AtomicStore } from "@admetos/sdk/storage";
@@ -16,6 +17,8 @@ export interface StdioChannel {
 }
 
 export interface LocalAgentHost extends Pick<MockIssuer, "issuer" | "jwks"> {
+  /** Pass this option through to serveApp on a dual-revision channel. */
+  readonly mcp?: typeof mcp20260728;
   readonly store: AtomicStore;
   readonly orgId: string;
   readonly agentId: string;
@@ -23,6 +26,8 @@ export interface LocalAgentHost extends Pick<MockIssuer, "issuer" | "jwks"> {
 
 export interface StdioAgentOptions {
   app: Application;
+  /** Enable per-request discovery, calls and cancellation in addition to legacy initialization. */
+  mcp?: typeof mcp20260728;
   /** An explicit subset of manifest.auth.agents.scopes, fixed before reading stdin. */
   scopes: readonly Scope[];
   /** Optional non-sensitive orientation shown during initialization. */
@@ -114,7 +119,7 @@ function validInit(params: unknown): boolean {
 export async function serveStdioAgent(options: StdioAgentOptions, channel: StdioChannel): Promise<void> {
   const { manifest } = options.app;
   const scopes = [...options.scopes], offered = manifest.auth.agents?.scopes;
-  const { instructions } = options;
+  const { instructions, mcp } = options;
   if (!offered || !scopes.length || scopes.some(s => !offered.includes(s)) || new Set(scopes).size !== scopes.length) {
     throw new TypeError("Select distinct scopes offered to agents by this application");
   }
@@ -124,16 +129,14 @@ export async function serveStdioAgent(options: StdioAgentOptions, channel: Stdio
   const issuer = await mockIssuer("https://local.admetos.invalid");
   const audience = appAudience(manifest.id), url = manifest.mcp.url, scope = scopes.join(" ");
   const service = options.open(Object.freeze({
-    issuer: issuer.issuer, jwks: issuer.jwks, store: memoryStore(), orgId: TEST_ORG.id, agentId: TEST_AGENT.id,
+    issuer: issuer.issuer, jwks: issuer.jwks, mcp, store: memoryStore(), orgId: TEST_ORG.id, agentId: TEST_AGENT.id,
   }));
   const seen = new Set<Id>();
   let version: string | undefined;
-  let ready = false;
+  let ready = false, requests = 0;
 
-  async function exchange(line: string | undefined) {
-    if (line === undefined || line.includes("\r")) return malformed();
-    let message: unknown;
-    try { message = JSON.parse(line); } catch { return malformed(); }
+  async function exchange({ line, message, repeated, cancel }: Frame) {
+    if (line === undefined) return malformed();
     const invalid = () => error(null, -32600, "Invalid request");
     if (!record(message) || message.jsonrpc !== "2.0") return invalid();
     if (!("method" in message) && ("result" in message || "error" in message)) return; // no server requests
@@ -146,23 +149,35 @@ export async function serveStdioAgent(options: StdioAgentOptions, channel: Stdio
     if (!(typeof id === "string" && id.length <= 256) && !(typeof id === "number" && Number.isSafeInteger(id))) {
       return invalid();
     }
-    if (seen.has(id)) return error(id, -32600, "Repeated request id");
-    if (seen.size >= MAX_REQUESTS) return error(id, -32000, "Local session limit reached");
-    seen.add(id);
-    if (method === "initialize") {
-      if (version) return error(id, -32600, "Session already initialized");
-      if (!validInit(params)) return error(id, -32602, "Invalid initialization");
-    } else if (!ready && method !== "ping") {
-      return error(id, -32000, "Initialize the local session first");
+    const review = mcp?.inspect(message);
+    if (review?.kind === "reject") return { jsonrpc: "2.0", id, error: review.error };
+    if (repeated || (!review && seen.has(id))) return error(id, -32600, "Repeated request id");
+    if (requests >= MAX_REQUESTS) return error(id, review ? 32033 : -32000, "Local session limit reached");
+    requests++;
+    if (!review) {
+      seen.add(id);
+      if (method === "initialize") {
+        if (version) return error(id, -32600, "Session already initialized");
+        if (!validInit(params)) return error(id, -32602, "Invalid initialization");
+      } else if (!ready && method !== "ping") {
+        return error(id, -32000, "Initialize the local session first");
+      }
+    }
+    let headers: Record<string, string> = version ? { "mcp-protocol-version": version } : {};
+    if (review) {
+      // Supply only the HTTP binding's mirrors. The original UTF-8 JSON remains the body.
+      try { headers = mcp!.mirrors(review.method, params as ObjectValue); }
+      catch { return error(id, -32602, "Invalid tool name"); }
     }
     try {
       // Issue for each dispatch, so a long-running terminal needs no refresh token.
       const token = await issuer.agentToken({ audience, scope });
+      cancel.signal.throwIfAborted();
       const request = new Request(url, {
-        method: "POST", body: line, redirect: "manual",
+        method: "POST", body: line, redirect: "manual", signal: cancel.signal,
         headers: {
           "content-type": "application/json", accept: "application/json, text/event-stream",
-          authorization: "Bearer " + token, ...(version ? { "mcp-protocol-version": version } : {}),
+          authorization: "Bearer " + token, ...headers,
         },
       });
       const reply = await responseBody(await service.fetch(request));
@@ -172,11 +187,15 @@ export async function serveStdioAgent(options: StdioAgentOptions, channel: Stdio
         if ("result" in reply || !record(e) || !Number.isSafeInteger(e.code) || typeof e.message !== "string") {
           return uncertain(id);
         }
+        if (review && ![-32600, -32601, -32602, -32603, -32700].includes(e.code as number)) return uncertain(id);
         return error(id, e.code as number, e.message);
       }
       const { result } = reply;
       if (!record(result)) return uncertain(id);
-      if (method === "initialize") {
+      if (review) {
+        if (result.resultType !== "complete") return uncertain(id);
+        if (method === "server/discover" && instructions !== undefined) result.instructions = instructions;
+      } else if (method === "initialize") {
         const chosen = result.protocolVersion;
         if (typeof chosen !== "string" || !versions.has(chosen) || !record(result.capabilities) ||
             !record(result.serverInfo)) return uncertain(id);
@@ -187,8 +206,74 @@ export async function serveStdioAgent(options: StdioAgentOptions, channel: Stdio
     } catch { return uncertain(id); }
   }
 
-  for await (const line of lines(channel.input)) {
-    const response = await exchange(line);
-    if (response) await channel.write(JSON.stringify(response) + "\n");
+  await dispatchLines(channel, exchange, mcp ? 8 : 0);
+}
+
+interface Frame {
+  line?: string;
+  message?: unknown;
+  id?: Id;
+  cancel: AbortController;
+  repeated?: boolean;
+}
+
+// Look ahead only on the per-request binding. At most one handler is active.
+// An observed cancellation can remove a queued call or signal a running one.
+// Never start the next handler until the prior handler AND output have settled.
+async function dispatchLines(channel: StdioChannel, exchange: (frame: Frame) => Promise<unknown>, ahead: number) {
+  const source = lines(channel.input);
+  const queue: Frame[] = [];
+  let closed = false;
+  let pending: ReturnType<typeof source.next> | undefined;
+  const next = () => pending ??= source.next();
+
+  function collect(input: Awaited<ReturnType<typeof next>>) {
+    pending = undefined;
+    if (input.done) { closed = true; return; }
+    const line = input.value;
+    const frame: Frame = { cancel: new AbortController() };
+    if (line !== undefined && !line.includes("\r")) {
+      try { frame.message = JSON.parse(line); frame.line = line; }
+      catch { /* malformed, preserve reply order */ }
+    }
+    const msg = frame.message;
+    if (record(msg)) {
+      const { id, params } = msg;
+      if (ahead && msg.jsonrpc === "2.0" && msg.method === "notifications/cancelled" &&
+          id === undefined && !("result" in msg) && !("error" in msg) && record(params)) {
+        const target = params.requestId;
+        if (typeof target === "string" || typeof target === "number") {
+          queue.find(f => f.id === target)?.cancel.abort();
+        }
+        return;
+      }
+      if (typeof id === "string" || typeof id === "number") {
+        frame.id = id;
+        frame.repeated = queue.some(f => f.id === id);
+      }
+    }
+    queue.push(frame);
+  }
+
+  try {
+    while (!closed || queue.length) {
+      if (!queue.length) { collect(await next()); continue; }
+      const head = queue[0]!;
+      if (head.cancel.signal.aborted) { queue.shift(); continue; }
+      const running = exchange(head).then(response => ({ response }));
+      for (let i = 0; i < ahead && !closed && queue.length <= ahead; i++) {
+        const event = await Promise.race([running, next()]);
+        if ("response" in event) break;
+        collect(event);
+      }
+      const { response } = await running;
+      if (response && !head.cancel.signal.aborted) await channel.write(JSON.stringify(response) + "\n");
+      queue.shift();
+    }
+  } finally {
+    for (const frame of queue) frame.cancel.abort();
+    // A supplied iterator may be awaiting bytes indefinitely. Never wait for
+    // another message to surface an output error to the host.
+    void source.return(undefined).catch(() => {});
   }
 }

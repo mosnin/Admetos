@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { ApprovalObligation, PolicyRequest, Sha256Ref, TraceId, type PolicyPrincipal } from "./policy.js";
 import { TeamIds, inTeam } from "./teams.js";
 

@@ -1,5 +1,5 @@
 import { Installation, Membership } from "./local-rows.js";
-import { z } from "zod";
+import * as z from "zod";
 import {
   ACCOUNTS_EVENT_TYPES as types, AgentId, AgentRevokedData, GrantRevision, InstallationRemovedData, InstallationSnapshot,
   MemberRemovedData, MemberRole, MemberRoleChangedData, MemberTeamsChangedData, MembershipVersion,

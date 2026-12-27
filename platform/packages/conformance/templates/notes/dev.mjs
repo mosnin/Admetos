@@ -4,8 +4,8 @@ import { parseArgs } from "node:util";
 import { MCP_PROTOCOL_VERSIONS, toolErrorDetails } from "@admetos/contracts";
 import { localNotes, sample } from "./dist/local.js";
 
-const { values: { stdio, edit, help } } = parseArgs({ options: {
-  stdio: { type: "boolean" }, edit: { type: "boolean" }, help: { type: "boolean" },
+const { values: { stdio, edit, modern, help } } = parseArgs({ options: {
+  stdio: { type: "boolean" }, modern: { type: "boolean" }, edit: { type: "boolean" }, help: { type: "boolean" },
 } });
 const write = line => new Promise((resolve, reject) =>
   process.stdout.write(line, error => error ? reject(error) : resolve()));
@@ -88,9 +88,12 @@ function terminal() {
 }
 
 if (help) {
-  console.error("node dev.mjs [--edit] [--stdio]\nStart an in-memory test agent. Keep stdout for MCP with --stdio.");
+  console.error("node dev.mjs [--edit] [--stdio [--modern]]\nStart an in-memory test agent. Keep stdout for MCP with --stdio.");
+} else if (modern && !stdio) {
+  console.error("--modern requires --stdio.");
+  process.exitCode = 1;
 } else {
-  try { await localNotes(stdio ? { input: process.stdin, write } : terminal(), edit); }
+  try { await localNotes(stdio ? { input: process.stdin, write } : terminal(), edit, modern); }
   catch {
     console.error("The local test session stopped. Check the build, policy and client connection.");
     process.exitCode = 1;
