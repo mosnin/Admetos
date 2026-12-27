@@ -73,9 +73,12 @@ if npx --no-install admetos-conformance "$fixtures/invalid-app.json"; then
 fi
 # The generated app has no access to this consumer's node_modules.
 create="$work/consumer/node_modules/.bin/admetos-create"
+node "$guide/../../../e2e/scripts/sdk-project-cases.mjs" "$create" "$tarballs"
 "$create" "$work/field-notes" --origin https://notes.example.org --packs "$tarballs"
 printf 'keep\n' > "$work/field-notes/untouched"
-if "$create" "$work/field-notes" || "$create" "$work/bad" --id accounts || "$create" "$work/bad" --origin http://example.org; then
+if "$create" "$work/field-notes" || "$create" "$work/field-notes" --template read ||
+    "$create" "$work/bad" --template unknown || "$create" "$work/bad" --template read --id accounts ||
+    "$create" "$work/bad" --id accounts || "$create" "$work/bad" --origin http://example.org; then
   echo "invalid or existing project accepted" >&2
   exit 1
 fi
@@ -165,7 +168,15 @@ JS
 mkdir "$work/packs"
 cp "$tarballs"/admetos-*.tgz "$work/packs/"
 node "$guide/../../../scripts/sdk-vendor.mjs" "$work/packs/vendor"
-"$create" "$work/offline-notes" --packs "$work/packs"
+"$create" "$work/job-desk" --origin https://jobs.example.org --packs "$work/packs" --template read
+(
+  cd "$work/job-desk"
+  npm install --offline --cache "$work/job-cache" --ignore-scripts --no-fund --no-audit
+  npm test
+  node "$guide/../../../scripts/sdk-first-read.mjs" "$work/job-desk" > "$work/first-read.json"
+  cmp "$work/first-read.json" "$guide/evidence/first-read.json"
+)
+"$create" "$work/offline-notes" --packs "$work/packs" --template notes
 cd "$work/offline-notes"
 npm install --offline --cache "$work/empty-cache" --ignore-scripts --no-fund --no-audit
 npm test
@@ -176,4 +187,15 @@ npm run demo:graph
 npm run demo:worker
 npm run demo:web
 node "$guide/../../../scripts/sdk-local.mjs" "$work/offline-notes"
+node "$guide/../../../e2e/scripts/sdk-starters.mjs" "$work/offline-notes" "$work/job-desk"
+cd "$work/job-desk"
+node --input-type=module - "$guide" <<'JS'
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+const doc = readFileSync(process.argv[2] + "/first-read.md", "utf8");
+const examples = [...doc.matchAll(/^```ts\n([\s\S]*?)^```$/gm)];
+assert(examples.length >= 2, "Missing first read examples");
+writeFileSync("src/guide.ts", examples.map(m => m[1]).join("\n"), { flag: "wx" });
+JS
+npx --no-install tsc -p .
 echo "consumer smoke passed"

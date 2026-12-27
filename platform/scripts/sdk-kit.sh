@@ -26,13 +26,14 @@ trap 'rm -rf "$bootstrap"' EXIT
   echo '{"private":true,"type":"module"}' > package.json
   npm install --offline --ignore-scripts --no-fund --no-audit "$dest"/packs/*.tgz "$dest"/packs/vendor/*.tgz
   ./node_modules/.bin/admetos-create "$dest/field-notes" --packs "$dest/packs" --origin https://notes.example.org
+  ./node_modules/.bin/admetos-create "$dest/job-desk" --template read --packs "$dest/packs" --origin https://jobs.example.org
   # Capture the example release in a disposable copy. Leave the kit sources clean.
   cp -R "$dest/field-notes" "$bootstrap/field-notes"
   cd "$bootstrap/field-notes"
   npm run build
 )
 bash scripts/sdk-python-kit.sh "$bootstrap/field-notes/.admetos/contract.v1.json" "$dest/python"
-sed -e 's|(metrics.md)|(architecture/metrics.md)|g' -e 's|(web.md)|(architecture/web.md)|g' -e 's|(approvals.md)|(architecture/approvals.md)|g' -e 's|(consumers.md)|(architecture/consumers.md)|g' -e 's|(python.md)|(architecture/python.md)|g' -e 's|(contraction.md)|(architecture/contraction.md)|g' -e 's|(portability.md)|(architecture/portability.md)|g' docs/sdk/v1/kit.md > "$dest/README.md"
+sed -e 's|(first-read.md)|(architecture/first-read.md)|g' -e 's|(metrics.md)|(architecture/metrics.md)|g' -e 's|(web.md)|(architecture/web.md)|g' -e 's|(approvals.md)|(architecture/approvals.md)|g' -e 's|(consumers.md)|(architecture/consumers.md)|g' -e 's|(python.md)|(architecture/python.md)|g' -e 's|(contraction.md)|(architecture/contraction.md)|g' -e 's|(portability.md)|(architecture/portability.md)|g' docs/sdk/v1/kit.md > "$dest/README.md"
 cp -R schemas "$dest/schemas"
 cp -R docs/sdk/v1 "$dest/architecture"
 # Preserve cross-references when the versioned guide travels without the repository.
@@ -43,15 +44,16 @@ sed 's|(../sdk/v1/|(|g' docs/adr/0079-application-sdk.md > "$dest/architecture/d
 sed 's|(../../adr/0079-application-sdk.md)|(decision.md)|g' docs/sdk/v1/README.md > "$dest/architecture/README.md"
 cp scripts/verify-kit.mjs "$dest/verify.mjs"
 mkdir "$dest/checks"
-cp scripts/sdk-python-cross.{py,mjs} scripts/sdk-connector.{py,mjs} scripts/sdk-stdio.py scripts/sdk-local.mjs scripts/sdk-mcp-wire.mjs scripts/sdk-negotiation.mjs scripts/sdk-contract-review.mjs scripts/sdk-fleet.mjs scripts/sdk-history.mjs scripts/sdk-mcp-*.txt "$dest/checks/"
+cp scripts/sdk-first-read.mjs scripts/sdk-python-cross.{py,mjs} scripts/sdk-connector.{py,mjs} scripts/sdk-stdio.py scripts/sdk-local.mjs scripts/sdk-mcp-wire.mjs scripts/sdk-negotiation.mjs scripts/sdk-contract-review.mjs scripts/sdk-fleet.mjs scripts/sdk-history.mjs scripts/sdk-mcp-*.txt "$dest/checks/"
 cp scripts/sdk-range*.mjs scripts/sdk-range*.py scripts/sdk-growth*.mjs scripts/sdk-growth*.py \
   scripts/geometry-crosscheck.cpp scripts/sdk-dense.cpp scripts/sdk-dense-recount.py scripts/geometry-vectors.py packages/sdk/test/fixtures/geometry-v1.json \
   scripts/sdk-{pressure,metrics}.{mjs,py} scripts/sdk-web*.mjs scripts/sdk-web.py scripts/sdk-schema-interop.py scripts/sdk-intervals.py scripts/sdk-graph-evidence.py scripts/sdk-pull-evidence.py "$dest/checks/"
 for check in "$dest"/checks/*.mjs; do node --check "$check"; done
-(
-  cd "$dest/field-notes"
-  npm install --offline --package-lock-only --ignore-scripts --no-fund --no-audit
-  node --input-type=module <<'JS'
+for project in job-desk field-notes; do
+  (
+    cd "$dest/$project"
+    npm install --offline --package-lock-only --ignore-scripts --no-fund --no-audit
+    node --input-type=module <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const { packages } = JSON.parse(readFileSync("package-lock.json", "utf8"));
@@ -60,8 +62,7 @@ for (const [name, pkg] of Object.entries(packages)) {
   assert(pkg.resolved.startsWith("file:../packs/") && pkg.integrity.startsWith("sha512-"), name);
 }
 JS
-  cd ..
-  node verify.mjs --record
-  node verify.mjs
-)
+  )
+done
+(cd "$dest" && node verify.mjs --record && node verify.mjs)
 printf 'Ready in %s\n' "$dest"

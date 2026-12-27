@@ -1102,6 +1102,52 @@ def bundles():
     return final
 
 
+def first_read():
+    r = load("first-read")
+    check(r["experiment"] == 1 and r["app"] == "job-desk" and r["jobs"] == [3183, 5305]
+          and r["home"] == 6461956, "first read example")
+    for job in r["jobs"]:
+        check(home("org_test0001", f"urn:admetos:job-desk:job:{job}") == r["home"], "first read address")
+    check(r["fields"] == ["step", "http", "outcome", "productReads", "version"], "first read observations")
+    results = {}
+    for name, version in (("current", 1), ("other job", 2), ("other workspace", 3),
+                          ("updated before capture", 4), ("update after capture", 4), ("next read", 5),
+                          ("withdrawal after capture", 5)):
+        results[name] = [200, "ok", 1, version]
+    for name in ("early withdrawal", "withdrawn"):
+        results[name] = [403, "denied", 0, None]
+    for name in ("withdrawal before capture", "refreshed before capture", "absent"):
+        results[name] = [200, "refused", int(name == "absent"), None]
+    for name in ("wrong job", "wrong lifetime", "wrong workspace", "invalid version"):
+        results[name] = [500, "error", 1, None]
+    check(len(r["cases"]) == len(results) == 16 and {v[0]: v[1:] for v in r["cases"]} == results,
+          "first read result and timing")
+    trials = [dict(actor=a, storage=s, calls=16) for a in ("person", "agent") for s in ("memory", "sqlite")]
+    check(r["trials"] == trials, "first read combinations")
+
+    sizes = load("first-read-bundles")
+    check(sizes["experiment"] == 1 and sizes["esbuild"] == "0.28.2" and sizes["target"] == "es2022",
+          "starter size method")
+    notes, read = sizes["notes"], sizes["read"]
+    check(notes["runtime"] == read["runtime"] == ["@admetos/contracts", "@admetos/sdk", "jose", "zod"] and
+          notes["dev"] == read["dev"] == ["@admetos/conformance", "typescript"], "starter dependencies")
+    check(read["scopes"] == ["openid", "context:read", "events:subscribe"] and
+          read["agentScopes"] == ["context:read"] and read["tools"] == [["status", "read"]] and
+          read["publishes"] == 0 and notes["publishes"] == 1 and read["subscribes"] == notes["subscribes"] == 8,
+          "read only manifest")
+    for item, label, counts in ((notes, "notes", [21, 11, 2022, 152]), (read, "read", [6, 3, 301, 119])):
+        check(item["template"] == label and
+              [item[k] for k in ("files", "sources", "lines", "entryLines")] == counts, "starter files")
+        check(set(item["results"]) == {"contract", "server", "client"}, "starter entry points")
+        for bundle in item["results"].values():
+            check(0 < bundle["gzip"] < bundle["minified"] <= 384 * 1024, "starter size")
+    for key, value in read["results"].items():
+        check(all(value[metric] < notes["results"][key][metric] for metric in ("gzip", "minified")),
+              "read entry sizes")
+    return dict(cases=len(results), trials=len(trials), home=r["home"], jobs=r["jobs"],
+                sourceLines=read["lines"], notesLines=notes["lines"], readBundles=read["results"])
+
+
 def starter_bundles():
     baseline, candidate = load("audit-control"), load("audit-light")
     captured = {}
@@ -1187,7 +1233,7 @@ def main():
     data = dict(evidenceVersion=1, placement=placement(), ranges=ranges, directory=access(), owners=owners(), delivery=delivery(),
                 handoff=handoff(), offlineBundleBytes=bundles(), graph=graph, pull=pull, web=web,
                 pressure=pressure, metrics=metrics, compatibility=compatibility("compatibility-metrics", 64, 11, 49),
-                generatedImports=starter_bundles(),
+                generatedImports=starter_bundles(), firstRead=first_read(),
                 pythonMcp=connectors(), localClients=local_clients(), negotiation=negotiation(), jointReview=workload(), routing=routing(), retirement=retirement(), alarms=alarms(),
                 applicationReview=application_review(), fleet=fleet(), history=layout_history(), discovery=discovery(), publication=publication())
     path = BASE / "summary.json"
@@ -1196,7 +1242,7 @@ def main():
         check(path.read_text() == output, "summary drift")
     else:
         path.write_text(output)
-    print("Verified three SDK censuses, independent counts, ordered ranges, interval pressure, copy schedules, 625 writer trees, 1,359,020 contraction budgets, record transfers from one, eight and 512 writers, dense activity, repeated decisions, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, six capacity histories, workspace discovery, 34,992 view orders, 12,288 neighbourhoods, 12 relationship pages, 16 transfers, 136 SQLite publication runs, membership, physical subdivision, browser bundles, four languages, twelve signed browser workloads, two browser widths, three independent session populations, 16,878 admission histories, six placement samples, three OTLP snapshots on two runtimes, compatibility, two Python HTTP clients, 42 stdio sessions, 384 transcript reads, nine protocol selections, 56 validator outcomes, two consumer upgrades, 420 queue observations, nine delivery trials, six receipt bindings and four paired trials.")
+    print("Verified three SDK censuses, independent counts, ordered ranges, interval pressure, copy schedules, 625 writer trees, 1,359,020 contraction budgets, record transfers from one, eight and 512 writers, dense activity, repeated decisions, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, six capacity histories, workspace discovery, 34,992 view orders, 12,288 neighbourhoods, 12 relationship pages, 16 transfers, 136 SQLite publication runs, membership, physical subdivision, browser bundles, four languages, twelve signed browser workloads, two browser widths, three independent session populations, 16,878 admission histories, six placement samples, three OTLP snapshots on two runtimes, 16 read outcomes on two stores, starter sizes, compatibility, two Python HTTP clients, 42 stdio sessions, 384 transcript reads, nine protocol selections, 56 validator outcomes, two consumer upgrades, 420 queue observations, nine delivery trials, six receipt bindings and four paired trials.")
 
 
 if __name__ == "__main__":

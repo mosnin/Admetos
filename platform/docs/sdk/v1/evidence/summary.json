@@ -129,6 +129,31 @@
     "installed": 256
   },
   "evidenceVersion": 1,
+  "firstRead": {
+    "cases": 16,
+    "home": 6461956,
+    "jobs": [
+      3183,
+      5305
+    ],
+    "notesLines": 2022,
+    "readBundles": {
+      "client": {
+        "gzip": 55239,
+        "minified": 182436
+      },
+      "contract": {
+        "gzip": 47774,
+        "minified": 161502
+      },
+      "server": {
+        "gzip": 74544,
+        "minified": 237006
+      }
+    },
+    "sourceLines": 301,
+    "trials": 4
+  },
   "fleet": {
     "excess": {
       "exclusive": 2405,
