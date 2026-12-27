@@ -129,6 +129,84 @@ def transfer_vectors(cases):
             and data["different well-formed transfer attempt"]["transfer"]!=parent,"attempt equality")
 
 
+def meter_vectors(data, validators):
+    """Recompute request bindings and check independent facts about a receipt.
+
+    These examples have ASCII property names and integer amounts. Use the
+    canonical serializer in a production client. JSON Schema alone cannot
+    check conservation or compare two different envelopes.
+    """
+    def balanced(hold):
+        held = hold["amountMicros"]
+        captured, remaining = hold["capturedMicros"], hold["remainingMicros"]
+        if captured > held:
+            return False
+        if hold["state"] == "open":
+            return captured + remaining == held and remaining > 0
+        if remaining != 0:
+            return False
+        return captured > 0 if hold["state"] == "captured" else held > captured
+
+    def compatible(op, actor, result):
+        hold, entry = result.get("hold"), result.get("entry")
+        kind = op["kind"]
+        state = result["state"]
+        if hold and (not balanced(hold) or hold["agentId"] != actor):
+            return False
+        if kind == "release":
+            return state == "current" and hold["id"] == op["holdId"]
+        if state in ("conflict", "unseen"):
+            return True
+        if state != "recorded" or result["kind"] != kind:
+            return False
+        cost = op["micros"] if "micros" in op else 1000 * op["credits"]
+        if kind == "hold":
+            return cost == hold["amountMicros"] and hold["meter"] == op.get("meter")
+        if (entry["agentId"], entry["micros"], entry["quantity"]) != (actor, cost, op.get("quantity")):
+            return False
+        if kind == "usage":
+            return entry["holdId"] is None and entry["meter"] == op["meter"]
+        return (entry["holdId"] == op["holdId"] == hold["id"] and cost <= hold["capturedMicros"] and
+                entry["meter"] == op.get("meter", hold["meter"]) and
+                (not op["final"] or hold["state"] == "captured"))
+
+    refusals = {
+        "usage": {402: {"insufficient_funds"}, 403: {"budget_exceeded","over_per_action_cap"},
+                  409: {"idempotency_conflict"}},
+        "capture": {409: {"idempotency_conflict","hold_not_open","hold_expired","over_hold"}},
+        "release": {409: {"hold_not_open"}},
+    }
+    refusals["hold"] = refusals["usage"]
+    accepted = set()
+    for row in data["contracts"]:
+        if not row["schema"].startswith("meter-reply.") or not row["structural"]:
+            continue
+        hold = row["value"]["observation"].get("hold")
+        require((hold is None or balanced(hold)) == row["runtime"], row["name"])
+    require(len(data["meter"]) == 17, "meter pairs")
+    for row in data["meter"]:
+        req, res = row["request"], row["response"]
+        validators["meter-request.v1.schema.json"].validate(req)
+        envelope = "meter-refusal" if "error" in res else "meter-reply"
+        validators[envelope+".v1.schema.json"].validate(res)
+        op = dict(req["action"])
+        kind = op["kind"]
+        if kind == "hold":
+            op.setdefault("ttlSeconds", 900)
+        if kind == "capture":
+            op.setdefault("final", False)
+        msg = ["admetos.meter.v1", dict(req, action=op)]
+        wire = json.dumps(msg, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+        bound = "sha256:" + sha256(wire).hexdigest() == res["binding"]
+        valid = (res["error"] in refusals[kind].get(row["status"], set()) if "error" in res else
+                 compatible(op, req["agentId"], res["observation"]))
+        require((bound and valid) == row["matches"], row["name"])
+        if bound and valid:
+            accepted.add(row["name"])
+    require(len(accepted) == 6, "successful meter pairs")
+    print("Verified 17 application meter bindings and decision pairs.")
+
+
 def verify(path=FIXTURES, schemas=ROOT / "schemas"):
     data = json.loads(path.read_text(encoding="utf-8"))
     require(data["fixtureVersion"] == 1, "fixture version")
@@ -150,7 +228,8 @@ def verify(path=FIXTURES, schemas=ROOT / "schemas"):
         else:
             rejected.add(name)
     require(covered == rejected == validators.keys(), "missing accept or reject case")
-    require(len(runtime) == 106, "missing semantic controls")
+    require(len(runtime) == 111, "missing semantic controls")
+    meter_vectors(data, validators)
     transfer_vectors(data["contracts"])
     for row in data["contracts"]:
         if not row["schema"].startswith("webhook-") or not row["structural"]:

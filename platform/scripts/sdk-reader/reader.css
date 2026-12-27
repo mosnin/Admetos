@@ -234,6 +234,37 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
 #att-legend{display:flex;flex-wrap:wrap;gap:.5rem 1rem;font-size:.8rem;color:var(--muted)}
 #att-legend span{display:flex;gap:.5rem;align-items:center}
 #att-legend span::before{content:"";width:.875rem}
+.meter-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.75rem}
+.meter-head strong{font-size:1.0625rem;line-height:1.35}
+.meter-head label{min-width:10rem}
+#meter-load p{font-size:.875rem;line-height:1.55}
+.meter-keys,.meter-line{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr) minmax(0,1.2fr);gap:.5rem;align-items:center;text-align:right}
+.meter-keys{padding:.375rem .75rem;color:var(--muted);font-size:.75rem}
+.meter-keys>:first-child,.meter-line>:first-child{text-align:left}
+#meter-rows{display:grid;gap:.3125rem}
+.meter-line{position:relative;width:100%;padding:.6875rem .75rem .8125rem;border:1px solid var(--line);border-radius:.4375rem;background:var(--surface);color:var(--ink);font-size:.8125rem;line-height:1.45;font-weight:470;font-variant-numeric:tabular-nums}
+.meter-line:hover{background:var(--fill)}
+.meter-line[aria-pressed=true]{background:var(--soft);color:var(--accent);border-color:var(--accent)}
+.meter-line[aria-pressed=true]>span:first-child{text-decoration:underline;text-underline-offset:.1875rem;font-weight:600}
+.meter-line strong{font-weight:610}
+.meter-scale{position:absolute;left:.75rem;right:.75rem;bottom:.25rem;height:3px;background:var(--line)}
+.meter-scale span{display:block;height:100%;background:var(--accent)}
+#meter-reason{color:var(--accent);font-weight:520}
+#meter-load .stats{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:.875rem}
+#meter-load dd{font-size:1rem;font-variant-numeric:tabular-nums}
+@media(max-width:72rem){
+ #meter-load .stats{grid-template-columns:1fr 1fr}
+ .meter-keys,.meter-line{grid-template-columns:1fr 1fr;gap:.25rem}
+ .meter-keys>:first-child{display:none}
+ .meter-line>:first-child{grid-column:1/-1}
+ .meter-line>span:nth-child(2),.meter-keys>span:nth-child(2){text-align:left}
+}
+@media(max-width:30rem){
+ .meter-head label{width:100%}
+ #meter-load dd{font-size:.9375rem}
+ #meter-load .stats{gap:.625rem .4375rem}
+ .meter-line,.meter-keys{font-size:.75rem}
+}
 #attachment-cost .stats{grid-template-columns:repeat(3,1fr) 1.4fr}
 #att-detail{font-size:.91rem;margin:.75rem 0 0}
 @media(max-width:70rem){#attachment-cost .stats{grid-template-columns:1fr 1fr}}
@@ -645,7 +676,7 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  #first-read table{line-height:1.32}
  #overview td,#overview th{padding:2.5pt;font-size:8.5pt}
  #verification td,#verification th{padding:3.45pt}
- #verification{line-height:1.375}
+ #verification{line-height:1.355}
  #verification p,#verification li{margin:5pt 0}
  #verification .snippet{margin:8pt 0}
  #overview--where-to-start + div :is(th,td){font-size:9.2pt;padding:4pt}
@@ -655,6 +686,8 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  #reads td,#reads th{padding:4pt}
  #reads .snippet{margin:6pt 0}
  #reads .snippet pre{line-height:1.33}
+ #protocol{line-height:1.455}
+ #kit--compare-an-existing-product{break-before:page}
  #kit{font-size:9.6pt;line-height:1.33}
  #kit .snippet{margin:6pt 0}
  #kit pre{line-height:1.30}

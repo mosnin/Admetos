@@ -1044,7 +1044,7 @@ def compatibility(name="compatibility-history-light", additions=29, canonical=10
                              "compatibility-pages", "compatibility-shared") else [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]]
     if name in ("compatibility-consumers","compatibility-contraction","compatibility-archive","compatibility-web","compatibility-metrics","compatibility-demand","compatibility-adoption","compatibility-batches","compatibility-resident","compatibility-project","compatibility-webhooks","compatibility-pair"):
         changes = [[trio[0], "AppManifest"], [trio[0], "TurnEventData"]]
-    if name in ("compatibility-registration","compatibility-transfer","compatibility-group","compatibility-attachments"):
+    if name in ("compatibility-registration","compatibility-transfer","compatibility-group","compatibility-attachments","compatibility-meter"):
         changes = [[trio[0], key] for key in (
             "OrgClaim", "AccessTokenClaims", "IdTokenClaims", "AgentTokenClaims", "InstallationGrant",
             "InstallationRemovedData", "ACCOUNTS_EVENT_DATA", "AppManifest", "TurnEventData")]
@@ -1062,7 +1062,7 @@ def bundles():
                  "bundles-discovery", "bundles-model", "bundles-history-control", "bundles-history", "bundles-stdio",
                  "bundles-modern-control", "bundles-modern", "bundles-ranges", "bundles-growth", "bundles-intervals", "bundles-intervals-light",
                  "bundles-pages", "bundles-metrics", "bundles-demand", "bundles-resident", "bundles-webhooks", "bundles-pair", "bundles-registration",
-                 "bundles-transfer","bundles-group","bundles-attachments"):
+                 "bundles-transfer","bundles-group","bundles-attachments","bundles-meter"):
         inspected.add(name)
         r = load(name)
         check((r["esbuild"], r["platform"], r["target"]) == ("0.28.2", "browser", "es2022"), "bundle toolchain")
@@ -1118,6 +1118,9 @@ def bundles():
         if "bundles-attachments" in inspected:
             expected.add("attachments")
             check(rows["attachments"]["ceiling"] == 192 * 1024, "attachment import cost")
+        if "bundles-meter" in inspected:
+            expected.add("meter")
+            check(rows["meter"]["ceiling"] == 192 * 1024, "meter import cost")
         check(set(rows) == expected and len(r["results"]) == len(expected), "bundle set")
         for key, row in rows.items():
             check(0 < row["gzipBytes"] < row["minifiedBytes"] <= row["ceiling"], "bundle size")
@@ -1306,6 +1309,8 @@ def main():
     compatibility("compatibility-registration", 77, 11, 50)
     compatibility("compatibility-transfer", 77, 11, 52)
     compatibility("compatibility-group", 77, 11, 53)
+    compatibility("compatibility-attachments", 77, 11, 54)
+    meter = runpy.run_path(str(HERE / "sdk-meter-evidence.py"))["review"]()
     attachments = runpy.run_path(str(HERE / "sdk-attachment-evidence.py"))["review"]()
     grouped = runpy.run_path(str(HERE / "sdk-group-evidence.py"))
     shared_reads = dict(**grouped["review"](), intervals=grouped["windows"]())
@@ -1329,8 +1334,8 @@ def main():
     graph = runpy.run_path(str(HERE / "sdk-graph-evidence.py"))["review"]()
     data = dict(evidenceVersion=1, placement=placement(), ranges=ranges, directory=access(), owners=owners(), delivery=delivery(),
                 handoff=handoff(), offlineBundleBytes=bundles(), graph=graph, pull=pull, web=web,
-                catalogAdoption=adoption, directoryBatches=grouping, locality=locality, gateDemand=demand, pressure=pressure, metrics=metrics, compatibility=compatibility("compatibility-attachments", 77, 11, 54),
-                transfer=transfer, groupedReads=shared_reads, attachments=attachments,
+                catalogAdoption=adoption, directoryBatches=grouping, locality=locality, gateDemand=demand, pressure=pressure, metrics=metrics, compatibility=compatibility("compatibility-meter", 77, 13, 56),
+                transfer=transfer, groupedReads=shared_reads, attachments=attachments, meter=meter,
                 residents=residents, starters=starters, webhooks=webhooks, admission=admission, registration=registration, gatePair=pairs,
                 generatedImports=starter_bundles(), firstRead=first_read(), interruptions=interruptions,
                 pythonMcp=connectors(), localClients=local_clients(), negotiation=negotiation(), jointReview=workload(), routing=routing(), retirement=retirement(), alarms=alarms(),
@@ -1341,7 +1346,7 @@ def main():
         check(path.read_text() == output, "summary drift")
     else:
         path.write_text(output)
-    print("Verified three SDK censuses, independent counts, ordered ranges, interval pressure, copy schedules, 625 writer trees, 1,359,020 contraction budgets, record transfers from one, eight and 512 writers, dense activity, repeated decisions, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, six capacity histories, workspace discovery, 34,992 view orders, 12,288 neighbourhoods, 12 relationship pages, 16 transfers, 136 SQLite publication runs, membership, physical subdivision, browser bundles, four languages, twelve signed browser workloads, two browser widths, three independent session populations, 16,878 admission histories, six placement samples, three OTLP snapshots on two runtimes, 123,552 batch assignments, five demand examples, 462,315 mixed batches and 285,520 side totals, 16 read outcomes on two stores, eleven tool catalogs, paired placement at five depths, 44 private grouping bounds, 360 directory trials, 34 resident controls, 12 recovery cases, 8 durable runs, 12 installed agent checks, starter sizes, compatibility, two Python HTTP clients, 42 stdio sessions, 384 transcript reads, nine protocol selections, 56 validator outcomes, two consumer upgrades, 476,739 filter comparisons, 544 webhook decisions, 384 service admissions, 180 backlog measurements, four installed webhook runs, 228 SQL comparisons, 420 queue observations, nine delivery trials, 36 registration timelines, 24 last-position races, 186 overlapping deliveries, 50 registration costs, 28 replacement costs, six receipt bindings, four paired trials, 29 transfer workloads, 19 process stops, 268 controlled read workloads, 1,200 timed waves, 176,004 interval cases and 32 attachment transfers through 5 GiB on both runtimes.")
+    print("Verified three SDK censuses, independent counts, ordered ranges, interval pressure, copy schedules, 625 writer trees, 1,359,020 contraction budgets, record transfers from one, eight and 512 writers, dense activity, repeated decisions, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, six capacity histories, workspace discovery, 34,992 view orders, 12,288 neighbourhoods, 12 relationship pages, 16 transfers, 136 SQLite publication runs, membership, physical subdivision, browser bundles, four languages, twelve signed browser workloads, two browser widths, three independent session populations, 16,878 admission histories, six placement samples, three OTLP snapshots on two runtimes, 123,552 batch assignments, five demand examples, 462,315 mixed batches and 285,520 side totals, 16 read outcomes on two stores, eleven tool catalogs, paired placement at five depths, 44 private grouping bounds, 360 directory trials, 34 resident controls, 12 recovery cases, 8 durable runs, 12 installed agent checks, starter sizes, compatibility, two Python HTTP clients, 42 stdio sessions, 384 transcript reads, nine protocol selections, 56 validator outcomes, two consumer upgrades, 476,739 filter comparisons, 544 webhook decisions, 384 service admissions, 180 backlog measurements, four installed webhook runs, 228 SQL comparisons, 420 queue observations, nine delivery trials, 36 registration timelines, 24 last-position races, 186 overlapping deliveries, 50 registration costs, 28 replacement costs, six receipt bindings, four paired trials, 29 transfer workloads, 19 process stops, 268 controlled read workloads, 1,200 timed waves, 176,004 interval cases 32 attachment transfers through 5 GiB on both runtimes and 1,516,339 point queries across 18 meter runs.")
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import * as contracts from "../packages/contracts/dist/index.js";
+import * as meters from "../packages/contracts/dist/meter.js";
 import * as transfers from "../packages/contracts/dist/writer-transfer.js";
 
 const root = new URL("../", import.meta.url);
@@ -492,8 +493,94 @@ archiveCase("extra bytes in empty archive", { ...archive, inventory: { ...invent
     decision: { ...decision, right: { ...right, ownerId: "88888888-1234-4333-8444-555555555555" } } }, true, false);
 }
 
+const meter = [];
+const normalized = [];
+{
+  const agentId = "agt_example01", holdId = "hld_" + "a".repeat(24), price = "report.rows";
+  const envelope = { meterVersion: 1, appId, orgId, agentId };
+  const usage = { kind: "usage", meter: price, micros: 1000, quantity: "1.00", idempotencyKey: "report.1" };
+  const hold = { kind: "hold", meter: price, credits: 4, idempotencyKey: "report.2" };
+  const capture = { kind: "capture", holdId, micros: 1000, idempotencyKey: "report.3" };
+  const release = { kind: "release", holdId };
+  const inCredits = ({micros, ...action}) => ({...action, credits: micros / 1000});
+  const entry = { id: "led_" + "d".repeat(24), micros: 1000, meter: price, at: time, quantity: "1.00", agentId, holdId: null };
+  const view = { id: holdId, amountMicros: 4000, capturedMicros: 2000, remainingMicros: 2000, state: "open",
+    expiresAt: new Date(now + 900_000).toISOString(), meter: price, agentId };
+  const charge = { state: "recorded", kind: "usage", entry };
+  const reserved = { state: "recorded", kind: "hold", hold: view };
+  const part = { state: "recorded", kind: "capture", entry: { ...entry, holdId, quantity: null }, hold: view };
+  const released = { ...view, state: "released", remainingMicros: 0 };
+  const req = (...args) => add("meter-request.v1", meters.MeterRequest, ...args);
+  const ans = (...args) => add("meter-reply.v1", meters.MeterReply, ...args);
+  const deny = (...args) => add("meter-refusal.v1", meters.MeterRefusal, ...args);
+  const raw = (action) => ({ ...envelope, action });
+  for (const op of [usage, hold, capture, release]) req("meter " + op.kind, raw(op));
+  req("direct product billing", { ...raw(usage), agentId: null });
+  req("explicit shorter reservation", raw({ ...hold, ttlSeconds: 30 }));
+  req("final capture in credits", raw({ ...inCredits(capture), final: true }));
+  req("one amount unit per operation", raw({ ...usage, credits: 1 }), false);
+  req("explicit actor or null", { ...raw(usage), agentId: undefined }, false);
+  req("only exact decimal quantities", raw({ ...usage, quantity: 1 }), false);
+  req("positive integral micros", raw({ ...capture, micros: 0.5 }), false);
+  req("unknown meter version", { ...raw(usage), meterVersion: 2 }, false);
+  req("no key on a release", raw({ ...release, idempotencyKey: usage.idempotencyKey }), false);
+  req("one actor on the envelope", raw({ ...usage, agentId }), false);
+  req("hold id has a fixed alphabet", raw({ ...release, holdId: "other" }), false);
+  for (const op of [hold, capture]) normalized.push(["normalized meter " + op.kind, ["admetos.meter.v1", meters.MeterRequest.parse(raw(op))]]);
+  const reply = async (op, observation) => ({ meterVersion: 1,
+    binding: await meters.meterBinding(meters.MeterRequest.parse(raw(op))), observation });
+  ans("charge receipt", await reply(usage, charge));
+  ans("reservation receipt", await reply(hold, reserved));
+  ans("partial charge receipt", await reply(capture, part));
+  ans("charge outlives reservation", await reply(capture, { ...part, hold: released }));
+  ans("current released amount", await reply(release, { state: "current", hold: released }));
+  ans("unseen at read", await reply(usage, { state: "unseen" }));
+  ans("occupied meter key", await reply(usage, { state: "conflict" }));
+  ans("receipts omit balances", await reply(usage, { ...charge, balance: 1 }), false);
+  ans("capture needs the entry id", await reply(capture, { ...part, entry: undefined }), false);
+  ans("reply needs binding", { meterVersion: 1, observation: charge }, false);
+  for (const [label, edit] of [
+    ["open hold does not balance", { remainingMicros: 1999 }],
+    ["closed hold with funds", { state: "released" }],
+    ["hold with no capture marked captured", { state: "captured", capturedMicros: 0, remainingMicros: 0 }],
+    ["fully captured amount marked expired", { state: "expired", capturedMicros: 4000, remainingMicros: 0 }],
+    ["overdrawn reservation", { state: "captured", capturedMicros: 4001, remainingMicros: 0 }],
+  ]) ans(label, await reply(hold, { ...reserved, hold: { ...view, ...edit } }), true, false);
+  const binding = await meters.meterBinding(meters.MeterRequest.parse(raw(usage)));
+  const refusal = { meterVersion: 1, binding, error: "insufficient_funds" };
+  deny("bound refusal", refusal);
+  deny("not a business refusal", { ...refusal, error: "forbidden" }, false);
+  deny("no payment instructions", { ...refusal, payment: {} }, false);
+  // These are individually well-formed. Check the response against the request too.
+  const check = async (name, action, response, matches, status = 200) => {
+    const request = raw(action), parsed = meters.MeterRequest.parse(request);
+    const r = "error" in response ? meters.MeterRefusal.parse(response) : meters.MeterReply.parse(response);
+    const valid = r.binding === await meters.meterBinding(parsed) &&
+      ("error" in r ? meters.meterRefusalMatches(parsed.action, r.error, status) : meters.meterMatches(parsed, r.observation));
+    assert.equal(valid, matches, name);
+    meter.push({ name, request, response, status, matches });
+  };
+  for (const [op, observation] of [[usage, charge], [hold, reserved], [capture, part], [release, {state:"current", hold:released}]]) {
+    await check("matching " + op.kind, op, await reply(op, observation), true);
+  }
+  await check("later release", capture, await reply(capture, { ...part, hold: released }), true);
+  await check("same price in credits", inCredits(usage), await reply(usage, charge), false);
+  await check("changed count", usage, await reply(usage, { ...charge, entry: { ...entry, quantity: "1" } }), false);
+  await check("different agent", usage, await reply(usage, { ...charge, entry: { ...entry, agentId: null } }), false);
+  await check("another entry", capture, await reply(capture, { ...part, entry: { ...part.entry, holdId: null } }), false);
+  await check("different meter", hold, await reply(hold, { ...reserved, hold: { ...view, meter: "other" } }), false);
+  await check("wrong total", hold, await reply(hold, { ...reserved, hold: { ...view, amountMicros: 5000, remainingMicros: 3000 } }), false);
+  await check("unkeyed cannot conflict", release, await reply(release, {state:"conflict"}), false);
+  const final = { ...capture, final: true };
+  await check("final closes hold", final, await reply(final, part), false);
+  await check("insufficient funds for usage", usage, refusal, true, 402);
+  await check("unrelated refusal", hold, refusal, false, 402);
+  await check("wrong status", usage, refusal, false, 409);
+  await check("wrong action for denial", usage, { ...refusal, error: "hold_not_open" }, false, 409);
+}
 const json = [];
 for (const [name, value] of [
+  ...normalized,
   ["argument snapshot", owner.requested],
   ["record request", request],
   ["catalog page", page],
@@ -509,7 +596,7 @@ for (const [name, value] of [
   json.push({ name, value, canonical: canonicalJson(value), digest: await argumentsHash(value) });
 }
 const content = {
-  fixtureVersion: 1, contracts: tests, json,
+  fixtureVersion: 1, contracts: tests, json, meter,
   placement: read("packages/sdk/test/fixtures/geometry-v1.json"),
 };
 const path = new URL("docs/sdk/v1/interop.json", root);

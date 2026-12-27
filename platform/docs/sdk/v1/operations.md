@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Geometry](geometry.md) · [Version policy](versions.md)
 
-**Decision for v1.22** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
+**Decision for v1.23** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
 
 ## Minimum deployment
 
@@ -31,6 +31,14 @@ For [overlapping reads of one job](reads.md), measure per-owner demand by the ex
 Implement `AtomicStore` only on a synchronous, serializable owner. Never make network calls, perform external side effects or return a Promise inside the callback. A throw must roll back all operations. The adapter should invalidate captured handles at return. UTF-8 keys are nonempty, at most 4,096 bytes. Values are at most 256 KiB. All times in `Schedule` are nonnegative safe integer epoch milliseconds. A row has zero or one schedule. Overwriting without a schedule removes the old one. `due` returns 1–500 results at most, ordered by time then binary UTF-8 key, strictly after its optional cursor. Test ties across supplementary Unicode characters.
 
 The SQLite implementation stores rows in `admetos_sdk_v1` with a partial index on `(queue, at, k)`. JSON array keys beginning with `["admetos",1,…]` are reserved. Use a separate product prefix such as `app/`. A scheduled row can represent a pending event, a dead letter, a pending sign-in, an erasure job or a receipt index. Count by queue purpose. A count of all scheduled rows is not an event backlog.
+
+## Before charging a wallet
+
+1. Test [application metering](meter.md) against an isolated Billing service with synthetic funds and external payments disabled. Register and install one product. Check ordinary machine authorization, permission loss, a private receipt, a late arrival and a closed hold. Keep the ledger and top-up scopes out of the product worker.
+2. Protect one journal per product operation. Bind price version, unit, purpose, acting principal, installation lifetime and dispatch claim before any send. Make a change of intent a separate decision. Track replies with low-cardinality outcomes. Never log plans, descriptions, bearers or raw ledger data.
+3. Keep a review queue for pending sends, conflicting keys, indeterminate provider work, unresolved charges and holds approaching expiry. Name an owner per workspace. Alert before the expiry margin is used up. Check the original provider and Billing evidence independently. A positive charge says nothing about the success of provider work. A missing charge can arrive later.
+4. Set admission limits per workspace and app. Separate fresh work from recovery. Track the oldest pending receipt, remaining TTL, throttle time, journal backlog and reconciliation lag. Respect `Retry-After`. The verified request limiter can fail open on counter failure. Budget enforcement stays in the wallet transaction. Never depend on rate limits for authorization.
+5. To stop, disable new pricing decisions, freeze provider dispatch and keep a compatible reader for old plans. Account for submitted commands before releasing reservations. Drain or reconcile all resident checkpoints before installing code unaware of them. A reversal belongs to the established operator process.
 
 ## Before attaching product files
 

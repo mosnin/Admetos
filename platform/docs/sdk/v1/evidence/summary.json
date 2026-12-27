@@ -521,7 +521,7 @@
   "compatibility": {
     "declarations": 1373,
     "duplicateInstallControls": 9,
-    "observations": 53,
+    "observations": 55,
     "previousEntries": 20,
     "runtime": 1122
   },
@@ -1645,6 +1645,86 @@
       "sharedHomes": 557
     }
   },
+  "meter": {
+    "admission": [
+      {
+        "admitted": 4023596,
+        "earlyRefusals": 11,
+        "millionMs": {
+          "one": 199940000,
+          "shared": 99940000,
+          "skew": 99940000,
+          "spread": 0
+        },
+        "runs": 28,
+        "runtime": "v22.24.0"
+      },
+      {
+        "admitted": 4023596,
+        "earlyRefusals": 11,
+        "millionMs": {
+          "one": 199940000,
+          "shared": 99940000,
+          "skew": 99940000,
+          "spread": 0
+        },
+        "runs": 28,
+        "runtime": "v24.22.3"
+      }
+    ],
+    "layouts": 3,
+    "millionJobs": {
+      "one": {
+        "busiestAppInOrg": 1000000,
+        "busiestOrg": 1000000,
+        "databaseBytes": 1467305984,
+        "indexLevels": {
+          "holds": 4,
+          "ledger": 4,
+          "requests": 4
+        },
+        "ledgerPages": 6001,
+        "ledgerQuotaUnits": 21,
+        "observationQuotaUnits": 3334,
+        "pairs": 1,
+        "wallets": 1
+      },
+      "skew": {
+        "busiestAppInOrg": 500000,
+        "busiestOrg": 500000,
+        "databaseBytes": 1429209088,
+        "indexLevels": {
+          "holds": 4,
+          "ledger": 4,
+          "requests": 4
+        },
+        "ledgerPages": 3001,
+        "ledgerQuotaUnits": 11,
+        "observationQuotaUnits": 1667,
+        "pairs": 32761,
+        "wallets": 4096
+      },
+      "spread": {
+        "busiestAppInOrg": 31,
+        "busiestOrg": 245,
+        "databaseBytes": 1411969024,
+        "indexLevels": {
+          "holds": 4,
+          "ledger": 4,
+          "requests": 4
+        },
+        "ledgerPages": 2,
+        "ledgerQuotaUnits": 1,
+        "observationQuotaUnits": 1,
+        "pairs": 32768,
+        "wallets": 4096
+      }
+    },
+    "pointQueries": 1516339,
+    "runs": 18,
+    "sampledJobs": 137849,
+    "sqlite": "3.53.1"
+  },
   "metrics": {
     "binaryBytes": 77540,
     "bytes": 148027,
@@ -1669,6 +1749,7 @@
     "home": 748,
     "lab": 10597,
     "mcp": 4069,
+    "meter": 130859,
     "metrics": 6435,
     "model": 193280,
     "pair": 11144,

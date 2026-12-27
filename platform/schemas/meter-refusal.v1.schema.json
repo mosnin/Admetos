@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "meterVersion": {
+      "type": "number",
+      "const": 1
+    },
+    "binding": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "error": {
+      "type": "string",
+      "enum": [
+        "insufficient_funds",
+        "over_per_action_cap",
+        "budget_exceeded",
+        "idempotency_conflict",
+        "hold_not_open",
+        "hold_expired",
+        "over_hold"
+      ]
+    }
+  },
+  "required": [
+    "meterVersion",
+    "binding",
+    "error"
+  ],
+  "additionalProperties": false
+}

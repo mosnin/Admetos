@@ -1,0 +1,310 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "meterVersion": {
+      "type": "number",
+      "const": 1
+    },
+    "binding": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "observation": {
+      "anyOf": [
+        {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "const": "recorded"
+                },
+                "kind": {
+                  "type": "string",
+                  "const": "usage"
+                },
+                "entry": {
+                  "$ref": "#/$defs/__schema0"
+                }
+              },
+              "required": [
+                "state",
+                "kind",
+                "entry"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "const": "recorded"
+                },
+                "kind": {
+                  "type": "string",
+                  "const": "hold"
+                },
+                "hold": {
+                  "$ref": "#/$defs/__schema5"
+                }
+              },
+              "required": [
+                "state",
+                "kind",
+                "hold"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "const": "recorded"
+                },
+                "kind": {
+                  "type": "string",
+                  "const": "capture"
+                },
+                "entry": {
+                  "$ref": "#/$defs/__schema0"
+                },
+                "hold": {
+                  "$ref": "#/$defs/__schema5"
+                }
+              },
+              "required": [
+                "state",
+                "kind",
+                "entry",
+                "hold"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "unseen"
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "conflict"
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "current"
+            },
+            "hold": {
+              "$ref": "#/$defs/__schema5"
+            }
+          },
+          "required": [
+            "state",
+            "hold"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "required": [
+    "meterVersion",
+    "binding",
+    "observation"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "__schema0": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^led_[A-Za-z0-9]{24}$"
+        },
+        "micros": {
+          "$ref": "#/$defs/__schema1"
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "agentId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/__schema2"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "meter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/__schema3"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "quantity": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 40,
+              "pattern": "^(0|[1-9][0-9]{0,19})(\\.[0-9]{1,6})?$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "holdId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/__schema4"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "micros",
+        "at",
+        "agentId",
+        "meter",
+        "quantity",
+        "holdId"
+      ],
+      "additionalProperties": false
+    },
+    "__schema1": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 1000000000000000
+    },
+    "__schema2": {
+      "type": "string",
+      "pattern": "^agt_[A-Za-z0-9_]{8,64}$"
+    },
+    "__schema3": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_.-]*$"
+    },
+    "__schema4": {
+      "type": "string",
+      "pattern": "^hld_[A-Za-z0-9]{24}$"
+    },
+    "__schema5": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/__schema4"
+        },
+        "state": {
+          "$ref": "#/$defs/__schema6"
+        },
+        "amountMicros": {
+          "$ref": "#/$defs/__schema1"
+        },
+        "capturedMicros": {
+          "$ref": "#/$defs/__schema7"
+        },
+        "remainingMicros": {
+          "$ref": "#/$defs/__schema7"
+        },
+        "agentId": {
+          "$ref": "#/$defs/__schema8"
+        },
+        "meter": {
+          "$ref": "#/$defs/__schema9"
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/__schema10"
+        }
+      },
+      "required": [
+        "id",
+        "state",
+        "amountMicros",
+        "capturedMicros",
+        "remainingMicros",
+        "agentId",
+        "meter",
+        "expiresAt"
+      ],
+      "additionalProperties": false
+    },
+    "__schema6": {
+      "type": "string",
+      "enum": [
+        "open",
+        "captured",
+        "released",
+        "expired"
+      ]
+    },
+    "__schema7": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000000000000
+    },
+    "__schema8": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/__schema2"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "__schema9": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/__schema3"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "__schema10": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+    }
+  }
+}

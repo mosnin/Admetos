@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { z } from "zod";
 import { AppContract, AppManifest, ArchivedRecord, RecordArchive, RecordInventory, CatalogObservation, CatalogSelection, CellLayout, ConsumerBatch, ConsumerBinding, ConsumerRequest, EventEnvelope, FleetWindow, InstallationSnapshot, LayoutEntry, OwnerBinding, OwnerSplit, RangeBinding, RangePartition, RangeSplit, WriterJoin, PrincipalBatch, PrincipalBatchResult, PrincipalQuery, PrincipalDecision, RecordHold, RecordReceipt, RecordView, WorkloadWindow, WorkloadReport, PreparedOperationKey, WebhookRequest, WebhookBinding, WebhookPreparation, WebhookStatus } from "../dist/index.js";
 
+import { MeterRequest, MeterReply, MeterRefusal } from "../dist/meter.js";
 import { TransferPlan, StoppedTransfer, TransferRequest, TransferReply, TransferState } from "../dist/writer-transfer.js";
 
 const out = new URL("../../../schemas/", import.meta.url);
@@ -38,6 +39,9 @@ for (const [name, schema] of Object.entries({
   "owner-binding.v2.schema.json": RangeBinding,
   "owner-split.v2.schema.json": RangeSplit,
   "owner-join.v1.schema.json": WriterJoin,
+  "meter-request.v1.schema.json": MeterRequest,
+  "meter-reply.v1.schema.json": MeterReply,
+  "meter-refusal.v1.schema.json": MeterRefusal,
   "writer-transfer-plan.v1.schema.json": TransferPlan,
   "writer-transfer-stop.v1.schema.json": StoppedTransfer,
   "writer-transfer-request.v1.schema.json": TransferRequest,
@@ -51,7 +55,7 @@ for (const [name, schema] of Object.entries({
 })) {
   const text = JSON.stringify(z.toJSONSchema(schema, {
     io: schema === RecordView ? "output" : "input", unrepresentable: "any",
-    ...(name.startsWith("writer-transfer-") ? { reused: "ref" } : {}),
+    ...(/^(writer-transfer|meter)-/.test(name) ? { reused: "ref" } : {}),
   }), null, 2) + "\n";
   const path = new URL(name, out);
   if (!check) writeFileSync(path, text);

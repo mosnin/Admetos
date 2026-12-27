@@ -8740,9 +8740,712 @@
           }
         }
       }
+    },
+    {
+      "name": "meter usage",
+      "schema": "meter-request.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "usage",
+          "meter": "report.rows",
+          "micros": 1000,
+          "quantity": "1.00",
+          "idempotencyKey": "report.1"
+        }
+      }
+    },
+    {
+      "name": "meter hold",
+      "schema": "meter-request.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "hold",
+          "meter": "report.rows",
+          "credits": 4,
+          "idempotencyKey": "report.2"
+        }
+      }
+    },
+    {
+      "name": "meter capture",
+      "schema": "meter-request.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "capture",
+          "holdId": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+          "micros": 1000,
+          "idempotencyKey": "report.3"
+        }
+      }
+    },
+    {
+      "name": "meter release",
+      "schema": "meter-request.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "release",
+          "holdId": "hld_aaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      }
+    },
+    {
+      "name": "direct product billing",
+      "schema": "meter-request.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": null,
+        "action": {
+          "kind": "usage",
+          "meter": "report.rows",
+          "micros": 1000,
+          "quantity": "1.00",
+          "idempotencyKey": "report.1"
+        }
+      }
+    },
+    {
+      "name": "explicit shorter reservation",
+      "schema": "meter-request.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "hold",
+          "meter": "report.rows",
+          "credits": 4,
+          "idempotencyKey": "report.2",
+          "ttlSeconds": 30
+        }
+      }
+    },
+    {
+      "name": "final capture in credits",
+      "schema": "meter-request.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "capture",
+          "holdId": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+          "idempotencyKey": "report.3",
+          "credits": 1,
+          "final": true
+        }
+      }
+    },
+    {
+      "name": "one amount unit per operation",
+      "schema": "meter-request.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "usage",
+          "meter": "report.rows",
+          "micros": 1000,
+          "quantity": "1.00",
+          "idempotencyKey": "report.1",
+          "credits": 1
+        }
+      }
+    },
+    {
+      "name": "explicit actor or null",
+      "schema": "meter-request.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "action": {
+          "kind": "usage",
+          "meter": "report.rows",
+          "micros": 1000,
+          "quantity": "1.00",
+          "idempotencyKey": "report.1"
+        }
+      }
+    },
+    {
+      "name": "only exact decimal quantities",
+      "schema": "meter-request.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "usage",
+          "meter": "report.rows",
+          "micros": 1000,
+          "quantity": 1,
+          "idempotencyKey": "report.1"
+        }
+      }
+    },
+    {
+      "name": "positive integral micros",
+      "schema": "meter-request.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "capture",
+          "holdId": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+          "micros": 0.5,
+          "idempotencyKey": "report.3"
+        }
+      }
+    },
+    {
+      "name": "unknown meter version",
+      "schema": "meter-request.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "meterVersion": 2,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "usage",
+          "meter": "report.rows",
+          "micros": 1000,
+          "quantity": "1.00",
+          "idempotencyKey": "report.1"
+        }
+      }
+    },
+    {
+      "name": "no key on a release",
+      "schema": "meter-request.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "release",
+          "holdId": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+          "idempotencyKey": "report.1"
+        }
+      }
+    },
+    {
+      "name": "one actor on the envelope",
+      "schema": "meter-request.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "usage",
+          "meter": "report.rows",
+          "micros": 1000,
+          "quantity": "1.00",
+          "idempotencyKey": "report.1",
+          "agentId": "agt_example01"
+        }
+      }
+    },
+    {
+      "name": "hold id has a fixed alphabet",
+      "schema": "meter-request.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "release",
+          "holdId": "other"
+        }
+      }
+    },
+    {
+      "name": "charge receipt",
+      "schema": "meter-reply.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "meterVersion": 1,
+        "binding": "sha256:01bc25ad832e281051bfb832edc70244f67bd96a5bf5e72b61b51c04f94450b5",
+        "observation": {
+          "state": "recorded",
+          "kind": "usage",
+          "entry": {
+            "id": "led_dddddddddddddddddddddddd",
+            "micros": 1000,
+            "meter": "report.rows",
+            "at": "2026-12-26T00:00:00.000Z",
+            "quantity": "1.00",
+            "agentId": "agt_example01",
+            "holdId": null
+          }
+        }
+      }
+    },
+    {
+      "name": "reservation receipt",
+      "schema": "meter-reply.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "meterVersion": 1,
+        "binding": "sha256:a7f32693dad45bc691684bfe8fa309b947017c69525f07b1d78eff7d9d560b5b",
+        "observation": {
+          "state": "recorded",
+          "kind": "hold",
+          "hold": {
+            "id": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+            "amountMicros": 4000,
+            "capturedMicros": 2000,
+            "remainingMicros": 2000,
+            "state": "open",
+            "expiresAt": "2026-12-26T00:15:00.000Z",
+            "meter": "report.rows",
+            "agentId": "agt_example01"
+          }
+        }
+      }
+    },
+    {
+      "name": "partial charge receipt",
+      "schema": "meter-reply.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "meterVersion": 1,
+        "binding": "sha256:54f9289450bce5c073f31d40158f130c8f109f9499b1947e49fdd177d745cb9f",
+        "observation": {
+          "state": "recorded",
+          "kind": "capture",
+          "entry": {
+            "id": "led_dddddddddddddddddddddddd",
+            "micros": 1000,
+            "meter": "report.rows",
+            "at": "2026-12-26T00:00:00.000Z",
+            "quantity": null,
+            "agentId": "agt_example01",
+            "holdId": "hld_aaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "hold": {
+            "id": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+            "amountMicros": 4000,
+            "capturedMicros": 2000,
+            "remainingMicros": 2000,
+            "state": "open",
+            "expiresAt": "2026-12-26T00:15:00.000Z",
+            "meter": "report.rows",
+            "agentId": "agt_example01"
+          }
+        }
+      }
+    },
+    {
+      "name": "charge outlives reservation",
+      "schema": "meter-reply.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "meterVersion": 1,
+        "binding": "sha256:54f9289450bce5c073f31d40158f130c8f109f9499b1947e49fdd177d745cb9f",
+        "observation": {
+          "state": "recorded",
+          "kind": "capture",
+          "entry": {
+            "id": "led_dddddddddddddddddddddddd",
+            "micros": 1000,
+            "meter": "report.rows",
+            "at": "2026-12-26T00:00:00.000Z",
+            "quantity": null,
+            "agentId": "agt_example01",
+            "holdId": "hld_aaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "hold": {
+            "id": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+            "amountMicros": 4000,
+            "capturedMicros": 2000,
+            "remainingMicros": 0,
+            "state": "released",
+            "expiresAt": "2026-12-26T00:15:00.000Z",
+            "meter": "report.rows",
+            "agentId": "agt_example01"
+          }
+        }
+      }
+    },
+    {
+      "name": "current released amount",
+      "schema": "meter-reply.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "meterVersion": 1,
+        "binding": "sha256:dcdb981f5b607e94454ddaad4f57a6d1840f0ad1c092b0bdea91666f82253dbc",
+        "observation": {
+          "state": "current",
+          "hold": {
+            "id": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+            "amountMicros": 4000,
+            "capturedMicros": 2000,
+            "remainingMicros": 0,
+            "state": "released",
+            "expiresAt": "2026-12-26T00:15:00.000Z",
+            "meter": "report.rows",
+            "agentId": "agt_example01"
+          }
+        }
+      }
+    },
+    {
+      "name": "unseen at read",
+      "schema": "meter-reply.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "meterVersion": 1,
+        "binding": "sha256:01bc25ad832e281051bfb832edc70244f67bd96a5bf5e72b61b51c04f94450b5",
+        "observation": {
+          "state": "unseen"
+        }
+      }
+    },
+    {
+      "name": "occupied meter key",
+      "schema": "meter-reply.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "meterVersion": 1,
+        "binding": "sha256:01bc25ad832e281051bfb832edc70244f67bd96a5bf5e72b61b51c04f94450b5",
+        "observation": {
+          "state": "conflict"
+        }
+      }
+    },
+    {
+      "name": "receipts omit balances",
+      "schema": "meter-reply.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "meterVersion": 1,
+        "binding": "sha256:01bc25ad832e281051bfb832edc70244f67bd96a5bf5e72b61b51c04f94450b5",
+        "observation": {
+          "state": "recorded",
+          "kind": "usage",
+          "entry": {
+            "id": "led_dddddddddddddddddddddddd",
+            "micros": 1000,
+            "meter": "report.rows",
+            "at": "2026-12-26T00:00:00.000Z",
+            "quantity": "1.00",
+            "agentId": "agt_example01",
+            "holdId": null
+          },
+          "balance": 1
+        }
+      }
+    },
+    {
+      "name": "capture needs the entry id",
+      "schema": "meter-reply.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "meterVersion": 1,
+        "binding": "sha256:54f9289450bce5c073f31d40158f130c8f109f9499b1947e49fdd177d745cb9f",
+        "observation": {
+          "state": "recorded",
+          "kind": "capture",
+          "hold": {
+            "id": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+            "amountMicros": 4000,
+            "capturedMicros": 2000,
+            "remainingMicros": 2000,
+            "state": "open",
+            "expiresAt": "2026-12-26T00:15:00.000Z",
+            "meter": "report.rows",
+            "agentId": "agt_example01"
+          }
+        }
+      }
+    },
+    {
+      "name": "reply needs binding",
+      "schema": "meter-reply.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "meterVersion": 1,
+        "observation": {
+          "state": "recorded",
+          "kind": "usage",
+          "entry": {
+            "id": "led_dddddddddddddddddddddddd",
+            "micros": 1000,
+            "meter": "report.rows",
+            "at": "2026-12-26T00:00:00.000Z",
+            "quantity": "1.00",
+            "agentId": "agt_example01",
+            "holdId": null
+          }
+        }
+      }
+    },
+    {
+      "name": "open hold does not balance",
+      "schema": "meter-reply.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "meterVersion": 1,
+        "binding": "sha256:a7f32693dad45bc691684bfe8fa309b947017c69525f07b1d78eff7d9d560b5b",
+        "observation": {
+          "state": "recorded",
+          "kind": "hold",
+          "hold": {
+            "id": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+            "amountMicros": 4000,
+            "capturedMicros": 2000,
+            "remainingMicros": 1999,
+            "state": "open",
+            "expiresAt": "2026-12-26T00:15:00.000Z",
+            "meter": "report.rows",
+            "agentId": "agt_example01"
+          }
+        }
+      }
+    },
+    {
+      "name": "closed hold with funds",
+      "schema": "meter-reply.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "meterVersion": 1,
+        "binding": "sha256:a7f32693dad45bc691684bfe8fa309b947017c69525f07b1d78eff7d9d560b5b",
+        "observation": {
+          "state": "recorded",
+          "kind": "hold",
+          "hold": {
+            "id": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+            "amountMicros": 4000,
+            "capturedMicros": 2000,
+            "remainingMicros": 2000,
+            "state": "released",
+            "expiresAt": "2026-12-26T00:15:00.000Z",
+            "meter": "report.rows",
+            "agentId": "agt_example01"
+          }
+        }
+      }
+    },
+    {
+      "name": "hold with no capture marked captured",
+      "schema": "meter-reply.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "meterVersion": 1,
+        "binding": "sha256:a7f32693dad45bc691684bfe8fa309b947017c69525f07b1d78eff7d9d560b5b",
+        "observation": {
+          "state": "recorded",
+          "kind": "hold",
+          "hold": {
+            "id": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+            "amountMicros": 4000,
+            "capturedMicros": 0,
+            "remainingMicros": 0,
+            "state": "captured",
+            "expiresAt": "2026-12-26T00:15:00.000Z",
+            "meter": "report.rows",
+            "agentId": "agt_example01"
+          }
+        }
+      }
+    },
+    {
+      "name": "fully captured amount marked expired",
+      "schema": "meter-reply.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "meterVersion": 1,
+        "binding": "sha256:a7f32693dad45bc691684bfe8fa309b947017c69525f07b1d78eff7d9d560b5b",
+        "observation": {
+          "state": "recorded",
+          "kind": "hold",
+          "hold": {
+            "id": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+            "amountMicros": 4000,
+            "capturedMicros": 4000,
+            "remainingMicros": 0,
+            "state": "expired",
+            "expiresAt": "2026-12-26T00:15:00.000Z",
+            "meter": "report.rows",
+            "agentId": "agt_example01"
+          }
+        }
+      }
+    },
+    {
+      "name": "overdrawn reservation",
+      "schema": "meter-reply.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "meterVersion": 1,
+        "binding": "sha256:a7f32693dad45bc691684bfe8fa309b947017c69525f07b1d78eff7d9d560b5b",
+        "observation": {
+          "state": "recorded",
+          "kind": "hold",
+          "hold": {
+            "id": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+            "amountMicros": 4000,
+            "capturedMicros": 4001,
+            "remainingMicros": 0,
+            "state": "captured",
+            "expiresAt": "2026-12-26T00:15:00.000Z",
+            "meter": "report.rows",
+            "agentId": "agt_example01"
+          }
+        }
+      }
+    },
+    {
+      "name": "bound refusal",
+      "schema": "meter-refusal.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "meterVersion": 1,
+        "binding": "sha256:01bc25ad832e281051bfb832edc70244f67bd96a5bf5e72b61b51c04f94450b5",
+        "error": "insufficient_funds"
+      }
+    },
+    {
+      "name": "not a business refusal",
+      "schema": "meter-refusal.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "meterVersion": 1,
+        "binding": "sha256:01bc25ad832e281051bfb832edc70244f67bd96a5bf5e72b61b51c04f94450b5",
+        "error": "forbidden"
+      }
+    },
+    {
+      "name": "no payment instructions",
+      "schema": "meter-refusal.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "meterVersion": 1,
+        "binding": "sha256:01bc25ad832e281051bfb832edc70244f67bd96a5bf5e72b61b51c04f94450b5",
+        "error": "insufficient_funds",
+        "payment": {}
+      }
     }
   ],
   "json": [
+    {
+      "name": "normalized meter hold",
+      "value": [
+        "admetos.meter.v1",
+        {
+          "meterVersion": 1,
+          "appId": "demo",
+          "orgId": "org_example1",
+          "agentId": "agt_example01",
+          "action": {
+            "idempotencyKey": "report.2",
+            "kind": "hold",
+            "meter": "report.rows",
+            "ttlSeconds": 900,
+            "credits": 4
+          }
+        }
+      ],
+      "canonical": "[\"admetos.meter.v1\",{\"action\":{\"credits\":4,\"idempotencyKey\":\"report.2\",\"kind\":\"hold\",\"meter\":\"report.rows\",\"ttlSeconds\":900},\"agentId\":\"agt_example01\",\"appId\":\"demo\",\"meterVersion\":1,\"orgId\":\"org_example1\"}]",
+      "digest": "sha256:a7f32693dad45bc691684bfe8fa309b947017c69525f07b1d78eff7d9d560b5b"
+    },
+    {
+      "name": "normalized meter capture",
+      "value": [
+        "admetos.meter.v1",
+        {
+          "meterVersion": 1,
+          "appId": "demo",
+          "orgId": "org_example1",
+          "agentId": "agt_example01",
+          "action": {
+            "idempotencyKey": "report.3",
+            "kind": "capture",
+            "holdId": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+            "final": false,
+            "micros": 1000
+          }
+        }
+      ],
+      "canonical": "[\"admetos.meter.v1\",{\"action\":{\"final\":false,\"holdId\":\"hld_aaaaaaaaaaaaaaaaaaaaaaaa\",\"idempotencyKey\":\"report.3\",\"kind\":\"capture\",\"micros\":1000},\"agentId\":\"agt_example01\",\"appId\":\"demo\",\"meterVersion\":1,\"orgId\":\"org_example1\"}]",
+      "digest": "sha256:54f9289450bce5c073f31d40158f130c8f109f9499b1947e49fdd177d745cb9f"
+    },
     {
       "name": "argument snapshot",
       "value": {
@@ -8987,6 +9690,575 @@
       },
       "canonical": "{\"a\":{\"a\":\"東京\",\"b\":false},\"z\":[3,2,1]}",
       "digest": "sha256:2dcc92ba0e70ebe9b331d579da535cd899dd5b71e9474f616722a386e6edd657"
+    }
+  ],
+  "meter": [
+    {
+      "name": "matching usage",
+      "request": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "usage",
+          "meter": "report.rows",
+          "micros": 1000,
+          "quantity": "1.00",
+          "idempotencyKey": "report.1"
+        }
+      },
+      "response": {
+        "meterVersion": 1,
+        "binding": "sha256:01bc25ad832e281051bfb832edc70244f67bd96a5bf5e72b61b51c04f94450b5",
+        "observation": {
+          "state": "recorded",
+          "kind": "usage",
+          "entry": {
+            "id": "led_dddddddddddddddddddddddd",
+            "micros": 1000,
+            "meter": "report.rows",
+            "at": "2026-12-26T00:00:00.000Z",
+            "quantity": "1.00",
+            "agentId": "agt_example01",
+            "holdId": null
+          }
+        }
+      },
+      "status": 200,
+      "matches": true
+    },
+    {
+      "name": "matching hold",
+      "request": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "hold",
+          "meter": "report.rows",
+          "credits": 4,
+          "idempotencyKey": "report.2"
+        }
+      },
+      "response": {
+        "meterVersion": 1,
+        "binding": "sha256:a7f32693dad45bc691684bfe8fa309b947017c69525f07b1d78eff7d9d560b5b",
+        "observation": {
+          "state": "recorded",
+          "kind": "hold",
+          "hold": {
+            "id": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+            "amountMicros": 4000,
+            "capturedMicros": 2000,
+            "remainingMicros": 2000,
+            "state": "open",
+            "expiresAt": "2026-12-26T00:15:00.000Z",
+            "meter": "report.rows",
+            "agentId": "agt_example01"
+          }
+        }
+      },
+      "status": 200,
+      "matches": true
+    },
+    {
+      "name": "matching capture",
+      "request": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "capture",
+          "holdId": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+          "micros": 1000,
+          "idempotencyKey": "report.3"
+        }
+      },
+      "response": {
+        "meterVersion": 1,
+        "binding": "sha256:54f9289450bce5c073f31d40158f130c8f109f9499b1947e49fdd177d745cb9f",
+        "observation": {
+          "state": "recorded",
+          "kind": "capture",
+          "entry": {
+            "id": "led_dddddddddddddddddddddddd",
+            "micros": 1000,
+            "meter": "report.rows",
+            "at": "2026-12-26T00:00:00.000Z",
+            "quantity": null,
+            "agentId": "agt_example01",
+            "holdId": "hld_aaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "hold": {
+            "id": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+            "amountMicros": 4000,
+            "capturedMicros": 2000,
+            "remainingMicros": 2000,
+            "state": "open",
+            "expiresAt": "2026-12-26T00:15:00.000Z",
+            "meter": "report.rows",
+            "agentId": "agt_example01"
+          }
+        }
+      },
+      "status": 200,
+      "matches": true
+    },
+    {
+      "name": "matching release",
+      "request": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "release",
+          "holdId": "hld_aaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "response": {
+        "meterVersion": 1,
+        "binding": "sha256:dcdb981f5b607e94454ddaad4f57a6d1840f0ad1c092b0bdea91666f82253dbc",
+        "observation": {
+          "state": "current",
+          "hold": {
+            "id": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+            "amountMicros": 4000,
+            "capturedMicros": 2000,
+            "remainingMicros": 0,
+            "state": "released",
+            "expiresAt": "2026-12-26T00:15:00.000Z",
+            "meter": "report.rows",
+            "agentId": "agt_example01"
+          }
+        }
+      },
+      "status": 200,
+      "matches": true
+    },
+    {
+      "name": "later release",
+      "request": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "capture",
+          "holdId": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+          "micros": 1000,
+          "idempotencyKey": "report.3"
+        }
+      },
+      "response": {
+        "meterVersion": 1,
+        "binding": "sha256:54f9289450bce5c073f31d40158f130c8f109f9499b1947e49fdd177d745cb9f",
+        "observation": {
+          "state": "recorded",
+          "kind": "capture",
+          "entry": {
+            "id": "led_dddddddddddddddddddddddd",
+            "micros": 1000,
+            "meter": "report.rows",
+            "at": "2026-12-26T00:00:00.000Z",
+            "quantity": null,
+            "agentId": "agt_example01",
+            "holdId": "hld_aaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "hold": {
+            "id": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+            "amountMicros": 4000,
+            "capturedMicros": 2000,
+            "remainingMicros": 0,
+            "state": "released",
+            "expiresAt": "2026-12-26T00:15:00.000Z",
+            "meter": "report.rows",
+            "agentId": "agt_example01"
+          }
+        }
+      },
+      "status": 200,
+      "matches": true
+    },
+    {
+      "name": "same price in credits",
+      "request": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "usage",
+          "meter": "report.rows",
+          "quantity": "1.00",
+          "idempotencyKey": "report.1",
+          "credits": 1
+        }
+      },
+      "response": {
+        "meterVersion": 1,
+        "binding": "sha256:01bc25ad832e281051bfb832edc70244f67bd96a5bf5e72b61b51c04f94450b5",
+        "observation": {
+          "state": "recorded",
+          "kind": "usage",
+          "entry": {
+            "id": "led_dddddddddddddddddddddddd",
+            "micros": 1000,
+            "meter": "report.rows",
+            "at": "2026-12-26T00:00:00.000Z",
+            "quantity": "1.00",
+            "agentId": "agt_example01",
+            "holdId": null
+          }
+        }
+      },
+      "status": 200,
+      "matches": false
+    },
+    {
+      "name": "changed count",
+      "request": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "usage",
+          "meter": "report.rows",
+          "micros": 1000,
+          "quantity": "1.00",
+          "idempotencyKey": "report.1"
+        }
+      },
+      "response": {
+        "meterVersion": 1,
+        "binding": "sha256:01bc25ad832e281051bfb832edc70244f67bd96a5bf5e72b61b51c04f94450b5",
+        "observation": {
+          "state": "recorded",
+          "kind": "usage",
+          "entry": {
+            "id": "led_dddddddddddddddddddddddd",
+            "micros": 1000,
+            "meter": "report.rows",
+            "at": "2026-12-26T00:00:00.000Z",
+            "quantity": "1",
+            "agentId": "agt_example01",
+            "holdId": null
+          }
+        }
+      },
+      "status": 200,
+      "matches": false
+    },
+    {
+      "name": "different agent",
+      "request": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "usage",
+          "meter": "report.rows",
+          "micros": 1000,
+          "quantity": "1.00",
+          "idempotencyKey": "report.1"
+        }
+      },
+      "response": {
+        "meterVersion": 1,
+        "binding": "sha256:01bc25ad832e281051bfb832edc70244f67bd96a5bf5e72b61b51c04f94450b5",
+        "observation": {
+          "state": "recorded",
+          "kind": "usage",
+          "entry": {
+            "id": "led_dddddddddddddddddddddddd",
+            "micros": 1000,
+            "meter": "report.rows",
+            "at": "2026-12-26T00:00:00.000Z",
+            "quantity": "1.00",
+            "agentId": null,
+            "holdId": null
+          }
+        }
+      },
+      "status": 200,
+      "matches": false
+    },
+    {
+      "name": "another entry",
+      "request": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "capture",
+          "holdId": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+          "micros": 1000,
+          "idempotencyKey": "report.3"
+        }
+      },
+      "response": {
+        "meterVersion": 1,
+        "binding": "sha256:54f9289450bce5c073f31d40158f130c8f109f9499b1947e49fdd177d745cb9f",
+        "observation": {
+          "state": "recorded",
+          "kind": "capture",
+          "entry": {
+            "id": "led_dddddddddddddddddddddddd",
+            "micros": 1000,
+            "meter": "report.rows",
+            "at": "2026-12-26T00:00:00.000Z",
+            "quantity": null,
+            "agentId": "agt_example01",
+            "holdId": null
+          },
+          "hold": {
+            "id": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+            "amountMicros": 4000,
+            "capturedMicros": 2000,
+            "remainingMicros": 2000,
+            "state": "open",
+            "expiresAt": "2026-12-26T00:15:00.000Z",
+            "meter": "report.rows",
+            "agentId": "agt_example01"
+          }
+        }
+      },
+      "status": 200,
+      "matches": false
+    },
+    {
+      "name": "different meter",
+      "request": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "hold",
+          "meter": "report.rows",
+          "credits": 4,
+          "idempotencyKey": "report.2"
+        }
+      },
+      "response": {
+        "meterVersion": 1,
+        "binding": "sha256:a7f32693dad45bc691684bfe8fa309b947017c69525f07b1d78eff7d9d560b5b",
+        "observation": {
+          "state": "recorded",
+          "kind": "hold",
+          "hold": {
+            "id": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+            "amountMicros": 4000,
+            "capturedMicros": 2000,
+            "remainingMicros": 2000,
+            "state": "open",
+            "expiresAt": "2026-12-26T00:15:00.000Z",
+            "meter": "other",
+            "agentId": "agt_example01"
+          }
+        }
+      },
+      "status": 200,
+      "matches": false
+    },
+    {
+      "name": "wrong total",
+      "request": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "hold",
+          "meter": "report.rows",
+          "credits": 4,
+          "idempotencyKey": "report.2"
+        }
+      },
+      "response": {
+        "meterVersion": 1,
+        "binding": "sha256:a7f32693dad45bc691684bfe8fa309b947017c69525f07b1d78eff7d9d560b5b",
+        "observation": {
+          "state": "recorded",
+          "kind": "hold",
+          "hold": {
+            "id": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+            "amountMicros": 5000,
+            "capturedMicros": 2000,
+            "remainingMicros": 3000,
+            "state": "open",
+            "expiresAt": "2026-12-26T00:15:00.000Z",
+            "meter": "report.rows",
+            "agentId": "agt_example01"
+          }
+        }
+      },
+      "status": 200,
+      "matches": false
+    },
+    {
+      "name": "unkeyed cannot conflict",
+      "request": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "release",
+          "holdId": "hld_aaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "response": {
+        "meterVersion": 1,
+        "binding": "sha256:dcdb981f5b607e94454ddaad4f57a6d1840f0ad1c092b0bdea91666f82253dbc",
+        "observation": {
+          "state": "conflict"
+        }
+      },
+      "status": 200,
+      "matches": false
+    },
+    {
+      "name": "final closes hold",
+      "request": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "capture",
+          "holdId": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+          "micros": 1000,
+          "idempotencyKey": "report.3",
+          "final": true
+        }
+      },
+      "response": {
+        "meterVersion": 1,
+        "binding": "sha256:b4d3e7b58d78b45a5a11b52642f0cc63204b9a6425ba9d76f969471081c59396",
+        "observation": {
+          "state": "recorded",
+          "kind": "capture",
+          "entry": {
+            "id": "led_dddddddddddddddddddddddd",
+            "micros": 1000,
+            "meter": "report.rows",
+            "at": "2026-12-26T00:00:00.000Z",
+            "quantity": null,
+            "agentId": "agt_example01",
+            "holdId": "hld_aaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "hold": {
+            "id": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+            "amountMicros": 4000,
+            "capturedMicros": 2000,
+            "remainingMicros": 2000,
+            "state": "open",
+            "expiresAt": "2026-12-26T00:15:00.000Z",
+            "meter": "report.rows",
+            "agentId": "agt_example01"
+          }
+        }
+      },
+      "status": 200,
+      "matches": false
+    },
+    {
+      "name": "insufficient funds for usage",
+      "request": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "usage",
+          "meter": "report.rows",
+          "micros": 1000,
+          "quantity": "1.00",
+          "idempotencyKey": "report.1"
+        }
+      },
+      "response": {
+        "meterVersion": 1,
+        "binding": "sha256:01bc25ad832e281051bfb832edc70244f67bd96a5bf5e72b61b51c04f94450b5",
+        "error": "insufficient_funds"
+      },
+      "status": 402,
+      "matches": true
+    },
+    {
+      "name": "unrelated refusal",
+      "request": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "hold",
+          "meter": "report.rows",
+          "credits": 4,
+          "idempotencyKey": "report.2"
+        }
+      },
+      "response": {
+        "meterVersion": 1,
+        "binding": "sha256:01bc25ad832e281051bfb832edc70244f67bd96a5bf5e72b61b51c04f94450b5",
+        "error": "insufficient_funds"
+      },
+      "status": 402,
+      "matches": false
+    },
+    {
+      "name": "wrong status",
+      "request": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "usage",
+          "meter": "report.rows",
+          "micros": 1000,
+          "quantity": "1.00",
+          "idempotencyKey": "report.1"
+        }
+      },
+      "response": {
+        "meterVersion": 1,
+        "binding": "sha256:01bc25ad832e281051bfb832edc70244f67bd96a5bf5e72b61b51c04f94450b5",
+        "error": "insufficient_funds"
+      },
+      "status": 409,
+      "matches": false
+    },
+    {
+      "name": "wrong action for denial",
+      "request": {
+        "meterVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "agentId": "agt_example01",
+        "action": {
+          "kind": "usage",
+          "meter": "report.rows",
+          "micros": 1000,
+          "quantity": "1.00",
+          "idempotencyKey": "report.1"
+        }
+      },
+      "response": {
+        "meterVersion": 1,
+        "binding": "sha256:01bc25ad832e281051bfb832edc70244f67bd96a5bf5e72b61b51c04f94450b5",
+        "error": "hold_not_open"
+      },
+      "status": 409,
+      "matches": false
     }
   ],
   "placement": [

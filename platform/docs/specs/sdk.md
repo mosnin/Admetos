@@ -74,6 +74,10 @@ const logout = await admetos.verifyLogoutToken(logoutToken);
 
 Use [attachments](../sdk/v1/attachments.md) on the backend for an installed product's Drive space. `ATTACHMENT_GRANT` gives the exact resource and scope for `appToken`. `prepareAttachment` verifies a fixed source. `attachmentSpace` can reserve, inspect, advance, cancel or read a version. Save a reservation in a private workflow before advancing. The installed examples recover an accepted part, check a download and withhold it on a permission change.
 
+## Application charges
+
+Use [`@admetos/sdk/meter`](../sdk/v1/meter.md) on a product backend with its own approved work journal. `METER_GRANT` requests only the Billing audience and `wallet:charge`. `productMeter` binds a client to the service, app, organization, verified agent or explicit null, and local installation revision. `prepare` and `restore` are local. Authorize and persist the exact action before `submit`. `inspect` only reads. Check the [protocol](../sdk/v1/protocol.md) before implementing the same client elsewhere. The optional `@admetos/residents/meter` wallet port uses this protocol for one agent.
+
 ## Pull workers
 
 Use [`@admetos/sdk/consumers`](../sdk/v1/consumers.md) for a named position. `consumerRegistry` provisions or inspects the binding. `pullConsumer` controls leases, explicit settlements and dead letters. `consumerWorker` checks the owner's current grant and binding, commits the local change with a durable event marker and then requests settlement. It can share that marker with `webhookInbox`. An unknown acknowledgement remains unknown. See [the service checks](../sdk/v1/pull-checks.md) and [Events](events.md).

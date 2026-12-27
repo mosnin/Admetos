@@ -1092,6 +1092,19 @@
           "splitFederatedToolName",
           "toolErrorDetails"
         ],
+        "@admetos/contracts/meter": [
+          "MeterAction",
+          "MeterEntry",
+          "MeterHold",
+          "MeterObservation",
+          "MeterRecord",
+          "MeterRefusal",
+          "MeterReply",
+          "MeterRequest",
+          "meterBinding",
+          "meterMatches",
+          "meterRefusalMatches"
+        ],
         "@admetos/contracts/placement": [
           "CELL_BITS",
           "HOME_BITS",
@@ -1170,6 +1183,7 @@
         "mcp-wire.d.ts": "faf2359bfbc732f392e76999f133e022119c11f6b17b178ddeb8f73255f56859",
         "mcp.d.ts": "0ce84d9b36645d05d8eed6ecaab622ec8019541c6cf4e418b1b48c4bc56cae0f",
         "messaging.d.ts": "b3beeeca15d633fe60218764e4db493b75dd2902425a1a64ca169e39885d9f24",
+        "meter.d.ts": "53f117bf2eaa8fe696664b1fe2afefb11db88087348c88a28bc9228726448ae7",
         "objects.d.ts": "264df523c7b0244e4a54ab3c0e3730c47127b867848c569372319778de0885e7",
         "outcomes.d.ts": "6e3da5e932c66e35effe918c5d48dbe59c36c6617960b5eff5cceb69979b7780",
         "owners.d.ts": "41bfbbc8fdd2c7af3722d90cdc0a8bec314185d4b2041c7eb43084a2ed6b0d91",
@@ -1625,6 +1639,22 @@
           "MessagingError",
           "messagingClient"
         ],
+        "@admetos/sdk/meter": [
+          "AdmetosError",
+          "CallOptions",
+          "METER_GRANT",
+          "MeterAction",
+          "MeterCheck",
+          "MeterEntry",
+          "MeterHold",
+          "MeterObservation",
+          "MeterPlan",
+          "MeterRecord",
+          "MeterSubmission",
+          "ProductMeter",
+          "ProductMeterOptions",
+          "productMeter"
+        ],
         "@admetos/sdk/metrics": [
           "AdmissionPressure",
           "PrefixPressure",
@@ -2051,6 +2081,7 @@
         "manifest.d.ts": "412068419b50a23d0af04fa4ae75b4c207180c9ce27241fc089f49152afe28d2",
         "mcp.d.ts": "fcab492a1e7d8c618164ccd5ef9a6bdacab1ac490ccfcfb80155ad5f041511c6",
         "messaging.d.ts": "75b0a2e501db5ed939c9febc71d1d566d365dc0fba443d70e80b2b8b8e5aaa82",
+        "meter.d.ts": "2014a10553c4030bf680bd0e66f564b3e83ae2b4e4dd72e2f69eabdc9ac959ad",
         "metrics.d.ts": "098fcf06a5b01f9fb51217561e88a531fa01b120bce98a94bcb4e50e89e95c83",
         "oauth.d.ts": "86c6a405819c1e3516902c1c6916827bfac8d4348a863eb70eb9c7d3a288b339",
         "objects.d.ts": "7496132af1df35f474b5999a16da815df5bfa376c9d9adfbf7a42a169596c928",

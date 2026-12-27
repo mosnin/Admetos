@@ -118,6 +118,10 @@ The binding is for a **single resident**. Resolve it again from trusted configur
 4. Record `sending` with the existing resident effect key. Recheck the active turn when supplying the gateway token. The gateway checks policy and the product checks access on the exact record. The read binding validates the response before constructing a model message. Persist the source label for future turns.
 5. Record success, refusal or uncertainty. A terminal **turn** counts local work. A terminal **effect** records what the host can establish about one attempted action. For example a definitive refusal can end an effect as `failed` while the resident completes its turn. A held read ends as `indeterminate`. This port provides no approval or resume operation. Reconcile an outstanding request with the decision owner before doing anything else.
 
+## If the provider is paid by the workspace
+
+A verified resident principal can use [the product meter](meter.md) through the optional `@admetos/residents/meter` wallet port. Its dedicated host checks the current hold and records the paid step before calling the model. It preserves the charge key through a lost reply. The model never sees the machine bearer or chooses a price. Keep the existing wallet adapter until the new service routes, durable journal and recovery process are available.
+
 ## When another host recovers the turn
 
 An ordinary recovery needs a running turn whose ten-minute lease elapsed. An operator can force recovery. The host may have stopped, or it may merely be slow. Local settlement must handle both.
