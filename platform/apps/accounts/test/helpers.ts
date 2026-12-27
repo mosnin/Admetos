@@ -376,7 +376,9 @@ export async function registerThroughPage(
   if (review.status !== 200) throw new Error(`review refused (${review.status}): ${reviewed}`);
   const manifest = /name="manifest" value="([^"]*)"/.exec(reviewed)?.[1];
   if (!manifest) throw new Error("review page carries no manifest");
-  const done = await browser.post("/operator/apps", { manifest: unescapeHtml(manifest), ...(opts.rotate ? { rotate: "true" } : {}), ...(opts.move ? { move: "true" } : {}) });
+  const revision = /name="reviewed" value="([^"]*)"/.exec(reviewed)?.[1];
+  if (!revision) throw new Error("review page carries no registration revision");
+  const done = await browser.post("/operator/apps", { manifest: unescapeHtml(manifest), reviewed: revision, ...(opts.rotate ? { rotate: "true" } : {}), ...(opts.move ? { move: "true" } : {}) });
   const page = await done.text();
   const clientId = textById(page, "client-id");
   if (done.status !== 200 || !clientId) throw new Error(`registration failed (${done.status}): ${page}`);

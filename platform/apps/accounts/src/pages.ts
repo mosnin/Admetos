@@ -1504,7 +1504,7 @@ function field(label: string, values: readonly string[]): string {
 }
 
 /** What will be registered, and the one post that registers it. */
-export function operatorReviewPage(opts: { manifest: string; summary: ManifestSummary; existing: boolean; movedFrom?: string }): Response {
+export function operatorReviewPage(opts: { manifest: string; summary: ManifestSummary; existing: boolean; reviewed: string; movedFrom?: string }): Response {
   const s = opts.summary;
   return page(
     `Register ${s.name}`,
@@ -1524,7 +1524,7 @@ ${field("Publishes", s.publishes)}
 ${field("Subscribes", s.subscribes)}
 ${field("Objects", s.objects)}
 </dl>
-<form method="post" action="/operator/apps">${hidden("manifest", opts.manifest)}
+<form method="post" action="/operator/apps">${hidden("manifest", opts.manifest)}${hidden("reviewed", opts.reviewed)}
 ${opts.movedFrom ? `<p><label><input type="checkbox" name="move" value="true" required> Move from ${esc(opts.movedFrom)}</label></p>` : ""}
 ${opts.existing ? `<p><label><input type="checkbox" name="rotate" value="true"> Rotate secret</label></p>` : ""}
 <p><button type="submit">${opts.existing ? "Update" : "Register"}</button></p>

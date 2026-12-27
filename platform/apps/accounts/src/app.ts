@@ -144,7 +144,7 @@ import { ACCESS_KEYS_SCRIPT, accessKeysPage } from "./access-keys-page.js";
 import { addTeamMember, createTeam, deleteTeam, listTeams, removeTeamMember, renameTeam } from "./teams.js";
 import { driveRetirements, listSigningKeys, retireSigningKey, retirementProgress, rotateSigningKey } from "./keys.js";
 import type { AuditInput } from "./audit.js";
-import { drainToolReleases } from "./tool-release.js";
+import { drainToolReleases, registrationRevision, type RegisteredWebClient } from "./tool-release.js";
 import type { BusPublisher } from "./outbox.js";
 import {
   CLEAR_LINK_COOKIE,
@@ -1601,16 +1601,17 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
    * elsewhere: an update from another origin replaces the app's redirect URIs,
    * so the operator must confirm the move on purpose.
    */
-  async function movedFrom(appId: string, homepage: string): Promise<string | undefined> {
+  async function registrationAt(appId: string, homepage: string) {
     const db = (await auth.$context).adapter;
-    const client = await db.findOne<{ uri?: string | null }>({
-      model: "oauthClient",
+    const client = await db.findOne<RegisteredWebClient>({
+      model: "oauthClient", select: ["clientId", "uri", "metadata"],
       where: [
         { field: "softwareId", value: appId },
         { field: "applicationType", value: "web" },
       ],
     });
-    if (!client?.uri) return undefined;
+    const reviewed = await registrationRevision(client);
+    if (!client?.uri) return { reviewed, from: undefined };
     const origin = (u: string) => {
       try {
         return new URL(u).origin;
@@ -1618,7 +1619,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         return u;
       }
     };
-    return origin(client.uri) === origin(homepage) ? undefined : origin(client.uri);
+    return { reviewed, from: origin(client.uri) === origin(homepage) ? undefined : origin(client.uri) };
   }
 
   app.post("/operator/apps/review", async (c) => {
@@ -1645,8 +1646,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const text = JSON.stringify(json, null, 2);
     if (!checked.ok) return operatorAppsPage({ manifest: text, problems: checked.problems }, 400);
     const existing = await findApp((await auth.$context).adapter, checked.manifest.id);
-    const from = existing ? await movedFrom(checked.manifest.id, checked.manifest.homepage) : undefined;
-    return operatorReviewPage({ manifest: text, summary: manifestSummary(checked.manifest), existing: Boolean(existing), ...(from ? { movedFrom: from } : {}) });
+    const { reviewed, from } = existing ? await registrationAt(checked.manifest.id, checked.manifest.homepage) : { reviewed: "unregistered", from: undefined };
+    return operatorReviewPage({ manifest: text, summary: manifestSummary(checked.manifest), existing: Boolean(existing), reviewed, ...(from ? { movedFrom: from } : {}) });
   });
 
   // Register or update exactly what the review page showed. The manifest is checked again here.
@@ -1668,14 +1669,14 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const rotateSecret = f.rotate === "true";
     const claimed = json as { id?: unknown; homepage?: unknown } | null;
     if (claimed && typeof claimed.id === "string" && typeof claimed.homepage === "string") {
-      const from = await movedFrom(claimed.id, claimed.homepage);
+      const { from } = await registrationAt(claimed.id, claimed.homepage);
       if (from && f.move !== "true") {
         return operatorAppsPage({ manifest: f.manifest, problems: [`${claimed.id} is registered at ${from}. Confirm the move to register it elsewhere`] }, 400);
       }
     }
     let registered;
     try {
-      registered = await registerAppFromManifest(auth, json, { headers: c.req.raw.headers, rotateSecret, signInOnly: !!preset, operator: { actorId: user.id, ip: ipOf(c) } });
+      registered = await registerAppFromManifest(auth, json, { headers: c.req.raw.headers, rotateSecret, signInOnly: !!preset, operator: { actorId: user.id, ip: ipOf(c), ...(f.reviewed !== undefined ? { reviewed: f.reviewed } : {}) } });
     } catch (err) {
       if (err instanceof ManifestRejected) return operatorAppsPage({ manifest: f.manifest, problems: err.problems }, 400);
       throw err;

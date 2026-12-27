@@ -37,7 +37,7 @@ import {
   SCOPES,
   type Scope,
 } from "@admetos/contracts";
-import { prepareToolReview } from "./tool-release.js";
+import { prepareToolReview, registrationRevision, toolReviewId, type RegisteredWebClient } from "./tool-release.js";
 import { appAudience, clientAppMetadata, type AppMetadata } from "./apps.js";
 import { isOperator, type Auth, type AuthEnv } from "./auth.js";
 import { findApp, findOrg, install, machineScopes, type Installation } from "./installations.js";
@@ -112,7 +112,7 @@ export const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
  * `headers` must carry a platform operator's session: the provider plugin
  * ties client management to a signed-in, privileged principal.
  */
-export async function registerAppFromManifest(auth: Auth, input: unknown, opts: { headers: Headers; rotateSecret?: boolean; signInOnly?: boolean; operator?: { actorId: string; ip: string } }): Promise<RegisteredApp> {
+export async function registerAppFromManifest(auth: Auth, input: unknown, opts: { headers: Headers; rotateSecret?: boolean; signInOnly?: boolean; operator?: { actorId: string; ip: string; reviewed?: string } }): Promise<RegisteredApp> {
   const parsed = AppManifest.safeParse(input);
   if (!parsed.success) throw new ManifestRejected(parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`));
   const manifest = parsed.data;
@@ -293,16 +293,19 @@ async function upsertClient(
   applicationType: "web" | "native",
   fields: ClientFields,
   createOnly = false,
-  operator?: { actorId: string; ip: string },
+  operator?: { actorId: string; ip: string; reviewed?: string },
 ): Promise<{ clientId: string; clientSecret?: string; created: boolean; toolsPublished?: true }> {
   const { token_endpoint_auth_method, ...update } = fields;
-  const existing = await db.findOne<{ clientId: string; metadata?: unknown }>({
-    model: "oauthClient",
+  const existing = await db.findOne<RegisteredWebClient>({
+    model: "oauthClient", select: ["clientId", "uri", "metadata"],
     where: [
       { field: "softwareId", value: appId },
       { field: "applicationType", value: applicationType },
     ],
   });
+  if (applicationType === "web" && operator?.reviewed !== undefined && operator.reviewed !== await registrationRevision(existing)) {
+    throw new ManifestRejected(["The registration changed since review. Review the current application before submitting again."]);
+  }
   if (existing) {
     if (createOnly) throw new ManifestRejected(["This app is already registered. Its settings are unchanged."]);
     const clientId = existing.clientId;
@@ -312,8 +315,7 @@ async function upsertClient(
       if (!actorId) throw new ManifestRejected(["operator required"]);
       const before = clientAppMetadata(existing.metadata);
       if (!before || before.appId !== appId) throw new ManifestRejected(["cannot verify the existing web registration"]);
-      const raw = typeof existing.metadata === "string" ? JSON.parse(existing.metadata) : existing.metadata;
-      const revision = raw && typeof raw.admetosReview === "string" ? raw.admetosReview : null;
+      const revision = toolReviewId(existing.metadata);
       const review = await prepareToolReview(auth.security.db, {
         actorId, ip: operator?.ip ?? null, appId, clientId, revision,
         previous: before.mcpTools ?? [], declarations: fields.metadata.admetos.mcpTools ?? [],
