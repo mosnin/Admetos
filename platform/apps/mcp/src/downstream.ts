@@ -6,6 +6,7 @@
  * response from an SSE stream.
  */
 
+import { knownSecrets, scrubText } from "@admetos/contracts";
 import { AdmetosError, PRIVATE_FETCH, readUtf8 } from "@admetos/sdk/http";
 
 export const DOWNSTREAM_PROTOCOL_VERSION = "2025-06-18";
@@ -63,8 +64,12 @@ export async function openSession(doFetch: (url: string, init: RequestInit) => P
     let res: Response;
     try {
       res = await doFetch(url, { method: "POST", headers: { ...extra, ...headers }, body: JSON.stringify(message), ...PRIVATE_FETCH, signal: deadline });
-    } catch {
-      throw new DownstreamError(deadline.aborted ? "timed out" : "unreachable", true);
+    } catch (error) {
+      if (deadline.aborted) throw new DownstreamError("timed out", true);
+      // Preserve the transport diagnostic (ADR 0075), scrubbed here while
+      // the session still has the exact downstream token. Never quote a body.
+      const reason = error instanceof Error ? scrubText(error.message, knownSecrets([token])).value : "";
+      throw new DownstreamError(reason ? `unreachable: ${reason}` : "unreachable", true);
     }
     if (!res.ok) void res.body?.cancel().catch(() => {});
     if (res.status >= 300 && res.status < 400) throw new DownstreamError(`redirected (${res.status}); not followed`);

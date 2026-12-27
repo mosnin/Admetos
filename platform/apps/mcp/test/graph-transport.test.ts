@@ -87,6 +87,12 @@ describe("Graph and application response budgets", () => {
     expect(stopped).toBe(true);
   });
 
+  it("scrubs a fetch diagnostic at the point holding the opaque downstream credential", async () => {
+    const token = "synthetic-opaque-value";
+    await expect(openSession(async () => { throw new Error("Rejected " + token); }, eventsUrl, token, signal()))
+      .rejects.toMatchObject({ message: "unreachable: Rejected [redacted]", maybeDelivered: true });
+  });
+
   it("does not dispatch when the call has already expired", async () => {
     const ctrl = controller();
     ctrl.abort("secret");
