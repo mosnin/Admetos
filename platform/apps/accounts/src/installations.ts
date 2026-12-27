@@ -7,6 +7,7 @@ import {
   PERSON_SCOPES,
   SCOPES,
   ToolPolicyDeclaration,
+  argumentsHash,
   effectiveTools,
   filterCovers,
   isPlatformMeter,
@@ -42,7 +43,7 @@ export interface Installation {
   appId: string;
   /** Granted at install: the app's machine scopes as declared then. Never wider than its manifest. */
   scopes: Scope[];
-  /** Granted at install: the event types the app may receive, its manifest's subscribes then. Null on older rows. */
+  /** Granted at install: the event types the app may receive, both kinds of receive filter at the time. Null on older rows. */
   subscribes?: string[] | null;
   /**
    * Granted at install: the manifest's tool declarations then (ADR 0026), the
@@ -124,6 +125,19 @@ function webApp(appId: string, client?: WebClient | null) {
     ...(meta.mcpUrl ? { mcpUrl: meta.mcpUrl } : {}),
     ...(meta.mcpTools ? { mcpTools: meta.mcpTools } : {}),
   };
+}
+
+/** Bind a browser's review to the same declarations that will be passed
+ * to install(). This is a public comparison value, never authorization. */
+export async function installationTerms(known: NonNullable<Awaited<ReturnType<typeof findApp>>>) {
+  const { appId, name: appName, clientId, subscribes: events, firstParty, mcpTools = [] } = known;
+  const scopes = machineScopes(known.scopes);
+  const reviewedGrant = await argumentsHash({
+    domain: "admetos.installation.review.v1", appId, appName, clientId, firstParty, scopes, events,
+    tools: mcpTools, webhooks: known.legacySubscribes ?? events,
+  });
+  const tools = mcpTools.filter(t => t.effect !== "read").map(t => ({ name: t.name, effect: t.effect }));
+  return { appId, appName, scopes, events, tools, reviewedGrant };
 }
 
 /** An org by id or slug. */

@@ -47,7 +47,7 @@ import { tokenGrant } from "./bus.js";
 import { registerCardRoutes } from "./cards.js";
 import { appForClient, ManifestRejected, registerAppFromManifest } from "./clients.js";
 import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./device.js";
-import { approveTools, canManageApps, findApp, findInstallation, findOrg, install, installedTools, listInstallations, machineScopes, uninstall } from "./installations.js";
+import { approveTools, canManageApps, findApp, findInstallation, findOrg, install, installationTerms, installedTools, listInstallations, uninstall } from "./installations.js";
 import { CODE_ATTEMPTS, CODE_TTL_SECONDS, codeMail, invitationMail, type CodePurpose, type Mailer } from "./mailer.js";
 import { gatewayResource, isMcpClient, mcpCatalog, Refused, registrationBody, resolveSubject, selfChosenName, verifyGatewayToken } from "./mcp.js";
 import {
@@ -1294,8 +1294,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!known) return errorPage("Unknown app");
     const orgs = await adminOrgs(user.id, c.req.query("org"));
     if (!orgs.length) return forbiddenPage(NOT_ADMIN);
-    const tools = (known.mcpTools ?? []).filter((t) => t.effect !== "read").map((t) => ({ name: t.name, effect: t.effect }));
-    return installPage({ appId: known.appId, appName: known.name, scopes: machineScopes(known.scopes), events: known.subscribes, tools, orgs });
+    return installPage({ ...await installationTerms(known), orgs });
   });
 
   app.post("/install", async (c) => {
@@ -1308,6 +1307,15 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!known) return errorPage("Unknown app");
     const org = await findOrg(db, f.organizationId ?? "");
     if (!org || !(await canManageApps(db, org.id, user.id))) return forbiddenPage(NOT_ADMIN);
+    const terms = await installationTerms(known);
+    // Older clients submit just the app and workspace. They cannot have
+    // reviewed a new endpoint-free grant. Every current form carries the
+    // comparison, even when the registration has no event declarations.
+    if ((f.reviewedGrant !== undefined || known.legacySubscribes !== undefined) && f.reviewedGrant !== terms.reviewedGrant) {
+      const orgs = await adminOrgs(user.id, org.id);
+      if (!orgs.length) return forbiddenPage(NOT_ADMIN);
+      return installPage({ ...terms, orgs, error: "Review the current permissions before installing this app." }, 409);
+    }
     const installed = await install(db, { orgId: org.id, appId: known.appId, declared: known.scopes, subscribes: known.subscribes, tools: known.mcpTools ?? [], by: user.id });
     await record(c, {
       action: "installation.created",

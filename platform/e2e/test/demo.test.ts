@@ -256,8 +256,11 @@ async function signUpAndCreateOrg(env: Env, who: { name: string; email: string; 
 async function installApp(browser: Browser, appId: string, appName: string, orgId: string) {
   const page = await browser.fetch(`/install?app=${appId}`);
   expect(page.status).toBe(200);
-  expect(await page.text()).toContain(appName);
-  const res = await browser.post("/install", { app: appId, organizationId: orgId });
+  const html = await page.text();
+  expect(html).toContain(appName);
+  const reviewedGrant = /name="reviewedGrant" value="([^"]+)"/.exec(html)?.[1];
+  expect(reviewedGrant).toBeTruthy();
+  const res = await browser.post("/install", { app: appId, organizationId: orgId, reviewedGrant: reviewedGrant! });
   expect(res.status).toBe(303);
 }
 

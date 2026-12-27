@@ -1143,6 +1143,7 @@ export function installPage(
   opts: {
     appId: string;
     appName: string;
+    reviewedGrant: string;
     scopes: readonly string[];
     /** The event types the workspace grants it, as its manifest declares them. */
     events?: readonly string[];
@@ -1171,7 +1172,7 @@ ${opts.events?.length ? `<h2>Events it receives</h2>
 <ul>${opts.events.map((e) => `<li><span><code>${esc(e)}</code></span></li>`).join("")}</ul>` : ""}
 ${opts.tools?.length ? `<h2>Tools that change things</h2>
 <ul>${opts.tools.map((t) => `<li><span><code>${esc(t.name)}</code> ${esc(t.effect)}</span></li>`).join("")}</ul>` : ""}
-<form method="post" action="/install">${app}
+<form method="post" action="/install">${app}${hidden("reviewedGrant", opts.reviewedGrant)}
 ${orgChoice}
 <button type="submit">Install</button>
 </form>`,
