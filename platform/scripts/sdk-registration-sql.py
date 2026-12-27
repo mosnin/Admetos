@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 from contextlib import closing
+from functools import lru_cache
 import json
 from pathlib import Path
 import platform
@@ -25,6 +26,7 @@ CASES = {
     "unique256": (256, 0, "unique"),
     "unique1024": (1024, 0, "unique"),
     "unique4096": (4096, 0, "unique"),
+    "uniqueWide": (4096, 0, "uniqueWide"),
 }
 
 
@@ -38,21 +40,28 @@ def encode(obj):
 
 
 def pin_number(i, shape):
-    if shape == "unique":
+    if shape.startswith("unique"):
         return i
     if shape == "skew":
         return 0 if i % 8 else i // 8 % 31 + 1
     return i % 6 if shape == "six" else 0
 
 
+@lru_cache(maxsize=1)
+def wide_suffix():
+    fields = [{"name": f"edit_{j:03d}_" + "a" * 95, "effect": "write", "environment": "production",
+               "target": {"argument": "urn"}} for j in range(320)]
+    return "," + encode(fields)[1:]
+
+
+@lru_cache(maxsize=32)
 def pin(number, shape):
     if shape == "six" and number == 0:
         return None
     declarations = [{"name": "get", "effect": "read"}, {"name": "version_" + str(number), "effect": "write"}]
-    if shape in ("wide", "skew") and not number:
-        declarations.extend({"name": f"edit_{j:03d}_" + "a" * 95, "effect": "write", "environment": "production",
-                             "target": {"argument": "urn"}} for j in range(320))
     text = encode(declarations)
+    if shape == "uniqueWide" or (shape in ("wide", "skew") and not number):
+        text = text[:-1] + wide_suffix()
     check(len(text) < 64 * 1024, "fixture byte budget")
     return text
 
@@ -75,15 +84,14 @@ def trial(name, auto):
         db.execute("""insert into oauthClient (id, clientId, softwareId, applicationType, metadata, redirectUris)
                    values ('row','web','notes','web',?,'[]')""", (encode(raw(before)),))
         ids = Counter(pin_number(i, shape) for i in range(n))
-        values = {key: pin(key, shape) for key in ids}
-        total_bytes = sum(count * len(values[key] or "") for key, count in ids.items())
+        total_bytes = sum(count * len(pin(key, shape) or "") for key, count in ids.items())
         for i in range(n + unrelated + 1):
             org = f"org_{i:08d}"
             db.execute("insert into organization (id,name,slug,createdAt) values (?,?,?,1)", (org, org, org))
             db.execute("""insert into appInstallation (id,organizationId,appId,scopes,status,installedBy,createdAt,updatedAt,tools)
                           values (?,?,?,'[]',?,'test',1,1,?)""",
                        (f"ins_{i:08d}", org, "notes" if i <= n else "other", "removed" if i == n else "active",
-                        values[pin_number(i, shape)] if i < n else None))
+                        pin(pin_number(i, shape), shape) if i < n else None))
         db.execute("""insert into toolReview (id,clientId,appId,actorId,expires,previous,declarations,summary)
                     values ('release','web','notes','operator',unixepoch()+300,?,?,?)""",
                    (encode(before), encode(after), encode(dict(added="save", removed="", tightened="", loosened=""))))
@@ -109,6 +117,10 @@ def trial(name, auto):
         check(db.execute("select count(*) from toolReview").fetchone()[0] == 0, "draft consumed")
         check(db.execute("select count(*) from auditLog where action='operator.tools_published'").fetchone()[0] == 1,
               "activation")
+        if db.execute("select 1 from sqlite_master where name='toolReleasePin'").fetchone():
+            check(db.execute("select count(*) from toolReleasePin").fetchone()[0] == 0, "transient dictionary")
+        after_size = db.execute("pragma page_count").fetchone()[0] * page_size
+        freed = db.execute("pragma freelist_count").fetchone()[0] * page_size
         seen = bytearray(n)
         histogram = Counter()
         pin_bytes = address_bytes = 0
@@ -122,7 +134,7 @@ def trial(name, auto):
                 i = int(org[4:])
                 check(0 <= i < n and not seen[i] and org == f"org_{i:08d}" and installation == f"ins_{i:08d}",
                       "recipient")
-                check(policy == values[pin_number(i, shape)], "pin")
+                check(policy == pin(pin_number(i, shape), shape), "pin")
                 seen[i] = 1
         check(all(seen), "coverage")
         target = Counter()
@@ -134,7 +146,8 @@ def trial(name, auto):
                 target[last] += 1
         check(histogram == target, "page boundaries")
         return dict(case=name, automaticIndex=bool(auto), active=n, unrelated=unrelated, removed=1,
-                    distinct=len(values), pageSize=page_size, databaseBytesBefore=db_size, sourcePinBytes=total_bytes,
+                    distinct=len(ids), pageSize=page_size, databaseBytesBefore=db_size, sourcePinBytes=total_bytes,
+                    databaseBytesAfter=after_size, freedBytes=freed,
                     capturedPinBytes=pin_bytes, memberBytes=address_bytes, groupSizes=histogram, checked=sum(seen),
                     stepsRoundedDown=steps, wallNs=wall, cpuNs=work, beforeKiB=baseline, peakKiB=peak)
 
