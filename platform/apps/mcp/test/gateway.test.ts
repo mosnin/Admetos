@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { mcp20260728 } from "@admetos/sdk/mcp";
 import { SECURITY_HEADERS } from "@admetos/sdk/headers";
 import { SignJWT, createLocalJWKSet, decodeJwt, exportJWK, generateKeyPair, jwtVerify } from "jose";
 import {
@@ -83,7 +84,7 @@ type Mode = "ok" | "down" | "500" | "slow" | "sse" | "redirect" | "metadata" | "
 type CallFault = "call-hang" | "call-500" | "call-400" | "call-garbled" | "call-leak";
 
 /** A fake MCP server for one app: verifies the downstream token is for it, then serves tools. */
-function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mode, gate: { call?: Promise<void>; forgetSession?: boolean; errorData?: unknown } = {}) {
+function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mode, gate: { call?: Promise<void>; forgetSession?: boolean; errorData?: unknown; errorCode?: number } = {}) {
   return async (req: Request): Promise<Response> => {
     const m = mode();
     if (m === "down") throw new TypeError("connection refused");
@@ -130,7 +131,7 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
       else if (name === "open_ticket_bare") body = { jsonrpc: "2.0", id: msg.id, result: { ...opened, structuredContent: { data: {} } } };
       else body =
         name === "fail"
-          ? { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: "bad arguments", ...(gate.errorData !== undefined ? { data: gate.errorData } : {}) } }
+          ? { jsonrpc: "2.0", id: msg.id, error: { code: gate.errorCode ?? -32602, message: "bad arguments", ...(gate.errorData !== undefined ? { data: gate.errorData } : {}) } }
           : { jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: `${appId}:${String(name)}:${JSON.stringify(msg.params?.arguments)}:${String(claims.sub)}` }] } };
     } else body = { jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "nope" } };
     const headers: Record<string, string> = msg.method === "initialize" ? { "mcp-session-id": `sess-${appId}` } : {};
@@ -139,7 +140,7 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
   };
 }
 
-function world(opts: { strictOutput?: boolean; hold?: boolean; meters?: { budget?: ShadowBudget }; taint?: TaintLabels; decisions?: boolean } = {}) {
+function world(opts: { modern?: boolean; throttle?: boolean; strictOutput?: boolean; hold?: boolean; meters?: { budget?: ShadowBudget }; taint?: TaintLabels; decisions?: boolean } = {}) {
   const seen: Seen[] = [];
   const logs: Record<string, unknown>[] = [];
   const modes: Record<string, Mode> = { operate: "ok", stored: "sse", down: "down", slow: "slow" };
@@ -168,7 +169,7 @@ function world(opts: { strictOutput?: boolean; hold?: boolean; meters?: { budget
   const keyTrades: string[] = [];
   const graphState = { down: false };
   const fitnessAsked: string[] = [];
-  const appGate: { call?: Promise<void>; forgetSession?: boolean; errorData?: unknown } = {};
+  const appGate: { call?: Promise<void>; forgetSession?: boolean; errorData?: unknown; errorCode?: number } = {};
 
   function output(scopes?: string[]) {
     const meta = scopes ? { [MCP_TOOL_SCOPES_META]: scopes } : {};
@@ -347,6 +348,8 @@ function world(opts: { strictOutput?: boolean; hold?: boolean; meters?: { budget
   const connected: { host: string; address: string }[] = [];
   const gateway = createGateway({
     origin: ORIGIN,
+    ...(opts.modern ? { mcp: mcp20260728 } : {}),
+    ...(opts.throttle ? { limiter: { take: async () => ({ ok: false as const, key: "test", retryAfterSeconds: 3 }) } } : {}),
     issuer: ISSUER,
     verify: gatewayTokenVerifier({ issuer: ISSUER, jwks }),
     accounts: httpAccounts({ issuer: ISSUER, clientId: GATEWAY.id, clientSecret: GATEWAY.secret, fetch: net }),
@@ -2100,5 +2103,102 @@ describe("scrubbing what leaves (ADR 0075)", () => {
     const line = w.logs.find((l) => l.event === "mcp.call_indeterminate")!;
     expect(String(line.reason)).toContain("Bearer [redacted]");
     expect(JSON.stringify(w.logs)).not.toContain(FAKE_KEY);
+  });
+});
+
+describe("MCP tools across revisions", () => {
+  const version = "2026-07-28";
+  const request = async (host: typeof w, token: string, method: string, params: Record<string, unknown> = {},
+    change: Record<string, string> = {}) => {
+    const res = await host.gateway.fetch(new Request(`${ORIGIN}/acme/all`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`, accept: "application/json, text/event-stream", "content-type": "application/json",
+        "mcp-protocol-version": version, "mcp-method": method, ...(params.name ? { "mcp-name": String(params.name) } : {}),
+        ...change,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 8, method, params: { ...params, _meta: {
+        "io.modelcontextprotocol/protocolVersion": version, "io.modelcontextprotocol/clientCapabilities": {},
+      } } }),
+    }));
+    return { status: res.status, retry: res.headers.get("retry-after"), ...await res.json() as {
+      result?: Record<string, unknown>; error?: { code: number; message: string };
+    } };
+  };
+  const forwarded = (host: typeof w) => host.seen.filter(s => s.host === "operate.test" && s.body.includes('"tools/call"'));
+
+  it("requires opt-in, checks each mirror before forwarding and permits preflight only at opted-in origins", async () => {
+    const token = await personToken();
+    expect(await request(w, token, "server/discover")).toMatchObject({ status: 400, error: { code: -32600 } });
+    const host = world({ modern: true });
+    expect(await request(host, token, "server/discover")).toMatchObject({ status: 200, result: {
+      supportedVersions: [version, ...MCP_PROTOCOL_VERSIONS], ttlMs: 0, cacheScope: "private",
+      resultType: "complete", _meta: { "io.modelcontextprotocol/serverInfo": { name: "admetos" } },
+      capabilities: { tools: {}, extensions: { [MCP_CATALOG_META]: { catalogVersion: 1 } } },
+    } });
+    const mismatch = await request(host, token, "tools/call", { name: "operate_create_task" }, { "mcp-name": "other" });
+    expect(mismatch).toMatchObject({ status: 400, error: { code: -32020 } });
+    expect(host.seen).toEqual([]);
+    expect(await request(host, token, "ping")).toMatchObject({ status: 404, error: { code: -32601 } });
+    expect((await host.rpc(token, "ping")).json).toEqual({ jsonrpc: "2.0", id: 7, result: {} });
+    for (const entry of [w, host]) {
+      const cors = await entry.gateway.fetch(new Request(`${ORIGIN}/acme`, {
+        method: "OPTIONS", headers: { origin: "https://client.example" },
+      }));
+      expect(cors.headers.get("access-control-allow-headers")?.includes("mcp-method, mcp-name")).toBe(entry === host);
+      expect(cors.headers.has("access-control-allow-credentials")).toBe(false);
+    }
+  });
+
+  it("distinguishes policy denials, decision outages, holds and a missing reply", async () => {
+    const host = world({ modern: true, strictOutput: true, hold: true });
+    const agent = await agentToken();
+    host.catalog[0]!.tools = [{ name: "create_task", effect: "write", environment: { argument: "env" } }];
+    const task = { name: "operate_create_task", arguments: { env: "prod" } };
+    expect(await request(host, agent, "tools/call", task)).toMatchObject({
+      status: 200, error: { code: 32030, data: { reasons: [{ code: "floor.agent_production_write" }] } },
+    });
+    expect((await host.rpc(agent, "tools/call", task)).json.error?.code).toBe(POLICY_DENIED);
+    const held = await request(host, agent, "tools/call", { name: "operate_fail", arguments: { id: 1 } });
+    expect(held.result).toMatchObject({ resultType: "complete", isError: true, _meta: { [PENDING_APPROVAL_META]: true } });
+    expect(PendingApproval.parse(toolErrorDetails(held.result)).tool).toBe("operate_fail");
+    expect(forwarded(host)).toHaveLength(0);
+    const person = await personToken();
+    host.modes.operate = "call-garbled";
+    const lost = await request(host, person, "tools/call", task);
+    expect(isIndeterminate(lost.result)).toBe(true);
+    expect(IndeterminateCall.parse(toolErrorDetails(lost.result)).argumentsHash).toBe(await argumentsHash(task.arguments));
+    host.policy.decide = async () => { throw new PolicyUnavailable("offline"); };
+    expect(await request(host, person, "tools/call", { name: task.name })).toMatchObject({
+      status: 200, error: { code: 32031, data: { reasons: [{ code: "policy.unavailable" }] } },
+    });
+    expect(forwarded(host)).toHaveLength(1);
+  });
+
+  it("never turns application errors into permission to negotiate or retry", async () => {
+    const host = world({ modern: true });
+    const agent = await agentToken();
+    host.catalog[0]!.tools = [{ name: "fail", effect: "read" }];
+    const codes = [-32020, -32021, -32022, -32029, -32030, -32031, -32602, 32030];
+    for (const code of codes) {
+      host.appGate.errorCode = code;
+      host.appGate.errorData = { reason: "app", _meta: { "com.admetos/application-code": 77 } };
+      expect(await request(host, agent, "tools/call", { name: "operate_fail" })).toMatchObject({
+        status: 200, error: { code: 32032, data: { reason: "app", _meta: {
+          [UNTRUSTED_OUTPUT_META]: { app: "operate", tool: "fail" }, "com.admetos/application-code": code,
+        } } },
+      });
+    }
+    expect(forwarded(host)).toHaveLength(codes.length);
+  });
+
+  it("retains the throttle and wait time across wire versions", async () => {
+    const host = world({ modern: true, throttle: true });
+    const token = await personToken();
+    expect(await request(host, token, "tools/list")).toMatchObject({
+      status: 429, retry: "3", error: { code: 32029, data: { retryAfter: 3 } },
+    });
+    expect((await host.rpc(token, "tools/list")).json.error?.code).toBe(-32029);
+    expect(forwarded(host)).toHaveLength(0);
   });
 });

@@ -15,6 +15,7 @@ import { rateLimitedResponse } from "./ratelimit.js";
 import { principalVerifier, type Principal, type VerifierOptions } from "./principal.js";
 import { AdmetosError, boundedInteger, deadline, isObject, parseJson, readBody } from "./transport.js";
 import { SDK_VERSION } from "./version.js";
+import type { mcp20260728 } from "./mcp.js";
 
 export { z } from "zod";
 export type { AgentEventOptions, AgentFact };
@@ -79,6 +80,8 @@ interface ServiceOptions extends VerifierOptions {
    * Handshakes and discovery have no action. No result is cached here.
    */
   authorize(request: AccessRequest): Awaitable<GrantRevision | null>;
+  /** Optional per-request tools profile. Legacy MCP versions remain available. */
+  mcp?: typeof mcp20260728;
   admission?: AdmissionPort;
   timeoutMs?: number;
   /** Browser origins permitted to POST directly. Defaults to none. */
@@ -112,30 +115,21 @@ function empty(status: number, extra: Record<string, string> = {}): Response {
   return new Response(null, { status, headers: { ...responseHeaders, ...extra } });
 }
 
-function busy(id: unknown, delay?: string | null): Response {
+function busy(id: string | number | null, modern?: boolean, delay?: string | null): Response {
   const seconds = delay && /^\d+$/.test(delay) ? Number(delay) : 1;
-  return rateLimitedResponse(Number.isSafeInteger(seconds) ? seconds : 1, {
-    rpc: { id: typeof id === "number" || typeof id === "string" ? id : null }, headers: SECURITY_HEADERS,
-  });
+  const wait = Number.isSafeInteger(seconds) && seconds > 0 ? seconds : 1;
+  if (modern) {
+    return Response.json({ jsonrpc: "2.0", id, error: {
+      code: 32029, message: "Too many requests", data: { error: "rate_limited", retryAfter: wait },
+    } }, { status: 429, headers: { ...responseHeaders, "retry-after": String(wait) } });
+  }
+  return rateLimitedResponse(wait, { rpc: { id }, headers: SECURITY_HEADERS });
 }
 
-function answer(id: unknown, fields: object): Response {
+function answer(id: unknown, fields: object, status = 200): Response {
   const body = JSON.stringify({ jsonrpc: "2.0", id, ...fields });
   if (new TextEncoder().encode(body).length > OUTPUT_LIMIT) return empty(500);
-  return new Response(body, { headers: { ...responseHeaders, "content-type": "application/json" } });
-}
-
-function refused(id: unknown, code: RefusalCode): Response {
-  return answer(id, { result: {
-    isError: true, content: [{ type: "text", text: code }], _meta: { [MCP_TOOL_ERROR_META]: { error: { code } } },
-  } });
-}
-
-function success(id: unknown, value: object, tag?: string) {
-  return answer(id, { result: {
-    content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value,
-    ...(tag ? { _meta: { [ETAG_META]: tag } } : {}),
-  } });
+  return new Response(body, { status, headers: { ...responseHeaders, "content-type": "application/json" } });
 }
 
 /** A stateless Streamable HTTP MCP endpoint and a public discovery manifest, behind Web Request/Response. */
@@ -154,6 +148,11 @@ export function routeApp(app: Application, opts: RouterOptions) {
 
 function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<T> | RouterOptions) {
   const { manifest, catalog, tools } = app;
+  const profile = opts.mcp;
+  if (profile && catalog.some(t => !profile.supports(t.inputSchema))) {
+    throw new TypeError("This MCP profile does not advertise x-mcp-header");
+  }
+  const info = { name: manifest.id, version: SDK_VERSION };
   const mcp = new URL(manifest.mcp.url);
   const discovery = new URL(MANIFEST_WELL_KNOWN_PATH, manifest.homepage);
   if (mcp.href === discovery.href) throw new TypeError("MCP and manifest require different URLs");
@@ -200,10 +199,10 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
     if (origin !== null && (!acceptableOrigin(origin) || !origins.has(origin))) return empty(403);
     if (req.method !== "POST") return empty(405, { allow: "POST" });
     const version = req.headers.get("mcp-protocol-version");
-    if (version !== null && !supported.has(version)) return empty(400);
+    if (!profile && version !== null && !supported.has(version)) return empty(400);
     if (!/^application\/json(?:\s*;|$)/i.test(req.headers.get("content-type") ?? "")) return empty(415);
     const slot = gate.prepare();
-    if (!slot) return busy(null);
+    if (!slot) return busy(null, profile?.modernHeaders(req.headers));
     // Hold capacity until the real work ends, even if the caller has already timed out.
     try { return await dispatch(req, signal, traceparent, slot); }
     finally { slot.release(); }
@@ -219,13 +218,19 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
       return empty(401, { "www-authenticate": 'Bearer error="invalid_token"' });
     }
     signal.throwIfAborted();
-    if (!slot.identify(principal.org.id)) return busy(null);
+    if (!slot.identify(principal.org.id)) return busy(null, profile?.modernHeaders(req.headers));
     let msg: unknown;
     try {
       msg = parseJson(await readBody(req, INPUT_LIMIT, signal));
     } catch (error) {
       if (error instanceof AdmetosError && error.code === "payload_too_large") return empty(413);
       return answer(null, { error: { code: -32700, message: "Parse error" } });
+    }
+    const review = isObject(msg) && msg.id !== undefined ? profile?.inspect(msg, req.headers) : undefined;
+    if (review?.kind === "reject") {
+      const id = isObject(msg) ? msg.id : undefined;
+      const echo = (typeof id === "string" && id.length <= 256) || Number.isSafeInteger(id) ? id : undefined;
+      return answer(echo, { error: review.error }, review.status);
     }
     if (!isObject(msg) || msg.jsonrpc !== "2.0" || typeof msg.method !== "string" ||
         (msg.id !== undefined && !(typeof msg.id === "string" && msg.id.length <= 256) && !Number.isSafeInteger(msg.id))) {
@@ -236,6 +241,15 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
     const invalid = () => answer(id, { error: { code: -32602, message: "Invalid parameters" } });
     if (id === undefined) return empty(202); // no tool ever runs on a notification
     if (!isObject(params)) return invalid();
+    const result = (value: object) =>
+      answer(id, { result: review ? profile!.complete(review.method, info, value) : value });
+    const refused = (code: RefusalCode) => result({
+      isError: true, content: [{ type: "text", text: code }], _meta: { [MCP_TOOL_ERROR_META]: { error: { code } } },
+    });
+    const success = (value: object, tag?: string) => result({
+      content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value,
+      ...(tag ? { _meta: { [ETAG_META]: tag } } : {}),
+    });
     const permitted = (name: string) => {
       const spec = tools[name]!;
       return (principal.kind === "person" || spec.agents === true) &&
@@ -264,7 +278,7 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
       }
       if (meta[IF_MATCH_META] !== undefined) {
         ifMatch = strongEtag(meta[IF_MATCH_META]);
-        if (!ifMatch || !spec.acceptsIfMatch) return refused(id, "precondition_failed");
+        if (!ifMatch || !spec.acceptsIfMatch) return refused("precondition_failed");
       }
       const declared = declarations.get(name)!;
       action = freezeJson(await toolAction(manifest.id, name, declared, input));
@@ -272,27 +286,28 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
         const target = action.target && parseUrn(action.target);
         if (!target || !manifest.objects.some((obj) => obj.kind === target.kind)) return invalid();
       }
-      if (action.effect !== "read" && !idempotencyKey) return refused(id, "idempotency_key_required");
+      if (action.effect !== "read" && !idempotencyKey) return refused("idempotency_key_required");
       // A decision reference is not an attestation. A direct request cannot
       // satisfy an approval obligation. Never infer a mandate from metadata.
-      if (floorRules({ principal, action }).decision !== "allow") return refused(id, "forbidden");
+      if (floorRules({ principal, action }).decision !== "allow") return refused("forbidden");
     }
     // Non-record work partitions by caller only for admission. It never
     // becomes a storage key or confers ownership of a record.
     const subject = action?.target ?? principalSubject(manifest.id, principal);
     const ticket = slot.enter(subject);
-    if (!ticket.ok) return busy(id);
+    if (!ticket.ok) return busy(id as string | number, !!review);
     try {
       signal.throwIfAborted();
       const access = Object.freeze({ principal, appId: manifest.id, action, signal });
       const grant = GrantRevision.safeParse(await authorize(access));
       if (!grant.success || Date.now() >= principal.expiresAt * 1000) return empty(403);
       signal.throwIfAborted();
+      if (review?.method === "server/discover") return result({ capabilities: { tools: {} } });
       if (method === "initialize") {
         const asked = params.protocolVersion;
         return answer(id, { result: {
           protocolVersion: typeof asked === "string" && supported.has(asked) ? asked : protocol,
-          serverInfo: { name: manifest.id, version: SDK_VERSION }, capabilities: { tools: { listChanged: false } },
+          serverInfo: info, capabilities: { tools: { listChanged: false } },
         } });
       }
       if (method === "ping") return answer(id, { result: {} });
@@ -302,9 +317,9 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
         const offset = cursor === undefined ? 0 : available.findIndex((s) => s.name === cursor) + 1;
         if (cursor !== undefined && !offset) return invalid();
         const page = available.slice(offset, offset + PAGE_SIZE);
-        return answer(id, { result: {
+        return result({
           tools: page, ...(offset + page.length < available.length ? { nextCursor: page.at(-1)!.name } : {}),
-        } });
+        });
       }
       if (!action || !input) return answer(id, { error: { code: -32601, message: "Method not found" } });
       const ctx = Object.freeze({
@@ -317,7 +332,8 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
         const binding = router(homeName(ctx.route.home));
         const headers: Record<string, string> = {
           "content-type": "application/json", accept: "application/json, text/event-stream",
-          authorization: "Bearer " + token, traceparent, "mcp-protocol-version": version ?? protocol, [STAMP]: hop,
+          // The internal call has its own legacy envelope. No client headers cross.
+          authorization: "Bearer " + token, traceparent, "mcp-protocol-version": review ? protocol : version ?? protocol, [STAMP]: hop,
         };
         if (ctx.receiptId) headers[RECEIPT_ID_HEADER] = ctx.receiptId;
         const body = JSON.stringify({ jsonrpc: "2.0", id, method, params: {
@@ -332,7 +348,7 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
         // Never propagate a private owner's headers, redirects or exception text.
         if (reply.status !== 200) {
           void reply.body?.cancel().catch(() => {});
-          if (reply.status === 429) return busy(id, reply.headers.get("retry-after"));
+          if (reply.status === 429) return busy(id as string | number, !!review, reply.headers.get("retry-after"));
           return empty([400, 401, 403, 413, 504].includes(reply.status) ? reply.status : 502);
         }
         const rpc = parseJson(await readBody(reply, OUTPUT_LIMIT, signal));
@@ -343,13 +359,13 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
           const e = toolErrorDetails(rpc.result)?.error;
           const code = isObject(e) && e.code;
           const reason = refusalCodes.find((candidate) => candidate === code);
-          return reason ? refused(id, reason) : empty(502);
+          return reason ? refused(reason) : empty(502);
         }
         if ((isError !== undefined && isError !== false) ||
             (isObject(meta) && MCP_TOOL_ERROR_META in meta)) return empty(502);
         const value = validateShape(tools[action.tool]!.output, structuredContent);
         const tag = isObject(meta) ? strongEtag(meta[ETAG_META]) : undefined;
-        return value ? success(id, value, tag) : empty(502);
+        return value ? success(value, tag) : empty(502);
       }
       if (owns && (owns(homeName(ctx.route.home)) !== true || req.headers.get(STAMP) !== await stamp(ctx))) return empty(403);
       if (!owns && req.headers.has(STAMP)) return empty(403);
@@ -372,9 +388,9 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
       // A broken reply can follow a committed write. Report a transport
       // failure so the gateway returns indeterminate instead of inviting retry.
       if (!value) return empty(500);
-      return success(id, value, tag);
+      return success(value, tag);
     } catch (error) {
-      if (error instanceof ToolRefusal && !hasCommit(signal)) return refused(id, error.code);
+      if (error instanceof ToolRefusal && !hasCommit(signal)) return refused(error.code);
       throw error;
     }
   }

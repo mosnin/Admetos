@@ -37,6 +37,7 @@
     "./fleet": "./src/fleet.ts",
     "./app": "./src/app.ts",
     "./gateway": "./src/gateway.ts",
+    "./mcp": "./src/mcp.ts",
     "./discovery": "./src/discovery.ts",
     "./storage": "./src/storage.ts",
     "./records": "./src/records.ts",
@@ -144,6 +145,10 @@
       "./app": {
         "types": "./dist/app.d.ts",
         "default": "./dist/app.js"
+      },
+      "./mcp": {
+        "types": "./dist/mcp.d.ts",
+        "default": "./dist/mcp.js"
       },
       "./gateway": {
         "types": "./dist/gateway.d.ts",

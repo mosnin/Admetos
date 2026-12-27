@@ -130,7 +130,7 @@ async function startTurn<T extends ToolDefinitions, K extends AgentTool<T>>(
     if (ended()) throw new AdmetosError(Date.now() >= until ? "deadline_exceeded" : "aborted");
   };
   const client = await connectGateway({
-    slug, mode: "all", baseUrl: options.baseUrl, timeoutMs: options.timeoutMs, fetch: options.fetch, onRequest: options.onRequest,
+    slug, mode: "all", mcp: options.mcp, baseUrl: options.baseUrl, timeoutMs: options.timeoutMs, fetch: options.fetch, onRequest: options.onRequest,
     async token(requestSignal) {
       const raw = await token(requestSignal);
       try {

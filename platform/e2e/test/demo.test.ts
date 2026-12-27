@@ -21,6 +21,8 @@ import { memoryStore } from "@admetos/sdk/storage";
 import { Note, notes, webhook } from "../../packages/conformance/templates/notes/src/contract.js";
 import { createService, createPublisher, registry } from "../../packages/conformance/templates/notes/src/server.js";
 import { openNoteTurn } from "../../packages/conformance/templates/notes/src/agent.js";
+import { mcp20260728 } from "@admetos/sdk/mcp";
+import { compareClients } from "./sdk-protocol.js";
 import { reviewedModelEdit } from "./sdk-model.js";
 import { saveNote, recoverNote } from "../../packages/conformance/templates/notes/src/client.js";
 
@@ -71,7 +73,7 @@ function mcpServer(appId: string, jwks: JWTVerifyGetKey, tools: Tool[], call: (n
   };
 }
 
-async function world() {
+async function world(modern = false) {
   // ---- Accounts, the event bus and the gateway, wired to each other in process.
   let bus!: ReturnType<typeof createBus>;
   const busFetch = ((input: RequestInfo | URL, init?: RequestInit) => bus.request(String(input), init)) as typeof fetch;
@@ -179,6 +181,7 @@ async function world() {
   const gatewayLog: Record<string, unknown>[] = [];
   const appsByHost: Record<string, (req: Request) => Promise<Response>> = { "operate.example.com": operateMcp, "stored.example.com": storedMcp };
   const gateway = createGateway({
+    ...(modern ? { mcp: mcp20260728 } : {}),
     origin: MCP_ORIGIN,
     issuer: ISSUER,
     verify: gatewayTokenVerifier({ issuer: ISSUER, jwks }),
@@ -408,8 +411,8 @@ describe("the demo", () => {
 });
 
 describe("application SDK", () => {
-  it("reports a live agent action from a typed handler with a verified machine publisher", async () => {
-    const w = await world();
+  it.each([false, true])("reports one live agent action with a verified machine publisher (per-request MCP %s)", async modern => {
+    const w = await world(modern);
     const product = await w.register(notes.manifest);
     const owner = await signUpAndCreateOrg(w.env, { name: "Ada", email: "ada@acme.example", org: "Acme", slug: "acme" });
     await installApp(owner.browser, "govern", "Govern", owner.orgId);
@@ -442,7 +445,12 @@ describe("application SDK", () => {
     });
     w.appsByHost[new URL(notes.manifest.mcp.url).host] = service.fetch;
     const token = (await w.governMints("acme", MCP_AUDIENCE)).access_token;
-    const client = await connectGateway({ slug: "acme", token, mode: "all", fetch: (url, init) => w.gateway.fetch(new Request(url, init)) });
+    const client = await connectGateway({
+      slug: "acme", token, mode: "all", fetch: (url, init) => w.gateway.fetch(new Request(url, init)),
+      ...(modern ? { mcp: mcp20260728 } : {}),
+    });
+    expect(client.protocolVersion).toBe(modern ? mcp20260728.version : "2025-11-25");
+    expect(client.catalogVersion).toBe(1);
     const urn = "urn:admetos:fieldnotes:note:announcement";
     const save = { urn, requestId: "announce", version: 0, value: { text: "One" } };
     const saved = await client.call(notes, "save", save);
@@ -450,6 +458,7 @@ describe("application SDK", () => {
     const retry = await client.call(notes, "save", save);
     if (saved.kind !== "result") throw new Error("Expected a receipt");
     expect(retry).toMatchObject({ kind: "result", value: saved.value });
+    if (modern) await compareClients(w.gateway, token, save, saved.value);
     const activity = await (await owner.browser.fetch("/orgs/acme/activity")).text();
     expect(activity).toContain(" <span>Agent</span></li>");
     expect(rowIds(activity)).toHaveLength(1);

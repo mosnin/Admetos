@@ -1404,6 +1404,11 @@
           "checkManifest",
           "fetchManifest"
         ],
+        "@admetos/sdk/mcp": [
+          "McpReview",
+          "McpToolsMethod",
+          "mcp20260728"
+        ],
         "@admetos/sdk/messaging": [
           "MessagingClient",
           "MessagingClientOptions",
@@ -1642,7 +1647,7 @@
         "agent.d.ts": "9e433891ebd391b14752f2b4ca24a9a1e053e36fd39a5d55910c2659cc60f76c",
         "agents.d.ts": "bea8e2ec275ee7b8a4fe10e635068bb1330f2b35fa0f901b51f1511fd537d66b",
         "alarms.d.ts": "d1fb78c8d2a6a64f0c2efff54b071b239ed073b845e75058118ce89c7b91043e",
-        "app.d.ts": "4377b753712a66a54d02f71c589bd2d765f9e0c89bb9f46a2e7760880bb89990",
+        "app.d.ts": "44ea8b74daaacfd9a24cfc6041f5282ec0c0c71aca0527f3bd630c2bd53c20d0",
         "attempts.d.ts": "40d345b81eedc7f7d5d9f223fb8c13011b220889d3279922e7f952839f26945d",
         "auth.d.ts": "4ac5d64a916fd80a24f0b93442a41fd8d01d2f638653788ee93054c5938d42de",
         "capacity.d.ts": "3ae008935e8401db1b3d8011c34c4bde7ae4f8207c74ce9503d9b92c557f9bcc",
@@ -1658,7 +1663,7 @@
         "fleet-bridge.d.ts": "7e8c627edb9dfebab0c605c643d557facbf94262a0da06b22b3b989c1149c11a",
         "fleet.d.ts": "5c3acd69cd5d7936bf454e40908cfdf6dc0ff8e3901bf199e0a4dd0066d85db3",
         "freeze.d.ts": "408efc685163b1275a9f0f83efcb843fd39fea6581ce19159367ba8e574c7dca",
-        "gateway.d.ts": "bc0e227dd11b16d2d7d02d2672089ad5799cd86c7613360476f5d894db3f6402",
+        "gateway.d.ts": "acb76ddf3f5bae352f1d5ffceaf3c923b3c352c9b573b92be930b817041adba5",
         "geometry.d.ts": "78cdc3377add39904a9be06241942f1483405b87713f041aad03fa9ffbaa912f",
         "headers.d.ts": "a2420eddbc903957c25b48d52331ec14752a08f50aa339f060324b1320e2005e",
         "http.d.ts": "5248fd4d25bda42b93f4f6c743271e6ba35866a6c6aa2cd0aab9be6bb67ddf0f",
@@ -1671,6 +1676,7 @@
         "local-rows.d.ts": "addcad0a9c1da3a84901abbaa321c771c284f52a75f01153a20386c1ae338480",
         "logs.d.ts": "4c67d3e8aa93751e22bcb4661dc7aaa1b68e04f6a0a3f7524487a64d89b1a142",
         "manifest.d.ts": "412068419b50a23d0af04fa4ae75b4c207180c9ce27241fc089f49152afe28d2",
+        "mcp.d.ts": "29eebeb581f751c696b1bf37fd5bf8ba399709ee7edffbf7e90f059faba3ea97",
         "messaging.d.ts": "75b0a2e501db5ed939c9febc71d1d566d365dc0fba443d70e80b2b8b8e5aaa82",
         "oauth.d.ts": "86c6a405819c1e3516902c1c6916827bfac8d4348a863eb70eb9c7d3a288b339",
         "objects.d.ts": "7496132af1df35f474b5999a16da815df5bfa376c9d9adfbf7a42a169596c928",

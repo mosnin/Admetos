@@ -12,6 +12,7 @@ import {
   type CallOptions, type ClientOptions, type ErrorCode,
 } from "./transport.js";
 import { SDK_VERSION } from "./version.js";
+import type { mcp20260728 } from "./mcp.js";
 
 export { AdmetosError, type ErrorCode, type CallOptions, type ClientOptions, type RequestMetric } from "./transport.js";
 
@@ -21,6 +22,8 @@ export interface GatewayOptions extends ClientOptions {
   baseUrl?: string;
   /** Core discovery is cheap. Choose all for a paginated catalog of the workspace's installed tools. */
   mode?: "core" | "all";
+  /** Pin the per-request tools revision. No handshake fallback or mutation retry. */
+  mcp?: typeof mcp20260728;
 }
 
 export interface InvokeOptions extends CallOptions {
@@ -105,11 +108,12 @@ function label(meta: Message): Labelled {
   return raw === undefined ? {} : { untrusted: read(TaintLabel, raw) };
 }
 
-function rpcError(error: Message): ToolOutcome<never> {
+function rpcError(error: Message, modern: boolean): ToolOutcome<never> {
   const code = read(z.number().int(), error.code);
   const data = isObject(error.data) ? error.data : {};
   const labels = label(metaOf(data));
-  if ([-32030, -32031, -32600, -32601, -32602].includes(code) && !labels.untrusted) {
+  const policy = modern ? [32030, 32031] : [-32030, -32031];
+  if ((policy.includes(code) || [-32600, -32601, -32602].includes(code)) && !labels.untrusted) {
     return {
       kind: "refused", code, reasons: z.array(PolicyReason).safeParse(data.reasons).data ?? [],
       traceId: TraceId.safeParse(data.traceId).data,
@@ -183,36 +187,50 @@ export async function connectGateway(options: GatewayOptions, init: CallOptions 
   const base = mcpAddress(checked(Slug, opts.slug), serviceBase(opts.baseUrl ?? MCP_ORIGIN));
   if (opts.mode !== undefined && opts.mode !== "all" && opts.mode !== "core") throw new AdmetosError("invalid_argument");
   const url = base + (opts.mode === "all" ? "/all" : "");
+  const profile = opts.mcp;
+  const info = { name: "@admetos/sdk", version: SDK_VERSION };
   let version: string | undefined;
   let sequence = 0;
 
   async function rpc(method: "initialize" | "tools/list" | "tools/call", params: Message, call: CallOptions): Promise<Reply> {
     const id = ++sequence;
+    const modern = profile?.outbound(method === "initialize" ? "server/discover" : method, info, params);
     const response = await requestJson(opts, {
       ...common(call), operation: method === "tools/list" ? "list" : method === "tools/call" ? "call" : "initialize",
       url, headers: {
         accept: "application/json, text/event-stream",
-        ...(version ? { "mcp-protocol-version": version } : {}),
+        ...(modern?.headers ?? (version ? { "mcp-protocol-version": version } : {})),
       },
-      body: encodeJson({ jsonrpc: "2.0", method, id, params }),
+      body: encodeJson({
+        jsonrpc: "2.0", method: modern && method === "initialize" ? "server/discover" : method,
+        id, params: modern ? modern.params : params,
+      }),
     });
     if (!isObject(response) || response.jsonrpc !== "2.0" || response.id !== id ||
         ("result" in response) === ("error" in response)) invalid();
     if (isObject(response.error)) return { error: response.error };
-    if (isObject(response.result)) return { result: response.result };
+    if (isObject(response.result)) {
+      const result = response.result;
+      if (modern && (result.resultType !== "complete" || (method !== "tools/call" &&
+          (result.ttlMs !== 0 || result.cacheScope !== "private")))) invalid();
+      return { result };
+    }
     invalid();
   }
 
-  const hello = await rpc("initialize", {
-    protocolVersion: MCP_PROTOCOL_VERSIONS[0], capabilities: {},
-    clientInfo: { name: "@admetos/sdk", version: SDK_VERSION },
+  const hello = await rpc("initialize", profile ? {} : {
+    protocolVersion: MCP_PROTOCOL_VERSIONS[0], capabilities: {}, clientInfo: info,
   }, init);
-  version = read(z.enum(MCP_PROTOCOL_VERSIONS), hello.result?.protocolVersion);
+  if (profile) {
+    const offered = read(z.array(z.string()).max(32), hello.result?.supportedVersions);
+    if (!offered.includes(profile.version)) invalid();
+    version = profile.version;
+  } else version = read(z.enum(MCP_PROTOCOL_VERSIONS), hello.result?.protocolVersion);
   if (!isObject(hello.result?.capabilities) || !isObject(hello.result.capabilities.tools)) invalid();
-  const experimental = hello.result.capabilities.experimental;
+  const experimental = profile ? hello.result.capabilities.extensions : hello.result.capabilities.experimental;
   const extension = isObject(experimental) ? experimental[MCP_CATALOG_META] : undefined;
   const catalogVersion = isObject(extension) && extension.catalogVersion === 1 ? 1 : undefined;
-  await requestJson(opts, {
+  if (!profile) await requestJson(opts, {
     ...common(init), url, operation: "initialized",
     headers: { accept: "application/json, text/event-stream", "mcp-protocol-version": version },
     body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
@@ -220,7 +238,9 @@ export async function connectGateway(options: GatewayOptions, init: CallOptions 
 
   async function list(call: CallOptions & { cursor?: string } = {}): Promise<ToolPage> {
     const params = call.cursor === undefined ? {} : { cursor: checked(Cursor, call.cursor) };
-    return read(Page, (await rpc("tools/list", params, call)).result);
+    const page = read(Page, (await rpc("tools/list", params, call)).result);
+    if (profile && page.tools.some(tool => !profile.supports(tool.inputSchema))) invalid();
+    return page;
   }
 
   async function* tools(call: CallOptions & { maxPages?: number } = {}): AsyncIterableIterator<DiscoveredTool> {
@@ -265,7 +285,7 @@ export async function connectGateway(options: GatewayOptions, init: CallOptions 
     try {
       const reply = await rpc("tools/call", { name, arguments: args, ...(Object.keys(meta).length ? { _meta: meta } : {}) }, call);
       received = true;
-      if (reply.error) return rpcError(reply.error);
+      if (reply.error) return rpcError(reply.error, !!profile);
       const parsed = await outcome(reply.result, name, args, spec);
       if (selection && parsed.kind === "result") {
         const observation = read(CatalogObservation, metaOf(reply.result)[MCP_CATALOG_META]);

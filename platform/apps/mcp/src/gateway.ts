@@ -69,6 +69,7 @@ import {
   UNTRUSTED_OUTPUT_META,
 } from "@admetos/contracts";
 import { TokenRequestError, admetosVerifier, verifyAgentToken } from "@admetos/sdk/auth";
+import type { McpToolsMethod, mcp20260728 } from "@admetos/sdk/mcp";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { memoryLimiter, tierFor, type RateDecision, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { guardedFetch, workersConnect, type PinnedFetch, type Resolver } from "@admetos/sdk/ssrf";
@@ -190,6 +191,8 @@ export interface Graph {
 }
 
 export interface GatewayDeps {
+  /** Opt in for every workspace at this origin. The default is ADR 0058. */
+  mcp?: typeof mcp20260728;
   /** Public origin, e.g. https://mcp.admetos.org. */
   origin: string;
   issuer: string;
@@ -321,6 +324,7 @@ interface RpcMessage {
 type Tool = Record<string, unknown> & { name: string };
 
 export function createGateway(deps: GatewayDeps) {
+  const profile = deps.mcp;
   const origin = new URL(deps.origin).origin;
   const now = deps.now ?? Date.now;
   const rawLog = deps.log ?? ((entry) => console.log(JSON.stringify(entry)));
@@ -341,12 +345,12 @@ export function createGateway(deps: GatewayDeps) {
   // The one way the gateway reaches an app: checked, resolved and refused-if-private on every call, never redirected.
   const downstreamFetch = guardedFetch(deps.resolve, deps.connect ?? workersConnect(deps.fetch));
 
-  function tooMany(id: unknown, retryAfterSeconds: number): Response {
+  function tooMany(id: unknown, retryAfterSeconds: number, modern = false): Response {
     return Response.json(
       {
         jsonrpc: "2.0",
-        id: rpcId(id),
-        error: { code: RATE_LIMITED, message: `Too many requests. Retry after ${retryAfterSeconds} seconds.`, data: { retryAfter: retryAfterSeconds } },
+        id: rpcId(id) ?? (modern ? undefined : null),
+        error: { code: modern ? profile!.policyCode(RATE_LIMITED) : RATE_LIMITED, message: `Too many requests. Retry after ${retryAfterSeconds} seconds.`, data: { retryAfter: retryAfterSeconds } },
       },
       { status: 429, headers: { "retry-after": String(retryAfterSeconds), "cache-control": "no-store" } },
     );
@@ -371,7 +375,7 @@ export function createGateway(deps: GatewayDeps) {
     }
     if (d.ok) return respond();
     log({ event: "mcp.rate_limited", class: "unauthenticated", limit: "address", retryAfter: d.retryAfterSeconds });
-    return tooMany(null, d.retryAfterSeconds);
+    return tooMany(null, d.retryAfterSeconds, profile?.modernHeaders(req.headers));
   }
 
   /**
@@ -380,7 +384,7 @@ export function createGateway(deps: GatewayDeps) {
    * guard throughput, not credentials, so a limiter that cannot answer is
    * logged and the request goes on.
    */
-  async function limited(caller: Caller, cls: GatewayLimitClass, id: unknown): Promise<Response | undefined> {
+  async function limited(caller: Caller, cls: GatewayLimitClass, id: unknown, modern = false): Promise<Response | undefined> {
     const tier = tierFor(limits, cls, caller.org.id);
     // Keys are whole on their own (the memory adapter has no scopes): a principal's key names its org.
     const principalKey = `mcp:${cls}:org:${caller.org.id}:principal:${caller.sub}`;
@@ -405,7 +409,7 @@ export function createGateway(deps: GatewayDeps) {
       ...(caller.kind === "agent" ? { agent: caller.sub } : {}),
       retryAfter: d.retryAfterSeconds,
     });
-    return tooMany(id, d.retryAfterSeconds);
+    return tooMany(id, d.retryAfterSeconds, modern);
   }
 
   const metadataUrl = (path: string) => `${origin}/.well-known/oauth-protected-resource/${path}`;
@@ -570,7 +574,7 @@ export function createGateway(deps: GatewayDeps) {
     return fit.map((t) => ({ ...t.tool, name: t.name }));
   }
 
-  async function callTool(caller: Caller, token: string, params: Record<string, unknown>): Promise<CallOutcome> {
+  async function callTool(caller: Caller, token: string, params: Record<string, unknown>, modern = false): Promise<CallOutcome> {
     const name = typeof params.name === "string" ? params.name : "";
     const split = splitFederatedToolName(name);
     const unknown = { error: { code: -32602, message: `Unknown tool: ${name}` } };
@@ -587,7 +591,7 @@ export function createGateway(deps: GatewayDeps) {
       return unavailable(app, true);
     }
     const selected = tools.find((tool) => tool.name === split.tool);
-    if (!selected) return unknown;
+    if (!selected || (modern && !profile!.supports(selected.inputSchema))) return unknown;
     const args = params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments) ? (params.arguments as Record<string, unknown>) : {};
     // A mandate the agent names (ADR 0040): passed on as a claim, which Govern checks against the grant.
     const meta = params._meta && typeof params._meta === "object" ? (params._meta as Record<string, unknown>) : {};
@@ -621,6 +625,9 @@ export function createGateway(deps: GatewayDeps) {
     const outcome = "allowed" in gate
       ? await forward(token, caller, app, split.tool, args, gate.allowed, idem, (name) => served.has(name))
       : gate;
+    // Only the public server can report a failed version check or an authorization
+    // refusal. Preserve a downstream error as data even for a trusted application.
+    if (modern && "allowed" in gate && outcome.error) return { error: profile!.applicationError(outcome.error) };
     return forToolSchema(selected, outcome);
   }
 
@@ -1809,9 +1816,28 @@ export function createGateway(deps: GatewayDeps) {
     }
   }
 
-  async function handleRpc(caller: Caller, token: string, msg: RpcMessage, mode: Mode): Promise<Response> {
+  async function handleRpc(caller: Caller, token: string, msg: RpcMessage, mode: Mode, method?: McpToolsMethod): Promise<Response> {
     const id = msg.id;
-    const reply = (body: { result?: unknown; error?: unknown }) => Response.json({ jsonrpc: "2.0", id, ...body });
+    const reply = (body: CallOutcome) => {
+      if (!method) return Response.json({ jsonrpc: "2.0", id, ...body });
+      const headers = { "cache-control": "no-store" };
+      if (body.error) {
+        const error = { ...body.error, code: profile!.policyCode(body.error.code) };
+        return Response.json({ jsonrpc: "2.0", id, error }, { headers });
+      }
+      try {
+        const result = profile!.complete(method, SERVER_INFO, body.result);
+        return Response.json({ jsonrpc: "2.0", id, result }, { headers });
+      } catch {
+        // A malformed downstream response can follow a write. No negotiation
+        // signal, automatic retry, or fallback to a different protocol.
+        return new Response(null, { status: 502, headers });
+      }
+    };
+    if (method === "server/discover") return reply({ result: {
+      capabilities: { tools: {}, extensions: { [MCP_CATALOG_META]: { catalogVersion: 1 } } },
+      instructions: INSTRUCTIONS,
+    } });
     const params = msg.params && typeof msg.params === "object" ? (msg.params as Record<string, unknown>) : {};
     switch (msg.method) {
       case "initialize": {
@@ -1827,7 +1853,8 @@ export function createGateway(deps: GatewayDeps) {
         if (mode === "core") return reply({ result: { tools: CORE_TOOLS } });
         const offset = params.cursor === undefined ? 0 : decodeOffset(params.cursor);
         if (offset === null) return reply({ error: { code: -32602, message: "Invalid cursor" } });
-        const all = [...CORE_TOOLS, ...(await listAll(caller, token))];
+        const tools = await listAll(caller, token);
+        const all = [...CORE_TOOLS, ...(method ? tools.filter(t => profile!.supports(t.inputSchema)) : tools)];
         const page = all.slice(offset, offset + TOOLS_PAGE_SIZE);
         const nextCursor = offset + TOOLS_PAGE_SIZE < all.length ? encodeOffset(offset + TOOLS_PAGE_SIZE) : undefined;
         return reply({ result: { tools: page, ...(nextCursor ? { nextCursor } : {}) } });
@@ -1846,7 +1873,7 @@ export function createGateway(deps: GatewayDeps) {
           }
           return reply({ result: await core(caller, token, name, args) });
         }
-        return reply(await callTool(caller, token, params));
+        return reply(await callTool(caller, token, params, !!method));
       }
       default:
         return reply({ error: { code: -32601, message: `Method not found: ${String(msg.method)}` } });
@@ -1868,6 +1895,7 @@ export function createGateway(deps: GatewayDeps) {
   }
 
   async function handleMcp(req: Request, slug: string, mode: Mode): Promise<Response> {
+    const modern = profile?.modernHeaders(req.headers);
     const path = mode === "all" ? `${slug}/${ALL_SEGMENT}` : slug;
     if (req.method !== "POST") return unauthenticated(req, () => new Response(null, { status: 405, headers: { allow: "POST" } }));
     const presented = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1];
@@ -1882,21 +1910,29 @@ export function createGateway(deps: GatewayDeps) {
     setSpanAttributes({ "admetos.org": caller.org.id });
     // From here every request is counted against the token's own principal and org.
     if (caller.org.slug !== slug) {
-      return (await limited(caller, "list", null)) ?? challenge(path, 403, "invalid_token", "this address belongs to another organization");
+      return (await limited(caller, "list", null, modern)) ?? challenge(path, 403, "invalid_token", "this address belongs to another organization");
     }
 
     let msg: unknown;
     try {
       msg = await req.json();
     } catch {
-      return (await limited(caller, "list", null)) ?? Response.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, { status: 400 });
+      return (await limited(caller, "list", null, modern)) ?? Response.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, { status: 400 });
     }
     if (Array.isArray(msg) || !msg || typeof msg !== "object") {
-      return (await limited(caller, "list", null)) ?? Response.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Send one JSON-RPC message" } }, { status: 400 });
+      return (await limited(caller, "list", null, modern)) ?? Response.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Send one JSON-RPC message" } }, { status: 400 });
     }
     const m = msg as RpcMessage;
-    const refused = await limited(caller, m.method === "tools/call" ? "call" : "list", m.id);
+    const refused = await limited(caller, m.method === "tools/call" ? "call" : "list", m.id, modern);
     if (refused) return refused;
+    const review = m.id !== undefined ? profile?.inspect(m, req.headers) : undefined;
+    if (review?.kind === "reject") {
+      const id = (typeof m.id === "string" && m.id.length <= 256) || Number.isSafeInteger(m.id) ? m.id : undefined;
+      return Response.json({ jsonrpc: "2.0", id, error: review.error },
+        { status: review.status, headers: { "cache-control": "no-store" } });
+    }
+    if (review) return handleRpc(caller, bearer, m, mode, review.method);
+    if (modern && m.id === undefined) return new Response(null, { status: 202 });
     // A version the gateway does not speak is a 400 that is not a modern error, which is what tells a client of a
     // later, handshake-free revision to fall back to initialize (ADR 0058). No header: the version initialize chose.
     const version = req.headers.get("mcp-protocol-version");
@@ -1975,7 +2011,7 @@ export function createGateway(deps: GatewayDeps) {
     out.headers.set("access-control-expose-headers", MCP_CORS_EXPOSED_HEADERS.join(", "));
     if (req.method === "OPTIONS") {
       out.headers.set("access-control-allow-methods", "GET, POST, OPTIONS");
-      out.headers.set("access-control-allow-headers", MCP_CORS_REQUEST_HEADERS.join(", "));
+      out.headers.set("access-control-allow-headers", [...MCP_CORS_REQUEST_HEADERS, ...(profile?.headers ?? [])].join(", "));
     }
     return out;
   }
