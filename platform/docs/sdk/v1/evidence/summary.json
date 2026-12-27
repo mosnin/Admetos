@@ -212,20 +212,57 @@
     "reports": 4096
   },
   "localClients": {
-    "calls": 72,
+    "calls": 168,
     "requestHash": "sha256:faf9f63e36148690ebc183a3603f004dbbf185ba9d88532b703ee43ddb88d734",
-    "sessions": 18,
+    "sessions": 42,
+    "transcripts": {
+      "reads": 384,
+      "totals": [
+        [
+          4300,
+          6607,
+          25143
+        ],
+        [
+          4300,
+          6607,
+          25143
+        ],
+        [
+          4642,
+          6951,
+          25487
+        ],
+        [
+          5065,
+          9365,
+          43861
+        ],
+        [
+          858,
+          3163,
+          21699
+        ],
+        [
+          614,
+          4912,
+          39406
+        ]
+      ]
+    },
     "validatorCases": 56
   },
   "offlineBundleBytes": {
-    "agent": 528701,
-    "app": 572744,
-    "discovery": 499553,
-    "gateway": 494740,
+    "agent": 529197,
+    "app": 573401,
+    "discovery": 500033,
+    "gateway": 495219,
+    "gatewayWithMcp": 499200,
     "history": 4519,
     "home": 748,
     "lab": 10598,
-    "model": 533278,
+    "mcp": 477761,
+    "model": 533775,
     "routing": 6808
   },
   "owners": {

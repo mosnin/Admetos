@@ -87,6 +87,8 @@ npm test
 # Test real SDK clients and the terminal on two isolated generated projects.
 node "$guide/../../../e2e/scripts/sdk-result-matrix.mjs" --check
 node "$guide/../../../e2e/scripts/sdk-stdio.mjs" "$work/field-notes" --check
+node "$guide/../../../e2e/scripts/sdk-stdio.mjs" "$work/field-notes" --modern --check
+node "$guide/../../../scripts/sdk-mcp-wire.mjs" "$work/field-notes" --check "$guide/evidence/mcp-wire.json"
 node "$guide/../../../scripts/sdk-local.mjs" "$work/field-notes"
 # Compare the installed CLI with all retained finite reader outcomes.
 node "$guide/../../../scripts/sdk-contract-review.mjs" "$work/field-notes" > "$work/review.json"

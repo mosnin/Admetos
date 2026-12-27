@@ -15,6 +15,8 @@ for (const [name, code, ceiling, portable] of [
   ["history", 'export {reviewLayoutHistory} from "@admetos/sdk/layouts";', 16 * 1024, true],
   ["lab", 'export * from "@admetos/sdk/geometry"; export * from "@admetos/sdk/capacity"; export {reviewLayoutHistory} from "@admetos/sdk/layouts";', 16 * 1024, true],
   ["gateway", 'export {connectGateway} from "@admetos/sdk/gateway";', 640 * 1024, false],
+  ["mcp", 'export {mcp20260728} from "@admetos/sdk/mcp";', 640 * 1024, false],
+  ["gatewayWithMcp", 'export {connectGateway} from "@admetos/sdk/gateway"; export {mcp20260728} from "@admetos/sdk/mcp";', 640 * 1024, false],
   ["discovery", 'export {connectGateway} from "@admetos/sdk/gateway"; export * from "@admetos/sdk/discovery";', 640 * 1024, false],
   ["app", 'export {defineApp,serveApp,routeApp} from "@admetos/sdk/app";', 640 * 1024, false],
   ["agent", 'export {openAgentTurn} from "@admetos/sdk/agent";', 640 * 1024, false],
