@@ -143,6 +143,20 @@
     "missed": 236,
     "windows": 12500
   },
+  "generatedImports": {
+    "candidate": {
+      "agent": 222279,
+      "client": 188815,
+      "contract": 164467,
+      "server": 247097
+    },
+    "control": {
+      "agent": 579210,
+      "client": 545665,
+      "contract": 522690,
+      "server": 603918
+    }
+  },
   "handoff": {
     "accessCopies": 20,
     "compared": 12313,
@@ -253,17 +267,18 @@
     "validatorCases": 56
   },
   "offlineBundleBytes": {
-    "agent": 529197,
-    "app": 573401,
-    "discovery": 500033,
-    "gateway": 495219,
-    "gatewayWithMcp": 499200,
+    "agent": 175861,
+    "app": 214909,
+    "discovery": 141685,
+    "gateway": 137021,
+    "gatewayWithMcp": 140984,
     "history": 4519,
     "home": 748,
     "lab": 10598,
-    "mcp": 477761,
-    "model": 533775,
-    "routing": 6808
+    "mcp": 4069,
+    "model": 180507,
+    "routing": 6808,
+    "wire": 1270
   },
   "owners": {
     "calls": 224000,

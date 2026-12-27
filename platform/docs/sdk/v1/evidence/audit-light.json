@@ -1,0 +1,94 @@
+{
+  "experiment": 1,
+  "esbuild": "0.28.2",
+  "languages": [
+    "en",
+    "el",
+    "fr",
+    "ja"
+  ],
+  "identity": true,
+  "digest": "c4dfea2408a0d3e5b2edc3fa6f9e5c55b4bf8bc1ec10307e9393daa99e23967d",
+  "results": [
+    {
+      "name": "alias",
+      "minified": 453901,
+      "gzip": 92921,
+      "localeFiles": 64,
+      "selected": null
+    },
+    {
+      "name": "namespace",
+      "minified": 75452,
+      "gzip": 22126,
+      "localeFiles": 1,
+      "selected": [
+        "en"
+      ]
+    },
+    {
+      "name": "named",
+      "minified": 75452,
+      "gzip": 22126,
+      "localeFiles": 1,
+      "selected": [
+        "en"
+      ]
+    },
+    {
+      "name": "sdkAlias",
+      "minified": 454503,
+      "gzip": 93265,
+      "localeFiles": 64,
+      "selected": null
+    },
+    {
+      "name": "contract",
+      "minified": 164467,
+      "gzip": 48618,
+      "localeFiles": 1,
+      "selected": [
+        "en"
+      ]
+    },
+    {
+      "name": "server",
+      "minified": 247097,
+      "gzip": 77882,
+      "localeFiles": 1,
+      "selected": [
+        "en"
+      ]
+    },
+    {
+      "name": "client",
+      "minified": 188815,
+      "gzip": 57151,
+      "localeFiles": 1,
+      "selected": [
+        "en"
+      ]
+    },
+    {
+      "name": "agent",
+      "minified": 222279,
+      "gzip": 68803,
+      "localeFiles": 1,
+      "selected": [
+        "en"
+      ]
+    },
+    {
+      "name": "localized",
+      "minified": 179126,
+      "gzip": 51460,
+      "localeFiles": 4,
+      "selected": [
+        "el",
+        "en",
+        "fr",
+        "ja"
+      ]
+    }
+  ]
+}
