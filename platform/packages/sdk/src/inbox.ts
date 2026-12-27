@@ -2,6 +2,7 @@ import {
   EventEnvelope, TypeFilter, WEBHOOK_SIGNATURE_HEADER, appFromType, argumentsHash,
   assertPublisherOwnsEvent, filterCovers, matchesFilter, type AppManifest, type GrantRevision,
 } from "@admetos/contracts";
+import type { OwnerAlarms } from "./alarms.js";
 import { freezeJson } from "./definition.js";
 import { SECURITY_HEADERS } from "./headers.js";
 import { storeKey, type AtomicStore, type StoreReader, type Transaction } from "./storage.js";
@@ -23,6 +24,8 @@ export interface InboxOptions {
   manifest: AppManifest;
   endpoint: string;
   store: AtomicStore;
+  /** The coordinator for this store and app. Only authenticated events reach the producer guard. */
+  alarms?: Pick<OwnerAlarms, "protect">;
   /** Logical consumer within the app. Overlapping subscriptions normally share it. */
   consumer?: string;
   /** Unverified lookup hints only. Read the matching secret without making any change. */
@@ -48,7 +51,8 @@ function shape(raw: unknown): EventEnvelope | undefined {
 
 /** At-least-once delivery, one transaction per (app, consumer, workspace, event). */
 export function webhookInbox(options: InboxOptions) {
-  const { store, manifest, lookup, current, apply } = options;
+  const { store, manifest, lookup, current, apply, alarms } = options;
+  if (alarms !== undefined && typeof alarms?.protect !== "function") throw new TypeError("Invalid owner alarm");
   const endpoint = new URL(options.endpoint).href;
   const consumer = options.consumer ?? "app";
   const filters = manifest.events.subscribes.filter((s) => new URL(s.endpoint).href === endpoint);
@@ -85,7 +89,8 @@ export function webhookInbox(options: InboxOptions) {
     const digest = await argumentsHash(message);
     const row = storeKey("inbox", manifest.id, consumer, event.orgid, event.id);
     signal.throwIfAborted();
-    const status = store.transaction((tx) => {
+    const commit = () => store.transaction((tx) => {
+      signal.throwIfAborted();
       const seen = tx.get(row);
       if (seen !== undefined) return seen === digest ? 204 : 409;
       if (current(tx, event.orgid)?.installationId !== installationId) return 403;
@@ -98,7 +103,7 @@ export function webhookInbox(options: InboxOptions) {
       tx.put(row, digest);
       return 204;
     });
-    return reply(status);
+    return reply(alarms ? await alarms.protect(commit) : commit());
   }
 
   return {

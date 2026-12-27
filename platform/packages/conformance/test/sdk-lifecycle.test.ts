@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ACCOUNTS_EVENT_TYPES as types, accountsUrn, type EventEnvelope } from "@admetos/contracts";
 import { createEvent, signWebhook } from "@admetos/sdk";
+import { ownerAlarms } from "@admetos/sdk/alarms";
 import { lifecycle } from "@admetos/sdk/lifecycle";
 import { eventReader, webhookInbox } from "@admetos/sdk/inbox";
 import { memoryStore } from "@admetos/sdk/storage";
@@ -56,6 +57,49 @@ describe("signed transactional inbox", () => {
     expect(responses.every((r) => r.status === 204)).toBe(true);
     expect((await inbox.fetch(await signed({ ...item, data: { version: 2 } }))).status).toBe(409);
     expect(store.transaction((tx) => tx.get("app/count"))).toBe("1");
+  });
+
+  it("arms only authenticated producers, redelivers safely and can finish local work without a caller", async () => {
+    const store = memoryStore();
+    let timer: number | null = null, available = false, attempts = 0;
+    const alarms = ownerAlarms({
+      appId: app.manifest.id, store, now: () => 50, recoveryMs: 100, yieldMs: 5,
+      additional: (tx) => tx.due("app/work", 9999, 1)[0]?.at,
+      timer: {
+        async getAlarm() { return timer; },
+        async setAlarm(at) { attempts++; if (!available) throw new Error("unavailable"); timer = at; },
+        async deleteAlarm() { timer = null; },
+      },
+    });
+    let applied = 0;
+    const inbox = webhookInbox({
+      store, alarms, manifest: app.manifest, endpoint,
+      lookup: () => ({ installationId: grant.installationId, filter, secret, orgId }),
+      current: () => grant,
+      apply(tx) {
+        expect(timer).toBe(150);
+        tx.put("app/task", "work", { queue: "app/work", at: 50 });
+        applied++;
+        available = false; // lose the final adjustment after the transaction
+      },
+    });
+    const item = event();
+    expect((await inbox.fetch(await signed(item, "wrong"))).status).toBe(401);
+    expect(attempts).toBe(0);
+    expect((await inbox.fetch(await signed(item))).status).toBe(503);
+    expect(applied).toBe(0);
+    available = true;
+    expect((await inbox.fetch(await signed(item))).status).toBe(503);
+    expect(applied).toBe(1);
+    expect(timer).toBe(150);
+    available = true;
+    expect((await inbox.fetch(await signed(item))).status).toBe(204);
+    expect(applied).toBe(1);
+    expect(timer).toBe(55);
+    timer = null;
+    await alarms.wake(() => store.transaction((tx) => tx.delete("app/task")));
+    expect(timer).toBeNull();
+    expect(alarms.next()).toBeUndefined();
   });
 
   it("retries a failed reducer and rolls back changes from a mistakenly async reducer", async () => {

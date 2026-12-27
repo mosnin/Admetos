@@ -62,7 +62,7 @@ async function main() {
     ["package.json", JSON.stringify(pkg, null, 2) + "\n"],
     [".gitignore", "node_modules/\ndist/\n.env\n.env.*\n.dev.vars*\n"],
   ]);
-  for (const file of ["src/contract.ts", "src/server.ts", "src/client.ts", "src/agent.ts", "src/smoke.ts", "manifest.mjs", "owners.mjs", "agent-demo.mjs", "tsconfig.json", "README.md"]) {
+  for (const file of ["src/contract.ts", "src/server.ts", "src/owner.ts", "src/client.ts", "src/agent.ts", "src/smoke.ts", "manifest.mjs", "owners.mjs", "agent-demo.mjs", "tsconfig.json", "README.md"]) {
     const text = await readFile(new URL("../templates/notes/" + file, import.meta.url), "utf8");
     files.set(file, text.replaceAll("https://fieldnotes.example.com", () => url.origin)
       .replaceAll('"fieldnotes"', () => JSON.stringify(id)).replaceAll("Field Notes", () => name));

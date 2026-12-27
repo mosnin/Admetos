@@ -2,12 +2,12 @@
 // restart can remove access without changing the token. Never deploy this fixture.
 import { DurableObject } from "cloudflare:workers";
 import { createLocalJWKSet } from "jose";
-import { routeApp, serveApp, withEtag, type AccessRequest } from "@admetos/sdk/app";
+import { routeApp, type AccessRequest } from "@admetos/sdk/app";
 import { admission, geometry } from "@admetos/sdk/geometry";
-import { records } from "@admetos/sdk/records";
+import { createRecordOwner } from "../../packages/conformance/templates/notes/src/owner.js";
 import { lifecycle, InstallationSnapshot, PrincipalQuery, PrincipalDecision, principalHome } from "@admetos/sdk/lifecycle";
 import { durableObjectStore, memoryStore, type AtomicStore } from "@admetos/sdk/storage";
-import { Note, notes } from "../../packages/conformance/templates/notes/src/contract.js";
+import { notes } from "../../packages/conformance/templates/notes/src/contract.js";
 
 interface Env {
   RECORDS: DurableObjectNamespace;
@@ -91,29 +91,52 @@ export default {
 
 export class RecordHome extends DurableObject<Env> {
   private readonly service;
+  private readonly store;
   constructor(state: DurableObjectState, env: Env) {
     super(state, env);
-    const store = durableObjectStore(state.storage);
-    const auth = authorization(env, "owner", store);
-    const db = records({
-      app: notes, kind: "note", schema: Note, schemaVersion: 1, store,
-      current: auth.current, event: "changed",
-    });
-    this.service = serveApp(notes, {
-      ...auth,
+    const store = this.store = durableObjectStore(state.storage);
+    const { jwks, issuer, ...access } = authorization(env, "owner", store);
+    this.service = createRecordOwner({
+      store, access, issuer, jwks, timer: state.storage, yieldMs: env.MODE === "alarms" ? 150 : 10_000,
       owns: (name) => state.id.equals(env.RECORDS.idFromName(name)),
-      handlers: {
-        get(ctx) {
-          const { value, version, etag } = db.read(ctx);
-          return withEtag({ value, version }, etag);
+      publication: {
+        issuer, eventsUrl: "https://events.example.com", clientId: "local", clientSecret: "fixture",
+        policy: { baseDelayMs: 100 }, onRequest() {},
+        async fetch(target, init) {
+          if (String(target) === issuer + "/oauth2/token") {
+            return Response.json({ token_type: "Bearer", access_token: "fixture", scope: "events:publish" });
+          }
+          if (String(target) !== "https://events.example.com/v1/events") throw new Error("Unexpected destination");
+          const { events } = JSON.parse(String(init?.body)) as { events: { id: string }[] };
+          const accepted = events.map((e) => e.id);
+          // The fixture records the submission durably and loses its first acknowledgement.
+          const first = store.transaction((tx) => {
+            const calls = JSON.parse(tx.get("app/received") ?? "[]") as string[];
+            tx.put("app/received", JSON.stringify([...calls, ...accepted]));
+            return !calls.length;
+          });
+          return Response.json({ accepted: first ? [] : accepted });
         },
-        save: (ctx, { version, value }) => db.change(ctx, version, value),
-        receipt: (ctx, { requestId }) => ({ receipt: db.receipt(ctx, requestId) }),
       },
     });
   }
 
-  override fetch(request: Request) {
+  override async alarm() {
+    const { delivery } = await this.service.alarm();
+    this.store.transaction((tx) => {
+      const pages = JSON.parse(tx.get("app/pages") ?? "[]") as number[];
+      tx.put("app/pages", JSON.stringify([...pages, delivery.claimed]));
+    });
+  }
+
+  override async fetch(request: Request) {
+    if (this.env.MODE === "alarms" && request.url === "https://private.invalid/probe") {
+      const observed = this.store.transaction((tx) => ({
+        received: JSON.parse(tx.get("app/received") ?? "[]") as string[],
+        pages: JSON.parse(tx.get("app/pages") ?? "[]") as number[],
+      }));
+      return Response.json({ ...observed, due: this.service.next() ?? null, timer: await this.ctx.storage.getAlarm() });
+    }
     return this.service.fetch(request);
   }
 }

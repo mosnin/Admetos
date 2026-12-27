@@ -5,11 +5,11 @@ import { mockIssuer } from "@admetos/conformance";
 import { appAudience } from "@admetos/sdk/auth";
 import { lifecycle } from "@admetos/sdk/lifecycle";
 import { memoryStore } from "@admetos/sdk/storage";
-import { homeOf } from "@admetos/sdk/geometry";
+import { homeName, homeOf } from "@admetos/sdk/geometry";
 import { notes } from "../../packages/conformance/templates/notes/src/contract.js";
 
 // The browser-platform build must succeed without any Node polyfill or compatibility flag.
-it("keeps one SQLite owner through runtime restarts, pressure and a reversible split", async () => {
+it("keeps one SQLite owner through restarts, a reversible split and native alarm delivery", async () => {
   const bundle = await build({
     bundle: true, write: false, platform: "browser", format: "esm", target: "es2022",
     entryPoints: ["test/sdk-owner.worker.ts"], external: ["cloudflare:workers"],
@@ -84,6 +84,40 @@ it("keeps one SQLite owner through runtime restarts, pressure and a reversible s
       expect(await call("save", { ...save, requestId: "new", version: 2 })).toMatchObject({ status: 403 });
     }
     expect(await call("get", { urn }, person)).toMatchObject({ version: 2 });
+
+    await mf.setOptions(options("alarms"));
+    const target = "urn:admetos:fieldnotes:note:alarms";
+    const prep = await call("get", { urn: target, prepare: true });
+    expect(prep).toMatchObject({ version: 0, operationKey: expect.stringMatching(/^adm\.r1\./) });
+    const ids: string[] = [];
+    for (let version = 0; version < 5; version++) {
+      const saved = await call("save", {
+        ...save, urn: target, requestId: version === 0 ? prep.operationKey : "more-" + version, version,
+      });
+      expect(saved).toMatchObject({ version: version + 1 });
+      ids.push(saved.eventId);
+    }
+    const path = "https://private.invalid/probe";
+    expect((await mf.dispatchFetch(path)).status).toBe(404);
+    const ns = await mf.getDurableObjectNamespace("RECORDS", name);
+    const stub = ns.get(ns.idFromName(homeName(homeOf(orgId, target))));
+    async function observe() {
+      return await (await stub.fetch(path)).json() as {
+        received: string[]; pages: number[]; due: number | null; timer: number | null;
+      };
+    }
+    // No further tool, repair calls or manual dispatch of a handler. A missing
+    // acknowledgement requires the same event id again on a subsequent alarm.
+    await expect.poll(observe, { timeout: 10_000, interval: 80 }).toMatchObject({
+      due: null, timer: null, received: expect.arrayContaining(ids),
+    });
+    const { received, pages } = await observe();
+    expect(received).toHaveLength(6);
+    expect(new Set(received)).toEqual(new Set(ids));
+    expect(received.filter((id) => id === received[0])).toHaveLength(2);
+    expect(pages.length).toBeGreaterThanOrEqual(2);
+    expect(pages.every((n) => n <= 4)).toBe(true);
+    expect(pages.reduce((sum, n) => sum + n, 0)).toBe(6);
   } finally {
     await mf.dispose();
   }
