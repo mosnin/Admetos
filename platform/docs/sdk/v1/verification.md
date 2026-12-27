@@ -259,6 +259,52 @@ node e2e/scripts/sdk-discovery.mjs "$KIT/field-notes" > observed.json
 cmp observed.json docs/sdk/v1/evidence/discovery.json
 ```
 
+## Publishing one policy to many workspaces
+
+The [registration control](evidence/registration-control.json) and [current report](evidence/registration.json) exercise the real operator review and confirmation handlers on local SQLite. Each trial changes a declaration and adds a new one, repeats the identical registration and compares every workspace notice against its individual policy decision. Statement counts include review and confirmation. A database statement can do substantial work internally.
+
+| Active workspaces | Distinct approved histories | Original notices | Current notices | Original statements | Current statements |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 1 | 1 | 1 | 19 | 21 |
+| 100 | 6 | 100 | 100 | 118 | 21 |
+| 101 | 6 | 100 | 101 | 118 | 21 |
+| 256 | 256 | 100 | 256 | 118 | 41 |
+| 4,096 | 6 | 100 | 4,096 | 118 | 21 |
+
+The repeated registration used 17 statements and added no workspace notices. Current results had no missing, duplicate, extra or incorrect entries. The tests also inspect index selection and unchanged pin bytes. At 257 unique policies the first pass stopped after 24 statements with one group left for the next pass.
+
+### What survives interruption
+
+On `949e920` the real web provider accepted the policy and then a forced rotation failure prevented capture. An identical retry saw no change. The current implementation couples activation to capture through the existing client's metadata update. A failed snapshot rolls the policy back. A later failure leaves the audience available to resume. The operator completion record describes the later result. See [recovery](operations.md).
+
+Service tests interrupt both sides of a delivery page, force an append failure, change the grants and delete a workspace before recovery. They reject stale forms, mismatched client or proposal, expired comparisons and an old revision after the bytes return to their original value. Wrangler's SQL splitter and the local D1 emulator applied the full migration chain. With 513 installations, two concurrent resumes appended one notice per installation across three groups, preserved the original pending counts after removal and kept an erased address out of the log. These cases exercise the deployed code paths locally. They do not establish availability or throughput of the managed service.
+
+### Cost of the activation statement
+
+The [first wide test](evidence/publication-control.json) revealed the cost of sorting full policy text. The [expanded comparison](evidence/publication.json) has two opposing run orders of four implementations. It measures the declaration write and audience capture after preparing the inputs. Each case uses a fresh process and a disk database on Linux x86-64, SQLite 3.53.1, DELETE journaling, FULL synchronization, a 4 MiB page cache and in-memory temporary storage. It includes disabled automatic indexes and an unrelated product with 65,536 grants.
+
+All 136 runs matched the individual installation ids, grant bytes and group boundaries. This table takes the higher peak resident memory of the two runs with automatic indexes enabled. Step counts are approximate SQLite virtual machine instructions in thousands, using a progress callback. A single instruction can compare a long string.
+
+| Workload | Full sort, MiB | Selected, MiB | Full sort, thousand steps | Selected, thousand steps |
+|---|---:|---:|---:|---:|
+| 65,536 with the same short policy | 30.25 | 21.50 | 4,338 | 6,181 |
+| 4,096 with the same wide policy | 488.50 | 17.38 | 271 | 386 |
+| 4,096 with a wide majority and 31 other policies | 429.75 | 17.38 | 273 | 389 |
+| 4,096 with unique short policies | 15.25 | 15.38 | 512 | 778 |
+| 4,096 with unique wide policies | 490.50 | 19.38 | 512 | 778 |
+
+The chosen design indexes exact policy bytes just for this statement. It sorts short references, groups at most 256 addresses, frees the temporary index entries and copies each group's first member's original policy. No temporary row id appears in the queue. One repeated wide policy occupied 246,702,080 bytes in the source rows and 963,680 policy bytes in 16 groups. Different wide policies needed 4,096 copies. Across the four variants the latter database ended at 481.43, 963.68, 723.64 and 483.82 MiB respectively, including reusable free pages. Freeing the index entries before copying the group policies reduced those pages from 242.21 to 2.38 MiB.
+
+The tradeoff is visible on the 65,536-member case. The selected version spent about 42% more instructions to reduce sort memory. With 4,096 different short histories it used 778,000 steps, up from 512,000. Timing varies with cache state and host activity. This comparison measures one database, with at least linear work in the affected grants. It supplies no bound on a production release. A billion logical records and a billion installations of one product are separate workloads.
+
+From `platform/` run the following with Python 3 on Linux and SQLite 3.42 or newer. The complete comparison requires the primary branch's retained Git history. The current migration alone needs no history.
+
+```sh
+pnpm --filter @admetos/accounts --filter @admetos/e2e test test/sdk-release.test.ts
+python3 -IBS scripts/sdk-registration-sql.py > publication-local.json
+python3 -IBS scripts/sdk-registration-sql.py --compare > publication-comparison.json
+```
+
 ## Reproduce
 
 Run from `platform/` with a clean checkout. Pin pnpm 10.28.0 and use Node 22.24 or Node 24, npm, Python 3 and Bash. Install Java 11+ for the pinned TLC runner. The direct SQLite experiments here used Node 24.22.3 and SQLite 3.54.1. The first run can need the network for packages and the verified TLC jar.

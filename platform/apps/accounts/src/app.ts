@@ -1679,7 +1679,12 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       registered = await registerAppFromManifest(auth, json, { headers: c.req.raw.headers, rotateSecret, signInOnly: !!preset, operator: { actorId: user.id, ip: ipOf(c), ...(f.reviewed !== undefined ? { reviewed: f.reviewed } : {}) } });
     } catch (err) {
       if (err instanceof ManifestRejected) return operatorAppsPage({ manifest: f.manifest, problems: err.problems }, 400);
-      throw err;
+      // An earlier provider step may have succeeded. Avoid echoing the
+      // provider error or implying that retrying a rotation is safe.
+      log.error("app registration incomplete", {});
+      return operatorAppsPage({ problems: [
+        "Registration did not finish. The web tool policy or credentials may already have changed. Check the client and operator audit before trying again.",
+      ] }, 500);
     }
     // The whole operation succeeded, including any secret rotation or
     // native-client update. Publication of the web tool policy was earlier.

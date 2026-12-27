@@ -279,13 +279,14 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  #cover h1{font-size:30pt;margin:7mm 0}
  #cover p{font-size:12pt;margin:4mm 0}
  #cover .abstract{max-width:135mm;margin:12mm 0;color:var(--muted)}
- #cover div{display:grid;grid-template-columns:1fr 1fr;gap:2mm 10mm;counter-reset:chapter;margin:14mm 0 32mm;font-size:11pt}
+ #cover div{display:grid;grid-template-columns:1fr 1fr;gap:2mm 10mm;counter-reset:chapter;margin:12mm 0 12mm;font-size:11pt}
  #cover div a{counter-increment:chapter;display:flex;align-items:center;border-bottom:1px solid var(--line);padding:2.5mm 0}
  #cover div a::before{content:counter(chapter,decimal-leading-zero);font-size:9pt;color:var(--muted);margin-right:4mm}
  #cover .fine{font-size:9pt;color:var(--muted)}
  #columns{padding:0}
  .chapter{break-before:page}
- #geometry,#experiments,#verification{line-height:1.42}
+ #geometry,#experiments,#verification,#overview{line-height:1.42}
+ #overview td,#overview th{padding:4pt}
  #verification td,#verification th{padding:4pt}
  #kit{font-size:9.6pt;line-height:1.4}
  #kit li{margin-top:4pt;margin-bottom:4pt}

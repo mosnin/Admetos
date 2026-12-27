@@ -1,0 +1,1834 @@
+{
+  "experiment": 1,
+  "sqlite": "3.53.1",
+  "architecture": "x86_64",
+  "database": "DELETE/FULL",
+  "tempStore": "memory",
+  "cacheKiB": 4096,
+  "versions": {
+    "sort": "bab1146",
+    "distinct": "74e96b4",
+    "keyed": "3e8a7c2",
+    "reuse": "c76528e"
+  },
+  "order": [
+    [
+      "sort",
+      "distinct",
+      "keyed",
+      "reuse"
+    ],
+    [
+      "reuse",
+      "keyed",
+      "distinct",
+      "sort"
+    ]
+  ],
+  "observations": [
+    {
+      "case": "empty",
+      "automaticIndex": true,
+      "active": 0,
+      "unrelated": 0,
+      "removed": 1,
+      "distinct": 0,
+      "pageSize": 4096,
+      "sourcePinBytes": 0,
+      "capturedPinBytes": 0,
+      "memberBytes": 0,
+      "groupSizes": {},
+      "checked": 0,
+      "measurements": {
+        "sort": [
+          {
+            "databaseBytesBefore": 548864,
+            "databaseBytesAfter": 548864,
+            "freedBytes": 0,
+            "stepsRoundedDown": 0,
+            "wallNs": 3924454,
+            "cpuNs": 1386472,
+            "beforeKiB": 12672,
+            "peakKiB": 13056
+          },
+          {
+            "databaseBytesBefore": 548864,
+            "databaseBytesAfter": 548864,
+            "freedBytes": 0,
+            "stepsRoundedDown": 0,
+            "wallNs": 3191259,
+            "cpuNs": 1928019,
+            "beforeKiB": 12672,
+            "peakKiB": 13056
+          }
+        ],
+        "distinct": [
+          {
+            "databaseBytesBefore": 557056,
+            "databaseBytesAfter": 557056,
+            "freedBytes": 0,
+            "stepsRoundedDown": 0,
+            "wallNs": 3706196,
+            "cpuNs": 1916938,
+            "beforeKiB": 12672,
+            "peakKiB": 13056
+          },
+          {
+            "databaseBytesBefore": 557056,
+            "databaseBytesAfter": 557056,
+            "freedBytes": 0,
+            "stepsRoundedDown": 0,
+            "wallNs": 3306983,
+            "cpuNs": 1777524,
+            "beforeKiB": 12672,
+            "peakKiB": 13056
+          }
+        ],
+        "keyed": [
+          {
+            "databaseBytesBefore": 552960,
+            "databaseBytesAfter": 552960,
+            "freedBytes": 0,
+            "stepsRoundedDown": 0,
+            "wallNs": 3073600,
+            "cpuNs": 1210449,
+            "beforeKiB": 12672,
+            "peakKiB": 13056
+          },
+          {
+            "databaseBytesBefore": 552960,
+            "databaseBytesAfter": 552960,
+            "freedBytes": 0,
+            "stepsRoundedDown": 0,
+            "wallNs": 3192654,
+            "cpuNs": 1027841,
+            "beforeKiB": 12672,
+            "peakKiB": 13056
+          }
+        ],
+        "reuse": [
+          {
+            "databaseBytesBefore": 557056,
+            "databaseBytesAfter": 557056,
+            "freedBytes": 0,
+            "stepsRoundedDown": 0,
+            "wallNs": 5919872,
+            "cpuNs": 2075595,
+            "beforeKiB": 12672,
+            "peakKiB": 13056
+          },
+          {
+            "databaseBytesBefore": 557056,
+            "databaseBytesAfter": 557056,
+            "freedBytes": 0,
+            "stepsRoundedDown": 0,
+            "wallNs": 4653605,
+            "cpuNs": 1774044,
+            "beforeKiB": 12672,
+            "peakKiB": 13056
+          }
+        ]
+      }
+    },
+    {
+      "case": "one",
+      "automaticIndex": true,
+      "active": 1,
+      "unrelated": 0,
+      "removed": 1,
+      "distinct": 1,
+      "pageSize": 4096,
+      "sourcePinBytes": 70,
+      "capturedPinBytes": 70,
+      "memberBytes": 33,
+      "groupSizes": {
+        "1": 1
+      },
+      "checked": 1,
+      "measurements": {
+        "sort": [
+          {
+            "databaseBytesBefore": 548864,
+            "databaseBytesAfter": 548864,
+            "freedBytes": 0,
+            "stepsRoundedDown": 0,
+            "wallNs": 2874298,
+            "cpuNs": 1607023,
+            "beforeKiB": 12672,
+            "peakKiB": 13056
+          },
+          {
+            "databaseBytesBefore": 548864,
+            "databaseBytesAfter": 548864,
+            "freedBytes": 0,
+            "stepsRoundedDown": 0,
+            "wallNs": 5281907,
+            "cpuNs": 1425064,
+            "beforeKiB": 12672,
+            "peakKiB": 13056
+          }
+        ],
+        "distinct": [
+          {
+            "databaseBytesBefore": 557056,
+            "databaseBytesAfter": 557056,
+            "freedBytes": 0,
+            "stepsRoundedDown": 0,
+            "wallNs": 2726817,
+            "cpuNs": 1167091,
+            "beforeKiB": 12672,
+            "peakKiB": 13056
+          },
+          {
+            "databaseBytesBefore": 557056,
+            "databaseBytesAfter": 557056,
+            "freedBytes": 0,
+            "stepsRoundedDown": 0,
+            "wallNs": 2377485,
+            "cpuNs": 1142705,
+            "beforeKiB": 12672,
+            "peakKiB": 13056
+          }
+        ],
+        "keyed": [
+          {
+            "databaseBytesBefore": 552960,
+            "databaseBytesAfter": 552960,
+            "freedBytes": 0,
+            "stepsRoundedDown": 0,
+            "wallNs": 2573754,
+            "cpuNs": 1346141,
+            "beforeKiB": 12672,
+            "peakKiB": 13184
+          },
+          {
+            "databaseBytesBefore": 552960,
+            "databaseBytesAfter": 552960,
+            "freedBytes": 0,
+            "stepsRoundedDown": 0,
+            "wallNs": 3472342,
+            "cpuNs": 2036622,
+            "beforeKiB": 12672,
+            "peakKiB": 13184
+          }
+        ],
+        "reuse": [
+          {
+            "databaseBytesBefore": 557056,
+            "databaseBytesAfter": 557056,
+            "freedBytes": 0,
+            "stepsRoundedDown": 0,
+            "wallNs": 3426982,
+            "cpuNs": 1531182,
+            "beforeKiB": 12672,
+            "peakKiB": 13184
+          },
+          {
+            "databaseBytesBefore": 557056,
+            "databaseBytesAfter": 557056,
+            "freedBytes": 0,
+            "stepsRoundedDown": 0,
+            "wallNs": 3879948,
+            "cpuNs": 1571595,
+            "beforeKiB": 12672,
+            "peakKiB": 13184
+          }
+        ]
+      }
+    },
+    {
+      "case": "oneOther",
+      "automaticIndex": true,
+      "active": 1,
+      "unrelated": 65536,
+      "removed": 1,
+      "distinct": 1,
+      "pageSize": 4096,
+      "sourcePinBytes": 70,
+      "capturedPinBytes": 70,
+      "memberBytes": 33,
+      "groupSizes": {
+        "1": 1
+      },
+      "checked": 1,
+      "measurements": {
+        "sort": [
+          {
+            "databaseBytesBefore": 17424384,
+            "databaseBytesAfter": 17424384,
+            "freedBytes": 0,
+            "stepsRoundedDown": 0,
+            "wallNs": 4821520,
+            "cpuNs": 1405889,
+            "beforeKiB": 16512,
+            "peakKiB": 16768
+          },
+          {
+            "databaseBytesBefore": 17424384,
+            "databaseBytesAfter": 17424384,
+            "freedBytes": 0,
+            "stepsRoundedDown": 0,
+            "wallNs": 5327515,
+            "cpuNs": 2507486,
+            "beforeKiB": 16512,
+            "peakKiB": 16768
+          }
+        ],
+        "distinct": [
+          {
+            "databaseBytesBefore": 17432576,
+            "databaseBytesAfter": 17432576,
+            "freedBytes": 0,
+            "stepsRoundedDown": 0,
+            "wallNs": 3090659,
+            "cpuNs": 1562293,
+            "beforeKiB": 16512,
+            "peakKiB": 16896
+          },
+          {
+            "databaseBytesBefore": 17432576,
+            "databaseBytesAfter": 17432576,
+            "freedBytes": 0,
+            "stepsRoundedDown": 0,
+            "wallNs": 4167095,
+            "cpuNs": 2251329,
+            "beforeKiB": 16512,
+            "peakKiB": 16896
+          }
+        ],
+        "keyed": [
+          {
+            "databaseBytesBefore": 17428480,
+            "databaseBytesAfter": 17428480,
+            "freedBytes": 0,
+            "stepsRoundedDown": 0,
+            "wallNs": 3555517,
+            "cpuNs": 1715866,
+            "beforeKiB": 16512,
+            "peakKiB": 17024
+          },
+          {
+            "databaseBytesBefore": 17428480,
+            "databaseBytesAfter": 17428480,
+            "freedBytes": 0,
+            "stepsRoundedDown": 0,
+            "wallNs": 3303362,
+            "cpuNs": 1800005,
+            "beforeKiB": 16512,
+            "peakKiB": 17024
+          }
+        ],
+        "reuse": [
+          {
+            "databaseBytesBefore": 17432576,
+            "databaseBytesAfter": 17432576,
+            "freedBytes": 0,
+            "stepsRoundedDown": 0,
+            "wallNs": 7208860,
+            "cpuNs": 2134949,
+            "beforeKiB": 16512,
+            "peakKiB": 16896
+          },
+          {
+            "databaseBytesBefore": 17432576,
+            "databaseBytesAfter": 17432576,
+            "freedBytes": 0,
+            "stepsRoundedDown": 0,
+            "wallNs": 3580354,
+            "cpuNs": 1735554,
+            "beforeKiB": 16512,
+            "peakKiB": 16896
+          }
+        ]
+      }
+    },
+    {
+      "case": "six",
+      "automaticIndex": true,
+      "active": 4096,
+      "unrelated": 0,
+      "removed": 1,
+      "distinct": 6,
+      "pageSize": 4096,
+      "sourcePinBytes": 238910,
+      "capturedPinBytes": 1050,
+      "memberBytes": 131090,
+      "groupSizes": {
+        "256": 12,
+        "171": 4,
+        "170": 2
+      },
+      "checked": 4096,
+      "measurements": {
+        "sort": [
+          {
+            "databaseBytesBefore": 1839104,
+            "databaseBytesAfter": 1978368,
+            "freedBytes": 0,
+            "stepsRoundedDown": 271000,
+            "wallNs": 12785618,
+            "cpuNs": 10498313,
+            "beforeKiB": 14080,
+            "peakKiB": 15360
+          },
+          {
+            "databaseBytesBefore": 1839104,
+            "databaseBytesAfter": 1978368,
+            "freedBytes": 0,
+            "stepsRoundedDown": 271000,
+            "wallNs": 16850714,
+            "cpuNs": 13391522,
+            "beforeKiB": 14080,
+            "peakKiB": 15360
+          }
+        ],
+        "distinct": [
+          {
+            "databaseBytesBefore": 1847296,
+            "databaseBytesAfter": 1986560,
+            "freedBytes": 0,
+            "stepsRoundedDown": 324000,
+            "wallNs": 16450317,
+            "cpuNs": 12000821,
+            "beforeKiB": 14080,
+            "peakKiB": 15104
+          },
+          {
+            "databaseBytesBefore": 1847296,
+            "databaseBytesAfter": 1986560,
+            "freedBytes": 0,
+            "stepsRoundedDown": 324000,
+            "wallNs": 11674300,
+            "cpuNs": 9031044,
+            "beforeKiB": 14080,
+            "peakKiB": 15104
+          }
+        ],
+        "keyed": [
+          {
+            "databaseBytesBefore": 1843200,
+            "databaseBytesAfter": 1982464,
+            "freedBytes": 0,
+            "stepsRoundedDown": 388000,
+            "wallNs": 18635778,
+            "cpuNs": 15261447,
+            "beforeKiB": 14080,
+            "peakKiB": 15104
+          },
+          {
+            "databaseBytesBefore": 1843200,
+            "databaseBytesAfter": 1982464,
+            "freedBytes": 0,
+            "stepsRoundedDown": 388000,
+            "wallNs": 15299301,
+            "cpuNs": 11668489,
+            "beforeKiB": 14080,
+            "peakKiB": 15104
+          }
+        ],
+        "reuse": [
+          {
+            "databaseBytesBefore": 1847296,
+            "databaseBytesAfter": 1994752,
+            "freedBytes": 8192,
+            "stepsRoundedDown": 388000,
+            "wallNs": 22226078,
+            "cpuNs": 19018942,
+            "beforeKiB": 14080,
+            "peakKiB": 15104
+          },
+          {
+            "databaseBytesBefore": 1847296,
+            "databaseBytesAfter": 1994752,
+            "freedBytes": 8192,
+            "stepsRoundedDown": 388000,
+            "wallNs": 35005550,
+            "cpuNs": 20363962,
+            "beforeKiB": 14080,
+            "peakKiB": 15104
+          }
+        ]
+      }
+    },
+    {
+      "case": "common",
+      "automaticIndex": true,
+      "active": 65536,
+      "unrelated": 0,
+      "removed": 1,
+      "distinct": 1,
+      "pageSize": 4096,
+      "sourcePinBytes": 4587520,
+      "capturedPinBytes": 17920,
+      "memberBytes": 2097408,
+      "groupSizes": {
+        "256": 256
+      },
+      "checked": 65536,
+      "measurements": {
+        "sort": [
+          {
+            "databaseBytesBefore": 22159360,
+            "databaseBytesAfter": 24395776,
+            "freedBytes": 0,
+            "stepsRoundedDown": 4338000,
+            "wallNs": 186328927,
+            "cpuNs": 180413486,
+            "beforeKiB": 16512,
+            "peakKiB": 30976
+          },
+          {
+            "databaseBytesBefore": 22159360,
+            "databaseBytesAfter": 24395776,
+            "freedBytes": 0,
+            "stepsRoundedDown": 4338000,
+            "wallNs": 240934348,
+            "cpuNs": 238494604,
+            "beforeKiB": 16512,
+            "peakKiB": 30976
+          }
+        ],
+        "distinct": [
+          {
+            "databaseBytesBefore": 22167552,
+            "databaseBytesAfter": 24403968,
+            "freedBytes": 0,
+            "stepsRoundedDown": 5128000,
+            "wallNs": 228485234,
+            "cpuNs": 223908657,
+            "beforeKiB": 16512,
+            "peakKiB": 21888
+          },
+          {
+            "databaseBytesBefore": 22167552,
+            "databaseBytesAfter": 24403968,
+            "freedBytes": 0,
+            "stepsRoundedDown": 5128000,
+            "wallNs": 252675632,
+            "cpuNs": 246121883,
+            "beforeKiB": 16512,
+            "peakKiB": 21888
+          }
+        ],
+        "keyed": [
+          {
+            "databaseBytesBefore": 22163456,
+            "databaseBytesAfter": 24399872,
+            "freedBytes": 0,
+            "stepsRoundedDown": 6177000,
+            "wallNs": 237307120,
+            "cpuNs": 232553392,
+            "beforeKiB": 16512,
+            "peakKiB": 22016
+          },
+          {
+            "databaseBytesBefore": 22163456,
+            "databaseBytesAfter": 24399872,
+            "freedBytes": 0,
+            "stepsRoundedDown": 6177000,
+            "wallNs": 149352008,
+            "cpuNs": 143532756,
+            "beforeKiB": 16512,
+            "peakKiB": 22016
+          }
+        ],
+        "reuse": [
+          {
+            "databaseBytesBefore": 22167552,
+            "databaseBytesAfter": 24412160,
+            "freedBytes": 8192,
+            "stepsRoundedDown": 6181000,
+            "wallNs": 256445870,
+            "cpuNs": 252931040,
+            "beforeKiB": 16512,
+            "peakKiB": 22016
+          },
+          {
+            "databaseBytesBefore": 22167552,
+            "databaseBytesAfter": 24412160,
+            "freedBytes": 8192,
+            "stepsRoundedDown": 6181000,
+            "wallNs": 174451898,
+            "cpuNs": 170533391,
+            "beforeKiB": 16512,
+            "peakKiB": 22016
+          }
+        ]
+      }
+    },
+    {
+      "case": "commonOther",
+      "automaticIndex": true,
+      "active": 65536,
+      "unrelated": 65536,
+      "removed": 1,
+      "distinct": 1,
+      "pageSize": 4096,
+      "sourcePinBytes": 4587520,
+      "capturedPinBytes": 17920,
+      "memberBytes": 2097408,
+      "groupSizes": {
+        "256": 256
+      },
+      "checked": 65536,
+      "measurements": {
+        "sort": [
+          {
+            "databaseBytesBefore": 39264256,
+            "databaseBytesAfter": 41500672,
+            "freedBytes": 0,
+            "stepsRoundedDown": 4338000,
+            "wallNs": 200571244,
+            "cpuNs": 192386929,
+            "beforeKiB": 16512,
+            "peakKiB": 30976
+          },
+          {
+            "databaseBytesBefore": 39264256,
+            "databaseBytesAfter": 41500672,
+            "freedBytes": 0,
+            "stepsRoundedDown": 4338000,
+            "wallNs": 308915199,
+            "cpuNs": 298510417,
+            "beforeKiB": 16512,
+            "peakKiB": 30976
+          }
+        ],
+        "distinct": [
+          {
+            "databaseBytesBefore": 39272448,
+            "databaseBytesAfter": 41508864,
+            "freedBytes": 0,
+            "stepsRoundedDown": 5128000,
+            "wallNs": 135523344,
+            "cpuNs": 129725908,
+            "beforeKiB": 16512,
+            "peakKiB": 21888
+          },
+          {
+            "databaseBytesBefore": 39272448,
+            "databaseBytesAfter": 41508864,
+            "freedBytes": 0,
+            "stepsRoundedDown": 5128000,
+            "wallNs": 232718585,
+            "cpuNs": 228284173,
+            "beforeKiB": 16512,
+            "peakKiB": 22016
+          }
+        ],
+        "keyed": [
+          {
+            "databaseBytesBefore": 39268352,
+            "databaseBytesAfter": 41504768,
+            "freedBytes": 0,
+            "stepsRoundedDown": 6177000,
+            "wallNs": 166220719,
+            "cpuNs": 161099571,
+            "beforeKiB": 16512,
+            "peakKiB": 22016
+          },
+          {
+            "databaseBytesBefore": 39268352,
+            "databaseBytesAfter": 41504768,
+            "freedBytes": 0,
+            "stepsRoundedDown": 6177000,
+            "wallNs": 294465593,
+            "cpuNs": 269043193,
+            "beforeKiB": 16512,
+            "peakKiB": 22016
+          }
+        ],
+        "reuse": [
+          {
+            "databaseBytesBefore": 39272448,
+            "databaseBytesAfter": 41517056,
+            "freedBytes": 8192,
+            "stepsRoundedDown": 6181000,
+            "wallNs": 185833549,
+            "cpuNs": 181513992,
+            "beforeKiB": 16512,
+            "peakKiB": 22016
+          },
+          {
+            "databaseBytesBefore": 39272448,
+            "databaseBytesAfter": 41517056,
+            "freedBytes": 8192,
+            "stepsRoundedDown": 6181000,
+            "wallNs": 155665867,
+            "cpuNs": 149595210,
+            "beforeKiB": 16512,
+            "peakKiB": 22016
+          }
+        ]
+      }
+    },
+    {
+      "case": "wide",
+      "automaticIndex": true,
+      "active": 4096,
+      "unrelated": 0,
+      "removed": 1,
+      "distinct": 1,
+      "pageSize": 4096,
+      "sourcePinBytes": 246702080,
+      "capturedPinBytes": 963680,
+      "memberBytes": 131088,
+      "groupSizes": {
+        "256": 16
+      },
+      "checked": 4096,
+      "measurements": {
+        "sort": [
+          {
+            "databaseBytesBefore": 253038592,
+            "databaseBytesAfter": 254152704,
+            "freedBytes": 0,
+            "stepsRoundedDown": 271000,
+            "wallNs": 3233790057,
+            "cpuNs": 3228366729,
+            "beforeKiB": 16768,
+            "peakKiB": 500224
+          },
+          {
+            "databaseBytesBefore": 253038592,
+            "databaseBytesAfter": 254152704,
+            "freedBytes": 0,
+            "stepsRoundedDown": 271000,
+            "wallNs": 1552058770,
+            "cpuNs": 1535785015,
+            "beforeKiB": 16768,
+            "peakKiB": 500224
+          }
+        ],
+        "distinct": [
+          {
+            "databaseBytesBefore": 253046784,
+            "databaseBytesAfter": 254279680,
+            "freedBytes": 118784,
+            "stepsRoundedDown": 321000,
+            "wallNs": 285600004,
+            "cpuNs": 281273194,
+            "beforeKiB": 16768,
+            "peakKiB": 17920
+          },
+          {
+            "databaseBytesBefore": 253046784,
+            "databaseBytesAfter": 254279680,
+            "freedBytes": 118784,
+            "stepsRoundedDown": 321000,
+            "wallNs": 265478506,
+            "cpuNs": 261340474,
+            "beforeKiB": 16768,
+            "peakKiB": 17920
+          }
+        ],
+        "keyed": [
+          {
+            "databaseBytesBefore": 253042688,
+            "databaseBytesAfter": 254218240,
+            "freedBytes": 61440,
+            "stepsRoundedDown": 386000,
+            "wallNs": 315901158,
+            "cpuNs": 311544241,
+            "beforeKiB": 16768,
+            "peakKiB": 17792
+          },
+          {
+            "databaseBytesBefore": 253042688,
+            "databaseBytesAfter": 254218240,
+            "freedBytes": 61440,
+            "stepsRoundedDown": 386000,
+            "wallNs": 314348402,
+            "cpuNs": 308015624,
+            "beforeKiB": 16768,
+            "peakKiB": 17792
+          }
+        ],
+        "reuse": [
+          {
+            "databaseBytesBefore": 253046784,
+            "databaseBytesAfter": 254164992,
+            "freedBytes": 4096,
+            "stepsRoundedDown": 386000,
+            "wallNs": 252076105,
+            "cpuNs": 248526652,
+            "beforeKiB": 16768,
+            "peakKiB": 17792
+          },
+          {
+            "databaseBytesBefore": 253046784,
+            "databaseBytesAfter": 254164992,
+            "freedBytes": 4096,
+            "stepsRoundedDown": 386000,
+            "wallNs": 237590377,
+            "cpuNs": 232785473,
+            "beforeKiB": 16768,
+            "peakKiB": 17792
+          }
+        ]
+      }
+    },
+    {
+      "case": "wide",
+      "automaticIndex": false,
+      "active": 4096,
+      "unrelated": 0,
+      "removed": 1,
+      "distinct": 1,
+      "pageSize": 4096,
+      "sourcePinBytes": 246702080,
+      "capturedPinBytes": 963680,
+      "memberBytes": 131088,
+      "groupSizes": {
+        "256": 16
+      },
+      "checked": 4096,
+      "measurements": {
+        "sort": [
+          {
+            "databaseBytesBefore": 253038592,
+            "databaseBytesAfter": 254152704,
+            "freedBytes": 0,
+            "stepsRoundedDown": 271000,
+            "wallNs": 1163945352,
+            "cpuNs": 1159532567,
+            "beforeKiB": 16768,
+            "peakKiB": 500224
+          },
+          {
+            "databaseBytesBefore": 253038592,
+            "databaseBytesAfter": 254152704,
+            "freedBytes": 0,
+            "stepsRoundedDown": 271000,
+            "wallNs": 1297527650,
+            "cpuNs": 1282750249,
+            "beforeKiB": 16768,
+            "peakKiB": 500224
+          }
+        ],
+        "distinct": [
+          {
+            "databaseBytesBefore": 253046784,
+            "databaseBytesAfter": 254279680,
+            "freedBytes": 118784,
+            "stepsRoundedDown": 321000,
+            "wallNs": 264997349,
+            "cpuNs": 262235822,
+            "beforeKiB": 16768,
+            "peakKiB": 17920
+          },
+          {
+            "databaseBytesBefore": 253046784,
+            "databaseBytesAfter": 254279680,
+            "freedBytes": 118784,
+            "stepsRoundedDown": 321000,
+            "wallNs": 261961931,
+            "cpuNs": 257811462,
+            "beforeKiB": 16768,
+            "peakKiB": 17920
+          }
+        ],
+        "keyed": [
+          {
+            "databaseBytesBefore": 253042688,
+            "databaseBytesAfter": 254218240,
+            "freedBytes": 61440,
+            "stepsRoundedDown": 386000,
+            "wallNs": 313832988,
+            "cpuNs": 309834254,
+            "beforeKiB": 16768,
+            "peakKiB": 17920
+          },
+          {
+            "databaseBytesBefore": 253042688,
+            "databaseBytesAfter": 254218240,
+            "freedBytes": 61440,
+            "stepsRoundedDown": 386000,
+            "wallNs": 284220757,
+            "cpuNs": 281089295,
+            "beforeKiB": 16768,
+            "peakKiB": 17920
+          }
+        ],
+        "reuse": [
+          {
+            "databaseBytesBefore": 253046784,
+            "databaseBytesAfter": 254164992,
+            "freedBytes": 4096,
+            "stepsRoundedDown": 386000,
+            "wallNs": 250596867,
+            "cpuNs": 248116246,
+            "beforeKiB": 16768,
+            "peakKiB": 17920
+          },
+          {
+            "databaseBytesBefore": 253046784,
+            "databaseBytesAfter": 254164992,
+            "freedBytes": 4096,
+            "stepsRoundedDown": 386000,
+            "wallNs": 250607250,
+            "cpuNs": 247416646,
+            "beforeKiB": 16768,
+            "peakKiB": 17920
+          }
+        ]
+      }
+    },
+    {
+      "case": "skew",
+      "automaticIndex": true,
+      "active": 4096,
+      "unrelated": 0,
+      "removed": 1,
+      "distinct": 32,
+      "pageSize": 4096,
+      "sourcePinBytes": 215900519,
+      "capturedPinBytes": 845412,
+      "memberBytes": 131117,
+      "groupSizes": {
+        "256": 14,
+        "17": 16,
+        "16": 15
+      },
+      "checked": 4096,
+      "measurements": {
+        "sort": [
+          {
+            "databaseBytesBefore": 221577216,
+            "databaseBytesAfter": 222572544,
+            "freedBytes": 0,
+            "stepsRoundedDown": 273000,
+            "wallNs": 1027216266,
+            "cpuNs": 1021748510,
+            "beforeKiB": 16768,
+            "peakKiB": 440064
+          },
+          {
+            "databaseBytesBefore": 221577216,
+            "databaseBytesAfter": 222572544,
+            "freedBytes": 0,
+            "stepsRoundedDown": 273000,
+            "wallNs": 932866183,
+            "cpuNs": 920823442,
+            "beforeKiB": 16768,
+            "peakKiB": 440064
+          }
+        ],
+        "distinct": [
+          {
+            "databaseBytesBefore": 221585408,
+            "databaseBytesAfter": 222707712,
+            "freedBytes": 126976,
+            "stepsRoundedDown": 328000,
+            "wallNs": 302605626,
+            "cpuNs": 292008851,
+            "beforeKiB": 16768,
+            "peakKiB": 18048
+          },
+          {
+            "databaseBytesBefore": 221585408,
+            "databaseBytesAfter": 222707712,
+            "freedBytes": 126976,
+            "stepsRoundedDown": 328000,
+            "wallNs": 250092414,
+            "cpuNs": 242841847,
+            "beforeKiB": 16768,
+            "peakKiB": 18048
+          }
+        ],
+        "keyed": [
+          {
+            "databaseBytesBefore": 221581312,
+            "databaseBytesAfter": 222638080,
+            "freedBytes": 61440,
+            "stepsRoundedDown": 388000,
+            "wallNs": 230562887,
+            "cpuNs": 227946936,
+            "beforeKiB": 16768,
+            "peakKiB": 17920
+          },
+          {
+            "databaseBytesBefore": 221581312,
+            "databaseBytesAfter": 222638080,
+            "freedBytes": 61440,
+            "stepsRoundedDown": 388000,
+            "wallNs": 269581867,
+            "cpuNs": 266075937,
+            "beforeKiB": 16768,
+            "peakKiB": 17920
+          }
+        ],
+        "reuse": [
+          {
+            "databaseBytesBefore": 221585408,
+            "databaseBytesAfter": 222588928,
+            "freedBytes": 4096,
+            "stepsRoundedDown": 389000,
+            "wallNs": 309309546,
+            "cpuNs": 293506071,
+            "beforeKiB": 16768,
+            "peakKiB": 17792
+          },
+          {
+            "databaseBytesBefore": 221585408,
+            "databaseBytesAfter": 222588928,
+            "freedBytes": 4096,
+            "stepsRoundedDown": 389000,
+            "wallNs": 260609612,
+            "cpuNs": 255840909,
+            "beforeKiB": 16768,
+            "peakKiB": 17792
+          }
+        ]
+      }
+    },
+    {
+      "case": "unique256",
+      "automaticIndex": true,
+      "active": 256,
+      "unrelated": 0,
+      "removed": 1,
+      "distinct": 256,
+      "pageSize": 4096,
+      "sourcePinBytes": 18322,
+      "capturedPinBytes": 18322,
+      "memberBytes": 8448,
+      "groupSizes": {
+        "1": 256
+      },
+      "checked": 256,
+      "measurements": {
+        "sort": [
+          {
+            "databaseBytesBefore": 647168,
+            "databaseBytesAfter": 688128,
+            "freedBytes": 0,
+            "stepsRoundedDown": 32000,
+            "wallNs": 8631437,
+            "cpuNs": 4632808,
+            "beforeKiB": 12800,
+            "peakKiB": 13184
+          },
+          {
+            "databaseBytesBefore": 647168,
+            "databaseBytesAfter": 688128,
+            "freedBytes": 0,
+            "stepsRoundedDown": 32000,
+            "wallNs": 4918897,
+            "cpuNs": 2280953,
+            "beforeKiB": 12800,
+            "peakKiB": 13184
+          }
+        ],
+        "distinct": [
+          {
+            "databaseBytesBefore": 655360,
+            "databaseBytesAfter": 749568,
+            "freedBytes": 53248,
+            "stepsRoundedDown": 46000,
+            "wallNs": 5713244,
+            "cpuNs": 4405981,
+            "beforeKiB": 12800,
+            "peakKiB": 13440
+          },
+          {
+            "databaseBytesBefore": 655360,
+            "databaseBytesAfter": 749568,
+            "freedBytes": 53248,
+            "stepsRoundedDown": 46000,
+            "wallNs": 4412343,
+            "cpuNs": 3038457,
+            "beforeKiB": 12800,
+            "peakKiB": 13440
+          }
+        ],
+        "keyed": [
+          {
+            "databaseBytesBefore": 651264,
+            "databaseBytesAfter": 720896,
+            "freedBytes": 28672,
+            "stepsRoundedDown": 44000,
+            "wallNs": 4930071,
+            "cpuNs": 2791880,
+            "beforeKiB": 12800,
+            "peakKiB": 13440
+          },
+          {
+            "databaseBytesBefore": 651264,
+            "databaseBytesAfter": 720896,
+            "freedBytes": 28672,
+            "stepsRoundedDown": 44000,
+            "wallNs": 6953947,
+            "cpuNs": 3320462,
+            "beforeKiB": 12800,
+            "peakKiB": 13440
+          }
+        ],
+        "reuse": [
+          {
+            "databaseBytesBefore": 655360,
+            "databaseBytesAfter": 708608,
+            "freedBytes": 8192,
+            "stepsRoundedDown": 49000,
+            "wallNs": 9468901,
+            "cpuNs": 4663817,
+            "beforeKiB": 12800,
+            "peakKiB": 13312
+          },
+          {
+            "databaseBytesBefore": 655360,
+            "databaseBytesAfter": 708608,
+            "freedBytes": 8192,
+            "stepsRoundedDown": 49000,
+            "wallNs": 7950274,
+            "cpuNs": 4456830,
+            "beforeKiB": 12800,
+            "peakKiB": 13312
+          }
+        ]
+      }
+    },
+    {
+      "case": "unique256",
+      "automaticIndex": false,
+      "active": 256,
+      "unrelated": 0,
+      "removed": 1,
+      "distinct": 256,
+      "pageSize": 4096,
+      "sourcePinBytes": 18322,
+      "capturedPinBytes": 18322,
+      "memberBytes": 8448,
+      "groupSizes": {
+        "1": 256
+      },
+      "checked": 256,
+      "measurements": {
+        "sort": [
+          {
+            "databaseBytesBefore": 647168,
+            "databaseBytesAfter": 688128,
+            "freedBytes": 0,
+            "stepsRoundedDown": 32000,
+            "wallNs": 4495877,
+            "cpuNs": 2681169,
+            "beforeKiB": 12800,
+            "peakKiB": 13184
+          },
+          {
+            "databaseBytesBefore": 647168,
+            "databaseBytesAfter": 688128,
+            "freedBytes": 0,
+            "stepsRoundedDown": 32000,
+            "wallNs": 7172588,
+            "cpuNs": 3013065,
+            "beforeKiB": 12800,
+            "peakKiB": 13184
+          }
+        ],
+        "distinct": [
+          {
+            "databaseBytesBefore": 655360,
+            "databaseBytesAfter": 749568,
+            "freedBytes": 53248,
+            "stepsRoundedDown": 46000,
+            "wallNs": 7217208,
+            "cpuNs": 4194120,
+            "beforeKiB": 12800,
+            "peakKiB": 13440
+          },
+          {
+            "databaseBytesBefore": 655360,
+            "databaseBytesAfter": 749568,
+            "freedBytes": 53248,
+            "stepsRoundedDown": 46000,
+            "wallNs": 5751545,
+            "cpuNs": 4575464,
+            "beforeKiB": 12800,
+            "peakKiB": 13440
+          }
+        ],
+        "keyed": [
+          {
+            "databaseBytesBefore": 651264,
+            "databaseBytesAfter": 720896,
+            "freedBytes": 28672,
+            "stepsRoundedDown": 44000,
+            "wallNs": 4858925,
+            "cpuNs": 3035948,
+            "beforeKiB": 12800,
+            "peakKiB": 13440
+          },
+          {
+            "databaseBytesBefore": 651264,
+            "databaseBytesAfter": 720896,
+            "freedBytes": 28672,
+            "stepsRoundedDown": 44000,
+            "wallNs": 4817601,
+            "cpuNs": 3396094,
+            "beforeKiB": 12800,
+            "peakKiB": 13440
+          }
+        ],
+        "reuse": [
+          {
+            "databaseBytesBefore": 655360,
+            "databaseBytesAfter": 708608,
+            "freedBytes": 8192,
+            "stepsRoundedDown": 49000,
+            "wallNs": 6089378,
+            "cpuNs": 4031773,
+            "beforeKiB": 12800,
+            "peakKiB": 13312
+          },
+          {
+            "databaseBytesBefore": 655360,
+            "databaseBytesAfter": 708608,
+            "freedBytes": 8192,
+            "stepsRoundedDown": 49000,
+            "wallNs": 6423894,
+            "cpuNs": 4443330,
+            "beforeKiB": 12800,
+            "peakKiB": 13312
+          }
+        ]
+      }
+    },
+    {
+      "case": "unique1024",
+      "automaticIndex": true,
+      "active": 1024,
+      "unrelated": 0,
+      "removed": 1,
+      "distinct": 1024,
+      "pageSize": 4096,
+      "sourcePinBytes": 73642,
+      "capturedPinBytes": 73642,
+      "memberBytes": 33792,
+      "groupSizes": {
+        "1": 1024
+      },
+      "checked": 1024,
+      "measurements": {
+        "sort": [
+          {
+            "databaseBytesBefore": 892928,
+            "databaseBytesAfter": 1044480,
+            "freedBytes": 0,
+            "stepsRoundedDown": 128000,
+            "wallNs": 10065905,
+            "cpuNs": 8157668,
+            "beforeKiB": 13184,
+            "peakKiB": 13696
+          },
+          {
+            "databaseBytesBefore": 892928,
+            "databaseBytesAfter": 1044480,
+            "freedBytes": 0,
+            "stepsRoundedDown": 128000,
+            "wallNs": 11270452,
+            "cpuNs": 8436215,
+            "beforeKiB": 13184,
+            "peakKiB": 13696
+          }
+        ],
+        "distinct": [
+          {
+            "databaseBytesBefore": 901120,
+            "databaseBytesAfter": 1249280,
+            "freedBytes": 196608,
+            "stepsRoundedDown": 182000,
+            "wallNs": 11919904,
+            "cpuNs": 10260624,
+            "beforeKiB": 13184,
+            "peakKiB": 14080
+          },
+          {
+            "databaseBytesBefore": 901120,
+            "databaseBytesAfter": 1249280,
+            "freedBytes": 196608,
+            "stepsRoundedDown": 182000,
+            "wallNs": 21661660,
+            "cpuNs": 14437713,
+            "beforeKiB": 13184,
+            "peakKiB": 14080
+          }
+        ],
+        "keyed": [
+          {
+            "databaseBytesBefore": 897024,
+            "databaseBytesAfter": 1150976,
+            "freedBytes": 102400,
+            "stepsRoundedDown": 176000,
+            "wallNs": 9913275,
+            "cpuNs": 7532350,
+            "beforeKiB": 13184,
+            "peakKiB": 13952
+          },
+          {
+            "databaseBytesBefore": 897024,
+            "databaseBytesAfter": 1150976,
+            "freedBytes": 102400,
+            "stepsRoundedDown": 176000,
+            "wallNs": 7586648,
+            "cpuNs": 5808250,
+            "beforeKiB": 13184,
+            "peakKiB": 13952
+          }
+        ],
+        "reuse": [
+          {
+            "databaseBytesBefore": 901120,
+            "databaseBytesAfter": 1077248,
+            "freedBytes": 16384,
+            "stepsRoundedDown": 195000,
+            "wallNs": 9540586,
+            "cpuNs": 7202439,
+            "beforeKiB": 13184,
+            "peakKiB": 13824
+          },
+          {
+            "databaseBytesBefore": 901120,
+            "databaseBytesAfter": 1077248,
+            "freedBytes": 16384,
+            "stepsRoundedDown": 195000,
+            "wallNs": 16911142,
+            "cpuNs": 13593788,
+            "beforeKiB": 13184,
+            "peakKiB": 13824
+          }
+        ]
+      }
+    },
+    {
+      "case": "unique1024",
+      "automaticIndex": false,
+      "active": 1024,
+      "unrelated": 0,
+      "removed": 1,
+      "distinct": 1024,
+      "pageSize": 4096,
+      "sourcePinBytes": 73642,
+      "capturedPinBytes": 73642,
+      "memberBytes": 33792,
+      "groupSizes": {
+        "1": 1024
+      },
+      "checked": 1024,
+      "measurements": {
+        "sort": [
+          {
+            "databaseBytesBefore": 892928,
+            "databaseBytesAfter": 1044480,
+            "freedBytes": 0,
+            "stepsRoundedDown": 128000,
+            "wallNs": 9684711,
+            "cpuNs": 7767253,
+            "beforeKiB": 13184,
+            "peakKiB": 13696
+          },
+          {
+            "databaseBytesBefore": 892928,
+            "databaseBytesAfter": 1044480,
+            "freedBytes": 0,
+            "stepsRoundedDown": 128000,
+            "wallNs": 11112245,
+            "cpuNs": 7912071,
+            "beforeKiB": 13184,
+            "peakKiB": 13696
+          }
+        ],
+        "distinct": [
+          {
+            "databaseBytesBefore": 901120,
+            "databaseBytesAfter": 1249280,
+            "freedBytes": 196608,
+            "stepsRoundedDown": 182000,
+            "wallNs": 16886000,
+            "cpuNs": 11615957,
+            "beforeKiB": 13184,
+            "peakKiB": 14080
+          },
+          {
+            "databaseBytesBefore": 901120,
+            "databaseBytesAfter": 1249280,
+            "freedBytes": 196608,
+            "stepsRoundedDown": 182000,
+            "wallNs": 18594165,
+            "cpuNs": 14833822,
+            "beforeKiB": 13184,
+            "peakKiB": 14080
+          }
+        ],
+        "keyed": [
+          {
+            "databaseBytesBefore": 897024,
+            "databaseBytesAfter": 1150976,
+            "freedBytes": 102400,
+            "stepsRoundedDown": 176000,
+            "wallNs": 8578978,
+            "cpuNs": 7117957,
+            "beforeKiB": 13184,
+            "peakKiB": 13952
+          },
+          {
+            "databaseBytesBefore": 897024,
+            "databaseBytesAfter": 1150976,
+            "freedBytes": 102400,
+            "stepsRoundedDown": 176000,
+            "wallNs": 51514617,
+            "cpuNs": 45912384,
+            "beforeKiB": 13184,
+            "peakKiB": 13952
+          }
+        ],
+        "reuse": [
+          {
+            "databaseBytesBefore": 901120,
+            "databaseBytesAfter": 1077248,
+            "freedBytes": 16384,
+            "stepsRoundedDown": 195000,
+            "wallNs": 12307515,
+            "cpuNs": 7653507,
+            "beforeKiB": 13184,
+            "peakKiB": 13824
+          },
+          {
+            "databaseBytesBefore": 901120,
+            "databaseBytesAfter": 1077248,
+            "freedBytes": 16384,
+            "stepsRoundedDown": 195000,
+            "wallNs": 9839361,
+            "cpuNs": 7741704,
+            "beforeKiB": 13184,
+            "peakKiB": 13824
+          }
+        ]
+      }
+    },
+    {
+      "case": "unique4096",
+      "automaticIndex": true,
+      "active": 4096,
+      "unrelated": 0,
+      "removed": 1,
+      "distinct": 4096,
+      "pageSize": 4096,
+      "sourcePinBytes": 297898,
+      "capturedPinBytes": 297898,
+      "memberBytes": 135168,
+      "groupSizes": {
+        "1": 4096
+      },
+      "checked": 4096,
+      "measurements": {
+        "sort": [
+          {
+            "databaseBytesBefore": 1904640,
+            "databaseBytesAfter": 2510848,
+            "freedBytes": 0,
+            "stepsRoundedDown": 512000,
+            "wallNs": 29881189,
+            "cpuNs": 24239354,
+            "beforeKiB": 14464,
+            "peakKiB": 15616
+          },
+          {
+            "databaseBytesBefore": 1904640,
+            "databaseBytesAfter": 2510848,
+            "freedBytes": 0,
+            "stepsRoundedDown": 512000,
+            "wallNs": 30202755,
+            "cpuNs": 26225921,
+            "beforeKiB": 14464,
+            "peakKiB": 15616
+          }
+        ],
+        "distinct": [
+          {
+            "databaseBytesBefore": 1912832,
+            "databaseBytesAfter": 3301376,
+            "freedBytes": 782336,
+            "stepsRoundedDown": 729000,
+            "wallNs": 60066564,
+            "cpuNs": 44358060,
+            "beforeKiB": 14464,
+            "peakKiB": 16896
+          },
+          {
+            "databaseBytesBefore": 1912832,
+            "databaseBytesAfter": 3301376,
+            "freedBytes": 782336,
+            "stepsRoundedDown": 729000,
+            "wallNs": 55995132,
+            "cpuNs": 51644556,
+            "beforeKiB": 14464,
+            "peakKiB": 16896
+          }
+        ],
+        "keyed": [
+          {
+            "databaseBytesBefore": 1908736,
+            "databaseBytesAfter": 2924544,
+            "freedBytes": 409600,
+            "stepsRoundedDown": 705000,
+            "wallNs": 27540141,
+            "cpuNs": 24086113,
+            "beforeKiB": 14464,
+            "peakKiB": 16000
+          },
+          {
+            "databaseBytesBefore": 1908736,
+            "databaseBytesAfter": 2924544,
+            "freedBytes": 409600,
+            "stepsRoundedDown": 705000,
+            "wallNs": 32731894,
+            "cpuNs": 28879291,
+            "beforeKiB": 14464,
+            "peakKiB": 16000
+          }
+        ],
+        "reuse": [
+          {
+            "databaseBytesBefore": 1912832,
+            "databaseBytesAfter": 2617344,
+            "freedBytes": 61440,
+            "stepsRoundedDown": 778000,
+            "wallNs": 52699459,
+            "cpuNs": 50076066,
+            "beforeKiB": 14464,
+            "peakKiB": 15744
+          },
+          {
+            "databaseBytesBefore": 1912832,
+            "databaseBytesAfter": 2617344,
+            "freedBytes": 61440,
+            "stepsRoundedDown": 778000,
+            "wallNs": 30876427,
+            "cpuNs": 27612579,
+            "beforeKiB": 14464,
+            "peakKiB": 15744
+          }
+        ]
+      }
+    },
+    {
+      "case": "unique4096",
+      "automaticIndex": false,
+      "active": 4096,
+      "unrelated": 0,
+      "removed": 1,
+      "distinct": 4096,
+      "pageSize": 4096,
+      "sourcePinBytes": 297898,
+      "capturedPinBytes": 297898,
+      "memberBytes": 135168,
+      "groupSizes": {
+        "1": 4096
+      },
+      "checked": 4096,
+      "measurements": {
+        "sort": [
+          {
+            "databaseBytesBefore": 1904640,
+            "databaseBytesAfter": 2510848,
+            "freedBytes": 0,
+            "stepsRoundedDown": 512000,
+            "wallNs": 32672508,
+            "cpuNs": 26683800,
+            "beforeKiB": 14464,
+            "peakKiB": 15616
+          },
+          {
+            "databaseBytesBefore": 1904640,
+            "databaseBytesAfter": 2510848,
+            "freedBytes": 0,
+            "stepsRoundedDown": 512000,
+            "wallNs": 39111271,
+            "cpuNs": 25221316,
+            "beforeKiB": 14464,
+            "peakKiB": 15616
+          }
+        ],
+        "distinct": [
+          {
+            "databaseBytesBefore": 1912832,
+            "databaseBytesAfter": 3301376,
+            "freedBytes": 782336,
+            "stepsRoundedDown": 729000,
+            "wallNs": 56696104,
+            "cpuNs": 33623382,
+            "beforeKiB": 14464,
+            "peakKiB": 16896
+          },
+          {
+            "databaseBytesBefore": 1912832,
+            "databaseBytesAfter": 3301376,
+            "freedBytes": 782336,
+            "stepsRoundedDown": 729000,
+            "wallNs": 31837418,
+            "cpuNs": 27517045,
+            "beforeKiB": 14464,
+            "peakKiB": 16896
+          }
+        ],
+        "keyed": [
+          {
+            "databaseBytesBefore": 1908736,
+            "databaseBytesAfter": 2924544,
+            "freedBytes": 409600,
+            "stepsRoundedDown": 705000,
+            "wallNs": 25405007,
+            "cpuNs": 20230521,
+            "beforeKiB": 14464,
+            "peakKiB": 16000
+          },
+          {
+            "databaseBytesBefore": 1908736,
+            "databaseBytesAfter": 2924544,
+            "freedBytes": 409600,
+            "stepsRoundedDown": 705000,
+            "wallNs": 41043798,
+            "cpuNs": 36224593,
+            "beforeKiB": 14464,
+            "peakKiB": 16000
+          }
+        ],
+        "reuse": [
+          {
+            "databaseBytesBefore": 1912832,
+            "databaseBytesAfter": 2617344,
+            "freedBytes": 61440,
+            "stepsRoundedDown": 778000,
+            "wallNs": 33315765,
+            "cpuNs": 30597556,
+            "beforeKiB": 14464,
+            "peakKiB": 15616
+          },
+          {
+            "databaseBytesBefore": 1912832,
+            "databaseBytesAfter": 2617344,
+            "freedBytes": 61440,
+            "stepsRoundedDown": 778000,
+            "wallNs": 45142857,
+            "cpuNs": 42248433,
+            "beforeKiB": 14464,
+            "peakKiB": 15616
+          }
+        ]
+      }
+    },
+    {
+      "case": "uniqueWide",
+      "automaticIndex": true,
+      "active": 4096,
+      "unrelated": 0,
+      "removed": 1,
+      "distinct": 4096,
+      "pageSize": 4096,
+      "sourcePinBytes": 246713258,
+      "capturedPinBytes": 246713258,
+      "memberBytes": 135168,
+      "groupSizes": {
+        "1": 4096
+      },
+      "checked": 4096,
+      "measurements": {
+        "sort": [
+          {
+            "databaseBytesBefore": 253038592,
+            "databaseBytesAfter": 504815616,
+            "freedBytes": 0,
+            "stepsRoundedDown": 512000,
+            "wallNs": 3440328453,
+            "cpuNs": 3065212795,
+            "beforeKiB": 18944,
+            "peakKiB": 502272
+          },
+          {
+            "databaseBytesBefore": 253038592,
+            "databaseBytesAfter": 504815616,
+            "freedBytes": 0,
+            "stepsRoundedDown": 512000,
+            "wallNs": 3294197191,
+            "cpuNs": 3143529226,
+            "beforeKiB": 18944,
+            "peakKiB": 502272
+          }
+        ],
+        "distinct": [
+          {
+            "databaseBytesBefore": 253046784,
+            "databaseBytesAfter": 1010495488,
+            "freedBytes": 505671680,
+            "stepsRoundedDown": 729000,
+            "wallNs": 7848185750,
+            "cpuNs": 7444322895,
+            "beforeKiB": 18944,
+            "peakKiB": 285948
+          },
+          {
+            "databaseBytesBefore": 253046784,
+            "databaseBytesAfter": 1010495488,
+            "freedBytes": 505671680,
+            "stepsRoundedDown": 729000,
+            "wallNs": 5981326130,
+            "cpuNs": 5575682598,
+            "beforeKiB": 18944,
+            "peakKiB": 285948
+          }
+        ],
+        "keyed": [
+          {
+            "databaseBytesBefore": 253042688,
+            "databaseBytesAfter": 758796288,
+            "freedBytes": 253976576,
+            "stepsRoundedDown": 705000,
+            "wallNs": 3211905664,
+            "cpuNs": 3057819651,
+            "beforeKiB": 18944,
+            "peakKiB": 19968
+          },
+          {
+            "databaseBytesBefore": 253042688,
+            "databaseBytesAfter": 758796288,
+            "freedBytes": 253976576,
+            "stepsRoundedDown": 705000,
+            "wallNs": 4207287417,
+            "cpuNs": 3861854422,
+            "beforeKiB": 18944,
+            "peakKiB": 19968
+          }
+        ],
+        "reuse": [
+          {
+            "databaseBytesBefore": 253046784,
+            "databaseBytesAfter": 507318272,
+            "freedBytes": 2494464,
+            "stepsRoundedDown": 778000,
+            "wallNs": 3126868835,
+            "cpuNs": 2993683097,
+            "beforeKiB": 18944,
+            "peakKiB": 19840
+          },
+          {
+            "databaseBytesBefore": 253046784,
+            "databaseBytesAfter": 507318272,
+            "freedBytes": 2494464,
+            "stepsRoundedDown": 778000,
+            "wallNs": 2762736132,
+            "cpuNs": 2683653146,
+            "beforeKiB": 18944,
+            "peakKiB": 19840
+          }
+        ]
+      }
+    },
+    {
+      "case": "uniqueWide",
+      "automaticIndex": false,
+      "active": 4096,
+      "unrelated": 0,
+      "removed": 1,
+      "distinct": 4096,
+      "pageSize": 4096,
+      "sourcePinBytes": 246713258,
+      "capturedPinBytes": 246713258,
+      "memberBytes": 135168,
+      "groupSizes": {
+        "1": 4096
+      },
+      "checked": 4096,
+      "measurements": {
+        "sort": [
+          {
+            "databaseBytesBefore": 253038592,
+            "databaseBytesAfter": 504815616,
+            "freedBytes": 0,
+            "stepsRoundedDown": 512000,
+            "wallNs": 1759645572,
+            "cpuNs": 1657404984,
+            "beforeKiB": 18944,
+            "peakKiB": 502272
+          },
+          {
+            "databaseBytesBefore": 253038592,
+            "databaseBytesAfter": 504815616,
+            "freedBytes": 0,
+            "stepsRoundedDown": 512000,
+            "wallNs": 1597265954,
+            "cpuNs": 1522807529,
+            "beforeKiB": 18944,
+            "peakKiB": 502272
+          }
+        ],
+        "distinct": [
+          {
+            "databaseBytesBefore": 253046784,
+            "databaseBytesAfter": 1010495488,
+            "freedBytes": 505671680,
+            "stepsRoundedDown": 729000,
+            "wallNs": 5268453786,
+            "cpuNs": 4828479580,
+            "beforeKiB": 18944,
+            "peakKiB": 286080
+          },
+          {
+            "databaseBytesBefore": 253046784,
+            "databaseBytesAfter": 1010495488,
+            "freedBytes": 505671680,
+            "stepsRoundedDown": 729000,
+            "wallNs": 5070177302,
+            "cpuNs": 4602132637,
+            "beforeKiB": 18944,
+            "peakKiB": 286080
+          }
+        ],
+        "keyed": [
+          {
+            "databaseBytesBefore": 253042688,
+            "databaseBytesAfter": 758796288,
+            "freedBytes": 253976576,
+            "stepsRoundedDown": 705000,
+            "wallNs": 3179746716,
+            "cpuNs": 2860759976,
+            "beforeKiB": 18944,
+            "peakKiB": 19968
+          },
+          {
+            "databaseBytesBefore": 253042688,
+            "databaseBytesAfter": 758796288,
+            "freedBytes": 253976576,
+            "stepsRoundedDown": 705000,
+            "wallNs": 3147853642,
+            "cpuNs": 2912975182,
+            "beforeKiB": 18944,
+            "peakKiB": 19968
+          }
+        ],
+        "reuse": [
+          {
+            "databaseBytesBefore": 253046784,
+            "databaseBytesAfter": 507318272,
+            "freedBytes": 2494464,
+            "stepsRoundedDown": 778000,
+            "wallNs": 2774728068,
+            "cpuNs": 2601504298,
+            "beforeKiB": 18944,
+            "peakKiB": 19840
+          },
+          {
+            "databaseBytesBefore": 253046784,
+            "databaseBytesAfter": 507318272,
+            "freedBytes": 2494464,
+            "stepsRoundedDown": 778000,
+            "wallNs": 2485476085,
+            "cpuNs": 2408150940,
+            "beforeKiB": 18944,
+            "peakKiB": 19840
+          }
+        ]
+      }
+    }
+  ]
+}

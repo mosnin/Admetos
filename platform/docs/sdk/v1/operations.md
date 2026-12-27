@@ -46,6 +46,37 @@ The SQLite implementation stores rows in `admetos_sdk_v1` with a partial index o
 
 To roll back, pause workflows requiring the extension before removing gateway support. Keep checks in place when they guard an operation. An intentional switch to individual descriptions requires review of mixed releases. Returning to an older Accounts reader can hide later installations again. The added index can stay during a code rollback.
 
+### Publish a reviewed tool policy
+
+Use the private [build comparison](versions.md) before the operator reviews a public manifest. The review form captures the current web registration. A fresh revision, including one that restores identical policy bytes, requires a new review. The form value grants no permission. The operator route and provider still authenticate the operator.
+
+**Rollout.** Pause changes to existing registrations while upgrading Accounts. Use the final `0020_tool_release_audit.sql` from this preview after `0019_mcp_catalog.sql`. Rehearse the migration and restore on a copy. Verify that the deployed provider stores web metadata as JSON in `oauthClient`, including the opaque top-level `admetosReview` revision. Verify the five-minute service comparison and trigger in staging. A provider that strips the revision or changes the declaration representation requires a compatibility review. An older worker cannot safely publish changes through this migration. Keep registration paused if reverting and drain the existing jobs before any database restoration.
+
+**Which write succeeded?** The following observations refer to an existing, registered web client.
+
+| Observation | Interpretation and response |
+|---|---|
+| Review rejected, current policy unchanged | Refresh the registered product, compare the build again and review the current manifest. An abandoned database review expires in five minutes. |
+| `operator.tools_published` | In one SQLite statement Accounts changed the web declarations and captured the active installation ids and their approved policies. Read the current tool policy and compare it with the intended release. The workspace entries may still be pending. |
+| Publication without `operator.app_registered` for the same operation | Resource links, rotation or native client work may have failed. Inspect the provider state and trace. Reconcile credentials through the approved operator procedure. Repeating the whole registration can rotate an already changed secret. |
+| `operator.app_registered` | The provider operations finished. Unchanged policy and initial registrations need no policy change notice. Every workspace still needs its own approval for a wider grant. |
+
+**Catch up.** The request processes up to eight pages. The existing Accounts scheduled handler resumes outstanding work. Each page selects at most 32 groups and 256 KiB of policy text, with one large pin allowed by itself. Each group has at most 256 installation addresses. A pass uses at most 24 delivery statements and reserves 128 queries of headroom. The schedule also expires up to 128 abandoned reviews. A scheduled handler, continued availability and sufficient capacity for the arrival rate are required.
+
+A database operator can track backlog with the following aggregate query. Retain no raw grants, actor addresses or installation lists in diagnostic output.
+
+```sql
+select count(distinct r.id) as releases,
+       count(g.seq) as groups_remaining,
+       coalesce(sum(json_array_length(g.members)), 0) as notices_remaining,
+       min(r.at) as oldest_publication_ms
+from toolRelease r join toolReleaseGroup g on g.releaseId = r.id
+```
+
+Investigate rising age or repeated delivery failures. Restore access to the database and check the schema and scheduled invocation. Resume the normal handler. The append and consumption of a group commit together. Competing resumes cannot duplicate a consumed group. Do not delete the queue or recreate it from current installations. A deinstallation, approval, reinstall or workspace deletion may have happened since publication. Address erasure still applies during catch-up. An audit entry uses the publication timestamp but can be appended after newer activity.
+
+**Size the change.** Capture is synchronous and reads the active installation set. Check the [SQLite workload measurements](verification.md) before selecting a pilot ceiling. Reserve room for the original grants, an exact copy per captured group, both indexes and audit rows. A different large policy in each workspace can require a second copy of nearly all the declarations. A wide release that exceeds database time or space limits must fail at capture. Do not split a single policy publication across unaudited manual updates.
+
 ## A bounded maintenance pass
 
 The following checked example uses the same store for the example login and application. In a real deployment perform each step on its actual owner. The host controls the deadline, logs, alarm and periodic fallback scan. Ensure control cleanup can still run during bus outages.

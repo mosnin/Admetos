@@ -30,6 +30,16 @@ create table "toolReleaseGroup" (
 
 create index "toolReleaseGroup_release_seq_idx" on "toolReleaseGroup" ("releaseId", "seq");
 
+-- Per-statement dictionary. Sort references to representative rows rather
+-- than the often large declaration bytes. Rowids never leave this statement.
+-- A zero-byte blob represents a NULL pin, distinct from any text including ''.
+create table "toolReleasePin" (
+  "releaseId" text not null,
+  "pin" text not null,
+  "representative" integer not null,
+  primary key ("releaseId", "pin")
+) without rowid;
+
 create trigger "toolRelease_capture" after insert on "toolRelease"
 begin
   insert into "auditLog" ("id", "at", "actorType", "actorId", "action", "target", "outcome", "ip", "traceId", "detail")
@@ -39,14 +49,31 @@ begin
   -- Only auditLog retains this value. Erasure can clear it before dispatch.
   update "toolRelease" set "ip" = null where "id" = new."id";
 
-  insert into "toolReleaseGroup" ("releaseId", "pin", "members")
-    select new."id", "tools", json_group_array(json_array("organizationId", "id"))
+  insert into "toolReleasePin" ("releaseId", "pin", "representative")
+    select new."id", ifnull("tools", x''), rowid from "appInstallation"
+    where "appId" = new."appId" and "status" = 'active'
+    on conflict ("releaseId", "pin") do nothing;
+
+  insert into "toolReleaseGroup" ("releaseId", "members")
+    select new."id", "addresses"
     from (
-      select "id", "organizationId", "tools",
-             row_number() over (partition by "tools" order by "id") - 1 as "position"
-      from "appInstallation" where "appId" = new."appId" and "status" = 'active'
-    )
-    group by "tools", ("position" / 256);
+      select "pinId", json_group_array(json_array("organizationId", "id")) as "addresses"
+      from (
+        select i."id", i."organizationId", p."representative" as "pinId",
+               row_number() over (partition by p."representative" order by i."id") - 1 as "position"
+        from "appInstallation" i cross join "toolReleasePin" p
+        where i."appId" = new."appId" and i."status" = 'active'
+          and p."releaseId" = new."id" and p."pin" = ifnull(i."tools", x'')
+      )
+      group by "pinId", ("position" / 256)
+    );
+
+  delete from "toolReleasePin" where "releaseId" = new."id";
+
+  -- Reuse the transient pages before copying one original per group.
+  update "toolReleaseGroup" set "pin" = (
+    select "tools" from "appInstallation" where "id" = json_extract("members", '$[0][1]')
+  ) where "releaseId" = new."id";
 
   delete from "toolRelease" where "id" = new."id"
     and not exists (select 1 from "toolReleaseGroup" where "releaseId" = new."id");

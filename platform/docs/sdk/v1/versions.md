@@ -14,6 +14,7 @@ Status is proposed for internal development and pilot review. No package release
 | JavaScript packages | `@admetos/contracts`, `@admetos/sdk`, `@admetos/conformance` 0.9.0 | Pin the same release and run a packed consumer. Review the [entry points and declarations](api.json), CLI, defaults and observable behavior. |
 | Platform protocols | Manifest v1, Accounts, shared model, negotiated MCP versions, application events | Their owning specifications govern compatibility. The SDK cannot upgrade an issuer, change policy or add permission by itself. |
 | [Workspace discovery](discovery.md) | `catalogVersion: 1`, `com.admetos/catalog` | Preserve strict request echo, one-page membership and digest inputs. Keep the original MCP discovery tools usable without this extension. |
+| Web policy publication | Accounts migrations 0019 and 0020, `accounts.web-registration.v1` | A comparison refers to one registration revision. The operator completion and policy activation events have different meanings. Changing the audience snapshot or queue encoding needs a reader migration. |
 | Application review | `contractVersion: 1` and `reviewVersion: 1` | Keep private build snapshots and comparison results distinct. Preserve policy interpretation, schema directions and status codes. Fail on incompatible inputs. |
 | Placement | `geometryVersion: 1` | Keep framing, accepted identity spelling, exact arithmetic, bit order, home name and full keys stable. A placement change requires a new version and an ownership migration. |
 | Load groups | `CellLayout.revision` and `LayoutEntry.entryVersion: 1` | Compare with the current head per app and domain. A reversal advances the revision. Reuse a layout shape only under a new decision. |
@@ -42,6 +43,8 @@ The previous manifests specified 0.1.0 for contracts and SDK, and 0.8.0 for conf
 7. **Expand by workload.** Add directory partitions or more cells after a measured need. Retain the original control measurements. A new grouping must preserve the exact owner and operation keys. Physical movement needs a separate procedure.
 
 For [targeted discovery](discovery.md) coordinate three releases. Add the Accounts index and optional `GET /mcp/apps?app=<id>` filter. Update the gateway to request the filter, recheck the id locally and advertise page support. Finally opt clients into page comparisons. An older directory can ignore the filter and return its previous incomplete inventory. Older gateways can serve individual descriptions. Switching to them during a rollback stops required page checks. See the [rollout steps](operations.md) before opting in.
+
+Coordinate [policy publication](operations.md) separately. Migration 0020 and the provider's metadata writer are a pair. Use the final SQL from `c76528e` or its reviewed successor. No intermediate experiment is a deployment migration. During a rollback, an older service can read grants but cannot safely publish an updated declaration. Finish delivery with its matching reader. Preserve the opaque revision, the workspace audit trail and outstanding groups.
 
 The runtime manifests keep `node >=20`. The checked project and full development workflow target recent Node 22 and Node 24. Durable storage is adapter-specific. The built-in `node:sqlite` experiments require a runtime with that module. The portable entry points also compile against the repository's Worker declarations. Avoid private deep imports, especially `dist/*.js` files outside the export map.
 
@@ -153,6 +156,11 @@ Commit references follow the development line based on `7b600ce`. A port may hav
 | `2d56c60`, `fe7d182`, `4704de1`, `7e096b7` | Measured rolling limits across nonuniform cuts, derived a common intermediate grouping and required explicit retirement and confirmation between stages. |
 | `d73efc2`, `d1797d6`, `57e81bd`, `3dbe3ff` | Added scoped discovery and a negotiated single-page comparison after reproducing contradictory observations across a cache expiry. |
 | `f049143`, `647e2ac`, `9cca182`, `18ab6f9` | Reproduced an incomplete directory above 100 installations, measured both paths, batched the inventory and preserved baseline declarations. |
+| `561f2ef`, `1d3c168` | Exercised a changed selection in the generated agent and recorded the negotiated gateway capability in the two MCPJam snapshots. |
+| `9acaf77`, `57fa24e`, `700b07a` | Reproduced the reverse installation limit, measured 3,996 missing notices and captured group work at operator completion. |
+| `0948df0`, `949e920`, `ee29b79`, `07d4b80` | Forced a later step to fail after policy publication. Moved capture into the declaration update and checked both form and database revisions. |
+| `50dd7eb`, `bab1146`, `eefa899`, `a02c207` | Measured the cost of sorting wide declarations and required an all-distinct control with database space accounting. |
+| `74e96b4`, `3e8a7c2`, `c76528e` | Compared three compact alternatives. Retained the one that frees temporary pages before copying the policy of each group. |
 
 ## Graduation criteria
 

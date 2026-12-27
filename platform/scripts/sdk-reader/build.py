@@ -43,7 +43,7 @@ GROUPS = [
 PAGES = [(key, title, file, group) for group, items in GROUPS for key, title, file in items]
 PAGE_IDS = {(DOCS / path).resolve(): key for key, _, path, _ in PAGES if path}
 MARKDOWN = MarkdownIt("commonmark", {"html": False, "linkify": False}).enable("table")
-CODE_LABELS = {"sh": "Shell", "ts": "TypeScript", "json": "JSON", "text": "Text"}
+CODE_LABELS = {"sh": "Shell", "ts": "TypeScript", "json": "JSON", "sql": "SQL", "text": "Text"}
 
 
 def read(path):
