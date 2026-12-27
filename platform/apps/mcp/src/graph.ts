@@ -44,7 +44,7 @@ export function httpGraph(opts: { eventsUrl: string; fetch?: typeof fetch }): Gr
       return (await get(`/v1/objects/${urn}`, token, signal)) as GraphObject | null;
     },
     async links(token, urn, q, signal) {
-      const params = new URLSearchParams({ urn, direction: q.direction, limit: String(q.limit) });
+      const params = new URLSearchParams({ urn, view: "related", direction: q.direction, limit: String(q.limit) });
       if (q.after) params.set("after", q.after);
       const body = await get(`/v1/links?${params}`, token, signal);
       if (!body) throw new Error("the graph has no links endpoint");

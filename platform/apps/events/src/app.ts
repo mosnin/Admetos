@@ -128,6 +128,7 @@ const ReadQuery = z.object({
 });
 const LinksQuery = z.object({
   urn: ObjectUrn,
+  view: z.enum(["full", "related"]).default("full"),
   direction: z.enum(["outgoing", "incoming", "both"]).default("both"),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   after: z.string().min(1).max(1024).optional(),
@@ -564,7 +565,11 @@ export function createApp(deps: Deps) {
     for (const d of ["outgoing", "incoming"] as const) {
       if (direction !== "both" && direction !== d) continue;
       const page = await readLinks(db, orgid, urn, d, limit, after, reader);
-      body[d] = page.links;
+      // The gateway shows the other record's card when present and
+      // otherwise the publisher's hint. Keep the same links and cursors.
+      body[d] = q.data.view === "related" ? page.links.map(({ rel, urn, is, title, object, time }) => ({
+        rel, urn, ...(object ? { object } : { ...(is ? { is } : {}), ...(title ? { title } : {}) }), time,
+      })) : page.links;
       next[d] = page.next;
     }
     return c.json({ ...body, next });

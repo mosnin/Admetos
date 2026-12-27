@@ -185,8 +185,10 @@ export async function readLinks(
              FROM links l LEFT JOIN objects o ON o.orgid = l.orgid AND o.urn = ${other}
              WHERE l.orgid = ? AND ${outgoing ? "l.from_urn" : "l.to_urn"} = ? AND ${READABLE_SQL}`;
   if (after) {
-    sql += ` AND (${k1} > ? OR (${k1} = ? AND ${k2} > ?))`;
-    params.push(after[0], after[0], after[1]);
+    // A row-value seek lets SQLite start at the exact pair in the
+    // covering order. The disjunction scanned every earlier link.
+    sql += ` AND (${k1}, ${k2}) > (?, ?)`;
+    params.push(after[0], after[1]);
   }
   sql += ` ORDER BY ${k1}, ${k2} LIMIT ?`;
   params.push(limit + 1);
