@@ -215,7 +215,7 @@ There are two adoption methods.
 
 **Why this preserves admission.** Every routed ticket adds one unit at its home. A cut partitions all homes, so summing their counts under any cut counts every routed ticket exactly once. Preparing requests already count toward the total and any attached workspace. They join a cell only after routing against the current cut. Testing the proposed sums before swapping preserves every cell limit. The process and workspace counts are untouched. A replacement controller initialized with zero counts can exceed the cap immediately. The two colliding records above are an executable example. Neither method changes identity, ordering, storage placement or an active caller's authority.
 
-These checks apply to one controller. A fleet can temporarily contain several revisions during rollout. Use an independent global budget and [the operational checklist](operations.md) to manage skew, process restarts and change approval.
+These checks apply to one controller. A fleet can temporarily contain several revisions during rollout. Use an independent [fleet budget](fleet.md) and [the operational checklist](operations.md) to manage skew, process restarts and change approval.
 
 ## From one process to a fleet
 

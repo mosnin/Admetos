@@ -17,6 +17,7 @@ For a working app, start with the [Field Notes quickstart](../../docs/sdk/v1/qui
 | `/outbox` · `/inbox` | Publish on a durable schedule and apply verified deliveries atomically at the consumer. |
 | `/alarms` | Cover local producers with one durable timer per active actor. Use `wake` for bounded maintenance and `repair` after a move. The host must deliver alarms and monitor exhausted retries. |
 | `/owners` | Initialize, verify and subdivide a dedicated SQLite record writer during a maintenance window. |
+| `/fleet` | Review one hard budget across independent deployments. Plan an intermediate cut or hold the change, then bind and retire an inventoried gate. See [fleet admission](../../docs/sdk/v1/fleet.md). |
 | `/geometry` · `/capacity` · `/layouts` | Choose a permanent address, review resource ceilings across disjoint ranges, check admission and retain reviewed changes. |
 
 ```ts

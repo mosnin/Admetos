@@ -174,7 +174,19 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
 .joint-body{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(16rem,1fr);gap:1.5rem;align-items:start;font-variant-numeric:tabular-nums}
 .joint-visual{min-width:0}
 #map-grid{display:block;width:100%;height:auto;cursor:crosshair;margin-bottom:.75rem;touch-action:manipulation}
-#map-index{accent-color:var(--accent);min-height:1.75rem;padding:0;cursor:pointer;margin:0}
+#rolling-meters{margin-top:1rem}
+#rolling-meters .track{position:relative}
+#rolling-meters .track::after{content:"";position:absolute;left:50%;top:-.1875rem;bottom:-.1875rem;border-left:2px solid var(--ink)}
+#rolling-meters .track i{background:var(--accent)}
+#rolling-meters .reason .track i{background:var(--warm)}
+#rolling-meters .bar-row{margin:1.125rem 0}
+#roll-fig .stats{grid-template-columns:repeat(2,minmax(0,1fr));margin:0 0 1.125rem}
+#roll-status{display:block;margin-top:1rem;font-weight:570}
+#roll-controls{grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem 1.25rem}
+#roll-controls label>span{display:flex;align-items:center;justify-content:space-between;gap:.5rem}
+#roll-controls label b{font-weight:550;font-variant-numeric:tabular-nums;color:var(--accent)}
+@media(max-width:34rem){#roll-controls{grid-template-columns:1fr}}
+#map-index,#roll-controls input{accent-color:var(--accent);min-height:1.75rem;padding:0;cursor:pointer;margin:0}
 #map-totals{display:grid;grid-template-columns:1fr;gap:.25rem}
 #map-totals button{justify-content:flex-start;text-align:left;gap:.625rem;font-size:.8125rem;white-space:normal;padding:.375rem .625rem;background:var(--surface)}
 #map-totals button:disabled{opacity:1;color:var(--muted)}

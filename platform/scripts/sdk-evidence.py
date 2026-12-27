@@ -646,7 +646,7 @@ def fleet():
                 excess={k: v[1]["rolling"]["excessCells"] for k, v in cases.items()})
 
 
-def compatibility(name="compatibility-review", additions=23, canonical=8, paths=36):
+def compatibility(name="compatibility-fleet", additions=25, canonical=9, paths=37):
     r = load(name)
     trio = ["@admetos/" + name for name in ("contracts", "sdk", "conformance")]
     check(r["experiment"] == 1 and (r["compiler"], r["node"]) == ("5.9.3", "v22.24.0"), "comparison tools")
@@ -688,7 +688,7 @@ def compatibility(name="compatibility-review", additions=23, canonical=8, paths=
 
 def bundles():
     final = {}
-    for name in ("bundles", "bundles-offline", "bundles-compact", "bundles-position", "bundles-review"):
+    for name in ("bundles", "bundles-offline", "bundles-compact", "bundles-position", "bundles-review", "bundles-fleet"):
         r = load(name)
         check((r["esbuild"], r["platform"], r["target"]) == ("0.28.2", "browser", "es2022"), "bundle toolchain")
         rows = {row["name"]: row for row in r["results"]}
@@ -710,6 +710,7 @@ def main():
     compatibility("compatibility-compact", 19, 7, 34)
     compatibility("compatibility-position", 22, 8, 34)
     compatibility("compatibility-alarms", 22, 8, 35)
+    compatibility("compatibility-review", 23, 8, 36)
     data = dict(evidenceVersion=1, placement=placement(), directory=access(), owners=owners(), delivery=delivery(),
                 handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility(),
                 pythonMcp=connectors(), jointReview=workload(), routing=routing(), retirement=retirement(), alarms=alarms(),

@@ -27,6 +27,7 @@ GROUPS = [
     ]),
     ("Scale and operate", [
         ("geometry", "Geometry and capacity", "geometry.md"), ("lab", "Placement lab", None),
+        ("fleet", "Fleet budgets", "fleet.md"),
         ("owners", "Physical owners", "owners.md"), ("operations", "Pilot and operations", "operations.md"),
     ]),
     ("Reference", [
@@ -97,6 +98,8 @@ def chapter(key, path, assets):
         soup.find("pre").replace_with(html(read(HERE / "save.html")))
     if key == "geometry":
         soup.find("p").insert_after(html('<p class="screen"><a href="#lab">Try your own record in the placement lab →</a></p>'))
+    if key == "fleet":
+        soup.find("p").insert_after(html('<p class="screen"><a href="#lab--rolling">Compare rollout timing in the placement lab →</a></p>'))
     if key == "protocol":
         soup.find("p").insert_after(html('<p class="screen"><a href="#data~interop.json">Inspect the wire examples →</a></p>'))
     for h in soup.find_all(["h2", "h3"]):
