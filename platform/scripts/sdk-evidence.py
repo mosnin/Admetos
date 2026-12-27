@@ -1019,7 +1019,8 @@ def compatibility(name="compatibility-history-light", additions=29, canonical=10
           "separate installations")
     # The earlier builds reordered enum properties in declarations for two event maps.
     changes = [] if name in ("compatibility-discovery", "compatibility-model",
-                             "compatibility-history", "compatibility-history-light", "compatibility-stdio", "compatibility-modern-control", "compatibility-modern", "compatibility-negotiation", "compatibility-ranges") else [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]]
+                             "compatibility-history", "compatibility-history-light", "compatibility-stdio", "compatibility-modern-control", "compatibility-modern", "compatibility-negotiation", "compatibility-ranges",
+                             "compatibility-growth", "compatibility-intervals", "compatibility-intervals-light") else [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]]
     check(r["changedDeclarations"] == changes, "changed declarations")
     check(r["examples"] == dict(urn=11, hash=8, canonical=canonical, manifest=2, event=2, trace=5, publish=14),
           "observations")
@@ -1032,7 +1033,7 @@ def bundles():
     inspected = set()
     for name in ("bundles", "bundles-offline", "bundles-compact", "bundles-position", "bundles-review", "bundles-fleet",
                  "bundles-discovery", "bundles-model", "bundles-history-control", "bundles-history", "bundles-stdio",
-                 "bundles-modern-control", "bundles-modern", "bundles-ranges"):
+                 "bundles-modern-control", "bundles-modern", "bundles-ranges", "bundles-growth", "bundles-intervals", "bundles-intervals-light"):
         inspected.add(name)
         r = load(name)
         check((r["esbuild"], r["platform"], r["target"]) == ("0.28.2", "browser", "es2022"), "bundle toolchain")
@@ -1140,8 +1141,12 @@ def main():
     compatibility("compatibility-modern-control", 31, 10, 40)
     compatibility("compatibility-modern", 31, 10, 41)
     compatibility("compatibility-negotiation", 32, 10, 41)
-    data = dict(evidenceVersion=1, placement=placement(), directory=access(), owners=owners(), delivery=delivery(),
-                handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility("compatibility-ranges", 32, 10, 42),
+    compatibility("compatibility-ranges", 32, 10, 42)
+    compatibility("compatibility-growth", 32, 10, 42)
+    compatibility("compatibility-intervals", 39, 10, 42)
+    ranges = runpy.run_path(str(HERE / "sdk-range-evidence.py"))["review"]()
+    data = dict(evidenceVersion=1, placement=placement(), ranges=ranges, directory=access(), owners=owners(), delivery=delivery(),
+                handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility("compatibility-intervals-light", 39, 10, 42),
                 generatedImports=starter_bundles(),
                 pythonMcp=connectors(), localClients=local_clients(), negotiation=negotiation(), jointReview=workload(), routing=routing(), retirement=retirement(), alarms=alarms(),
                 applicationReview=application_review(), fleet=fleet(), history=layout_history(), discovery=discovery(), publication=publication())
@@ -1151,7 +1156,7 @@ def main():
         check(path.read_text() == output, "summary drift")
     else:
         path.write_text(output)
-    print("Verified three SDK censuses, independent counts, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, six capacity histories, workspace discovery, 136 SQLite publication runs, membership, physical subdivision, browser bundles, four languages, compatibility, two Python HTTP clients, 42 stdio sessions, 384 transcript reads, nine protocol selections, 56 validator outcomes, nine delivery trials, six receipt bindings and four paired trials.")
+    print("Verified three SDK censuses, independent counts, ordered ranges, interval pressure, copy schedules, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, six capacity histories, workspace discovery, 136 SQLite publication runs, membership, physical subdivision, browser bundles, four languages, compatibility, two Python HTTP clients, 42 stdio sessions, 384 transcript reads, nine protocol selections, 56 validator outcomes, nine delivery trials, six receipt bindings and four paired trials.")
 
 
 if __name__ == "__main__":
