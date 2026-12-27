@@ -17,6 +17,8 @@ export {
   minimizeRangePeak, type PeakReview, type RangeEvidence, type RangeRank, type WeightRun,
 } from "./range-peak.js";
 
+export { rangeAdmission, type RangeBudget, type RangeGate, type RangeRegroup } from "./range-gate.js";
+
 export interface HomeLoad extends RangeLoad { readonly home: number }
 
 export interface RangePlan {

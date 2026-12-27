@@ -3,7 +3,7 @@ import { IDEMPOTENCY_META, IF_MATCH_META, RECEIPT_ID_HEADER } from "@admetos/con
 import { defineApp, routeApp, serveApp, ToolRefusal, type Handlers, type ToolContext } from "@admetos/sdk/app";
 import { appAudience } from "@admetos/sdk/auth";
 import { address, admission, geometry, homeName, homeOf, type RecordAddress } from "@admetos/sdk/geometry";
-import { rangeDirectory } from "@admetos/sdk/ranges";
+import { rangeAdmission, rangeDirectory } from "@admetos/sdk/ranges";
 import { openFleetGate, reviewFleet, type FleetWindow } from "@admetos/sdk/fleet";
 import { mockIssuer, TEST_ORG, type MockIssuer } from "../src/issuer.js";
 import { rateLimitedResponseProblems } from "../src/ratelimit.js";
@@ -285,4 +285,49 @@ it("rejects a ticket for a different record even when it refers to the same logi
   expect((await ingress.fetch(request("tools/call","write",agent,a))).status).toBe(403);
   expect(routes).toBe(0);
   expect(gate.stats().active).toBe(0);
+});
+
+it("retains interval pressure after client abort and preserves the existing throttle envelope", async () => {
+  const org = "org_example1", left = "urn:admetos:demo:profile:3642", right = "urn:admetos:demo:profile:6899";
+  const agent = await issuer.agentToken({ audience:appAudience("demo"), scope:"context:write", org });
+  const partition = { rangeVersion:1 as const, appId:"demo", prefix:"", boundaries:[address(org,right)] };
+  const base = admission({ total:3, perWorkspace:3, perCell:2 });
+  const gate = rangeAdmission(base,{revision:1,partition,limits:[1,1]});
+  let start!: () => void, finish!: () => void;
+  const running = new Promise<void>(resolve=>{ start=resolve; });
+  const done = new Promise<void>(resolve=>{ finish=resolve; });
+  const calls: string[] = [];
+  const handlers = tools(async ctx=>{
+    calls.push(ctx.route.subject);
+    if (ctx.route.subject===left) {
+      start();
+      await done;
+    }
+    return {version:1};
+  });
+  const service=serveApp(app,{...auth(),admission:gate,handlers});
+  function editing(subject: string) {
+    const req=request("tools/call","write",agent,subject);
+    req.headers.delete("admetos-internal-route");
+    return req;
+  }
+  const abort = new AbortController();
+  const result = service.fetch(new Request(editing(left),{signal:abort.signal}));
+  try {
+    await Promise.race([running,result.then(r=>{throw Error("Unexpected response "+r.status);})]);
+    abort.abort();
+    expect((await result).status).toBe(504);
+    expect(gate.stats().byPosition).toEqual([1,0]);
+    expect(gate.regroup(1,{revision:2,partition,limits:[0,1]}).kind).toBe("hold");
+    const denied = await service.fetch(editing(left));
+    expect(await rateLimitedResponseProblems(denied.clone())).toEqual([]);
+    expect(await denied.json()).toMatchObject({id:17,error:{code:-32029}});
+    expect((await service.fetch(editing(right))).status).toBe(200);
+    expect(calls).toEqual([left,right]);
+    expect(base.stats().active).toBe(1);
+  } finally {
+    finish();
+  }
+  await expect.poll(()=>gate.stats().active).toBe(0);
+  expect(base.stats().active).toBe(0);
 });

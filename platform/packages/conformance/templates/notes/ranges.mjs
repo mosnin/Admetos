@@ -9,8 +9,8 @@ import { formatUrn, RecordReceipt } from "@admetos/contracts";
 import { mockIssuer, recordingBus, TEST_AGENT, TEST_ORG } from "@admetos/conformance";
 import { routeApp, serveApp } from "@admetos/sdk/app";
 import { appAudience } from "@admetos/sdk/auth";
-import { address } from "@admetos/sdk/geometry";
-import { minimizeRangePeak, rangeSurvey } from "@admetos/sdk/ranges";
+import { address, admission } from "@admetos/sdk/geometry";
+import { minimizeRangePeak, rangeAdmission, rangeSurvey } from "@admetos/sdk/ranges";
 import { initializeOwner, openWriter, OwnerUnavailable, splitRange, writerDecision, writerIndex } from "@admetos/sdk/owners";
 import { memoryStore } from "@admetos/sdk/storage";
 import { notes } from "./dist/contract.js";
@@ -143,9 +143,12 @@ try {
     services.set(leaf.ownerId,service(store,p=>index.locate(p).ownerId===leaf.ownerId));
   }
   assert.notEqual(index.locate(a).ownerId,index.locate(b).ownerId);
+  // Independent local limits. A reviewed budget never moves storage.
+  const base = admission({ total:8, perWorkspace:4, perCell:8 });
+  const pressure = rangeAdmission(base,{ revision:1, partition:bound, limits:[4,4] });
   let sent=0;
   const after = routeApp(notes,{
-    ...verification,authorize:authorize(directory),
+    ...verification,admission:pressure,authorize:authorize(directory),
     ownerFor(p) { sent++; return services.get(index.locate(p).ownerId); },
   });
   const denied = await issuer.agentToken({...auth,org:orgs[0],agent:{id:"agt_other0002",name:"Other"}});
@@ -170,6 +173,8 @@ try {
     assert.equal(publisher.nextAttemptAt(),undefined);
   }
   assert.equal(bus.sent.length,3);
+  assert.equal(pressure.stats().active,0);
+  assert.equal(base.stats().active,0);
   assert.deepEqual(bus.stored.map(e=>e.id).sort(),[added.eventId,...work.map(w=>w.receipt.eventId)].sort());
   console.log("One shared home, two workspaces and two writers. Both receipts survived. All three events arrived.");
 } finally {
