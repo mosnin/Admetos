@@ -1,5 +1,6 @@
-import { serveApp, withEtag, type AccessRequest, type VerifierOptions } from "@admetos/sdk/app";
-import { records } from "@admetos/sdk/records";
+import type { OwnerAlarms } from "@admetos/sdk/alarms";
+import { serveApp, withEtag, type AccessRequest, type Handlers, type VerifierOptions } from "@admetos/sdk/app";
+import { records, type RecordOptions } from "@admetos/sdk/records";
 import { lifecycle, type Enrollment } from "@admetos/sdk/lifecycle";
 import { webhookInbox, type InboxOptions } from "@admetos/sdk/inbox";
 import { outbox, type OutboxOptions } from "@admetos/sdk/outbox";
@@ -19,6 +20,8 @@ export function enrollMember(tx: Transaction, entry: Enrollment, displayName?: s
 
 export interface Host extends VerifierOptions {
   store: AtomicStore;
+  /** One coordinator shared by the authenticated webhook and tool handlers on this store. */
+  alarms?: OwnerAlarms;
   /** Optional. Only prepared saves become eligible for explicit receipt cleanup. */
   retainPreparedForMs?: number;
   /** Used to replay delivery scenarios in the offline suite. Leave unset in a running service. */
@@ -29,13 +32,37 @@ export interface Host extends VerifierOptions {
   permit(tx: StoreReader, request: AccessRequest): boolean;
 }
 
-export function createService({ store, now, lookup, permit, retainPreparedForMs, ...auth }: Host) {
+type HandlerHost = Pick<Host, "store" | "now" | "retainPreparedForMs" | "alarms"> & {
+  current: RecordOptions<typeof Note>["current"];
+};
+
+export function noteHandlers({ store, now, retainPreparedForMs, alarms, current }: HandlerHost): Handlers<typeof notes.tools> {
+  const db = records({
+    app: notes, kind: "note", schema: Note, schemaVersion: 1,
+    store, now, current, event: "changed", retainPreparedForMs,
+  });
+  return {
+    async get(ctx, input) {
+      const { etag, ...snapshot } = input.prepare ? await db.prepare(ctx) : db.read(ctx);
+      return withEtag(snapshot, etag);
+    },
+    save(ctx, input) {
+      const save = () => db.change(ctx, input.version, input.value);
+      return alarms ? alarms.protect(save) : save();
+    },
+    receipt(ctx, input) {
+      return { receipt: db.receipt(ctx, input.requestId) };
+    },
+  };
+}
+
+export function createService({ store, alarms, now, lookup, permit, retainPreparedForMs, ...auth }: Host) {
   const access = (tx: StoreReader, request: AccessRequest) => {
     const grant = registry.authorize(tx, request);
     return grant && permit(tx, request) === true ? grant : null;
   };
   const inbox = webhookInbox({
-    store, manifest: notes.manifest, endpoint: webhook, lookup,
+    store, alarms, manifest: notes.manifest, endpoint: webhook, lookup,
     current: (tx, org) => registry.grant(tx, org, "events:subscribe"),
     apply(tx, event) {
       const notice = registry.apply(tx, event);
@@ -45,25 +72,10 @@ export function createService({ store, now, lookup, permit, retainPreparedForMs,
       }
     },
   });
-  const db = records({
-    app: notes, kind: "note", schema: Note, schemaVersion: 1,
-    store, now, current: access, event: "changed", retainPreparedForMs,
-  });
   const service = serveApp(notes, {
     ...auth,
     authorize: (request) => store.transaction((tx) => access(tx, request)),
-    handlers: {
-      async get(ctx, input) {
-        const { etag, ...snapshot } = input.prepare ? await db.prepare(ctx) : db.read(ctx);
-        return withEtag(snapshot, etag);
-      },
-      save(ctx, input) {
-        return db.change(ctx, input.version, input.value);
-      },
-      receipt(ctx, input) {
-        return { receipt: db.receipt(ctx, input.requestId) };
-      },
-    },
+    handlers: noteHandlers({ store, now, current: access, alarms, retainPreparedForMs }),
   });
   return {
     ...service,

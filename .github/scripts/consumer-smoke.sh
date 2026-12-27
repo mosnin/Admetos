@@ -85,7 +85,7 @@ npm test
 node --input-type=module - "$guide" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-for (const [name, count] of [["quickstart", 5], ["geometry", 4], ["operations", 1], ["owners", 3]]) {
+for (const [name, count] of [["quickstart", 5], ["geometry", 5], ["operations", 2], ["owners", 3]]) {
   const doc = readFileSync(process.argv[2] + "/" + name + ".md", "utf8");
   const examples = [...doc.matchAll(/^```ts\n([\s\S]*?)^```$/gm)];
   assert(examples.length >= count, "Missing examples in " + name);

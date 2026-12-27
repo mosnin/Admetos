@@ -43,26 +43,88 @@ The following checked example uses the same store for the example login and appl
 
 ```ts
 import type { Outbox } from "@admetos/sdk/outbox";
+import { retireReceipts } from "@admetos/sdk/records";
+import { notes } from "./contract.js";
 import type { signIn } from "@admetos/sdk/signin";
 import type { AtomicStore } from "@admetos/sdk/storage";
 import { registry } from "./server.js";
 
 export async function maintainOwner(
   store: AtomicStore, login: ReturnType<typeof signIn>,
-  publisher: Outbox, signal: AbortSignal,
+  publisher: Outbox, signal: AbortSignal, retirementApproved = false,
 ) {
   const expired = login.clearExpired(50);
   const erased = store.transaction(tx => registry.eraseReceipts(tx, 50));
+  const retired = retirementApproved
+    ? retireReceipts({ appId: notes.manifest.id, store, limit: 50 })
+    : { deleted: 0, more: false };
   const report = await publisher.drain({ limit: 5, signal });
   const nextPublish = publisher.nextAttemptAt();
   return {
-    expired, erased, report, nextPublish,
-    continueCleanup: expired === 50 || erased.more,
+    expired, erased, retired, report, nextPublish,
+    continueCleanup: expired === 50 || erased.more || retired.more,
   };
 }
 ```
 
-Persist a near-term wake when `continueCleanup` is true. Respect `nextPublish` even after a timeout. An empty pass cannot rule out a new write arriving after the check. A periodic sweep or a wake committed with the new work closes the scheduling gap. Test process loss between the owner commit and scheduling. The SDK does not run an always-on scheduler.
+With a periodic scheduler, repeat promptly while `continueCleanup` is true. Respect `nextPublish` even after a timeout. An empty pass cannot rule out a write arriving just after the check. Starting a timer only after commit can also strand a job on process loss. The SDK supplies a coordinator for the single-actor case below. The host supplies durable execution.
+
+## One alarm for an active owner
+
+Use `@admetos/sdk/alarms` when a single actor owns the store, a durable replaceable timer and **all** writes to that timer. Construct the coordinator once per actor instance. In a SQLite-backed Durable Object pass `durableObjectStore(state.storage)` and `timer: state.storage`. Leave default durability on. The Field Notes starter's `src/owner.ts` shows a private record actor behind `routeApp`. Its `fetch` handler verifies the caller and binding again. Keep maintenance and operator functions off public routes.
+
+This example extends the preceding pass on one actor. It includes pending sign-ins for one callback binding. A separate login service should schedule those on its own store. Keep startup read-only until an explicit import or repair. Calling `repair()` unconditionally in the constructor can interfere with a firing alarm.
+
+```ts
+import { ownerAlarms, type AlarmPort } from "@admetos/sdk/alarms";
+import { createService, type Host } from "./server.js";
+
+export function scheduledService(
+  host: Omit<Host, "alarms">, timer: AlarmPort, login: ReturnType<typeof signIn>,
+  publisher: Outbox, retirementApproved = false,
+) {
+  const alarms = ownerAlarms({
+    appId: notes.manifest.id, store: host.store, timer,
+    includeRetirement: retirementApproved,
+    additional: login.nextExpiry,
+  });
+  const service = createService({ ...host, alarms });
+  return {
+    fetch: service.fetch,
+    beginLogin: () => alarms.protect(() => login.begin()),
+    alarm: () => alarms.wake(() => maintainOwner(
+      host.store, login, publisher, AbortSignal.timeout(25_000), retirementApproved,
+    )),
+    repair: alarms.repair,
+    redrive: (org: string, id: string) =>
+      alarms.protect(() => publisher.redrive(org, id)),
+  };
+}
+```
+
+Await `alarm()` in the runtime handler. Apply ingress limits before starting a login. Authorize each operator before repair or redrive. Attach the same coordinator to every producer. The generated `createService` covers saves inside authenticated tool handlers and gives `webhookInbox` the guard for verified deliveries. Wrap other changes that enqueue or move work in `protect`, including erasure triggered by reconciliation. Never put a network call in a storage transaction.
+
+| Observation | What a host can conclude |
+|---|---|
+| `AlarmError` with phase `busy` or `arm` | This wrapper did not enter the callback. Apply backpressure. A previous attempt can still have committed. |
+| Callback error | A change may have happened. The original error propagates. Preserve the alarm and reconcile against the original receipt or inbox entry. |
+| Phase `settle` | The callback returned. Timer reconciliation failed. Treat effects as possible, check the timer and repair the owner. Never issue a replacement write from this error. |
+| Phase `repair` | No reliable conclusion about the timer. Alert, inspect delivery and retry the private repair. |
+
+Before a callback, the coordinator confirms an alarm at most `recoveryMs` ahead, default 30 seconds and maximum one day. It keeps an earlier wake. A firing handler installs cover again because the runtime can report no future alarm during delivery. The coordinator serializes timer changes and a bounded local read. Application work and publication may overlap. It admits at most `maxActive` producers, including waiters, default 64 and maximum 4,096. One handler slot is separate.
+
+After success the next wake follows the earliest local pending publication, erasure, approved retirement or optional synchronous `additional` deadline. Due work yields up to `yieldMs` before another page, default one second or the recovery interval if shorter. A ready queue retains a nearer wake under pressure. An empty pass keeps cover while a producer is active and cancels the timer once idle. `next()` observes queue deadlines only. It does not include in-flight work, dead letters or the host's timer.
+
+**Delivery assumptions.** The host must preserve a confirmed alarm or its replacement across a failed write, and complete or retry an invocation once it takes the timer. Cloudflare documents a finite retry budget. No SDK code runs after the host loses the last wake. Monitor overdue work and failed invocations independently. Retain a way to address affected owners for repair, including owners whose only producer stopped during cutover. After a move, fence the old writer and timer, validate every destination and run `repair()` on each before opening traffic. Reconcile all affected owners from a trusted inventory after a gap in host evidence. Keep a periodic scheduler for stores with multiple writers or without this runtime contract.
+
+### Before retiring prepared receipts
+
+The [prepared operation](protocol.md) is an optional irreversible storage decision. Default to retained evidence. Establish who can authorize retirement, recovery and audit requirements, a retention period longer than the promised reconciliation window, and any required archive. Review the loss of proof separately from prevention of repeated changes.
+
+1. Reserve `adm.r1.` for these keys. Check old product key conventions. Fence every writer and restore image that lacks the position check before using the reserved format. Update the physical mover before writing scheduled rows. A historical process with direct write access can invalidate the rule.
+2. Keep a unique lifetime for every fresh installation. Never lower a record version or discard a deletion marker in that lifetime. A restore to an earlier position can make an old command valid again. Keep writers stopped until the authoritative log has restored the high-water marks and pending work, or cut over to a distinct lifetime under an explicit recovery plan.
+3. Configure `retainPreparedForMs` privately. Schedule periodic `retireReceipts` on each owner only when approved. Advance through 1–500 receipts per call. A person's operation already uses an erasure index, so a separate pointer carries the deadline. An agent's operation carries its own deadline. The current record must exist at or beyond the committed version. An inconsistent page rolls back. Stop and reconcile instead of skipping a damaged row.
+4. Measure clock error, queue lag, free space and recovery requests. A fast clock can remove proof too soon. A stopped scheduler leaves a growing backlog. Stop the scheduler to suspend normal retirement. Removing the setting only prevents new schedules. An explicit erasure still takes priority. Keep caller attempts and pending events separate. A store's free pages, backup copies and retained product state require their own procedures.
 
 ### Delivery and redrive
 
@@ -70,7 +132,7 @@ The default drain handles up to 25 events, one per attempt. Each row has an 11-m
 
 When measurements justify sharing requests, try `publisher.drain({ limit: 100, batchSize: 16, signal })`. Both limits count events and accept 1–100. The second is an upper bound on adjacent compatible rows. The publisher mints one token for each group and discards it. It never merges queues from separate owners or skips an incompatible row to fill a group. Look for a reduction in token and publish calls alongside the same event count. Track the oldest pending age, dead letters, operator workload and the impact of simultaneous retries on the bus. A rejected group can hold otherwise healthy events. Keep the one-event default when isolation matters more. A redrive always goes alone.
 
-A successful bus acknowledgement must name every expected event exactly once in request order. After success the publisher deletes the payload row while retaining the event id in the operation receipt. On a lost acknowledgement it keeps the event identity. Local acceptance and subscriber completion remain separate. The platform classifies some refusals as permanent, including 403 and a 429 with `unlinked_budget`. Inspect `deadLetters(orgId)` as an authorized operator, repair the cause, reconcile the receiver and use `redrive(orgId,eventId)` only with current authority. A grant change can require stopping permanently. Never manufacture a new event id to escape the dead-letter state.
+A successful bus acknowledgement must name every expected event exactly once in request order. After success the publisher deletes the payload row while leaving any surviving operation receipt unchanged. On a lost acknowledgement it keeps the event identity. Local acceptance and subscriber completion remain separate. The platform classifies some refusals as permanent, including 403 and a 429 with `unlinked_budget`. Inspect `deadLetters(orgId)` as an authorized operator, repair the cause, reconcile the receiver and use `redrive(orgId,eventId)` only with current authority. A grant change can require stopping permanently. Never manufacture a new event id to escape the dead-letter state.
 
 ## Observe and intervene
 
@@ -80,6 +142,7 @@ Use `onRequest` for client request metrics and the existing SDK tracing, logging
 |---|---|---|
 | Invalid, refused and indeterminate outcomes by broad reason, service and principal kind | Grant state, token scope and expiry, decision references, rate limits and dependency health | Withhold unclear effects. Reconcile the original key. Never redeliver a tool POST automatically. |
 | Caller intentions without an answer, oldest unresolved time and receipt discrepancies | Compare the original full scope and expected digest with the authenticated owner's response | Isolate discrepancies. An absent receipt can mean an unreceived request, loss of access, pending work or a missing record. Require a new business decision to supersede it. |
+| Alarm arm and settlement failures, handler duration, overdue age and remaining host retries | Inspect owner delivery, pending leases, expired state and the last confirmed timer. Repair privately after checking writer identity. |
 | Withdrawal lag, key age, missing membership versions, lease expiry and directory holds | Authoritative roster, subscription health, retired keys and clock offset on each owner | Suspend the affected scope and refresh from an authenticated source. Do not extend an expired copy locally. |
 | Queued age, claim expiry, dead-letter counts, duplicate rate and recipient lag | Scheduled wake, machine grant, bus acknowledgement, event identity and subscription health | Reconcile the receiver before authorized redrive. Do not change an event's actor to obtain delivery. |
 | Request latency, writer lock duration, concurrency, denial reason and CPU | Compare saturation by process, workspace, cell and home. Look at the top few in a restricted sample. | Shed optional work at the bottleneck. Protect control traffic. Split only when multiple independent homes are responsible. |

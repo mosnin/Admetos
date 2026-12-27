@@ -15,6 +15,7 @@ For a working app, start with the [Field Notes quickstart](../../docs/sdk/v1/qui
 | `/lifecycle` | Maintain current installation and enrollment. Enforce product-specific access in addition to the registry. |
 | `/storage` · `/records` | Commit one ordered record with receipt and outbox. Use `commitLog` in a separate trusted caller to recover uncertain replies. |
 | `/outbox` · `/inbox` | Publish on a durable schedule and apply verified deliveries atomically at the consumer. |
+| `/alarms` | Cover local producers with one durable timer per active actor. Use `wake` for bounded maintenance and `repair` after a move. The host must deliver alarms and monitor exhausted retries. |
 | `/owners` | Initialize, verify and subdivide a dedicated SQLite record writer during a maintenance window. |
 | `/geometry` · `/capacity` · `/layouts` | Choose a permanent address, review resource ceilings across disjoint ranges, check admission and retain reviewed changes. |
 
@@ -31,6 +32,12 @@ console.log(homeName(before.home), after.home === before.home); // same owner ad
 Use the full workspace and URN at storage and authorization boundaries. Many records share a home. A split changes local load control. Moving a physical writer requires a separate migration.
 
 Existing helpers remain available for events (`/events`), webhook signing (`/webhooks`), realtime (`/realtime`), manifests (`/manifest`), records and links (`/objects`), the outbound URL guard (`/ssrf`), traces (`/trace`), agent administration (`/agents`) and other platform services.
+
+## Record evidence
+
+A normal record operation retains its receipt. Use `collection.prepare(ctx)` in an authorized read to obtain a unique `operationKey` with the version and value. The key binds one caller, grant and record position. Keep it stable across the entire operation. Setting `retainPreparedForMs` on `records` schedules only these receipts. A trusted maintenance task may use `retireReceipts` to remove eligible evidence in bounded pages.
+
+Reserve the `adm.r1.` prefix. Every writer must enforce its binding even if cleanup is later disabled. Preserve increasing versions across deletion, fresh installation lifetimes and the durable caller log. Never roll back to a writer without this check. An absent receipt still leaves the outcome unresolved. Review the [operating rules](../../docs/sdk/v1/operations.md) before enabling cleanup.
 
 ## Upgrading
 

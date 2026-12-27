@@ -110,6 +110,20 @@ reach SdkCommit SdkCommit.cfg NoOldWork
 reach SdkCommit SdkCommit.cfg NoReversal
 reach SdkCommit SdkCommit.cfg NoLostPair
 
+check SdkWake SdkWake.cfg pass
+check SdkWake SdkWake_fair.cfg pass
+check SdkWake SdkWake_post.cfg violate:Covered
+check SdkWake SdkWake_active.cfg violate:Covered
+check SdkWake SdkWake_stale.cfg violate:Covered
+check SdkWake SdkWake_ignore.cfg violate:Covered
+check SdkWake SdkWake_delay.cfg violate:Earlier
+check SdkWake SdkWake_abandon.cfg violate:Covered
+reach SdkWake SdkWake.cfg NoOverlap
+reach SdkWake SdkWake.cfg NoMidRead
+reach SdkWake SdkWake.cfg NoInterruption
+reach SdkWake SdkWake.cfg NoEarlyReturn
+reach SdkWake SdkWake.cfg NoLostResponse
+
 if [ "$failures" -gt 0 ]; then
   echo "$failures TLC check(s) did not come out as expected" >&2
   exit 1

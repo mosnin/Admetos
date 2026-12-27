@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Test protocols](experiments.md) · [Operations](operations.md) · [Machine-readable results](evidence/summary.json)
 
-**26 December 2026 · preview 0.9.0 · Linux x64.** The strongest scale result is a complete placement census of one billion synthetic profiles in a single workspace. The strongest persistence result is a four-writer SQLite trial with interruption, replay and revocation controls. The strongest integration result is an in-process installation using the real Admetos services and an independent, restartable Workers fixture. They answer different questions.
+**27 December 2026 · preview 0.9.0 · Linux x64.** The strongest scale result is a complete placement census of one billion synthetic profiles in a single workspace. The strongest persistence result is a four-writer SQLite trial with interruption, replay and revocation controls. The strongest integration result is an in-process installation using the real Admetos services and an independent, restartable Workers fixture. They answer different questions.
 
 ## Where the billion goes
 
@@ -91,6 +91,21 @@ Across independent writes, duplicate deliveries and version races there were **2
 
 The [pre-binding trial](evidence/owners-before-intent.json), [bound-receipt trial](evidence/owners-linux-x64.json) and [first indexed trial](evidence/owners-indexed-linux-x64.json) preserve the development sequence. The first indexed measurement overlapped other compilation. The row checker was corrected to count the newly added erasure index separately from queued events. The paired trials use the corrected checker.
 
+### How much space can bounded retention save?
+
+The [Node 22](evidence/retirement-node22.json) and [Node 24](evidence/retirement-node24.json) installations each made 8,192 changes to 32 records under four policies. People made half the changes and agents the other half. The test used SQLite 3.54.1, 4,096-byte pages, rollback journals, full synchronous commits, no automatic vacuum and no outbox. The synthetic clock advanced one millisecond per change. Scheduled evidence was eligible after 1,024 clock ticks. The rolling case swept every 128 changes in pages of up to 128. These intervals exercise the algorithm and carry no recommendation for production.
+
+| Policy | Peak active operations | Payload after writes, bytes | File after writes, bytes | File after offline compaction, bytes |
+|---|---:|---:|---:|---:|
+| Ordinary 32-character keys | 8,192 | 6,173,238 | 9,129,984 | 7,622,656 |
+| Prepared, no deadline | 8,192 | 6,763,062 | 10,579,968 | 8,839,168 |
+| Prepared, delayed cleanup | 8,192 | 8,408,374 | 15,482,880 | 20,480 |
+| Prepared, rolling cleanup | 1,152 | 1,055,894 | 2,248,704 | 20,480 |
+
+Payload counts UTF-8 keys, values and queue names. It excludes SQLite overhead, the indexed timestamp column and file slack. The rolling case ended its write phase with 1,024 receipts and 512 extra pointers for people. Delaying maintenance cost more than permanent receipts on this trace. The second phase reopened each file and drained all eligible rows. Both scheduled cases retained exactly 32 records at version 256 and 5,046 payload bytes. **Neither file shrank after deletion.** The last column follows a separate offline `VACUUM`. Production owners must independently review locks, workspace, backups and erasure obligations.
+
+On each run Python reconstructs the lengths and ordered record digest from the input schedule. The two runtimes matched on every count and file size. On each scheduled file, all 33 sampled replays and all 33 attempts to reuse a key at the current position failed. Both permanent variants recovered the original 33 receipts. Separate tests exercise publication, identity changes, cancellation, controlled erasure, an interrupted page, a missing record and a physical split with prepared operations. The storage experiment excludes caller attempts, policy, subscriptions, backup retention, delayed first use and external effects.
+
 ## A real physical subdivision
 
 The [handoff run](evidence/handoff-linux-x64.json) began with a dedicated file and five records, grew to 4,102 records, committed a deletion and retained one refused notification. The source contained 4,103 operations, 4,103 queued or dead events and five local access rows. The test stopped a separate process with `SIGKILL` after staging both destinations. It interrupted another run immediately after the engine reported commit, before an application reply. The parent reopened all files and ran SQLite integrity checks.
@@ -118,6 +133,38 @@ The one-workspace, one-owner trial at width 100 used 41 token requests and 41 pu
 
 This count experiment used memory journals with sync disabled, skipped service latency and did not measure durability or downstream work. In a separate integration, the actual in-process Events service accepted two versions, lost its first reply and accepted the retry with the same ids. It queued one fan-out per id. The conformance tests additionally cover incomplete and reordered responses, per-record withdrawal, expiry while another worker makes progress and isolated redrive.
 
+## How many owners have to wake?
+
+The [Node 22](evidence/alarms-node22.json) and [Node 24](evidence/alarms-node24.json) replays agree on every count. Each used the packed SDK and two separate experiments.
+
+**Interruption.** A parent reopened the same on-disk SQLite owner after four `SIGKILL` interruptions. WAL and `synchronous=FULL` were enabled. A test host persisted its one timer and delivery obligation, a test receiver recorded the event id, and the SDK used real record, receipt and outbox code. Each used separate local transactions. The clock advanced to the next deadline. Times below are logical offsets in seconds.
+
+| Stop immediately after | Time | Confirmed timer | Outstanding handler | Event due | Receiver submissions |
+|---|---:|---:|---|---:|---:|
+| Record commit, before scheduling finishes | 0 | 30 | No | 0 | 0 |
+| Host takes the alarm, before the handler | 30 | None | Yes | 0 | 0 |
+| Receiver accepts, before local acknowledgement | 30 | 60 | Yes | 120 | 1 |
+| Settlement commits, before handler return | 120 | 150 | Yes | None | 2 |
+| Final recovery | 120 | None | No | None | 2 |
+
+The first retry saw the outstanding lease and sent nothing. At expiry it submitted the same event id a second time. One record version and its receipt survived all four stops. A fifth stop on a separate, unguarded writer left a due event with neither timer nor handler. Private `repair()` restored delivery. This checks local process loss. It assumes the host can preserve or retry each invocation, duplicate receiver submissions can be reconciled by id and the storage survives. It does not simulate a power failure or prove delivery by any external service.
+
+**Sparse bursts.** Each row starts with only the named profiles. Jobs all arrive before the first firing. Compare three different fixed physical bindings for the same addresses. In-memory SQLite was emptied between independent actors. One custom indexed queue uses up to 32 jobs per wake, a ten-millisecond yield and a 30-second recovery guard. This isolates scheduling from record processing and network time.
+
+| Jobs and target profiles | Owner bits | Owners touched | Busiest owner, jobs | Wakeups | Most pages at one owner |
+|---|---:|---:|---:|---:|---:|
+| 5 on 5 | 0 | 1 | 5 | 1 | 1 |
+| 5 on 5 | 24 | 5 | 1 | 5 | 1 |
+| 65,536 on 65,536 | 0 | 1 | 65,536 | 2,048 | 2,048 |
+| 65,536 on 65,536 | 12 | 4,096 | 34 | 4,097 | 2 |
+| 65,536 on 65,536 | 24 | 65,406 | 2 | 65,406 | 1 |
+| 65,536 on 32 | 12 or 24 | 32 | 2,048 | 2,048 | 64 |
+| 65,536 on 1 | Any tested | 1 | 65,536 | 2,048 | 2,048 |
+
+Across all 12 cases, each job and each firing read the timer twice. Each owner set it once plus twice per page and cancelled once when idle. These counts are specific to a burst with no overlapping wake, errors or network work. The evidence checker independently reconstructs the address histograms, page counts and timer operations. A sparse trace activates only owners with work. A wider split can save serial pages but add many more timers. Changing an admission group alone cannot move a job.
+
+**Native runtime.** Miniflare ran the starter's private actor on SQLite-backed Durable Objects with a real alarm handler and a test publisher. Five saves, including a prepared key, caused six submissions in pages of at most four. A missing first acknowledgement repeated just that id. The timer returned to idle with no further tool call. The private observation endpoint returned 404 at ingress. Local emulation cannot establish provider availability, cost or alarm precision.
+
 ## Access and participation
 
 - [Membership experiment](evidence/directory-linux-x64.json). Five thousand people and five thousand agents each visited four of 64 record partitions. Each of the 40,000 checks matched the expected decision. There were 10,000 roster rows across 64 directory partitions, zero replicated membership rows at record owners and 129 installation rows including the source. The 640,000 full-replica figure is calculated. One principal repeated 1,000 times hit one home 1,000 times. Deployment still has to pay for the lookup, trusted roster updates, clock error, expiry and loss of availability.
@@ -135,9 +182,11 @@ Each client made nine tool calls across four sessions. After reading an empty no
 
 `specs/tla/SdkCommit.tla` explored 56,601 distinct states with the checked configuration. Removing the current-grant, version, operation-key, stable-owner or atomic-event guard gave the five intended counterexamples. Four reachability checks exercised races, old work, a reversal and a lost reply. The model describes a bounded state machine. It cannot certify the implementation or the scheduling and liveness of a production system.
 
-[Wire examples](interop.json) record structural and runtime verdicts separately. Seventeen of 43 cases have valid shape and fail the semantic check. Seven canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises the exported schemas on the same corpus. It does not implement every application policy. The [API inventory](api.json) includes all 34 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. A separate Node 20.20.2 run imported every entry and passed the compiled starter's 56 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
+`specs/tla/SdkWake.tla` explored 1,031 distinct states. It checks coverage across a single interruption and eventual quiescence separately. Progress requires finite work, fair execution, lease expiry and resumed delivery. Six negative controls remove the guard before entry, protection for overlapping producers, ordering of timer changes, visibility of erasure, preservation of an earlier timer or the runtime retry. Five reachability checks include an interrupted claim and a firing while a timer decision is outstanding.
 
-[Early bundle measurements](evidence/bundles.json) use esbuild 0.28.2 with a browser ES2022 target and the installed tarballs. The home calculation took 729 minified bytes. Routing, local admission and planning together took 5,953 bytes, 2,711 gzipped, without third-party sources. The gateway, app and agent surfaces took 490,850, 570,314 and 521,151 minified bytes respectively. The [offline kit measurement](evidence/bundles-offline.json) after staged admission and the lockfile install gave 748 bytes for `homeOf` and 6,369 for routing, 2,897 gzipped. The gateway, app and agent yielded 490,850, 571,557 and 521,117 minified bytes. The [compact router](evidence/bundles-compact.json) kept `homeOf` at 748 bytes. Routing reached 6,808 bytes, 3,086 gzipped, and the app reached 571,947. The other two imports were unchanged. These are isolated imports. Measure the actual application bundle before shipping.
+[Wire examples](interop.json) record structural and runtime verdicts separately. Seventeen of 47 cases have valid shape and fail the semantic check. Eight canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises the exported schemas on the same corpus. It does not implement every application policy. The [API inventory](api.json) includes all 34 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. A separate Node 20.20.2 run imported every entry and passed the compiled starter's 56 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
+
+[Early bundle measurements](evidence/bundles.json) use esbuild 0.28.2 with a browser ES2022 target and the installed tarballs. The home calculation took 729 minified bytes. Routing, local admission and planning together took 5,953 bytes, 2,711 gzipped, without third-party sources. The gateway, app and agent surfaces took 490,850, 570,314 and 521,151 minified bytes respectively. The [offline kit measurement](evidence/bundles-offline.json) after staged admission and the lockfile install gave 748 bytes for `homeOf` and 6,369 for routing, 2,897 gzipped. The gateway, app and agent yielded 490,850, 571,557 and 521,117 minified bytes. The [compact router](evidence/bundles-compact.json) kept `homeOf` at 748 bytes. Routing reached 6,808 bytes, 3,086 gzipped, and the app reached 571,947. The other two imports were unchanged. With [prepared keys](evidence/bundles-position.json), placement sizes stayed the same. The gateway, app and agent measured 491,120, 572,217 and 521,387 bytes respectively. These are isolated imports. Measure the actual application bundle before shipping.
 
 ## Reproduce
 
@@ -149,14 +198,17 @@ pnpm sdk:check
 pnpm typecheck
 pnpm test
 bash specs/tla/run.sh SdkCommit
+bash specs/tla/run.sh SdkWake
 bash scripts/sdk-geometry.sh > short.json
 bash scripts/sdk-directory.sh > directory.json
 bash scripts/sdk-delivery.sh > delivery.json
 bash scripts/sdk-handoff.sh > handoff.json
+bash scripts/sdk-retirement.sh > retirement.json
+bash scripts/sdk-alarms.sh > alarms.json
 bash scripts/sdk-owners.sh > owners.json
 ```
 
-`pnpm sdk:check` rebuilds the packages, checks the twelve schemas, declaration inventory, wire examples and independent vectors and recalculates the retained [summary](evidence/summary.json). It does not rerun the billion or the load tests. For an additional independent structural check install `jsonschema==4.26.0` in a Python environment, then run `python3 -IB scripts/sdk-schema-interop.py`. Pass a kit directory as the final argument to check the extracted files.
+`pnpm sdk:check` rebuilds the packages, checks the thirteen schemas, declaration inventory, wire examples and independent vectors and recalculates the retained [summary](evidence/summary.json). It does not rerun the billion or the load tests. For an additional independent structural check install `jsonschema==4.26.0` in a Python environment, then run `python3 -IB scripts/sdk-schema-interop.py`. Pass a kit directory as the final argument to check the extracted files.
 
 Use an otherwise idle host for comparisons. The independent census uses a little-endian machine and a C++17 compiler. Budget at least 1 GiB for the full SDK census, additional space for package builds and enough local storage for temporary databases. Keep each output separate.
 

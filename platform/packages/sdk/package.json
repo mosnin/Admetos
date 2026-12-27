@@ -44,6 +44,7 @@
     "./signin": "./src/signin.ts",
     "./capacity": "./src/capacity.ts",
     "./agent": "./src/agent.ts",
+    "./alarms": "./src/alarms.ts",
     "./layouts": "./src/layouts.ts"
   },
   "files": [
@@ -173,6 +174,10 @@
       "./agent": {
         "types": "./dist/agent.d.ts",
         "default": "./dist/agent.js"
+      },
+      "./alarms": {
+        "types": "./dist/alarms.d.ts",
+        "default": "./dist/alarms.js"
       },
       "./layouts": {
         "types": "./dist/layouts.d.ts",

@@ -208,3 +208,38 @@ assumption that one local transaction serializes the guards and writes.
 It does not check SQL, signature validation, fleet-wide propagation of a
 withdrawal or eventual event delivery. See [the SDK study](../../docs/sdk/v1/)
 for the corresponding implementation checks.
+
+## One alarm per active owner
+
+Run `bash specs/tla/run.sh SdkWake`. Two producers can each commit once, one
+for an event and one for erasure. An alarm handles one item per invocation.
+A claim can outlive a stopped publisher. The model splits the queue read
+from the asynchronous timer write and lets the host deliver or a producer
+commit between them. A single interruption can abandon volatile operations.
+The store, confirmed alarm and any already delivered invocation survive.
+The other producer can still start later.
+
+TLC checks 1,031 reachable states for typing, a confirmed alarm or runtime
+delivery for all outstanding work, and preservation of an earlier alarm
+when a producer starts. A second run checks eventual quiescence over the
+same states. That run assumes weak fairness for progress and lease expiry
+and strong fairness for producer turns. There are finitely many submissions,
+a stop is optional and can happen only once, and an attempt that reaches
+acknowledgement succeeds. A rank represents an earlier or later timer.
+There is no upper bound on elapsed time.
+
+| Removed condition | Failure required by the runner |
+|---|---|
+| Install a guard before entering producer code | A commit has no wake. |
+| Preserve a wake while another producer is active | An early alarm returns empty before a later commit. |
+| Serialize each timer read and its adjustment | An old deletion forgets a newer writer. |
+| Observe erasure alongside publication | Pending erasure can become invisible. |
+| Keep a nearer alarm on producer entry | An earlier deadline is delayed. |
+| Keep a delivery obligation through interruption | The owner can be left with outstanding work and no wake. |
+
+Five reachability checks exercise a writer during publication, a firing
+during settlement, an interrupted lease, an early handler return and a
+stop with both jobs outstanding. The model checks the protocol under the
+stated assumptions. It cannot establish them for a host. In particular
+platform retries can run out. See the [operations guide](../../docs/sdk/v1/operations.md)
+for repair, the executable SQLite stops and the local Workers check.
