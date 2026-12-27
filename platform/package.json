@@ -50,6 +50,7 @@
     "mcp:guides": "node integrations/mcp/guides.mjs --write",
     "mcp:clients": "node integrations/mcp/build.mjs",
     "mcp:clients:verify": "python3 -B integrations/mcp/verify.py",
+    "mcp:practice": "node integrations/mcp/practice/build.mjs",
     "mcp:stdio": "node integrations/mcp/stdio/build.mjs",
     "mcp:skills": "node integrations/mcp/install-skills.mjs",
     "mcp:check:browser": "MCP_BROWSER_TEST=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-permissions-browser.test.ts test/mcp-app.test.ts && MCP_BROWSER_TEST=1 node --test integrations/mcp/test/console.test.mjs",

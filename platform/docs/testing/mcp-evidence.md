@@ -795,3 +795,27 @@ done
 ```
 
 Separate six-process heap checks per implementation and corpus measured retained index growth after repeating the first query. Median growth changed from 3.948 to 3.946 MiB for 10,000 templated descriptions and from 8.574 to 8.652 MiB for unique descriptions. See [the retained heap procedure](#retained-search-index). These observations cover the index in isolation. For a deployment decision use the authenticated request and bundled Worker measurements too.
+
+## Offline discovery practice
+
+The [practice builder](../../integrations/mcp/practice/build.mjs) reconstructs the selected first-party service releases from [the listing fixtures](../../e2e/test/mcp-fixtures.ts) and verifies their pins. The [standalone test](../../e2e/test/mcp-practice.test.ts) builds into a fresh directory and checks the release ids and the six file checksums before driving the program over stdio. A change in the registration digest, listing digest, uniqueness of a pin or coverage of the service registry failed admission.
+
+| Sample selection | All effects | Read definitions |
+| --- | ---: | ---: |
+| Member | 110 | 51 |
+| Administrator | 121 | 54 |
+| Owner | 121 | 54 |
+| Agent | 113 | 51 |
+
+A legacy client opened a one-name selection, searched with schemas and fetched the selected definition. The stateless client negotiated `2026-07-28`, traversed every application for each role in pages of 11 and compared the complete set of names to the generated inventory. All 125 distinct definitions were inspected across the four roles. The server refused live product methods, status fields, role changes in tool arguments and use of an unavailable name. Unknown and duplicate selections failed startup. The two tools have separate practice names. They return sample metadata only.
+
+On Linux, separate frozen checkouts using Node 22.24.0 and 24.22.3 produced identical bytes for all seven files. The standalone program was 752,365 bytes, SHA-256 `4972438ea5c615f76f77543bf977b82fc85045533ebdb9ef576a99847914019d`. The five tests passed in both environments. These values identify this build. Recompute the digest after any release change, including a change to an embedded guide or the build toolchain.
+
+The numbers above assume the maximum declared scopes and recorded service fixtures. The [authenticated path](#authorized-request-path) uses a specific installation, connection, agent and signed grants. It returns fewer names. Neither result predicts a specific hosted workspace. The package contains **all** first-party fixture definitions and must be treated accordingly. See [the build and use instructions](../../integrations/mcp/practice/README.md).
+
+```sh
+pnpm --filter @admetos/e2e exec vitest run test/mcp-practice.test.ts
+out="$(mktemp -d)"
+pnpm mcp:practice --out "$out/practice"
+node "$out/practice/admetos-practice.mjs" --role agent --reads --summary
+```

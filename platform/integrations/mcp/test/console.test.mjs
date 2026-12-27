@@ -122,7 +122,7 @@ test("operator page embeds the real inventory and decisions with a locked-down c
   const data = JSON.parse(/id="source" type="application\/json">([^<]+)<\/script>/.exec(html)[1]);
   assert.deepEqual(data.settings, config);
   assert.equal(new Set(data.tools.map(t => t.name)).size, data.tools.length);
-  assert.ok(data.tools.length >= 125 && data.decisions.length >= 353);
+  assert.ok(data.tools.length >= 125 && data.decisions.length >= 360);
   const choices = data.tools.filter(t => t.readList);
   assert.ok(choices.length && choices.every(t => t.effect === "read" && !t.extra.includes("credential")));
   assert.ok(choices.some(t => t.name === "drive_list_files"));

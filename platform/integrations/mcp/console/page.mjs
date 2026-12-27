@@ -237,6 +237,7 @@ const areas = new Map([
   ["0143", "Grouped issuer work"],
   ["0144", "Guide release checks"],
   ["0145", "Exact search filters"],
+  ["0146", "Offline practice"],
 ]);
 options("area", areas);
 function decisions() {

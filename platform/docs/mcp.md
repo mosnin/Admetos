@@ -6,6 +6,7 @@ One workspace address connects an AI host to the products installed there. Accou
 
 | I need to… | Start here |
 | --- | --- |
+| Try discovery without a tenant or credentials | [Offline practice server](../integrations/mcp/practice/README.md) and [its dedicated agent skill](../integrations/mcp/practice/SKILL.md) |
 | Connect ChatGPT, Claude, Grok, Cursor, Gemini or another host | [Offline builder](../integrations/mcp/README.md#build-an-offline-toolkit) and [client packages](../integrations/mcp/README.md) |
 | Pick the permissions a host receives at sign-in | [Choose OAuth permissions](specs/mcp-permissions.md#choose-oauth-permissions) |
 | Let a team, person, client, key or agent use only selected tools | [Set permission limits in Accounts](specs/mcp-permissions.md) |
@@ -26,6 +27,8 @@ One workspace address connects an AI host to the products installed there. Accou
 | Verify, roll out or contain an incident | [Test guide](testing/mcp.md), [evidence and limits](testing/mcp-evidence.md), [release skill](../integrations/mcp/engineering/admetos-mcp-release/SKILL.md) and [runbook](runbooks/mcp.md) |
 
 ## A first session
+
+For an offline rehearsal with Node.js, run `pnpm mcp:practice --out /tmp/admetos-practice` from `platform`. Try `node /tmp/admetos-practice/admetos-practice.mjs --role member --reads --summary`, then connect the [practice server](../integrations/mcp/practice/README.md) through stdio. It contains the reviewed sample definitions. It cannot reach a workspace or run a product operation. The live names below are separate.
 
 Use `https://mcp.admetos.org/<workspace-slug>` or the exact resource URL the operator supplied. Confirm the issuer and workspace before connecting. The default address exposes ten tools. A host that requires individually named tools can use `/<workspace-slug>/all` on the same base and follow every `nextCursor`. Both addresses apply the same permissions.
 
@@ -166,6 +169,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D333–D337](adr/0143-mcp-discovery-work.md) | How can Accounts authorize six products without repeating signing lookups or audit statements? | [Issuer counts](testing/mcp-evidence.md#grouped-discovery-at-the-issuer) and [storage](../apps/accounts/src/audit.ts) |
 | [D338–D347](adr/0144-mcp-guide-releases.md) | How can teams package a new guide and verify that it matches the release? | [Product workflow](specs/mcp-product-guide.md#optional-product-instructions) and [guide evidence](testing/mcp-evidence.md#product-guide-reproduction) |
 | [D348–D353](adr/0145-mcp-search-filter.md) | Which comparisons can search skip without changing the rank or pages? | [Ranking tests](../e2e/test/mcp-ranking.test.ts) and [filter trials](testing/mcp-evidence.md#field-comparisons-in-search) |
+| [D354–D360](adr/0146-mcp-practice.md) | How can an agent try discovery before a workspace is provisioned? | [Standalone server](../integrations/mcp/practice/README.md) and [client checks](testing/mcp-evidence.md#offline-discovery-practice) |
 
 ## Limits that affect a rollout
 

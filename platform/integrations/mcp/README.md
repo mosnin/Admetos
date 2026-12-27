@@ -2,6 +2,10 @@
 
 Build the clients on a trusted workstation with Node.js 22 or later. The generator uses built-in modules and local files. It makes no network calls. It reads no token or client secret. The optional ZIP step needs Python 3.9 or later.
 
+## Try discovery before deployment
+
+For internal training on an approved host, use the separate [offline practice server](practice/README.md) and [practice skill](practice/SKILL.md). It offers `admetos_practice_search` and `admetos_practice_describe` over stdio without an account. It contains the full first-party sample catalog and performs no product operations. Keep it separate from the live packages below.
+
 ## Choose access at sign-in
 
 Review the issuer, workspace and callback before approving an OAuth client. Use [only the necessary permissions](../../docs/specs/mcp-permissions.md#choose-oauth-permissions). For a one-time Drive lookup select `drive:read` alone. **Stay connected** permits refresh. **Shared workspace data** is independent of product selection. A replacement applies to the same client id, person and workspace across devices. Removing a scope closes prior refresh grants. Check the actual host with the selected scopes and verify that a fresh grant cannot restore a withdrawn permission on an older credential.
