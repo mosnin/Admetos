@@ -1,6 +1,6 @@
 import * as z from "zod";
 import {
-  ADMETOS_ISSUER, ActorType, EVENT_TYPE_PATTERN, LinkRelation, ObjectCard, ObjectKind, ObjectUrn,
+  ADMETOS_ISSUER, ActorType, EVENT_TYPE_PATTERN, GRAPH_LIMITS, LinkRelation, ObjectCard, ObjectKind, ObjectUrn,
   Slug, TaintLabel, UniversalKind, compareGraphNames, parseUrn,
 } from "@admetos/contracts";
 import { failedCoreRead } from "./core-read.js";
@@ -36,15 +36,15 @@ const LinkPage = z.strictObject({
   }).optional(),
 });
 const BriefResult = z.strictObject({
-  urn: Urn, id: Urn, url: Url, card: Card.nullable(), alsoKnownAs: z.array(Urn).max(31),
+  urn: Urn, id: Urn, url: Url, card: Card.nullable(), alsoKnownAs: z.array(Urn).max(GRAPH_LIMITS.identityNames - 1),
   neighbours: z.array(z.strictObject({
-    urn: Urn, depth: z.number().int().min(1).max(2), card: Card.nullable(), url: Url,
-  })).max(59),
-  links: z.array(z.tuple([Urn, LinkRelation, Urn])).max(1000),
+    urn: Urn, depth: z.number().int().min(1).max(GRAPH_LIMITS.briefDepth), card: Card.nullable(), url: Url,
+  })).max(GRAPH_LIMITS.briefNodes - 1),
+  links: z.array(z.tuple([Urn, LinkRelation, Urn])).max(GRAPH_LIMITS.stepEdges * GRAPH_LIMITS.briefDepth),
   recent: z.array(z.strictObject({
     type: z.string().regex(EVENT_TYPE_PATTERN).max(200), time: Time, actor: ActorType,
-  })).max(10),
-  openClaims: z.array(z.strictObject({ urn: Urn, title: Title, due: Time.optional() })).max(10),
+  })).max(GRAPH_LIMITS.nodeEvents),
+  openClaims: z.array(z.strictObject({ urn: Urn, title: Title, due: Time.optional() })).max(GRAPH_LIMITS.openClaims),
   truncated: z.literal(true).optional(),
 });
 
@@ -138,7 +138,7 @@ export function workspaceGraph(client: Pick<Gateway, "invoke">, options: { issue
     const label = TaintLabel.safeParse(result.untrusted);
     valid(label.success && label.data.app === "admetos" && label.data.tool === name);
     valid(result.journal === undefined && result.etag === undefined && result.catalogObservation === undefined);
-    if (name === "admetos_brief") valid((JSON.stringify(result.value)?.length ?? Infinity) <= 16_000);
+    if (name === "admetos_brief") valid((JSON.stringify(result.value)?.length ?? Infinity) <= GRAPH_LIMITS.briefChars);
     const parsed = schema.safeParse(result.value);
     valid(parsed.success && parsed.data.urn === urn);
     return freezeJson({ value: parsed.data, untrusted: label.data }) as GraphObservation<T>;

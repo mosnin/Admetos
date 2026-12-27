@@ -1270,6 +1270,27 @@ describe("the Graph: nodes, neighbours, search (ADR 0067)", () => {
     expect(around.json.edges).toEqual([{ from: TASK, rel: "about", to: MEMBER }]);
   });
 
+  it("offers a brief projection with the same root names, edge set and cut as the default view", async () => {
+    await seed();
+    const base = `/v1/graph/neighbours?urn=${CONTACT}&depth=2`;
+    for (const limit of [2, 60]) {
+      const path = base + "&limit=" + limit;
+      const regular = (await get(path)).json;
+      expect((await get(path + "&view=full")).json).toEqual(regular);
+      const compact = (await get(path + "&view=brief")).json;
+      expect(compact).toEqual({
+        ...regular,
+        nodes: (regular.nodes as { id: string; depth: number; card?: unknown; urns: string[] }[]).map(
+          ({ id, depth, urns, card }) => depth === 0 ? { id, depth, urns } : { id, depth, card },
+        ),
+      });
+      expect(compact.truncated).toBe(limit === 2);
+      expect((compact.nodes as unknown[])[0]).toEqual({ id: MEMBER, depth: 0, urns: [MEMBER, CONTACT] });
+      expect(JSON.stringify(compact)).not.toContain("Ada Lovelace");
+    }
+    expect((await get(base + "&view=invalid")).status).toBe(400);
+  });
+
   it("walks neighbours breadth first, to the depth asked and no further", async () => {
     await seed();
     const one = await get(`/v1/graph/neighbours?urn=${PROJECT}`);

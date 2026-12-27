@@ -1,8 +1,9 @@
+import { GRAPH_LIMITS } from "@admetos/contracts";
 import { AdmetosError, PRIVATE_FETCH, readUtf8 } from "@admetos/sdk/http";
 import type { Graph, GraphLinks, GraphObject } from "./gateway.js";
 import type { GraphNeighbourhood, GraphNodeView } from "./brief.js";
 
-const MAX_BODY_BYTES = 1024 * 1024;
+const MAX_BODY_BYTES = GRAPH_LIMITS.graphBytes;
 
 /**
  * The workspace's shared graph at the event bus (`GET /v1/objects/:urn`,
@@ -61,7 +62,7 @@ export function httpGraph(opts: { eventsUrl: string; fetch?: typeof fetch }): Gr
       return body as never;
     },
     async neighbours(token, urn, q, signal) {
-      const params = new URLSearchParams({ urn, depth: String(q.depth), limit: String(q.limit) });
+      const params = new URLSearchParams({ urn, view: "brief", depth: String(q.depth), limit: String(q.limit) });
       const body = await get(`/v1/graph/neighbours?${params}`, token, signal);
       if (!body) throw new Error("the graph has no neighbours endpoint");
       return body as unknown as GraphNeighbourhood;

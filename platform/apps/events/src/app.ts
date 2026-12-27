@@ -35,7 +35,7 @@ import { appAudience } from "@admetos/sdk/auth";
 import { outboxInsert, sendOutbox } from "./outbox.js";
 import { sealSecret, secretAad } from "./secrets.js";
 import { decodeCursor, graphStatements, readLinks, readObject } from "./graph.js";
-import { MAX_DEPTH, MAX_NODES, readNeighbours, readNodeView, searchNodes } from "./node.js";
+import { MAX_DEPTH, MAX_NODES, forBrief, readNeighbours, readNodeView, searchNodes } from "./node.js";
 import { READABLE_SQL, RESTRICTED_ARGS, RESTRICTED_SQL, hiddenAmong, readableArgs, readerOf } from "./audience.js";
 import { deletedOrgs, forgetStatements } from "./forget.js";
 import { MAX_RANKED, readAgentFitness, readFitnessRanking } from "./fitness.js";
@@ -134,6 +134,7 @@ const LinksQuery = z.object({
 });
 const NeighboursQuery = z.object({
   urn: ObjectUrn,
+  view: z.enum(["full", "brief"]).default("full"),
   depth: z.coerce.number().int().min(1).max(MAX_DEPTH).default(1),
   limit: z.coerce.number().int().min(1).max(MAX_NODES).default(50),
 });
@@ -584,7 +585,7 @@ export function createApp(deps: Deps) {
     if (!q.success) return c.json({ error: "invalid query", issues: q.error.issues }, 400);
     const around = await readNeighbours(db, c.get("claims").org.id, q.data.urn, q.data.depth, q.data.limit, readerOf(c.get("claims")));
     if (!around) return c.json({ error: "not found" }, 404);
-    return c.json(around);
+    return c.json(q.data.view === "brief" ? forBrief(around) : around);
   });
 
   app.get("/v1/graph/search", requires("events:read"), async (c) => {

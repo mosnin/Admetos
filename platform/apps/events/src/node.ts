@@ -1,4 +1,4 @@
-import { ActivityItem, ObjectCard, compareGraphNames, parseUrn } from "@admetos/contracts";
+import { ActivityItem, GRAPH_LIMITS, ObjectCard, compareGraphNames, parseUrn } from "@admetos/contracts";
 import { READABLE_SQL, RESTRICTED_ARGS, RESTRICTED_SQL, hiddenAmong, mayRead, readableArgs, readableSql, type Reader } from "./audience.js";
 
 /**
@@ -19,13 +19,13 @@ import { READABLE_SQL, RESTRICTED_ARGS, RESTRICTED_SQL, hiddenAmong, mayRead, re
  */
 
 /** Most records one identity reads as. A group past this is cut, and says so. */
-export const MAX_IDENTITY = 32;
+export const MAX_IDENTITY = GRAPH_LIMITS.identityNames;
 /** Deepest neighbourhood a caller may ask for. */
-export const MAX_DEPTH = 3;
+export const MAX_DEPTH = GRAPH_LIMITS.walkDepth;
 /** Most nodes a neighbourhood holds, the root included. */
-export const MAX_NODES = 200;
+export const MAX_NODES = GRAPH_LIMITS.walkNodes;
 /** Most link rows read per step of a walk, so one busy record cannot make a walk unbounded. */
-const ROWS_PER_STEP = 500;
+const ROWS_PER_STEP = GRAPH_LIMITS.stepEdges;
 // A link either end of which the reader may not read (a tombstone keeps its
 // audience) is left out in the query, so hidden neighbours never use up a step.
 const visibleEnd = (end: string, first = 4) =>
@@ -52,8 +52,8 @@ const SELECT_EDGES = `WITH candidates AS (${edgeCandidates(true)} UNION ALL ${ed
     CROSS JOIN links l ON l.rowid = c.id AND l.orgid = ?1
     ORDER BY l.from_urn, l.rel, l.to_urn LIMIT ?3`;
 /** Most recent events and open claims a node carries. */
-export const MAX_RECENT = 10;
-export const MAX_CLAIMS = 10;
+export const MAX_RECENT = GRAPH_LIMITS.nodeEvents;
+export const MAX_CLAIMS = GRAPH_LIMITS.openClaims;
 
 export interface NodeRecord {
   urn: string;
@@ -97,6 +97,19 @@ export interface Neighbourhood {
   edges: Edge[];
   /** True when a bound (nodes or rows per step) cut the walk. */
   truncated: boolean;
+}
+
+/**
+ * The gateway checks root aliases against the separate node response.
+ * Only neighbours need the selected card. All identities, cuts and edge
+ * decisions come from the same read as the regular neighbourhood view.
+ */
+export function forBrief({ root, nodes, edges, truncated }: Neighbourhood) {
+  return {
+    root, edges, truncated,
+    nodes: nodes.map(({ id, depth, urns, card }) =>
+      depth === 0 ? { id, depth, urns } : { id, depth, ...(card ? { card } : {}) }),
+  };
 }
 
 export function canonical(urns: readonly string[]): string {

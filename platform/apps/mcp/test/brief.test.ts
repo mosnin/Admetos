@@ -59,6 +59,23 @@ describe("admetos_brief's shape", () => {
     expect(() => assembleBrief(node({ urn: "urn:admetos:another:issue:1" }), a, open)).toThrow(/identity/);
   });
 
+  it("accepts a projected neighbourhood and requires the complete root identity in both formats", () => {
+    const full = around(3, () => 1);
+    const projected = { ...full, nodes: full.nodes.map(({ id, urns, depth, card }) =>
+      depth ? { id, depth, card } : { id, depth, urns }) };
+    expect(assembleBrief(node(), projected, open)).toEqual(assembleBrief(node(), full, open));
+    for (const nodes of [
+      [{ id: ROOT, depth: 0 }],
+      [{ id: ROOT, depth: 0, urns: [ROOT, ROOT] }],
+      [{ id: ROOT, depth: 0, urns: [ROOT] }, { id: ROOT, depth: 0, urns: [ROOT] }],
+    ]) {
+      expect(() => assembleBrief(node(), { ...full, nodes }, open)).toThrow(/identity/);
+    }
+    const alias = "urn:admetos:some:task:t2";
+    expect(() => assembleBrief(node({ urns: [ROOT, alias] }),
+      { ...full, nodes: [{ id: ROOT, depth: 0, urns: [ROOT, ROOT] }] }, open)).toThrow(/identity/);
+  });
+
   it("says when the Graph itself cut the walk", () => {
     expect(assembleBrief(node(), { ...around(1, () => 1), truncated: true }, open).truncated).toBe(true);
   });

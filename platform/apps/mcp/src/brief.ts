@@ -5,6 +5,8 @@
  * this shapes and bounds them.
  */
 
+import { GRAPH_LIMITS } from "@admetos/contracts";
+
 /** A node as the Graph answers it (`GET /v1/graph/nodes/:urn`). */
 export interface GraphNodeView {
   urn: string;
@@ -17,10 +19,10 @@ export interface GraphNodeView {
   truncated?: boolean;
 }
 
-/** A neighbourhood as the Graph answers it (`GET /v1/graph/neighbours`). */
+/** Full or `view=brief` neighbourhood. Both include the root's aliases. */
 export interface GraphNeighbourhood {
   root: string;
-  nodes: { id: string; urns: string[]; card?: Record<string, unknown>; depth: number }[];
+  nodes: { id: string; urns?: string[]; card?: Record<string, unknown>; depth: number }[];
   edges: { from: string; rel: string; to: string }[];
   truncated: boolean;
 }
@@ -43,10 +45,10 @@ export interface Brief {
 }
 
 /** The brief's ceiling in JSON characters: about four thousand tokens. */
-export const MAX_BRIEF_CHARS = 16_000;
+export const MAX_BRIEF_CHARS = GRAPH_LIMITS.briefChars;
 /** Depth of the neighbourhood a brief reads, and the most nodes it asks for. */
-export const BRIEF_DEPTH = 2;
-export const BRIEF_NODES = 60;
+export const BRIEF_DEPTH = GRAPH_LIMITS.briefDepth;
+export const BRIEF_NODES = GRAPH_LIMITS.briefNodes;
 
 /**
  * Shape a node and its neighbourhood into a brief no longer than `max`
@@ -56,15 +58,18 @@ export const BRIEF_NODES = 60;
  * its kind and a short title. Never drop the requested URN to fit a
  * budget. Refuse inconsistent roots or a limit smaller than the identity.
  */
-export function assembleBrief(node: GraphNodeView, around: GraphNeighbourhood | null, openUrl: (urn: string) => string, max = MAX_BRIEF_CHARS): Brief {
+export function assembleBrief(node: GraphNodeView, around: GraphNeighbourhood | null, openUrl: (urn: string) => string, max: number = MAX_BRIEF_CHARS): Brief {
   if (!Number.isSafeInteger(max) || max < 1) throw new RangeError("Expected a positive brief limit");
-  if (!node.urns.includes(node.urn) || !node.urns.includes(node.id)) throw new Error("Unexpected brief identity");
+  const names = new Set(node.urns);
+  if (!names.has(node.urn) || !names.has(node.id) || names.size !== node.urns.length) throw new Error("Unexpected brief identity");
   if (around) {
     // Separate Graph reads can straddle a same_as change or a visibility
     // change. Never attach the neighbours of a different identity.
-    const root = around.nodes.find(n => n.depth === 0);
-    if (around.root !== node.id || root?.id !== node.id || root.urns.length !== node.urns.length ||
-        root.urns.some(u => !node.urns.includes(u))) throw new Error("Graph identity changed during the read");
+    const roots = around.nodes.filter(n => n.depth === 0);
+    const root = roots[0];
+    if (around.root !== node.id || roots.length !== 1 || root?.id !== node.id || !Array.isArray(root.urns) ||
+        root.urns.length !== names.size || new Set(root.urns).size !== names.size ||
+        root.urns.some(u => !names.has(u))) throw new Error("Graph identity changed during the read");
   }
   const neighbours = (around?.nodes ?? [])
     .filter((n) => n.id !== node.id)
