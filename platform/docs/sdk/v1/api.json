@@ -1253,6 +1253,16 @@
           "connectionsClient",
           "connectionsTokens"
         ],
+        "@admetos/sdk/discovery": [
+          "AppSearch",
+          "InstalledApp",
+          "ToolDescription",
+          "ToolSummary",
+          "describeAppTool",
+          "installedApps",
+          "requireCatalogMatch",
+          "searchAppTools"
+        ],
         "@admetos/sdk/events": [
           "EventsClientOptions",
           "NewEvent",
@@ -1605,7 +1615,7 @@
       "bin": {},
       "declarations": {
         "agent-events.d.ts": "778c346b58d97cb702eb8028ec08e65570e37d84a24095479466db2417befd9a",
-        "agent.d.ts": "366b7be3c2f8e6a081be6b4c7138ac876027778228a19949bab96a8a7c6945c1",
+        "agent.d.ts": "e1d079900226f044dc2ee90f9ae70a19165b636d27cec91761b5acbe5cf55265",
         "agents.d.ts": "bea8e2ec275ee7b8a4fe10e635068bb1330f2b35fa0f901b51f1511fd537d66b",
         "alarms.d.ts": "d1fb78c8d2a6a64f0c2efff54b071b239ed073b845e75058118ce89c7b91043e",
         "app.d.ts": "4377b753712a66a54d02f71c589bd2d765f9e0c89bb9f46a2e7760880bb89990",
@@ -1617,6 +1627,7 @@
         "context.d.ts": "4c88671e9ffbb8cb07bcadda7bcc3c926c86f810bfaea252f4a50dc005aed830",
         "definition.d.ts": "666f95df2355a673aeadf34e02885d98555b9084e8fbbb6263aab8a87e6611da",
         "directory.d.ts": "f8fd0b722f904e8e6be43a5e3679ff8eab8dd5fb9c2e20fd8ad66a19d4e8b7b6",
+        "discovery.d.ts": "480f93319e942b7a03b8f023f46ef8fd494483aa0a4018a287fd49774b9dc131",
         "effects.d.ts": "43787e29a9e84101ceb5afc28a4cecf0df6c87b8ffc2c78e368f0b9e9fe3dc61",
         "erasure.d.ts": "a569c8f6c1532124d62fa0282776b5161fdae93a0c9bdf5e1676be7414fc3858",
         "events.d.ts": "820c411c85d84b70aa1dabfa0e74a9a281a8737f16a9fecf3a78f130e3c2d571",
@@ -1655,7 +1666,7 @@
         "ssrf.d.ts": "625884193e3c531875c7eda91a3137dc0a784541f2d883f81252398efe0e6d07",
         "storage.d.ts": "f4d68b166ec750473e810635efa72589cb5b117a0aa02f26c284819671607038",
         "trace.d.ts": "84cb4d8f54a8b6e523b9abc848e726ce69368a297eec2d260b9f48665fe1d438",
-        "transport.d.ts": "e4d3a0d8c5da51bc0be7525c63c1d330af2d2f3ab4256ade171fd0cb5a4f44cd",
+        "transport.d.ts": "b9dc78baf6c22a2deb8afbe4824a180025899cfb5fb1b765111a3276007ed8f7",
         "version.d.ts": "11b77ff0388876e8fe45b9e353581715b6ee3b5073cd9c25d601826833d24b4b",
         "webhooks.d.ts": "23b0dba8a0b5bc6505178a8987d5588507206414d783adb8a3b2e4f4493ffd44",
         "workload.d.ts": "154aedfe022092c37091da8a2f1881dab738bcb6d1adedc9d1f4f90d3b447019"

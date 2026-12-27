@@ -8,6 +8,7 @@ import { commitLog, type ReceiptTool, type Submission } from "./attempts.js";
 import {
   freezeJson, validateShape, type Application, type InputOf, type ListedTool, type OutputOf, type ToolDefinition, type ToolDefinitions,
 } from "./definition.js";
+import { requireCatalogMatch } from "./discovery.js";
 import { connectGateway, type GatewayOptions, type ToolOutcome } from "./gateway.js";
 import { expectCommit, type ExpectedCommit } from "./receipts.js";
 import type { AtomicStore } from "./storage.js";
@@ -42,6 +43,8 @@ export interface AgentTurnOptions<K extends string>
   token(signal: AbortSignal): string | Promise<string>;
   /** Local tool names from a reviewed application contract. Keep this outside the model. */
   readonly allow: readonly K[];
+  /** At setup compare 1–25 local entries to gateway descriptors, one read each, within durationMs. */
+  readonly requireCatalogMatch?: boolean;
   /** Synchronous review of the exact call by trusted host code. Only true permits a submission. */
   permit(request: AgentReview): boolean;
   /** A private, persistent log for this agent. Reuse it across process restarts. */
@@ -77,17 +80,19 @@ export interface AgentTurn<T extends ToolDefinitions, K extends AgentTool<T>> {
 export async function openAgentTurn<T extends ToolDefinitions, const K extends AgentTool<T>>(
   app: Application<T>, options: AgentTurnOptions<K>,
 ): Promise<AgentTurn<T, K>> {
-  const { orgId, agentId, slug, issuer, jwks, store, token, permit, signal: parent, traceparent } = options;
+  const { orgId, agentId, slug, issuer, jwks, store, token, permit, signal: parent, traceparent, requireCatalogMatch: check } = options;
   const maximum = boundedInteger(options.maxCalls, 100);
   const duration = boundedInteger(options.durationMs, 120_000);
   const mandate = options.mandate === undefined ? undefined : MandateId.parse(options.mandate);
   let label = options.untrusted === undefined ? undefined : freezeJson(TaintLabel.parse(options.untrusted));
   if (!AgentId.safeParse(agentId).success || typeof orgId !== "string" || !orgId || orgId.length > 128 ||
       typeof token !== "function" || typeof permit !== "function" || typeof store?.transaction !== "function" ||
-      !Array.isArray(options.allow) || !options.allow.length) throw new AdmetosError("invalid_argument");
-  const names = new Set<string>(options.allow);
+      !Array.isArray(options.allow) || !options.allow.length || (check !== undefined && typeof check !== "boolean") ||
+      (check && options.allow.length > 25)) throw new AdmetosError("invalid_argument");
+  const selection = [...options.allow];
+  const names = new Set<string>(selection);
   const catalog = Object.freeze(app.catalog.filter((entry) => names.has(entry.name)));
-  if (catalog.length !== options.allow.length) throw new AdmetosError("invalid_argument");
+  if (catalog.length !== selection.length) throw new AdmetosError("invalid_argument");
   for (const item of catalog) {
     const tool = app.tools[item.name]!;
     const { effect, irreversible, credential, target } = tool.policy;
@@ -125,6 +130,10 @@ export async function openAgentTurn<T extends ToolDefinitions, const K extends A
       return raw;
     },
   }, { signal, traceparent });
+  if (check) {
+    await requireCatalogMatch(client, app, selection, { signal, traceparent });
+    ensureLive();
+  }
   const log = commitLog(app, { orgId, client, store, principal: { kind: "agent", id: agentId } });
   let used = 0, busy = false;
 

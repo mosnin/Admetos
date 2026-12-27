@@ -2,6 +2,8 @@
 export * as app from "@admetos/sdk/app";
 export * as geometry from "@admetos/sdk/geometry";
 export * as capacity from "@admetos/sdk/capacity";
+export * as discovery from "@admetos/sdk/discovery";
+export * as agent from "@admetos/sdk/agent";
 export * as gateway from "@admetos/sdk/gateway";
 export * as inbox from "@admetos/sdk/inbox";
 export * as lifecycle from "@admetos/sdk/lifecycle";
