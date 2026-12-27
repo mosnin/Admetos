@@ -4,16 +4,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import BetterSQLite from "better-sqlite3";
-import { describe, expect, it, onTestFinished } from "vitest";
-import { canonicalJson } from "@admetos/contracts";
-import { defineApp } from "@admetos/sdk/app";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { canonicalJson, parseUrn } from "@admetos/contracts";
+import { mockIssuer, TEST_AGENT, TEST_ORG } from "@admetos/conformance";
+import { defineApp, serveApp } from "@admetos/sdk/app";
+import { appAudience } from "@admetos/sdk/auth";
+import { records } from "@admetos/sdk/records";
 import { ArchiveError, portableRecords, type ArchiveWriters } from "@admetos/sdk/archive";
 import { address } from "@admetos/sdk/geometry";
 import { lifecycle } from "@admetos/sdk/lifecycle";
 import {
   initializeOwner, joinWriters, openOwner, replayWriters, splitOwner, splitRange, writerIndex, type WriterBinding,
 } from "@admetos/sdk/owners";
-import { storeKey, type SQLiteConnection } from "@admetos/sdk/storage";
+import { storeKey, type AtomicStore, type SQLiteConnection } from "@admetos/sdk/storage";
 import { Note, notes } from "../../packages/conformance/templates/notes/src/contract.js";
 
 interface DB extends SQLiteConnection { close(): void }
@@ -28,7 +31,12 @@ const app = defineApp({
     objects: (["profile", "item"] as const).map(kind =>
       ({ kind, is: "document" as const, url: notes.manifest.homepage + "/" + kind + "/{id}" })),
   },
-  tools: { get: notes.tools.get },
+  tools: {
+    ...notes.tools,
+    remove: { ...notes.tools.save, description: "Remove one record.", agents: false,
+      input: notes.tools.save.input.omit({ value: true }),
+      policy: { effect: "destructive", target: { argument: "urn" } } },
+  },
 });
 const registry = lifecycle(app);
 const data = portableRecords(app, [
@@ -140,6 +148,27 @@ for (const [driver, open] of Object.entries(drivers)) describe("portable records
     expect(() => data.scanWriters(id, splitSource, review)).toThrow(/source/);
   });
 
+  it("checks the workspace, snapshot, grant and declared budgets before opening even one file", () => {
+    const { writers, scan } = setup();
+    let opened = 0;
+    const source = { ...writers, connection(binding: WriterBinding) {
+      opened++;
+      return writers.connection(binding);
+    } };
+    const sink = (b: Uint8Array) => b.length;
+    for (const input of [{ orgId, snapshotId: "" }, { ...id, orgId: "bad\nworkspace" }]) {
+      expect(() => data.scanWriters(input, source, review)).toThrow(/inventory/);
+    }
+    const changed = { ...source, grant: { ...scan.grant, revision: 20 } };
+    expect(() => data.exportWriters(scan, changed, sink, review)).toThrow(/source/);
+    expect(() => data.exportWriters(scan, source, sink, { ...review, maxRecords: 1 })).toThrow(/limit/);
+    const edited = { ...scan, inventory: { ...scan.inventory, appId: "other" } };
+    expect(() => data.exportWriters(edited, source, sink, review)).toThrow(/inventory/);
+    expect(() => data.exportWriters({ ...scan, recordsDigest: "" }, source, sink, review)).toThrow(/digest/);
+    expect(() => data.scanWriters(id, source, { ...review, current: () => false })).toThrow(/decision/);
+    expect(opened).toBe(0);
+  });
+
   it("refuses unreadable rows, unreviewed schemas or raw encodings without leaving a lock behind", () => {
     const { db, writers, grant } = setup();
     const key = storeKey("record", orgId, people[0]!.subject, grant.installationId);
@@ -198,6 +227,82 @@ for (const [driver, open] of Object.entries(drivers)) describe("portable records
     data.importOwner(target, plan, chunks, review);
     expect(() => data.inspectImport(target, { ...plan, archive: other }, review)).toThrow(ArchiveError);
     expect(data.inspectImport(target, plan, review)).toMatchObject({ revision: 1 });
+  });
+
+  it("moves two live kinds, a recreated subject and a deletion across actual application calls", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => { vi.useRealTimers(); });
+    const { store, writers, target, plan } = setup(true);
+    const issuer = await mockIssuer();
+    const auth = { audience: appAudience("demo"), scope: "context:read context:write" };
+    const human = () => issuer.accessToken({ ...auth, sub: "usr_sample123", org: { ...TEST_ORG, id: orgId } });
+    const old = await human();
+    vi.setSystemTime(Date.now() + 1000);
+    const person = await human();
+    const agent = await issuer.agentToken({ ...auth, org: orgId, agent: { id: "agt_sample123", name: "Author" } });
+    function service(owner: AtomicStore) {
+      const options = { app, store: owner, schema: Note, current: registry.authorize };
+      const item = records({ ...options, kind: "item", schemaVersion: 3 });
+      const profile = records({ ...options, kind: "profile", schemaVersion: 1 });
+      const select = (urn: string) => parseUrn(urn)?.kind === "item" ? item : profile;
+      return serveApp(app, {
+        issuer: issuer.issuer, jwks: issuer.jwks,
+        authorize: request => owner.transaction(tx => registry.authorize(tx, request)),
+        handlers: {
+          get(ctx, { urn }) {
+            const { value, version } = select(urn).read(ctx);
+            return { value, version };
+          },
+          save: (ctx, { urn, version, value }) => select(urn).change(ctx, version, value),
+          remove: (ctx, { urn, version }) => select(urn).change(ctx, version, null),
+          receipt: (ctx, { urn, requestId }) => ({ receipt: select(urn).receipt(ctx, requestId) }),
+        },
+      });
+    }
+    async function call(endpoint: ReturnType<typeof service>, token: string, name: string, args: object, status = 200) {
+      const reply = await endpoint.fetch(new Request(app.manifest.mcp.url, {
+        method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+      }));
+      expect(reply.status).toBe(status);
+      if (status !== 200) return;
+      const { result } = await reply.json() as { result: { isError?: boolean; structuredContent?: unknown } };
+      expect(result?.structuredContent).toBeDefined();
+      expect(result.isError).toBeFalsy();
+      return result.structuredContent;
+    }
+    const from = service(store);
+    const urn = "urn:admetos:demo:item:7", deleted = "urn:admetos:demo:item:8", other = people[0]!.subject;
+    // A token from the reinstall second is still ineligible after the clock advances.
+    await call(from, old, "get", { urn }, 403);
+    for (const [i, name] of [urn, deleted, other].entries()) {
+      await call(from, person, "save", { urn: name, version: 0, requestId: "save-" + i, value: { text: "First" } });
+      if (i < 2) await call(from, person, "remove", { urn: name, version: 1, requestId: "remove-" + i });
+    }
+    const value = { text: "Reopened • 東京" };
+    await call(from, agent, "save", { urn, version: 2, requestId: "recreate", value });
+    const cut = data.scanWriters(id, writers, review);
+    expect(cut.inventory.kinds).toMatchObject([
+      { kind: "item", schemaVersion: 3, live: 1, deleted: 1 }, { kind: "profile", live: 1, deleted: 0 },
+    ]);
+    const file: Uint8Array[] = [];
+    const archive = data.exportWriters(cut, writers, b => { file.push(b); return b.length; }, review);
+    const approved = { ...plan, archive, installation: { ...imported, scopes } };
+    const grant = data.importOwner(target, approved, file, review);
+    expect(data.inspectImport(target, approved, review)).toEqual(grant);
+    const copy = openOwner(target, plan.owner);
+    copy.transaction(tx => registry.admitAgent(tx, imported.orgId, TEST_AGENT.id));
+    const to = service(copy);
+    const reader = await issuer.agentToken({ ...auth, org: imported.orgId });
+    for (const name of [urn, deleted, other]) {
+      expect(await call(to, reader, "get", { urn: name })).toEqual(await call(from, person, "get", { urn: name }));
+    }
+    expect(await call(to, reader, "get", { urn: deleted })).toEqual({ value: null, version: 2 });
+    expect(await call(to, reader, "get", { urn })).toEqual({ value, version: 3 });
+    expect(await call(to, reader, "save", {
+      urn: deleted, version: 2, requestId: "fresh-edit", value,
+    })).toMatchObject({ subject: deleted, version: 3 });
+    expect(await call(from, person, "get", { urn: deleted })).toEqual({ value: null, version: 2 });
   });
 
   it("binds the destination grant even on an empty import", () => {

@@ -9,7 +9,7 @@ import { count, requireJournal, requireUtf8 } from "./owner-db.js";
 import { openOwner } from "./owners.js";
 import { storeKey, type SQLiteConnection as DB } from "./storage.js";
 import {
-  approved, consume, emit, recordCount, requireArchive, type Collection, type Review,
+  ArchiveError, approved, consume, emit, recordCount, requireArchive, type Collection, type Review,
 } from "./archive-wire.js";
 import { cursor, reader } from "./archive-read.js";
 
@@ -24,9 +24,11 @@ export interface ArchiveImport {
 
 function plan(defs: Collection, input: ArchiveImport, gate: Review) {
   const archive = approved(input.archive);
-  const owner = freezeJson(OwnerBinding.parse(input.owner));
+  const parsed = OwnerBinding.safeParse(input.owner);
+  requireArchive(parsed.success, "destination");
+  const owner = freezeJson(parsed.data);
   const { orgId, accountsId, scopes, expectedRevision } = input.installation;
-  checkWorkspace(orgId);
+  try { checkWorkspace(orgId); } catch { throw new ArchiveError("destination"); }
   requireArchive(!/[\ud800-\udfff]/u.test(orgId) && owner.prefix === "" &&
     owner.appId === defs.id && orgId !== archive.inventory.orgId &&
     expectedRevision === 0 && typeof accountsId === "string" && accountsId.length && accountsId.length <= 128 &&

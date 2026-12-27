@@ -13,7 +13,7 @@ import { compare, limits, type RangeBoundary } from "./range-order.js";
 import { storeKey, type SQLiteConnection as DB } from "./storage.js";
 import { parseJson } from "./transport.js";
 import {
-  ArchiveError, emit, limit, measure, requireArchive,
+  ArchiveError, emit, emptyInventory, limit, measure, recordCount, requireArchive,
   type ArchiveSink, type ArchiveSourceRecord, type Collection, type Review,
 } from "./archive-wire.js";
 
@@ -164,9 +164,11 @@ function* merge(inputs: Cursor[]) {
 }
 
 function readAll<T>(defs: Collection, orgId: string, source: ArchiveWriters, gate: Review,
-                    process: (rows: Iterable<ArchiveSourceRecord>, grant: GrantRevision) => T) {
+                    process: (rows: Iterable<ArchiveSourceRecord>, grant: GrantRevision) => T, pinned?: GrantRevision) {
   const { writers, connection, maxKeys, maxWriters } = source;
-  const grant = freezeJson(GrantRevision.parse(source.grant));
+  const parsed = GrantRevision.safeParse(source.grant);
+  requireArchive(parsed.success && (!pinned || canonicalJson(parsed.data) === canonicalJson(pinned)), "source");
+  const grant = freezeJson(parsed.data);
   const budget = { remaining: limit(maxKeys) };
   const files = coverage(defs.id, writers, maxWriters);
   const opened: DB[] = [];
@@ -203,24 +205,29 @@ function readAll<T>(defs: Collection, orgId: string, source: ArchiveWriters, gat
 
 export function scanWriters(defs: Collection, identity: Pick<RecordInventory, "orgId" | "snapshotId">,
                             source: ArchiveWriters, gate: Review): ArchiveScan {
-  const { orgId, snapshotId } = identity;
-  const { result, keys, writers } = readAll(defs, orgId, source, gate, (rows, grant) =>
-    ({ ...measure(defs, { orgId, snapshotId }, rows, gate), grant }));
+  const inventory = emptyInventory(defs, identity, gate);
+  const { result, keys, writers } = readAll(defs, inventory.orgId, source, gate, (rows, grant) =>
+    ({ ...measure(defs, inventory, rows, gate), grant }));
   return freezeJson({ ...result, keys, writers });
 }
 
 export function exportWriters(defs: Collection, scan: ArchiveScan, source: ArchiveWriters,
                               write: ArchiveSink, gate: Review) {
   requireArchive(typeof write === "function", "output");
-  const inventory = freezeJson(RecordInventory.parse(scan.inventory));
-  const pinned = canonicalJson(GrantRevision.parse(scan.grant));
-  const bytes = limit(scan.bytes), digest = Sha256Ref.parse(scan.recordsDigest);
-  requireArchive(bytes <= gate.maxBytes, "limit");
-  const { result } = readAll(defs, inventory.orgId, source, gate, (rows, grant) => {
-    requireArchive(canonicalJson(grant) === pinned, "source");
+  const parsed = RecordInventory.safeParse(scan.inventory);
+  const pinned = GrantRevision.safeParse(scan.grant);
+  const hash = Sha256Ref.safeParse(scan.recordsDigest);
+  requireArchive(parsed.success, "inventory");
+  requireArchive(pinned.success, "source");
+  requireArchive(hash.success, "digest");
+  const inventory = freezeJson(parsed.data);
+  const bytes = limit(scan.bytes), count = recordCount(defs, inventory);
+  requireArchive(count <= gate.maxRecords && count <= limit(source.maxKeys) && bytes <= gate.maxBytes &&
+    count <= bytes - new TextEncoder().encode(canonicalJson(inventory)).length - 1, "limit");
+  const { result } = readAll(defs, inventory.orgId, source, gate, rows => {
     const archive = emit(defs, inventory, rows, { ...gate, maxBytes: bytes }, write);
-    requireArchive(archive.bytes === bytes && archive.recordsDigest === digest, "digest");
+    requireArchive(archive.bytes === bytes && archive.recordsDigest === hash.data, "digest");
     return archive;
-  });
+  }, pinned.data);
   return result;
 }

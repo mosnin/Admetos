@@ -277,16 +277,22 @@ export function consume(defs: Collection, expected: RecordArchive, source: Itera
   return seq.finish();
 }
 
-/** Establish independent totals before the first byte is written. Source rows are checked SQLite records. */
-export function measure(defs: Collection, identity: Pick<RecordInventory, "orgId" | "snapshotId">,
-                        source: Iterable<ArchiveSourceRecord>, gate: Review) {
-  const inventory = RecordInventory.parse({
+/** Check the entire header before the first file opens. Counts can only increase its size. */
+export function emptyInventory(defs: Collection, identity: Pick<RecordInventory, "orgId" | "snapshotId">, gate: Review) {
+  const parsed = RecordInventory.safeParse({
     archiveVersion: 1, appId: defs.id, orgId: identity.orgId, snapshotId: identity.snapshotId,
     kinds: [...defs.kinds.keys()].sort().map(k => {
       const { kind, is, schemaVersion } = defs.kinds.get(k)!;
       return { kind, is, schemaVersion, live: 0, deleted: 0 };
     }),
   });
+  requireArchive(parsed.success, "inventory");
+  requireArchive(encoded(parsed.data, 1).length <= gate.maxBytes, "limit");
+  return parsed.data;
+}
+
+/** Establish totals before the first byte is written. The inventory is private to this scan. */
+export function measure(defs: Collection, inventory: RecordInventory, source: Iterable<ArchiveSourceRecord>, gate: Review) {
   const counts = new Map(inventory.kinds.map(k => [k.kind, k]));
   const hash = createHash("sha256");
   let previous = "", bytes = 0, line = 1;
