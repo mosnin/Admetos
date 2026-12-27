@@ -76,6 +76,8 @@ Construction and residency matter too. The first joint construction took 7.95 â†
 
 The [ordered survey](evidence/ranges-billion-node22.json) used the same billion profiles. It computed the home histograms, revisited records in the selected homes and then used the installed count directory on **every address**. The direct result matched the assigned sizes of all 4,096 positions. The [independent reader](evidence/ranges-billion-independent.json) reconstructed the decisions with C++ and Python. Separate [peak trials](evidence/range-peak-billion-node24.json) and an [independent pricing calculation](evidence/range-peak-billion-independent.json) used the ordered ranks of the popular profiles. See [the algorithms](ranges.md) and [replay instructions](range-checks.md).
 
+Two more single-worker runs on 27 December used the same inputs. The [second Node 22 directory pass](evidence/ranges-billion-node22-repeat.json) and [Node 24 directory pass](evidence/ranges-billion-node24.json) each checked all one billion addresses. Both matched the entire independent directory result. The [Node 22 peak calculation](evidence/range-peak-billion-node22.json) and [second Node 24 peak calculation](evidence/range-peak-billion-node24-repeat.json) also matched every independently selected bound and neighboring key. Peak process memory for the new directory passes was 377,744 and 526,312 KiB, for the peak solvers 309,144 and 391,276 KiB. The host was shared. Avoid treating timing differences between those runs as a runtime ranking.
+
 | Plan for 4,096 positions | Largest count | Largest weighted activity |
 |---|---:|---:|
 | Existing depth-12 groups | 245,818 | 2,905,876 |
