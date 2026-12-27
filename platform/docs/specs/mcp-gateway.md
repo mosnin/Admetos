@@ -89,6 +89,8 @@ Results carry `structuredContent` and the same JSON as text. `initialize` return
 
 Accounts checks the agent's original scope **and** the current union of agent grants in that workspace at every Graph exchange. Removing the last such grant blocks a later exchange even if the gateway credential is still valid. Installing another app cannot add a scope missing from that credential. An exchange is a point-in-time check. The bus token already issued to the gateway may still work until its expiry. Use a fresh exchange on every read and discard that token afterwards.
 
+The gateway requests the smaller `related` and `brief` views from Events when applicable. On the two brief reads it requires matching root names before combining the separate responses. A cut keeps the requested name, including when the display identity is different. Read budgets apply to actual streamed UTF-8 bytes. Each Graph answer is limited to 1 MiB and each downstream app reply to 4 MiB. An abort or unreadable response after an app call can still mean the app acted. See the [workspace Graph SDK](../sdk/v1/shared.md) for identity, labels and the independent host context allowance.
+
 ## Federation
 
 The optional [catalog observation v1](../sdk/v1/discovery.md) uses `com.admetos/catalog` under `initialize.result.capabilities.experimental`, `params._meta` and `result._meta` for `admetos_describe`. The ordinary argument remains the first selected name, qualified by its app. Use the strict `CatalogSelection` and `CatalogObservation` schemas. The digest covers exactly the selected local descriptors on one scope-filtered downstream page. This page may be cached. There is no current authorization or policy assertion.

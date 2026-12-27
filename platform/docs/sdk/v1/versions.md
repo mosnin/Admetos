@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Evidence](verification.md) · [Research](research.md)
 
-**Architecture 1.1 · SDK 0.9.0 preview · 27 December 2026**
+**Architecture 1.2 · SDK 0.9.0 preview · 27 December 2026**
 
 Status is proposed for internal development and pilot review. No package release, listing or change in production authority is implied. The three packages move together. The wire and storage rules have their own lifetimes.
 
@@ -10,9 +10,11 @@ Status is proposed for internal development and pilot review. No package release
 
 | Surface | Current identity | Compatibility obligation |
 |---|---|---|
-| This decision record | `docs/sdk/v1/`, revision 1.1 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
+| This decision record | `docs/sdk/v1/`, revision 1.2 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
 | JavaScript packages | `@admetos/contracts`, `@admetos/sdk`, `@admetos/conformance` 0.9.0 | Pin the same release and run a packed consumer. Review the [entry points and declarations](api.json), CLI, defaults and observable behavior. |
 | Platform protocols | Manifest v1, Accounts, shared model, negotiated MCP versions, application events | Their owning specifications govern compatibility. The SDK cannot upgrade an issuer, change policy or add permission by itself. |
+| [Record views](shared.md) | `viewVersion: 1` and `record-view.v1.schema.json` | Require a matching event envelope, owner, subject, event id, permanent revision and complete link set. Keep the adoption position through reinstall, backup, split and delete. |
+| Workspace Graph | Existing core tools, optional `view=brief` and `view=related` on the Events read endpoints | Accept regular responses throughout rollout. Require agreement on root aliases, visible identity, source labels, cursor direction and wire budgets. |
 | [Workspace discovery](discovery.md) | `catalogVersion: 1`, `com.admetos/catalog` | Preserve strict request echo, one-page membership and digest inputs. Keep the original MCP discovery tools usable without this extension. |
 | Web policy publication | Accounts migrations 0019 and 0020, `accounts.web-registration.v1` | A comparison refers to one registration revision. The operator completion and policy activation events have different meanings. Changing the audience snapshot or queue encoding needs a reader migration. |
 | Application review | `contractVersion: 1` and `reviewVersion: 1` | Keep private build snapshots and comparison results distinct. Preserve policy interpretation, schema directions and status codes. Fail on incompatible inputs. |
@@ -36,6 +38,15 @@ Status is proposed for internal development and pilot review. No package release
 | Fixtures and results | [Interop cases](interop.json), [evidence](evidence/summary.json) and [test protocol](experiments.md) | Preserve negative examples, original workloads and raw observations. Record an amended experiment before changing its success conditions. |
 
 Independent versions prevent an application deploy from quietly changing the address of a receipt or treating a stale grant as current.
+
+## From architecture 1.1 to 1.2
+
+The 1.1 checkpoint is `405fdd1` on the primary development line. Revision 1.2 adds the optional [record view and Graph profile](shared.md). The owner coordinate and ordinary event envelope stay at v1. A view-enabled subject makes a durable change. A package downgrade cannot reverse that decision.
+
+1. For read-only adoption, verify the agent grant, gateway label and available byte budgets. Check the [Graph comparison](graph-checks.md) and review the change to visibility filtering. The previous walk could traverse a hidden name. It could also omit a visible name when hidden entries filled the cut.
+2. For publication, deploy Events migrations 0014 and 0015 and the protected writer as described in [operations](operations.md). Preserve the installation's record version separately from its permanent owner revision. Back up both. Update all readers of the record, the private writer rows and any pending outbox data.
+3. Pilot one subject on a separate service. Confirm a stale revision and ordinary event cannot replace the card. Review audiences, signed delivery, duplicates, reordering, redrive, reinstall and erasure. Keep recovery support in service during rollback.
+4. Opt an agent in only for explicitly reviewed fields. A host that does not request a brief uses its previous call budget. A requested brief consumes one call during setup. The transport now counts streamed UTF-8 bytes. A multibyte answer that previously passed a character count can be refused.
 
 ## From architecture 1.0 to 1.1
 
@@ -102,11 +113,11 @@ A tool added or removed appears in the policy results. For a shared tool, the co
 
 ## What was checked across versions
 
-The [first comparison](evidence/compatibility.json) uses the default branch at `7b600ce`, a second install of those packages and the preview trio built at `1f1aadc`. The [second](evidence/compatibility-compact.json) uses the same base and the joint planner and router built at `443e490`. The [prepared-key comparison](evidence/compatibility-position.json) applies the same controls to `444f808`. The [owner alarm comparison](evidence/compatibility-alarms.json) covers all 35 imports after adding the actor timer. The [private review comparison](evidence/compatibility-review.json) covers all 36 on `a2d10c4`. The [fleet comparison](evidence/compatibility-fleet.json) covers 37 on `7e096b7`. The [discovery comparison](evidence/compatibility-discovery.json) covers 38 on `18ab6f9`. The [model comparison](evidence/compatibility-model.json) covers the same paths after extending `/agent` in `66a66a8`. The [history comparison](evidence/compatibility-history.json) covers `9b6f468` and the [portable build](evidence/compatibility-history-light.json) covers `66416a1`. Both keep 38 paths. The [local client comparison](evidence/compatibility-stdio.json) checks `31551b6` with 39 paths. The [first per-request build](evidence/compatibility-modern-control.json) checks `74f5e8b` with 40. The [isolated wire helpers](evidence/compatibility-modern.json) check `e35f636` with 41. The [profile check](evidence/compatibility-negotiation.json) covers the same paths at `e8b1747`. The [first range build](evidence/compatibility-ranges.json) and [growth review](evidence/compatibility-growth.json) cover 42 paths. The [interval contracts](evidence/compatibility-intervals.json) and [isolated coordinate](evidence/compatibility-intervals-light.json) retain those paths. The [page index build](evidence/compatibility-pages.json) adds the 43rd. Node 22.24.0 loaded all public paths. TypeScript 5.9.3 checked the declarations with strict mode and library checking enabled. Both builds used Zod 4.6.7 and jose 6.3.0.
+The [first comparison](evidence/compatibility.json) uses the default branch at `7b600ce`, a second install of those packages and the preview trio built at `1f1aadc`. The [second](evidence/compatibility-compact.json) uses the same base and the joint planner and router built at `443e490`. The [prepared-key comparison](evidence/compatibility-position.json) applies the same controls to `444f808`. The [owner alarm comparison](evidence/compatibility-alarms.json) covers all 35 imports after adding the actor timer. The [private review comparison](evidence/compatibility-review.json) covers all 36 on `a2d10c4`. The [fleet comparison](evidence/compatibility-fleet.json) covers 37 on `7e096b7`. The [discovery comparison](evidence/compatibility-discovery.json) covers 38 on `18ab6f9`. The [model comparison](evidence/compatibility-model.json) covers the same paths after extending `/agent` in `66a66a8`. The [history comparison](evidence/compatibility-history.json) covers `9b6f468` and the [portable build](evidence/compatibility-history-light.json) covers `66416a1`. Both keep 38 paths. The [local client comparison](evidence/compatibility-stdio.json) checks `31551b6` with 39 paths. The [first per-request build](evidence/compatibility-modern-control.json) checks `74f5e8b` with 40. The [isolated wire helpers](evidence/compatibility-modern.json) check `e35f636` with 41. The [profile check](evidence/compatibility-negotiation.json) covers the same paths at `e8b1747`. The [first range build](evidence/compatibility-ranges.json) and [growth review](evidence/compatibility-growth.json) cover 42 paths. The [interval contracts](evidence/compatibility-intervals.json) and [isolated coordinate](evidence/compatibility-intervals-light.json) retain those paths. The [page index build](evidence/compatibility-pages.json) adds the 43rd. The [shared-record build](evidence/compatibility-shared.json) at `1c20482` covers the Graph and HTTP helpers, bringing the total to 45. Node 22.24.0 loaded all public paths. TypeScript 5.9.3 checked the declarations with strict mode and library checking enabled. Both builds used Zod 4.6.7 and jose 6.3.0.
 
 | Check | Result |
 |---|---|
-| Entry points and exports | Retained 20 paths, 1,122 runtime names with matching JavaScript kinds and 1,373 declared names. The first preview added 14 paths and 17 names on the retained paths. As of the page index comparison those figures are 23 paths and 39 names. The reports above preserve intermediate builds. Counts include re-exports per path. |
+| Entry points and exports | Retained 20 paths, 1,122 runtime names with matching JavaScript kinds and 1,373 declared names. The first preview added 14 paths and 17 names on the retained paths. The shared-record comparison adds 25 paths and 46 names to the baseline. The reports above preserve intermediate builds. Counts include re-exports per path. |
 | Source shape | Compared new values to prior value types and exposed types both ways. Checked ten generic types with a shared type parameter and nine generic callables. No prior top-level export had an unconstrained `any` type. |
 | Controls | Detected a removed declaration, a changed function result, a changed field type and a generic result independent of its input. Nine other comparisons failed identically with two original installs and unchanged declarations. |
 | Inspection | The earlier fleet comparison recorded property order changes in two inferred Zod enums. Both passed the type check. Keeping the existing order in the declaration build removed all differences in the compared bodies on `18ab6f9`. |
@@ -210,6 +221,17 @@ Commit references follow the development line based on `7b600ce`. A port may hav
 | `87ea3d3`, `8b439f5`, `76dcf5f` | Checked every position assignment of the billion-profile count plan and recovered both neighbors of optimal weighted boundaries. Combined the independent evidence checks. |
 | `99be9f8`, `d2e3a87`, `b4d43ca` | Published the private wire shapes in the source tree. Tested UTF-16 order independently and retained a small standalone home function. |
 | `dd0bad2`, `c3b53c6`, `e6f74d9`, `fb7f839` | Reused ordered observations across reviews and measured a dense file containing one different weight per neighboring record. |
+
+### Revision 1.2
+
+| Checkpoint | Change and reason |
+|---|---|
+| `7c01651`, `8849e1c`, `1035059` | Check complete views under reordering, clock disagreement, legacy updates and deletion. Add a separate receiver and an atomic index update. |
+| `14d3aae`, `653d6fe` | Bind typed Graph replies to the exact name, issuer and label. Recheck current agent grants on exchange. |
+| `bbe4a47`, `7ccced1` | Retain the trusted host's exact source and target when a model proposes text. Exercise the linked app under both gateway profiles. |
+| `81f1b90`, `9b31f64`, `75b6085`, `d48b1fa` | Measure unrelated histories and repeated identity work. Filter before traversal and compare visible distances exhaustively on four names. |
+| `bdbaa7e`, `af09ece`, `a47c233`, `3f3dd4a` | Count streamed bytes, offer a smaller response for briefs and account for removed items once. Retain redacted transport diagnostics. |
+| `4225cae`, `74f3318`, `1c20482` | Measure late pages and switch to pair seeks, retaining the full response for ordinary readers. |
 
 ## Graduation criteria
 

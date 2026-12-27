@@ -121,7 +121,7 @@ JS
 node --input-type=module - "$guide" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-for (const [name, count] of [["quickstart", 7], ["mcp", 1], ["discovery", 3], ["geometry", 5], ["history", 2], ["fleet", 3], ["operations", 2], ["owners", 3], ["ranges", 6]]) {
+for (const [name, count] of [["quickstart", 7], ["mcp", 1], ["discovery", 3], ["shared", 6], ["geometry", 5], ["history", 2], ["fleet", 3], ["operations", 2], ["owners", 3], ["ranges", 6]]) {
   const doc = readFileSync(process.argv[2] + "/" + name + ".md", "utf8");
   const examples = [...doc.matchAll(/^```ts\n([\s\S]*?)^```$/gm)];
   assert(examples.length >= count, "Missing examples in " + name);
@@ -133,6 +133,7 @@ node dist/geometry.js
 node dist/history.js
 node dist/fleet.js
 node dist/ranges.js
+node dist/shared.js
 node --input-type=module <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

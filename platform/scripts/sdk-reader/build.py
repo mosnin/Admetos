@@ -25,6 +25,7 @@ GROUPS = [
         ("overview", "Overview", "README.md"), ("quickstart", "Build an application", "quickstart.md"),
         ("local", "Try a local agent", "local.md"), ("revisions", "MCP revisions", "mcp.md"),
         ("discovery", "Discover workspace tools", "discovery.md"),
+        ("shared", "Share a record", "shared.md"),
         ("kit", "Developer kit", "kit.md"), ("protocol", "Application protocol", "protocol.md"),
     ]),
     ("Scale and operate", [
@@ -40,6 +41,7 @@ GROUPS = [
         ("research", "Research", "research.md"), ("decision", "ADR 0079", "../../adr/" + ADR.name),
         ("experiments", "Test protocols", "experiments.md"), ("verification", "Verification", "verification.md"),
         ("range-checks", "Replay placement decisions", "range-checks.md"),
+        ("graph-checks", "Verify Graph reads", "graph-checks.md"),
         ("versions", "Version history", "versions.md"),
     ]),
 ]

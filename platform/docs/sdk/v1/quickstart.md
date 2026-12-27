@@ -33,6 +33,8 @@ Run `npm run test:owners` to exercise five notes on one physical writer, subdivi
 
 For a local trial with an MCP client that uses `2026-07-28`, launch `node dev.mjs --stdio --modern`. See [MCP revisions](mcp.md) for selection and cancellation behavior.
 
+Run `npm run demo:graph` to try the separate [two-product example](shared.md). The host selects a public task, the model fixture proposes text and the note app shares a card with a link. The ordinary starter keeps the narrower manifest.
+
 ## 2. Make the contract yours
 
 The generated project imports `defineApp` from `@admetos/sdk/app` and `* as z` from `zod`. Keep the namespace import when bundling for a browser. It lets the measured build omit unrelated translations. The SDK still exports `z` for compatibility. [See the bundle measurements](verification.md).

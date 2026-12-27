@@ -4,6 +4,8 @@ The offline suite an Admetos app passes before it is listed, first party or thir
 
 For a throttled [per-request MCP](../../docs/sdk/v1/mcp.md) exchange, `mcpRateLimitProblems(response)` checks HTTP 429, a whole-second wait, no-store, valid error framing and code `32029`. Use `rateLimitedResponseProblems(response)` for the existing HTTP and handshake profiles.
 
+The generated project includes `npm run demo:graph` for a trusted host, a synthetic source and a reviewed write through a separately configured example. See [the shared-record guide](../../docs/sdk/v1/shared.md) for what the host, gateway and subscribers can see.
+
 ## Create a product
 
 Preview 0.9.0 includes `admetos-create` alongside the existing `admetos-conformance` command. From an installed developer kit's `field-notes/` directory, generate a private sibling project. Use Node 22 or 24 and keep the matching local packages together.

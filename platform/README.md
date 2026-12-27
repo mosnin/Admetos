@@ -1,6 +1,6 @@
 # Admetos platform
 
-**Building an app or connecting an agent?** Open the [v1 application guide](docs/sdk/v1/README.md). The [quickstart](docs/sdk/v1/quickstart.md) runs a generated product against an offline issuer and bus. [ADR 0079](docs/adr/0079-application-sdk.md) records the proposed design and [verification](docs/sdk/v1/verification.md) separates the billion-profile routing study from measured storage behavior.
+**Building an app or connecting an agent?** Open the [v1 application guide](docs/sdk/v1/README.md). The [quickstart](docs/sdk/v1/quickstart.md) runs a generated product against an offline issuer and bus. The [shared record example](docs/sdk/v1/shared.md) uses an agent and two products. [ADR 0079](docs/adr/0079-application-sdk.md) records the proposed design and [verification](docs/sdk/v1/verification.md) separates the billion-profile routing study from measured storage behavior.
 
 From this directory with pnpm 10.28.0 and a recent Node 22 or 24, run `pnpm install --frozen-lockfile`, `pnpm sdk:check` and `pnpm sdk:kit ../../admetos-kit`. Choose an unused output path outside the workspace. The 0.9.0 preview builds local packages without a registry login.
 
