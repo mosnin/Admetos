@@ -1,0 +1,52 @@
+<section id="price-lab" class="screen" aria-label="Capacity cost calculator">
+  <label>One day of demand
+    <select id="series-choice" data-squircle>
+      <option value="alternating">Alternate busy and quiet every 15 minutes</option>
+      <option value="rotating">Move the busiest ranges every 15 minutes</option>
+      <option value="steady">Keep the measured peak all day</option>
+      <option value="short">A single 15-minute peak</option>
+      <option value="gap">Eight quiet intervals between peaks</option>
+      <option value="expansion">One group to 6,501 and back</option>
+    </select>
+  </label>
+  <div class="fields joint-fields">
+    <label>Extra cell per interval<input type="number" id="rent-price" data-squircle min="1" max="9999" step="1" value="1"></label>
+    <label>Open a split<input type="number" id="open-price" data-squircle min="1" max="9999" step="1" value="5"></label>
+    <label>Retire a split<input type="number" id="retire-price" data-squircle min="1" max="9999" step="1" value="3"></label>
+  </div>
+  <div id="price-error" role="alert" class="alert"></div>
+  <div id="price-output">
+    <div id="price-summary" role="status" aria-atomic="true"></div>
+    <div id="price-comparison" role="group" aria-label="Show a strategy over time">
+      <div aria-hidden="true"><span>Strategy</span><span>Changes</span><span>Day cost</span></div>
+      <button type="button" data-curve="immediate" data-squircle><span>Immediate</span><span></span><strong></strong></button>
+      <button type="button" data-curve="growOnly" data-squircle><span>Keep all</span><span></span><strong></strong></button>
+      <button type="button" data-curve="delayed" data-squircle><span>Delayed</span><span></span><strong></strong></button>
+      <button type="button" data-curve="hindsight" data-squircle><span>Hindsight</span><span></span><strong></strong></button>
+    </div>
+    <figure class="survey" data-squircle>
+      <dl class="stats">
+        <div><dt>Time</dt><dd id="price-time"></dd></div>
+        <div><dt>Required cells</dt><dd id="price-required"></dd></div>
+        <div><dt>Active cells</dt><dd id="price-live"></dd></div>
+        <div><dt>Changes</dt><dd id="price-changes"></dd></div>
+      </dl>
+      <div class="price-graph">
+        <span id="price-peak"></span><span>0</span>
+        <svg viewBox="0 0 960 200" preserveAspectRatio="none" id="price-plot" aria-hidden="true">
+          <path id="price-steps"></path>
+          <path id="price-minimum"></path>
+          <rect id="price-here" y="0" width="10" height="200"></rect>
+        </svg>
+        <div aria-hidden="true"><span>00h</span><span>06h</span><span>12h</span><span>18h</span><span>24h</span></div>
+      </div>
+      <label class="price-scrub"><span>Inspect a 15-minute interval</span>
+        <input type="range" id="price-index" min="0" max="95" value="49" step="1">
+      </label>
+      <figcaption id="price-detail"></figcaption>
+    </figure>
+  </div>
+  <p class="fine">Select a strategy to inspect it. Change the prices in common integer units or
+    <button id="price-default" type="button" data-squircle>Restore example prices</button>.
+    The packed SDK uses the archived counts locally. A price or workload change does not affect an installation.</p>
+</section>

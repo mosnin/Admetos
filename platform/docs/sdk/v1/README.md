@@ -11,7 +11,7 @@ An app owns a product decision, its records and its tools. Admetos supplies the 
 | Build an app, connect an agent or generate another project | [Quickstart](quickstart.md) · [Kit instructions](kit.md) |
 | Find an installed tool or check a reviewed agent workflow | [Workspace discovery](discovery.md) |
 | Implement the protocol in another runtime | [Application protocol](protocol.md) · [API inventory](api.json) |
-| Size a deployment or change its grouping | [Geometry and capacity](geometry.md) · [Fleet budgets](fleet.md) · [Physical owners](owners.md) |
+| Size a deployment or change its grouping | [Geometry and capacity](geometry.md) · [Capacity over time](history.md) · [Fleet budgets](fleet.md) · [Physical owners](owners.md) |
 | Prepare a pilot or diagnose an incident | [Operations](operations.md) |
 | Understand what was reused and why | [Research and design decisions](research.md) · [ADR 0079](../../adr/0079-application-sdk.md) |
 | Challenge the scale and reliability claims | [Experiments](experiments.md) · [Verification and limitations](verification.md) |
@@ -66,7 +66,7 @@ All three packages are versioned together. JavaScript and TypeScript consumers c
 | `@admetos/sdk/geometry` · `/capacity` | Fixed home, changeable prefix groups, local admission and offline refinement advice |
 | `@admetos/sdk/fleet` | Review rolling peaks, plan an exclusive handoff through an intermediate cut, bind and retire one local gate |
 | `@admetos/sdk/owners` | Dedicated SQLite record writers, guarded transactions, a verified on-host split and a retained parent decision |
-| `@admetos/sdk/layouts` | Joint capacity review across disjoint ranges, private layout history and forward-only changes |
+| `@admetos/sdk/layouts` | Joint capacity review, costs over time, private layout history and forward-only changes |
 | `@admetos/sdk/storage` · `/records` | Transaction port, in-memory fixture, SQLite adapters, versions, receipts, `commitLog`, prepared keys and bounded retirement |
 | `@admetos/sdk/outbox` · `/inbox` | Durable publish attempts, dead letters, authenticated webhooks and paged log reads |
 | `@admetos/sdk/alarms` | One alarm per active owner, guarded saves, signed deliveries, bounded maintenance and repair after transfer |

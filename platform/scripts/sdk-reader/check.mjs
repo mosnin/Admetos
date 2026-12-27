@@ -44,7 +44,7 @@ try {
     }
   };
   const chapters = await page.locator("#chapters a").evaluateAll((items) => items.map((a) => a.hash.slice(1)));
-  assert.equal(chapters.length, 17);
+  assert.equal(chapters.length, 18);
   // All navigation, article cross-references and code controls must point at local resources.
   assert.deepEqual(await page.evaluate(() => {
     const problems = [];
@@ -162,7 +162,45 @@ try {
   await page.click('[data-ramp="0,0"]');
   assert.equal(await text("roll-excess"), "0");
   assert.match(await text("roll-status"), /4,096/);
-  await page.locator("#lab-title").focus();
+  await go("history");
+  const curve = (key) => page.locator('[data-curve="' + key + '"]');
+  assert.equal(await text("price-required"), "5,639");
+  assert.equal(await text("price-live"), "6,501");
+  assert.match(await text("price-summary"), /285,322 fewer/);
+  await curve("immediate").click();
+  assert.equal(await text("price-live"), "5,639");
+  assert.equal(await text("price-changes"), "862");
+  await page.locator("#price-index").press("Home");
+  assert.equal(await text("price-time"), "00:00");
+  assert.equal(await text("price-live"), "6,501");
+  await page.locator("#price-plot").click({position:{x:5,y:5}});
+  await page.locator("#price-index").press("End");
+  assert.equal(await text("price-time"), "23:45");
+  await curve("delayed").click();
+  for (const [name, cost] of [["steady", "636,025"], ["rotating", "812,539"], ["short", "562,755"],
+      ["gap", "696,365"], ["expansion", "513,500"]]) {
+    await page.selectOption("#series-choice", name);
+    assert.equal(await curve("delayed").locator("strong").textContent(), cost);
+  }
+  assert.equal(await text("price-live"), "1");
+  await curve("growOnly").click();
+  assert.equal(await text("price-live"), "6,501");
+  await curve("hindsight").click();
+  assert.equal(await text("price-live"), "1");
+  await page.fill("#rent-price", "0");
+  assert(await page.locator("#price-output").isHidden());
+  await page.fill("#rent-price", "2.2");
+  assert(await page.locator("#price-output").isHidden());
+  await page.fill("#rent-price", "9");
+  assert.match(await text("price-summary"), /same/);
+  await page.fill("#retire-price", "9999");
+  await page.fill("#open-price", "9999");
+  await page.fill("#rent-price", "9999");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  await page.click("#price-default");
+  await page.selectOption("#series-choice", "alternating");
+  assert.match(await text("price-summary"), /285,322 fewer/);
+  await page.locator("#history-title").focus();
   await page.keyboard.press("/");
   await page.fill("#query", "openAgentTurn");
   await page.keyboard.press("Enter");
@@ -196,7 +234,7 @@ try {
   }
   assert.deepEqual(errors, []);
   assert.deepEqual(accessibility, []);
-  console.log("Verified geometry, capacity controls, joint census map, deployment peaks, search, copying, types, downloads, history and offline isolation.");
+  console.log("Verified geometry, capacity controls, joint census map, deployment peaks, six temporal histories, search, copying, types, downloads, history and offline isolation.");
 } finally {
   await browser.close();
 }

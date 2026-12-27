@@ -866,19 +866,23 @@ def layout_history():
         check(row["runs"] == 4 * row["cuts"] ** (row["intervals"]+row["everyStart"]), "cut count")
     for node, version in [(22, "v22.24.0"), (24, "v24.22.3")]:
         item = load("history-node" + str(node))
+        light = load("history-light" + str(node))
+        for other in [light["full"], *light["replays"].values()]:
+            check(0 < other.pop("ms") < 3600000, "portable replay duration")
         check(item["node"] == version and item["experiment"] == 1 and item["sdk"] == "0.9.0", "history versions")
         check(item["exhaustive"] == cases and item["source"] == load("workload-joint")["population"] and
               item["prices"] == dict(cell=1, split=5, merge=3) and item["intervalMs"] == 900000, "history input")
         check((item["busy"], item["quiet"]) == (hot.bit_count()-4095, cold.bit_count()-4095), "capacity floors")
         for case in [item["full"], *item["replays"].values()]:
             check(0 < case.pop("ms") < 3600000, "history clock")
+        check(item == light, "portable history drift")
         check(item["full"] == maximum and item["overflow"] == overflow, "depth and format limits")
         check(item["replays"] == observations, "capacity histories")
     return dict(histories=sum(c["runs"] for c in cases), scenarios=len(observations), fullIntervals=4096,
                 alternating={k: v["totalCost"] for k, v in observations["alternating"]["policies"].items()})
 
 
-def compatibility(name="compatibility-history", additions=29, canonical=10, paths=38):
+def compatibility(name="compatibility-history-light", additions=29, canonical=10, paths=38):
     r = load(name)
     trio = ["@admetos/" + name for name in ("contracts", "sdk", "conformance")]
     check(r["experiment"] == 1 and (r["compiler"], r["node"]) == ("5.9.3", "v22.24.0"), "comparison tools")
@@ -911,7 +915,8 @@ def compatibility(name="compatibility-history", additions=29, canonical=10, path
           {name for entry, name, issues in r["controls"] if entry in prior and issues} == identities,
           "separate installations")
     # The earlier builds reordered enum properties in declarations for two event maps.
-    changes = [] if name in ("compatibility-discovery", "compatibility-model", "compatibility-history") else [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]]
+    changes = [] if name in ("compatibility-discovery", "compatibility-model",
+                             "compatibility-history", "compatibility-history-light") else [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]]
     check(r["changedDeclarations"] == changes, "changed declarations")
     check(r["examples"] == dict(urn=11, hash=8, canonical=canonical, manifest=2, event=2, trace=5, publish=14),
           "observations")
@@ -921,15 +926,22 @@ def compatibility(name="compatibility-history", additions=29, canonical=10, path
 
 def bundles():
     final = {}
-    for name in ("bundles", "bundles-offline", "bundles-compact", "bundles-position", "bundles-review", "bundles-fleet", "bundles-discovery", "bundles-model"):
+    for name in ("bundles", "bundles-offline", "bundles-compact", "bundles-position", "bundles-review", "bundles-fleet",
+                 "bundles-discovery", "bundles-model", "bundles-history-control", "bundles-history"):
         r = load(name)
         check((r["esbuild"], r["platform"], r["target"]) == ("0.28.2", "browser", "es2022"), "bundle toolchain")
         rows = {row["name"]: row for row in r["results"]}
         expected = {"home", "routing", "app", "agent", "gateway"}
-        if name in ("bundles-discovery", "bundles-model"):
+        if name in ("bundles-discovery", "bundles-model", "bundles-history-control", "bundles-history"):
             expected.add("discovery")
-        if name == "bundles-model":
+        if name in ("bundles-model", "bundles-history-control", "bundles-history"):
             expected.add("model")
+        if name in ("bundles-history-control", "bundles-history"):
+            expected.update(("history", "lab"))
+            portable = name == "bundles-history"
+            for k in ("history", "lab"):
+                check((rows[k]["nonAdmetosSources"] == 0) == portable and
+                      (rows[k]["minifiedBytes"] <= 16384) == portable, "history runtime cost")
         check(set(rows) == expected and len(r["results"]) == len(expected), "bundle set")
         for key, row in rows.items():
             check(0 < row["gzipBytes"] < row["minifiedBytes"] <= row["ceiling"], "bundle size")
@@ -952,6 +964,7 @@ def main():
     compatibility("compatibility-fleet", 25, 9, 37)
     compatibility("compatibility-discovery")
     compatibility("compatibility-model")
+    compatibility("compatibility-history")
     data = dict(evidenceVersion=1, placement=placement(), directory=access(), owners=owners(), delivery=delivery(),
                 handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility(),
                 pythonMcp=connectors(), jointReview=workload(), routing=routing(), retirement=retirement(), alarms=alarms(),
