@@ -283,6 +283,11 @@
     },
     "validatorCases": 56
   },
+  "metrics": {
+    "binaryBytes": 77540,
+    "bytes": 148027,
+    "points": 426
+  },
   "negotiation": {
     "failedExchangeCalls": 0,
     "refused": 7,
@@ -290,16 +295,17 @@
     "valid": 2
   },
   "offlineBundleBytes": {
-    "agent": 175861,
-    "app": 215531,
-    "discovery": 141685,
-    "gateway": 137021,
-    "gatewayWithMcp": 140984,
+    "agent": 187703,
+    "app": 218516,
+    "discovery": 142761,
+    "gateway": 138015,
+    "gatewayWithMcp": 141978,
     "history": 4519,
     "home": 748,
     "lab": 10597,
     "mcp": 4069,
-    "model": 180507,
+    "metrics": 6435,
+    "model": 192696,
     "rangeDirectory": 3114,
     "ranges": 16071,
     "routing": 6808,
@@ -372,6 +378,29 @@
     "weightedGroups": 5490,
     "weightedPeakAfter": 2499995,
     "weightedPeakBefore": 2905876
+  },
+  "pressure": {
+    "histories": 16878,
+    "million": [
+      {
+        "accepted": 1000000,
+        "occupied": 4096,
+        "peakOffered": 296,
+        "refused": 0
+      },
+      {
+        "accepted": 1000000,
+        "occupied": 1,
+        "peakOffered": 1000000,
+        "refused": 0
+      },
+      {
+        "accepted": 656151,
+        "occupied": 4096,
+        "peakOffered": 250193,
+        "refused": 343849
+      }
+    ]
   },
   "publication": {
     "capture": {

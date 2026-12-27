@@ -32,7 +32,7 @@ trap 'rm -rf "$bootstrap"' EXIT
   npm run build
 )
 bash scripts/sdk-python-kit.sh "$bootstrap/field-notes/.admetos/contract.v1.json" "$dest/python"
-sed -e 's|(web.md)|(architecture/web.md)|g' -e 's|(approvals.md)|(architecture/approvals.md)|g' -e 's|(consumers.md)|(architecture/consumers.md)|g' -e 's|(python.md)|(architecture/python.md)|g' -e 's|(contraction.md)|(architecture/contraction.md)|g' -e 's|(portability.md)|(architecture/portability.md)|g' docs/sdk/v1/kit.md > "$dest/README.md"
+sed -e 's|(metrics.md)|(architecture/metrics.md)|g' -e 's|(web.md)|(architecture/web.md)|g' -e 's|(approvals.md)|(architecture/approvals.md)|g' -e 's|(consumers.md)|(architecture/consumers.md)|g' -e 's|(python.md)|(architecture/python.md)|g' -e 's|(contraction.md)|(architecture/contraction.md)|g' -e 's|(portability.md)|(architecture/portability.md)|g' docs/sdk/v1/kit.md > "$dest/README.md"
 cp -R schemas "$dest/schemas"
 cp -R docs/sdk/v1 "$dest/architecture"
 # Preserve cross-references when the versioned guide travels without the repository.
@@ -46,7 +46,7 @@ mkdir "$dest/checks"
 cp scripts/sdk-python-cross.{py,mjs} scripts/sdk-connector.{py,mjs} scripts/sdk-stdio.py scripts/sdk-local.mjs scripts/sdk-mcp-wire.mjs scripts/sdk-negotiation.mjs scripts/sdk-contract-review.mjs scripts/sdk-fleet.mjs scripts/sdk-history.mjs scripts/sdk-mcp-*.txt "$dest/checks/"
 cp scripts/sdk-range*.mjs scripts/sdk-range*.py scripts/sdk-growth*.mjs scripts/sdk-growth*.py \
   scripts/geometry-crosscheck.cpp scripts/sdk-dense.cpp scripts/sdk-dense-recount.py scripts/geometry-vectors.py packages/sdk/test/fixtures/geometry-v1.json \
-  scripts/sdk-web*.mjs scripts/sdk-web.py scripts/sdk-schema-interop.py scripts/sdk-intervals.py scripts/sdk-graph-evidence.py scripts/sdk-pull-evidence.py "$dest/checks/"
+  scripts/sdk-{pressure,metrics}.{mjs,py} scripts/sdk-web*.mjs scripts/sdk-web.py scripts/sdk-schema-interop.py scripts/sdk-intervals.py scripts/sdk-graph-evidence.py scripts/sdk-pull-evidence.py "$dest/checks/"
 for check in "$dest"/checks/*.mjs; do node --check "$check"; done
 (
   cd "$dest/field-notes"
