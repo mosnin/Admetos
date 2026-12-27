@@ -47,7 +47,8 @@ import { DEFAULT_BUS_LIMITS, DEFAULT_UNLINKED_BUDGET, hopLimitFor, inflightLimit
 import { causeKey, insertEvent, loadCauses, stampChain } from "./chain.js";
 import { consumerRoutes, filterSql } from "./consumers.js";
 import { registryRoutes } from "./registry.js";
-import { admit, heldCounts, resume, type PushLag } from "./backpressure.js";
+import { heldCounts, resume, type PushLag } from "./backpressure.js";
+import { replayWebhooks, type ReplaySelection } from "./webhook-replay.js";
 import { suspectedCauses } from "./receipts.js";
 import { disarmQuietly, type QuietTimers } from "./quiet.js";
 import { ENABLEABLE_REASONS, disableAppSubscriptions, grantCovers, type DisabledReason, type InstallationDirectory } from "./installations.js";
@@ -57,7 +58,7 @@ const log = createLogger("events");
 /** What the bus puts on the `admetos-events` queue. Both kinds carry the org so the consumer never reads across orgs. */
 export type QueueMessage =
   | { kind: "fanout"; orgid: string; id: string }
-  | { kind: "deliver"; orgid: string; eventId: string; subscriptionId: string; probe?: boolean; final?: boolean }
+  | { kind: "deliver"; orgid: string; eventId: string; subscriptionId: string; claim?: string; probe?: boolean; final?: boolean }
   /** One of Govern's approval events for Accounts to turn into notifications (`CallApprovalReactor`), retried on its own. */
   | { kind: "approval"; orgid: string; id: string };
 
@@ -740,7 +741,7 @@ export function createApp(deps: Deps) {
     await db
       .prepare(
         `UPDATE subscriptions SET disabled_at = NULL, disabled_reason = NULL, consecutive_failures = 0, failing_since = NULL,
-                paused_until = NULL, pause_count = 0
+                paused_until = NULL, pause_count = 0, probe_claim = ''
          WHERE id = ? AND orgid = ? AND app = ? AND disabled_reason IN ${ENABLEABLE_SQL}`,
       )
       .bind(row.id, claims.org.id, claims.app)
@@ -806,18 +807,19 @@ export function createApp(deps: Deps) {
     const grant = await installed(c);
     if (grant instanceof Response) return grant;
     if (filter && !grantCovers(grant, filter)) return notGranted(c, claims.app, filter, grant);
-    if (results.length) {
-      const now = clock();
-      // Through the subscription's queue, so a redelivery respects its in-flight cap and its pause (joins the backlog).
-      await admit(db, deps.queue, results.map((r) => ({ orgid: claims.org.id, eventId: r.eventId, subscriptionId: r.subscriptionId })), capFor, now);
-      const ids = results.map((r) => `dl_${r.seq}`);
-      await db.batch([
-        ...results.map((r) => db.prepare("UPDATE dead_letters SET redelivered_at = ? WHERE seq = ?").bind(now, r.seq)),
-        auditRedelivery(db, claims, { kind: "subscription", id: results[0]!.subscriptionId }, ids, now),
-      ]);
-      log.info("dead letters redelivered", { event: "events.redelivered", org: claims.org.id, app: claims.app, subscription: results[0]!.subscriptionId, count: ids.length });
+    if (!results.length) return c.json({ redelivered: [] }, 202);
+    const now = clock();
+    const id = results[0]!.subscriptionId;
+    const ids = await replayWebhooks(
+      db, deps.queue, { orgid: claims.org.id, app: claims.app, subscriptionId: id, among: results.map(r => r.seq) },
+      queued => auditRedelivery(db, claims, { kind: "subscription", id }, { queued }, now),
+      capFor(claims.org.id), now,
+    );
+    if (ids.length) {
+      log.info("dead letters redelivered", { event: "events.redelivered", org: claims.org.id, app: claims.app,
+        subscription: id, count: ids.length });
     }
-    return c.json({ redelivered: results.map((r) => `dl_${r.seq}`) }, 202);
+    return c.json({ redelivered: ids }, 202);
   };
 
   app.post("/v1/failed-deliveries/:id/redeliver", requires("events:subscribe"), managing, async (c) => {
@@ -1005,29 +1007,28 @@ function subscriptionView(r: SubscriptionRow, lag: PushLag = { held: 0, oldestHe
  * The audit row for a redelivery (`redelivery_audit`, append-only): who asked
  * (the token's subject and, when an agent acted for it, the agent), for which
  * target and which dead letters, under which trace. Goes in the batch that
- * marks the dead letters redelivered. `deadLetters` is the list, or, when the
- * batch marks them conditionally, the dead letters among `among` (seqs) that
- * remain eligible under this batch's position token. Audit before marking
+ * marks the dead letters redelivered. A webhook replay supplies the query
+ * for the failures admitted to the queue. Pull uses the dead letters among
+ * `among` still eligible under this batch's position token. Audit before marking
  * in the same transaction. A request that marked none writes no row.
  */
 export type AuditRedelivery = (
   db: D1Database,
   claims: BusClaims,
   target: { kind: "subscription" | "consumer"; id: string },
-  deadLetters: string[] | { positionToken: string; among: number[] },
+  deadLetters: { queued: ReplaySelection } | { positionToken: string; among: number[] },
   now: number,
 ) => D1PreparedStatement;
 
 export const auditRedelivery: AuditRedelivery = (db, claims, target, deadLetters, now) => {
   const trace = currentTrace()?.traceId ?? null;
   const who = [claims.org.id, claims.app, target.kind, target.id, claims.sub, claims.act?.sub ?? null] as const;
-  if (Array.isArray(deadLetters)) {
-    return db
-      .prepare(
-        `INSERT INTO redelivery_audit (orgid, app, target_kind, target_id, principal, actor, dead_letters, trace_id, at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(...who, JSON.stringify(deadLetters), trace, now);
+  if ("queued" in deadLetters) {
+    const { sql, params } = deadLetters.queued;
+    return db.prepare(
+      `INSERT INTO redelivery_audit (orgid, app, target_kind, target_id, principal, actor, dead_letters, trace_id, at)
+       SELECT ?, ?, ?, ?, ?, ?, json_group_array('dl_' || seq), ?, ? FROM (${sql}) HAVING count(*) > 0`,
+    ).bind(...who, trace, now, ...params);
   }
   return db
     .prepare(

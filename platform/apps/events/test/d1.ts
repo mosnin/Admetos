@@ -27,8 +27,13 @@ class Stmt {
     return this.runSync();
   }
   runSync() {
+    // Local workerd includes writes performed by triggers in this number.
+    // StatementSync.run().changes alone would miss the waiting counter.
+    const total = this.db.prepare("SELECT total_changes() AS n");
+    const before = Number(total.get()!.n);
     const r = this.db.prepare(this.sql).run(...this.values);
-    return { success: true, results: [], meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } };
+    const changes = Number(total.get()!.n) - before;
+    return { success: true, results: [], meta: { changes, last_row_id: Number(r.lastInsertRowid) } };
   }
   allSync() {
     return { success: true, results: this.db.prepare(this.sql).all(...this.values), meta: { changes: 0 } };

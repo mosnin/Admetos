@@ -4,7 +4,8 @@ import { publishEvent, type RealtimePublisher } from "@admetos/sdk/realtime";
 import { signWebhook } from "@admetos/sdk/webhooks";
 import type { QueueMessage } from "./app.js";
 import { MAX_DELIVERY_ATTEMPTS, deadLetter, noteDelivered, noteFailedAttempt } from "./failures.js";
-import { admit, finish, hold, pump, repause, resume, settleProbe } from "./backpressure.js";
+import { admit, finish, hold, pump, repause, resume } from "./backpressure.js";
+import { deliveryClaim } from "./delivery-claim.js";
 import { inflightLimitFor } from "./limits.js";
 import {
   deleteSubscription,
@@ -104,14 +105,11 @@ async function consume(msg: Message<QueueMessage>, d: ConsumerDeps, now: () => n
       const out = await deliver(m, msg.attempts, d);
       if (out.kind === "retry" && msg.attempts < MAX_DELIVERY_ATTEMPTS) {
         // A retry keeps its slot: the delivery is still in flight.
-        await noteFailedAttempt(d.db, m, now());
-        msg.retry({ delaySeconds: backoffSeconds(msg.attempts) });
+        if (await noteFailedAttempt(d.db, m, now())) msg.retry({ delaySeconds: backoffSeconds(msg.attempts) });
+        else msg.ack();
         return;
       }
-      if (out.kind === "delivered") await noteDelivered(d.db, m, now());
-      else if (out.kind === "failed" || out.kind === "retry") await deadLetter(d.db, d.queue, m, { attempts: msg.attempts, status: out.status, error: out.error }, now());
-      // Held went back to waiting in its place; anything else ended, so its slot goes to the next waiting delivery.
-      if (out.kind !== "held") await endDelivery(d, m, now());
+      if (await settle(d, m, out, msg.attempts, now())) await sendNext(d, m, now());
     }
     msg.ack();
   } catch (err) {
@@ -124,13 +122,18 @@ function capFor(d: Pick<ConsumerDeps, "inflightLimits">) {
   return (orgid: string) => inflightLimitFor(d.inflightLimits ?? {}, orgid);
 }
 
-/**
- * Free a delivery's slot and send the next waiting one. The delivery itself
- * is settled by now, so a failure to pump is logged, not retried: the cron
- * pumps every minute.
- */
-async function endDelivery(d: Pick<ConsumerDeps, "db" | "queue" | "inflightLimits">, m: { orgid: string; eventId: string; subscriptionId: string }, now: number): Promise<void> {
-  await finish(d.db, m);
+type Delivery = Extract<QueueMessage, { kind: "deliver" }>;
+
+/** A held delivery already went back to waiting. A stale completion changes nothing. */
+async function settle(d: ConsumerDeps, m: Delivery, out: Outcome, attempts: number, now: number) {
+  if (out.kind === "held") return false;
+  if (out.kind === "dropped") return finish(d.db, m);
+  if (out.kind === "delivered") return noteDelivered(d.db, m, now);
+  return deadLetter(d.db, d.queue, m, { attempts, status: out.status, error: out.error }, now);
+}
+
+/** The claim is settled. If the next send fails cron will try again. */
+async function sendNext(d: Pick<ConsumerDeps, "db" | "queue" | "inflightLimits">, m: Delivery, now: number): Promise<void> {
   try {
     await pump(d.db, d.queue, m.orgid, m.subscriptionId, capFor(d)(m.orgid), now);
   } catch (err) {
@@ -148,10 +151,9 @@ async function endDelivery(d: Pick<ConsumerDeps, "db" | "queue" | "inflightLimit
 async function probe(m: Extract<QueueMessage, { kind: "deliver" }>, d: ConsumerDeps, now: number): Promise<void> {
   const out = await deliver(m, 1, d);
   if (out.kind === "retry") return repause(d.db, m, now);
-  if (out.kind === "delivered") await noteDelivered(d.db, m, now);
-  else if (out.kind === "failed") await deadLetter(d.db, d.queue, m, { attempts: 1, status: out.status, error: out.error }, now);
-  await settleProbe(d.db, m);
-  if (out.kind !== "dropped") await resume(d.db, d.queue, m.orgid, m.subscriptionId, now, capFor(d)(m.orgid));
+  if (await settle(d, m, out, 1, now) && out.kind !== "dropped") {
+    await resume(d.db, d.queue, m.orgid, m.subscriptionId, now, capFor(d)(m.orgid), m);
+  }
 }
 
 /**
@@ -172,8 +174,10 @@ export async function handleDeadLetterQueue(
         // Nothing is owed to a removed app after its final delivery, sent or not.
         await deleteSubscription(deps.db, m.orgid, m.subscriptionId);
       } else if (m.kind === "deliver") {
-        await deadLetter(deps.db, deps.queue, m, { attempts: MAX_DELIVERY_ATTEMPTS, status: null, error: "delivery could not be processed" }, now());
-        if (!m.probe) await endDelivery(deps, m, now());
+        const settled = await deadLetter(deps.db, deps.queue, m, {
+          attempts: MAX_DELIVERY_ATTEMPTS, status: null, error: "delivery could not be processed",
+        }, now());
+        if (settled && !m.probe) await sendNext(deps, m, now());
       } else if (m.kind === "approval") {
         log.error("approval notices dead-lettered; nobody was told in the app", { orgid: m.orgid, eventId: m.id });
       } else {
@@ -265,9 +269,12 @@ async function approval(m: Extract<QueueMessage, { kind: "approval" }>, deps: Co
 
 /** One attempt. Throws (so the message retries) when the key, the event store or Accounts cannot be read. */
 async function deliver(m: Extract<QueueMessage, { kind: "deliver" }>, attemptNo: number, deps: ConsumerDeps): Promise<Outcome> {
-  const sub = await deps.db
-    .prepare("SELECT app, filter, endpoint, secret, paused_until AS pausedUntil FROM subscriptions WHERE id = ? AND orgid = ? AND disabled_at IS NULL")
-    .bind(m.subscriptionId, m.orgid)
+  // A delayed duplicate can outlive a newer claim of the same row.
+  const claim = deliveryClaim(m);
+  const sub = await deps.db.prepare(
+    `SELECT app, filter, endpoint, secret, paused_until AS pausedUntil FROM subscriptions
+     WHERE id = ? AND orgid = ? AND disabled_at IS NULL AND ${claim.exists}`,
+  ).bind(m.subscriptionId, m.orgid, ...claim.args)
     .first<{ app: string; filter: string; endpoint: string; secret: string; pausedUntil: number | null }>();
   if (!sub) return { kind: "dropped" }; // unsubscribed or turned off since fan-out
   // Checked on every attempt, not only at subscribe time: a removed app gets nothing more, queued or not.
@@ -285,7 +292,7 @@ async function deliver(m: Extract<QueueMessage, { kind: "deliver" }>, attemptNo:
   if (!loaded || !mayReceiveEvent(sub.app, loaded.event.type)) return { kind: "dropped" };
   // Paused since this delivery was queued (or a redelivery asked for meanwhile): it waits with the backlog.
   if (sub.pausedUntil !== null && !m.probe) {
-    await hold(deps.db, m, now);
+    await hold(deps.db, m);
     return { kind: "held" };
   }
   // Every attempt is one span in the event's trace, a child of the publisher's span (ADR 0029): the
