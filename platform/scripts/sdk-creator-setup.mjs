@@ -31,7 +31,7 @@ function lock(example) {
   return lock;
 }
 const shared = lock("job-desk");
-assert.deepEqual(shared, lock("field-notes"));
+assert.deepEqual(shared, lock(process.argv[4] ?? "field-notes"));
 const save = (name, body) => writeFileSync(join(dest, name), JSON.stringify(body, null, 2) + "\n", { flag: "wx" });
 save("packs/vendor/project-lock.json", shared);
 save("checks/sdk-starters.json", data);
