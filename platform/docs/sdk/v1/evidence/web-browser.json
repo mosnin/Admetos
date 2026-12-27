@@ -1,0 +1,22 @@
+{
+  "webBrowserVersion": 1,
+  "chromium": "156.0.8078.79",
+  "checks": [
+    {
+      "width": 1280,
+      "signedIn": 2,
+      "persisted": true,
+      "localLogout": true,
+      "backchannel": true,
+      "axe": true
+    },
+    {
+      "width": 390,
+      "signedIn": 2,
+      "persisted": true,
+      "localLogout": true,
+      "backchannel": true,
+      "axe": true
+    }
+  ]
+}

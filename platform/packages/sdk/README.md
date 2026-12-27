@@ -15,6 +15,7 @@ For a working app, start with the [Field Notes quickstart](../../docs/sdk/v1/qui
 | `/http` | Count streamed bytes with `readUtf8` and handle typed `AdmetosError` failures. |
 | `/discovery` | Use `installedApps`, `searchAppTools` and `describeAppTool` on the default connection. `requireCatalogMatch` compares a reviewed selection with one visible page. |
 | `/agent` | Use `openAgentTurn` for a verified agent or `openModelTurn` for a limited model interface. Review exact calls privately and submit at most one record change. Only a separate host uses [`resumeAgentChange`](../../docs/sdk/v1/approvals.md). |
+| `/web` | [Run short browser sessions](../../docs/sdk/v1/web.md) with application authorization, form checks and Accounts logout. Try `npm run demo:web`. |
 | `/signin` · `/auth` | Complete user sign-in with PKCE. Validate tokens and obtain server credentials. |
 | `/lifecycle` | Maintain current installation and enrollment. Enforce product-specific access in addition to the registry. |
 | `/storage` · `/records` | Commit one ordered record with receipt and outbox. Optionally publish a complete view. Use `commitLog` in a separate trusted caller to recover uncertain replies. |

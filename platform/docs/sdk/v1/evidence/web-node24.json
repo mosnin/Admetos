@@ -1,0 +1,478 @@
+{
+  "webExperiment": 1,
+  "sdk": "0.9.0",
+  "node": "v24.22.3",
+  "sqlite": "3.54.1",
+  "registration": {
+    "appId": "demo",
+    "issuer": "https://accounts.admetos.invalid",
+    "clientId": "fixture.demo"
+  },
+  "vectors": [
+    [
+      "usr_test0001",
+      "session-test-12",
+      "v1/956829"
+    ],
+    [
+      "usr_test0001",
+      "session-test-2568",
+      "v1/956829"
+    ],
+    [
+      "é",
+      "東京",
+      "v1/56ccd7"
+    ],
+    [
+      "é",
+      "ab🎋cd",
+      "v1/f8da04"
+    ],
+    [
+      "a\\b",
+      "x\"y",
+      "v1/240a1e"
+    ]
+  ],
+  "signed": [
+    {
+      "size": 1,
+      "depth": 0,
+      "blocked": 1,
+      "read": {
+        "selections": 1,
+        "transactions": 1,
+        "lookups": 5,
+        "otherReads": 0,
+        "writes": 0
+      },
+      "first": {
+        "selections": 1,
+        "transactions": 1,
+        "lookups": 1,
+        "otherReads": 0,
+        "writes": 1
+      },
+      "again": {
+        "selections": 1,
+        "transactions": 1,
+        "lookups": 1,
+        "otherReads": 0,
+        "writes": 0
+      },
+      "closed": {
+        "selections": 1,
+        "transactions": 1,
+        "lookups": 2,
+        "otherReads": 0,
+        "writes": 0
+      },
+      "pages": [
+        2
+      ]
+    },
+    {
+      "size": 8,
+      "depth": 0,
+      "blocked": 8,
+      "read": {
+        "selections": 1,
+        "transactions": 1,
+        "lookups": 5,
+        "otherReads": 0,
+        "writes": 0
+      },
+      "first": {
+        "selections": 1,
+        "transactions": 1,
+        "lookups": 1,
+        "otherReads": 0,
+        "writes": 1
+      },
+      "again": {
+        "selections": 1,
+        "transactions": 1,
+        "lookups": 1,
+        "otherReads": 0,
+        "writes": 0
+      },
+      "closed": {
+        "selections": 1,
+        "transactions": 1,
+        "lookups": 2,
+        "otherReads": 0,
+        "writes": 0
+      },
+      "pages": [
+        8,
+        1
+      ]
+    },
+    {
+      "size": 128,
+      "depth": 0,
+      "blocked": 128,
+      "read": {
+        "selections": 1,
+        "transactions": 1,
+        "lookups": 5,
+        "otherReads": 0,
+        "writes": 0
+      },
+      "first": {
+        "selections": 1,
+        "transactions": 1,
+        "lookups": 1,
+        "otherReads": 0,
+        "writes": 1
+      },
+      "again": {
+        "selections": 1,
+        "transactions": 1,
+        "lookups": 1,
+        "otherReads": 0,
+        "writes": 0
+      },
+      "closed": {
+        "selections": 1,
+        "transactions": 1,
+        "lookups": 2,
+        "otherReads": 0,
+        "writes": 0
+      },
+      "pages": [
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        1
+      ]
+    },
+    {
+      "size": 1,
+      "depth": 3,
+      "blocked": 1,
+      "read": {
+        "selections": 1,
+        "transactions": 1,
+        "lookups": 5,
+        "otherReads": 0,
+        "writes": 0
+      },
+      "first": {
+        "selections": 1,
+        "transactions": 1,
+        "lookups": 1,
+        "otherReads": 0,
+        "writes": 1
+      },
+      "again": {
+        "selections": 1,
+        "transactions": 1,
+        "lookups": 1,
+        "otherReads": 0,
+        "writes": 0
+      },
+      "closed": {
+        "selections": 1,
+        "transactions": 1,
+        "lookups": 2,
+        "otherReads": 0,
+        "writes": 0
+      },
+      "pages": [
+        2
+      ]
+    },
+    {
+      "size": 8,
+      "depth": 3,
+      "blocked": 8,
+      "read": {
+        "selections": 1,
+        "transactions": 1,
+        "lookups": 5,
+        "otherReads": 0,
+        "writes": 0
+      },
+      "first": {
+        "selections": 1,
+        "transactions": 1,
+        "lookups": 1,
+        "otherReads": 0,
+        "writes": 1
+      },
+      "again": {
+        "selections": 1,
+        "transactions": 1,
+        "lookups": 1,
+        "otherReads": 0,
+        "writes": 0
+      },
+      "closed": {
+        "selections": 1,
+        "transactions": 1,
+        "lookups": 2,
+        "otherReads": 0,
+        "writes": 0
+      },
+      "pages": [
+        8,
+        1
+      ]
+    },
+    {
+      "size": 128,
+      "depth": 3,
+      "blocked": 128,
+      "read": {
+        "selections": 1,
+        "transactions": 1,
+        "lookups": 5,
+        "otherReads": 0,
+        "writes": 0
+      },
+      "first": {
+        "selections": 1,
+        "transactions": 1,
+        "lookups": 1,
+        "otherReads": 0,
+        "writes": 1
+      },
+      "again": {
+        "selections": 1,
+        "transactions": 1,
+        "lookups": 1,
+        "otherReads": 0,
+        "writes": 0
+      },
+      "closed": {
+        "selections": 1,
+        "transactions": 1,
+        "lookups": 2,
+        "otherReads": 0,
+        "writes": 0
+      },
+      "pages": [
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        1
+      ]
+    }
+  ],
+  "population": [
+    {
+      "n": 5,
+      "pattern": "people",
+      "occupied": 5,
+      "pairs": 0,
+      "peak": 1,
+      "cells": [
+        {
+          "depth": 0,
+          "occupied": 1,
+          "min": 5,
+          "p99": 5,
+          "peak": 5
+        },
+        {
+          "depth": 3,
+          "occupied": 4,
+          "min": 0,
+          "p99": 2,
+          "peak": 2
+        },
+        {
+          "depth": 12,
+          "occupied": 5,
+          "min": 0,
+          "p99": 0,
+          "peak": 1
+        }
+      ],
+      "sha256": "923b6a6702060584a6b39341ee908bd61fe1d8ca2f31e47c8600ec92313f854f"
+    },
+    {
+      "n": 5,
+      "pattern": "sessions",
+      "occupied": 5,
+      "pairs": 0,
+      "peak": 1,
+      "cells": [
+        {
+          "depth": 0,
+          "occupied": 1,
+          "min": 5,
+          "p99": 5,
+          "peak": 5
+        },
+        {
+          "depth": 3,
+          "occupied": 4,
+          "min": 0,
+          "p99": 2,
+          "peak": 2
+        },
+        {
+          "depth": 12,
+          "occupied": 5,
+          "min": 0,
+          "p99": 0,
+          "peak": 1
+        }
+      ],
+      "sha256": "435336cdd0381c3f08da938f7930dcf0dc3643af382016490ce4d818e46cfa42"
+    },
+    {
+      "n": 5,
+      "pattern": "one-session",
+      "occupied": 1,
+      "pairs": 10,
+      "peak": 5,
+      "cells": [
+        {
+          "depth": 0,
+          "occupied": 1,
+          "min": 5,
+          "p99": 5,
+          "peak": 5
+        },
+        {
+          "depth": 3,
+          "occupied": 1,
+          "min": 0,
+          "p99": 5,
+          "peak": 5
+        },
+        {
+          "depth": 12,
+          "occupied": 1,
+          "min": 0,
+          "p99": 0,
+          "peak": 5
+        }
+      ],
+      "sha256": "b4ea4e23ff16e490780d0bc01403cd1c21ee81146c3c881486bb429add81acda"
+    },
+    {
+      "n": 1000000,
+      "pattern": "people",
+      "occupied": 970896,
+      "pairs": 29689,
+      "peak": 5,
+      "cells": [
+        {
+          "depth": 0,
+          "occupied": 1,
+          "min": 1000000,
+          "p99": 1000000,
+          "peak": 1000000
+        },
+        {
+          "depth": 3,
+          "occupied": 8,
+          "min": 124476,
+          "p99": 125566,
+          "peak": 125566
+        },
+        {
+          "depth": 12,
+          "occupied": 4096,
+          "min": 178,
+          "p99": 282,
+          "peak": 303
+        }
+      ],
+      "sha256": "76ffc70d5b281ac2fdca317a037fd743f8f0e78f25a3064e71b879c4cbd42470"
+    },
+    {
+      "n": 1000000,
+      "pattern": "sessions",
+      "occupied": 970860,
+      "pairs": 29730,
+      "peak": 4,
+      "cells": [
+        {
+          "depth": 0,
+          "occupied": 1,
+          "min": 1000000,
+          "p99": 1000000,
+          "peak": 1000000
+        },
+        {
+          "depth": 3,
+          "occupied": 8,
+          "min": 124643,
+          "p99": 125481,
+          "peak": 125481
+        },
+        {
+          "depth": 12,
+          "occupied": 4096,
+          "min": 183,
+          "p99": 283,
+          "peak": 301
+        }
+      ],
+      "sha256": "58bee365c18eaa1e622ce2ab992905b74037f1df03df6c52f881f966c2117c4a"
+    },
+    {
+      "n": 1000000,
+      "pattern": "one-session",
+      "occupied": 1,
+      "pairs": 499999500000,
+      "peak": 1000000,
+      "cells": [
+        {
+          "depth": 0,
+          "occupied": 1,
+          "min": 1000000,
+          "p99": 1000000,
+          "peak": 1000000
+        },
+        {
+          "depth": 3,
+          "occupied": 1,
+          "min": 0,
+          "p99": 1000000,
+          "peak": 1000000
+        },
+        {
+          "depth": 12,
+          "occupied": 1,
+          "min": 0,
+          "p99": 0,
+          "peak": 1000000
+        }
+      ],
+      "sha256": "9000cdcce03fea52afe43c5d1e557d1c6c12d0205c80f86803a91df58a7051be"
+    }
+  ]
+}
