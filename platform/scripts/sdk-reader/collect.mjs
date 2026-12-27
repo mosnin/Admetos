@@ -1,8 +1,10 @@
 // Read only the installed public entry points. No source aliases or external docs service.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmdirSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
@@ -97,4 +99,23 @@ const installed = createRequire(join(consumer, "package.json"));
 const load = path => import(pathToFileURL(installed.resolve(path)));
 const { RESERVED_APP_IDS: reserved } = await load("@admetos/contracts");
 const { SLUG_PATTERN_SOURCE: pattern, MAX_SLUG_LENGTH: max } = await load("@admetos/contracts/placement");
-console.log(JSON.stringify({ api: result, bundle: bundleText, project: {reserved, pattern, max}, version: inventory.packages["@admetos/sdk"].version }));
+// A preview shows this build's generated file count. Archived install trials
+// measure specific older builds and can include fewer example programs.
+const portableFiles = {};
+const work = mkdtempSync(join(tmpdir(), "admetos-guide-"));
+try {
+  const creator = join(consumer, "..", "create.mjs");
+  for (const template of ["read", "notes"]) {
+    const plan = JSON.parse(execFileSync(process.execPath, [
+      creator, join(work, "team-reports"), "--template", template, "--dry-run", "--json",
+    ], { encoding: "utf8" }));
+    assert.equal(plan.kind, "planned");
+    assert.equal(plan.mode, "portable");
+    assert.equal(plan.template, template);
+    assert.equal(plan.sdkVersion, inventory.packages["@admetos/sdk"].version);
+    portableFiles[template] = plan.files.length;
+  }
+} finally {
+  rmdirSync(work);
+}
+console.log(JSON.stringify({ api: result, bundle: bundleText, project: {reserved, pattern, max, portableFiles}, version: inventory.packages["@admetos/sdk"].version }));

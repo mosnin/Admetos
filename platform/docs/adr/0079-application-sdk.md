@@ -1,6 +1,6 @@
 # 0079 Application SDK, ordered records and stable placement
 
-**Proposed on 26 December 2026.** Amended 27 December. Design [v1.18](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
+**Proposed on 26 December 2026.** Amended 27 December. Design [v1.19](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
 
 ## Context
 
@@ -87,6 +87,8 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 - A general gateway showed a model the identifier and version of a job even when the operator wanted to share only its state. Trimming the transcript after a reply would still allow the provider to choose the job. Claiming a turn and updating its counters separately also allowed concurrent hosts to count the same turn up to three times in the local control.
 
 - A single target per filter lost overlapping subscriptions. Sorting every endpoint across a workspace made dense broadcasts more expensive. A planner without explicit index selection sometimes scanned all the retained history after collecting statistics. Two targeted indexes cost space and additional writes.
+
+- Immediate registration can route a signed POST before the receiver has its key. Losing the setup response can leave an active key with no reader. [Prepared delivery](../sdk/v1/registration.md) isolates the offer until the host activates its exact binding. A selector reduces private lookup work to one key per POST. The signature still covers the original payload. Keep a generation on reused installation rows and require it on every new delivery. A host must still prove its own vault visibility, resolve uncertain calls and handle in-flight sends.
 
 ## Consequences and tests
 

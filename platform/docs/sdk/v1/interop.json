@@ -690,6 +690,364 @@
       }
     },
     {
+      "name": "an exact webhook destination",
+      "schema": "webhook-request.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "webhookVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "filter": "com.admetos.demo.*",
+        "endpoint": "https://demo.example.org/events"
+      }
+    },
+    {
+      "name": "a one minute quiet watch",
+      "schema": "webhook-request.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "webhookVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "filter": "com.admetos.demo.*",
+        "endpoint": "https://demo.example.org/events",
+        "quiet": {
+          "after_seconds": 60,
+          "match": {}
+        }
+      }
+    },
+    {
+      "name": "no query in a webhook registration",
+      "schema": "webhook-request.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "webhookVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "filter": "com.admetos.demo.*",
+        "endpoint": "https://demo.example.org/events?extra"
+      }
+    },
+    {
+      "name": "no private properties on a target",
+      "schema": "webhook-request.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "webhookVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "filter": "com.admetos.demo.*",
+        "endpoint": "https://demo.example.org/events",
+        "extra": 1
+      }
+    },
+    {
+      "name": "no noncanonical webhook port",
+      "schema": "webhook-request.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "webhookVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "filter": "com.admetos.demo.*",
+        "endpoint": "https://demo.example.org:443/events"
+      }
+    },
+    {
+      "name": "a staged webhook binding",
+      "schema": "webhook-binding.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "webhookVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "filter": "com.admetos.demo.*",
+        "endpoint": "https://demo.example.org/events",
+        "id": "sub_22222222222222222222222222222222",
+        "installation": {
+          "id": "inst_sample",
+          "generation": 3
+        },
+        "createdAt": 1798243200000
+      }
+    },
+    {
+      "name": "a subscription id cannot contain a path",
+      "schema": "webhook-binding.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "webhookVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "filter": "com.admetos.demo.*",
+        "endpoint": "https://demo.example.org/events",
+        "id": "sub_22222222222222222222222222222222/another",
+        "installation": {
+          "id": "inst_sample",
+          "generation": 3
+        },
+        "createdAt": 1798243200000
+      }
+    },
+    {
+      "name": "a webhook needs the installation generation",
+      "schema": "webhook-binding.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "webhookVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "filter": "com.admetos.demo.*",
+        "endpoint": "https://demo.example.org/events",
+        "id": "sub_22222222222222222222222222222222",
+        "installation": {
+          "id": "inst_sample"
+        },
+        "createdAt": 1798243200000
+      }
+    },
+    {
+      "name": "private preparation response with a zero placeholder",
+      "schema": "webhook-preparation.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "state": "prepared",
+        "binding": {
+          "webhookVersion": 1,
+          "appId": "demo",
+          "orgId": "org_example1",
+          "filter": "com.admetos.demo.*",
+          "endpoint": "https://demo.example.org/events",
+          "id": "sub_22222222222222222222222222222222",
+          "installation": {
+            "id": "inst_sample",
+            "generation": 3
+          },
+          "createdAt": 1798243200000
+        },
+        "expiresAt": 1798244100000,
+        "secret": "whsec_0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    {
+      "name": "no private answer without the key",
+      "schema": "webhook-preparation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "state": "prepared",
+        "binding": {
+          "webhookVersion": 1,
+          "appId": "demo",
+          "orgId": "org_example1",
+          "filter": "com.admetos.demo.*",
+          "endpoint": "https://demo.example.org/events",
+          "id": "sub_22222222222222222222222222222222",
+          "installation": {
+            "id": "inst_sample",
+            "generation": 3
+          },
+          "createdAt": 1798243200000
+        },
+        "expiresAt": 1798244100000
+      }
+    },
+    {
+      "name": "the preparation has a fixed lifetime",
+      "schema": "webhook-preparation.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "state": "prepared",
+        "binding": {
+          "webhookVersion": 1,
+          "appId": "demo",
+          "orgId": "org_example1",
+          "filter": "com.admetos.demo.*",
+          "endpoint": "https://demo.example.org/events",
+          "id": "sub_22222222222222222222222222222222",
+          "installation": {
+            "id": "inst_sample",
+            "generation": 3
+          },
+          "createdAt": 1798243200000
+        },
+        "expiresAt": 1798243200001,
+        "secret": "whsec_0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    {
+      "name": "pending webhook without its key",
+      "schema": "webhook-status.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "state": "prepared",
+        "binding": {
+          "webhookVersion": 1,
+          "appId": "demo",
+          "orgId": "org_example1",
+          "filter": "com.admetos.demo.*",
+          "endpoint": "https://demo.example.org/events",
+          "id": "sub_22222222222222222222222222222222",
+          "installation": {
+            "id": "inst_sample",
+            "generation": 3
+          },
+          "createdAt": 1798243200000
+        },
+        "expiresAt": 1798244100000
+      }
+    },
+    {
+      "name": "active webhook",
+      "schema": "webhook-status.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "binding": {
+          "webhookVersion": 1,
+          "appId": "demo",
+          "orgId": "org_example1",
+          "filter": "com.admetos.demo.*",
+          "endpoint": "https://demo.example.org/events",
+          "id": "sub_22222222222222222222222222222222",
+          "installation": {
+            "id": "inst_sample",
+            "generation": 3
+          },
+          "createdAt": 1798243200000
+        },
+        "state": "active"
+      }
+    },
+    {
+      "name": "paused webhook",
+      "schema": "webhook-status.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "binding": {
+          "webhookVersion": 1,
+          "appId": "demo",
+          "orgId": "org_example1",
+          "filter": "com.admetos.demo.*",
+          "endpoint": "https://demo.example.org/events",
+          "id": "sub_22222222222222222222222222222222",
+          "installation": {
+            "id": "inst_sample",
+            "generation": 3
+          },
+          "createdAt": 1798243200000
+        },
+        "state": "paused",
+        "pausedUntil": 1798243260000
+      }
+    },
+    {
+      "name": "a turned off webhook",
+      "schema": "webhook-status.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "binding": {
+          "webhookVersion": 1,
+          "appId": "demo",
+          "orgId": "org_example1",
+          "filter": "com.admetos.demo.*",
+          "endpoint": "https://demo.example.org/events",
+          "id": "sub_22222222222222222222222222222222",
+          "installation": {
+            "id": "inst_sample",
+            "generation": 3
+          },
+          "createdAt": 1798243200000
+        },
+        "state": "disabled",
+        "disabledAt": 1798243200000,
+        "reason": "uninstalled"
+      }
+    },
+    {
+      "name": "a webhook status cannot contain a key",
+      "schema": "webhook-status.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "state": "prepared",
+        "binding": {
+          "webhookVersion": 1,
+          "appId": "demo",
+          "orgId": "org_example1",
+          "filter": "com.admetos.demo.*",
+          "endpoint": "https://demo.example.org/events",
+          "id": "sub_22222222222222222222222222222222",
+          "installation": {
+            "id": "inst_sample",
+            "generation": 3
+          },
+          "createdAt": 1798243200000
+        },
+        "expiresAt": 1798244100000,
+        "secret": "whsec_0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    {
+      "name": "a paused webhook needs a date",
+      "schema": "webhook-status.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "binding": {
+          "webhookVersion": 1,
+          "appId": "demo",
+          "orgId": "org_example1",
+          "filter": "com.admetos.demo.*",
+          "endpoint": "https://demo.example.org/events",
+          "id": "sub_22222222222222222222222222222222",
+          "installation": {
+            "id": "inst_sample",
+            "generation": 3
+          },
+          "createdAt": 1798243200000
+        },
+        "state": "paused"
+      }
+    },
+    {
+      "name": "a prepared webhook expired at creation",
+      "schema": "webhook-status.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "state": "prepared",
+        "binding": {
+          "webhookVersion": 1,
+          "appId": "demo",
+          "orgId": "org_example1",
+          "filter": "com.admetos.demo.*",
+          "endpoint": "https://demo.example.org/events",
+          "id": "sub_22222222222222222222222222222222",
+          "installation": {
+            "id": "inst_sample",
+            "generation": 3
+          },
+          "createdAt": 1798243200000
+        },
+        "expiresAt": 1798243200000
+      }
+    },
+    {
       "name": "pin the caller when creating a position",
       "schema": "consumer-request.v1.schema.json",
       "structural": true,
@@ -2584,6 +2942,58 @@
           ],
           "status": "active",
           "validFrom": 1798243200
+        }
+      }
+    },
+    {
+      "name": "installation generation",
+      "schema": "installation-snapshot.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "snapshotVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "observedAt": 1798243200000,
+        "expiresAt": 1798243260000,
+        "installation": {
+          "accountsId": "ins_example",
+          "grant": {
+            "installationId": "00000000-1111-4222-8333-444444444444",
+            "revision": 7
+          },
+          "scopes": [
+            "context:read"
+          ],
+          "status": "active",
+          "validFrom": 1798243200,
+          "accountsGeneration": 2
+        }
+      }
+    },
+    {
+      "name": "invalid installation generation",
+      "schema": "installation-snapshot.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "snapshotVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "observedAt": 1798243200000,
+        "expiresAt": 1798243260000,
+        "installation": {
+          "accountsId": "ins_example",
+          "grant": {
+            "installationId": "00000000-1111-4222-8333-444444444444",
+            "revision": 7
+          },
+          "scopes": [
+            "context:read"
+          ],
+          "status": "active",
+          "validFrom": 1798243200,
+          "accountsGeneration": 0
         }
       }
     },

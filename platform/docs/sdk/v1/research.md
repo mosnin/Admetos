@@ -175,6 +175,18 @@ We then replayed the examples with the [service code](verification.md). An early
 
 The ordinary send and the probe use separate ownership checks. The local SDK still needs its own marker. The service and an app cannot commit one transaction across HTTP, and a duplicate can already have reached the receiver before the service observes a result.
 
+## Can a signed endpoint receive its first event?
+
+`apps/events/src/app.ts` originally published an active registration and returned its key once. A host could still be writing that key when `queue.ts` sent the event. A 401 went to the permanent failure path. After a lost setup reply the list endpoint could show the registration but could never give back its key. Trying every stored key would make receiver work proportional to an unverified hint. Making the key retrievable would change the service's disclosure contract.
+
+We tested an alternative with a private inactive row and explicit activation. A finite study of request delivery, response loss, host retention, withdrawal, dispatch and effects found 28 reachable states for immediate setup and 96 for staged setup. Several server states looked identical from the host. In particular, loss of the activation request and loss of its reply gave the same local result. One authenticated read of the retained binding distinguished them. Preparation also prevented delivery before retention under the assumption that a cooperating host waits for its vault. The service cannot verify that assumption.
+
+The geometry here has three different keys. Count live positions by workspace and app. Find one possible signing key by workspace, app and subscription id. Order effects by app, logical consumer, workspace and event id. Removing the subscription id from the key lookup loses valid overlapping deliveries. Including it in effect identity applies the same event twice. The signature and local lifetime checks remain separate from all three addresses.
+
+An Accounts row survives removal. A second bounded comparison exercised a pending activation, a queued event, a timer and two delayed final notices. A row id alone failed to distinguish old work from a reinstall in each. Adding the generation distinguished those histories at the last check. An authorized send could still finish after removal. Keep that boundary in the receiver.
+
+[Local service trials](verification.md) exposed a further issue. Two concurrent operations could both count 49 positions and both enter. A conditional write fixed it. We then paused directory results and admin decisions across reinstall. A delayed absence canceled the replacement, an older management request retired it, fifty earlier rows held all positions, and one cached grant served two consecutive POSTs despite a change between them. A delayed admin refresh could also reactivate a removed app. We limited cleanup to the observed lifetime, checked each stamped send afresh, retired only proven predecessors during promotion and conditioned administrative writes on the prior row state and generation. Inspect the [costs and rollback sequence](operations.md) before adoption.
+
 ## Why placement needs the same row in both cuts
 
 `packages/sdk/src/gate-balance.ts` can divide a fresh assignment on identical gates because workspace and cell counts can be rounded together. During a rollout even the name of a cell can change. Summing budgets or computing an independent count for each resource misses the [three-request example](gate-pair.md). The useful property of this geometry is that two prefixes containing one home are always comparable. A bounded circulation can check both leaf counts along the same path, even when the two layouts refine different regions.

@@ -39,6 +39,8 @@ For a local trial with an MCP client that uses `2026-07-28`, launch `node dev.mj
 
 Run `npm run demo:graph` to try the separate [two-product example](shared.md). The host selects a public task, the model fixture proposes text and the note app shares a card with a link. The ordinary starter keeps the narrower manifest.
 
+Run `npm run demo:webhook` to [set up a receiver](registration.md) and inspect its state after an interrupted activation. The app saves a private key before enabling delivery. The test simulates the Events service.
+
 Run `npm run demo:worker` to [consume task completions](consumers.md) with a durable worker. A simulated Events connection loses an acknowledgement. Reopening the SQLite file keeps the original count. The example also shows how to withdraw local approval.
 
 ## 2. Make the contract yours
@@ -66,6 +68,7 @@ This command defaults to `--template notes`. Use `--template read` to generate t
 | `src/agent.ts` | Review the host's rule for one exact agent edit, including the target, version, content and operation id. |
 | `src/smoke.ts` | Keep the in-process issuer, synthetic enrollment and test permissions in the test harness. Adapt each conformance rule to the resulting app. |
 | `src/local.ts` · `dev.mjs` | Set test agent scopes and local policy. Inspect named tools from the terminal or through an MCP client. |
+| `webhook-demo.mjs` | Replace the fixture vault with a shared private store and the simulated Events connection with a trusted machine credential. |
 | `agent-demo.mjs` · `owners.mjs` | Keep these offline fixtures out of production. Adapt the expected outcomes when changing the product contract. |
 | `manifest.mjs` | Run `npm run build` after each change. Deploy only the discovery file `dist/admetos-app.json`. Protect the unfiltered `.admetos/contract.v1.json` as a private build artifact. |
 

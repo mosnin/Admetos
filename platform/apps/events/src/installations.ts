@@ -6,6 +6,7 @@ import {
   filterCovers,
   type EventEnvelope,
   type InstallationGrant,
+  type InstallationLifetime,
   type RemovedInstallationGrant,
 } from "@admetos/contracts";
 
@@ -59,7 +60,19 @@ export function memoDirectory(dir: InstallationDirectory): InstallationDirectory
 }
 
 /** The app an `installation.removed` removed, and which installation, from the event as the bus stored it. */
-export type Removal = { appId: string; installationId: string };
+export type Removal = { appId: string; installationId: string; generation?: number };
+
+/** Persist the ordered pair as one exact, opaque reference. A missing
+ * reference denotes a legacy subscription only on the registration row. */
+export function installationRef(lifetime?: InstallationLifetime) {
+  return lifetime ? JSON.stringify({ id: lifetime.id, generation: lifetime.generation }) : null;
+}
+
+export function removalMatches(removal: Removal, instance: string | null) {
+  return instance === null || (removal.generation !== undefined && instance === installationRef({
+    id: removal.installationId, generation: removal.generation,
+  }));
+}
 
 /**
  * Whether the event is Accounts' `installation.removed` about one of this
@@ -72,7 +85,8 @@ export function removalOf(event: EventEnvelope, publisherApp: string, orgid: str
   if (publisherApp !== ACCOUNTS_APP || event.type !== ACCOUNTS_EVENT_TYPES.installationRemoved || event.orgid !== orgid) return null;
   const data = InstallationRemovedData.safeParse(event.data);
   if (!data.success || data.data.org !== orgid || event.subject !== accountsUrn("installation", data.data.installationId)) return null;
-  return { appId: data.data.appId, installationId: data.data.installationId };
+  return { appId: data.data.appId, installationId: data.data.installationId,
+    ...(data.data.generation !== undefined && { generation: data.data.generation }) };
 }
 
 /**
@@ -84,10 +98,10 @@ export async function finalDeliveryAllowed(
   dir: InstallationDirectory,
   orgid: string,
   removal: Removal,
-  sub: { filter: string; disabledAt: number | null; disabledReason: string | null },
+  sub: { filter: string; disabledAt: number | null; disabledReason: string | null; instance?: string | null },
 ): Promise<boolean> {
   const grant = await dir.removedGrant(orgid, removal.appId, removal.installationId);
-  if (!grant || !grantCovers(grant, sub.filter)) return false;
+  if (!grant || !grantCovers(grant, sub.filter, sub.instance) || !removalMatches(removal, sub.instance ?? null)) return false;
   return sub.disabledAt === null || (sub.disabledReason === "uninstalled" && sub.disabledAt >= grant.removedAt);
 }
 
@@ -101,7 +115,8 @@ export async function deleteSubscription(db: D1Database, orgid: string, id: stri
 }
 
 /** Whether the grant lets the app receive every type `filter` matches. */
-export function grantCovers(grant: InstallationGrant, filter: string): boolean {
+export function grantCovers(grant: InstallationGrant, filter: string, instance: string | null = null): boolean {
+  if (instance !== null && (!grant.scopes.includes("events:subscribe") || installationRef(grant.installation) !== instance)) return false;
   return grant.subscribes.some((g) => filterCovers(g, filter));
 }
 
@@ -110,11 +125,15 @@ export type DisabledReason = "unsubscribed" | "failing" | "uninstalled" | "not_g
 /** The reasons the bus disables for, which the app may undo with an explicit enable. */
 export const ENABLEABLE_REASONS: readonly DisabledReason[] = ["failing", "uninstalled", "not_granted"];
 
-/** Turn off every active subscription the app holds in the org: it is no longer installed there. */
-export function disableAppSubscriptions(db: D1Database, orgid: string, app: string, now: number): Promise<D1Result> {
+/** An absence observed for a particular lifetime can reach its rows and
+ * legacy registrations. It cannot turn off a replacement installed while
+ * the directory reply was in flight. A legacy observation is unversioned. */
+export function disableAppSubscriptions(db: D1Database, orgid: string, app: string, now: number, instance: string | null = null): Promise<D1Result> {
   return db
-    .prepare("UPDATE subscriptions SET disabled_at = ?, disabled_reason = 'uninstalled' WHERE orgid = ? AND app = ? AND disabled_at IS NULL")
-    .bind(now, orgid, app)
+    .prepare(`UPDATE subscriptions SET disabled_at = ?, disabled_reason = 'uninstalled'
+              WHERE orgid = ? AND app = ? AND disabled_at IS NULL
+              AND (webhook_installation IS NULL OR webhook_installation = ?)`)
+    .bind(now, orgid, app, instance)
     .run();
 }
 

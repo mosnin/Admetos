@@ -491,7 +491,7 @@ From `platform/` set `KIT` to the absolute directory of an installed developer k
 
 `specs/tla/SdkWake.tla` explored 1,031 distinct states. It checks coverage across a single interruption and eventual quiescence separately. Progress requires finite work, fair execution, lease expiry and resumed delivery. Six negative controls remove the guard before entry, protection for overlapping producers, ordering of timer changes, visibility of erasure, preservation of an earlier timer or the runtime retry. Five reachability checks include an interrupted claim and a firing while a timer decision is outstanding.
 
-[Wire examples](interop.json) record structural and runtime verdicts separately. Eighty-six of 183 cases have valid shape and fail the semantic check. Eleven canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises all 31 exported schemas on the same corpus, including the batch identity, nonce and answer checks. A separate reader evaluates interval ordering, placement, parent and child relations and counts on 39 structurally admissible examples. It does not implement every application policy. The [API inventory](api.json) includes all 49 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. A separate Node 20.20.2 run imported every entry and passed the compiled starter's 57 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
+[Wire examples](interop.json) record structural and runtime verdicts separately. Eighty-nine of 203 cases have valid shape and fail the semantic check. Eleven canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises all 35 exported schemas on the same corpus, including the batch identity, nonce and answer checks. A separate reader evaluates interval ordering, placement, parent and child relations and counts on 39 structurally admissible examples. It does not implement every application policy. The [API inventory](api.json) includes all 50 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. An earlier Node 20.20.2 run imported every entry at that revision and passed the compiled starter's 57 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
 
 ### Pull consumers
 
@@ -760,6 +760,69 @@ A million visits in one cell can produce no concurrency issue, or one active rec
 
 Use the [kit commands](kit.md) to repeat the wire and placement checks. The TypeScript excerpts in the metrics chapter are compiled together and run against an external installation. The short pressure check uses all release histories and the five-record streams. Use the full replay for population results.
 
+## Can the first delivery be verified?
+
+[Set up a webhook](registration.md) compares a live row created before the caller receives a key with an inactive preparation. A Worker runs the actual Events handlers, queue, sealing, signing and local D1. An installed Field Notes client verifies deliveries and commits a SQLite reduction. The host, network loss, event identities, DNS, secret store, clock and installation directory are fixtures. No shared service is contacted. A separate Accounts test issues actual local machine tokens and exercises removal, immediate reinstall, queued work and a delayed final notice.
+
+| Run | Node 22.24.0 | Node 24.22.3 | Observation |
+|---|---|---|---|
+| Original routes | [Before](evidence/registration-before-node22.json) | [Before](evidence/registration-before-node24.json) | Early contact returned 401. A lost reply left one active subscription whose key never reached the app. |
+| Older handlers on the expanded database | [Expansion](evidence/registration-upgrade-node22.json) | [Expansion](evidence/registration-upgrade-node24.json) | Three last-position races still reached 51 live subscriptions. |
+| Current handlers | [Setup](evidence/registration-current-node22.json) | [Setup](evidence/registration-current-node24.json) | The immediate route retains its first-key behavior. Staged delivery required activation. Six competing pairs ended at 50. |
+| Statement counters | [D1](evidence/registration-cost-node22.json) | [D1](evidence/registration-cost-node24.json) | Twenty-five populations and fourteen replacement trials agreed across runtimes. |
+
+The immediate run delivered one event before key retention, after retention and when the setup reply was lost. In the first case an explicit redelivery after retention succeeded. In the second the first POST succeeded. In the lost case the list response could not reveal the original key.
+
+In each of nine staged runs, an event arrived while the preparation response was in flight and another before activation. Neither produced a POST. Normal activation, a lost request and a lost reply each ended with one verified effect. The two interrupted activations looked the same locally. Inspection returned `prepared` for the missing request and `active` for the missing reply. A lost first answer, cancellation, exact expiry, a replaced local lifetime, a different generation and a narrowed grant produced zero effects. Repeating a completed activation created no second subscription.
+
+We held two operations at the last available position. The old service allowed both. The conditional write admitted one of each pair drawn from immediate registration, explicit enable and activation. For two activations, retiring the winner let the other preparation succeed. Two preparations at 49 open positions also admitted only one and used zero live positions.
+
+With 1, 2, 8, 32 and 50 overlapping registrations, the receiver authenticated all 93 signed requests in each runtime with one key read per request. A single original key verified one request per workload. The 93 transactions produced five effects, one per event. This tests one shared inbox and five independent workspaces. It makes no prediction about vault latency or concurrent transactions on different hosts.
+
+### Work to open and close a position
+
+These counts come from local D1 result metadata for the indicated database operations. SQL, HTTP and directory checks are measured separately. Counts exclude setup, pilot authorization, application storage, network and the vault. They describe this pinned engine and data layout.
+
+| Workload | Reads | Writes |
+|---|---:|---:|
+| Original count with 49 live and 50,000 disabled | 50,049 | 0 |
+| Active index with the same rows | 49 | 0 |
+| Old immediate insert after a separate count | 0 | 5 |
+| Conditional immediate insert, 49 live | 50 | 6 |
+| Prepare with zero or 49 open offers | 2 or 50 | 4 |
+| Inspect the exact prepared or active id | 1 | 0 |
+| Activate the first generation with 49 live rows | 54 | 7 |
+| Retire one active registration | 1 | 2 |
+| Reclaim 50 active predecessors and activate one replacement | 156 | 107 |
+| Prune 500 out of 50,000 expired offers | 2,000 | 500 |
+
+Another workspace added one index visit to the active counts and promotions in this layout. Other applications in the same workspace did not. With fifty live rows, activation at a later generation uses four statements in one transaction. For `r` predecessors of that same Accounts id the tests observed `106 + r` reads. At zero there were no writes and the preparation remained pending. For 1, 2, 8, 25, 49 and 50 predecessors the engine reported `7 + 2r` writes, with identical results after adding 50,000 disabled rows. This is a bounded live-set cost. Repeated setup at the ceiling still adds load.
+
+The [registration import](evidence/bundles-registration.json) measured 170,690 browser-targeted ES2022 bytes, 51,088 gzip. Use it on a trusted server. The [notebook](evidence/starter-registration.json) grew to 24 source and example files, 2,272 lines, with twelve TypeScript sources. The minified server went from 255,702 to 258,171 bytes, a 783-byte increase gzip. The status-only server measured 239,486 bytes, 75,278 gzip. The [language check](evidence/audit-registration.json) still selected one default language and four when explicitly loaded.
+
+### Repeat the first delivery
+
+Start in `platform/` on the development branch. Set `KIT` to a fresh absolute path containing the installed and built developer kit, including `field-notes`. Use a checkout with the control commit and the pinned workspace dependencies. The first four modules are restored from the earlier service. The runner checks their content digests and restores the earlier subscriber selection. The other modules provide the common fixture.
+
+```sh
+pnpm build:packages
+work=$(mktemp -d)
+for unit in app queue installations forget; do
+  git show "4aa6111:platform/apps/events/src/$unit.ts" > "$work/$unit.ts"
+done
+trial=scripts/sdk-registration-check.mjs
+notes="$KIT/field-notes"
+node "$trial" --control "$work" "$notes" > "$work/prior.json"
+node "$trial" --control "$work" --upgrade "$notes" > "$work/expanded.json"
+node "$trial" "$notes" > "$work/current.json"
+node scripts/sdk-registration-cost.mjs > "$work/cost.json"
+python3 -IBS scripts/sdk-registration-evidence.py \
+  --observe "$work/prior.json" --observe "$work/expanded.json" \
+  --observe "$work/current.json" --observe "$work/cost.json"
+```
+
+In `apps/events/test/webhook-registration.test.ts` rerun a delayed absence, a grant change between two sends in one batch, a slow timer and a full predecessor lifetime. In Accounts rerun `installations.test.ts` and `tool-pins.test.ts` for a concurrent refresh, tool review, removal and reactivation. Earlier service behavior and the [design alternatives](research.md) explain why the tests need those exact orders. The [pilot](operations.md) still requires regional and failure-domain tests with a real private store.
+
 ## What crosses into a webhook worker?
 
 [Webhook selection](webhooks.md) compares the old queue, an updated worker before its migration, one index only and the fully indexed path. For each configuration, 17 fixtures ran on both Node 22 and 24, first with Node SQLite and then with the worker on local D1. The 272 outcomes include a missing event, an unknown stored type, one directory outage, an approval and restricted visibility. An independent Python program reconstructs the exact expected grants, disables, held rows, timers, notices, sends and queue settlements. It sorts different destinations by name. The service tests check each subscription's backlog order separately.
@@ -830,6 +893,8 @@ The [revised Node 22](evidence/starter-after-node22.json) and [Node 24](evidence
 | `weather-status` · one read | 8 · 17,433 | 16 · 6,280,207 | 6,262,774 |
 | `team-log` · notebook | 25 · 121,549 | 33 · 6,384,348 | 6,262,799 |
 
+These builds predate the [webhook setup](registration.md) example. The current generator plans 16 portable files for a read and 34 for a notebook. Check the plan's own byte counts and digest for each new release.
+
 The six archives with their notice used 6,259,492 bytes per portable project. The original columns exclude the lock produced later by `npm install`. The portable totals include a lock. Each app’s public manifest and private contract matched its original build byte for byte across both locations and both runtimes. A change to an archive, notice or generated file can change the totals and plan digest in another kit.
 
 In a second test, four processes chose different products for one destination. Exactly one created a project. Every file matched that process’s response. The other three reported an existing destination. Repeating the operation preserved the winner. Each runtime produced 55 JSON responses, including 49 handled errors, two information requests and three plans. The independent Python reader accepted those responses and rejected 12 altered plans per runtime. A separate unit test interrupted writing after the first file, observed `incomplete` and verified that a retry preserved the file.
@@ -846,7 +911,7 @@ These results cover the [local creator](project.md), its two included templates 
 
 ## One tool on an existing product
 
-The [read-only starter](first-read.md) and the full notebook used the same packed 0.9.0 projects and compiler. Count template files, including tests, the README, compilation config and manifest writer. Exclude the generated package descriptor, lockfile, ignore rules, declarations, output and dependencies. Count LF characters. Entry lines cover only the contract and server. In the kit both installations resolve the same local archives. On the registry path JOSE is transitive. There is no SDK runtime dependency added by this choice.
+This table records the earlier inbox build. The [current registration build](evidence/starter-registration.json) includes the webhook example. The [read-only starter](first-read.md) and the full notebook used the same packed 0.9.0 projects and compiler. Count template files, including tests, the README, compilation config and manifest writer. Exclude the generated package descriptor, lockfile, ignore rules, declarations, output and dependencies. Count LF characters. Entry lines cover only the contract and server. In the kit both installations resolve the same local archives. On the registry path JOSE is transitive. There is no SDK runtime dependency added by this choice.
 
 | Measure | Field Notes | Job Desk |
 |---|---:|---:|
@@ -981,7 +1046,7 @@ bash scripts/sdk-alarms.sh > alarms.json
 bash scripts/sdk-owners.sh > owners.json
 ```
 
-`pnpm sdk:check` rebuilds the packages, checks the 31 schemas, both API inventories, Python profile, base Python tests, wire examples and independent vectors and recalculates the retained [summary](evidence/summary.json). It does not rerun the billion or the load tests. For an additional independent structural check install `jsonschema==4.26.0` in a Python environment, then run `python3 -IB scripts/sdk-schema-interop.py`. Pass a kit directory as the final argument to check the extracted files.
+`pnpm sdk:check` rebuilds the packages, checks the 35 schemas, both API inventories, Python profile, base Python tests, wire examples and independent vectors and recalculates the retained [summary](evidence/summary.json). It does not rerun the billion or the load tests. For an additional independent structural check install `jsonschema==4.26.0` in a Python environment, then run `python3 -IB scripts/sdk-schema-interop.py`. Pass a kit directory as the final argument to check the extracted files.
 
 Use an otherwise idle host for comparisons. The independent census uses a little-endian machine and a C++17 compiler. Budget at least 1 GiB for the full SDK census, additional space for package builds and enough local storage for temporary databases. Keep each output separate.
 

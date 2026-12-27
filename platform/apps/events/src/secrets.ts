@@ -1,3 +1,6 @@
+import { WEBHOOK_SECRET_PREFIX } from "@admetos/contracts";
+import { randomHex } from "./consumer-store.js";
+
 /**
  * Webhook signing secrets at rest: AES-256-GCM via WebCrypto, keyed by the
  * WEBHOOK_SECRET_KEY Worker secret (base64, 32 bytes).
@@ -19,6 +22,13 @@ export async function importSecretKey(base64: string | undefined): Promise<Crypt
   }
   if (raw.length !== 32) throw new Error("WEBHOOK_SECRET_KEY must be 32 bytes");
   return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+
+export async function issueSecret(key: CryptoKey, org: string) {
+  const id = `sub_${randomHex(16)}`;
+  const secret = WEBHOOK_SECRET_PREFIX + randomHex(32);
+  const sealed = await sealSecret(key, secret, secretAad(id, org));
+  return { id, secret, sealed };
 }
 
 export function secretAad(subscriptionId: string, orgid: string): string {

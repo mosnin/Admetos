@@ -598,19 +598,19 @@
       3183,
       5305
     ],
-    "notesLines": 2167,
+    "notesLines": 2272,
     "readBundles": {
       "client": {
-        "gzip": 55239,
-        "minified": 182436
+        "gzip": 55297,
+        "minified": 182616
       },
       "contract": {
-        "gzip": 47774,
-        "minified": 161502
+        "gzip": 47800,
+        "minified": 161635
       },
       "server": {
-        "gzip": 74544,
-        "minified": 237006
+        "gzip": 75278,
+        "minified": 239486
       }
     },
     "sourceLines": 301,
@@ -1578,22 +1578,23 @@
     "valid": 2
   },
   "offlineBundleBytes": {
-    "agent": 188112,
-    "app": 218516,
+    "agent": 188286,
+    "app": 218691,
     "demand": 7651,
-    "discovery": 142761,
-    "gateway": 138015,
-    "gatewayWithMcp": 141978,
+    "discovery": 142935,
+    "gateway": 138189,
+    "gatewayWithMcp": 142152,
     "history": 4519,
     "home": 748,
     "lab": 10597,
     "mcp": 4069,
     "metrics": 6435,
-    "model": 193106,
+    "model": 193280,
     "pair": 11144,
     "rangeDirectory": 3114,
     "ranges": 16071,
     "routing": 6808,
+    "subscriptions": 170690,
     "wire": 1270
   },
   "owners": {
@@ -2106,6 +2107,26 @@
       "processes": 16,
       "reusedReadRuns": 1999023
     }
+  },
+  "registration": {
+    "countReads": [
+      50049,
+      49
+    ],
+    "history": 50000,
+    "immediate": 18,
+    "lastPosition": 24,
+    "overlapping": 186,
+    "reclaim": {
+      "calls": 1,
+      "read": 156,
+      "statements": 4,
+      "written": 107
+    },
+    "replacements": 28,
+    "staged": 18,
+    "storage": 50,
+    "work": 10
   },
   "residents": {
     "before": 8,

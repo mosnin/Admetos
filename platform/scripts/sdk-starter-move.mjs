@@ -119,6 +119,12 @@ function exercise(template) {
   run(moved, install("ci"));
   const restored = smoke(moved, template);
   assert.deepEqual(restored, initial);
+  if (template === "notes" && existsSync(join(moved, "webhook-demo.mjs"))) {
+    const messages = run(moved, [node, "webhook-demo.mjs"]);
+    assert(messages.includes("The first signed event arrived before the reply."));
+    assert(messages.includes("The subscription is retired."));
+    beforeMove.webhook = "activated and retired";
+  }
   const installed = join(moved, "node_modules/@admetos/conformance/dist/create.js");
   const viaPackage = JSON.parse(run(other, [node, installed, "another", ...args.slice(1),
     "--packs", join(kit, "packs"), "--portable", "--dry-run", "--json"]));

@@ -1,7 +1,7 @@
 // Use the very same emitted module that ships to consumers.
 import { readFileSync, writeFileSync } from "node:fs";
 import { z } from "zod";
-import { AppContract, AppManifest, ArchivedRecord, RecordArchive, RecordInventory, CatalogObservation, CatalogSelection, CellLayout, ConsumerBatch, ConsumerBinding, ConsumerRequest, EventEnvelope, FleetWindow, InstallationSnapshot, LayoutEntry, OwnerBinding, OwnerSplit, RangeBinding, RangePartition, RangeSplit, WriterJoin, PrincipalBatch, PrincipalBatchResult, PrincipalQuery, PrincipalDecision, RecordHold, RecordReceipt, RecordView, WorkloadWindow, WorkloadReport, PreparedOperationKey } from "../dist/index.js";
+import { AppContract, AppManifest, ArchivedRecord, RecordArchive, RecordInventory, CatalogObservation, CatalogSelection, CellLayout, ConsumerBatch, ConsumerBinding, ConsumerRequest, EventEnvelope, FleetWindow, InstallationSnapshot, LayoutEntry, OwnerBinding, OwnerSplit, RangeBinding, RangePartition, RangeSplit, WriterJoin, PrincipalBatch, PrincipalBatchResult, PrincipalQuery, PrincipalDecision, RecordHold, RecordReceipt, RecordView, WorkloadWindow, WorkloadReport, PreparedOperationKey, WebhookRequest, WebhookBinding, WebhookPreparation, WebhookStatus } from "../dist/index.js";
 
 const out = new URL("../../../schemas/", import.meta.url);
 const check = process.argv.includes("--check");
@@ -14,6 +14,10 @@ for (const [name, schema] of Object.entries({
   "consumer-request.v1.schema.json": ConsumerRequest,
   "consumer-binding.v1.schema.json": ConsumerBinding,
   "consumer-batch.v1.schema.json": ConsumerBatch,
+  "webhook-request.v1.schema.json": WebhookRequest,
+  "webhook-binding.v1.schema.json": WebhookBinding,
+  "webhook-preparation.v1.schema.json": WebhookPreparation,
+  "webhook-status.v1.schema.json": WebhookStatus,
   "cell-layout.v1.schema.json": CellLayout,
   "layout-entry.v1.schema.json": LayoutEntry,
   "fleet-window.v1.schema.json": FleetWindow,

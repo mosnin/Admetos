@@ -1,4 +1,6 @@
 // Optional local workerd + D1 integration. No Cloudflare account or network credentials.
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -36,6 +38,19 @@ for f in sorted(Path('apps/events/migrations').glob('*.sql')):
         raise RuntimeError(str(f))
 print(json.dumps(out))
 `], { cwd: root, encoding: "utf8" }));
+
+// The reviewed 0018 selector predates the per-installation column. Restore
+// its exact bytes for controls which execute against that older schema.
+export function oldSelection(build) {
+  const before = readFileSync(root + "apps/events/src/webhook-selection.ts", "utf8")
+    .replace("  instance: string | null;\n", "")
+    .replace(", webhook_installation AS instance", "");
+  if (createHash("sha256").update(before).digest("hex") !== "8be4646a0fa8672b2948f2a9d37bfe6bda650cc63441c035dd127b94dbe3aa6c") {
+    throw Error("Previous webhook selection source changed");
+  }
+  build.onLoad({filter:/\/events\/src\/webhook-selection\.ts$/}, () => ({ contents: before, loader: "ts" }));
+  return before;
+}
 
 export async function compileEvents(source, extra = {}) {
   const bundle = await build({

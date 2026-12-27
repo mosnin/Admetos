@@ -1,6 +1,6 @@
 # Admetos application developer kit
 
-Preview 0.9.0 · Architecture v1.18 · 27 December 2026
+Preview 0.9.0 · Architecture v1.19 · 27 December 2026
 
 Use Node 22.24 or Node 24 and npm. Start in the extracted directory. Verify the files before editing them. Both projects work offline.
 
@@ -53,6 +53,8 @@ Run `npm run demo:web` to sign in two browsers, save a reading preference, sign 
 Try `npm run dev` for a local read-only agent. Type `/schema get` or copy the example read. Use `/quit` and start again with `npm run dev -- --edit` to edit synthetic data. An MCP client can instead launch `node dev.mjs --stdio` after the build. Every process gets a new in-memory workspace. For the per-request protocol add `--modern`. See `architecture/local.md` and `architecture/mcp.md`. Run `node checks/sdk-local.mjs field-notes` at the kit root to check both interfaces.
 
 Run `npm run demo:agent` to watch a bounded agent submit one reviewed change. The first setup stops when the second descriptor changes on the app's page. After restoring the local fixture, the example blocks two unreviewed actions before dispatch. A second turn rejects the first turn's late reply. The model fixture receives a projected read and proposes text for the host to check. A test gateway loses a successful reply. The trusted caller reopens its own SQLite file and matches the receipt without a second save. A different edit then waits for approval. Another restart illustrates a [fresh host decision and a durable reservation](approvals.md).
+
+Run `npm run demo:webhook` to [set up a signed receiver](registration.md). The key becomes readable before activation. The first notification ends a membership before the simulated transport loses its reply. Inspect the same registration, then retire it. From the kit root, `python3 -IBS checks/sdk-registration-evidence.py` checks the archived service and database results.
 
 Run `npm run demo:inbox` to repeat an incoming item after a restart and a missing acknowledgement. The local source simulates a product destination that reads and marks separately. The agent MCP inbox marks immediately. See [how to choose a reader](adoption.md).
 

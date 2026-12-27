@@ -1,5 +1,5 @@
 import {
-  EventEnvelope, TypeFilter, WEBHOOK_SIGNATURE_HEADER, appFromType, argumentsHash,
+  EventEnvelope, TypeFilter, WebhookId, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_SUBSCRIPTION_HEADER, appFromType, argumentsHash,
   assertPublisherOwnsEvent, filterCovers, matchesFilter, mayReceiveEvent, type AppManifest, type GrantRevision,
 } from "@admetos/contracts";
 import type { OwnerAlarms } from "./alarms.js";
@@ -14,6 +14,10 @@ import {
 import { verifyWebhook } from "./webhooks.js";
 
 export interface SubscriptionKey {
+  /** Bind a staged key to its exact public selector and delivery endpoint. */
+  subscriptionId?: string;
+  appId?: string;
+  endpoint?: string;
   /** The local lifetime that owns this secret. A new installation gets a new one. */
   installationId: string;
   orgId: string;
@@ -30,7 +34,7 @@ export interface InboxOptions {
   /** Logical consumer within the app. Overlapping subscriptions normally share it. */
   consumer?: string;
   /** Unverified lookup hints only. Read the matching secret without making any change. */
-  lookup(hint: { orgId: string; type: string; signal: AbortSignal }): SubscriptionKey | null | Promise<SubscriptionKey | null>;
+  lookup(hint: { orgId: string; type: string; subscriptionId?: string; signal: AbortSignal }): SubscriptionKey | null | Promise<SubscriptionKey | null>;
   /** Read the local lifetime in the transaction. Bind it to this secret. */
   current(tx: StoreReader, orgId: string): GrantRevision | null;
   /** Only synchronous local changes. An exception rolls back both effects and deduplication. */
@@ -62,6 +66,7 @@ export function webhookInbox(options: InboxOptions | RoutedInboxOptions) {
   if (!filters.length || !manifest.auth.scopes.includes("events:subscribe") || !consumer || consumer.length > 128) {
     throw new TypeError("Expected a declared subscription and consumer");
   }
+  const exact = new Set(filters.map(s => s.filter));
   const timeout = boundedInteger(options.timeoutMs ?? 5_000, 120_000);
 
   async function receive(request: Request, signal: AbortSignal) {
@@ -70,6 +75,8 @@ export function webhookInbox(options: InboxOptions | RoutedInboxOptions) {
     if (!/^application\/(?:cloudevents\+)?json(?:\s*;|$)/i.test(request.headers.get("content-type") ?? "")) return reply(415);
     const signature = request.headers.get(WEBHOOK_SIGNATURE_HEADER);
     if (!signature || signature.length > 1024) return reply(401);
+    const id = request.headers.get(WEBHOOK_SUBSCRIPTION_HEADER);
+    if (id !== null && !WebhookId.safeParse(id).success) return reply(401);
     let raw: string;
     let message: unknown;
     try {
@@ -80,9 +87,12 @@ export function webhookInbox(options: InboxOptions | RoutedInboxOptions) {
     }
     if (!isObject(message) || typeof message.orgid !== "string" || message.orgid.length > 128 ||
         typeof message.type !== "string" || message.type.length > 200) return reply(400);
-    const key = await lookup({ orgId: message.orgid, type: message.type, signal });
+    const key = await lookup({ orgId: message.orgid, type: message.type, ...(id !== null && { subscriptionId: id }), signal });
     if (!key?.secret || !key.installationId || key.orgId !== message.orgid ||
-        !TypeFilter.safeParse(key.filter).success || !filters.some((s) => filterCovers(s.filter, key.filter)) ||
+        (key.subscriptionId !== undefined && key.subscriptionId !== id) ||
+        (key.appId !== undefined && key.appId !== manifest.id) ||
+        (key.endpoint !== undefined && key.endpoint !== endpoint) ||
+        !TypeFilter.safeParse(key.filter).success || (!exact.has(key.filter) && !filters.some(s => filterCovers(s.filter, key.filter))) ||
         !matchesFilter(key.filter, message.type)) return reply(401);
     const { installationId } = key;
     try { await verifyWebhook(key.secret, raw, signature); }

@@ -1,10 +1,10 @@
 # Select webhook subscribers
 
-[Run a pull worker](consumers.md) · [Pilot and operations](operations.md) · [Protocol](protocol.md)
+[Set up a webhook](registration.md) · [Run a pull worker](consumers.md) · [Pilot and operations](operations.md) · [Protocol](protocol.md)
 
 A person or an agent saves a note. The workspace has thousands of subscriptions, but only one application asked for this change. The bus can look up six strings in that workspace and find the matching endpoints. The number of subscriptions it must **deliver to** is still open-ended.
 
-Most products only need a narrow manifest filter and `webhookInbox` from `@admetos/sdk/inbox`. Use `npm run demo:inbox` from the installed Field Notes project to try a lost acknowledgement. The rest of this chapter is for teams building a local dispatcher or operating Events.
+Begin with a narrow manifest filter and `webhookInbox` from `@admetos/sdk/inbox`. For new registrations [prepare and save the key](registration.md) before activating delivery. Use `npm run demo:inbox` from the installed Field Notes project to try a lost acknowledgement. The rest of this chapter is for teams building a local dispatcher or operating Events.
 
 ## Six names for one event
 

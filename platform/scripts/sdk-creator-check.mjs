@@ -60,7 +60,8 @@ try {
     assert.equal(plan.template, "notes");
     assert.equal(plan.origin, "https://" + id + ".example.com");
     assert.equal(plan.mode, "portable");
-    assert.equal(plan.files.length, 33);
+    assert.equal(plan.files.length, 34);
+    assert(plan.files.some(f => f.path === "webhook-demo.mjs"));
   }
   await refusal("arguments");
   await refusal("arguments", "moving", "--template");

@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { compileEvents, localEvents, localVersions, migrate, migrations } from "./sdk-worker-sql.mjs";
+import { compileEvents, oldSelection, localEvents, localVersions, migrate, migrations } from "./sdk-worker-sql.mjs";
 import { EventEnvelope, TypeFilter, matchesFilter, accountsUrn } from "../packages/contracts/dist/index.js";
 
 const { values } = parseArgs({ options: {
@@ -27,7 +27,9 @@ const current = digest(entry)!==control;
 // original selection and new admission source intact, fail on any probe.
 const adapter = values.prior && !values.admission
   ? '\nexport function settleProbe() { throw Error("Probe outside fanout comparison"); }' : "";
+let selection = readFileSync("apps/events/src/webhook-selection.ts");
 const options = {plugins:[{name:"review", setup(build) {
+  if (values.admission) selection = oldSelection(build);
   build.onLoad({filter:/\/events\/src\/backpressure\.ts$/}, () => ({contents:admission+adapter, loader:"ts"}));
   build.onLoad({filter:/\/events\/src\/queue\.ts$/}, () => ({contents:entry, loader:"ts"}));
 }}]};
@@ -310,7 +312,7 @@ try {
     ...(!values.admission && { admission:digest(admission) }), index:ddl.some(s=>s.includes("subscription_filter")),
     ...(current && {
       finalIndex:ddl.some(s=>s.includes("subscription_filter_final")),
-      selection:digest(readFileSync("apps/events/src/webhook-selection.ts")),
+      selection:digest(selection),
       contract:digest(readFileSync("packages/contracts/src/events.ts")),
     }),
     statements, rows},null,2));

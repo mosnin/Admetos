@@ -13,7 +13,7 @@ import {
   EventEnvelope,
   MAX_INLINE_DATA_BYTES,
   TypeFilter,
-  WEBHOOK_SECRET_PREFIX,
+  WEBHOOK_LIMITS,
   assertPublisherOwnsEvent,
   channelOrg,
   stableHash,
@@ -33,7 +33,9 @@ import {
 import type { RealtimeTokenIssuer } from "@admetos/sdk/realtime";
 import { appAudience } from "@admetos/sdk/auth";
 import { outboxInsert, sendOutbox } from "./outbox.js";
-import { sealSecret, secretAad } from "./secrets.js";
+import { issueSecret } from "./secrets.js";
+import { machineLifetime, webhookRoutes } from "./webhook-registration.js";
+import { liveRoom } from "./webhook-store.js";
 import { decodeCursor, graphStatements, readLinks, readObject } from "./graph.js";
 import { MAX_DEPTH, MAX_NODES, forBrief, readNeighbours, readNodeView, searchNodes } from "./node.js";
 import { READABLE_SQL, RESTRICTED_ARGS, RESTRICTED_SQL, hiddenAmong, readableArgs, readerOf } from "./audience.js";
@@ -51,7 +53,7 @@ import { heldCounts, resume, type PushLag } from "./backpressure.js";
 import { replayWebhooks, type ReplaySelection } from "./webhook-replay.js";
 import { suspectedCauses } from "./receipts.js";
 import { disarmQuietly, type QuietTimers } from "./quiet.js";
-import { ENABLEABLE_REASONS, disableAppSubscriptions, grantCovers, type DisabledReason, type InstallationDirectory } from "./installations.js";
+import { ENABLEABLE_REASONS, disableAppSubscriptions, grantCovers, installationRef, type DisabledReason, type InstallationDirectory } from "./installations.js";
 
 const log = createLogger("events");
 
@@ -107,7 +109,7 @@ export type BusClaims = AccessTokenClaims & { app: string };
 
 type Env = { Variables: { claims: BusClaims } };
 
-const MAX_SUBSCRIPTIONS_PER_APP = 50;
+const MAX_SUBSCRIPTIONS_PER_APP = WEBHOOK_LIMITS.active;
 /** Dead letters one bulk redelivery request enqueues. */
 const REDELIVER_BATCH = 100;
 const REALTIME_TOKEN_TTL_SECONDS = 3600;
@@ -257,7 +259,7 @@ export function createApp(deps: Deps) {
       return c.json({ error: "installations cannot be checked right now" }, 503);
     }
     if (grant) return grant;
-    await disableAppSubscriptions(db, org.id, app, clock());
+    await disableAppSubscriptions(db, org.id, app, clock(), installationRef(machineLifetime(c)));
     return c.json({ error: `${app} is not installed in this workspace` }, 403);
   };
   /** A machine token (client credentials) speaks for an installation; a person's token for the person. */
@@ -630,6 +632,9 @@ export function createApp(deps: Deps) {
 
   // ---- webhook subscriptions (per org + app) -----------------------------
 
+  webhookRoutes(app, { db, clock, requires, managing, installed, secretKey: () => deps.secretKey(),
+    get quietTimers() { return deps.quietTimers; } });
+
   app.post("/v1/subscriptions", requires("events:subscribe"), managing, async (c) => {
     const claims = c.get("claims");
     const body = SubscriptionBody.safeParse(await readJson(c));
@@ -643,21 +648,19 @@ export function createApp(deps: Deps) {
     if (!grantCovers(grant, body.data.filter)) return notGranted(c, claims.app, body.data.filter, grant);
 
     const count = await db
-      .prepare("SELECT count(*) AS n FROM subscriptions WHERE orgid = ? AND app = ? AND disabled_at IS NULL")
+      .prepare("SELECT count(*) AS n FROM subscriptions INDEXED BY live_app_subscriptions WHERE orgid = ? AND app = ? AND disabled_at IS NULL")
       .bind(claims.org.id, claims.app)
       .first<{ n: number }>();
     if ((count?.n ?? 0) >= MAX_SUBSCRIPTIONS_PER_APP) return c.json({ error: "subscription limit reached" }, 409);
 
-    let key: CryptoKey;
+    let key;
     try {
-      key = await deps.secretKey();
+      key = await issueSecret(await deps.secretKey(), claims.org.id);
     } catch (err) {
       log.error("webhook secret key unavailable", errorFields(err));
       return c.json({ error: "webhook secrets are not configured" }, 503);
     }
-    const id = `sub_${randomToken(16)}`;
-    const secret = `${WEBHOOK_SECRET_PREFIX}${randomToken(32)}`;
-    const sealed = await sealSecret(key, secret, secretAad(id, claims.org.id));
+    const { id, secret, sealed } = key;
     const createdAt = clock();
     const quiet = body.data.quiet;
     // Armed before the row exists, so a subscription is never live with a watch that has no timer. A timer
@@ -670,10 +673,15 @@ export function createApp(deps: Deps) {
         return c.json({ error: "quiet watches are unavailable; try again" }, 503);
       }
     }
-    await db
-      .prepare("INSERT INTO subscriptions (id, orgid, app, filter, endpoint, secret, created_at, quiet) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(id, claims.org.id, claims.app, body.data.filter, endpoint.url.toString(), sealed, createdAt, quiet ? JSON.stringify(quiet) : null)
-      .run();
+    const registration = await db.prepare(
+      `INSERT INTO subscriptions (orgid, app, id, filter, endpoint, secret, created_at, quiet)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE ${liveRoom}`,
+    ).bind(claims.org.id, claims.app, id, body.data.filter, endpoint.url.toString(), sealed, createdAt, quiet ? JSON.stringify(quiet) : null).run();
+    if (!registration.meta.changes) {
+      if (quiet) await disarmQuietly(deps.quietTimers, claims.org.id, id);
+      return c.json({ error: "subscription limit reached" }, 409);
+    }
+    c.header("cache-control", "no-store");
     // The secret is returned once; it is never listed again.
     return c.json({ id, filter: body.data.filter, endpoint: endpoint.url.toString(), secret, createdAt, ...(quiet ? { quiet } : {}) }, 201);
   });
@@ -697,10 +705,11 @@ export function createApp(deps: Deps) {
     const claims = c.get("claims");
     const r = await db
       .prepare(
-        `UPDATE subscriptions SET disabled_at = COALESCE(disabled_at, ?), disabled_reason = 'unsubscribed'
-         WHERE id = ? AND orgid = ? AND app = ? AND (disabled_at IS NULL OR disabled_reason IN ${ENABLEABLE_SQL})`,
+        `UPDATE subscriptions SET disabled_at = COALESCE(disabled_at, ?), disabled_reason = 'unsubscribed', secret = ''
+         WHERE id = ? AND orgid = ? AND app = ? AND (disabled_at IS NULL OR disabled_reason IN ${ENABLEABLE_SQL})
+           AND (webhook_installation IS NULL OR webhook_installation = ?)`,
       )
-      .bind(clock(), c.req.param("id"), claims.org.id, claims.app)
+      .bind(clock(), c.req.param("id"), claims.org.id, claims.app, installationRef(machineLifetime(c)))
       .run();
     if (!r.meta.changes) return c.json({ error: "not found" }, 404);
     await disarmQuietly(deps.quietTimers, claims.org.id, c.req.param("id") ?? "");
@@ -715,6 +724,13 @@ export function createApp(deps: Deps) {
       .bind(c.req.param("id"), claims.org.id, claims.app)
       .first<SubscriptionRow>();
     if (!row || (row.disabledAt !== null && !isEnableable(row.disabledReason))) return c.json({ error: "not found" }, 404);
+    let grant: InstallationGrant | Response | undefined;
+    if (row.instance !== null) {
+      if (row.instance !== installationRef(machineLifetime(c))) return c.json({ error: "different installation" }, 403);
+      grant = await installed(c);
+      if (grant instanceof Response) return grant;
+      if (!grantCovers(grant, row.filter, row.instance)) return c.json({ error: "webhook not granted" }, 403);
+    }
     if (row.disabledAt === null) {
       // Paused: the app says its endpoint is back. Resume now rather than wait for the probe.
       if (row.pausedUntil !== null) {
@@ -724,11 +740,11 @@ export function createApp(deps: Deps) {
       }
       return c.json(subscriptionView(row));
     }
-    const grant = await installed(c);
+    grant ??= await installed(c);
     if (grant instanceof Response) return grant;
     if (!grantCovers(grant, row.filter)) return notGranted(c, claims.app, row.filter, grant);
     const count = await db
-      .prepare("SELECT count(*) AS n FROM subscriptions WHERE orgid = ? AND app = ? AND disabled_at IS NULL")
+      .prepare("SELECT count(*) AS n FROM subscriptions INDEXED BY live_app_subscriptions WHERE orgid = ? AND app = ? AND disabled_at IS NULL")
       .bind(claims.org.id, claims.app)
       .first<{ n: number }>();
     if ((count?.n ?? 0) >= MAX_SUBSCRIPTIONS_PER_APP) return c.json({ error: "subscription limit reached" }, 409);
@@ -738,14 +754,16 @@ export function createApp(deps: Deps) {
       if (!deps.quietTimers) return c.json({ error: "quiet watches are not configured" }, 503);
       await deps.quietTimers.arm({ orgid: claims.org.id, subscriptionId: row.id, afterSeconds: watch.after_seconds, at: clock() });
     }
-    await db
+    const enabled = await db
       .prepare(
         `UPDATE subscriptions SET disabled_at = NULL, disabled_reason = NULL, consecutive_failures = 0, failing_since = NULL,
                 paused_until = NULL, pause_count = 0, probe_claim = ''
-         WHERE id = ? AND orgid = ? AND app = ? AND disabled_reason IN ${ENABLEABLE_SQL}`,
+         WHERE orgid = ?1 AND app = ?2 AND id = ?3 AND disabled_at IS NOT NULL AND disabled_reason IN ${ENABLEABLE_SQL}
+           AND ${liveRoom}`,
       )
-      .bind(row.id, claims.org.id, claims.app)
+      .bind(claims.org.id, claims.app, row.id)
       .run();
+    if (!enabled.meta.changes) return c.json({ error: "subscription changed or limit reached" }, 409);
     return c.json(subscriptionView({ ...row, disabledAt: null, disabledReason: null, consecutiveFailures: 0, pausedUntil: null }));
   });
 
@@ -780,7 +798,7 @@ export function createApp(deps: Deps) {
    */
   const redeliver = async (c: Context<Env>, where: { seq: number } | { subscriptionId: string }) => {
     const claims = c.get("claims");
-    let sql = `SELECT d.seq, d.subscription_id AS subscriptionId, d.event_id AS eventId, s.filter, s.disabled_at AS disabledAt
+    let sql = `SELECT d.seq, d.subscription_id AS subscriptionId, d.event_id AS eventId, s.filter, s.webhook_installation AS instance, s.disabled_at AS disabledAt
                FROM dead_letters d JOIN subscriptions s ON s.id = d.subscription_id AND s.orgid = d.orgid
                WHERE d.orgid = ? AND s.app = ? AND (s.disabled_at IS NULL OR s.disabled_reason IN ${ENABLEABLE_SQL})`;
     const params: (string | number)[] = [claims.org.id, claims.app];
@@ -800,13 +818,17 @@ export function createApp(deps: Deps) {
     const { results } = await db
       .prepare(sql)
       .bind(...params)
-      .all<{ seq: number; subscriptionId: string; eventId: string; filter: string; disabledAt: number | null }>();
+      .all<{ seq: number; subscriptionId: string; eventId: string; filter: string; instance: string | null; disabledAt: number | null }>();
     if ("seq" in where && !results.length) return c.json({ error: "not found" }, 404);
     const filter = sub?.filter ?? results[0]?.filter;
     if ((sub?.disabledAt ?? results[0]?.disabledAt ?? null) !== null) return c.json({ error: "the subscription is disabled; enable it first" }, 409);
     const grant = await installed(c);
     if (grant instanceof Response) return grant;
-    if (filter && !grantCovers(grant, filter)) return notGranted(c, claims.app, filter, grant);
+    const instance = sub?.instance ?? results[0]?.instance ?? null;
+    if (instance !== null && (instance !== installationRef(machineLifetime(c)) || instance !== installationRef(grant.installation))) {
+      return c.json({ error: "different installation" }, 403);
+    }
+    if (filter && !grantCovers(grant, filter, instance)) return notGranted(c, claims.app, filter, grant);
     if (!results.length) return c.json({ redelivered: [] }, 202);
     const now = clock();
     const id = results[0]!.subscriptionId;
@@ -909,6 +931,10 @@ export function createApp(deps: Deps) {
 
   app.notFound((c) => c.json({ error: "not found" }, 404));
   app.onError((err, c) => {
+    if (c.req.path.startsWith("/v1/webhooks/")) {
+      log.error("webhook registration unavailable");
+      return c.json({ error: "webhook registration unavailable" }, 503, { "cache-control": "no-store" });
+    }
     log.error("unhandled", errorFields(err));
     return c.json({ error: "internal error" }, 500);
   });
@@ -956,9 +982,10 @@ export function actorMismatch(
 
 const ENABLEABLE_SQL = `(${ENABLEABLE_REASONS.map((r) => `'${r}'`).join(", ")})`;
 const SUBSCRIPTION_COLUMNS = `id, filter, endpoint, created_at AS createdAt, disabled_at AS disabledAt,
-  disabled_reason AS disabledReason, consecutive_failures AS consecutiveFailures, paused_until AS pausedUntil, quiet`;
+  disabled_reason AS disabledReason, consecutive_failures AS consecutiveFailures, paused_until AS pausedUntil, quiet, webhook_installation AS instance`;
 type SubscriptionRow = {
   id: string;
+  instance: string | null;
   filter: string;
   endpoint: string;
   createdAt: number;
