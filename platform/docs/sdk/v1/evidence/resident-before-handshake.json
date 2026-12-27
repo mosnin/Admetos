@@ -1,0 +1,81 @@
+[
+  {
+    "stop": "model",
+    "reads": 0,
+    "charges": 1,
+    "releases": 2,
+    "winners": 1,
+    "modelResults": 0,
+    "state": "fenced",
+    "terminal": [
+      "indeterminate",
+      "fenced"
+    ],
+    "turns": 2,
+    "steps": 1,
+    "cost": 2,
+    "recorded": 2,
+    "effects": []
+  },
+  {
+    "stop": "claim",
+    "reads": 0,
+    "charges": 1,
+    "releases": 2,
+    "winners": 1,
+    "modelResults": 0,
+    "state": "fenced",
+    "terminal": [
+      "indeterminate",
+      "fenced"
+    ],
+    "turns": 2,
+    "steps": 1,
+    "cost": 2,
+    "recorded": 4,
+    "effects": [
+      "indeterminate"
+    ]
+  },
+  {
+    "stop": "reply",
+    "reads": 1,
+    "charges": 1,
+    "releases": 2,
+    "winners": 1,
+    "modelResults": 0,
+    "state": "fenced",
+    "terminal": [
+      "indeterminate",
+      "fenced"
+    ],
+    "turns": 2,
+    "steps": 1,
+    "cost": 2,
+    "recorded": 4,
+    "effects": [
+      "indeterminate"
+    ]
+  },
+  {
+    "stop": "two successors",
+    "reads": 1,
+    "charges": 1,
+    "releases": 3,
+    "winners": 2,
+    "modelResults": 0,
+    "state": "fenced",
+    "terminal": [
+      "indeterminate",
+      "indeterminate",
+      "fenced"
+    ],
+    "turns": 3,
+    "steps": 1,
+    "cost": 2,
+    "recorded": 6,
+    "effects": [
+      "indeterminate"
+    ]
+  }
+]

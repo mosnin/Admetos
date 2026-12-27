@@ -29,6 +29,7 @@ GROUPS = [
         ("local", "Try a local agent", "local.md"), ("revisions", "MCP revisions", "mcp.md"),
         ("python", "Call from Python", "python.md"),
         ("discovery", "Discover workspace tools", "discovery.md"),
+        ("residents", "Let an agent read one record", "residents.md"),
         ("shared", "Share a record", "shared.md"),
         ("portability", "Move product records", "portability.md"),
         ("approvals", "Continue a held change", "approvals.md"),
@@ -60,7 +61,7 @@ GROUPS = [
 PAGES = [(key, title, file, group) for group, items in GROUPS for key, title, file in items]
 PAGE_IDS = {(DOCS / path).resolve(): key for key, _, path, _ in PAGES if path}
 MARKDOWN = MarkdownIt("commonmark", {"html": False, "linkify": False}).enable("table")
-CODE_LABELS = {"sh": "Shell", "ts": "TypeScript", "python": "Python", "json": "JSON", "sql": "SQL", "text": "Text"}
+CODE_LABELS = {"sh": "Shell", "ts": "TypeScript", "typescript": "TypeScript", "python": "Python", "json": "JSON", "sql": "SQL", "text": "Text"}
 
 
 def read(path):
@@ -127,6 +128,9 @@ def chapter(key, path, assets):
     if key == "first-read":
         section = soup.find("h2", string="When access or the row changes")
         section.find_next_sibling("p").insert_after(html(read(HERE / "first-read.html")))
+    if key == "residents":
+        intro = soup.find("h2", string="When another host recovers the turn").find_next_sibling("p")
+        intro.insert_after(html(read(HERE / "residents.html")))
     if key == "operations":
         section = soup.find("h3", string="Check an uncertain save")
         section.find_next_sibling("p").insert_after(html(read(HERE / "interruptions.html")))
@@ -268,7 +272,8 @@ def render(consumer):
     code = "\n".join([read(ASSETS / "assets/squircles.js"), lib["bundle"], read(HERE / "history.js"),
                      read(HERE / "ranges.js"), read(HERE / "contraction.js"),
                      read(HERE / "portability.js"), read(HERE / "web.js"), read(HERE / "metrics.js"),
-                     read(HERE / "directory.js"), read(HERE / "first-read.js"), read(HERE / "adoption.js"), read(HERE / "demand.js"), read(HERE / "interruptions.js"), read(HERE / "reader.js")])
+                     read(HERE / "directory.js"), read(HERE / "first-read.js"), read(HERE / "adoption.js"), read(HERE / "demand.js"), read(HERE / "interruptions.js"),
+                     read(HERE / "residents.js"), read(HERE / "reader.js")])
     if re.search("</script", code, re.I):
         raise ValueError("Unexpected script end")
     markup = read(HERE / "reader.html")

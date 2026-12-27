@@ -1227,6 +1227,7 @@
         ],
         "@admetos/sdk/agent": [
           "AgentContinuationOptions",
+          "AgentReadBinding",
           "AgentReview",
           "AgentTool",
           "AgentTurn",
@@ -1892,8 +1893,8 @@
       "declarations": {
         "agent-brief.d.ts": "9c16d83635e0b57eee5d4805c3dcf8730b827b138d503cf9ece51a7904bee146",
         "agent-events.d.ts": "778c346b58d97cb702eb8028ec08e65570e37d84a24095479466db2417befd9a",
-        "agent-model.d.ts": "b48712a33a6da96024f2979ebdc64744aa276ec296f000e70799d14ffe242c4d",
-        "agent.d.ts": "0aab33780fb90c51edf539bed37f6f9d03677c5b637dcfe07225b53b1c8b5531",
+        "agent-model.d.ts": "b00956752a2518a7d89e2678b7b83ef84978376106c87efae47bfccec68e2e22",
+        "agent.d.ts": "84afd317f1078a9c658415e7ec0af553339e71e335c91a0e4a87196030dce349",
         "agents.d.ts": "bea8e2ec275ee7b8a4fe10e635068bb1330f2b35fa0f901b51f1511fd537d66b",
         "alarms.d.ts": "d1fb78c8d2a6a64f0c2efff54b071b239ed073b845e75058118ce89c7b91043e",
         "app.d.ts": "84038ec86d21f893a7adc3e145511d4fc8955e4a6bebc3a12701cf38c38be46e",

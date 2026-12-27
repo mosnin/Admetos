@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "observations": [
+    {
+      "revision": "handshake",
+      "test": "ordinary",
+      "catalogs": 1,
+      "permits": 1,
+      "calls": 1,
+      "reads": 1,
+      "matches": 0,
+      "providerFields": []
+    },
+    {
+      "revision": "handshake",
+      "test": "bound",
+      "catalogs": 1,
+      "permits": 1,
+      "calls": 1,
+      "reads": 1,
+      "matches": 1,
+      "providerFields": []
+    },
+    {
+      "revision": "handshake",
+      "test": "projected",
+      "catalogs": 1,
+      "permits": 1,
+      "calls": 1,
+      "reads": 1,
+      "matches": 1,
+      "providerFields": [
+        "state"
+      ]
+    },
+    {
+      "revision": "handshake",
+      "test": "stopped",
+      "catalogs": 1,
+      "permits": 0,
+      "calls": 0,
+      "reads": 0,
+      "matches": 0,
+      "providerFields": []
+    },
+    {
+      "revision": "handshake",
+      "test": "wrong-record",
+      "catalogs": 1,
+      "permits": 1,
+      "calls": 1,
+      "reads": 1,
+      "matches": 1,
+      "providerFields": []
+    },
+    {
+      "revision": "handshake",
+      "test": "switched",
+      "catalogs": 1,
+      "permits": 0,
+      "calls": 0,
+      "reads": 0,
+      "matches": 0,
+      "providerFields": []
+    },
+    {
+      "revision": "per-request",
+      "test": "ordinary",
+      "catalogs": 1,
+      "permits": 1,
+      "calls": 1,
+      "reads": 1,
+      "matches": 0,
+      "providerFields": []
+    },
+    {
+      "revision": "per-request",
+      "test": "bound",
+      "catalogs": 1,
+      "permits": 1,
+      "calls": 1,
+      "reads": 1,
+      "matches": 1,
+      "providerFields": []
+    },
+    {
+      "revision": "per-request",
+      "test": "projected",
+      "catalogs": 1,
+      "permits": 1,
+      "calls": 1,
+      "reads": 1,
+      "matches": 1,
+      "providerFields": [
+        "state"
+      ]
+    },
+    {
+      "revision": "per-request",
+      "test": "stopped",
+      "catalogs": 1,
+      "permits": 0,
+      "calls": 0,
+      "reads": 0,
+      "matches": 0,
+      "providerFields": []
+    },
+    {
+      "revision": "per-request",
+      "test": "wrong-record",
+      "catalogs": 1,
+      "permits": 1,
+      "calls": 1,
+      "reads": 1,
+      "matches": 1,
+      "providerFields": []
+    },
+    {
+      "revision": "per-request",
+      "test": "switched",
+      "catalogs": 1,
+      "permits": 0,
+      "calls": 0,
+      "reads": 0,
+      "matches": 0,
+      "providerFields": []
+    }
+  ]
+}

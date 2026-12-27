@@ -149,6 +149,14 @@ Admission begins before credential verification. If the total or authenticated w
 - `permit` receives a frozen copy of the exact validated arguments, policy action, scope, label and, for a change, the host-supplied operation key and expected receipt binding. Only literal true allows the call. Apply the host's current intent restrictions, target and budget. The local decision cannot fulfill an approval, grant or mandate.
 - A successful read can precede another call within budget. Any non-successful read or a submission ends the turn. `submit` uses the durable caller log. It can return a previous attempt without dispatch. A stopped or closed turn cannot resume approval or send another call. Reconcile with a separate, authorized client. Per-turn limits do not impose global quotas. Use the gateway, product controls and a durable host budget for those.
 
+### Optional read binding
+
+A trusted caller can pass `AgentReadBinding` as the third argument of `read` or the second argument of `offer.respond`. Validate the host’s operation key before reviewing the resolved input. A declared key argument must agree. Include the operation in the frozen review and use the existing `com.admetos/idempotency-key` metadata when sending. A model reply using the binding cannot select a write. Keep the operation key outside the model’s proposal.
+
+After a successful tool result, check that the turn is still live. Pass the frozen review and the validated, frozen structured value to `binding.accept`. Require a synchronous `true` and a still-live turn before projection. Reject a mismatch or exception as `invalid_response` with `sent: true`. If the turn expires after dispatch, the host must account for the possibility of execution. Do not retry automatically. The comparison establishes only the conditions the host checked. Some reads have product-specific consequences.
+
+The [resident integration](residents.md) keeps the operation decision in private storage. Under `ledgerVersion: 1` the owner claims the wake batch and initial row together. At most one effect is in flight. Its key is indexed by `sending` and the first effect permanently marks `hasEffects`. An effect decision checks the current turn, key and prior state. The terminal transaction resolves a remaining send as indeterminate, commits the current resident budget and closes the turn. A failed turn may return its identified batch once only when it recorded no effects. Retryable transaction code performs no external I/O.
+
 ### Python caller profile 1
 
 The [Python host](python.md) consumes the same private contract and record request v1. The profile adds no gateway method or service permission. Use the 2025-11-25 handshake, one workspace gateway, one independently verified agent and individual checks of 1–25 selected descriptors. There is no fallback to another protocol or a service URL. Treat all successful reads as labelled input, including reads whose service omits the label.

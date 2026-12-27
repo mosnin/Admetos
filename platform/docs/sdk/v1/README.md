@@ -1,6 +1,6 @@
 # Admetos application SDK
 
-**Architecture v1.13 · SDK preview 0.9.0 · 27 December 2026**
+**Architecture v1.14 · SDK preview 0.9.0 · 27 December 2026**
 
 An app owns a product decision, its records and its tools. Admetos supplies the workspace, identities, installation, gateway, policy, shared object names and event bus. A person and an authorized agent can use the same tool. Each uses their own identity and permissions.
 
@@ -10,6 +10,7 @@ An app owns a product decision, its records and its tools. Admetos supplies the 
 |---|---|
 | Expose a single read on an existing product | [Start with one read](first-read.md) |
 | Compare a hand-written server with an SDK build | [Review an existing server](adoption.md) |
+| Give a model one field from a verified record | [Bound an agent read](residents.md) |
 | Build an app, connect an agent or generate another project | [Quickstart](quickstart.md) · [Try a local agent](local.md) · [Kit instructions](kit.md) |
 | Sign people in, authorize a form or handle Accounts logout | [Sign in on the web](web.md) |
 | Call selected tools from Python or check a lost reply across languages | [Python agent](python.md) · [Python surface](python-api.json) |
@@ -77,7 +78,7 @@ The three npm packages and the Python caller share one preview version. JavaScri
 | `@admetos/sdk/graph` | `workspaceGraph` for exact cards, bounded agent briefs and relationship pages carrying an untrusted source label |
 | `@admetos/sdk/http` | `readUtf8` for a strict stream and byte ceiling, shared `AdmetosError` and private fetch settings |
 | `@admetos/sdk/discovery` | Browse installed products, search within one app, describe one tool or compare a selected set against a local contract |
-| `@admetos/sdk/agent` | `openAgentTurn` for a bounded host and `openModelTurn` for selected model inputs and outputs. Both require a verified agent and host review. `resumeAgentChange` is a separate host method for an already held edit. |
+| `@admetos/sdk/agent` | `openAgentTurn` for a bounded host and `openModelTurn` for selected model inputs and outputs. Both require a verified agent and host review. An optional read binding checks correspondence before returning data. `resumeAgentChange` is a separate host method for an already held edit. |
 | `@admetos/sdk/web` | Short person sessions, current installation and membership checks, same-origin form changes and Accounts logout |
 | `@admetos/sdk/signin` | Confidential web authorization code flow, PKCE, browser binding and token verification |
 | `@admetos/sdk/lifecycle` | Installation lifetimes, bounded installation observations, optional partitioned membership, independent [private queries](directory.md), explicit enrollment and verified withdrawal |

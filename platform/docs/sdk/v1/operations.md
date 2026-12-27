@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Geometry](geometry.md) · [Version policy](versions.md)
 
-**Decision for v1.13** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
+**Decision for v1.14** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
 
 ## Minimum deployment
 
@@ -40,6 +40,16 @@ The SQLite implementation stores rows in `admetos_sdk_v1` with a partial index o
 6. **Install withdrawal and erasure controls.** Deliver the declared Accounts events. Reconcile membership, team, agent, installation, key and organization state from the authority after any gap. Record the last current observation. Deny new work while its freshness is uncertain. Verify access closes at every active binding before expanding the pilot.
 7. **Exercise the service.** Save as a person and an agent, lose the reply, look up the receipt after restart, redeliver the event, remove a member, withdraw an agent, erase a test person, remove and reinstall the app, then restore from a backup in isolation. Verify the old credentials, receipts, subscriptions and private bindings cannot resume work.
 8. **Set a go/no-go rule.** Require successful packed-consumer tests, critical service drills, a reviewed rollback path, production-representative measurements and explicit operator approval for the chosen traffic ceiling. Halt expansion on an authority gap, duplicate effect, recovery discrepancy or exhausted error budget.
+
+### Roll out one resident read
+
+The public [agent read](residents.md) can be deployed by an app. The following applies to the private Admetos resident runtime, including ordinary calls on its older gateway port.
+
+1. Inventory stores, writers and current `running` turns. Stop new wakes, timers and host workers for one owner. Drain in-flight work or reconcile it under the current host. Preserve resident, turn, effect, alarm and pending wake rows together. Confirm the wallet expires abandoned holds and the operator can identify a capture by its original key.
+2. Update every writer on that owner to the transactional interface. On Workers, the trace context needs `nodejs_als` or full Node compatibility. Test the binding with the target compatibility date. Never mix writer versions on a resident. A predecessor with an outstanding turn can require a scan of earlier effect entries on recovery. Budget time for it.
+3. Test normal service and lease expiry with a stopped caller first. Review its one claim, one active effect, local charge, final decision and publication record separately. Resolve missing or stale rows with the owner. Never clear a sending marker manually to make a retry possible.
+4. Enable the selected gateway for one explicitly configured identity only. Confirm the exact provider fields and approval handling for that app. Recheck permission on every call. Measure observed gateway and product work separately from catalog checks. Record aggregate outcomes, late replies, pending holds, unconfirmed releases, reconciliations and the oldest running turn. Exclude message contents, tokens, operation keys and identity values from metric labels.
+5. To disable, pause the resident and let work settle. Keep the updated store and host. Returning to the general gateway can increase visibility and must be a separate reviewed decision. For a binary rollback, quiesce, snapshot and demonstrate reader and writer compatibility on a private copy with no active turns or pending effects. Reconcile wallet use and external messages before resuming. Restoring a snapshot cannot undo external actions.
 
 ### Roll out the Python caller
 

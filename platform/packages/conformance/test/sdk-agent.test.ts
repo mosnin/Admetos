@@ -304,6 +304,99 @@ function proposal(offer: ModelOffer, args: Record<string, unknown> = {}, id = "c
   return { id, name: offer.tools[0]!.name, arguments: { step: reference(offer), ...args } };
 }
 
+describe("a host-bound read", () => {
+  const key = "eff_" + "4".repeat(32);
+
+  it("checks the typed output against the frozen request and preserves the operation selected before dispatch", async () => {
+    const { turn, reviews, sent } = await fixture();
+    const current = await turn();
+    const observed: unknown[] = [];
+    const binding = {
+      idempotencyKey: key,
+      accept(request: AgentReview, value: Readonly<{ title: string }>) {
+        observed.push([request, value, Object.isFrozen(value), Object.isFrozen(request.input)]);
+        return request.action.target === urn && value.title === "First draft";
+      },
+    };
+    const action = current.read("read", { urn }, binding);
+    binding.idempotencyKey = "different";
+    binding.accept = () => false;
+    await expect(action).resolves.toMatchObject({ kind: "result", untrusted: latest });
+    expect(reviews).toHaveLength(1);
+    expect(reviews[0]).toMatchObject({ operation: key, input: { urn }, untrusted: old });
+    expect(observed).toEqual([[reviews[0], { title: "First draft" }, true, true]]);
+    expect(sent[0]?.params._meta).toMatchObject({ [IDEMPOTENCY_META]: key, [UNTRUSTED_INPUT_META]: old });
+    expect(await current.read("read", { urn }, {
+      idempotencyKey: "another-key",
+      accept(_request, value) {
+        expectTypeOf(value.title).toBeString();
+        return true;
+      },
+    })).toHaveProperty("kind", "result");
+  });
+
+  it("uses the host key through a model step and keeps it out of the tool and projected reply", async () => {
+    const { open, sent, reviews } = await projection();
+    const turn = await open({ maxCalls: 1 });
+    const offer = turn.offer(["read"]);
+    const response = await offer.respond([proposal(offer)], {
+      idempotencyKey: key,
+      accept(request, value) { return request.input.urn === urn && value.title === "First draft"; },
+    });
+    expect(response).toMatchObject({ kind: "read" });
+    expect(reviews[0]?.operation).toEqual(key);
+    expect(sent[0]?.params._meta?.[IDEMPOTENCY_META]).toEqual(key);
+    expect(JSON.stringify([response, offer])).not.toContain(key);
+    expect(turn.status()).toMatchObject({ phase: "closed", untrusted: latest });
+  });
+
+  it.each(["mismatch", "throw", "thenable", "cancel"])("withholds the reply and closes after %s", async (reason) => {
+    const { open, sent } = await projection();
+    const turn = await open();
+    const offer = turn.offer(["read"]);
+    const pending = offer.respond([proposal(offer)], {
+      idempotencyKey: key,
+      accept(_request, value) {
+        if (reason === "throw") throw Error(String(value.title));
+        if (reason === "thenable") return Promise.resolve(true) as unknown as boolean;
+        if (reason === "cancel") { turn.close(); return true; }
+        return false;
+      },
+    });
+    await expect(pending).rejects.toMatchObject({ code: reason === "cancel" ? "aborted" : "invalid_response", sent: true });
+    await expect(pending).rejects.not.toThrow("First draft");
+    expect(turn.status()).toMatchObject({ phase: "closed", untrusted: latest });
+    await expect(offer.respond([proposal(offer)])).rejects.toThrow();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("never sends if the binding is incomplete, names a bad key or accompanies a write", async () => {
+    const { open, reviews, sent } = await projection();
+    for (const invalid of [null, { idempotencyKey: key }, { idempotencyKey: " ", accept: () => true }]) {
+      const offer = (await open()).offer(["read"]);
+      await expect(offer.respond([proposal(offer)], invalid as never)).rejects.toMatchObject({ sent: false });
+    }
+    const edit = (await open()).offer(["change"]);
+    await expect(edit.respond([proposal(edit, { title: "new" })], { idempotencyKey: key, accept: () => true }))
+      .rejects.toMatchObject({ sent: false });
+    expect(reviews).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+
+  it("does not offer a refused answer to the host comparator", async () => {
+    const { open, host } = await projection();
+    const turn = await open({ async fetch(url, options) {
+      const body = JSON.parse(String(options?.body)) as Message;
+      return body.method === "tools/call" ? new Response(null, { status: 403 }) : host.fetch!(url, options);
+    } });
+    const offer = turn.offer(["read"]);
+    const accept = vi.fn(() => true);
+    await expect(offer.respond([proposal(offer)], { idempotencyKey: key, accept })).resolves
+      .toMatchObject({ kind: "blocked", outcome: { kind: "refused" } });
+    expect(accept).not.toHaveBeenCalled();
+  });
+});
+
 describe("one model decision at a time", () => {
   it("projects only reviewed fields and keeps the exact resolved call, mandate and source with the host", async () => {
     const { open, reviews, sent, store } = await projection();

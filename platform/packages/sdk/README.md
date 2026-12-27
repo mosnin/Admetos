@@ -4,6 +4,8 @@
 
 To add one tool to an existing product, start with [one read](../../docs/sdk/v1/first-read.md) in the repository or `architecture/first-read.md` in the kit. `admetos-create --template read` generates a status lookup, signed access updates, a typed caller and a test for a person and an admitted agent.
 
+For [one agent read](../../docs/sdk/v1/residents.md), keep the job with the host. Pass a private `{ idempotencyKey, accept }` to `turn.read(name, input, binding)` or `offer.respond(calls, binding)` to check the exact returned record before exposing selected fields. The key travels with the request. Persist attempt and recovery decisions in the host when reads can have consequences.
+
 For a working app, start with the [Field Notes quickstart](../../docs/sdk/v1/quickstart.md) in the source repository or `architecture/quickstart.md` in the local developer kit. The kit installs the three tarballs together. Its generated project runs after dependency installation without a workspace or credentials. Use `npm run dev` to try the [local agent](../../docs/sdk/v1/local.md) from a terminal.
 
 ## Choose a surface

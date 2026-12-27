@@ -414,6 +414,88 @@ describe("wakes and turns", () => {
     expect(await w.store.casEffect({ key, resident: r.id, turn: "t", n: 0, tool: "x", state: "sending", at: 0 }, null)).toBe(false);
   });
 
+  it.each(["before first dispatch", "after a result"] as const)("keeps one decision on takeover %s", async place => {
+    const r = await active(w);
+    const wake = taskEvent();
+    const create = { name: "operate_create_task" };
+    w.script.push(reply([create, create]), reply());
+    await w.host.deliver(ORG, wake);
+    const save = w.store.casEffect;
+    let taken = false;
+    w.store.casEffect = async (...args) => {
+      const [next] = args;
+      if (!taken && next.state === "sending" && place === "before first dispatch") {
+        taken = await w.host.recover(r.id, true);
+      }
+      const ok = await save(...args);
+      if (!taken && next.state === "done" && ok && place === "after a result") {
+        taken = await w.host.recover(r.id, true);
+      }
+      return ok;
+    };
+    expect(await w.host.runOne(r.id)).toBe(true);
+    expect(taken).toBe(true);
+    expect(await w.host.deliver(ORG, wake)).toBe(0);
+    const [only] = await w.store.turns(r.id, 2);
+    expect(only).toMatchObject({ state: "indeterminate", micros: 4500, steps: 1 });
+    const done = place === "after a result";
+    expect((await w.store.effects(only!.id)).map(e => e.state)).toEqual(done ? ["done"] : []);
+    expect(w.calls.length).toBe(done ? 1 : 0);
+    expect(w.holds.released).toEqual(["hold_1"]);
+    expect(await w.store.get(r.id)).toMatchObject({ turnsToday: 1, microsToday: 4500, pending: [] });
+    expect(w.modelCalls.length).toBe(1);
+  });
+
+  it("releases a hold received after the resident was recovered before the first step", async () => {
+    const r = await active(w);
+    const progress = w.store.putTurn;
+    w.store.putTurn = async turn => {
+      if (turn.holdId && !turn.steps) expect(await w.host.recover(r.id, true)).toBe(true);
+      return progress(turn);
+    };
+    await w.host.deliver(ORG, taskEvent());
+    await w.host.runOne(r.id);
+    expect(w.holds.released).toEqual(["hold_1"]);
+    expect(w.holds.captured).toEqual([]);
+    expect(w.modelCalls).toEqual([]);
+    expect(await w.store.get(r.id)).toMatchObject({ recent: ["indeterminate"], turnsToday: 1, pending: [] });
+  });
+
+  it("leaves a committed decision in place if its reply to the caller is lost", async () => {
+    const r = await active(w);
+    const close = w.store.settleTurn;
+    let retry: (() => ReturnType<typeof close>) | undefined;
+    w.store.settleTurn = async (...args) => {
+      const committed = await close(...args);
+      if (committed && !retry) {
+        retry = () => close(...args);
+        throw new Error("lost reply after commit");
+      }
+      return committed;
+    };
+    const wake = taskEvent();
+    await w.host.deliver(ORG, wake);
+    w.script.push(reply([{ name: "operate_list_tasks" }]), reply());
+    await expect(w.host.runOne(r.id)).rejects.toThrow("lost reply after commit");
+    expect(await retry!()).toBeNull();
+    expect(await w.host.recover(r.id, true)).toBe(false);
+    expect(await w.host.deliver(ORG, wake)).toBe(0);
+    // A post-commit release can be lost. The hold must expire without another call.
+    expect(w.holds.released).toEqual([]);
+    expect(w.calls).toHaveLength(1);
+    expect(await w.store.get(r.id)).toMatchObject({ recent: ["completed"], turnsToday: 1, microsToday: 9000 });
+    await w.host.deliver(ORG, taskEvent());
+    w.gatewayAnswer.next = async () => {
+      expect(await retry!()).toBeNull();
+      return { kind: "ok", content: "new", isError: false };
+    };
+    w.script.push(reply([{ name: "operate_list_tasks" }]), reply());
+    await w.host.runOne(r.id);
+    expect(w.calls).toHaveLength(2);
+    expect(w.holds.released).toEqual(["hold_2"]);
+    expect(await w.store.get(r.id)).toMatchObject({ recent: ["completed", "completed"], turnsToday: 2, microsToday: 18000 });
+  });
+
   it("pauses itself when something wakes it in a loop", async () => {
     const r = await active(w, { budget: { turnsPerDay: 2000, microsPerDay: 500_000_000, stepsPerTurn: 1, toolCallsPerTurn: 0 } });
     for (let i = 0; i <= RUNAWAY_TURNS; i++) {
@@ -482,6 +564,39 @@ describe("coalesced wakes (ADR 0071)", () => {
     expect(await w.host.turns(r.id, ORG, ADA)).toHaveLength(2);
     expect((await w.host.turns(r.id, ORG, ADA))![0]!.turn.wakes).toHaveLength(MAX_PENDING);
     expect((await w.store.get(r.id))!.state).toBe("active");
+  });
+
+  it.each(["failure", "recovery", "full queue"] as const)("returns eligible wakes in the settlement with no history scan (%s)", async scenario => {
+    const r = await active(w);
+    const wake = taskEvent();
+    await w.host.deliver(ORG, wake);
+    w.modelFails.left = 1;
+    const close = w.store.settleTurn;
+    w.store.effects = async () => { throw new Error("unexpected history scan"); };
+    const arriving = Array.from({ length: scenario === "full queue" ? MAX_PENDING : 1 }, () => taskEvent());
+    w.store.settleTurn = async (...args) => {
+      const [turn, outcome] = args;
+      if (outcome === "failed") {
+        for (const e of arriving) await w.host.deliver(ORG, e);
+        if (scenario === "recovery") expect(await w.host.recover(r.id, true)).toBe(true);
+      }
+      const committed = await close(...args);
+      if (outcome === "failed") {
+        if (scenario === "recovery") expect(committed).toBeNull();
+        else expect(committed?.dropped).toEqual(scenario === "full queue" ? ["event"] : []);
+        expect(await close(...args)).toBeNull();
+        expect(await w.store.putTurn(turn)).toBe(false);
+      }
+      return committed;
+    };
+    await w.host.runOne(r.id);
+    const record = (await w.store.get(r.id))!;
+    expect(record.recent).toEqual([scenario === "recovery" ? "indeterminate" : "failed"]);
+    expect(record.pending.filter(wake => wake.retried).map(w => w.key))
+      .toEqual(scenario === "failure" ? [`ev:${wake.id}`] : []);
+    expect(record.pending.filter(wake => !wake.retried).map(w => w.key))
+      .toEqual(arriving.map(e => `ev:${e.id}`));
+    expect(w.holds.released).toEqual(["hold_1"]);
   });
 
   it("gives the wakes of a failed turn that sent nothing back once, and never loops on them", async () => {

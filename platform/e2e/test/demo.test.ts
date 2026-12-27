@@ -22,6 +22,7 @@ import { records } from "@admetos/sdk/records";
 import { taskExample } from "./sdk-consumers.js";
 import { pythonExample } from "./sdk-python.js";
 import { jobs, firstReadExample } from "./sdk-reader.js";
+import { residentControls, residentExample, residentRecovery } from "./sdk-resident.js";
 import { saveInterruptions, type DirectoryBoundary } from "./sdk-interruptions.js";
 import { followingNotes } from "../../packages/conformance/templates/notes/src/worker.js";
 import { linkedExample } from "./sdk-graph.js";
@@ -459,6 +460,37 @@ describe("application SDK", () => {
       directory(f) { time += 60_000; fixture.directory = f; },
     });
   }, 180_000);
+
+  it.each([false, true])("limits a resident host to matched current results (per-request MCP %s)", async modern => {
+    let time = 0;
+    const w = await world(modern, undefined, { directory: (_path, run) => run(), window: () => time });
+    const product = await w.register(jobs.manifest);
+    const owner = await signUpAndCreateOrg(w.env, { name: "Ada", email: "ada@acme.example", org: "Acme", slug: "acme" });
+    await installApp(owner.browser, "govern", "Govern", owner.orgId);
+    await installApp(owner.browser, product.appId, jobs.manifest.name, owner.orgId);
+    const installation = await activeInstallation((await w.env.auth.$context).adapter, owner.orgId, product.appId);
+    await residentControls(w, installation!, AGENT.id, modern, () => { time += 60_000; });
+  }, 180_000);
+
+  it.each([false, true])("recovers a resident host during an outstanding read (per-request MCP %s)", async modern => {
+    const w = await world(modern);
+    const product = await w.register(jobs.manifest);
+    const owner = await signUpAndCreateOrg(w.env, { name: "Ada", email: "ada@acme.example", org: "Acme", slug: "acme" });
+    await installApp(owner.browser, "govern", "Govern", owner.orgId);
+    await installApp(owner.browser, product.appId, jobs.manifest.name, owner.orgId);
+    const installation = await activeInstallation((await w.env.auth.$context).adapter, owner.orgId, product.appId);
+    await residentRecovery(w, installation!, AGENT.id, modern);
+  }, 60_000);
+
+  it.each(["general", "projected", "per-request"] as const)("runs one Job Desk read through the resident host (%s)", async mode => {
+    const w = await world(mode === "per-request");
+    const product = await w.register(jobs.manifest);
+    const owner = await signUpAndCreateOrg(w.env, { name: "Ada", email: "ada@acme.example", org: "Acme", slug: "acme" });
+    await installApp(owner.browser, "govern", "Govern", owner.orgId);
+    await installApp(owner.browser, product.appId, jobs.manifest.name, owner.orgId);
+    const installation = await activeInstallation((await w.env.auth.$context).adapter, owner.orgId, product.appId);
+    await residentExample(w, installation!, AGENT.id, mode);
+  }, 30_000);
 
   it.each([false, true])("reads one existing product as an installed person and agent (per-request MCP %s)", async modern => {
     const w = await world(modern);

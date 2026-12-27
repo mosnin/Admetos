@@ -1,0 +1,62 @@
+[
+  {
+    "pairs": 0,
+    "contenders": 1,
+    "result": {
+      "releases": 1,
+      "ended": 1,
+      "winners": 1,
+      "counts": {
+        "transactions": 1,
+        "reads": 5,
+        "writes": 3,
+        "lists": 0
+      }
+    }
+  },
+  {
+    "pairs": 64,
+    "contenders": 1,
+    "result": {
+      "releases": 1,
+      "ended": 1,
+      "winners": 1,
+      "counts": {
+        "transactions": 1,
+        "reads": 5,
+        "writes": 3,
+        "lists": 0
+      }
+    }
+  },
+  {
+    "pairs": 2048,
+    "contenders": 1,
+    "result": {
+      "releases": 1,
+      "ended": 1,
+      "winners": 1,
+      "counts": {
+        "transactions": 1,
+        "reads": 5,
+        "writes": 3,
+        "lists": 0
+      }
+    }
+  },
+  {
+    "pairs": 64,
+    "contenders": 8,
+    "result": {
+      "releases": 1,
+      "ended": 1,
+      "winners": 1,
+      "counts": {
+        "transactions": 8,
+        "reads": 33,
+        "writes": 3,
+        "lists": 0
+      }
+    }
+  }
+]

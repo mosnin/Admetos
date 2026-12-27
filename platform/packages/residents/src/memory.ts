@@ -1,4 +1,5 @@
-import type { AlarmPort, EffectEntry, EffectState, ResidentRecord, ResidentStore, TurnRecord } from "./ports.js";
+import { decide, effectKeyFor, keys, turnWriter } from "./ledger.js";
+import type { AlarmPort, EffectEntry, ResidentRecord, ResidentStore, TurnRecord } from "./ports.js";
 
 const clone = <T>(v: T): T => structuredClone(v);
 
@@ -25,21 +26,25 @@ export function memoryStore(): ResidentStore & { crashAfterSending?: boolean } {
       const t = turns.get(id);
       return t ? clone(t) : null;
     },
-    async putTurn(t) {
-      turns.set(t.id, clone(t));
-    },
+    ...turnWriter(async change => {
+      const { resident, turn } = keys(change);
+      const saved = turns.get(turn);
+      const key = effectKeyFor(change, saved);
+      const writes = decide(change, residents.get(resident), saved, key ? effects.get(key) : undefined);
+      if (!writes) return null;
+      // Copy before changing any of the maps. No yield in the transaction.
+      const copy = clone(writes);
+      if (copy.resident) residents.set(resident, copy.resident);
+      if (copy.turn) turns.set(turn, copy.turn);
+      if (copy.effect) effects.set(copy.effect.key, copy.effect);
+      return clone(copy);
+    }),
     async turns(resident, limit) {
       return [...turns.values()].filter((t) => t.resident === resident).sort((a, b) => b.startedAt - a.startedAt || b.id.localeCompare(a.id)).slice(0, limit).map(clone);
     },
     async getEffect(key) {
       const e = effects.get(key);
       return e ? clone(e) : null;
-    },
-    async casEffect(next, from: EffectState | null) {
-      const cur = effects.get(next.key);
-      if ((cur?.state ?? null) !== from) return false;
-      effects.set(next.key, clone(next));
-      return true;
     },
     async effects(turn) {
       return [...effects.values()].filter((e) => e.turn === turn).sort((a, b) => a.n - b.n).map(clone);

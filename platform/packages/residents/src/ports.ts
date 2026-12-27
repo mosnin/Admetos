@@ -152,6 +152,12 @@ export interface EffectEntry {
 }
 
 export interface TurnRecord {
+  /** Present on turns with a transactional claim and a single current effect pointer. */
+  ledgerVersion?: 1;
+  /** Live only between claiming an effect and committing its result or closing the turn. */
+  sending?: string;
+  /** Whether any effect was ever recorded. A failed turn may retry only with an empty ledger. */
+  hasEffects?: true;
   id: string;
   resident: string;
   org: string;
@@ -189,11 +195,17 @@ export interface ResidentStore {
   put(r: ResidentRecord, expected: number | null): Promise<boolean>;
   list(org: string): Promise<ResidentRecord[]>;
   getTurn(id: string): Promise<TurnRecord | null>;
-  putTurn(t: TurnRecord): Promise<void>;
+  /** Start a turn and consume its wakes in one transaction. */
+  claimTurn(resident: ResidentRecord, expected: number, turn: TurnRecord): Promise<boolean>;
+  /** Progress is conditional on this turn still being open. A terminal row cannot be replaced. */
+  putTurn(t: TurnRecord): Promise<boolean>;
+  /** Close a turn and any outstanding effect once. Give back eligible failed wakes in the same commit. */
+  settleTurn(turn: TurnRecord, outcome: TurnOutcome, now: number, recovery: boolean, retry?: readonly PendingWake[]):
+    Promise<{ resident: ResidentRecord; turn: TurnRecord; dropped?: WakeKind[] } | null>;
   turns(resident: string, limit: number): Promise<TurnRecord[]>;
   getEffect(key: string): Promise<EffectEntry | null>;
-  /** Write `next` if the stored entry's state is `from` (null: absent). */
-  casEffect(next: EffectEntry, from: EffectState | null): Promise<boolean>;
+  /** Conditional on the active turn and prior state. A new send also needs the current epoch. */
+  casEffect(next: EffectEntry, from: EffectState | null, toolCalls?: number): Promise<boolean>;
   effects(turn: string): Promise<EffectEntry[]>;
 }
 
@@ -250,6 +262,29 @@ export interface GatewayPort {
   listTools(token: string, signal: AbortSignal): Promise<ToolSpec[]>;
   /** `untrusted`: input the resident holds that the gateway never saw (a person's reply); the gateway labels the chain with it (ADR 0071). */
   call(token: string, call: { name: string; arguments: Record<string, unknown>; idempotencyKey: string; untrusted?: TaintLabel }, signal: AbortSignal): Promise<GatewayOutcome>;
+}
+
+/** One step of an optional read-only connection. It owns its catalog and can receive only a complete reply. */
+export interface ResidentReadStep {
+  readonly tools: readonly ToolSpec[];
+  readonly signal: AbortSignal;
+  respond(calls: readonly ToolCall[], effect: string): Promise<GatewayOutcome>;
+  close(): void;
+}
+
+/** Dedicated alternative to a general gateway. No arbitrary name dispatch or shared per-turn slot. */
+export interface ResidentReadPort {
+  openRead(input: {
+    residentId: string;
+    agentId: string;
+    orgId: string;
+    token: string;
+    untrusted?: TaintLabel;
+    signal: AbortSignal;
+    maxResult: number;
+    active(): Promise<boolean>;
+    allowed(name: string): boolean;
+  }): Promise<ResidentReadStep | undefined>;
 }
 
 /**
@@ -324,7 +359,7 @@ export type ModelPrices = Record<string, { input: number; output: number }>;
 export interface HostDeps {
   store: ResidentStore;
   model: ModelPort;
-  gateway: GatewayPort;
+  gateway: GatewayPort | ResidentReadPort;
   principals: PrincipalPort;
   wallet: WalletPort;
   bus: BusPort;

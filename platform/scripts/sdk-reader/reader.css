@@ -218,6 +218,22 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  .demand-inputs{grid-template-columns:minmax(0,1fr)}
  #demand-shares b{width:100%}
 }
+#turn-replay .stats{grid-template-columns:.95fr 1.4fr 1fr 1fr;margin-bottom:1rem}
+#turn-steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));list-style:none;margin:1.25rem 0 1.375rem;padding:0;gap:.25rem}
+#turn-steps li{margin:0;padding:.5rem 0 0;border-top:.25rem solid var(--line);text-align:center;color:var(--muted);font-size:.8125rem}
+#turn-steps .passed{border-color:var(--track)}
+#turn-steps [aria-current=step]{border-color:var(--accent);color:var(--accent);font-weight:670}
+#turn-effect{color:var(--accent);font-size:1.125rem}
+#turn-control{font-size:.875rem;margin-bottom:0}
+@media(max-width:48rem){
+ #turn-replay .stats{grid-template-columns:1fr 1.35fr}
+ #turn-steps li{font-size:.75rem}
+}
+@media(max-width:24rem){
+ #turn-replay .stats{grid-template-columns:1fr}
+ #turn-replay .stats div{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap}
+ #turn-replay .stats dd{font-size:.875rem}
+}
 #save-replay .demand-inputs{grid-template-columns:1fr 1fr}
 #save-replay li{padding-inline-start:.375rem}
 #save-replay li::marker{font-weight:600;color:var(--accent)}

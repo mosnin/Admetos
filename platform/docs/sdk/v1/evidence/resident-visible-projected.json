@@ -1,0 +1,25 @@
+{
+  "mode": "projected",
+  "fields": [
+    [
+      "step"
+    ],
+    []
+  ],
+  "shown": [
+    "state"
+  ],
+  "descriptions": 1,
+  "requests": 1,
+  "reads": 1,
+  "permitChecks": 1,
+  "comparisons": 1,
+  "effectAtProduct": "sending",
+  "effectAtClose": "done",
+  "sourceMarked": true,
+  "charges": 2,
+  "releases": 1,
+  "terminal": [
+    "completed"
+  ]
+}

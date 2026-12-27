@@ -1,6 +1,6 @@
 # 0079 Application SDK, ordered records and stable placement
 
-**Proposed on 26 December 2026.** Amended 27 December. Design [v1.13](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
+**Proposed on 26 December 2026.** Amended 27 December. Design [v1.14](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
 
 ## Context
 
@@ -55,6 +55,8 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 
 32. **Group private requests without sharing permissions.** At an authenticated [directory boundary](../sdk/v1/directory.md), retain one enrollment and one fresh decision per question. An optional v1 batch can save transport calls when repeated principals are active together. Keep full keys, grant matching and transaction checks. Every live or outstanding question still consumes a position through physical completion.
 
+33. **Bind a read before showing its result.** Keep the [read operation key and result comparison](../sdk/v1/residents.md) in the host. Leave enrollment and product access with their existing authorities. A private resident can select this interface instead of its general gateway. Claim the turn and resolve the current effect with the local budget in conditional transactions. Recover from the committed information only. A still-authorized call in transit can outlive a turn.
+
 ## Alternatives considered
 
 - A new identity, authorization system or agent runtime would duplicate an existing authority and create different paths for first- and third-party products.
@@ -75,6 +77,8 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 - Counting successful calls omits demand at capacity. Counting only unanswered calls loses work after deadlines. Adding the maxima of two adjacent cells assumes that those peaks coincided. Retain distinct measurements for each question.
 
 - Requiring a read-only product to model its own writes and outbound events obscures its first integration. A generic row wrapper could release private fields or apply the caller's identifiers to an unrelated row. Keep the example specific and check the source binding inside the product.
+
+- A general gateway showed a model the identifier and version of a job even when the operator wanted to share only its state. Trimming the transcript after a reply would still allow the provider to choose the job. Claiming a turn and updating its counters separately also allowed concurrent hosts to count the same turn up to three times in the local control.
 
 ## Consequences and tests
 

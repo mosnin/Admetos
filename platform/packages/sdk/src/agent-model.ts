@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { CLIENT_TOOL_NAME, OperationKey, declaredArguments, type TaintLabel } from "@admetos/contracts";
-import type { AgentTool, AgentTurn, AgentTurnOptions } from "./agent.js";
+import type { AgentReadBinding, AgentTool, AgentTurn, AgentTurnOptions } from "./agent.js";
 import type { ModelBriefOptions } from "./agent-brief.js";
 import type { Submission } from "./attempts.js";
 import {
@@ -54,8 +54,8 @@ export type ModelReplyResult =
 
 export interface ModelOffer {
   readonly tools: readonly ModelTool[];
-  /** Pass the whole list of decoded {id, name, arguments} calls from one reply. Single use. */
-  respond(toolCalls: unknown): Promise<ModelReplyResult>;
+  /** One complete reply. Passing a host read binding rules out any write from this offer. */
+  respond(toolCalls: unknown, binding?: AgentReadBinding): Promise<ModelReplyResult>;
 }
 
 export interface ModelTurn<K extends string> {
@@ -140,7 +140,7 @@ function descriptor(view: View, step: string): ModelTool {
 // A host selects keys statically. A decoded provider response selects one dynamically.
 // Only these two calls cross that boundary, after the app, effect, input and selection checks.
 type Calls<K extends string> = {
-  read(name: K, input: Record<string, unknown>): Promise<ToolOutcome<Record<string, unknown>>>;
+  read(name: K, input: Record<string, unknown>, binding?: AgentReadBinding): Promise<ToolOutcome<Record<string, unknown>>>;
   submit(name: K, input: Record<string, unknown>, intent: Intent): Promise<Submission>;
 };
 
@@ -187,7 +187,7 @@ export function prepareModelTools<T extends ToolDefinitions, K extends AgentTool
       });
       encodeJson(tools, 256 * 1024);
 
-      async function respond(toolCalls: unknown): Promise<ModelReplyResult> {
+      async function respond(toolCalls: unknown, binding?: AgentReadBinding): Promise<ModelReplyResult> {
         if (status().phase === "closed") throw new AdmetosError("aborted");
         if (pending !== current || busy) throw new AdmetosError("conflict");
         // Consume this exact offer before any validation or await. A stale
@@ -213,10 +213,11 @@ export function prepareModelTools<T extends ToolDefinitions, K extends AgentTool
           const input = { ...accepted, ...view.fixed };
           used.add(call.id);
           if (view.intent) {
+            if (binding !== undefined) return invalid();
             const submission = await calls.submit(local, input, view.intent);
             return { kind: "write", submission };
           }
-          const result = await calls.read(local, input);
+          const result = await calls.read(local, input, binding);
           if (result.kind !== "result") return { kind: "blocked", outcome: result };
           const data = Object.fromEntries(view.expose.filter((key) => Object.hasOwn(result.value, key))
             .map((key) => [key, result.value[key]]));
