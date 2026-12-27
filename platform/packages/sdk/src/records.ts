@@ -1,6 +1,9 @@
 import { Stored, Operation } from "./local-rows.js";
 import { z } from "zod";
-import { GrantRevision, OperationKey, RecordReceipt, argumentsHash, parseUrn } from "@admetos/contracts";
+import {
+  GrantRevision, OperationKey, PREPARED_OPERATION_PREFIX, PreparedOperationKey, RecordReceipt,
+  argumentsHash, parseUrn, preparedOperationKey,
+} from "@admetos/contracts";
 import { ToolRefusal, type ToolContext } from "./app.js";
 import { freezeJson, validateShape, type Application } from "./definition.js";
 import { noteCommit } from "./effects.js";
@@ -9,10 +12,12 @@ import { eventId } from "./events.js";
 import { address, type RecordAddress } from "./geometry.js";
 import { objectEvent } from "./objects.js";
 import { bindRequest } from "./receipts.js";
+import { retirementKey, retirementQueue } from "./retirement.js";
 import { enqueue } from "./queue.js";
 import { StoreFull, storeKey, type AtomicStore, type StoreReader, type Transaction } from "./storage.js";
 
-export { RecordReceipt, OperationKey, GrantRevision };
+export { RecordReceipt, OperationKey, GrantRevision, PreparedOperationKey };
+export { retireReceipts, type RetirementOptions } from "./retirement.js";
 export { commitLog, type Attempt, type Submission, type SubmitOptions, type CommitLogOptions } from "./attempts.js";
 export { expectCommit, compareReceipt, type ExpectedCommit, type ReceiptComparison, type CommitScope } from "./receipts.js";
 
@@ -35,12 +40,16 @@ export interface RecordOptions<S extends z.ZodObject> {
   current(tx: StoreReader, ctx: ToolContext): GrantRevision | null;
   /** Optional verb for a version-only notification declared in the manifest. */
   event?: string;
+  /** Only prepared operations may retire. Omit for permanent retention. Run retireReceipts explicitly. */
+  retainPreparedForMs?: number;
   /** Commit and delivery schedule clock. Credential expiry always uses the system clock. */
   now?: () => number;
 }
 
 export interface RecordCollection<T> {
   read(ctx: ToolContext): Snapshot<T>;
+  /** Read the current version and mint a unique operation key bound to this position and caller. */
+  prepare(ctx: ToolContext): Promise<Snapshot<T> & { operationKey: PreparedOperationKey }>;
   /** Every change names an expected version, including create (0) and deletion (null). */
   change(ctx: ToolContext, expectedVersion: number, value: T | null): Promise<RecordReceipt>;
   /** Reconcile by operation key using a fresh, authorized read of this subject by this principal. */
@@ -61,9 +70,19 @@ function checkActive(ctx: ToolContext) {
   if (!Number.isSafeInteger(ctx.principal.expiresAt) || Date.now() >= ctx.principal.expiresAt * 1000) throw new ToolRefusal("forbidden");
 }
 
-function operationKey(ctx: ToolContext, key: string | undefined) {
-  if (!OperationKey.safeParse(key).success) throw new ToolRefusal("idempotency_key_required");
-  return storeKey("operation", ctx.route.orgId, ctx.route.subject, ctx.principal.kind, ctx.principal.id, key!);
+function operationKeys(ctx: ToolContext, key: string | undefined) {
+  const parsed = OperationKey.safeParse(key);
+  if (!parsed.success) throw new ToolRefusal("idempotency_key_required");
+  const operation = parsed.data;
+  return { operation, opKey: storeKey("operation", ctx.route.orgId, ctx.route.subject,
+    ctx.principal.kind, ctx.principal.id, operation) };
+}
+
+function positionKey(ctx: ToolContext, expectedVersion: number, nonce: string) {
+  return preparedOperationKey({
+    orgId: ctx.route.orgId, subject: ctx.route.subject, grant: ctx.grant, expectedVersion, nonce,
+    principal: { kind: ctx.principal.kind, id: ctx.principal.id },
+  });
 }
 
 /**
@@ -73,6 +92,10 @@ function operationKey(ctx: ToolContext, key: string | undefined) {
 export function records<S extends z.ZodObject>(options: RecordOptions<S>): RecordCollection<z.output<S>> {
   const { app, kind, schema, schemaVersion, current, store, event, now: clock = Date.now } = options;
   const manifest = app.manifest;
+  const retention = options.retainPreparedForMs;
+  if (retention !== undefined && (!Number.isSafeInteger(retention) || retention < 1)) {
+    throw new RangeError("Expected a positive prepared receipt retention in milliseconds");
+  }
   if (!manifest.objects.some((o) => o.kind === kind)) throw new TypeError("Expected a declared object kind");
   if (!Number.isSafeInteger(schemaVersion) || schemaVersion < 1) throw new RangeError("Expected a positive schema version");
   if (typeof current !== "function") throw new TypeError("Expected a transactional access check");
@@ -120,15 +143,23 @@ export function records<S extends z.ZodObject>(options: RecordOptions<S>): Recor
     return { version: state.version, etag: recordEtag(state.version), value: value as Value | null };
   }
 
+  function read(ctx: ToolContext) {
+    if (ctx.action.effect !== "read") throw new ToolRefusal("forbidden");
+    return transaction(ctx, (tx, key) => readStored(tx, key));
+  }
+
   return {
-    read(ctx) {
-      if (ctx.action.effect !== "read") throw new ToolRefusal("forbidden");
-      return transaction(ctx, (tx, key) => readStored(tx, key));
+    read,
+    async prepare(ctx) {
+      const snapshot = read(ctx);
+      const operationKey = await positionKey(ctx, snapshot.version, crypto.randomUUID().replaceAll("-", ""));
+      checkActive(ctx);
+      return { ...snapshot, operationKey };
     },
     receipt(ctx, key) {
       if (ctx.action.effect !== "read") throw new ToolRefusal("forbidden");
       return transaction(ctx, (tx) => {
-        const raw = tx.get(operationKey(ctx, key));
+        const raw = tx.get(operationKeys(ctx, key).opKey);
         if (raw === undefined) return null;
         const saved = Operation.parse(JSON.parse(raw));
         return sameGrant(ctx.grant, saved.grant) ? freezeJson(saved.receipt) : null;
@@ -140,9 +171,17 @@ export function records<S extends z.ZodObject>(options: RecordOptions<S>): Recor
       if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0 ||
           expectedVersion === Number.MAX_SAFE_INTEGER) throw new ToolRefusal("invalid_argument");
       checkActive(ctx);
-      const opKey = operationKey(ctx, ctx.idempotencyKey);
+      const { operation, opKey } = operationKeys(ctx, ctx.idempotencyKey);
       const next = value === null ? null : validateShape(schema, value);
       if (next === undefined) throw new ToolRefusal("invalid_argument");
+      const prepared = operation.startsWith(PREPARED_OPERATION_PREFIX);
+      if (prepared) {
+        if (!PreparedOperationKey.safeParse(operation).success) throw new ToolRefusal("invalid_argument");
+        // This check is mandatory even on writers with cleanup disabled. It
+        // precedes the lookup so a retired key cannot enter a new position.
+        const nonce = operation.slice(PREPARED_OPERATION_PREFIX.length, PREPARED_OPERATION_PREFIX.length + 32);
+        if (await positionKey(ctx, expectedVersion, nonce) !== operation) throw new ToolRefusal("conflict");
+      }
       const version = expectedVersion + 1;
       const serialized = JSON.stringify({ schemaVersion, version, value: next });
       if (new TextEncoder().encode(serialized).length > 256 * 1024) throw new ToolRefusal("invalid_argument");
@@ -151,7 +190,7 @@ export function records<S extends z.ZodObject>(options: RecordOptions<S>): Recor
       const binding = await bindRequest({
         orgId: ctx.route.orgId, subject: ctx.route.subject, tool: ctx.action.tool, principal,
         argumentsHash: ctx.action.argumentsHash, version,
-      }, ctx.idempotencyKey!, ctx.ifMatch);
+      }, operation, ctx.ifMatch);
       const intent = await argumentsHash({ requestHash: binding.requestHash, schemaVersion, event: event ?? null, value: next });
       const committed = transaction(ctx, (tx, key, id) => {
         const previous = tx.get(opKey);
@@ -172,9 +211,20 @@ export function records<S extends z.ZodObject>(options: RecordOptions<S>): Recor
           ...(event ? { eventId: eventId(now) } : {}),
         });
         tx.put(key, serialized);
-        const index = principal.kind === "person"
+        let retireAt: number | undefined;
+        let index = principal.kind === "person"
           ? { queue: personReceipts(ctx.appId, ctx.route.orgId, principal.id), at: 0 } : undefined;
-        tx.put(opKey, JSON.stringify({ grant: ctx.grant, intent, receipt }), index);
+        if (prepared && retention !== undefined) {
+          retireAt = now + retention;
+          if (!Number.isSafeInteger(now) || now < 0 || !Number.isSafeInteger(retireAt)) {
+            throw new RangeError("Invalid receipt retirement time");
+          }
+          const schedule = { queue: retirementQueue(ctx.appId), at: retireAt };
+          if (principal.kind === "agent") index = schedule;
+          else tx.put(retirementKey(ctx.route.orgId, ctx.route.subject, principal.id, operation),
+            JSON.stringify({ id: receipt.id, at: retireAt }), schedule);
+        }
+        tx.put(opKey, JSON.stringify({ grant: ctx.grant, intent, receipt, retireAt }), index);
         if (event && receipt.eventId) {
           // A later process announces the app's durable version, without impersonating
           // a user or retaining their bearer. Name an initiating agent explicitly.

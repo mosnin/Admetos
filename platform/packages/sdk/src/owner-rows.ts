@@ -1,7 +1,8 @@
-import { EventEnvelope, GrantRevision, OperationKey, parseUrn, type OwnerBinding } from "@admetos/contracts";
+import { EventEnvelope, GrantRevision, OperationKey, PreparedOperationKey, parseUrn, type OwnerBinding } from "@admetos/contracts";
 import { erasures, personReceipts } from "./erasure.js";
 import { HOME_BITS, homeOf } from "./geometry.js";
-import { Installation, Membership, Operation, Stored } from "./local-rows.js";
+import { retirementQueue } from "./retirement.js";
+import { Installation, Membership, Operation, Retirement, Stored } from "./local-rows.js";
 import { deadQueue, pendingQueue, type QueueEntry } from "./queue.js";
 import { storeKey, type Schedule, type Transaction } from "./storage.js";
 
@@ -43,11 +44,18 @@ export function classify(
       requireRow(length === 8 && (c === "agent" || c === "person"));
       OperationKey.parse(operation);
       if (value !== undefined) {
-        const { receipt } = Operation.parse(JSON.parse(value));
+        const { receipt, retireAt } = Operation.parse(JSON.parse(value));
+        if (retireAt !== undefined) PreparedOperationKey.parse(operation);
         requireRow(receipt.orgId === a && receipt.subject === b && receipt.principal.kind === c && receipt.principal.id === d);
         if (c === "person") at(personReceipts(appId, a, d), 0);
+        else if (retireAt !== undefined) at(retirementQueue(appId), retireAt);
         else at();
       }
+      return side(a, b);
+    case "receipt-retirement":
+      requireRow(length === 8 && c === "person");
+      PreparedOperationKey.parse(operation);
+      if (value !== undefined) at(retirementQueue(appId), Retirement.parse(JSON.parse(value)).at);
       return side(a, b);
     case "event": {
       requireRow(length === 6 && a === appId);

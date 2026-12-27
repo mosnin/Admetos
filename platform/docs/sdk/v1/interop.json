@@ -1116,6 +1116,34 @@
         "committedAt": "2026-12-26T21:58:51.502Z",
         "eventId": "01MAT5T7VEHT24QBJ3PMNSR7B5"
       }
+    },
+    {
+      "name": "prepared record position",
+      "schema": "prepared-operation-key.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": "adm.r1.d8e90c9da01c429ebacfadd5910ab528.aed069ead3dbfccf2ad6d313c542c06807f25cf8ebce8dd702682fca90d5c38b"
+    },
+    {
+      "name": "missing position digest",
+      "schema": "prepared-operation-key.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": "adm.r1.d8e90c9da01c429ebacfadd5910ab528."
+    },
+    {
+      "name": "ordinary operation key",
+      "schema": "prepared-operation-key.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": "one"
+    },
+    {
+      "name": "different key version",
+      "schema": "prepared-operation-key.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": "adm.r2.d8e90c9da01c429ebacfadd5910ab528.aed069ead3dbfccf2ad6d313c542c06807f25cf8ebce8dd702682fca90d5c38b"
     }
   ],
   "json": [
@@ -1146,6 +1174,26 @@
       },
       "canonical": "{\"argumentsHash\":\"sha256:f9f15e439fce787381921b842d517a5f402af0361a082b887d0716e5695e3e8c\",\"idempotencyKey\":\"original\",\"ifMatch\":null,\"orgId\":\"org_example1\",\"principal\":{\"id\":\"usr_0000000001\",\"kind\":\"person\"},\"protocol\":\"admetos.record.request.v1\",\"subject\":\"urn:admetos:demo:profile:1\",\"tool\":\"save\",\"version\":1}",
       "digest": "sha256:ab18a14f3ca3e9d0c0bfb7162092997c69ff5fa5709c28f1d40c30b2d819ba1d"
+    },
+    {
+      "name": "prepared position",
+      "value": {
+        "protocol": "admetos.record.position.v1",
+        "orgId": "org_example1",
+        "subject": "urn:admetos:demo:profile:1",
+        "principal": {
+          "kind": "person",
+          "id": "usr_0000000001"
+        },
+        "grant": {
+          "installationId": "00000000-1111-4222-8333-444444444444",
+          "revision": 7
+        },
+        "expectedVersion": 42,
+        "nonce": "d8e90c9da01c429ebacfadd5910ab528"
+      },
+      "canonical": "{\"expectedVersion\":42,\"grant\":{\"installationId\":\"00000000-1111-4222-8333-444444444444\",\"revision\":7},\"nonce\":\"d8e90c9da01c429ebacfadd5910ab528\",\"orgId\":\"org_example1\",\"principal\":{\"id\":\"usr_0000000001\",\"kind\":\"person\"},\"protocol\":\"admetos.record.position.v1\",\"subject\":\"urn:admetos:demo:profile:1\"}",
+      "digest": "sha256:aed069ead3dbfccf2ad6d313c542c06807f25cf8ebce8dd702682fca90d5c38b"
     },
     {
       "name": "private principal query",

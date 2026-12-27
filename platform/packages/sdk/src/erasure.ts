@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { OperationKey, parseUrn } from "@admetos/contracts";
+import { OperationKey, PreparedOperationKey, parseUrn } from "@admetos/contracts";
+import { retirementKey } from "./retirement.js";
 import { storeKey, type Transaction } from "./storage.js";
 
 /** A secondary index, not another copy of the operation. Agents have separate identities. */
@@ -21,8 +22,11 @@ export function erasePage(tx: Transaction, app: string, limit: number, isErased:
   const index = personReceipts(app, org, person);
   const rows = tx.due(index, 0, limit);
   for (const row of rows) {
-    const [, , , tenant, subject, , actor] = ReceiptKey.parse(JSON.parse(row.key));
+    const [, , kind, tenant, subject, , actor, operation] = ReceiptKey.parse(JSON.parse(row.key));
     if (tenant !== org || parseUrn(subject)?.app !== app || actor !== person) throw new Error("Inconsistent receipt index");
+    if (kind === "operation" && PreparedOperationKey.safeParse(operation).success) {
+      tx.delete(retirementKey(tenant, subject, actor, operation));
+    }
     tx.delete(row.key);
   }
   if (!tx.due(index, 0, 1).length) tx.put(task.key, tx.get(task.key)!);
