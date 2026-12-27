@@ -461,14 +461,14 @@ describe("application SDK", () => {
     });
   }, 180_000);
 
-  it("runs one Job Desk read through the resident host and its ledger", async () => {
-    const w = await world();
+  it.each(["general", "projected", "per-request"] as const)("runs one Job Desk read through the resident host (%s)", async mode => {
+    const w = await world(mode === "per-request");
     const product = await w.register(jobs.manifest);
     const owner = await signUpAndCreateOrg(w.env, { name: "Ada", email: "ada@acme.example", org: "Acme", slug: "acme" });
     await installApp(owner.browser, "govern", "Govern", owner.orgId);
     await installApp(owner.browser, product.appId, jobs.manifest.name, owner.orgId);
     const installation = await activeInstallation((await w.env.auth.$context).adapter, owner.orgId, product.appId);
-    await residentExample(w, installation!, AGENT.id);
+    await residentExample(w, installation!, AGENT.id, mode);
   }, 30_000);
 
   it.each([false, true])("reads one existing product as an installed person and agent (per-request MCP %s)", async modern => {

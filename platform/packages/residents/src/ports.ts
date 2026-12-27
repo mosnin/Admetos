@@ -252,6 +252,29 @@ export interface GatewayPort {
   call(token: string, call: { name: string; arguments: Record<string, unknown>; idempotencyKey: string; untrusted?: TaintLabel }, signal: AbortSignal): Promise<GatewayOutcome>;
 }
 
+/** One step of an optional read-only connection. It owns its catalog and can receive only a complete reply. */
+export interface ResidentReadStep {
+  readonly tools: readonly ToolSpec[];
+  readonly signal: AbortSignal;
+  respond(calls: readonly ToolCall[], effect: string): Promise<GatewayOutcome>;
+  close(): void;
+}
+
+/** Dedicated alternative to a general gateway. No arbitrary name dispatch or shared per-turn slot. */
+export interface ResidentReadPort {
+  openRead(input: {
+    residentId: string;
+    agentId: string;
+    orgId: string;
+    token: string;
+    untrusted?: TaintLabel;
+    signal: AbortSignal;
+    maxResult: number;
+    active(): Promise<boolean>;
+    allowed(name: string): boolean;
+  }): Promise<ResidentReadStep | undefined>;
+}
+
 /**
  * Asking a person (ADR 0071): Messaging sends the question on the person's own
  * channel and claims their reply once. `ask` is idempotent by the question id.
@@ -324,7 +347,7 @@ export type ModelPrices = Record<string, { input: number; output: number }>;
 export interface HostDeps {
   store: ResidentStore;
   model: ModelPort;
-  gateway: GatewayPort;
+  gateway: GatewayPort | ResidentReadPort;
   principals: PrincipalPort;
   wallet: WalletPort;
   bus: BusPort;

@@ -62,7 +62,7 @@ import {
 import { createEvent } from "@admetos/sdk/events";
 import { createLogger, errorFields, setSpanAttributes, startTrace } from "@admetos/sdk/trace";
 import { cronMatches, nextFire, parseCron } from "./cron.js";
-import type { EffectEntry, HostDeps, ModelMessage, OpenAsk, PendingWake, ResidentRecord, SkillProposalEntry, ToolSpec, TurnRecord } from "./ports.js";
+import type { EffectEntry, GatewayOutcome, ResidentReadStep, HostDeps, ModelMessage, OpenAsk, PendingWake, ResidentRecord, SkillProposalEntry, ToolSpec, TurnRecord } from "./ports.js";
 import { ESCALATE, MAX_VERSIONS_KEPT, PROPOSE_SKILL, READ_SKILL, REFLECTION_PROMPT, answerOpenCalls, expireProposals, liveOffers, proposalEvent, pruneProposals, readSkillText, skillProposal, skillsText, startingTier, tiersText } from "./skills.js";
 import { HomeNotSent } from "./adapters.js";
 import {
@@ -998,6 +998,7 @@ export class ResidentHost {
     let wakes = batch;
     // Why calls the model asked for were not run, when the turn stops before answering them all (ADR 0077).
     let stop = "Not run: the turn ended before this call.";
+    let read: ResidentReadStep | undefined;
     try {
       for (const thread of [...new Set(batch.flatMap((w) => (w.thread ? [w.thread] : [])))]) {
         const f = await this.d.floor.request(thread, residentUrn(r.id), this.d.clock());
@@ -1043,7 +1044,10 @@ export class ResidentHost {
       // save), whatever the definition allows; with a home conversation the host alone reads the resident's inbox,
       // so Messaging's `inbox` (which marks what it returns read) is not offered beside it (ADR 0076). The filter is
       // applied once, before the tiers split the list, so it holds on triage and on work alike (ADR 0077).
-      const offered = (await this.d.gateway.listTools(token, this.signal())).filter((t) => wrapped(t.name, this.d.home !== undefined) === false && toolAllowed(r.spec.tools, t.name));
+      const gateway = this.d.gateway;
+      const allowed = (name: string) => !wrapped(name, this.d.home !== undefined) && toolAllowed(r.spec.tools, name);
+      const general = "openRead" in gateway ? undefined : gateway;
+      let offered = general ? (await general.listTools(token, this.signal())).filter(t => allowed(t.name)) : [];
       const mayAsk = this.d.asks !== undefined && r.spec.budget.toolCallsPerTurn > 0;
       // A person's reply it read is input the gateway never saw: every call carries it as a label (ADR 0040, 0071).
       // The label starts when the reply enters the model's context, now, not when Messaging received it: an answer
@@ -1077,14 +1081,14 @@ export class ResidentHost {
       };
       // Memory in Stored (ADR 0076): one bounded recall about what woke it, through the gateway, before the model is
       // called. Stored not installed, refused or unreachable: the turn runs as it did without it.
-      let storedOn = this.d.stored === true && toolAllowed(r.spec.tools, RESIDENT_STORED_TOOLS.recall);
+      let storedOn = !!general && this.d.stored === true && toolAllowed(r.spec.tools, RESIDENT_STORED_TOOLS.recall);
       let recalled: string | undefined;
       const query = storedOn ? turnRecallQuery(recallCues(wakes, heard)) : null;
-      if (query) {
+      if (general && query) {
         if (await this.fenced(turn)) return "fenced";
-        let out: Awaited<ReturnType<typeof this.d.gateway.call>>;
+        let out: GatewayOutcome;
         try {
-          out = await this.d.gateway.call(token, { name: RESIDENT_STORED_TOOLS.recall, arguments: recallArguments({ query }, RESIDENT_MEMORY_LIMITS.turnRecall)!, idempotencyKey: await effectKey(r.id, turn.id, -1), ...(untrusted ? { untrusted } : {}) }, this.signal());
+          out = await general.call(token, { name: RESIDENT_STORED_TOOLS.recall, arguments: recallArguments({ query }, RESIDENT_MEMORY_LIMITS.turnRecall)!, idempotencyKey: await effectKey(r.id, turn.id, -1), ...(untrusted ? { untrusted } : {}) }, this.signal());
         } catch {
           out = { kind: "indeterminate" };
         }
@@ -1136,7 +1140,17 @@ export class ResidentHost {
           if (await this.fenced(turn)) return "fenced";
           const at = tier;
           const route = routeOf(at);
-          const reply = await this.d.model.complete({ org: r.org, route, messages, tools: toolsAt(at), signal: this.signal() });
+          if ("openRead" in gateway) {
+            read?.close();
+            read = turn.toolCalls < b.toolCallsPerTurn ? await gateway.openRead({
+              residentId: r.id, orgId: r.org, agentId: r.governAgentId!, token, untrusted, allowed,
+              active: async () => !await this.fenced(turn), signal: this.signal(), maxResult: MAX_RESULT,
+            }) : undefined;
+            offered = read ? read.tools.filter(t => t.readOnly && allowed(t.name)) : [];
+            if (await this.fenced(turn)) return "fenced";
+          }
+          const answer = await this.d.model.complete({ org: r.org, route, messages, tools: toolsAt(at), signal: read?.signal ?? this.signal() });
+          const reply = general ? answer : structuredClone(answer);
           turn.steps++;
           const price = route.via === "admetos" ? this.d.prices[route.model] : undefined;
           const cost = price ? Math.ceil((reply.usage.inputTokens * price.input + reply.usage.outputTokens * price.output) / 1_000_000) : 0;
@@ -1159,6 +1173,11 @@ export class ResidentHost {
             stop = "Not run: the day's budget ran out.";
             await this.saveMemory(r.id, turn, memory);
             return "resting";
+          }
+          if (!general && reply.toolCalls.length !== 1) {
+            turn.note = "one reviewed model step accepts one call";
+            stop = "Not run: choose one tool at a time.";
+            return "completed";
           }
           for (const call of reply.toolCalls) {
             if (call.name === REMEMBER.name) {
@@ -1246,7 +1265,15 @@ export class ResidentHost {
             }
             turn.toolCalls++;
             const key = await effectKey(r.id, turn.id, n++);
-            const outcome = await this.effect(r, turn, token, tool, target, key, n - 1, untrusted, taintTurn);
+            const bound = read;
+            const send = async (): Promise<GatewayOutcome> => {
+              if (bound) return bound.respond(reply.toolCalls, key);
+              if (!general) return { kind: "refused", message: "No reviewed read was offered." };
+              return general.call(token, {
+                name: tool.name, arguments: target.arguments, idempotencyKey: key, ...(untrusted ? { untrusted } : {}),
+              }, this.signal());
+            };
+            const outcome = await this.effect(r, turn, tool, key, n - 1, send, taintTurn);
             if (outcome === "fenced" || outcome === "indeterminate") {
               messages.push({ role: "tool", toolCallId: call.id, content: outcome === "fenced" ? "Not run: the resident was paused." : `Not known: the call to ${tool.name} may have run; it is not repeated.` });
               stop = "Not run: the turn ended early.";
@@ -1267,6 +1294,7 @@ export class ResidentHost {
       stop = "No answer: the turn failed before this call finished.";
       throw err;
     } finally {
+      read?.close();
       // A stored transcript is always well formed: every tool call the model made has its answer, whichever way the turn stopped.
       const t = this.transcripts.get(turn);
       if (t) answerOpenCalls(t.messages, stop);
@@ -1465,7 +1493,7 @@ export class ResidentHost {
    * the call leaves; a crash after that leaves it `sending`, which `recover`
    * turns into `indeterminate`, and an indeterminate call is never sent again.
    */
-  private async effect(r: ResidentRecord, turn: TurnRecord, token: string, tool: ToolSpec, call: { name: string; arguments: Record<string, unknown> }, key: string, n: number, untrusted?: TaintLabel, onTaint?: (at: number, from: { app: string; tool: string }) => void): Promise<string | "fenced" | "indeterminate"> {
+  private async effect(r: ResidentRecord, turn: TurnRecord, tool: ToolSpec, key: string, n: number, send: () => Promise<GatewayOutcome>, onTaint?: (at: number, from: { app: string; tool: string }) => void): Promise<string | "fenced" | "indeterminate"> {
     const prior = await this.d.store.getEffect(key);
     if (prior) {
       if (prior.state === "done" || prior.state === "failed" || prior.state === "proposed") return prior.result ?? "";
@@ -1482,7 +1510,7 @@ export class ResidentHost {
     if (!(await this.d.store.casEffect(base, null))) return "indeterminate";
     let out;
     try {
-      out = await this.d.gateway.call(token, { name: tool.name, arguments: call.arguments, idempotencyKey: key, ...(untrusted ? { untrusted } : {}) }, this.signal());
+      out = await send();
     } catch (err) {
       log.warn("resident call indeterminate", { event: "residents.call_indeterminate", resident: r.id, turn: turn.id, tool: tool.name, ...errorFields(err) });
       out = { kind: "indeterminate" as const };
