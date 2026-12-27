@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { get } from "node:http";
+import { text } from "node:stream/consumers";
 import { chmod, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { Readable, Writable } from "node:stream";
 import { spawnSync } from "node:child_process";
@@ -25,7 +28,11 @@ const request = (url, options) => fetch(url, { redirect: "manual", signal: Abort
 test("a single callback has a fixed port, path, origin, response mode and pending request", async t => {
   const opened = [];
   const listener = await callback(issuer, 0, url => opened.push(url));
-  t.after(() => listener.close());
+  let result;
+  t.after(async () => {
+    listener.close();
+    await Promise.allSettled([result]);
+  });
   const redirect = listener.redirectUri;
   const url = new URL(redirect);
   assert.equal(url.hostname, "127.0.0.1");
@@ -40,11 +47,19 @@ test("a single callback has a fixed port, path, origin, response mode and pendin
     { ...query(redirect), url: query(redirect).url + "&state=random" },
   ]) assert.throws(() => listener.authorize(auth));
   assert.equal(opened.length, 0);
-  const result = listener.authorize(query(redirect));
+  result = listener.authorize(query(redirect));
   assert.throws(() => listener.authorize(query(redirect)));
   assert.equal((await request(returned, { method: "POST" })).status, 404);
   assert.equal((await request(returned.replace("/callback?", "/other?"))).status, 404);
-  for (const args of ["", "state=wrong", "state=random&code=private", valid + "&state=random",
+  assert.equal((await request(redirect)).status, 404);
+  // Node 22 fetch drops an empty query. Send the exact request target
+  // so the path without a query and the empty query are both covered.
+  const [empty] = await once(get({
+    hostname: url.hostname, port: url.port, path: url.pathname + "?", signal: AbortSignal.timeout(2500),
+  }), "response");
+  assert.equal(empty.statusCode, 400);
+  assert.doesNotMatch(await text(empty), /private|random/);
+  for (const args of ["state=wrong", "state=random&code=private", valid + "&state=random",
     valid + "&error=refused", valid + "&iss=wrong", valid + "&id_token=private", valid + "&code=other"]) {
     const refused = await request(redirect + "?" + args);
     assert.equal(refused.status, 400);
