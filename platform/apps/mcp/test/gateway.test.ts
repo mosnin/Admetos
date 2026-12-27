@@ -2192,6 +2192,27 @@ describe("MCP tools across revisions", () => {
     expect(forwarded(host)).toHaveLength(codes.length);
   });
 
+  it("omits ids it could not read on the per-request binding", async () => {
+    const host = world({ modern: true });
+    const token = await personToken();
+    const headers = {
+      authorization: `Bearer ${token}`, "content-type": "application/json",
+      "mcp-protocol-version": version, "mcp-method": "tools/call",
+    };
+    for (const body of ["{", "null", "[]", "{}", "true", '{"jsonrpc":"2.0","id":0.3,"method":"tools/call"}']) {
+      const res = await host.gateway.fetch(new Request(`${ORIGIN}/acme`, { method: "POST", headers, body }));
+      expect(res.status).toBe(400);
+      const msg = await res.json();
+      expect(msg).not.toHaveProperty("id");
+      expect(msg).toMatchObject({ error: { code: body === "{" ? -32700 : -32600 } });
+    }
+    const res = await host.gateway.fetch(new Request(`${ORIGIN}/acme`, {
+      method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", method: "tools/call" }),
+    }));
+    expect(res.status).toBe(202);
+    expect(forwarded(host)).toHaveLength(0);
+  });
+
   it("retains the throttle and wait time across wire versions", async () => {
     const host = world({ modern: true, throttle: true });
     const token = await personToken();

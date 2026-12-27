@@ -6,6 +6,7 @@ import { homeName, homeOf } from "@admetos/sdk/geometry";
 import { connectGateway } from "@admetos/sdk/gateway";
 import { mcp20260728 as profile } from "@admetos/sdk/mcp";
 import { app, urn } from "./sdk-fixture.js";
+import { CLIENT_PROFILES, checkMcpClient, mcpRateLimitProblems, rateLimitedResponseProblems } from "../src/index.js";
 import { mockIssuer, TEST_AGENT, TEST_ORG, type MockIssuer } from "../src/issuer.js";
 
 const version = "2026-07-28";
@@ -76,6 +77,73 @@ describe("opt-in tools profile", () => {
       resultType: "complete", isError: true, _meta: { [MCP_TOOL_ERROR_META]: { error: { code: "conflict" } } },
     } });
     expect(calls).toHaveLength(2);
+  });
+
+  it("lets the profile checker observe actual per-request support", async () => {
+    const { send } = fixture();
+    const methods: unknown[] = [];
+    expect(await checkMcpClient({ ...CLIENT_PROFILES.modern, auth: "bearer" }, {
+      url: app.manifest.mcp.url, token: async () => token, call: { name: "read", arguments: { urn } },
+      async fetch(req) {
+        const msg = await req.clone().json() as { method: string };
+        expect(profile.inspect(msg, req.headers)).toMatchObject({ kind: "accept" });
+        methods.push(msg.method);
+        return send(req);
+      },
+    })).toEqual([]);
+    expect(methods).toEqual(["server/discover", "tools/list", "tools/call"]);
+  });
+
+  it("does not dispatch with a parameter mirror the local profile cannot send", async () => {
+    const { send } = fixture();
+    const methods: string[] = [];
+    const issues = await checkMcpClient({ ...CLIENT_PROFILES.modern, auth: "bearer" }, {
+      url: app.manifest.mcp.url, token: async () => token, call: { name: "read", arguments: { urn } },
+      async fetch(req) {
+        const msg = await req.clone().json() as { method: string; id: number };
+        methods.push(msg.method);
+        if (msg.method === "tools/list") return Response.json({ jsonrpc: "2.0", id: msg.id, result: {
+          cacheScope: "private", resultType: "complete", ttlMs: 0,
+          tools: [{ name: "read", inputSchema: { type: "object", properties: { urn: { type: "string", "x-mcp-header": "location" } } } }],
+        } });
+        return send(req);
+      },
+    });
+    expect(issues.join(" ")).toContain("mirrored parameter");
+    expect(methods).toEqual(["server/discover", "tools/list"]);
+  });
+
+  it("omits unreadable ids on parse failures and never executes a notification", async () => {
+    const { send, calls } = fixture();
+    for (const body of ["{", "null", "[]", "{}", "1", JSON.stringify({ jsonrpc: "2.0", id: 0.5, method: "tools/call", params: edit })]) {
+      const res = await send(new Request(request("tools/call", edit, options), { body }));
+      expect(res.status).toBe(400);
+      const msg = await res.json();
+      expect(msg).not.toHaveProperty("id");
+      expect(msg).toMatchObject({ error: { code: body === "{" ? -32700 : -32600 } });
+    }
+    for (const id of [0, "", 1, "id"]) {
+      expect(await (await send(request("tools/call", {}, options, id))).json()).toMatchObject({ id });
+    }
+    const body = JSON.stringify({ jsonrpc: "2.0", method: "tools/call", params: edit });
+    const res = await send(new Request(request("tools/call", edit, options), { body }));
+    expect(res.status).toBe(202);
+    expect(await res.text()).toBe("");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("checks a throttle before authentication against the requested revision", async () => {
+    const service = routeApp(app, {
+      jwks: issuer.jwks, mcp: profile, authorize: () => grant,
+      owner() { throw Error("no owner expected"); }, admission: { prepare: () => undefined },
+    });
+    const modern = await service.fetch(request("tools/call", edit, options));
+    expect(await mcpRateLimitProblems(modern)).toEqual([]);
+    expect(await rateLimitedResponseProblems(modern)).toHaveLength(1);
+    expect(await modern.json()).not.toHaveProperty("id");
+    const first = await service.fetch(request("initialize", {}, {}));
+    expect(await rateLimitedResponseProblems(first)).toEqual([]);
+    expect((await mcpRateLimitProblems(first)).length).toBeGreaterThan(0);
   });
 
   it("interleaves callers without borrowing capabilities, version or identity", async () => {

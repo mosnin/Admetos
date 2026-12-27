@@ -3,6 +3,7 @@ import { createLocalJWKSet, decodeJwt, type JSONWebKeySet } from "jose";
 import { MCP_AUDIENCE, MCP_ORIGIN } from "@admetos/contracts";
 import { CLIENT_PROFILES, authorizationResponseProblems, checkMcpClient, type ClientProfileId, type McpClientProfile, type McpEndpoint } from "@admetos/conformance";
 import { pkcePair } from "@admetos/sdk";
+import { mcp20260728 } from "@admetos/sdk/mcp";
 import { ISSUER, consent, follow, manifest, operatorBrowser, org, person, registerThroughPage, setup, type Browser } from "@admetos/accounts/test/helpers.js";
 import { httpAccounts } from "@admetos/mcp/src/accounts.js";
 import { createGateway, gatewayTokenVerifier } from "@admetos/mcp/src/gateway.js";
@@ -28,7 +29,7 @@ const CIMD_URL = "https://chatgpt.com/oauth/admetos-conformance/client.json";
 
 type World = Awaited<ReturnType<typeof world>>;
 
-async function world() {
+async function world(modern = false) {
   const cimdReads: string[] = [];
   const env = await setup({
     clientMetadataFetcher: {
@@ -47,6 +48,7 @@ async function world() {
   const client = await registerThroughPage(env, { ...(manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }) as object), name: "Admetos MCP" }, { browser: operator });
   const acme = await org(env, "acme");
   const gateway = createGateway({
+    ...(modern ? { mcp: mcp20260728 } : {}),
     origin: MCP_ORIGIN,
     issuer: ISSUER,
     verify: gatewayTokenVerifier({ issuer: ISSUER, jwks }),
@@ -190,6 +192,26 @@ beforeAll(async () => {
 
 describe("any AI connects once: the client matrix against the gateway", () => {
   const ids = Object.keys(CLIENT_PROFILES) as ClientProfileId[];
+
+  it("uses per-request metadata end to end after the same browser consent flow", { timeout: 60_000 }, async () => {
+    const dual = await world(true);
+    const { ep, tokens, consented } = endpoint(dual, dual.acme.owner.browser, `${MCP_ORIGIN}/acme`);
+    const wire = ep.fetch;
+    const methods: string[] = [];
+    ep.fetch = async req => {
+      if (new URL(req.url).origin === MCP_ORIGIN && req.method === "POST") {
+        const msg = await req.clone().json() as { method: string };
+        expect(mcp20260728.inspect(msg, req.headers)).toEqual({ kind: "accept", method: msg.method });
+        if (req.headers.has("authorization")) methods.push(msg.method);
+      }
+      return wire(req);
+    };
+    expect(await checkMcpClient({ ...CLIENT_PROFILES.modern, origin: CLIENT_PROFILES.browser.origin }, ep)).toEqual([]);
+    expect(methods).toEqual(["server/discover", "tools/list", "tools/call"]);
+    expect(consented).toHaveLength(1);
+    expect(tokens).toHaveLength(1);
+    expect(decodeJwt(tokens[0]!.accessToken).org).toMatchObject({ slug: "acme" });
+  });
 
   it.each(ids)("%s connects, signs in, lists and calls", { timeout: 60_000 }, async (id) => {
     const profile: McpClientProfile = CLIENT_PROFILES[id];

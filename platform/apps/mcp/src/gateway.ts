@@ -349,7 +349,7 @@ export function createGateway(deps: GatewayDeps) {
     return Response.json(
       {
         jsonrpc: "2.0",
-        id: rpcId(id) ?? (modern ? undefined : null),
+        id: modern ? perRequestId(id) : rpcId(id),
         error: { code: modern ? profile!.policyCode(RATE_LIMITED) : RATE_LIMITED, message: `Too many requests. Retry after ${retryAfterSeconds} seconds.`, data: { retryAfter: retryAfterSeconds } },
       },
       { status: 429, headers: { "retry-after": String(retryAfterSeconds), "cache-control": "no-store" } },
@@ -369,7 +369,7 @@ export function createGateway(deps: GatewayDeps) {
     } catch (err) {
       log({ event: "mcp.ratelimit_unavailable", class: "unauthenticated", failed: "closed", reason: reason(err) });
       return Response.json(
-        { jsonrpc: "2.0", id: null, error: { code: -32603, message: "Try again shortly." } },
+        { jsonrpc: "2.0", id: profile?.modernHeaders(req.headers) ? undefined : null, error: { code: -32603, message: "Try again shortly." } },
         { status: 503, headers: { "retry-after": String(LIMITER_DOWN_RETRY_SECONDS), "cache-control": "no-store" } },
       );
     }
@@ -1917,17 +1917,18 @@ export function createGateway(deps: GatewayDeps) {
     try {
       msg = await req.json();
     } catch {
-      return (await limited(caller, "list", null, modern)) ?? Response.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, { status: 400 });
+      return (await limited(caller, "list", null, modern)) ?? Response.json({ jsonrpc: "2.0", id: modern ? undefined : null, error: { code: -32700, message: "Parse error" } }, { status: 400 });
     }
-    if (Array.isArray(msg) || !msg || typeof msg !== "object") {
-      return (await limited(caller, "list", null, modern)) ?? Response.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Send one JSON-RPC message" } }, { status: 400 });
+    if (Array.isArray(msg) || !msg || typeof msg !== "object" || (modern && !("id" in msg) &&
+        (!("method" in msg) || typeof msg.method !== "string" || !("jsonrpc" in msg) || msg.jsonrpc !== "2.0" || "result" in msg || "error" in msg))) {
+      return (await limited(caller, "list", null, modern)) ?? Response.json({ jsonrpc: "2.0", id: modern ? undefined : null, error: { code: -32600, message: "Send one JSON-RPC message" } }, { status: 400 });
     }
     const m = msg as RpcMessage;
     const refused = await limited(caller, m.method === "tools/call" ? "call" : "list", m.id, modern);
     if (refused) return refused;
     const review = m.id !== undefined ? profile?.inspect(m, req.headers) : undefined;
     if (review?.kind === "reject") {
-      const id = (typeof m.id === "string" && m.id.length <= 256) || Number.isSafeInteger(m.id) ? m.id : undefined;
+      const id = perRequestId(m.id);
       return Response.json({ jsonrpc: "2.0", id, error: review.error },
         { status: review.status, headers: { "cache-control": "no-store" } });
     }
@@ -2288,6 +2289,10 @@ function actHops(act: ActClaim | undefined): DelegationHop[] {
 /** A JSON-RPC id to echo: a string or number the client sent, otherwise null. */
 function rpcId(id: unknown): string | number | null {
   return typeof id === "string" || typeof id === "number" ? id : null;
+}
+
+function perRequestId(id: unknown): string | number | undefined {
+  return (typeof id === "string" && id.length <= 256) || (typeof id === "number" && Number.isSafeInteger(id)) ? id : undefined;
 }
 
 const HELD_SENTENCES: Record<string, string> = {
