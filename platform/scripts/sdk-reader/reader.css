@@ -166,7 +166,24 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
 #matches a span{display:block;color:var(--muted);font-size:.8125rem;line-height:1.4}
 #matches a span:last-child{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 #matches a:focus-visible{background:var(--soft);color:var(--accent)}
-#interval-lab,#migration-lab{margin:1.5rem 0 2rem}
+#join-lab .fields{margin-bottom:.875rem}
+#join-lab .examples button{white-space:normal}
+#join-lab .stats{grid-template-columns:1fr 1.25fr 1fr 1.2fr}
+#join-lab .interval-controls label span{flex-wrap:wrap}
+#join-live{color:var(--accent)}
+#join-layout{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:.375rem;margin:.75rem 0}
+#join-layout div{border-radius:.375rem;min-height:2.25rem;display:grid;place-items:center;font-size:.875rem;font-weight:580}
+#join-layout .live{background:var(--accent);color:var(--surface)}
+#join-layout .past{background:var(--fill);color:var(--muted);text-decoration:line-through}
+#join-layout .future{border:1px dashed var(--edge);color:var(--muted)}
+#join-description{margin-top:.75rem;font-size:.875rem;font-weight:520;overflow-wrap:anywhere}
+#join-result{font-weight:470}
+@media screen and (max-width:43rem){
+ #join-lab .stats{grid-template-columns:1fr 1fr}
+ #join-layout{gap:.1875rem}
+ #join-layout div{font-size:.75rem}
+}
+#join-lab,#interval-lab,#migration-lab{margin:1.5rem 0 2rem}
 #interval-lab .fields,#migration-lab .fields{margin-bottom:.875rem}
 #interval-lab .examples{margin:.5rem 0 1.125rem}
 #interval-lab .examples button{white-space:normal}

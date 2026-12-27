@@ -223,6 +223,34 @@ transition("pivot disagrees with both children", { ...again, cut: { ...again.cut
 transition("more records than child rows", { ...again, cut: { ...again.cut, leftRecords: 7 } }, true, false);
 transition("interval row missing", { ...again, counts: { ...again.counts, right: 10 } }, true, false);
 transition("shared interval rows over review", { ...again, review: { ...review, maxSharedRows: 2 } }, true, false);
+const joinCase = (name, value, ...flags) => add("owner-join.v1", contracts.WriterJoin, name, value, ...flags);
+const fresh = "88888888-8888-4888-8888-888888888888";
+const nextRight = { ...right, ownerId: "99999999-9999-4999-8999-999999999999" };
+const nextUpper = { ...upper, ownerId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" };
+const reunion = { joinVersion: 1, pair: { parent, left, right: nextRight }, recordedAt: time,
+  target: { ...parent, ownerId: fresh, treeId: fresh },
+  review: { reference: "quiet", maxRows: 21, maxSharedRows: 3, maxBytes: 4100 },
+  counts: { left: 10, right: 11, shared: 3, target: 18, sourceBytes: 4100, sharedBytes: 450, targetBytes: 3650 } };
+const prefixJoin = { ...reunion, pair: { parent: right, left: lower, right: nextUpper }, target: nextRight };
+const innerJoin = { ...reunion, pair: { parent: upper, left: tight, right: rest }, target: nextUpper };
+joinCase("two sides of a shared home", innerJoin);
+joinCase("two intervals back to a prefix", prefixJoin);
+joinCase("two prefix siblings to a fresh tree", reunion);
+joinCase("unsupported writer join", { ...reunion, joinVersion: 2 }, false);
+joinCase("join without byte approval", { ...reunion, review }, false);
+joinCase("revived root", { ...reunion, target: parent }, true, false);
+joinCase("reused source", { ...prefixJoin, target: { ...nextRight, ownerId: lower.ownerId } }, true, false);
+joinCase("unrelated tree", { ...prefixJoin, target: { ...nextRight, treeId: left.ownerId } }, true, false);
+joinCase("a different former interval", { ...innerJoin, target: { ...nextUpper, lower: early } }, true, false);
+joinCase("wrong anchor", { ...innerJoin, target: { ...nextUpper, anchorId: left.ownerId } }, true, false);
+joinCase("writer joins in reverse order", { ...reunion, pair: { parent, left: right, right: left } }, true, false);
+joinCase("only the edge children of a wider region", { ...prefixJoin, pair: { ...prefixJoin.pair, right: rest } }, true, false);
+joinCase("join exceeds input rows", { ...reunion, review: { ...reunion.review, maxRows: 20 } }, true, false);
+joinCase("join exceeds shared rows", { ...reunion, review: { ...reunion.review, maxSharedRows: 2 } }, true, false);
+joinCase("join exceeds byte allowance", { ...reunion, review: { ...reunion.review, maxBytes: 4099 } }, true, false);
+joinCase("join omits a row", { ...reunion, counts: { ...reunion.counts, target: 17 } }, true, false);
+joinCase("join omits a byte", { ...reunion, counts: { ...reunion.counts, targetBytes: 3649 } }, true, false);
+
 add("record-receipt.v1", RecordReceipt, "committed record after restart", receipt);
 add("record-receipt.v1", RecordReceipt, "version zero is not a commit", { ...receipt, version: 0 }, false);
 const window = {

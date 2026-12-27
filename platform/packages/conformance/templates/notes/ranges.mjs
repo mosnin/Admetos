@@ -1,7 +1,7 @@
 // Completely local. Use synthetic grants, disposable files and a recording event bus.
 // Run with npm run test:ranges on Node 22.13+ or 24.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -11,7 +11,9 @@ import { routeApp, serveApp } from "@admetos/sdk/app";
 import { appAudience } from "@admetos/sdk/auth";
 import { address, admission } from "@admetos/sdk/geometry";
 import { minimizeRangePeak, rangeAdmission, rangeSurvey } from "@admetos/sdk/ranges";
-import { initializeOwner, openWriter, OwnerUnavailable, splitRange, writerDecision, writerIndex } from "@admetos/sdk/owners";
+import {
+  initializeOwner, inspectWriter, joinWriters, openWriter, OwnerUnavailable, recoverWriters, replayWriters, splitRange, writerChange,
+} from "@admetos/sdk/owners";
 import { memoryStore } from "@admetos/sdk/storage";
 import { notes } from "./dist/contract.js";
 import { createPublisher, noteHandlers, registry } from "./dist/server.js";
@@ -61,6 +63,15 @@ function enroll(tx,orgId) {
 }
 function authorize(store) {
   return request => store.transaction(tx=>registry.authorize(tx,request));
+}
+function refresh(stores) {
+  for (const org of orgs) {
+    // Both copies receive one observation from the independent authority.
+    // This cannot reconcile diverging memberships or remove an erasure.
+    const current = directory.transaction(tx=>registry.snapshot(tx,org,60_000));
+    assert(current);
+    for (const store of stores) store.transaction(tx=>assert(registry.applySnapshot(tx,org,current)));
+  }
 }
 function service(store,ownsRecord) {
   return serveApp(notes,{
@@ -127,21 +138,17 @@ try {
   close(maintenance);
   assert.throws(()=>single.transaction(()=>{}),OwnerUnavailable);
   close(primary);
-  const change = writerDecision(connect(original),root);
+  const change = writerChange(connect(original),root);
   assert.equal(change?.splitVersion,2);
   assert.equal(change.counts.shared,6);
-  const index = writerIndex(root,[change]);
+  const index = replayWriters(root,[change]);
   const services = new Map(), stores = [];
   for (const leaf of index.leaves) {
     const store = openWriter(connect(pathFor(leaf)),leaf);
     stores.push(store);
-    // Refresh from the independent authority. A file move never refreshes a grant.
-    for (const org of orgs) {
-      const current = directory.transaction(tx=>registry.snapshot(tx,org,60_000));
-      store.transaction(tx=>assert(registry.applySnapshot(tx,org,current)));
-    }
     services.set(leaf.ownerId,service(store,p=>index.locate(p).ownerId===leaf.ownerId));
   }
+  refresh(stores);
   assert.notEqual(index.locate(a).ownerId,index.locate(b).ownerId);
   // Independent local limits. A reviewed budget never moves storage.
   const base = admission({ total:8, perWorkspace:4, perCell:8 });
@@ -176,7 +183,61 @@ try {
   assert.equal(pressure.stats().active,0);
   assert.equal(base.stats().active,0);
   assert.deepEqual(bus.stored.map(e=>e.id).sort(),[added.eventId,...work.map(w=>w.receipt.eventId)].sort());
-  console.log("One shared home, two workspaces and two writers. Both receipts survived. All three events arrived.");
+  // The workspace is quiet again. Pause both writers and publishers. A
+  // separate decision replaces both files, leaving the original root retired.
+  assert.equal(index.pairs.length,1);
+  const pair = index.pairs[0];
+  const resolve = w => w.ownerId === root.ownerId ? original : pathFor(w);
+  const left = connect(resolve(pair.left)), right = connect(resolve(pair.right));
+  const limits = {maxRows:32,maxSharedRows:6,maxBytes:1<<20};
+  const snapshot = "local-2";
+  // Both writers came from the same grant image and received the same
+  // observations. The join verifies that image in the actual transaction.
+  const loads = index.leaves.map((w,i)=>{
+    const sample = inspectWriter(i===0?left:right,w,limits);
+    return {...sample,snapshot,units:sample.records,agreement:"reviewed"};
+  });
+  const quote = maxCopiedBytes => index.planJoins({
+    ...limits,snapshot,loads,maxUnits:3,maxCopiedBytes,targetWriters:1,
+  });
+  assert.equal(quote(0).reason,"budget");
+  const proposal = quote(1<<20);
+  assert.equal(proposal.after,1);
+  assert.equal(proposal.steps[0].parentId,pair.parent.ownerId);
+  const committed = joinWriters(left,pair,{
+    review:{reference:"approved-return",...limits},expectedCounts:proposal.steps[0].counts,pathFor:resolve,
+  });
+  assert.deepEqual(committed.counts,proposal.steps[0].counts);
+  for (const store of stores) assert.throws(()=>store.transaction(()=>{}),OwnerUnavailable);
+  // Simulate a restart. Require the two immutable decisions to agree.
+  const x = writerChange(left,pair.left), y = writerChange(right,pair.right);
+  assert.deepEqual(x,committed);
+  assert.deepEqual(y,x);
+  const current = recoverWriters(root,{maxFiles:4,read(w) {
+    const path = resolve(w);
+    assert(existsSync(path));
+    const db = connect(path);
+    try { return writerChange(db,w); } finally { close(db); }
+  }});
+  assert.equal(current.leaves.length,1);
+  const target = current.leaves[0];
+  assert.notEqual(target.ownerId,root.ownerId);
+  const final = openWriter(connect(resolve(target)),target);
+  refresh([final]);
+  const endpoint = service(final,p=>current.locate(p).ownerId===target.ownerId);
+  const reunited = routeApp(notes,{
+    ...verification,admission:base,authorize:authorize(directory),ownerFor:()=>endpoint,
+  });
+  await call(reunited,denied,"save",work[0].args,403);
+  for (const {bearer,args,receipt} of [...work,{bearer:tokens[0].agent,args:fresh,receipt:added}]) {
+    const {urn,requestId} = args;
+    assert.deepEqual((await call(reunited,bearer,"receipt",{urn,requestId})).receipt,receipt);
+    assert.deepEqual(await call(reunited,bearer,"save",args),receipt);
+  }
+  assert.equal(createPublisher({
+    store:final,eventsUrl:bus.eventsUrl,fetch:bus.fetch,clientId:"demo",clientSecret:"fixture",onRequest(){},
+  }).nextAttemptAt(),undefined);
+  console.log("One shared home, two workspaces. Split and returned to one fresh writer. All three receipts and events verified.");
 } finally {
   for (const db of files) db.close();
   rmSync(folder,{recursive:true,force:true});

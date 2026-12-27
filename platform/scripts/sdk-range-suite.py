@@ -51,13 +51,15 @@ def small(project,work):
         ("growth-cuts","growth-order-node22",["--pages"]),
         ("range-pressure","range-pressure-node22",[]),
         ("growth-size","growth-size-node22",[]),
+        ("range-contraction","contraction-orders-node22",[]),
+        ("range-price","contraction-prices-node22",["--small"]),
     ]:
         run(node(script,project,*options,"--check",EVIDENCE/(reference+".json")))
     if sys.platform=="linux":
-        # Only three temporary child processes spawned by the fixture are
-        # stopped. All files and principals are synthetic.
-        observed=run(node("range-move",project),work/"move.json")
-        require(observed["outcomes"]==load(EVIDENCE/"growth-move-node22.json")["outcomes"],"physical replay")
+        # Stop only temporary child processes spawned by these synthetic fixtures.
+        for case, options in [("growth-move",[]),("contraction",["--join"]),("contraction-plan",["--plan"])]:
+            observed=run(node("range-move",project,*options),work/(case+".json"))
+            require(observed["outcomes"]==load(EVIDENCE/(case+"-node22.json"))["outcomes"],case+" replay")
     else:
         print("Skipping forced-stop exercise, which requires Linux.")
 
@@ -89,6 +91,14 @@ def population(project,work,scale,workers):
         if label=="growth":
             replay=run(node("growth-compare",project,folder,calculation),work/"repeated.json")
             require(replay["decisions"]==len(observed["outcomes"]["windows"]),"repeated windows")
+            price=reference("contraction")
+            captures=[]
+            for shape,options in [("balanced",[]),("chain",["--chain"])]:
+                target=work/("return-"+shape+".json")
+                run(node("range-shrink",project,folder,*options),target)
+                captures.append(target)
+            run(python("range-shrink","--inputs",folder,"--check",price,"--compare",*captures),
+                work/"return-recount.json")
 
 
 if __name__=="__main__":

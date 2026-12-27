@@ -1,0 +1,218 @@
+{
+  "experiment": 1,
+  "node": "v22.24.0",
+  "outcomes": {
+    "home": 198738,
+    "grid": [
+      {
+        "n": 2,
+        "trees": 1,
+        "orders": 1,
+        "frontiers": 2,
+        "adjacent": 1,
+        "siblings": 1,
+        "ambiguous_cuts": 0,
+        "visible_cuts": 2,
+        "interruptions": 1,
+        "options": {
+          "0": 1,
+          "1": 1
+        },
+        "independent_rounds": {
+          "1": 1
+        },
+        "unit_copies": [
+          2,
+          2
+        ],
+        "power_of_two_copies": [
+          3,
+          3
+        ]
+      },
+      {
+        "n": 3,
+        "trees": 2,
+        "orders": 2,
+        "frontiers": 6,
+        "adjacent": 6,
+        "siblings": 4,
+        "ambiguous_cuts": 1,
+        "visible_cuts": 4,
+        "interruptions": 2,
+        "options": {
+          "0": 2,
+          "1": 4
+        },
+        "independent_rounds": {
+          "2": 2
+        },
+        "unit_copies": [
+          5,
+          5
+        ],
+        "power_of_two_copies": [
+          10,
+          13
+        ]
+      },
+      {
+        "n": 4,
+        "trees": 5,
+        "orders": 6,
+        "frontiers": 21,
+        "adjacent": 32,
+        "siblings": 17,
+        "ambiguous_cuts": 4,
+        "visible_cuts": 8,
+        "interruptions": 3,
+        "options": {
+          "0": 5,
+          "1": 15,
+          "2": 1
+        },
+        "independent_rounds": {
+          "2": 1,
+          "3": 4
+        },
+        "unit_copies": [
+          8,
+          9
+        ],
+        "power_of_two_copies": [
+          25,
+          41
+        ]
+      },
+      {
+        "n": 5,
+        "trees": 14,
+        "orders": 24,
+        "frontiers": 80,
+        "adjacent": 166,
+        "siblings": 76,
+        "ambiguous_cuts": 11,
+        "visible_cuts": 16,
+        "interruptions": 4,
+        "options": {
+          "0": 14,
+          "1": 56,
+          "2": 10
+        },
+        "independent_rounds": {
+          "3": 6,
+          "4": 8
+        },
+        "unit_copies": [
+          12,
+          14
+        ],
+        "power_of_two_copies": [
+          56,
+          113
+        ]
+      },
+      {
+        "n": 6,
+        "trees": 42,
+        "orders": 120,
+        "frontiers": 322,
+        "adjacent": 854,
+        "siblings": 352,
+        "ambiguous_cuts": 26,
+        "visible_cuts": 32,
+        "interruptions": 5,
+        "options": {
+          "0": 42,
+          "1": 210,
+          "2": 68,
+          "3": 2
+        },
+        "independent_rounds": {
+          "3": 6,
+          "4": 20,
+          "5": 16
+        },
+        "unit_copies": [
+          16,
+          20
+        ],
+        "power_of_two_copies": [
+          119,
+          289
+        ]
+      },
+      {
+        "n": 7,
+        "trees": 132,
+        "orders": 720,
+        "frontiers": 1348,
+        "adjacent": 4384,
+        "siblings": 1672,
+        "ambiguous_cuts": 57,
+        "visible_cuts": 64,
+        "interruptions": 6,
+        "options": {
+          "0": 132,
+          "1": 792,
+          "2": 392,
+          "3": 32
+        },
+        "independent_rounds": {
+          "3": 4,
+          "4": 40,
+          "5": 56,
+          "6": 32
+        },
+        "unit_copies": [
+          20,
+          27
+        ],
+        "power_of_two_copies": [
+          246,
+          705
+        ]
+      },
+      {
+        "n": 8,
+        "trees": 429,
+        "orders": 5040,
+        "frontiers": 5814,
+        "adjacent": 22509,
+        "siblings": 8091,
+        "ambiguous_cuts": 120,
+        "visible_cuts": 128,
+        "interruptions": 7,
+        "options": {
+          "0": 429,
+          "1": 3003,
+          "2": 2063,
+          "3": 314,
+          "4": 5
+        },
+        "independent_rounds": {
+          "3": 1,
+          "4": 68,
+          "5": 152,
+          "6": 144,
+          "7": 64
+        },
+        "unit_copies": [
+          24,
+          35
+        ],
+        "power_of_two_copies": [
+          501,
+          1665
+        ]
+      }
+    ],
+    "totals": {
+      "trees": 625,
+      "orders": 5913,
+      "frontiers": 7593,
+      "adjacent": 27952,
+      "siblings": 10213
+    }
+  }
+}

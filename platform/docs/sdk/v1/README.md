@@ -1,10 +1,10 @@
 # Admetos application SDK
 
-**Architecture v1.5 · SDK preview 0.9.0 · 27 December 2026**
+**Architecture v1.6 · SDK preview 0.9.0 · 27 December 2026**
 
 An app owns a product decision, its records and its tools. Admetos supplies the workspace, identities, installation, gateway, policy, shared object names and event bus. A person and an authorized agent can use the same tool. Each uses their own identity and permissions.
 
-**Start with [Field Notes](quickstart.md).** One installable example defines three typed tools, uses a test issuer, handles an interrupted save and checks delivery across restarts. `npm run demo:agent` exercises a model proposal, trusted review, a separate workspace approval and recovery after a lost reply. `npm run demo:graph` uses a task from another app to draft a note. `npm run demo:worker` counts task completions across interrupted deliveries. `npm run test:owners` exercises a two-file split and optional receipt retirement. `npm run test:ranges` separates two workspaces at the same home. Use `npm run dev` to try calls interactively. The same contract runs through the real in-process Accounts, MCP and Events services. The starter uses a shared notebook to make ownership, concurrency and recovery visible.
+**Start with [Field Notes](quickstart.md).** One installable example defines three typed tools, uses a test issuer, handles an interrupted save and checks delivery across restarts. `npm run demo:agent` exercises a model proposal, trusted review, a separate workspace approval and recovery after a lost reply. `npm run demo:graph` uses a task from another app to draft a note. `npm run demo:worker` counts task completions across interrupted deliveries. `npm run test:owners` exercises a two-file split and optional receipt retirement. `npm run test:ranges` separates two workspaces at the same home, then reunites the writers and checks all receipts. Use `npm run dev` to try calls interactively. The same contract runs through the real in-process Accounts, MCP and Events services. The starter uses a shared notebook to make ownership, concurrency and recovery visible.
 
 | If you need to… | Open |
 |---|---|
@@ -15,7 +15,7 @@ An app owns a product decision, its records and its tools. Admetos supplies the 
 | Connect records across products or use a task title in an agent proposal | [Share a record](shared.md) · [Check Graph reads](graph-checks.md) |
 | Find an installed tool or check a reviewed agent workflow | [Workspace discovery](discovery.md) |
 | Implement the protocol in another runtime | [Application protocol](protocol.md) · [MCP revisions](mcp.md) · [API inventory](api.json) |
-| Size a deployment or change its grouping | [Geometry and capacity](geometry.md) · [Capacity over time](history.md) · [Fleet budgets](fleet.md) · [Ordered ranges](ranges.md) · [Physical owners](owners.md) |
+| Size a deployment or change its grouping | [Geometry and capacity](geometry.md) · [Capacity over time](history.md) · [Fleet budgets](fleet.md) · [Ordered ranges](ranges.md) · [Physical owners](owners.md) · [Return to fewer writers](contraction.md) |
 | Prepare a pilot or diagnose an incident | [Operations](operations.md) |
 | Understand what was reused and why | [Research and design decisions](research.md) · [ADR 0079](../../adr/0079-application-sdk.md) |
 | Challenge the scale and reliability claims | [Experiments](experiments.md) · [Verification and limitations](verification.md) · [Reproduce placement](range-checks.md) |
@@ -77,7 +77,7 @@ The three npm packages and the Python caller share one preview version. JavaScri
 | `@admetos/sdk/fleet` | Review rolling peaks, plan an exclusive handoff through an intermediate cut, bind and retire one local gate |
 | `@admetos/sdk/ranges` | Exact-key routing within homes, ordered load reviews, growth under movement limits and local pressure |
 | `@admetos/sdk/range-pages` | Optional Node maintenance index for a dense, immutable weight source |
-| `@admetos/sdk/owners` | Dedicated SQLite record writers, guarded transactions, a verified on-host split and a retained parent decision |
+| `@admetos/sdk/owners` | Dedicated SQLite writers, guarded transactions, on-host splits, costed sibling joins and recovery from the original files |
 | `@admetos/sdk/layouts` | Joint capacity review, costs over time, private layout history and forward-only changes |
 | `@admetos/sdk/storage` · `/records` | Transaction port, in-memory fixture, SQLite adapters, versions, complete record views, receipts, `commitLog`, prepared keys and bounded retirement |
 | `@admetos/sdk/outbox` · `/inbox` | Durable publish attempts, dead letters, authenticated webhooks and paged log reads |

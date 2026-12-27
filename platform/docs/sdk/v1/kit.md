@@ -1,6 +1,6 @@
 # Admetos application developer kit
 
-Preview 0.9.0 · Architecture v1.5 · 27 December 2026
+Preview 0.9.0 · Architecture v1.6 · 27 December 2026
 
 Use Node 22.24 or Node 24 and npm. Start in the extracted directory. Verify the files before editing them.
 
@@ -27,7 +27,7 @@ For a private Workers deployment, `field-notes/src/owner.ts` connects the typed 
 
 Run `npm run test:owners` for an on-disk example. Five notes move from one writer to two within a temporary directory. The test uses the built-in SQLite driver. It checks person and agent access, recovers the five receipts and refuses the old writer. Four prepared receipts retire while the ordinary one and all five queued events survive. See `architecture/owners.md` for the operating limits.
 
-Run `npm run test:ranges` to divide a shared home. In this fixture a person and an agent in separate workspaces use the same operation key. Check the original receipts after moving the records to two writers. From the kit root use `python3 -IBS checks/sdk-range-suite.py` for the small placement and migration tests. See `architecture/ranges.md` and `architecture/range-checks.md` for limits, platforms and larger replays.
+Run `npm run test:ranges` to divide a shared home. In this fixture a person and an agent in separate workspaces use the same operation key. Check the receipts on two writers and again after [returning to one writer](contraction.md). From the kit root use `python3 -IBS checks/sdk-range-suite.py` for the small placement and migration tests. See `architecture/ranges.md` and `architecture/range-checks.md` for limits, platforms and larger replays.
 
 ## Review a release
 

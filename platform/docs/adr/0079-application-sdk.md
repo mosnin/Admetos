@@ -1,6 +1,6 @@
 # 0079 Application SDK, ordered records and stable placement
 
-**Proposed on 26 December 2026.** Amended 27 December. Design [v1.5](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
+**Proposed on 26 December 2026.** Amended 27 December. Design [v1.6](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
 
 ## Context
 
@@ -39,6 +39,8 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 
 24. **Share a claim across caller languages.** Generate [Python bindings](../sdk/v1/python.md) from the reviewed application contract. Keep agent policy in a trusted host. Perform a new verification at each request and reserve each write in the same private record log used by TypeScript. Retain a hold across restarts. Keep voting and continuation out of the Python caller. Reuse the current MCP handshake and record receipt.
 
+25. **Return to fewer writers without reusing identities.** Recover [actual siblings](../sdk/v1/contraction.md) from both retired and live files. Price each possible join by its destination bytes under explicit step ceilings. Preserve two matching retirement decisions. Use a fresh root and require the full current authority image to agree before reopening service.
+
 ## Alternatives considered
 
 - A new identity, authorization system or agent runtime would duplicate an existing authority and create different paths for first- and third-party products.
@@ -49,6 +51,7 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 - Equal cumulative targets can put more activity on the busiest writer. Minimizing peak globally can change hundreds of millions of position numbers. Keep those calculations distinct from a plan that retains existing boundaries and charges each affected key once.
 - A timestamp cannot order complete replacements in the presence of skew or out-of-order publication. A revision limited to one installation can restart at an existing name. Retain a durable subject counter across installations.
 - Hiding a node after resolving all identities can still reveal a relationship through that node. Apply visibility before traversal and preserve bare references. A current observation never proves that a principal may act.
+- Adjacency alone loses the split history. Reactivating a retired writer can admit a stale handle. Choosing whichever grant has a later clock can undo a withdrawal. The price of maintaining both witnesses is extra retained files and offline recovery work.
 - Automatic splitting on instantaneous demand can oscillate and cannot rescue a single hot ordered record. The current planner offers advice against a closed window with stated limits.
 
 - A second read or write SDK built only from JSON Schema would lack process ownership, durable claims, label propagation and receipt comparison. A separate remote broker would add another privileged service and a new availability boundary. The caller uses a narrow, executable projection and tests both hosts against the same record and gateway.

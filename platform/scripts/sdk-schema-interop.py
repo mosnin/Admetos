@@ -41,7 +41,7 @@ def verify(path=FIXTURES, schemas=ROOT / "schemas"):
         else:
             rejected.add(name)
     require(covered == rejected == validators.keys(), "missing accept or reject case")
-    require(len(runtime) == 60, "missing semantic controls")
+    require(len(runtime) == 72, "missing semantic controls")
     # This finite set uses prefix filters and inline JSON with small integers.
     # The common schema cannot compare a payload with its returned position.
     for row in data["contracts"]:

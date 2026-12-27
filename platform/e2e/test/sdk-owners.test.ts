@@ -129,6 +129,25 @@ for (const [driver, open] of Object.entries(drivers)) describe("physical owner Â
     expect(splitOwner(db, root, { review, pathFor }).counts.parent).toBe(1);
   });
 
+  it("checks bounded raw bytes before a split and leaves corrupt fields untouched", () => {
+    const { db, root, pathFor } = setup();
+    const original = openOwner(db, root);
+    original.transaction(tx => tx.put(key(9), value(9)));
+    for (const expression of [
+      "CAST(? AS BLOB)", "CAST(? || char(0) || 'redundant' AS TEXT)",
+      "CAST(? || x'FF' AS TEXT)", "? || printf('%262145s','')",
+    ]) {
+      db.prepare("UPDATE admetos_sdk_v1 SET v=" + expression + " WHERE k=?").run(value(9), key(9));
+      const raw = () => db.prepare("SELECT typeof(v),hex(v) FROM admetos_sdk_v1 WHERE k=?").all(key(9));
+      const before = raw();
+      expect(() => splitOwner(db, root, { pathFor, review })).toThrow();
+      expect(raw()).toEqual(before);
+      expect(ownerDecision(db, root)).toBeNull();
+    }
+    db.prepare("UPDATE admetos_sdk_v1 SET v=? WHERE k=?").run(value(9), key(9));
+    expect(splitOwner(db, root, { pathFor, review }).counts.parent).toBe(1);
+  });
+
   it("handles a lost COMMIT reply, permits one competing decision and validates the entire chain", () => {
     const { db, root, pathFor, host } = setup();
     const interrupted: SQLiteConnection = {

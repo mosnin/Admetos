@@ -1,6 +1,7 @@
 // Linux, Node 22.13+ or 24, Python 3. Synthetic, temporary files only.
 // node scripts/sdk-range-move.mjs <kit>/field-notes [ranges-billion-independent.json]
-// Stop only the three disposable child processes. Reopen from the retained
+// Or pass --join for a fixed return or --plan for a priced return. Stop only disposable child
+// processes in this temporary fixture. Reopen from the retained
 // parent and check the files independently before authorizing new work.
 import assert from "node:assert/strict";
 import { spawnSync, execFileSync } from "node:child_process";
@@ -12,6 +13,7 @@ import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 
 const [project, source, phase] = process.argv.slice(2);
+const returning = source==="--join" || source==="--plan";
 assert(project && process.platform==="linux","Use an installed application on Linux");
 const req = createRequire(resolve(project,"package.json"));
 const load = name => import(pathToFileURL(req.resolve("@admetos/"+name)));
@@ -307,31 +309,36 @@ async function trial(dir,fixture) {
   assert.equal(files.committedRecords,Number(proposal.recordCopies));
   const growth={heldAt:103,steps:schedule.steps.length,maxDepth:proposal.maxDepth,
     affectedRecords:proposal.affectedRecords,recordCopies:proposal.recordCopies,unchanged,committedCopies};
+  const contraction=returning
+    ? (await import("./sdk-range-join.mjs")).reunite(dir,root,points,oldRows) : undefined;
+  const active=contraction?.index??index;
   const connections=[],stores=[],owners=new Map();
-  for (const w of index.leaves) {
-    const db=database(label(dir,w));
+  for (const w of active.leaves) {
+    const db=database(contraction?contraction.path(w):label(dir,w));
     connections.push(db);
     const store=openWriter(db,w);
     stores.push(store);
     refresh(store);
-    owners.set(w.ownerId,serve(store,p=>index.locate(p).ownerId===w.ownerId));
+    owners.set(w.ownerId,serve(store,p=>active.locate(p).ownerId===w.ownerId));
   }
-  const at = p=>owners.get(index.locate(p).ownerId);
+  const at = p=>owners.get(active.locate(p).ownerId);
   let sends=0;
   const router=ownerFor=>routeApp(app,{...verification,authorize:authorize(authority),ownerFor});
   const ingress=router(p=>{ sends++; return at(p); });
   await call(ingress,denied,"save",writes[0].input,403);
   assert.equal(sends,0);
-  const wrong=router(()=>at(points.at(-1)));
-  await call(wrong,person,"save",writes[0].input,403);
-  const served=Array(8).fill(0);
+  if (active.leaves.length>1) {
+    const wrong=router(()=>at(points.at(-1)));
+    await call(wrong,person,"save",writes[0].input,403);
+  }
+  const served=Array(active.leaves.length).fill(0);
   for (const [i,{token,input}] of writes.entries()) {
     const proof = {urn:input.urn,requestId:input.requestId};
     assert.deepEqual((await call(ingress,token,"proof",proof)).receipt,receipts[i]);
     assert.equal((await call(ingress,i%2 ? person : agent,"proof",proof)).receipt,null);
     assert.deepEqual(await call(ingress,token,"save",input),receipts[i]);
-    const j=index.leaves.indexOf(index.locate(points[i]));
-    assert.equal(j,Math.floor(i/13));
+    const j=active.leaves.indexOf(active.locate(points[i]));
+    assert.equal(j,Math.floor(i/(104/active.leaves.length)));
     served[j]++;
   }
   assert.equal(sends,312);
@@ -347,20 +354,20 @@ async function trial(dir,fixture) {
   for (const store of stores) {
     const drain=outbox({app,store,onRequest(){},eventsUrl:bus.eventsUrl,fetch:bus.fetch,clientId:appId,
       clientSecret:"fixture",current:(tx,target)=>registry.grant(tx,target.orgId,"events:publish")});
-    await drain.drain({batchSize:13});
+    for (let i=0;i<8/stores.length;++i) await drain.drain({batchSize:13});
     assert.equal(drain.nextAttemptAt(),undefined);
   }
   assert.equal(bus.sent.length,104);
   assert.deepEqual(bus.stored.map(r=>r.id).sort(),receipts.map(r=>r.eventId).sort());
   const all=connections.flatMap(image);
   assert.equal(all.filter(r=>r.queue!==null).length,0);
-  assert.equal(all.length,104+4*8);
+  assert.equal(all.length,104+4*stores.length);
   for (const db of connections) db.close();
   const outcomes={home,records:points.length,whole:scan.whole.peak,rangePeak:plan.peak,
-    principal:{person:52,agent:52},stops,decisions:history.length,growth,files,served,sends,
+    principal:{person:52,agent:52},stops,decisions:history.length,growth,files,...(contraction?{contraction:contraction.data}:{}),served,sends,
     verified:receipts.length,otherActorMisses:writes.length,replayed:writes.length,
     retired,delivered:bus.stored.length,remaining:all.length};
-  return {experiment:2,node:process.version,sdk:SDK_VERSION,platform:process.platform,arch:process.arch,outcomes};
+  return {experiment:source==="--plan"?4:contraction?3:2,node:process.version,sdk:SDK_VERSION,platform:process.platform,arch:process.arch,outcomes};
 }
 
 if (source==="--interrupt") {
@@ -368,7 +375,7 @@ if (source==="--interrupt") {
   interrupt();
 } else {
   const local=join(import.meta.dirname,"../docs/sdk/v1/evidence/ranges-billion-independent.json");
-  const file=source??(existsSync(local)?local:join(import.meta.dirname,"../architecture/evidence/ranges-billion-independent.json"));
+  const file=(returning?undefined:source)??(existsSync(local)?local:join(import.meta.dirname,"../architecture/evidence/ranges-billion-independent.json"));
   const fixture=JSON.parse(readFileSync(file,"utf8"));
   const dir=mkdtempSync(join(tmpdir(),"admetos-intervals-"));
   try { console.log(JSON.stringify(await trial(dir,fixture),null,2)); }

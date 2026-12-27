@@ -10,7 +10,7 @@ In the installed Field Notes project, run `npm run test:owners` on Node 22.13+ o
 
 The example in `owners.mjs` handles synthetic tool calls only. A real app must supply authorization, management of subscriptions and projections, private file bindings, a schedule, backups and a verified way to stop work. The general Field Notes service also keeps a webhook inbox and optional display names. Keep those rows in a separate service when using this adapter. A migration of an existing mixed store needs a product-specific procedure.
 
-For a second example, `npm run test:ranges` divides two notes belonging to different workspaces at the same home. See [ordered placement](ranges.md) for the exact record order, the planning limits and a complete routing example.
+For a second example, `npm run test:ranges` divides two notes belonging to different workspaces at the same home. It then [returns to a fresh writer](contraction.md). See [ordered placement](ranges.md) for the exact record order, the planning limits and a complete routing example.
 
 ## Address, binding and decision
 
@@ -21,12 +21,15 @@ For a second example, `npm run test:ranges` divides two notes belonging to diffe
 | `OwnerBinding` | App, tree UUID, writer UUID and binary home prefix. The root uses its own UUID for the tree and the empty prefix. |
 | `OwnerSplit` | The permanent decision for one parent. Includes both child bindings, copied row counts, a timestamp and the scope of operator review. |
 | `RangeBinding` | A version 2 writer under an existing v1 prefix, retaining its tree and first interval parent id. Lower bound inclusive and upper bound exclusive. Null means the prefix edge. |
-| `RangeSplit` | A version 2 decision preserving the original prefix and adding a permanent boundary. Its cut includes the distinct record count on each side. |
+| `RangeSplit` | A version 2 decision preserving the original prefix and adding a boundary between two new writers. Its cut includes the distinct record count on each side. |
+| `WriterJoin` | Two matching retirement reports for a reviewed return to a fresh writer. The recovered directory preserves the original branch. |
 | `CellLayout` | Independent admission configuration. Its lifetime, review and revision numbers have no power over a storage binding. |
 
-A version 1 split adds one bit, `0` on the left or `1` on the right. It stops at the 24th bit. A version 2 split can instead divide the parent at an interior home or exact key. It preserves the prefix, even at full depth. An interval child can only divide further by another interval decision. No existing key changes its home. A tree only grows. Merging admission groups cannot merge files.
+A version 1 split adds one bit, `0` on the left or `1` on the right. It stops at the 24th bit. A version 2 split can instead divide the parent at an interior home or exact key. It preserves the prefix, even at full depth. An interval child can only divide further by another interval decision. No existing key changes its home. The split decision is permanent. A subsequent [join](contraction.md) can remove a boundary under new ownership. Merging admission groups cannot merge files.
 
 Keep bindings and decisions private. They are ordinary structured data. Only accept them from the authenticated storage administrator and the authoritative parent files. They carry no permission to serve, copy data or override a newer decision. Reject an unsupported `ownerVersion`, `geometryVersion` or `splitVersion`. The prefix-only reader stops on an interval decision. Use the mixed reader below to accept owner and split versions 1 and 2 under geometry v1.
+
+The examples below handle subdivisions. **Before admitting a join**, upgrade recovery, read and maintenance code to `writerChange` and `recoverWriters`. The subdivision-only reader refuses a join. Keep the same transaction guard at every writer. Follow [the recovery procedure](contraction.md) for a deployment that may have retired sibling writers.
 
 ## Connect a new tree
 
@@ -87,7 +90,7 @@ Record the first version 1 interval parent as `anchorId`. Both version 2 childre
 ## Run the maintenance operation
 
 1. Authenticate the administrator and require a fresh review of the exact parent, the proposed file location, available disk space, the maintenance interval and row limits. Stop ingress, background writers, access changes and delivery workers. Drain outstanding tasks. Confirm all code uses guarded access and make a tested, consistent backup of the whole tree.
-2. Use a maintenance connection to the one trusted parent file. The source and two new files must be distinct, local and durable, with reliable locking and sync. Use SQLite `journal_mode=DELETE` and `synchronous=FULL` or `EXTRA` on all three. The SDK refuses WAL, memory databases and low sync settings for this operation. A deployment normally using WAL needs its own offline checkpoint and journal transition process. Never route a request to the raw maintenance connection.
+2. Use a maintenance connection to the one trusted parent file. The source and two new files must be distinct, UTF-8, local and durable, with reliable locking and sync. Use SQLite `journal_mode=DELETE` and `synchronous=FULL` or `EXTRA` on all three. The SDK refuses WAL, memory databases and low sync settings for this operation. A deployment normally using WAL needs its own offline checkpoint and journal transition process. Never route a request to the raw maintenance connection.
 3. Choose an operator reference unique to this parent and explicit row limits. The count excludes the binding header. `pathFor` must map each generated child to a dedicated new absolute path in a private directory. Keep this deterministic across restarts. Never use client input as a path.
 
 ```ts
