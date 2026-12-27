@@ -71,7 +71,7 @@ describe("one declared product observation", () => {
       { ...a, route: { ...a.route, home: 0 } }, { ...a, grant: { ...grant, revision: 0 } },
       { ...a, principal: { ...a.principal, org: otherWorkspace } },
       { ...a, principal: { ...a.principal, expiresAt: NaN } }, { ...a, principal: { ...a.principal, scopes: [] } },
-      { ...a, idempotencyKey: "receipt" }, { ...a, ifMatch: '"1"' }, { ...a, reportAsAgent: async () => "" },
+      { ...a, idempotencyKey: "invalid key" }, { ...a, ifMatch: '"1"' }, { ...a, reportAsAgent: async () => "" },
     ]) expect(await outcome(grouped.read(ctx))).toBe("forbidden");
     const only = groupReads({ ...base, tool: "private", load });
     expect(await outcome(only.read({ ...b, action: { ...b.action, tool: "private" } }))).toBe("forbidden");
@@ -385,6 +385,23 @@ describe("read queue lifetime", () => {
 });
 
 describe("observation boundaries", () => {
+  it("preserves every agent attempt key only in the corresponding access check", async () => {
+    const [a,b] = await callers();
+    const attempts: (string|undefined)[] = [];
+    const load = vi.fn(base.load);
+    const group = groupReads({ ...base, load, current(_tx, { idempotencyKey }) {
+      attempts.push(idempotencyKey);
+      return idempotencyKey === "denied" ? null : grant;
+    } });
+    const results = await Promise.all([a, ...["first","second","denied"].map(idempotencyKey => ({
+      ...b,idempotencyKey,
+    }))].map(ctx => outcome(group.read(ctx))));
+    expect(attempts).toEqual([undefined,"first","second","denied"]);
+    expect(results).toEqual([[urn,title],[urn,title],[urn,title],"forbidden"]);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(load.mock.calls[0]?.[1]).toEqual({ orgId: org, installationId: grant.installationId, urn });
+  });
+
   it("can fill the default group under the default per-workspace admission limit", async () => {
     const [a] = await callers();
     vi.useFakeTimers({ toFake: ["setTimeout","clearTimeout"] });

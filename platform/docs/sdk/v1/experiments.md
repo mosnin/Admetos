@@ -979,3 +979,7 @@ Moving an individual record to a different owner does not divide the work of obs
 ### A denial beside a failed load
 
 Three extra controls at `c1d6bd7` distinguish the first reader implementation from the intended handler. With the default workspace admission of 16, sixteen readers cannot fill a group of 32. A reader denied during the capture can see a generic failure if a permitted reader's load subsequently fails. An adapter that saves the transaction callback and throws can run the saved load later. Keep the authorization refusal private even on a broken read, require a single synchronous observation, and try a size reachable under the default limit. Re-run previous cases and the installed example with the grouped import supplied only by a server using it.
+
+### A resident's attempt identity
+
+The ordinary paired gateway calls at `76b97c1` passed. Running the installed `sdk-agent-read.mjs` against the same build with grouping enabled returned `indeterminate` at the first bound read. A bound agent supplies a valid operation key even on a pure observation. Preserve it in each independent access decision. Exclude it from the common source and result. Verify that two keyed readers and an ordinary reader can receive the same job after independent checks. Reject malformed keys. Exercise the host that records its attempt before dispatch and exposes only a checked field to the provider. Keep effectful reads, key preparation, conditional calls and receipt lookup out of this handler.

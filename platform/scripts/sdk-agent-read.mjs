@@ -16,6 +16,8 @@ const { CatalogSelection, IDEMPOTENCY_META, MCP_CATALOG_META, MCP_AUDIENCE, UNTR
   catalogPageDigest, federatedToolName, formatUrn } = await installed("@admetos/contracts");
 const { mockIssuer, TEST_AGENT, TEST_ORG } = await installed("@admetos/conformance");
 const { appAudience } = await installed("@admetos/sdk/auth");
+const { groupReads } = await installed("@admetos/sdk/reads");
+const grouped = process.argv[3] === "--grouped";
 const { openAgentTurn, openModelTurn } = await installed("@admetos/sdk/agent");
 const { mcp20260728 } = await installed("@admetos/sdk/mcp");
 const { memoryStore } = await installed("@admetos/sdk/storage");
@@ -47,6 +49,7 @@ async function exercise(mcp, test) {
     return grant;
   });
   const endpoint = createService({
+    ...(grouped ? { grouping: { groupReads, capacity: 8, waitMs: 0 } } : {}),
     mcp, store, issuer: issuer.issuer, jwks: issuer.jwks, lookup: () => null, erase() {},
     permit: (_tx, { principal, action }) => principal.kind === "agent" && principal.id === agentId &&
       principal.org.id === orgId && (!action || action.target === urn),
