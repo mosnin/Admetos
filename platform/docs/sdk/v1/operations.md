@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Geometry](geometry.md) · [Version policy](versions.md)
 
-**Decision for v1.16** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
+**Decision for v1.17** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
 
 ## Minimum deployment
 
@@ -321,6 +321,8 @@ When refining [ordered intervals](ranges.md), capture a closed authority invento
 ### Capacity before and during a loss
 
 Pick one service boundary. Record a simultaneous inventory of reservations in flight or a separately specified batch to be offered. Reconcile row and stage counts at the source. Use [the demand review](demand.md) to compute the minimum identical copies needed for a fresh assignment. Review the assigned workspace and cell peaks, uncertainty in pending work, any mandatory destinations and the dependency path. Test actual arrival orders at the selected gates. Use [the fleet review](fleet.md) for the opposite constraint on maximum admission across deployments. A dead or unreachable process can still have work outstanding at the owner. Keep its reservation accounted for until fencing and actual completion are established.
+
+When a rollout mixes layouts, run a [two-pool placement](gate-pair.md) before starting work. Apply the true side restrictions and account for active reservations only when they identify a sole survivor. Recheck each loss separately. If row assignments must stay on their original side, also review the strictest count on both sides together. Hold when current pins or future stage changes make that model unsafe. Each process must continue to admit, charge and release its own requests.
 
 ### Evidence needed to grow
 

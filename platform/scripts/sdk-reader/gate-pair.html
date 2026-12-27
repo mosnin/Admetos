@@ -1,0 +1,22 @@
+<figure id="pair-review" class="screen survey" data-squircle aria-label="Try the billion-unit gate plan">
+  <div class="demand-inputs">
+    <label>Extra capacity
+      <select id="pair-spare" data-squircle>
+        <option value="left">One spare on the left</option>
+        <option value="right">One spare on the right</option>
+        <option value="none">No spare gates</option>
+        <option value="both">One spare on each side</option>
+      </select>
+    </label>
+    <label>Units on the left
+      <input id="pair-target" type="number" inputmode="numeric" min="480000000" max="495000000" step="1" value="488039680" aria-describedby="pair-help" required data-squircle>
+    </label>
+  </div>
+  <div id="pair-help">Choose 480,000,000 to 495,000,000. The vertical line marks your target.</div>
+  <div role="status" aria-atomic="true">
+    <div id="pair-chart"></div>
+    <p class="lab-result" id="pair-outcome"></p>
+    <p id="pair-change"></p>
+  </div>
+  <figcaption>Computed here with the installed SDK and 8,192 recorded counts. Each bar shows attainable totals. Fixed rows must fit the lowest surviving count on each side at once.</figcaption>
+</figure>

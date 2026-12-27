@@ -6,7 +6,7 @@ One [admission controller](geometry.md) can limit requests in a single process. 
 
 **For a handful of users**, begin with one owner and one local gate. A fleet review becomes useful when processes share a hard concurrency budget. It runs at review and startup. Requests continue to use local counters. Nothing here assigns a writer, moves data or grants access.
 
-For the complementary question of how much capacity one **unassigned batch** would need, [review gate demand](demand.md). That study assumes identical surviving gates and completely flexible placement. The budget below must remain safe for every admitted combination during the whole change, including already pinned work.
+For the complementary question of how much capacity one **unassigned batch** would need, [review gate demand](demand.md). That study assumes identical surviving gates and completely flexible placement. For two cuts and explicit side restrictions, [check a mixed assignment](gate-pair.md). The budget below must remain safe for every admitted combination during the whole change, including already pinned work.
 
 ## Count the positions
 

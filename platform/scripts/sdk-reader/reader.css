@@ -218,6 +218,27 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  .demand-inputs{grid-template-columns:minmax(0,1fr)}
  #demand-shares b{width:100%}
 }
+#pair-review .demand-inputs{grid-template-columns:1.6fr 1fr}
+#pair-help,#pair-change{font-size:.8125rem;color:var(--muted);margin:.625rem 0}
+#pair-chart{margin:1.25rem 0}
+#pair-review .lab-result{font-size:.9375rem;margin:.625rem 0 0;font-weight:550}
+.pair-row{display:grid;grid-template-columns:9.75rem minmax(0,1fr) 11.875rem 2rem;align-items:center;gap:.625rem;font-size:.8125rem;margin:1.125rem 0}
+.pair-row .track{position:relative}
+.pair-row .track b{display:block;position:absolute;width:2px;top:-.25rem;height:1.25rem;background:var(--ink)}
+.pair-row span:nth-child(3),.pair-row strong{text-align:right}
+.pair-row strong:not(.reason){color:var(--accent)}
+@media(max-width:76rem){
+ .pair-row{grid-template-columns:1fr auto;gap:.5rem}
+ .pair-row .track{grid-column:1/-1;grid-row:2}
+ .pair-row span:nth-child(3){grid-row:3;grid-column:1/-1;text-align:left;color:var(--muted)}
+}
+@media(max-width:54rem){
+ #pair-review .demand-inputs{grid-template-columns:minmax(0,1fr)}
+}
+@media(forced-colors:active){
+ .pair-row .track i{background:Highlight}
+ .pair-row .track b{background:CanvasText}
+}
 #hook-review .stats{grid-template-columns:repeat(4,minmax(0,1fr));margin:1.25rem 0 .75rem}
 #hook-review .lab-result{font-size:.9375rem;margin-bottom:.5rem}
 #hook-bars .bar-value,#hook-review dd{font-variant-numeric:tabular-nums}
@@ -495,7 +516,8 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  #columns{padding:0}
  .chapter{break-before:page}
  #geometry,#experiments,#verification,#overview,#history,#research{line-height:1.42}
- #research{line-height:1.39}
+ #research{line-height:1.365}
+ #research li,#research p{margin:5.5pt 0}
  #research td,#research th{padding:3.8pt}
  #experiments{line-height:1.40}
  #consumers{line-height:1.45}
@@ -505,7 +527,6 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  #owners{font-size:9.65pt;line-height:1.4}
  #owners td,#owners th{padding:4pt}
  #overview h2{margin:12pt 0 6pt}
- #overview h2:last-of-type{break-before:page}
  :is(#geometry,#directory,#owners,#operations,#graph-checks){line-height:1.355}
  :is(#geometry,#directory,#owners,#operations,#graph-checks) td{padding:4pt}
  :is(#geometry,#directory,#owners,#operations,#graph-checks) .snippet{margin:7pt 0}
@@ -526,8 +547,14 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  #webhooks td,#webhooks th{padding:3.5pt}
  #webhooks .snippet{margin:6pt 0;break-inside:avoid}
  #webhooks .snippet pre{line-height:1.33}
- #versions{line-height:1.415}
- #versions td,#versions th{padding:4.25pt}
+ #gate-pair{line-height:1.40}
+ #gate-pair h2{margin:13pt 0 6pt}
+ #gate-pair td,#gate-pair th{padding:4pt}
+ #gate-pair .snippet pre{line-height:1.32}
+ #versions{line-height:1.375}
+ #versions h3{margin:12pt 0 5pt}
+ #versions table{line-height:1.355}
+ #versions td,#versions th{padding:4pt}
  #first-read p{margin-top:5pt;margin-bottom:5pt}
  #first-read .snippet{margin:6pt 0}
  #first-read td,#first-read th{padding:3pt}

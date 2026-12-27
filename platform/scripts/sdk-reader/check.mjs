@@ -46,7 +46,7 @@ try {
     }
   };
   const chapters = await page.locator("#chapters a").evaluateAll((items) => items.map((a) => a.hash.slice(1)));
-  assert.equal(chapters.length, 39);
+  assert.equal(chapters.length, 40);
   // All navigation, article cross-references and code controls must point at local resources.
   assert.deepEqual(await page.evaluate(() => {
     const problems = [];
@@ -296,6 +296,26 @@ try {
   }
   await page.selectOption("#contacts-depth","12");
   await page.selectOption("#grouping-measure","envelopes");
+  await go("gate-pair");
+  for (const [key, outcome, note] of [
+    ["none", /cannot survive/, /gap means/],
+    ["left", /change sides/, /850 units/],
+    ["right", /change sides/, /842 units/],
+    ["both", /same rows/, /gap means/],
+  ]) {
+    await page.selectOption("#pair-spare",key);
+    assert.match(await text("pair-outcome"),outcome);
+    assert.match(await text("pair-change"),note);
+    assert.equal(await page.locator("#pair-chart .pair-row").count(),4);
+    if (key==="none") assert.match(await text("pair-chart"),/Gap of 421.*Gap of 425/);
+    if (key==="both") assert.match(await text("pair-chart"),/Fixed rows.*484,559,360.*491,520,000.*Fits/);
+  }
+  await page.selectOption("#pair-spare","left");
+  for (const [n,re] of [["",/whole number/],["485550591",/cannot survive/],["485550592",/change sides/],
+    ["491520000",/change sides/],["491520001",/cannot survive/],["488039680",/change sides/]]) {
+    await page.fill("#pair-target",n);
+    assert.match(await text("pair-outcome"),re);
+  }
   await go("demand");
   for (const [key, expected] of Object.entries({
     pairs: ["2","2","2","2"], tenant: ["2","3","2","3"], cell: ["2","2","3","3"],
@@ -576,7 +596,7 @@ try {
   }
   assert.deepEqual(errors, []);
   assert.deepEqual(accessibility, []);
-  console.log("Verified 15 membership placements, 60 directory comparisons, eleven catalog views, 38 service histories, five gate assignments, sixteen first reads, eight browser outcomes, geometry, capacity controls, joint census map, live interval pricing, archived movement budgets, deployment peaks, six temporal histories, search, copying, types, downloads, history and offline isolation.");
+  console.log("Verified 15 membership placements, 60 directory comparisons, eleven catalog views, 38 service histories, five gate assignments, four reserve plans on two cuts, sixteen first reads, eight browser outcomes, geometry, capacity controls, joint census map, live interval pricing, archived movement budgets, deployment peaks, six temporal histories, search, copying, types, downloads, history and offline isolation.");
 } finally {
   await browser.close();
 }

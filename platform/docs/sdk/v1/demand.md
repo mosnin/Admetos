@@ -6,6 +6,8 @@
 
 Use this for a rehearsal on a trusted, closed observation. A gate could sit at a stateless router in front of a product. A placement here consumes concurrency slots. The product's actual record owner stays fixed.
 
+When a rollout mixes prefix layouts or some units must stay on one side, use [two admission pools](gate-pair.md) to review the attainable assignments and any conflict.
+
 ## Six requests on two gates
 
 Each gate can accept three requests in total, two from any workspace and two in any cell. A0 means workspace A, cell 0. The batch arrives in pairs of A0, A1 and B0.

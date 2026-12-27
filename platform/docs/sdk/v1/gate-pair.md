@@ -96,3 +96,40 @@ Write `x₀`, `x₁` and `x₂` for the number of units assigned left from each 
 | Upper | Workspace A allows `x₀ + x₁ ≤ 1` | Left cell `01` allows `x₁ + x₂ ≤ 1` | At most 2 |
 
 A term names a row, a workspace, a cell on one cut, or the total. A group uses its first row as the reference. A leaf shared by both sides is named on the left. `verifyGateConflict` recomputes the bounds and compares row multiplicities without solving another flow problem. Invalid evidence returns `false`. Keep the observation and proof together. Row numbers and counts can reveal activity. The gap is a contradiction in that expression. Multiple terms can count the same row, so a gap need not be the minimum number of requests to remove.
+
+## Why every total in the interval works
+
+For an input row with `n` units, choose an integer left count `x`. Its right count is `n − x`. A side restriction fixes `x` to zero or `n`. For any group of `N` units with aggregate quotas `L` and `R` on the respective sides, the sum of the chosen left counts must be at least `max(0, N − R)` and at most `min(N, L)`. A leaf present on only one side contributes only that side's quota. A known workspace and the overall total always use both.
+
+Represent each row with a directed edge. The complete path for a fully classified unit is
+
+```text
+source → workspace → finer leaf → coarser leaf → sink
+                   ↑ row edge
+sink → source closes the flow at the total assigned left
+```
+
+Both leaves are prefixes of the same home. The shorter one contains the longer one, and a finer leaf has just one coarser parent in this construction. This remains true when a different side goes deeper in another region. Collapse equal leaves into one. Bypass cells for a workspace-only row and both group kinds for an unidentified row. Conservation now forces the group edges to carry exactly the left counts of their rows. Every valid assignment yields such a circulation and the row edges of any integral circulation recover the assignment.
+
+A single crossed bound immediately proves a conflict. Otherwise subtract the lower bounds and solve for the resulting vertex imbalances with an auxiliary source and sink. Integer augmentations suffice. If the required amount cannot be sent, the reachable side of the final residual cut has more lower capacity entering than upper capacity leaving. Every row traverses a closed path, so it crosses into this set as often as it leaves. This yields the two lists above.
+
+Starting from a feasible circulation, hold the closing edge out of the search. A residual path from the original sink to the source replaces one or more units of closing flow. Stop at the lower bound or when no such path remains. Run the opposite search to increase the total. Any other feasible assignment would give a flow difference along these paths and cycles. Exhausting the paths therefore gives both endpoints. Integer increments can stop at any intermediate value. `at(n)` solves with that closing edge fixed and then uses the [integer rounding construction](demand.md) separately on each side.
+
+The mixed network uses one edge per row, workspace, occupied leaf and total. Each unit contributes to at most five bounds. Even sums of bounds fit exactly within JavaScript's safe integers. A count of 10¹⁵ need not become a list of units. The iterative maximum flow can cost up to `O(V²E)` for `V` vertices and `E` edges. Checking a conflict uses linear work in the observation and proof after preparing the two cuts, assuming constant-time map access and bounded identifiers. Constructing the full gate list adds the divisions inside each pool and the cost of every output entry. Keep this off the request path.
+
+## Plan for one gate loss
+
+The [recorded rehearsal](verification.md) uses one workspace and one synthetic unit per profile from the billion-profile census. Left has 500 copies with 240 slots per 12-bit prefix. Right has 520 copies with 121 slots per 13-bit prefix. Each copy permits a million overall and a million for the workspace. All work is unsent and eligible on either side.
+
+| Copies before loss | Left totals feasible both intact and after either single loss | Same row counts on each side after either loss |
+|---|---:|---|
+| 500 + 520 | None | No |
+| 501 + 520 | 485,550,592 to 491,520,000 | No |
+| 500 + 521 | 484,559,360 to 490,536,960 | No |
+| 501 + 521 | Includes 484,559,360 to 491,520,000 | Yes, use 500 + 520 for the plan |
+
+The two largest prefixes explain the difference. A common total permits the planner to change *which* requests go left. To hold every row's split fixed across the two loss cases, meet each side's strictest surviving limits simultaneously. Each constraint concerns just one side. For unstarted requests on interchangeable gates this is equivalent to a separate review with one fewer copy on **both** sides. This argument assumes the row inventory and eligibility stay the same. It allows different physical assignments within a side.
+
+At a common left total of 488,039,680 the ordinary independent proposals differed by over 1.8 million units between loss cases. In this particular census the minimum is **850** with a left spare and **842** with a right spare. The two affected prefixes need 425 or 421 additional left slots after a right loss compared with the left-loss case. Exactly as many units must change the other way to keep the total fixed. Filling the same slack elsewhere first attains this bound. The rehearsal fixes the proposed row counts using `only` and checks every surviving gate. This special construction relies on the single workspace and paired leaves. `at(n)` makes no promise about movement.
+
+Use [fleet safety](fleet.md) separately to check all combinations over time, including overlapping processes. Continue to enforce each live controller, check current authorization and respect the actual record owner. A feasible snapshot cannot grant capacity, cancel a running call or predict the next request.
