@@ -58,6 +58,27 @@ The [Drive binding](attachments.md) uses an existing OAuth resource. The confide
 
 `POST /v1/uploads` returns the private upload token. Status, part, completion and cancellation requests authenticate with only that token. Observe `GET /v1/uploads/{id}` before resuming. Parts are one-based, ordered by position, 8 MiB except the tail, with one empty part for zero bytes. For completion compare the file and version reported by the ticket with the current authorized metadata. A later current version leaves the original superseded. A missing ticket gives no evidence of absence. File reads obtain a signed, version-specific URL for internal consumption. Request its content without either bearer. Never use a file name, a ticket or a successful scan as product authorization.
 
+### Application meter v1
+
+Send the same [strict request](../../../schemas/meter-request.v1.schema.json) to `POST /v1/meter/inspect` or `POST /v1/meter/submit`. Use `application/json`, strict UTF-8, a 16 KiB request and response limit, no redirects, no ambient cookies and no automatic retries. Present only a Billing machine grant with `wallet:charge`. Match the authenticated product and immutable workspace. Verify any agent in the product before constructing the request. The owner must authorize the complete operation.
+
+The top level contains `meterVersion: 1`, `orgId`, `appId`, `agentId` (verified Govern id or explicit null) and `action`. A keyed action carries `idempotencyKey`, exactly one of `micros` or `credits`, and an optional description. One credit equals 1,000 micros. Use integers. Keep decimal quantities as exact strings.
+
+| Action kind | Additional fields | Normalized request |
+|---|---|---|
+| `usage` | `meter` and optional `quantity` | Keep quantity spelling and units |
+| `hold` | Optional `meter` and `ttlSeconds` | Absent TTL becomes 900 seconds |
+| `capture` | `holdId` and optional `meter`, `quantity` and `final` | Absent final becomes false |
+| `release` | Only `kind` and `holdId` | No operation key or amount |
+
+The [reply](../../../schemas/meter-reply.v1.schema.json) carries `meterVersion: 1`, `binding` and `observation`. Compute `binding` with `argumentsHash(["admetos.meter.v1", normalizedRequest])`. First apply the defaults above. Leave all other omitted fields absent. Use the canonical JSON and digest rules below. The binding correlates an answer with the question. Authenticate the service separately. Billing matches the original scoped key, route and parsed body, including legacy operations, then matches the hold's immutable agent for capture or release.
+
+- **Inspect** returns 200 with no replay header. A keyed operation reports `recorded`, `unseen` or `conflict`. Release inspection reports `current`. Treat these as observations at read time. There is no promise that an absent key will stay absent.
+- **Submit** returns 201 on a new keyed operation, or 200 plus `Idempotent-Replayed: true` for replay. A release returns 200, including that header if the hold was already closed. Require a closed hold on release submission. Never accept an unseen or conflicting observation as success.
+- **Match** the binding, kind, exact fields, positive debit amount, units after conversion, actor, meter, quantity, entry id format and hold link. A capture with no supplied meter inherits its hold's meter. Require total captured at least this debit and a captured state for a final charge. In an open hold, a positive remainder plus captured funds equals the reservation. Closed holds report zero remaining. A captured hold includes a debit. Released and expired holds had funds left to release. A recorded charge can outlive its reservation.
+- **Refusals** on submit use a [bound response](../../../schemas/meter-refusal.v1.schema.json) with `error`. For usage or hold, accept `insufficient_funds` at 402 or `budget_exceeded` and `over_per_action_cap` at 403. At 409, `idempotency_conflict` applies to keyed actions, `hold_not_open` to capture or release, `hold_expired` and `over_hold` to capture. Other responses, including unbound 403 and 404, supply no receipt. An error after sending can hide a commit.
+- **Persist** the [private plan](meter.md) before submitting. Format 1 contains the normalized request, canonical Billing base, installation id and local grant revision. Keep the dispatch claim at the product writer. Keep credentials out of that record. A different installation must never adopt an old plan.
+
 ## 3. Establish and end access
 
 `lifecycle(app)` materializes the application's local view. Its privileged mutators accept facts the host has already verified. None is an HTTP endpoint. Keep directory and record owner clocks synchronized.

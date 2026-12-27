@@ -493,7 +493,7 @@ From `platform/` set `KIT` to the absolute directory of an installed developer k
 
 `specs/tla/SdkTransfer.tla` explored 2,698 distinct states for both safety and conditional progress. Seven controls and five reachability checks cover cancellation, a new attempt, reopening and a lost decision read. The [separate transfer checks](transfer-checks.md) cover all profiles under the busiest prefix, 29 workloads per runtime, 19 controlled process exits per runtime, 30 two-driver cases and 500 generated ordered subsets. The first workload version used 32 rows per message. Grouping and checked row reuse came later.
 
-[Wire examples](interop.json) record structural and runtime verdicts separately. Of 242 cases, 106 have valid shape and fail the semantic check. Eleven canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises all 40 exported schemas on the same corpus, including the batch identity, nonce and answer checks. A separate reader evaluates interval ordering, placement, parent and child relations and counts on 39 structurally admissible examples. It does not implement every application policy. The transfer replay independently checks session bytes, the previous row references, an erasure schedule, the reconstructed page and both image digests. The [API inventory](api.json) includes all 52 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. An earlier Node 20.20.2 run imported every entry at that revision and passed the compiled starter's 57 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
+[Wire examples](interop.json) record structural and runtime verdicts separately. Of 275 cases, 111 have valid shape and fail the semantic check. Thirteen canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises all 43 exported schemas on the same corpus, including the batch identity, nonce and answer checks. It also verifies the binding of 17 [meter](meter.md) requests and replies. A separate reader evaluates interval ordering, placement, parent and child relations and counts on 39 structurally admissible examples. It does not implement every application policy. The transfer replay independently checks session bytes, the previous row references, an erasure schedule, the reconstructed page and both image digests. The [API inventory](api.json) includes all 56 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. An earlier Node 20.20.2 run imported every entry at that revision and passed the compiled starter's 57 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
 
 ### Pull consumers
 
@@ -967,6 +967,40 @@ python3 -IBS scripts/sdk-attachment-evidence.py --service "$run/worker.json"
 
 The Worker exercise uses Miniflare on one host. It does not model deployed memory or subrequest ceilings, long-lived credential renewal, regional latency, scan quality, live quota, cost or sustainable throughput. The test intentionally drives many windows in one request. A deployment should budget each window and resume under fresh authority. Local storage and the emulator use resources outside the product isolate. The client counting test and full storage test answer different questions.
 
+## Did this charge commit?
+
+The [meter experiments](experiments.md) separate four questions. Can observation spend money? Can a total prove which step committed? How much work does a lookup take? When can reads start under the default quotas? All balances here are synthetic. No trial uses payment credentials or contacts a payment service.
+
+**Observe without resubmitting.** On `3964597` the new inspection route returned 404. The old usage route returned 402 for a request with no funds, 201 for the same key after local funding and 200 for a replay after acceptance. Idempotency protects the committed debit. A second submission can still be the first successful write. The installed [meter](meter.md) exercise discards a seven-row report's reply, restores the saved plan and finds one debit of 700 micros with one observation. Run it with `node checks/sdk-meter-guide.mjs field-notes` in the kit.
+
+**Distinguish receipts.** The independent workbench enumerated 46,080 small histories of two captures, a repeated or changed request, a release, an expiry sweep and an observation. The observation matched in 12,384, conflicted in 4,128 and found no record yet in 29,568. In 2,736 the operation committed later. In 1,536 the total already equalled the requested amount even though that key had no receipt. The study describes sequential possibilities. It assigns no probabilities.
+
+The [resident](residents.md) tests interrupt the host in each durable phase. An unresolved provider call or debit stays with a recovery owner. Separately, `e2e/test/sdk-meter.test.ts` runs a product and Billing in two local Workers using D1. Two products install in two workspaces. Their 24 concurrent usage submissions yield four usage entries. Each installation then captures the same price twice with different keys and loses the second reply. Inspection after release finds eight distinct captures. Each wallet starts at 12,000 micros, ends at 7,400 with zero held and has eight request records. This exercises the grant and wallet paths with a local issuer. Provider and wallet commits remain independent.
+
+**Measure the lookup.** The [SQLite run](evidence/meter-sql.json) used the Billing migrations and the service's point queries. Each synthetic job contributes one usage debit, a hold and a partial capture. At each of six sizes per layout, the sample includes the first job in every occupied app and workspace pair and up to 33 evenly spaced jobs. Across 137,849 sampled jobs and 1,516,339 point queries, an absent request took 14 virtual machine instructions. A match or conflict took 19, a ledger lookup 31 and a hold lookup 32. All three primary indexes reached four levels at a million jobs. Instruction counts omit work inside each instruction. They are specific to SQLite 3.53.1 and these queries.
+
+| One million jobs | Apps installed across workspaces | Busiest app in one workspace | Busiest workspace | Ledger pages for that workspace | Database bytes |
+|---|---:|---:|---:|---:|---:|
+| One app and workspace | 1 | 1,000,000 | 1,000,000 | 6,001 | 1,467,305,984 |
+| Half in one, rest spread | 32,761 | 500,000 | 500,000 | 3,001 | 1,429,209,088 |
+| Eight apps across 4,096 | 32,768 | 31 | 245 | 2 | 1,411,969,024 |
+
+A matching usage read retrieves the request and entry. A capture also retrieves the current hold. The 500-line ledger pages require other permission and omit the key even after a full walk. All layouts use one local database. Neither store latency nor the throughput of writes to a single wallet follows from the query plans.
+
+**Calculate admission separately.** The installed limiter on [Node 22](evidence/meter-load-node22.json) and [Node 24](evidence/meter-load-node24.json) admitted 4,023,596 reads apiece in 28 simulated schedules. Eleven separate controls tried the first refill one millisecond early and were refused. Let `P` be the peak reads per app within a workspace and `W` the peak per workspace. For full initial buckets the last admission cannot precede `max(0, (P − 300) × 200, (W − 600) × 100)` milliseconds. The schedules reach this bound in all tested layouts.
+
+One million observations for one app in one workspace need at least 55 h 32 m 20 s under these limits. Both the half-concentrated case and eight balanced apps in a single workspace take at least 27 h 45 m 40 s. The even spread fits the initial allowances. These are simulated admission times assuming healthy counters, no competing traffic and immediate service. No deployment should issue an unbounded burst. Respect the actual retry delay, bound concurrency and measure the store.
+
+From `platform/` with `KIT` pointing at an installed kit, allow at least 3 GiB of temporary disk. The generator reads application migrations from the repository. In the kit, use `checks/` for the admission replay and the verifier. Calling the verifier with no argument checks the saved database and admission reports.
+
+```sh
+run=$(mktemp -d)
+python3 -IBS scripts/sdk-meter-sql.py >"$run/meter.json"
+python3 -IBS scripts/sdk-meter-evidence.py "$run/meter.json"
+node scripts/sdk-meter-load.mjs "$KIT/field-notes" >"$run/reads.json"
+python3 -IBS scripts/sdk-meter-evidence.py --admission "$run/reads.json"
+```
+
 ## A fresh assignment under three limits
 
 [Gate demand](demand.md) describes a simultaneous snapshot on interchangeable gates. One small reference used two workspaces, two cells and unresolved requests. Seven labels distinguish an unknown identity, two known workspaces without a cell and four complete pairs. Take every multiset through seven units and every triple of total, workspace and cell limits from the ranges 1–4, 1–3 and 1–3 respectively.
@@ -1084,7 +1118,7 @@ bash scripts/sdk-alarms.sh > alarms.json
 bash scripts/sdk-owners.sh > owners.json
 ```
 
-`pnpm sdk:check` rebuilds the packages, checks the 40 schemas, both API inventories, Python profile, base Python tests, wire examples and independent vectors and recalculates the retained [summary](evidence/summary.json). It does not rerun the billion or the load tests. For an additional independent structural check install `jsonschema==4.26.0` in a Python environment, then run `python3 -IB scripts/sdk-schema-interop.py`. Pass a kit directory as the final argument to check the extracted files.
+`pnpm sdk:check` rebuilds the packages, checks the 43 schemas, both API inventories, Python profile, base Python tests, wire examples and independent vectors and recalculates the retained [summary](evidence/summary.json). It does not rerun the billion or the load tests. For an additional independent structural check install `jsonschema==4.26.0` in a Python environment, then run `python3 -IB scripts/sdk-schema-interop.py`. Pass a kit directory as the final argument to check the extracted files.
 
 Use an otherwise idle host for comparisons. The independent census uses a little-endian machine and a C++17 compiler. Budget at least 1 GiB for the full SDK census, additional space for package builds and enough local storage for temporary databases. Keep each output separate.
 

@@ -1,6 +1,6 @@
 # Admetos application SDK
 
-**Architecture v1.22 · SDK preview 0.9.0 · 27 December 2026**
+**Architecture v1.23 · SDK preview 0.9.0 · 27 December 2026**
 
 An app owns a product decision, its records and its tools. Admetos supplies the workspace, identities, installation, gateway, policy, shared object names and event bus. A person and an authorized agent can use the same tool. Each uses their own identity and permissions.
 
@@ -13,6 +13,7 @@ An app owns a product decision, its records and its tools. Admetos supplies the 
 | Compare a hand-written server with an SDK build | [Review an existing server](adoption.md) |
 | Give a model one field from a verified record | [Bound an agent read](residents.md) |
 | Build an app, connect an agent or generate another project | [Quickstart](quickstart.md) · [Try a local agent](local.md) · [Kit instructions](kit.md) |
+| Price a report or resolve a lost agent charge | [Check the exact receipt](meter.md) |
 | Attach a photo, resume a transfer or serve a reviewed version | [Use the app's Drive space](attachments.md) |
 | Sign people in, authorize a form or handle Accounts logout | [Sign in on the web](web.md) |
 | Call selected tools from Python or check a lost reply across languages | [Python agent](python.md) · [Python surface](python-api.json) |
@@ -83,6 +84,7 @@ The three npm packages and the Python caller share one preview version. JavaScri
 |---|---|
 | `admetos_agent` in Python | Typed agent client generated from a private release, host review, one terminal submission and a read-only recovery path |
 | `@admetos/contracts` | Shared types, runtime validators, manifest, scopes, actor and event schemas, tool policy, layout and receipts |
+| `@admetos/sdk/meter` | Installed backend usage, reservations, partial captures and separate receipt inspection |
 | `@admetos/sdk/attachments` | Backend uploads and version-checked streaming in one installed product's Drive space |
 | `@admetos/sdk/reads` | Optional grouping at a single product owner for a common, read-only result |
 | `@admetos/sdk/app` | `defineApp`, inferred handlers, discovery, `serveApp`, `routeApp`, principal verification and typed refusals |

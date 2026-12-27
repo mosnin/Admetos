@@ -1,6 +1,6 @@
 # Admetos application developer kit
 
-Preview 0.9.0 · Architecture v1.22 · 27 December 2026
+Preview 0.9.0 · Architecture v1.23 · 27 December 2026
 
 Use Node 22.24 or Node 24 and npm. Start in the extracted directory. Verify the files before editing them. Both projects work offline.
 
@@ -73,6 +73,8 @@ Run `npm run test:owners` for an on-disk example. Five notes move from one write
 Run `npm run test:ranges` to divide a shared home. In this fixture a person and an agent in separate workspaces use the same operation key. Check the receipts on two writers and again after [returning to one writer](contraction.md). From the kit root use `python3 -IBS checks/sdk-range-suite.py` for the small placement and migration tests. See `architecture/ranges.md` and `architecture/range-checks.md` for limits, platforms and larger replays.
 
 ## Attach a file
+
+Try [application metering](meter.md) with `node checks/sdk-meter-guide.mjs field-notes`. The example loses a reply and recovers one charge by reading the exact original request. It uses synthetic amounts and a private test service entirely inside the process. Run `python3 -IBS checks/sdk-meter-evidence.py` to check the index and workload observations.
 
 Use [product attachments](attachments.md) with the installed Field Notes dependencies. Run `node checks/sdk-attachment-guide.mjs field-notes` at the kit root to compile the examples, resume after a missing reply and check the version before serving. The fixture supplies local OAuth and Drive responses. `python3 -IBS checks/sdk-attachment-evidence.py` independently replays the archived counts and digests up to 5 GiB. Expect a full pass over several GiB of generated input. The guide also includes a smaller exercise.
 

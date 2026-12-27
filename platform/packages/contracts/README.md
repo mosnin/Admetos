@@ -4,6 +4,8 @@
 
 [Signed delivery setup](../../docs/sdk/v1/registration.md) uses `WebhookRequest`, `WebhookBinding`, `WebhookPreparation` and `WebhookStatus`. The preparation includes the one-time private key. Keep only the public binding in setup receipts. Installation references carry the exact Accounts id and generation.
 
+The `@admetos/contracts/meter` entry point validates [product metering](../../docs/sdk/v1/meter.md). Parse the request and reply, compare `meterBinding` and check `meterMatches`. For a refusal, compare the same binding and check `meterRefusalMatches` against the submitted action and HTTP status. An unrecognized or missing answer cannot authorize a new submission.
+
 The `@admetos/contracts/writer-transfer` entry point validates the [private transfer](../../docs/sdk/v1/transfer.md) plan, stop, frames and observations. A host must check the local file and read the authoritative decision to activate it. Keep these messages out of product and model traffic.
 
 ## Parse at the boundary

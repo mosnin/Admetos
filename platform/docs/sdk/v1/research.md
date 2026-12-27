@@ -223,6 +223,18 @@ A returned file and an upload acknowledgment answer different questions. A repea
 
 Three observations changed the implementation. A real empty object supplied a zero-length chunk before end of stream. Ignore a bounded run of empty chunks under the original deadline. A transport could keep sending after the caller canceled. Hold its place until the transport settles. A product can outlive one installation. Persist a managed ticket with the installation identity and revision, check a current product decision on each request and keep the report's reference conditional on the same reviewed version. An existing Drive ticket can still be used by its holder through expiry. Reconciliation is a product responsibility.
 
+## Can inspecting a report cause another debit?
+
+ADR 0017 and `docs/specs/billing.md` place each workspace's spending, held amounts and budget counters in one ledger service. We compared `apps/research/src/meter.ts`, `apps/candor/src/meter.ts`, `apps/connections/src/wallet.ts`, `packages/residents/src/{adapters,host,ledger}.ts` and the Billing route handlers, migrations, key lookup and transactions. Products use different pricing units and refusal handling. The resident reserves once, captures per model call and can reflect after the main work. Sharing those product decisions in a transport library would change their behavior.
+
+The ordinary usage endpoint can decline an operation and leave no idempotency row. Repeating the exact call after synthetic funding produced a new debit. Repeating it again returned the original result. A ledger list omits the request key. A current hold amount cannot distinguish equal partial captures. An open state can also persist past the reservation deadline until the next sweep.
+
+The [application meter](meter.md) observes the original request row with the same scope, route and fingerprint that Billing already records atomically. The current hold may change separately. A new request binding covers the exact question, including the actor, so consumers can check an answer before using it. The price remains a backend decision. The app receives only its own response without payment instructions or the remaining workspace balance.
+
+One more failure sits between the provider call and the confirmed charge. The resident host can return a failed wake to the queue when it recorded no effects. A provider might already have done the work. The optional adapter records the provider step before dispatch and the reported usage before capture. Recovery preserves uncertainty across both gaps and leaves the normal wallet adapter in place for existing deployments.
+
+The [measurements](verification.md) separate retrieval, admission and settlement. An indexed lookup visits a small path, but each request still consumes both the app and workspace read allowances. Moving unrelated product rows to other cells cannot make a single workspace's wallet independent. A future split would need its own escrow, transfer, expiry and recovery design, followed by independent conservation tests.
+
 ## External references and choices
 
 The sources below informed the profile. Conformance is measured against Admetos' own executable contracts. Using a design principle does not imply certification by its author.

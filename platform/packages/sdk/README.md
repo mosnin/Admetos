@@ -13,6 +13,7 @@ For a working app, start with the [Field Notes quickstart](../../docs/sdk/v1/qui
 | Import under `@admetos/sdk` | What to use |
 |---|---|
 | `/app` | Define the product contract once with `defineApp`. Install handlers with `serveApp`. Use `routeApp` for private owner bindings. |
+| `/meter` | [Charge for a report](../../docs/sdk/v1/meter.md) from an authorized backend. Save the request, submit once and inspect a lost reply separately. |
 | `/attachments` | [Add a product file](../../docs/sdk/v1/attachments.md) with `attachmentSpace`. Persist a private reservation, resume only missing parts and serve a reviewed version from the app's Drive space. |
 | `/reads` | [Read one busy job](../../docs/sdk/v1/reads.md) with `groupReads`. Share a common product observation across concurrent requests. Keep each caller's access checks independent. |
 | `/mcp` | Opt into [MCP 2026-07-28](../../docs/sdk/v1/mcp.md) with `mcp: mcp20260728`. The three handshake revisions remain the default. |

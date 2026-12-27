@@ -1,50 +1,8 @@
 // Compile and run three attachment examples against the private kit's installed declarations.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { join, resolve, sep } from "node:path";
-import { pathToFileURL } from "node:url";
+import { runBlocks } from "./sdk-guide-blocks.mjs";
 
-const root = resolve(process.argv[2]);
-const resolveLocal = createRequire(join(root, "package.json")).resolve;
-function module(name) {
-  const path = resolveLocal(name);
-  assert(path.startsWith(root + sep));
-  return path;
-}
-const imported = (file) => import(pathToFileURL(file));
-const temporary = mkdtempSync(join(tmpdir(), "attachment-guide-"));
-
-try {
-  const layout = ["../docs/sdk/v1/attachments.md", "../architecture/attachments.md"].map(
-    (s) => new URL(s, import.meta.url)
-  );
-  const source = readFileSync(
-    layout.find((u) => existsSync(u)),
-    "utf8"
-  );
-  const modules = [...source.matchAll(/^\x60{3}ts\r?\n([\s\S]+?)^\x60{3}\r?$/gm)].map((m) => m[1]);
-  assert.equal(modules.length, 3);
-  const files = join(temporary, "src");
-  mkdirSync(files);
-  symlinkSync(join(root, "node_modules"), join(temporary, "node_modules"), "dir");
-  writeFileSync(join(temporary, "package.json"), '{"private":true,"type":"module"}');
-  copyFileSync(join(root, "tsconfig.json"), join(temporary, "tsconfig.json"));
-  modules.forEach((block, i) => writeFileSync(join(files, i + ".ts"), block));
-  execFileSync(process.execPath, [module("typescript/bin/tsc"), "-p", "."], { cwd: temporary, stdio: "inherit" });
-
-  const output = (file) => imported(join(temporary, "dist", file + ".js"));
+await runBlocks("attachments", 3, async (output) => {
   const { filesFor } = await output("0");
   const { begin, next } = await output("1");
   const { download } = await output("2");
@@ -200,6 +158,4 @@ try {
   assert.equal(sent.length, before);
   assert(checks > 0);
   console.log("Compiled and ran three attachment examples. Recovered an accepted part and checked a withdrawn read.");
-} finally {
-  rmSync(temporary, { recursive: true, force: true });
-}
+});

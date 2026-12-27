@@ -37,7 +37,7 @@ sed -E 's|]\(([a-z0-9-]+\.md)\)|](architecture/\1)|g' docs/sdk/v1/kit.md > "$des
 cp -R schemas "$dest/schemas"
 cp -R docs/sdk/v1 "$dest/architecture"
 # Preserve cross-references when the versioned guide travels without the repository.
-for page in directory discovery ranges contraction portability versions range-checks shared approvals consumers protocol transfer; do
+for page in directory discovery ranges contraction portability versions range-checks shared approvals consumers protocol transfer meter; do
   sed 's|(../../../schemas/|(../schemas/|g' "docs/sdk/v1/$page.md" > "$dest/architecture/$page.md"
 done
 sed 's|(../sdk/v1/|(|g' docs/adr/0079-application-sdk.md > "$dest/architecture/decision.md"
@@ -45,6 +45,7 @@ sed 's|(../../adr/0079-application-sdk.md)|(decision.md)|g' docs/sdk/v1/README.m
 cp scripts/verify-kit.mjs "$dest/verify.mjs"
 mkdir -p "$dest/checks/tla"
 cp specs/tla/{*.cfg,*.tla,run.sh} "$dest/checks/tla/"
+cp scripts/sdk-guide-blocks.mjs scripts/sdk-meter-{guide.mjs,load.mjs,evidence.py} "$dest/checks/"
 cp scripts/sdk-attachment-{check.mjs,guide.mjs,evidence.py} "$dest/checks/"
 cp scripts/sdk-group-{read.mjs,guide.mjs,evidence.py} "$dest/checks/"
 cp scripts/sdk-transfer*.mjs scripts/sdk-transfer*.py "$dest/checks/"
