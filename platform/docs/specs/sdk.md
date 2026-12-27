@@ -65,10 +65,12 @@ const logout = await admetos.verifyLogoutToken(logoutToken);
 
 `@admetos/sdk/ratelimit` is the port the gateway, the bus and billing limit through (ADR 0023). `RateLimiter.take(scope, limits)` counts one request under every `{ key, max, windowSeconds }` or under none, and answers `{ ok: true }` or `{ ok: false, key, retryAfterSeconds }`; it rejects when it cannot answer, and the caller decides whether that fails open or closed. Each limit is a token bucket: `max` at once, refilled at `max` per window. Keys must be whole on their own (an adapter may ignore `scope`) and never hold a secret.
 
-- `memoryLimiter({ now? })`: one process's counters, for tests and local runs.
+- `memoryLimiter({ now?, maxKeys? })` keeps process-local counters for tests and local runs.
 - `durableObjectLimiter(namespace, { timeoutMs? })`: one Durable Object per scope, with a deadline (default 1 s). The Worker re-exports `RateLimitCounter` and binds it.
 - `tierFor(policy, class, orgId)` and `parseOrgOverrides(json, classes)`: per-class caps per principal and per org, with per-org overrides from configuration.
 - `addressBucket(ip)`: the bucket an unauthenticated caller counts in, an IPv4 address as is and an IPv6 address by its /64.
+
+The [preview counter rules](../sdk/v1/protocol.md) retain all active keys. A decision with one through eight limits must fit every named bucket and have room for every distinct key. Storage pressure waits for the required unrequested keys to refill. The first absent or refilled requested key names that wait. A quota wins an exact tie. A table too small for the batch, conflicting settings for the same key and an invalid limit are configuration errors. The default bound is 50,000 keys per table. Keep a shared decision on one owner through partition changes. See [operations](../sdk/v1/operations.md) for outage and restart behavior.
 
 ## Product files
 

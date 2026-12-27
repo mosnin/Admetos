@@ -235,6 +235,14 @@ One more failure sits between the provider call and the confirmed charge. The re
 
 The [measurements](verification.md) separate retrieval, admission and settlement. An indexed lookup visits a small path, but each request still consumes both the app and workspace read allowances. Moving unrelated product rows to other cells cannot make a single workspace's wallet independent. A future split would need its own escrow, transfer, expiry and recovery design, followed by independent conservation tests.
 
+## What must stay together when an owner splits?
+
+ADR 0023 places an authenticated request's principal and workspace limits on the same authority. ADR 0062 standardizes refusals across products. We compared the [SDK port](protocol.md), the gateway, Events, Billing and the conformance checks. A product may place records in separate cells and still need one shared decision before fan-out. Creating a new counter per record owner changes the effective workspace allowance.
+
+Two independent effects appeared in `packages/sdk/src/ratelimit.ts`. Adding a fractional refill time directly to an epoch-sized value lost precision. Scanning the table and deleting its oldest entry could discard a live obligation. Checking a pair near the bound could leave the table over capacity. The [controls](verification.md) reproduce both classes of failure.
+
+Keep one rational deadline per active key at a fixed rate. Represent it as the next whole millisecond minus a fraction, whose denominator is the rate. A min-heap orders deadlines and a key map locates an existing entry. A decision for at most eight limits can inspect the earliest eight deadlines to find all needed unrequested keys. Every requested key already present reduces the required number of replacements by one. Waiting for space avoids granting a second burst to a displaced caller. Separate measurements price memory, active-key updates and a large replacement.
+
 ## External references and choices
 
 The sources below informed the profile. Conformance is measured against Admetos' own executable contracts. Using a design principle does not imply certification by its author.

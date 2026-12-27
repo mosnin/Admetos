@@ -1,6 +1,6 @@
 # 0079 Application SDK, ordered records and stable placement
 
-**Proposed on 26 December 2026.** Amended 27 December. Design [v1.23](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
+**Proposed on 26 December 2026.** Amended 27 December. Design [v1.24](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
 
 ## Context
 
@@ -71,8 +71,11 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 
 40. **Observe the exact debit separately from the authority to spend.** Use [application metering](../sdk/v1/meter.md) behind the installed product. ADR 0017 keeps the wallet, windows and ledger together. Preserve the existing key, route and parsed body. A keyed operation can be present, absent at read time or in conflict. Match the entry even when the hold later changes. A release only describes the current reservation. A resident can checkpoint paid calls and preserve an unresolved turn without redispatching work or racing its capture with a release. Keep the old adapters available. No product split, extra token or agent identity adds wallet capacity.
 
+41. **Keep a shared rate decision together.** A caller's limit and the workspace limit in ADR 0023 live under one authority through a record subdivision. In the preview, [local counters](../sdk/v1/protocol.md) keep an exact fractional deadline at a fixed rate. When the table fills, wait for reusable places. Never evict active work to make another request fit. The [operator](../sdk/v1/operations.md) still chooses placement, outage policy and restart behavior.
+
 ## Alternatives considered
 
+- Scanning all deadlines on every full-table decision made the cost of updating a busy app grow with unrelated keys. Dropping the oldest entry could also forget live work. A heap with one position per key costs more memory. It can find the necessary places by inspecting at most eight earliest candidates.
 - Listing an organization's ledger would require a broader scope and still omit the request key. Using the write route as a probe can debit after a refusal or delayed delivery. A separate inspection under the same product identity preserves the existing wallet transaction.
 
 - A new identity, authorization system or agent runtime would duplicate an existing authority and create different paths for first- and third-party products.

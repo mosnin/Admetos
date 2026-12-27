@@ -1,6 +1,6 @@
 # Admetos application SDK
 
-**Architecture v1.23 · SDK preview 0.9.0 · 27 December 2026**
+**Architecture v1.24 · SDK preview 0.9.0 · 27 December 2026**
 
 An app owns a product decision, its records and its tools. Admetos supplies the workspace, identities, installation, gateway, policy, shared object names and event bus. A person and an authorized agent can use the same tool. Each uses their own identity and permissions.
 
@@ -74,6 +74,8 @@ When two versions use different prefix groups, [place work during a rollout](gat
 
 Prefix groups stop at one home. A private [ordered partition](ranges.md) can distinguish exact records there. In the same census, an operator with 4,096 positions could cap the busiest at 244,141 records. A separate test used the 104 records at the fullest home to exercise seven real SQLite subdivisions, preserving every receipt across the move. [The evidence](verification.md) separates this address census from local SQLite performance, service capacity and production assumptions.
 
+Keep limits on a different boundary. A workspace counter stays with one authority even after the records it protects split across many writers. The local [pressure comparison](verification.md) followed repeated and new keys through a full table, with an independent check of a million decisions. A quota bounds admission. A wallet or a durable receipt still needs its own record of what happened.
+
 A record that stays busy on its own needs a product decision. For a common job status, [one capture](reads.md) can serve independently admitted people and agents. In a controlled burst of 128 calls for one job the server loaded four rows. It still made 256 permission decisions. With distinct jobs it saved no loads. A change to a single ordered record still goes to one writer.
 
 ## What ships
@@ -84,6 +86,7 @@ The three npm packages and the Python caller share one preview version. JavaScri
 |---|---|
 | `admetos_agent` in Python | Typed agent client generated from a private release, host review, one terminal submission and a read-only recovery path |
 | `@admetos/contracts` | Shared types, runtime validators, manifest, scopes, actor and event schemas, tool policy, layout and receipts |
+| `@admetos/sdk/ratelimit` | One [shared decision](protocol.md) for a person or agent and the workspace. Review [capacity and restart](operations.md) before scaling. |
 | `@admetos/sdk/meter` | Installed backend usage, reservations, partial captures and separate receipt inspection |
 | `@admetos/sdk/attachments` | Backend uploads and version-checked streaming in one installed product's Drive space |
 | `@admetos/sdk/reads` | Optional grouping at a single product owner for a common, read-only result |

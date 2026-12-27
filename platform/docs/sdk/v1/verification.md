@@ -1001,6 +1001,49 @@ node scripts/sdk-meter-load.mjs "$KIT/field-notes" >"$run/reads.json"
 python3 -IBS scripts/sdk-meter-evidence.py --admission "$run/reads.json"
 ```
 
+## Can the authority retain every live counter?
+
+The [earlier build](evidence/counter-prior-node22.json) used a single floating point timestamp per key. At midnight UTC on 27 December 2026, a full bucket for 17 calls per minute admitted 16. With a one-second window configured for 999,999 it admitted 1,024,000. The same tests in [Node 24](evidence/counter-prior-node24.json) agreed. Of 156 combinations of origin, maximum and window, 73 differed from exact burst or refill behavior.
+
+**Count a fixed rate exactly.** Represent an outstanding deadline as `ready − spare / max` milliseconds. Keep `ready` integral and `0 ≤ spare < max`. After the bucket fully refills, start at the current millisecond with zero spare. One charge adds `windowMs / max`. Divide `windowMs − spare` by `max`, add the ceiling of that quotient to the whole deadline and carry the unused fraction forward. All products in a fraction comparison stay below one trillion. Compare the obligations before rounding the longest wait up to seconds. Policy changes are addressed in [versions](versions.md).
+
+**Retain live entries.** In a two-place table, the earlier code could accept A and then B and C together. It could also accept A and B, forget A when C arrived, then accept A a second time before any refill. Each batch here uses one or two of A, B and C with one credit per key.
+
+| All 7,776 five-batch histories at one instant | Earlier | Revised |
+|---|---:|---:|
+| Exceeded capacity | 1,215 | 0 |
+| Lost a live key | 2,811 | 0 |
+| Accepted a repeat | 627 | 0 |
+
+The histories overlap. The [current Node 22](evidence/counter-node22.json) and [Node 24](evidence/counter-node24.json) packages also matched all 156 bursts, admitting 13,928,670 initial calls each. A separate model of four keys, two shared allowances and a change in rate reached 5,151 states over capacities 1, 2, 3, 4 and 8. The SDK matched all 64,935 decisions, including 5,722 with insufficient space. Each decision ran with and without explicit cleanup. A refusal was repeated one millisecond before eligibility and at the first eligible millisecond. The independent reader advances whole states and checks the earliest admissible time without the index.
+
+A mixed [Node 22](evidence/counter-trace-node22.json) and [Node 24](evidence/counter-trace-node24.json) replay used an independent integer balance per key and sorted all unrequested obligations. On each runtime 94,127 of 1,048,576 decisions succeeded. A quota set the wait for 314,001 and table capacity set it for 640,448. A calendar clock with automatic cleanup and a relative clock with explicit cleanup agreed on every answer and delay. All 28 earlier [meter schedules](meter.md) also matched byte for byte on the corresponding runtimes.
+
+**Measure the work.** Each named entry has a map lookup and an indexed heap position. For a batch of `b` distinct keys needing `k` places, at most `b − k` requested keys can be in the table. Examining the earliest `b` deadlines suffices to find `k` unrequested ones. The search keeps at most nine candidate positions. Normal admission removes at most eight idle entries and advances at most eight counters. An explicit `sweep` can clear the entire idle population.
+
+The repository probes count reads, writes and deletions of numeric heap positions, excluding JavaScript map costs, allocation and garbage collection. At capacity `C` a conservative bound for one request is `96 + 16 × (5 × ceil(log₂ C) + 8)`. The initial candidates take at most 64 reads. Each of 16 changes follows at most one heap path. A downward step uses at most four reads and one write. The rest covers the endpoints and checks for idle roots. The [Node 22](evidence/counter-index-node22.json) and [Node 24](evidence/counter-index-node24.json) probes matched at seven sizes from eight through 262,144 places. At 50,000 the largest measured request used 641 accesses against a bound of 1,504. Refusals used at most 64 reads and zero writes.
+
+| Three local trials with 50,000 places | Retained heap after filling, median MiB | CPU for 512 existing pairs, median ms | CPU for 6,250 eight-key replacements, median ms |
+|---|---:|---:|---:|
+| [Earlier Node 22](evidence/counter-prior-load-node22.json) | 4.04 | 373.54 | 91.89 |
+| [Revised Node 22](evidence/counter-load-node22.json) | 7.49 | 5.41 | 144.96 |
+| [Earlier Node 24](evidence/counter-prior-load-node24.json) | 4.05 | 479.34 | 101.85 |
+| [Revised Node 24](evidence/counter-load-node24.json) | 7.51 | 2.50 | 188.99 |
+
+The index costs space and makes full replacement slower. The earlier table could drop a live key during existing updates and peak at 50,001 in this test. The revised table retained 50,000 entries through a million additional two-key requests for new places at the same time. Each received a wait. The table could replace every entry after expiry. Heap deltas follow forced collections. CPU includes local request construction. These short samples do not measure Worker throughput, network delay or a process memory ceiling.
+
+`e2e/test/sdk-counter.test.ts` sent concurrent requests through a local Worker and a Durable Object. The agent took 17, a person could still use the three remaining shared places, and a second workspace had its own full allowance. A fresh runtime restored the initial burst. Use the [operating guidance](operations.md) before relying on a deployment.
+
+Run these checks from the installed kit. The third command compares long mixed traces. The load run uses explicit garbage collection. The index probe depends on private fields and runs only as `node scripts/sdk-counter-index.mjs` in the built platform repository.
+
+```sh
+node checks/sdk-counter-guide.mjs field-notes
+node checks/sdk-counter.mjs field-notes > counter.json
+node checks/sdk-counter-trace.mjs field-notes > trace.json
+node --expose-gc checks/sdk-counter-load.mjs field-notes > load.json
+python3 -IBS checks/sdk-counter-evidence.py counter.json trace.json load.json
+```
+
 ## A fresh assignment under three limits
 
 [Gate demand](demand.md) describes a simultaneous snapshot on interchangeable gates. One small reference used two workspaces, two cells and unresolved requests. Seven labels distinguish an unknown identity, two known workspaces without a cell and four complete pairs. Take every multiset through seven units and every triple of total, workspace and cell limits from the ranges 1–4, 1–3 and 1–3 respectively.

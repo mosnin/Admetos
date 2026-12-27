@@ -1,6 +1,6 @@
 # Admetos application developer kit
 
-Preview 0.9.0 · Architecture v1.23 · 27 December 2026
+Preview 0.9.0 · Architecture v1.24 · 27 December 2026
 
 Use Node 22.24 or Node 24 and npm. Start in the extracted directory. Verify the files before editing them. Both projects work offline.
 
@@ -71,6 +71,8 @@ For a private Workers deployment, `field-notes/src/owner.ts` connects the typed 
 Run `npm run test:owners` for an on-disk example. Five notes move from one writer to two within a temporary directory. The test uses the built-in SQLite driver. It checks person and agent access, recovers the five receipts and refuses the old writer. Four prepared receipts retire while the ordinary one and all five queued events survive. The final check [imports five notes into a different workspace](portability.md), grants access separately and confirms that old receipts stayed behind. See `architecture/owners.md` for the operating limits.
 
 Run `npm run test:ranges` to divide a shared home. In this fixture a person and an agent in separate workspaces use the same operation key. Check the receipts on two writers and again after [returning to one writer](contraction.md). From the kit root use `python3 -IBS checks/sdk-range-suite.py` for the small placement and migration tests. See `architecture/ranges.md` and `architecture/range-checks.md` for limits, platforms and larger replays.
+
+From the kit root run `node checks/sdk-counter-guide.mjs field-notes` to share one workspace allowance between a person and an agent. Check the retained [capacity measurements](verification.md) with `python3 -IBS checks/sdk-counter-evidence.py`.
 
 ## Attach a file
 

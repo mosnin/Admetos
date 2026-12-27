@@ -8,6 +8,8 @@ Use this for a rehearsal on a trusted, closed observation. A gate could sit at a
 
 When a rollout mixes prefix layouts or some units must stay on one side, use [two admission pools](gate-pair.md) to review the attainable assignments and any conflict.
 
+Concurrency and rate answer different questions. A short request releases its gate when it finishes. Its share of a rate allowance refills over time. A workspace can have many free gates while waiting for a shared allowance. Check the [same principal and workspace together](protocol.md) before distributing admitted work. Use [charge observations](meter.md) to compare how concentration affects the earliest start time.
+
 ## Six requests on two gates
 
 Each gate can accept three requests in total, two from any workspace and two in any cell. A0 means workspace A, cell 0. The batch arrives in pairs of A0, A1 and B0.
