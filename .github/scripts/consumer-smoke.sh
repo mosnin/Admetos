@@ -60,6 +60,9 @@ for (const part of ["contracts", "sdk", "conformance"]) {
 console.log("Resolved", index, "published entry points");
 JS
 node "$guide/../../../e2e/scripts/sdk-size.mjs" "$work/consumer"
+# Real MCP gateway bundled against the installed client. All directory and product transports are local.
+node "$guide/../../../e2e/scripts/sdk-discovery.mjs" "$work/consumer" > "$work/discovery.json"
+cmp "$guide/evidence/discovery.json" "$work/discovery.json"
 npx --no-install tsc -p .
 node --experimental-strip-types index.ts
 
@@ -105,7 +108,7 @@ JS
 node --input-type=module - "$guide" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-for (const [name, count] of [["quickstart", 6], ["geometry", 5], ["fleet", 3], ["operations", 2], ["owners", 3]]) {
+for (const [name, count] of [["quickstart", 6], ["discovery", 3], ["geometry", 5], ["fleet", 3], ["operations", 2], ["owners", 3]]) {
   const doc = readFileSync(process.argv[2] + "/" + name + ".md", "utf8");
   const examples = [...doc.matchAll(/^```ts\n([\s\S]*?)^```$/gm)];
   assert(examples.length >= count, "Missing examples in " + name);

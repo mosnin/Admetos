@@ -9,6 +9,7 @@ An app owns a product decision, its records and its tools. Admetos supplies the 
 | If you need to… | Open |
 |---|---|
 | Build an app, connect an agent or generate another project | [Quickstart](quickstart.md) · [Kit instructions](kit.md) |
+| Find an installed tool or check a reviewed agent workflow | [Workspace discovery](discovery.md) |
 | Implement the protocol in another runtime | [Application protocol](protocol.md) · [API inventory](api.json) |
 | Size a deployment or change its grouping | [Geometry and capacity](geometry.md) · [Fleet budgets](fleet.md) · [Physical owners](owners.md) |
 | Prepare a pilot or diagnose an incident | [Operations](operations.md) |
@@ -58,6 +59,7 @@ All three packages are versioned together. JavaScript and TypeScript consumers c
 | `@admetos/contracts` | Shared types, runtime validators, manifest, scopes, actor and event schemas, tool policy, layout and receipts |
 | `@admetos/sdk/app` | `defineApp`, inferred handlers, discovery, `serveApp`, `routeApp`, principal verification and typed refusals |
 | `@admetos/sdk/gateway` | Workspace discovery, typed and dynamic calls, approvals, outcome and trace handling |
+| `@admetos/sdk/discovery` | Browse installed products, search within one app, describe one tool or compare a selected set against a local contract |
 | `@admetos/sdk/agent` | `openAgentTurn` with a pinned identity, selected tools, host review, a call limit and one possible record submission |
 | `@admetos/sdk/signin` | Confidential web authorization code flow, PKCE, browser binding and token verification |
 | `@admetos/sdk/lifecycle` | Installation lifetimes, bounded installation observations, optional partitioned membership, explicit enrollment and verified withdrawal |

@@ -61,7 +61,7 @@
   "compatibility": {
     "declarations": 1373,
     "duplicateInstallControls": 9,
-    "observations": 51,
+    "observations": 52,
     "previousEntries": 20,
     "runtime": 1122
   },
@@ -89,6 +89,43 @@
     "fullReplicas": 640000,
     "lookups": 40000,
     "memberships": 10000
+  },
+  "discovery": {
+    "directAdapterReads": 2,
+    "first": {
+      "all": {
+        "catalogEntries": 5376,
+        "products": 256,
+        "requests": 21
+      },
+      "compare": {
+        "catalogEntries": 2,
+        "products": 1,
+        "requests": 2
+      },
+      "describe": {
+        "catalogEntries": 1,
+        "products": 1,
+        "requests": 1
+      },
+      "installed": {
+        "catalogEntries": 256,
+        "products": 0,
+        "requests": 1
+      },
+      "page": {
+        "catalogEntries": 1,
+        "products": 1,
+        "requests": 1
+      },
+      "search": {
+        "catalogEntries": 1,
+        "products": 1,
+        "requests": 1
+      }
+    },
+    "fullListAdapterReads": 9,
+    "installed": 256
   },
   "evidenceVersion": 1,
   "fleet": {
@@ -164,9 +201,10 @@
     "reports": 4096
   },
   "offlineBundleBytes": {
-    "agent": 521387,
+    "agent": 528231,
     "app": 572361,
-    "gateway": 491120,
+    "discovery": 499148,
+    "gateway": 494335,
     "home": 748,
     "routing": 6808
   },

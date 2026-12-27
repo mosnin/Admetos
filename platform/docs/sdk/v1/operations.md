@@ -37,6 +37,15 @@ The SQLite implementation stores rows in `admetos_sdk_v1` with a partial index o
 7. **Exercise the service.** Save as a person and an agent, lose the reply, look up the receipt after restart, redeliver the event, remove a member, withdraw an agent, erase a test person, remove and reinstall the app, then restore from a backup in isolation. Verify the old credentials, receipts, subscriptions and private bindings cannot resume work.
 8. **Set a go/no-go rule.** Require successful packed-consumer tests, critical service drills, a reviewed rollback path, production-representative measurements and explicit operator approval for the chosen traffic ceiling. Halt expansion on an authority gap, duplicate effect, recovery discrepancy or exhausted error budget.
 
+### Roll out workspace discovery
+
+1. Confirm the migration history on the target branch. `apps/accounts/migrations/0019_mcp_catalog.sql` adds an index on registered software and application type. The launch branch also has `0018_platform_access.sql`. Follow the service's normal migration order. Review D1 index-build cost and the maintenance window separately. The local tests use SQLite.
+2. Apply the index before relying on lookup cost. Existing readers can use it. Deploy the Accounts reader and compare the complete inventory with known active grants, including a product beyond position 100. As both a person and a separately enrolled agent, check that `GET /mcp/apps?app=<id>` gives exactly the matching subset. Include an installation just withdrawn.
+3. Deploy the gateway. Check full discovery, an ordinary description and a [page comparison](discovery.md) through the same route. Verify the capability on each running version before requiring it. Check that current policy can refuse an action even when the cached description matches.
+4. Enable page checks on one reviewed workflow. Monitor call limits, setup duration, descriptor mismatches, unsupported peers and incomplete lists. The gateway can reuse a downstream list for 30 seconds. A full inventory still returns all visible products and makes no snapshot guarantee across chunks.
+
+To roll back, pause workflows requiring the extension before removing gateway support. Keep checks in place when they guard an operation. An intentional switch to individual descriptions requires review of mixed releases. Returning to an older Accounts reader can hide later installations again. The added index can stay during a code rollback.
+
 ## A bounded maintenance pass
 
 The following checked example uses the same store for the example login and application. In a real deployment perform each step on its actual owner. The host controls the deadline, logs, alarm and periodic fallback scan. Ensure control cleanup can still run during bus outages.

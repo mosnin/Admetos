@@ -646,7 +646,45 @@ def fleet():
                 excess={k: v[1]["rolling"]["excessCells"] for k, v in cases.items()})
 
 
-def compatibility(name="compatibility-fleet", additions=25, canonical=9, paths=37):
+def discovery():
+    sizes = (1, 63, 64, 65, 99, 100, 101, 256)
+    routes = ("all", "installed", "search", "describe", "compare", "page")
+    for control in (True, False):
+        suffix = "-control" if control else ""
+        directory = load("directory" + suffix)
+        check([r["size"] for r in directory["samples"]] == list(sizes), "directory samples")
+        for row in directory["samples"]:
+            n = row["size"]
+            count = min(n, 100) if control else n
+            full = dict(many=1, one=2 * count) if control else dict(many=n // 64 + 1 + (n+63) // 64, one=0)
+            check(row == dict(size=n, returned=count, includesLast=n == count, full=full, direct=dict(one=2, many=0)),
+                  "catalog database reads")
+        plans = directory["plans"]
+        check("appInstallation_organizationId_appId_uidx" in plans["grants"][0], "installation index")
+        check(("SCAN oauthClient" if control else "oauthClient_softwareId_applicationType_idx") in plans["clients"][0],
+              "registration lookup")
+        gateway = load("discovery" + suffix)
+        observations = gateway.pop("observations")
+        check(gateway == dict(experiment=1, core=9, page=100, toolsPerProduct=8), "gateway discovery inputs")
+        check([(o["size"], o["route"]) for o in observations] == list(product([1, 32, 256], routes)), "route coverage")
+        for o in observations:
+            route, n = o["route"], o["size"]
+            pages = (9 + 8*n + 99) // 100
+            requests = pages if route == "all" else 2 if route == "compare" else 1
+            returned = n if control or route in ("all", "installed") else 1
+            for visit in ("first", "repeat"):
+                apps = 0 if visit == "repeat" or route == "installed" else n if route == "all" else 1
+                check(o[visit] == dict(requests=requests, catalogs=requests, catalogEntries=returned*requests,
+                                       exchanges=apps, initializations=apps, notifications=apps, lists=apps,
+                                       calls=0, products=apps), "discovery " + visit + " " + route)
+    final = directory["samples"][-1]
+    return dict(installed=final["size"], fullListAdapterReads=sum(final["full"].values()),
+                directAdapterReads=sum(final["direct"].values()),
+                first={o["route"]: {key: o["first"][key] for key in ("requests", "catalogEntries", "products")}
+                       for o in observations if o["size"] == final["size"]})
+
+
+def compatibility(name="compatibility-discovery", additions=29, canonical=10, paths=38):
     r = load(name)
     trio = ["@admetos/" + name for name in ("contracts", "sdk", "conformance")]
     check(r["experiment"] == 1 and (r["compiler"], r["node"]) == ("5.9.3", "v22.24.0"), "comparison tools")
@@ -678,8 +716,9 @@ def compatibility(name="compatibility-fleet", additions=25, canonical=9, paths=3
     check(len(r["controls"]) == len(identities) and
           {name for entry, name, issues in r["controls"] if entry in prior and issues} == identities,
           "separate installations")
-    check(r["changedDeclarations"] == [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]],
-          "changed declarations")
+    # The earlier builds reordered enum properties in declarations for two event maps.
+    changes = [] if name == "compatibility-discovery" else [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]]
+    check(r["changedDeclarations"] == changes, "changed declarations")
     check(r["examples"] == dict(urn=11, hash=8, canonical=canonical, manifest=2, event=2, trace=5, publish=14),
           "observations")
     return dict(previousEntries=len(prior), declarations=total["declarations"], runtime=total["runtime"],
@@ -688,11 +727,14 @@ def compatibility(name="compatibility-fleet", additions=25, canonical=9, paths=3
 
 def bundles():
     final = {}
-    for name in ("bundles", "bundles-offline", "bundles-compact", "bundles-position", "bundles-review", "bundles-fleet"):
+    for name in ("bundles", "bundles-offline", "bundles-compact", "bundles-position", "bundles-review", "bundles-fleet", "bundles-discovery"):
         r = load(name)
         check((r["esbuild"], r["platform"], r["target"]) == ("0.28.2", "browser", "es2022"), "bundle toolchain")
         rows = {row["name"]: row for row in r["results"]}
-        check(set(rows) == {"home", "routing", "app", "agent", "gateway"} and len(r["results"]) == 5, "bundle set")
+        expected = {"home", "routing", "app", "agent", "gateway"}
+        if name == "bundles-discovery":
+            expected.add("discovery")
+        check(set(rows) == expected and len(r["results"]) == len(expected), "bundle set")
         for key, row in rows.items():
             check(0 < row["gzipBytes"] < row["minifiedBytes"] <= row["ceiling"], "bundle size")
             check(row["sources"] > row["nonAdmetosSources"] >= 0, "bundle composition")
@@ -711,17 +753,18 @@ def main():
     compatibility("compatibility-position", 22, 8, 34)
     compatibility("compatibility-alarms", 22, 8, 35)
     compatibility("compatibility-review", 23, 8, 36)
+    compatibility("compatibility-fleet", 25, 9, 37)
     data = dict(evidenceVersion=1, placement=placement(), directory=access(), owners=owners(), delivery=delivery(),
                 handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility(),
                 pythonMcp=connectors(), jointReview=workload(), routing=routing(), retirement=retirement(), alarms=alarms(),
-                applicationReview=application_review(), fleet=fleet())
+                applicationReview=application_review(), fleet=fleet(), discovery=discovery())
     path = BASE / "summary.json"
     output = json.dumps(data, indent=2, sort_keys=True) + "\n"
     if args.check:
         check(path.read_text() == output, "summary drift")
     else:
         path.write_text(output)
-    print("Verified three SDK censuses, independent counts, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, membership, physical subdivision, bundles, compatibility, two Python clients, nine delivery trials, six receipt bindings and four paired trials.")
+    print("Verified three SDK censuses, independent counts, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, workspace discovery, membership, physical subdivision, bundles, compatibility, two Python clients, nine delivery trials, six receipt bindings and four paired trials.")
 
 
 if __name__ == "__main__":

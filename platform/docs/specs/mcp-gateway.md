@@ -36,6 +36,8 @@ Methods: `initialize`, `ping`, `tools/list`, `tools/call`. Notifications get `20
 
 `GET /mcp/apps` at Accounts, `Authorization: Bearer <gateway token>`. Answers `{ org: { id, slug, name }, apps: [{ id, name, mcp, scopes, tools }] }`: the org's active installations whose manifest declares `mcp.url`, with the scopes the caller's downstream token would carry (apps where that is nothing are left out, so an agent sees only apps that accept agents). `401 invalid_token` for anything but a live gateway token of a current member or active agent.
 
+A caller that knows the product can add `?app=<id>` to `GET /mcp/apps`. A repeated or invalid id returns `400 invalid_request` after authentication. A valid selector returns the same org and at most that product, with an empty list when it is absent or inaccessible. The gateway checks the id again so an older directory that ignores the parameter cannot select another product. An unfiltered request reads installations in ordered chunks. Neither form grants access.
+
 ## Token exchange
 
 ```
@@ -85,7 +87,9 @@ Results carry `structuredContent` and the same JSON as text. `initialize` return
 
 ## Federation
 
-For a listing (`tools/list` at `/<slug>/all`, `admetos_search`, `admetos_describe`) the gateway reads the catalog, then for each app exchanges the caller's token, initializes an MCP session at `mcp.url` with the exchanged token, and lists its tools (at most 10 pages). Tool names become `<app>_<tool>`; a tool whose name does not fit `[A-Za-z0-9_-]` is dropped. A federated name longer than 64 characters, or with any character outside that set, is left off `tools/list` at `/<slug>/all` (`CLIENT_TOOL_NAME`, logged as `mcp.tool_name_unlisted`), because Claude and ChatGPT refuse a whole list over one such name; `admetos_search` still finds it and `admetos_call` still runs it. A tool that names required scopes in `_meta["com.admetos/scopes"]` is kept only if the downstream token carries all of them. Lists are cached 30 s per org, caller, app and scopes.
+The optional [catalog observation v1](../sdk/v1/discovery.md) uses `com.admetos/catalog` under `initialize.result.capabilities.experimental`, `params._meta` and `result._meta` for `admetos_describe`. The ordinary argument remains the first selected name, qualified by its app. Use the strict `CatalogSelection` and `CatalogObservation` schemas. The digest covers exactly the selected local descriptors on one scope-filtered downstream page. This page may be cached. There is no current authorization or policy assertion.
+
+For a listing (`tools/list` at `/<slug>/all`, `admetos_search`, `admetos_describe`) the gateway reads the catalog, then for each app exchanges the caller's token, initializes an MCP session at `mcp.url` with the exchanged token, and lists its tools (at most 10 pages). Local names must fit `^[A-Za-z0-9_.-]{1,128}$`. Tool names become `<app>_<tool>`. A federated name longer than 64 characters, or with any character outside `[A-Za-z0-9_-]`, is left off `tools/list` at `/<slug>/all` (`CLIENT_TOOL_NAME`, logged as `mcp.tool_name_unlisted`), because Claude and ChatGPT refuse a whole list over one such name; `admetos_search` still finds it and `admetos_call` still runs it. A tool that names required scopes in `_meta["com.admetos/scopes"]` is kept only if the downstream token carries all of them. Lists are cached 30 s per org, caller, app and scopes.
 
 For a call (`tools/call` with `<app>_<tool>`, or `admetos_call`) the gateway splits the name at the first `_`, checks the tool is in the caller's permitted list, exchanges a fresh token and calls the app. An app's JSON-RPC error is passed through; an app that cannot be reached answers a tool result with `isError: true`. Results are never cached.
 

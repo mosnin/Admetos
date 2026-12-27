@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
+  CatalogSelection, MCP_CATALOG_META, catalogPageDigest,
   MCP_AUDIENCE, UNTRUSTED_INPUT_META, UNTRUSTED_OUTPUT_META, federatedToolName, formatUrn,
 } from "@admetos/contracts";
 import { mockIssuer, TEST_AGENT, TEST_ORG } from "@admetos/conformance";
@@ -36,12 +37,23 @@ const endpoint = createService({
 // and this one record are understood. Production uses the real gateway for
 // policy, approvals, token exchange, provenance and audit.
 const dispatches = [];
+let changedDescription = true, checks = 0;
 async function localTransport(_url, init) {
   assert(new Headers(init.headers).get("authorization") === "Bearer " + gatewayToken, "Use the test gateway identity");
   const rpc = JSON.parse(init.body);
   if (rpc.method === "notifications/initialized") return new Response(null, { status: 202 });
-  const invoke = rpc.method === "tools/call";
-  if (invoke) {
+  const checking = rpc.method === "tools/call" && rpc.params.name === "admetos_describe";
+  const invoke = rpc.method === "tools/call" && !checking;
+  let selection, anchor;
+  if (checking) {
+    selection = CatalogSelection.parse(rpc.params._meta[MCP_CATALOG_META]);
+    assert.deepEqual(selection, { catalogVersion: 1, appId, names: ["get", "save"] });
+    anchor = rpc.params.arguments.name;
+    assert.equal(anchor, federatedToolName(appId, "get"));
+    // Use the actual application page, filtered by the test agent's token.
+    rpc.method = "tools/list";
+    rpc.params = {};
+  } else if (invoke) {
     const name = Object.keys(notes.tools).find((n) => federatedToolName(appId, n) === rpc.params.name);
     assert(name && rpc.params.arguments.urn === urn);
     rpc.params.name = name;
@@ -55,6 +67,22 @@ async function localTransport(_url, init) {
   assert.equal(response.status, 200);
   const body = await response.json();
   assert(body.result && !body.result.isError);
+  if (checking) {
+    assert(!body.result.nextCursor);
+    const selected = selection.names.map((name) => body.result.tools.find((item) => item.name === name));
+    assert(selected.every(Boolean));
+    checks++;
+    // Only the second tool changes. Looking up the anchor alone would miss it.
+    if (changedDescription) selected[1].description += " A different release.";
+    const digest = await catalogPageDigest(appId, selected);
+    const structuredContent = { ...selected[0], app: appId, name: anchor };
+    body.result = {
+      content: [{ type: "text", text: JSON.stringify(structuredContent) }], structuredContent,
+      _meta: { [MCP_CATALOG_META]: { ...selection, digest } },
+    };
+  } else if (!invoke) {
+    body.result.capabilities.experimental = { [MCP_CATALOG_META]: { catalogVersion: 1 } };
+  }
   if (invoke && rpc.params.name === "save") return new Response(null, { status: 502 });
   if (invoke) {
     const meta = body.result._meta ??= {};
@@ -78,15 +106,21 @@ try {
   const intent = { expectedVersion: version, idempotencyKey: requestId };
   const host = {
     ...transport, orgId, agentId, issuer: issuer.issuer, jwks: issuer.jwks, durationMs: 30_000,
-    untrusted: view.untrusted, store: sqliteStore(caller),
+    untrusted: view.untrusted, store: sqliteStore(caller), catalogCheck: "page",
   };
+  await assert.rejects(openNoteTurn(host, edit), { code: "conflict" });
+  assert.equal(checks, 1);
+  assert.deepEqual(dispatches, ["get"]);
+  console.log("1. A change to the save description stopped setup before the agent could act.");
+  // Simulate the operator restoring the reviewed release for a new turn.
+  changedDescription = false;
   const rejected = await openNoteTurn(host, edit);
   await assert.rejects(rejected.read("get", { urn, prepare: true }), { code: "forbidden" });
   const changed = await openNoteTurn(host, edit);
   await assert.rejects(changed.submit("save", { ...edit, value: { text: "Unreviewed change" } }, intent),
     { code: "forbidden" });
   assert.deepEqual(dispatches, ["get"]);
-  console.log("1. The host blocked a new key and an unreviewed edit before dispatch.");
+  console.log("2. The host blocked a new key and an unreviewed edit before dispatch.");
 
   const turn = await openNoteTurn(host, edit);
   const read = await turn.read("get", { urn });
@@ -95,7 +129,7 @@ try {
   assert.equal(result.kind, "attempted");
   assert.equal(result.outcome.kind, "indeterminate");
   assert.equal(turn.status().phase, "closed");
-  console.log("2. The agent submitted one reviewed edit. The test gateway lost the reply.");
+  console.log("3. The agent submitted one reviewed edit. The test gateway lost the reply.");
 
   caller.close();
   caller = undefined;
@@ -105,13 +139,14 @@ try {
   const observed = await recoverNote(client, scope, urn, requestId);
   assert.equal(observed.evidence?.kind, "match");
   assert.equal(observed.evidence.receipt.version, 1);
-  console.log("3. After a restart the caller matched its original intent to the receipt for version 1.");
+  console.log("4. After a restart the caller matched its original intent to the receipt for version 1.");
 
   // A second host consulting the same intent log cannot post another save.
   const second = await openNoteTurn({ ...host, store }, edit);
   assert.equal((await second.submit("save", edit, intent)).kind, "observe");
   assert.deepEqual(dispatches, ["get", "get", "save", "receipt"]);
-  console.log("4. A second host observed the existing attempt. Only one save request was sent.");
+  assert.equal(checks, 5);
+  console.log("5. A second host observed the existing attempt. Only one save request was sent.");
 } finally {
   caller?.close();
   rmSync(dir, { recursive: true, force: true });
