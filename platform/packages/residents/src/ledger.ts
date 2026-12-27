@@ -1,0 +1,112 @@
+import { addTiers, emptyTiers, type TurnOutcome } from "@admetos/contracts";
+import type { EffectEntry, EffectState, ResidentRecord, ResidentStore, TurnRecord } from "./ports.js";
+
+/** The same pure transitions back both resident stores. No model, wallet, bus or clock inside a retryable transaction. */
+export type Change =
+  | { kind: "claim"; turn: TurnRecord; resident: ResidentRecord; expected: number }
+  | { kind: "progress"; turn: TurnRecord }
+  | { kind: "effect"; next: EffectEntry; from: EffectState | null; toolCalls?: number }
+  | { kind: "settle"; turn: TurnRecord; outcome: TurnOutcome; now: number; recovery: boolean };
+
+type Writes = { resident?: ResidentRecord; turn?: TurnRecord; effect?: EffectEntry };
+export function keys(change: Change) {
+  return change.kind === "effect"
+    ? { resident: change.next.resident, turn: change.next.turn }
+    : { resident: change.turn.resident, turn: change.turn.id };
+}
+export function effectKeyFor(change: Change, turn?: TurnRecord) {
+  if (change.kind === "effect") return change.next.key;
+  return change.kind === "settle" ? turn?.sending : undefined;
+}
+
+/** Read and apply the returned rows atomically or leave all rows unchanged. */
+export function decide(
+  change: Change, current: ResidentRecord | undefined, saved: TurnRecord | undefined, entry: EffectEntry | undefined,
+): Writes | null {
+  const { resident, turn } = keys(change);
+  if (!current || current.id !== resident) return null;
+  if (change.kind === "claim") {
+    const { resident: next, turn: initial, expected } = change;
+    if (saved || current.running || current.state !== "active" || current.version !== expected ||
+        next.version !== expected + 1 || next.id !== current.id || next.org !== current.org || next.epoch !== current.epoch ||
+        next.running?.turn !== turn || next.running.startedAt !== initial.startedAt || initial.state !== "running" ||
+        initial.org !== current.org || initial.epoch !== current.epoch || initial.sending) return null;
+    return { resident: next, turn: { ...initial, ledgerVersion: 1 } };
+  }
+  if (current.running?.turn !== turn || (saved && (saved.state !== "running" || saved.resident !== resident ||
+      saved.id !== turn || saved.org !== current.org || saved.startedAt !== current.running.startedAt))) return null;
+  if (change.kind === "progress") {
+    const update = change.turn;
+    if (update.state !== "running" || update.org !== current.org || update.startedAt !== current.running.startedAt ||
+        (saved && (saved.steps > update.steps || saved.micros > update.micros || saved.toolCalls > update.toolCalls ||
+                   saved.epoch !== update.epoch))) return null;
+    const { sending: _pointer, ledgerVersion: _version, ...rest } = update;
+    return { turn: {
+      ...rest, ...(saved?.ledgerVersion && { ledgerVersion: saved.ledgerVersion }),
+      ...(saved?.sending && { sending: saved.sending }),
+    } };
+  }
+  if (!saved) return null;
+  if (change.kind === "effect") {
+    const { next, from, toolCalls = saved.toolCalls } = change;
+    if ((entry?.state ?? null) !== from || toolCalls < saved.toolCalls || !Number.isSafeInteger(toolCalls)) return null;
+    if (from === null) {
+      if (current.state !== "active" || current.epoch !== saved.epoch || saved.sending ||
+          (next.state !== "sending" && next.state !== "proposed")) return null;
+      const updated = { ...saved, toolCalls };
+      if (next.state === "sending") updated.sending = next.key;
+      return { turn: updated, effect: next };
+    }
+    if (!entry || from !== "sending" || next.state === "sending" || next.state === "proposed" ||
+        entry.key !== next.key || entry.turn !== turn || entry.resident !== resident ||
+        entry.n !== next.n || entry.tool !== next.tool || (saved.ledgerVersion && saved.sending !== next.key)) return null;
+    const { sending: _released, ...updated } = saved;
+    return { turn: updated, effect: next };
+  }
+
+  // Never add usage from the stale local copy in a recovery. For an ordinary finish,
+  // use the host's final counts, including host-only operations since the last step.
+  const { now, recovery, outcome } = change;
+  const base = recovery ? saved : change.turn;
+  if (base.epoch !== saved.epoch || base.org !== saved.org || base.startedAt !== saved.startedAt ||
+      base.steps < saved.steps || base.micros < saved.micros || base.toolCalls < saved.toolCalls) return null;
+  const ended: TurnRecord & { state: TurnOutcome } = { ...base, state: outcome, endedAt: now };
+  if (recovery) {
+    ended.note = "the host stopped during the turn; calls it may have made are not repeated";
+    ended.state = "indeterminate";
+  }
+  if (saved.ledgerVersion) ended.ledgerVersion = saved.ledgerVersion;
+  delete ended.sending;
+  let effect: EffectEntry | undefined;
+  if (saved.sending) {
+    if (!entry || entry.state !== "sending" || entry.key !== saved.sending ||
+        entry.turn !== turn || entry.resident !== resident) throw new Error("Missing current resident effect");
+    effect = { ...entry, state: "indeterminate", at: now };
+    ended.state = "indeterminate";
+  }
+  const after: ResidentRecord = {
+    ...current,
+    turnsToday: current.turnsToday + (ended.state === "resting" ? 0 : 1),
+    microsToday: current.microsToday + ended.micros,
+    microsMonth: current.microsMonth + ended.micros,
+    recent: [...current.recent, ended.state].slice(-10),
+    lastActiveAt: now,
+    version: current.version + 1,
+    ...(ended.tiers ? { tiersToday: addTiers(current.tiersToday ?? emptyTiers(), ended.tiers) } : {}),
+  };
+  delete after.running;
+  return { resident: after, turn: ended, effect };
+}
+
+export function turnWriter(write: (change: Change) => Promise<Writes | null>):
+  Pick<ResidentStore, "claimTurn" | "putTurn" | "settleTurn" | "casEffect"> {
+  return {
+    claimTurn: async (resident, expected, turn) => !!await write({ kind: "claim", resident, expected, turn }),
+    putTurn: async turn => !!await write({ kind: "progress", turn }),
+    casEffect: async (next, from, toolCalls) => !!await write({ kind: "effect", next, from, toolCalls }),
+    async settleTurn(turn, outcome, now, recovery) {
+      const rows = await write({ kind: "settle", turn, outcome, now, recovery });
+      return rows?.resident && rows.turn ? { resident: rows.resident, turn: rows.turn } : null;
+    },
+  };
+}

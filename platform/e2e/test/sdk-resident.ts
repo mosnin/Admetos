@@ -1,10 +1,13 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect } from "vitest";
 import type { Installation } from "@admetos/accounts/src/installations.js";
 import { ISSUER } from "@admetos/accounts/test/helpers.js";
 import {
-  IDEMPOTENCY_META, MCP_AUDIENCE, MCP_ORIGIN, effectKey, federatedToolName, formatUrn,
+  IDEMPOTENCY_META, MCP_AUDIENCE, MCP_ORIGIN, RESIDENT_EVENT_TYPES, effectKey, federatedToolName, formatUrn,
 } from "@admetos/contracts";
 import { memoryStore } from "@admetos/sdk/storage";
+import { createEvent } from "@admetos/sdk/events";
 import { mcp20260728 } from "@admetos/sdk/mcp";
 import { jobs } from "../../packages/conformance/templates/read/src/contract.js";
 import { access, createService } from "../../packages/conformance/templates/read/src/server.js";
@@ -13,9 +16,13 @@ import {
 } from "../../packages/residents/src/index.js";
 import type { DemoWorld } from "./demo.test.js";
 
+const recoveryStops = ["model", "claim", "reply", "two successors"] as const;
+type Stop = typeof recoveryStops[number];
+
 /** Compare the general gateway with a one-record, state-only view of the same product. */
 export async function residentExample(
   w: DemoWorld, installation: Installation, agentId: string, mode: "general" | "projected" | "per-request",
+  stop?: Stop,
 ) {
   const narrow = mode !== "general";
   const mcp = mode === "per-request" ? mcp20260728 : undefined;
@@ -54,10 +61,26 @@ export async function residentExample(
     }
     return app.fetch(request);
   };
-  const fetch: typeof globalThis.fetch = (url, init) => w.gateway.fetch(new Request(url, init));
+  let clock = Date.now(), releases = 0;
+  const successors: boolean[] = [], terminal: string[] = [];
+  async function takeOver() {
+    clock += 11 * 60_000;
+    successors.push(...await Promise.all(Array.from({ length: stop === "two successors" ? 2 : 1 },
+      () => new ResidentHost(deps).recover(id))));
+  }
+  const save = store.casEffect;
+  store.casEffect = async (entry, from, count) => {
+    const ok = await save(entry, from, count);
+    if (ok && entry.state === "sending" && stop === "claim") await takeOver();
+    return ok;
+  };
+  const fetch: typeof globalThis.fetch = async (url, init) => {
+    const response = await w.gateway.fetch(new Request(url, init));
+    if ((stop === "reply" || stop === "two successors") && reads && !successors.length) await takeOver();
+    return response;
+  };
   const gateway = mcpGateway({ url: MCP_ORIGIN + "/acme/all", fetch });
   const fields: string[][] = [], outputs: string[] = [], charged: string[] = [];
-  const clock = Date.now();
   const deps: HostDeps = {
     store, gateway, alarms: memoryAlarms(), floor: memoryFloor(), clock: () => clock,
     principals: {
@@ -77,6 +100,7 @@ export async function residentExample(
           const wire = JSON.stringify([messages, tools]);
           expect([urn, "internal-only", installation.id].some(s => wire.includes(s))).toBe(false);
         }
+        if (stop === "model" && !successors.length) await takeOver();
         const props = status?.inputSchema.properties as { step?: { enum: string[] } } | undefined;
         const proposed = narrow ? { step: props?.step?.enum[0] } : { urn };
         const toolCalls = fields.length === 1 && status ? [{ name, id: "check-1", arguments: proposed }] : [];
@@ -86,14 +110,19 @@ export async function residentExample(
     prices: { "offline/analyst": { input: 100_000, output: 100_000 } },
     wallet: {
       hold: async () => ({ id: "held" }), capture: async ({ idempotencyKey }) => { charged.push(idempotencyKey); },
-      release: async () => {},
+      release: async () => { releases++; },
     },
-    bus: { publish: async () => {} },
+    bus: { async publish(_org, events) {
+      for (const e of events) if (e.type === RESIDENT_EVENT_TYPES.turnCompleted || e.type === RESIDENT_EVENT_TYPES.turnFailed) {
+        terminal.push((e.data as { outcome: string }).outcome);
+      }
+    } },
   };
   const manager = new ResidentHost(deps);
   const draft = await manager.create(orgId, owner, {
     name: "Forecast reader", owner: { kind: "person", sub: userId }, instructions: "Check the forecast.",
-    model: { via: "admetos", model: "offline/analyst" }, tools: [name], wakes: [],
+    model: { via: "admetos", model: "offline/analyst" }, tools: [name],
+    wakes: [{ kind: "event", type: "com.admetos.operate.task.completed" }],
     ...(narrow && { budget: { turnsPerDay: 1, microsPerDay: 1_000, stepsPerTurn: 2, toolCallsPerTurn: 1 } }),
   });
   if (!draft.ok) throw Error(draft.error);
@@ -109,9 +138,26 @@ export async function residentExample(
       accept(request, value) { return request.action.target === value.urn; },
     }),
   }) : manager;
-  expect(await host.summon(id, orgId, owner)).toMatchObject({ value: { queued: true } });
+  const wake = createEvent({
+    source: "adm://operate", type: "com.admetos.operate.task.completed", orgid: orgId,
+    subject: "urn:admetos:operate:task:trigger", actortype: "user", actorid: userId, data: {},
+  });
+  expect(await host.deliver(orgId, wake)).toBe(1);
   await host.alarm(id);
-  const [turn] = await store.turns(id, 2);
+  // A redelivery of the same wake cannot start another turn.
+  expect(await host.deliver(orgId, wake)).toBe(0);
+  await host.alarm(id);
+  const turns = await store.turns(id, 2);
+  expect(turns).toHaveLength(1);
+  const [turn] = turns;
+  const record = (await store.get(id))!;
+  const effects = await store.effects(turn!.id);
+  expect(charged.length).toBe(new Set(charged).size);
+  if (stop) return {
+    stop, reads, charges: charged.length, releases, winners: successors.filter(Boolean).length,
+    modelResults: outputs.length, state: turn!.state, terminal, turns: record.turnsToday,
+    steps: turn!.steps, cost: turn!.micros, recorded: record.microsToday, effects: effects.map(e => e.state),
+  };
   expect(turn).toMatchObject({ state: "completed", toolCalls: 1, steps: 2 });
   const key = await effectKey(id, turn!.id, 0);
   expect(markers).toEqual([{ key, state: "sending" }]);
@@ -121,9 +167,28 @@ export async function residentExample(
   expect(await store.effects(turn!.id)).toEqual([expect.objectContaining({ key, tool: name, state: "done", result: outputs[0] })]);
   expect((await store.get(id))?.untrustedFrom).toEqual({ app: jobs.manifest.id, tool: "status" });
   expect(charged).toEqual([0, 1].map(step => `turn:${turn!.id}:step:${step}`));
-  // A redelivery of the same wake cannot start another turn.
-  expect(await host.summon(id, orgId, owner)).toMatchObject({ value: { queued: false } });
-  await host.alarm(id);
-  expect(await store.turns(id, 2)).toHaveLength(1);
+  expect(terminal).toEqual(["completed"]);
+  expect(releases).toBe(1);
   expect(reads).toBe(1);
+}
+
+export async function residentRecovery(w: DemoWorld, installation: Installation, agentId: string, modern: boolean) {
+  const results = [];
+  for (const stop of recoveryStops) {
+    const result = await residentExample(w, installation, agentId, modern ? "per-request" : "projected", stop);
+    if (!result) throw Error("Missing recovery result");
+    results.push(result);
+  }
+  const path = process.env.ADMETOS_RESIDENT_REPORTS;
+  if (path) writeFileSync(join(path, modern ? "per-request.json" : "handshake.json"), JSON.stringify(results, null, 2) + "\n");
+  for (const result of results) {
+    const { stop } = result;
+    expect(result, stop).toMatchObject({
+      reads: stop === "model" || stop === "claim" ? 0 : 1,
+      charges: stop === "model" ? 0 : 1, releases: 1, winners: 1, modelResults: 0,
+      state: "indeterminate", terminal: ["indeterminate"], turns: 1, steps: stop === "model" ? 0 : 1,
+      effects: stop === "model" ? [] : ["indeterminate"],
+    });
+    expect(result.recorded, stop).toBe(result.cost);
+  }
 }

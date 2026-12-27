@@ -152,6 +152,10 @@ export interface EffectEntry {
 }
 
 export interface TurnRecord {
+  /** Present on turns with a transactional claim and a single current effect pointer. */
+  ledgerVersion?: 1;
+  /** Live only between claiming an effect and committing its result or closing the turn. */
+  sending?: string;
   id: string;
   resident: string;
   org: string;
@@ -189,11 +193,17 @@ export interface ResidentStore {
   put(r: ResidentRecord, expected: number | null): Promise<boolean>;
   list(org: string): Promise<ResidentRecord[]>;
   getTurn(id: string): Promise<TurnRecord | null>;
-  putTurn(t: TurnRecord): Promise<void>;
+  /** Start a turn and consume its wakes in one transaction. */
+  claimTurn(resident: ResidentRecord, expected: number, turn: TurnRecord): Promise<boolean>;
+  /** Progress is conditional on this turn still being open. A terminal row cannot be replaced. */
+  putTurn(t: TurnRecord): Promise<boolean>;
+  /** Close an open turn, its unresolved effect and its budget once. Only the winner receives the committed pair. */
+  settleTurn(turn: TurnRecord, outcome: TurnOutcome, now: number, recovery: boolean):
+    Promise<{ resident: ResidentRecord; turn: TurnRecord } | null>;
   turns(resident: string, limit: number): Promise<TurnRecord[]>;
   getEffect(key: string): Promise<EffectEntry | null>;
-  /** Write `next` if the stored entry's state is `from` (null: absent). */
-  casEffect(next: EffectEntry, from: EffectState | null): Promise<boolean>;
+  /** Conditional on the active turn and prior state. A new send also needs the current epoch. */
+  casEffect(next: EffectEntry, from: EffectState | null, toolCalls?: number): Promise<boolean>;
   effects(turn: string): Promise<EffectEntry[]>;
 }
 

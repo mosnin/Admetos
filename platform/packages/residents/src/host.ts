@@ -51,7 +51,6 @@ import {
   PROPOSAL_VERSION,
   ResidentSkill as ResidentSkillSchema,
   acceptanceProblems,
-  addTiers,
   emptyTiers,
   reflectionDue,
   skillSetHash,
@@ -438,6 +437,7 @@ export class ResidentHost {
     if (await this.fenced(turn)) return;
     t.messages.push({ role: "user", content: REFLECTION_PROMPT });
     const reply = await this.d.model.complete({ org: r.org, route, messages: t.messages, tools: [PROPOSE_SKILL], signal: this.signal() });
+    if ((await this.d.store.get(r.id))?.running?.turn !== turn.id) return;
     turn.steps++;
     const cost = price ? Math.ceil((reply.usage.inputTokens * price.input + reply.usage.outputTokens * price.output) / 1_000_000) : 0;
     if (cost > 0 && turn.holdId) await this.d.wallet.capture({ org: r.org, holdId: turn.holdId, idempotencyKey: `turn:${turn.id}:reflect`, micros: cost });
@@ -446,7 +446,7 @@ export class ResidentHost {
       turn.tiers.work.steps++;
       turn.tiers.work.micros += cost;
     }
-    await this.d.store.putTurn(turn);
+    if (!await this.d.store.putTurn(turn)) return;
     const call = reply.toolCalls.find((c) => c.name === PROPOSE_SKILL.name);
     if (!call) return;
     // The model's words go to a person and may later steer turns: scrubbed of the turn's token and anything shaped like a credential.
@@ -907,7 +907,6 @@ export class ResidentHost {
       version: r.version + 1,
     };
     if (claimed.tiersToday && r.day !== day) delete claimed.tiersToday;
-    if (!(await this.d.store.put(claimed, r.version))) return true;
     const trace = startTrace(lead.traceparent);
     const turn: TurnRecord = {
       id: turnId,
@@ -925,7 +924,7 @@ export class ResidentHost {
       startedAt: now,
       traceId: trace.traceId,
     };
-    await this.d.store.putTurn(turn);
+    if (!(await this.d.store.claimTurn(claimed, r.version, turn))) return true;
     let outcome: TurnOutcome = "failed";
     try {
       outcome = await this.turn(claimed, turn, batch);
@@ -947,7 +946,7 @@ export class ResidentHost {
     else if (turn.home?.length && this.d.home && r.governAgentId) {
       await this.d.home.acknowledge(r.org, r.governAgentId, turn.home, this.signal()).catch((err) => log.warn("home messages not acknowledged", { event: "residents.home_unacknowledged", resident: r.id, turn: turnId, ...errorFields(err) }));
     }
-    await this.finish(turn, outcome);
+    if (!await this.finish(turn, outcome)) return true;
     if (claimed.recentStarts.length > RUNAWAY_TURNS) {
       log.warn("resident paused: runaway", { event: "residents.runaway", resident: r.id, turns: claimed.recentStarts.length });
       await this.transition(r.id, r.org, "pause", { kind: "platform", reason: "runaway" });
@@ -1036,7 +1035,11 @@ export class ResidentHost {
           return "resting";
         }
         turn.holdId = held.id;
-        await this.d.store.putTurn(turn);
+        if (!await this.d.store.putTurn(turn)) {
+          // Recovery could not release a hold it had never observed.
+          await this.d.wallet.release({ org: turn.org, holdId: held.id }).catch(() => undefined);
+          return "fenced";
+        }
       }
       if (!r.governAgentId) throw new Error("active resident without a principal");
       const token = await this.d.principals.token(r.org, r.governAgentId);
@@ -1151,6 +1154,8 @@ export class ResidentHost {
           }
           const answer = await this.d.model.complete({ org: r.org, route, messages, tools: toolsAt(at), signal: read?.signal ?? this.signal() });
           const reply = general ? answer : structuredClone(answer);
+          // Recovery can finish this turn while the provider is still thinking.
+          if ((await this.d.store.get(r.id))?.running?.turn !== turn.id) return "fenced";
           turn.steps++;
           const price = route.via === "admetos" ? this.d.prices[route.model] : undefined;
           const cost = price ? Math.ceil((reply.usage.inputTokens * price.input + reply.usage.outputTokens * price.output) / 1_000_000) : 0;
@@ -1160,7 +1165,7 @@ export class ResidentHost {
             turn.tiers[at].steps++;
             turn.tiers[at].micros += cost;
           }
-          await this.d.store.putTurn(turn);
+          if (!await this.d.store.putTurn(turn)) return "fenced";
           messages.push({ role: "assistant", content: reply.text, ...(reply.toolCalls.length ? { toolCalls: reply.toolCalls } : {}) });
           if (reply.toolCalls.length === 0) {
             // Only closing words are an answer: text said alongside tool calls ("let me check") is not.
@@ -1328,7 +1333,7 @@ export class ResidentHost {
     if (!r.governAgentId || !this.d.asks) return "Could not ask: asking is not available.";
     if (await this.fenced(turn)) return "fenced";
     const base: EffectEntry = { key, resident: r.id, turn: turn.id, n, tool: ASK.name, state: "sending", at: this.d.clock() };
-    if (!(await this.d.store.casEffect(base, null))) return "indeterminate";
+    if (!(await this.d.store.casEffect(base, null, turn.toolCalls))) return "indeterminate";
     const now = this.d.clock();
     const ask: OpenAsk = { id: `qst_${key.slice(4)}`, to, question, askedAt: now, expiresAt: now + QUESTION_TTL_MS, turn: turn.id };
     if (!(await this.park(r.id, turn, ask))) {
@@ -1433,7 +1438,7 @@ export class ResidentHost {
     if (!r.governAgentId || !this.d.home) return "Not sent: the home conversation is not available.";
     if (await this.fenced(turn)) return "fenced";
     const base: EffectEntry = { key, resident: r.id, turn: turn.id, n, tool: REPLY.name, state: "sending", at: this.d.clock() };
-    if (!(await this.d.store.casEffect(base, null))) return "indeterminate";
+    if (!(await this.d.store.casEffect(base, null, turn.toolCalls))) return "indeterminate";
     let sent: SendResult;
     try {
       sent = await this.d.home.reply(r.org, { agent: r.governAgentId, name: r.spec.name, person: to, text, idempotencyKey: `home:${key}`, replyTo: last.id, untrusted }, this.signal());
@@ -1503,11 +1508,11 @@ export class ResidentHost {
     if (r.spec.autonomy === "propose" && !tool.readOnly) {
       // A proposal: recorded, shown to the owner, never sent.
       const result = `Not sent: you propose writes. Your proposal to call ${tool.name} is recorded for the owner.`;
-      await this.d.store.casEffect({ ...base, state: "proposed", result }, null);
+      if (!await this.d.store.casEffect({ ...base, state: "proposed", result }, null, turn.toolCalls)) return "indeterminate";
       return result;
     }
     if (await this.fenced(turn)) return "fenced";
-    if (!(await this.d.store.casEffect(base, null))) return "indeterminate";
+    if (!(await this.d.store.casEffect(base, null, turn.toolCalls))) return "indeterminate";
     let out;
     try {
       out = await send();
@@ -1529,7 +1534,7 @@ export class ResidentHost {
       onTaint?.(at, from);
     }
     const result = (out.kind === "ok" ? out.content : `Refused: ${out.message}`).slice(0, MAX_RESULT);
-    await this.d.store.casEffect({ ...base, state: out.kind === "ok" && !out.isError ? "done" : "failed", result, at: this.d.clock() }, "sending");
+    if (!await this.d.store.casEffect({ ...base, state: out.kind === "ok" && !out.isError ? "done" : "failed", result, at: this.d.clock() }, "sending")) return "indeterminate";
     return result;
   }
 
@@ -1555,32 +1560,14 @@ export class ResidentHost {
     }
   }
 
-  private async finish(turn: TurnRecord, outcome: TurnOutcome): Promise<void> {
+  private async finish(local: TurnRecord, requested: TurnOutcome, recovery = false): Promise<boolean> {
     const now = this.d.clock();
-    turn.state = outcome;
-    turn.endedAt = now;
-    await this.d.store.putTurn(turn);
+    const committed = await this.d.store.settleTurn(local, requested, now, recovery);
+    if (!committed) return false;
+    const { turn, resident } = committed;
+    const outcome = turn.state;
+    if (outcome === "running") throw new Error("Resident store did not close the turn");
     if (turn.holdId) await this.d.wallet.release({ org: turn.org, holdId: turn.holdId }).catch((err) => log.warn("turn hold not released; it lapses", { event: "residents.hold_unreleased", turn: turn.id, ...errorFields(err) }));
-    let after: ResidentRecord | null = null;
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const r = await this.d.store.get(turn.resident);
-      if (!r) return;
-      const next: ResidentRecord = {
-        ...r,
-        turnsToday: r.turnsToday + (outcome === "resting" ? 0 : 1),
-        microsToday: r.microsToday + turn.micros,
-        microsMonth: r.microsMonth + turn.micros,
-        recent: [...r.recent, outcome].slice(-10),
-        lastActiveAt: now,
-        version: r.version + 1,
-        ...(turn.tiers ? { tiersToday: addTiers(r.tiersToday ?? emptyTiers(), turn.tiers) } : {}),
-      };
-      if (r.running?.turn === turn.id) delete next.running;
-      if (await this.d.store.put(next, r.version)) {
-        after = next;
-        break;
-      }
-    }
     const data: TurnEventData = { resident: turn.resident, turn: turn.id, wake: turn.wake, ...(turn.wakes ? { wakes: turn.wakes.length } : {}), outcome, steps: turn.steps, toolCalls: turn.toolCalls, micros: turn.micros, ...(turn.tiers ? { tiers: turn.tiers } : {}) };
     const type = outcome === "completed" || outcome === "resting" ? RESIDENT_EVENT_TYPES.turnCompleted : RESIDENT_EVENT_TYPES.turnFailed;
     await this.publish(turn.org, [
@@ -1596,7 +1583,8 @@ export class ResidentHost {
         data: { ...data, links: [{ rel: "part_of", urn: residentUrn(turn.resident) }] },
       }),
     ]);
-    if (after) await this.publishCard(after, RESIDENT_EVENT_TYPES.updated);
+    await this.publishCard(resident, RESIDENT_EVENT_TYPES.updated);
+    return true;
   }
 
   /**
@@ -1610,17 +1598,17 @@ export class ResidentHost {
     if (!force && this.d.clock() - r.running.startedAt < TURN_LEASE_MS) return false;
     const turn = await this.d.store.getTurn(r.running.turn);
     if (turn && turn.state === "running") {
-      for (const e of await this.d.store.effects(turn.id)) {
-        if (e.state === "sending") await this.d.store.casEffect({ ...e, state: "indeterminate", at: this.d.clock() }, "sending");
+      // A predecessor can have a sending row without the current-effect index.
+      if (!turn.ledgerVersion) {
+        for (const e of await this.d.store.effects(turn.id)) {
+          if (e.state === "sending") await this.d.store.casEffect({ ...e, state: "indeterminate", at: this.d.clock() }, "sending");
+        }
       }
-      turn.note = "the host stopped during the turn; calls it may have made are not repeated";
-      await this.finish(turn, "indeterminate");
-      return true;
+      return this.finish(turn, "indeterminate", true);
     }
     const next = { ...r, version: r.version + 1 };
     delete next.running;
-    await this.d.store.put(next, r.version);
-    return true;
+    return this.d.store.put(next, r.version);
   }
 
   // ---- events --------------------------------------------------------------
