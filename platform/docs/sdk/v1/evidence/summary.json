@@ -1,4 +1,55 @@
 {
+  "alarms": {
+    "burstsPerRuntime": 12,
+    "distributed": [
+      {
+        "deletes": 1,
+        "depth": 0,
+        "handled": 65536,
+        "owners": 1,
+        "pages": 2048,
+        "peakJobs": 65536,
+        "peakPages": 2048,
+        "possible": 1,
+        "profiles": 65536,
+        "reads": 135168,
+        "sets": 4097,
+        "submissions": 65536
+      },
+      {
+        "deletes": 4096,
+        "depth": 12,
+        "handled": 65536,
+        "owners": 4096,
+        "pages": 4097,
+        "peakJobs": 34,
+        "peakPages": 2,
+        "possible": 4096,
+        "profiles": 65536,
+        "reads": 139266,
+        "sets": 12290,
+        "submissions": 65536
+      },
+      {
+        "deletes": 65406,
+        "depth": 24,
+        "handled": 65536,
+        "owners": 65406,
+        "pages": 65406,
+        "peakJobs": 2,
+        "peakPages": 1,
+        "possible": 16777216,
+        "profiles": 65536,
+        "reads": 261884,
+        "sets": 196218,
+        "submissions": 65536
+      }
+    ],
+    "page": 32,
+    "runtimes": 2,
+    "stopsPerRuntime": 5,
+    "submissions": 589839
+  },
   "compatibility": {
     "declarations": 1373,
     "duplicateInstallControls": 9,
