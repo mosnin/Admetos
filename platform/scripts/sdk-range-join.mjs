@@ -12,7 +12,7 @@ const [project, mode, phase] = process.argv.slice(2);
 const base = resolve(project);
 const file = createRequire(join(base, "package.json")).resolve("@admetos/sdk/owners");
 assert(file.startsWith(base + sep));
-const { joinWriters, openWriter, OwnerUnavailable, replayWriters, writerChange } = await import(pathToFileURL(file));
+const { joinWriters, openWriter, OwnerUnavailable, recoverWriters, replayWriters, writerChange } = await import(pathToFileURL(file));
 
 const pathFor = (dir, root) => binding => join(dir, binding.ownerId === root.ownerId ? "root.db" : binding.ownerId + ".db");
 const rows = db => db.prepare("SELECT k,v,queue,at FROM admetos_sdk_v1 ORDER BY k").all();
@@ -125,7 +125,13 @@ function readTree(root, path) {
   assert([...copies.values()].every(n => n === 2));
   const index = replayWriters(root, reports.reverse());
   assert.equal(seen.size, reports.length + index.leaves.length);
-  return index;
+  const recovered = recoverWriters(root, { maxFiles: seen.size, read(w) {
+    const db = open(path(w));
+    try { return writerChange(db, w); } finally { db.close(); }
+  } });
+  assert.deepEqual(recovered.leaves, index.leaves);
+  assert.deepEqual(recovered.pairs, index.pairs);
+  return recovered;
 }
 
 export function reunite(dir, root, points, sourceRows) {

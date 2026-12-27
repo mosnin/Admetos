@@ -19,7 +19,7 @@ import { sqliteStore, type AtomicStore, type SQLiteConnection, type Transaction 
 export { OwnerBinding, OwnerReview, OwnerSplit, RangeBinding, RangeCut, RangeSplit, WriterBinding, WriterSplit };
 export { writerIndex, type WriterIndex } from "./owner-range.js";
 export { JoinReview, WriterJoin, WriterPair } from "@admetos/contracts";
-export { replayWriters, type WriterChange, type WriterHistory } from "./owner-history.js";
+export { recoverWriters, replayWriters, type WriterChange, type WriterHistory, type WriterRecovery } from "./owner-history.js";
 
 export { joinWriters, type JoinOptions } from "./owner-join.js";
 export { OwnerUnavailable, writerChange } from "./owner-db.js";

@@ -1,7 +1,7 @@
 // Completely local. Use synthetic grants, disposable files and a recording event bus.
 // Run with npm run test:ranges on Node 22.13+ or 24.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -12,7 +12,7 @@ import { appAudience } from "@admetos/sdk/auth";
 import { address, admission } from "@admetos/sdk/geometry";
 import { minimizeRangePeak, rangeAdmission, rangeSurvey } from "@admetos/sdk/ranges";
 import {
-  initializeOwner, joinWriters, openWriter, OwnerUnavailable, replayWriters, splitRange, writerChange,
+  initializeOwner, joinWriters, openWriter, OwnerUnavailable, recoverWriters, replayWriters, splitRange, writerChange,
 } from "@admetos/sdk/owners";
 import { memoryStore } from "@admetos/sdk/storage";
 import { notes } from "./dist/contract.js";
@@ -198,7 +198,12 @@ try {
   const x = writerChange(left,pair.left), y = writerChange(right,pair.right);
   assert.deepEqual(x,committed);
   assert.deepEqual(y,x);
-  const current = replayWriters(root,[x,change,y]);
+  const current = recoverWriters(root,{maxFiles:4,read(w) {
+    const path = resolve(w);
+    assert(existsSync(path));
+    const db = connect(path);
+    try { return writerChange(db,w); } finally { close(db); }
+  }});
   assert.equal(current.leaves.length,1);
   const target = current.leaves[0];
   assert.notEqual(target.ownerId,root.ownerId);

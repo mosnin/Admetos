@@ -12,6 +12,20 @@ export interface WriterHistory extends WriterIndex {
   readonly pairs: readonly WriterPair[];
 }
 
+export interface WriterRecovery {
+  /** Count every binding visited, including both files of a join and all current writers. */
+  maxFiles: number;
+  /** Read writerChange on the actual file. Only an exact active binding may return null. */
+  read(binding: WriterBinding): WriterChange | null;
+}
+
+const limit = 2 * (maximum - 1);
+const fileLimit = 2 * limit + 1;
+
+function parse(raw: WriterChange) {
+  return freezeJson("joinVersion" in raw ? WriterJoin.parse(raw) : WriterSplit.parse(raw));
+}
+
 // Preserve the actual retired branch, even if its original children have
 // since been split and consolidated. Equal boundaries do not prove kinship.
 interface Place {
@@ -32,13 +46,12 @@ function same(a: WriterBinding, b: WriterBinding) {
  */
 export function replayWriters(root: OwnerBinding, changes: readonly WriterChange[] = []): WriterHistory {
   const anchor = freezeJson(OwnerBinding.parse(root));
-  const limit = 2 * (maximum - 1);
   if (!Array.isArray(changes) || changes.length > 2 * limit) throw new RangeError("Writer history too large");
   const pending = new Map<string, WriterChange>();
   const repeated = new Set<string>();
   let unique = 0;
   for (const raw of changes) {
-    const decision = freezeJson("joinVersion" in raw ? WriterJoin.parse(raw) : WriterSplit.parse(raw));
+    const decision = parse(raw);
     if ("joinVersion" in decision) {
       const { left: a, right: b } = decision.pair;
       const left = pending.get(a.ownerId), right = pending.get(b.ownerId);
@@ -59,44 +72,81 @@ export function replayWriters(root: OwnerBinding, changes: readonly WriterChange
     if (++unique > limit) throw new RangeError("Writer history too large");
   }
 
-  // Fire a join when its second live side arrives. The stack contains only
-  // newly produced bindings and handles the deepest allowed history iteratively.
+  const history = walk(anchor, fileLimit, ({ ownerId }) => {
+    const fact = pending.get(ownerId);
+    pending.delete(ownerId);
+    return fact ?? null;
+  });
+  if (pending.size) throw new TypeError("Unattached writer decisions");
+  return history;
+}
+
+/**
+ * Walk a stopped, trusted installation from its original root. Visit each
+ * expected file once. Before reading a join target, require the same decision
+ * from both participants. No sampling, guesses from filenames or live cutover.
+ */
+export function recoverWriters(root: OwnerBinding, options: WriterRecovery): WriterHistory {
+  const { maxFiles, read } = options;
+  if (!Number.isSafeInteger(maxFiles) || maxFiles < 1) throw new RangeError("Expected a positive file budget");
+  return walk(freezeJson(OwnerBinding.parse(root)), Math.min(maxFiles, fileLimit), binding => {
+    const raw = read.call(options, binding);
+    return raw === null ? null : parse(raw);
+  });
+}
+
+// Execute a join only when both participants are present. Avoid recursive
+// traversal even with a completely skewed history and a slow file reader.
+function walk(anchor: OwnerBinding, budget: number, next: WriterRecovery["read"]): WriterHistory {
   const stack: Place[] = [{ binding: anchor }];
   const seen = new Set<string>();
-  const active = new Map<string, Place>();
+  const active: Place[] = [];
+  const waiting = new Map<string, { first: Place; change: WriterJoin }>();
+  let changes = 0;
   while (stack.length) {
     const place = stack.pop()!;
     const id = place.binding.ownerId;
     if (seen.has(id.toLowerCase())) throw new TypeError("Writer identity reused");
+    if (seen.size >= budget) throw new RangeError("Writer recovery exceeds file budget");
     seen.add(id.toLowerCase());
-    active.set(id, place);
-    const update = pending.get(id);
-    if (!update) continue;
+    const update = next(place.binding);
+    const other = waiting.get(id);
+    if (other && update !== other.change && canonicalJson(update) !== canonicalJson(other.change)) {
+      throw new TypeError("Conflicting writer retirements");
+    }
+    if (!update) {
+      active.push(place);
+      if (active.length > maximum) throw new RangeError("Writer directory too large");
+      continue;
+    }
     if ("splitVersion" in update) {
       if (!same(update.parent, place.binding)) throw new TypeError("Inconsistent split source");
-      active.delete(id);
-      pending.delete(id);
+      if (++changes > limit) throw new RangeError("Writer history too large");
       stack.push({ parent: place, side: "right", binding: update.right },
                  { parent: place, side: "left", binding: update.left });
       continue;
     }
     const { pair, target } = update;
-    const left = active.get(pair.left.ownerId), right = active.get(pair.right.ownerId);
-    if (!left || !right) continue;
+    const isLeft = pair.left.ownerId === id;
+    if (!same(isLeft ? pair.left : pair.right, place.binding)) throw new TypeError("Inconsistent join source");
+    if (!other) {
+      const mate = isLeft ? pair.right.ownerId : pair.left.ownerId;
+      if (waiting.has(mate) || seen.has(mate.toLowerCase())) throw new TypeError("Conflicting writer retirements");
+      waiting.set(mate, { first: place, change: update });
+      continue;
+    }
+    waiting.delete(id);
+    const left = isLeft ? place : other.first, right = isLeft ? other.first : place;
     const prior = left.parent;
     if (!prior || prior !== right.parent || left.side !== "left" || right.side !== "right" ||
-        !same(prior.binding, pair.parent) || !same(left.binding, pair.left) || !same(right.binding, pair.right)) {
+        !same(prior.binding, pair.parent)) {
       throw new TypeError("Join requires two current leaves of the same split");
     }
-    for (const input of [pair.left.ownerId, pair.right.ownerId]) {
-      active.delete(input);
-      pending.delete(input);
-    }
+    if (++changes > limit) throw new RangeError("Writer history too large");
     stack.push({ ...prior, binding: target });
   }
-  if (pending.size) throw new TypeError("Unattached writer decisions");
-  if (active.size > maximum) throw new RangeError("Writer directory too large");
-  const sorted = [...active.values()].map(p => ({ ...p, first: startOf(p.binding) }))
+  if (waiting.size) throw new TypeError("Unattached writer decisions");
+  const sorted = active.map(p => ({ ...p, first: startOf(p.binding) }))
     .sort((a, b) => compare(a.first, b.first));
   const pairs: WriterPair[] = [];
   for (let i = 1; i < sorted.length; i++) {

@@ -3,7 +3,7 @@ import fc from "fast-check";
 import { OwnerSplit, RangeSplit, WriterJoin, WriterPair } from "@admetos/contracts";
 import fixtures from "../../../docs/sdk/v1/interop.json";
 import { address } from "../src/geometry.js";
-import { replayWriters, writerIndex } from "../src/owners.js";
+import { recoverWriters, replayWriters, writerIndex, type WriterChange, type WriterBinding } from "../src/owners.js";
 
 const value = (name: string) => fixtures.contracts.find(row => row.name === name)!.value;
 const split = OwnerSplit.parse(value("committed physical subdivision"));
@@ -103,4 +103,68 @@ it("refuses a missing dependency, two retirements, a changed report or an old wr
   expect(() => replayWriters(split.parent, [...cuts, inner, reuse])).toThrow(/identity reused/);
   const early = WriterJoin.parse({ ...last, pair: { ...last.pair, right: split.right } });
   expect(() => replayWriters(split.parent, [...cuts, early])).toThrow(/Conflicting/);
+});
+
+function files(facts: WriterChange[]) {
+  const image = new Map<string, WriterChange>();
+  for (const fact of facts) {
+    if ("splitVersion" in fact) image.set(fact.parent.ownerId, fact);
+    else {
+      image.set(fact.pair.left.ownerId, fact);
+      image.set(fact.pair.right.ownerId, fact);
+    }
+  }
+  const seen: string[] = [];
+  return {
+    image, seen,
+    read(w: WriterBinding) {
+      expect(Object.isFrozen(w)).toBe(true);
+      seen.push(w.ownerId);
+      return structuredClone(image.get(w.ownerId) ?? null);
+    },
+  };
+}
+
+it("opens each reached participant once and reads a target only after two matching observations", () => {
+  for (let i = 0; i <= all.length; ++i) {
+    const facts = all.slice(0, i);
+    const { read, seen } = files(facts);
+    const expected = replayWriters(split.parent, facts);
+    const maxFiles = 1 + 2 * Math.min(i, 3) + Math.max(0, i - 3);
+    const view = recoverWriters(split.parent, { maxFiles, read });
+    expect(view.leaves).toEqual(expected.leaves);
+    expect(view.pairs).toEqual(expected.pairs);
+    expect(view.partition).toEqual(expected.partition);
+    expect(new Set(seen).size).toBe(maxFiles);
+    expect(seen).toHaveLength(maxFiles);
+    for (const fact of facts) if ("joinVersion" in fact) {
+      const target = seen.indexOf(fact.target.ownerId);
+      for (const w of [fact.pair.left, fact.pair.right]) {
+        expect(seen.indexOf(w.ownerId)).toBeGreaterThanOrEqual(0);
+        expect(seen.indexOf(w.ownerId)).toBeLessThan(target);
+      }
+    }
+  }
+});
+
+it("stops on disagreement at either file, a missing read, unexpected source or exhausted review", () => {
+  const root = split.parent;
+  for (const use of [inner.pair.left,inner.pair.right]) {
+    for (const replacement of [null, { ...inner, recordedAt: "2024-01-01T00:00:00Z" }, prefix, first]) {
+      const { read, seen, image } = files(all);
+      if (replacement) image.set(use.ownerId, replacement);
+      else image.delete(use.ownerId);
+      expect(() => recoverWriters(root, { maxFiles: 10, read })).toThrow();
+      expect(seen).not.toContain(inner.target.ownerId);
+    }
+  }
+  for (const limit of [0, 0.5, NaN, 1, 2, 8, 9]) {
+    const { read, seen } = files(all);
+    expect(() => recoverWriters(root, { maxFiles: limit, read })).toThrow(/file budget/);
+    expect(seen).toHaveLength(Number.isInteger(limit) ? limit : 0);
+  }
+  expect(() => recoverWriters(root, { maxFiles: 10, read() { throw Error("file absent"); } })).toThrow(/absent/);
+  expect(() => recoverWriters(root, { maxFiles: 10, read() { return first; } })).toThrow(/split source/);
+  expect(() => recoverWriters(root, { maxFiles: 10, read() { return last; } })).toThrow(/join source/);
+  expect(() => recoverWriters(root, { maxFiles: 10, read() { return undefined as never; } })).toThrow();
 });
