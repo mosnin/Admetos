@@ -188,6 +188,23 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  #transfer-paths .focus{stroke:Highlight}
  #transfer-paths .interval{fill:Highlight}
 }
+#pressure-sequence{display:grid;grid-template-columns:2.6rem repeat(7,minmax(0,1fr));align-items:stretch;gap:.25rem;font:500 .86rem/1.5rem var(--mono);text-align:center;margin:1.125rem 0}
+.pressure-label{text-align:left;color:var(--muted)}
+.pressure-active{background:var(--accent);color:var(--surface)}
+.pressure-clear{background:var(--fill);color:var(--muted)}
+.pressure-denied{color:var(--warm);font-weight:700}
+#pressure-stats .stats{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:.875rem}
+#pressure-history{color:var(--accent);font-size:.8125rem;font-weight:540}
+#pressure-reading{font-size:.9375rem;margin-top:.375rem}
+.pressure-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;margin-top:1rem}
+.pressure-controls button{padding:.375rem .25rem}
+@media(max-width:36rem) {
+ #pressure-stats .stats{grid-template-columns:1fr 1fr}
+ #pressure-sequence{font-size:.75rem;gap:.125rem;grid-template-columns:2rem repeat(7,minmax(0,1fr))}
+ .pressure-controls{gap:.375rem}
+ .pressure-controls button{font-size:.75rem;min-height:2.5rem}
+}
+@media(forced-colors:active){.pressure-active{background:Highlight;color:HighlightText}}
 .web-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:1.5rem}
 .web-heading>div{font-size:.8rem;color:var(--muted)}
 #web-home{display:block;font:520 1rem/2.5rem var(--mono);color:var(--ink)}

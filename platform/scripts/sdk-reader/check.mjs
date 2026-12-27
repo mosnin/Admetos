@@ -44,7 +44,7 @@ try {
     }
   };
   const chapters = await page.locator("#chapters a").evaluateAll((items) => items.map((a) => a.hash.slice(1)));
-  assert.equal(chapters.length, 31);
+  assert.equal(chapters.length, 32);
   // All navigation, article cross-references and code controls must point at local resources.
   assert.deepEqual(await page.evaluate(() => {
     const problems = [];
@@ -230,6 +230,24 @@ try {
   assert.equal(await text("move-max"),"0");
   assert.equal(await text("move-peak"),"31,352,419");
   assert.equal(await text("move-replaced"),"0");
+  await go("metrics");
+  const peak = async () => Promise.all(["now", "peak", "high", "busy"].map(s => text("pressure-" + s)));
+  for (const [order, expected] of Object.entries({
+    ABa: "1220", AaB: "1110", AABa: "1221", "AB?ab": "0230", "": "0000",
+  })) {
+    await page.selectOption("#pressure-order", order);
+    assert.equal((await peak()).join(""), expected);
+  }
+  const step = name => page.locator('#pressure-lab [data-step="' + name + '"]');
+  assert(await step("a").isDisabled());
+  for (const action of "AB?AAab") await step(action).click();
+  assert(await step("A").isDisabled());
+  assert.equal((await peak()).join(""), "0232");
+  await step("back").click();
+  assert.equal((await peak()).join(""), "1232");
+  assert(await step("b").isEnabled());
+  assert.match(await text("pressure-reading"), /overlapped/);
+  await page.selectOption("#pressure-order", "ABa");
   await go("web");
   assert.equal(await text("web-home"),"v1/956829");
   const events = { active: "111", local: "011", delivered: "001", repeated: "001",

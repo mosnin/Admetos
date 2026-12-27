@@ -83,6 +83,10 @@ Use [`@admetos/sdk/consumers`](../sdk/v1/consumers.md) for a named position. `co
 - `checkLoop(state, triggerFingerprint(e), now)`: the loop breaker, tripping on a third identical trigger in 10 minutes or a 31st in an hour. A limit above `MAX_LOOP_LIMIT` (199, what the kept state can count) is read as 199, so it still trips.
 - `SubjectSequencer`: releases a subject's webhook events in `subjectseq` order, holding one ahead of a gap until the gap fills or a timeout passes.
 
+## Service measurements
+
+Use [`@admetos/sdk/metrics`](../sdk/v1/metrics.md) for optional local OTLP observations. `serviceMetrics` supplies `onService` to applications and routers, `onRequest` to clients, and a cumulative OTLP JSON request body when collected. It distinguishes the time to reply from the time a reservation is held. `measureAdmission` observes a bounded cut of local pressure, including refused placements. Keep this second view private. No SDK shipment or automatic scaling is enabled.
+
 ## Logs and traces
 
 `@admetos/sdk/trace` is the one log and trace helper every platform Worker uses (Accounts, the bus, the MCP gateway, billing, the edge router); no vendor SDK.

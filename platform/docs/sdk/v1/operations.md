@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Geometry](geometry.md) · [Version policy](versions.md)
 
-**Decision for v1.8** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
+**Decision for v1.9** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
 
 ## Minimum deployment
 
@@ -219,7 +219,9 @@ A successful bus acknowledgement must name every expected event exactly once in 
 
 ## Observe and intervene
 
-Use `onRequest` for client request metrics and the existing SDK tracing, logging and rate-limit ports. A trace id follows the call. It is useful in restricted logs and traces, never as a metric dimension. The following are proposed service measurements. The application must instrument its business and control paths. Choose numeric alert thresholds and objectives from its own traffic and impact.
+Follow [Measure a running app](metrics.md) to attach `onService` to the app, router and owner as appropriate, and `onRequest` to clients. Verify that a cancelled request can leave a reservation behind and that it clears after the real work completes. A rising `mcp.after_response` gauge warrants checking handlers and their dependencies before increasing budgets. A trace id helps in protected logs and traces. Exclude it from metric dimensions.
+
+Use `measureAdmission` around the existing gate to compare busy and accepted targets against total, workspace and unplaced work. Protect this evidence as private workload data. Choose numeric thresholds from the product's traffic and impact. The following wider measurements require host instrumentation of business and control paths.
 
 | Observe | Investigate first | Immediate response |
 |---|---|---|

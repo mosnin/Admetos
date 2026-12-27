@@ -127,7 +127,7 @@ JS
 node --input-type=module - "$guide" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-for (const [name, count] of [["quickstart", 7], ["web", 3], ["mcp", 1], ["discovery", 3], ["shared", 6], ["portability", 3], ["approvals", 4], ["geometry", 5], ["history", 2], ["fleet", 3], ["operations", 2], ["owners", 3], ["contraction", 3], ["ranges", 6]]) {
+for (const [name, count] of [["quickstart", 7], ["web", 3], ["metrics", 3], ["mcp", 1], ["discovery", 3], ["shared", 6], ["portability", 3], ["approvals", 4], ["geometry", 5], ["history", 2], ["fleet", 3], ["operations", 2], ["owners", 3], ["contraction", 3], ["ranges", 6]]) {
   const doc = readFileSync(process.argv[2] + "/" + name + ".md", "utf8");
   const examples = [...doc.matchAll(/^```ts\n([\s\S]*?)^```$/gm)];
   assert(examples.length >= count, "Missing examples in " + name);
@@ -137,6 +137,11 @@ for (const [name, count] of [["quickstart", 7], ["web", 3], ["mcp", 1], ["discov
 JS
 npx --no-install tsc -p .
 node dist/web-guide.js
+node dist/metrics.js
+node "$guide/../../../scripts/sdk-metrics.mjs" "$work/field-notes" > "$work/metrics.json"
+python3 -IBS "$guide/../../../scripts/sdk-metrics.py" "$work/metrics.json"
+node "$guide/../../../scripts/sdk-pressure.mjs" "$work/field-notes" --small > "$work/pressure.json"
+python3 -IBS "$guide/../../../scripts/sdk-pressure.py" --check "$work/pressure.json"
 node "$guide/../../../scripts/sdk-web-flow.mjs" "$work/field-notes" > "$work/web-flow.json"
 cmp "$work/web-flow.json" "$guide/evidence/web-flow.json"
 node dist/geometry.js

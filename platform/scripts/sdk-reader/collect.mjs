@@ -89,6 +89,7 @@ async function portable(globalName, contents) {
 }
 const bundleText = [
   await portable("Placement", 'export * from "@admetos/sdk/geometry";export * from "@admetos/sdk/capacity";export { reviewLayoutHistory } from "@admetos/sdk/layouts";'),
+  await portable("Pressure", 'export { measureAdmission } from "@admetos/sdk/metrics";'),
   await portable("Intervals", 'export { rangeSurvey, rangeDirectory, indexRangeLoads } from "@admetos/sdk/ranges";'),
 ].join("\n");
 console.log(JSON.stringify({ api: result, bundle: bundleText, version: inventory.packages["@admetos/sdk"].version }));

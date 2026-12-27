@@ -419,7 +419,7 @@ From `platform/` set `KIT` to the absolute directory of an installed developer k
 
 `specs/tla/SdkWake.tla` explored 1,031 distinct states. It checks coverage across a single interruption and eventual quiescence separately. Progress requires finite work, fair execution, lease expiry and resumed delivery. Six negative controls remove the guard before entry, protection for overlapping producers, ordering of timer changes, visibility of erasure, preservation of an earlier timer or the runtime retry. Five reachability checks include an interrupted claim and a firing while a timer decision is outstanding.
 
-[Wire examples](interop.json) record structural and runtime verdicts separately. Eighty of 169 cases have valid shape and fail the semantic check. Eleven canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises all 29 exported schemas on the same corpus. A separate reader evaluates interval ordering, placement, parent and child relations and counts on 39 structurally admissible examples. It does not implement every application policy. The [API inventory](api.json) includes all 48 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. A separate Node 20.20.2 run imported every entry and passed the compiled starter's 57 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
+[Wire examples](interop.json) record structural and runtime verdicts separately. Eighty of 169 cases have valid shape and fail the semantic check. Eleven canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises all 29 exported schemas on the same corpus. A separate reader evaluates interval ordering, placement, parent and child relations and counts on 39 structurally admissible examples. It does not implement every application policy. The [API inventory](api.json) includes all 49 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. A separate Node 20.20.2 run imported every entry and passed the compiled starter's 57 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
 
 ### Pull consumers
 
@@ -623,6 +623,34 @@ The separate [Python reader](evidence/web-independent.json) recomputes the UTF-1
 [Eight signed outcomes](evidence/web-flow.json) place two different sign-ins of the same person at `v1/956829`. Two of three browsers share the first sign-in. The marker from a verified notice ends just those two, including after an in-memory product restart. The before-callback case prevents a pending second browser from joining. Loss of a notification changes nothing visible to the receiver. Local expiry closes every handle without requiring a sweep. From the kit root, `node checks/sdk-web-flow.mjs field-notes` reproduces the file. The [browser report](evidence/web-browser.json) exercises actual HTML submission, page refresh, persisted state and both sign-outs at widths 1,280 and 390 using offline Chromium and a test issuer. Automated accessibility checks do not replace manual use with assistive technology.
 
 A separate in-process Accounts test submits the native installation and consent forms, completes authorization, checks admission and ends the session. It also checks refusal without the installation. The packed consumer compiles and runs all three TypeScript examples together. These checks do not require a production credential or a working external endpoint.
+
+## Service observations and pressure
+
+[Service instruments](metrics.md) were off by default. The signed tests use the same application at direct, routing and private writer boundaries. They distinguish HTTP 200 success, a tool refusal and an invalid RPC request, nested or forwarded timeouts, local deadline and caller cancellation. At a total limit of one, a held read returns 504 on interruption. The next read returns 429. At this point outstanding is zero, reserved and after-response are both one, and the handler has run once. Resolving it releases the charge without another answer. Throwing and rejecting observers left the two expected write effects intact. These cases use controlled promises and a simulated timer, not a network latency measurement.
+
+A separate test emits every tuple in the vocabulary, including combinations not exercised by current handlers. It also submits a client observation 0.25 ms below, exactly at and 0.25 ms above every bucket boundary. [Node 22](evidence/metrics-otlp-node22.json) and [Node 24](evidence/metrics-otlp-node24.json) agreed. The independent Python reader checks every data point and label, counter values, bucket counts, sums in seconds, role separation, timestamps and instance identity. It then parses the JSON with `opentelemetry-proto` 1.46.2 and round-trips the binary request with protobuf 7.37.1. The digest covers ordered names, attribute tuples and point values after checking and removing volatile instance and clock fields.
+
+| Collection | Instruments | Points | JSON bytes | Protobuf bytes |
+|---|---:|---:|---:|---:|
+| Two outstanding, one answer still charged | 7 | 7 | 2,462 | 1,194 |
+| Every label combination after release | 10 | 426 | 148,027 | 77,540 |
+| New instance before traffic | 1 | 1 | 588 | 237 |
+
+These are specimen sizes. Counter lengths and service names can change them. The [browser build](evidence/bundles-metrics.json) of the measurement module used 6,435 minified bytes (3,116 gzip), five source modules and zero third-party sources. The app import including the optional observer port used 218,516 minified bytes. A single client outcome with unique trace ids used two points at both five and one million observations. Its bodies were 1,109 and 1,122 bytes. The second point is the closed-vocabulary rejection counter.
+
+### Compare offered traffic
+
+The installed [Node 22](evidence/pressure-node22.json) and [Node 24](evidence/pressure-node24.json) results match the [independent calculation](evidence/pressure-independent.json) at depths 0, 3 and 12. The comparison includes all 16,878 valid histories up to seven actions and digests each cell's accepted, refused, active and peak counts. In the population run the classifier uses 12 bits while the admission gate uses only three. Each of the eight groups permits one active placement. Sequential samples release each request immediately. The mixed sample holds the first record open and revisits it every fourth step while other requests try their normal addresses.
+
+| One million attempts | Accepted | Refused | Occupied 12-bit groups | Maximum visits in any group | Peak placed together |
+|---|---:|---:|---:|---:|---:|
+| Distinct | 1,000,000 | 0 | 4,096 | 296 | 1 |
+| One target | 1,000,000 | 0 | 1 | 1,000,000 | 1 |
+| Mixed, first held | 656,151 | 343,849 | 4,096 | 250,193 | 2 |
+
+A million visits in one cell can produce no concurrency issue, or one active record can screen out unrelated records sharing a coarser cell. The sample describes these choices of arrival order and budget. Early refusals can still suppress evidence of the true target distribution. There is no inference here about user latency, sustained throughput or the effect of a production exporter.
+
+Use the [kit commands](kit.md) to repeat the wire and placement checks. The TypeScript excerpts in the metrics chapter are compiled together and run against an external installation. The short pressure check uses all release histories and the five-record streams. Use the full replay for population results.
 
 ## Reproduce
 

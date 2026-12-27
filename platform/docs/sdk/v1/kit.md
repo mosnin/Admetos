@@ -1,6 +1,6 @@
 # Admetos application developer kit
 
-Preview 0.9.0 · Architecture v1.8 · 27 December 2026
+Preview 0.9.0 · Architecture v1.9 · 27 December 2026
 
 Use Node 22.24 or Node 24 and npm. Start in the extracted directory. Verify the files before editing them.
 
@@ -30,6 +30,19 @@ For a private Workers deployment, `field-notes/src/owner.ts` connects the typed 
 Run `npm run test:owners` for an on-disk example. Five notes move from one writer to two within a temporary directory. The test uses the built-in SQLite driver. It checks person and agent access, recovers the five receipts and refuses the old writer. Four prepared receipts retire while the ordinary one and all five queued events survive. The final check [imports five notes into a different workspace](portability.md), grants access separately and confirms that old receipts stayed behind. See `architecture/owners.md` for the operating limits.
 
 Run `npm run test:ranges` to divide a shared home. In this fixture a person and an agent in separate workspaces use the same operation key. Check the receipts on two writers and again after [returning to one writer](contraction.md). From the kit root use `python3 -IBS checks/sdk-range-suite.py` for the small placement and migration tests. See `architecture/ranges.md` and `architecture/range-checks.md` for limits, platforms and larger replays.
+
+## Check service measurements
+
+The [metrics guide](metrics.md) adds a local observer to the generated service. After installing and building Field Notes, use these offline checks from the kit root. The first pair produces three JSON bodies and verifies the measurements with Python's standard library. The second checks placements and 16,878 short histories against a separate implementation.
+
+```sh
+node checks/sdk-metrics.mjs field-notes > metrics.json
+python3 -IBS checks/sdk-metrics.py metrics.json
+node checks/sdk-pressure.mjs field-notes --small > pressure.json
+python3 -IBS checks/sdk-pressure.py --check pressure.json
+```
+
+Omit `--small` to include the million-record streams. Use `python3 -IBS checks/sdk-pressure.py --generate` to reconstruct the full independent reference. To check interoperability in a separate environment with `opentelemetry-proto==1.46.2` and `protobuf==7.37.1` installed, run `python -IB checks/sdk-metrics.py metrics.json --protobuf`. No exporter or network listener is needed.
 
 ## Review a release
 
