@@ -586,6 +586,37 @@
     },
     "cases": 174752,
     "committedRowCopies": 1134,
+    "contraction": {
+      "adjacent": 27952,
+      "billion": {
+        "balanced": {
+          "copies": 16000000000,
+          "remaining": 32767
+        },
+        "chain": {
+          "copies": 32767986971064,
+          "remaining": 65176
+        }
+      },
+      "bytesCopied": 620297,
+      "checks": 1359020,
+      "depth": 65535,
+      "files": 29,
+      "frontiers": 7593,
+      "million": {
+        "balanced": {
+          "copies": 16000000,
+          "remaining": 30669
+        },
+        "chain": {
+          "copies": 32760507460,
+          "remaining": 65143
+        }
+      },
+      "orders": 5913,
+      "siblings": 10213,
+      "trees": 625
+    },
     "copiesSaved": 641,
     "installationWindows": 106095,
     "jointFilesChecked": 19,

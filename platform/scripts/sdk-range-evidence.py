@@ -194,6 +194,101 @@ def check_movement(windows,n,optimum,baselines,expected):
     return configs
 
 
+def reunification():
+    fixed=both("contraction")["outcomes"]
+    priced=both("contraction-plan")["outcomes"]
+    operations=fixed.pop("contraction")
+    quote=priced.pop("contraction")
+    prices=quote.pop("prices")
+    sequence=quote["steps"]
+    require(fixed==priced and fixed["remaining"]==108 and fixed["served"]==[104] and
+            all(fixed[k]==104 for k in ("records","verified","otherActorMisses","replayed","retired","delivered")),
+            "post-contraction delivery")
+    require(operations["files"]==quote["files"] and operations["stops"]==quote["stops"] and
+            [r["committed"] for r in quote["stops"]]==[False]*3+[True] and
+            [r["target"] for r in quote["stops"]]==[0]*3+[367] and
+            [r["copied"] for r in quote["stops"]]==[110,367,367,367],"stop and recover")
+    actual=quote["files"]
+    require(actual["checks"]==actual["emptyFiles"]+actual["files"]==29 and actual["witnesses"]==14 and
+            actual["joins"]==len(sequence)==7 and actual["sourceRows"]==367,"writer files")
+    for steps in (operations["steps"],sequence):
+        require([s["active"] for s in steps]==list(range(7,0,-1)) and
+                sum(s["targetBytes"] for s in steps)==actual["bytesCopied"] and
+                sum(s["sourceBytes"] for s in steps)==actual["inputBytes"] and
+                sum(s["records"] for s in steps)==actual["recordsCopied"]==312 and
+                sum(s["target"] for s in steps)==actual["rowsCopied"]==1113 and
+                sum(s["left"]+s["right"] for s in steps)==actual["inputRows"]==1134,"movement")
+        for row in steps:
+            require(row["target"]+row["shared"]==row["left"]+row["right"] and
+                    row["sourceBytes"]==row["targetBytes"]+row["sharedBytes"],"one consolidation")
+    require(prices["refresh"]==316 and len(prices["cases"])==8 and
+            sequence==sorted(sequence,key=lambda s:s["targetBytes"]),"price order")
+    for policy in prices["cases"]:
+        count=8-policy["after"]
+        chosen=sequence[:count]
+        paid=sum(s["targetBytes"] for s in chosen)
+        undo=sum(s["sourceBytes"] for s in chosen)
+        saving=count*prices["refresh"]
+        require(paid==policy["copiedBytes"]<=policy["budget"] and undo==policy["reverse"] and
+                saving==policy["avoidedPerRefresh"] and
+                policy["recordCopies"]==sum(s["records"] for s in chosen) and
+                policy["savedSharedBytes"]==sum(s["sharedBytes"] for s in chosen) and
+                policy["savedSharedRows"]==3*count and
+                all(s["records"]<=policy["maxUnits"] for s in chosen),"budget quote")
+        require((not saving and policy["recoverAfter"] is None and policy["withReturn"] is None) or
+                (saving and policy["recoverAfter"]==-(-paid//saving) and policy["withReturn"]==-(-(paid+undo)//saving)),
+                "refresh horizon")
+        if count<len(sequence):
+            blocked=sequence[count]
+            require(paid+blocked["targetBytes"]>policy["budget"] or blocked["records"]>policy["maxUnits"],"next price")
+    tree=both("contraction-orders")["outcomes"]
+    grid=tree["grid"]
+    require(tree["home"]==priced["home"] and tree["totals"]=={
+        k:sum(r[k] for r in grid) for k in tree["totals"]} and tree["totals"]["orders"]==5913,"cut count")
+    for r in grid:
+        require(sum(r["options"].values())==r["frontiers"] and sum(int(k)*v for k,v in r["options"].items())==r["siblings"]
+                and r["siblings"]<=r["adjacent"] and r["visible_cuts"]==2**(r["n"]-1),"possible choices")
+    effort=both("contraction-prices")
+    require(effort["totals"]=={k:sum(r[k] for r in effort["grid"]) for k in effort["totals"]} and
+            effort["totals"]["reviews"]==172440 and effort["totals"]["checks"]==1359020,"budget table")
+    for r in effort["grid"]:
+        require(r["verifiedSteps"]+r["reviews"]==r["targets"] and
+                r["checks"]==2*r["breakpoints"]-r["reviews"],"affordability")
+    for node in (22,24):
+        depth=load("contraction-depth-node"+str(node))["outcomes"]
+        require(depth==dict(positions=65536,depth=65535,decisions=131070,reports=196605,identities=196606,
+                            before=65536,available=1,after=1,checked=262144,bindingsRead=327677),"deep tree")
+    profiles={}
+    for kind in ("million","billion"):
+        prefix="contraction-"+kind+"-"
+        independent=load(prefix+"independent")["outcomes"]
+        previous=load("growth-"+kind+"-independent")
+        profiles[kind]={}
+        for shape in ("balanced","chain"):
+            ref=independent[shape]
+            for node in (22,24):
+                sdk=load(prefix+shape+"-node"+str(node))
+                require(sdk["outcomes"]==ref and sdk["shape"]==shape and
+                        sdk["node"].startswith("v"+str(node)+"."),"recovery comparison")
+            require(ref["total"]==previous["records"] and ref["histogram"]==previous["outcomes"]["histogram"] and
+                    ref["hotRankDigestById"]==previous["outcomes"]["hotRankDigestById"] and
+                    ref["units"]==ref["total"]+ref["extra"]*(ref["total"]//1000),"same population")
+            for case,p in ref["profiles"].items():
+                require(p["after"]+p["steps"]==65536 and p["copiedRows"]==p["recordCopies"]+p["steps"]*ref["shared"] and
+                        p["copiedBytes"]==p["recordCopies"]*ref["unit"]+p["savedSharedBytes"] and
+                        p["savedSharedBytes"]==ref["common"]*p["steps"] and
+                        p["savedSharedRows"]==ref["shared"]*p["steps"],"work")
+                if case=="onePass":
+                    ceiling=ref["total"]*ref["unit"]+65536*ref["common"]
+                    require(p["copiedBytes"]<=ceiling<p["copiedBytes"]+p["nextBytes"],"budget")
+            outcomes=ref["profiles"]
+            profiles[kind][shape]=dict(copies=outcomes["all"]["recordCopies"],remaining=outcomes["onePass"]["after"])
+            require(outcomes["all"]["after"]==1 and outcomes["leave4096"]["after"]==4096 and
+                    (shape!="balanced" or outcomes["all"]["recordCopies"]==16*ref["total"]),"full return")
+    return dict(tree["totals"],checks=effort["totals"]["checks"],depth=depth["depth"],
+                files=actual["checks"],bytesCopied=actual["bytesCopied"],**profiles)
+
+
 def review():
     cuts,prices=load("range-cuts"),load("range-peak-cuts")
     cert=prices.pop("certificate")
@@ -245,7 +340,7 @@ def review():
     return dict(cases=cuts["cases"],minimumPeakChecks=cert["checked"],liveChanges=pressure["changes"],
                 installationWindows=grid["windows"],copiesSaved=before["copies"]-grid["copies"],
                 jointFilesChecked=files["files"]["checks"],recordsCopied=records,committedRowCopies=rows,
-                reuse=reuse(),**populations)
+                reuse=reuse(),contraction=reunification(),**populations)
 
 
 if __name__=="__main__":

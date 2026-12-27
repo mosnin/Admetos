@@ -12,7 +12,7 @@ import { appAudience } from "@admetos/sdk/auth";
 import { address, admission } from "@admetos/sdk/geometry";
 import { minimizeRangePeak, rangeAdmission, rangeSurvey } from "@admetos/sdk/ranges";
 import {
-  initializeOwner, joinWriters, openWriter, OwnerUnavailable, recoverWriters, replayWriters, splitRange, writerChange,
+  initializeOwner, inspectWriter, joinWriters, openWriter, OwnerUnavailable, recoverWriters, replayWriters, splitRange, writerChange,
 } from "@admetos/sdk/owners";
 import { memoryStore } from "@admetos/sdk/storage";
 import { notes } from "./dist/contract.js";
@@ -189,10 +189,25 @@ try {
   const pair = index.pairs[0];
   const resolve = w => w.ownerId === root.ownerId ? original : pathFor(w);
   const left = connect(resolve(pair.left)), right = connect(resolve(pair.right));
-  const committed = joinWriters(left,pair,{
-    review:{reference:"local-2",maxRows:32,maxSharedRows:6,maxBytes:1<<20},
-    pathFor:resolve,
+  const limits = {maxRows:32,maxSharedRows:6,maxBytes:1<<20};
+  const snapshot = "local-2";
+  // Both writers came from the same grant image and received the same
+  // observations. The join verifies that image in the actual transaction.
+  const loads = index.leaves.map((w,i)=>{
+    const sample = inspectWriter(i===0?left:right,w,limits);
+    return {...sample,snapshot,units:sample.records,agreement:"reviewed"};
   });
+  const quote = maxCopiedBytes => index.planJoins({
+    ...limits,snapshot,loads,maxUnits:3,maxCopiedBytes,targetWriters:1,
+  });
+  assert.equal(quote(0).reason,"budget");
+  const proposal = quote(1<<20);
+  assert.equal(proposal.after,1);
+  assert.equal(proposal.steps[0].parentId,pair.parent.ownerId);
+  const committed = joinWriters(left,pair,{
+    review:{reference:"approved-return",...limits},pathFor:resolve,
+  });
+  assert.deepEqual(committed.counts,proposal.steps[0].counts);
   for (const store of stores) assert.throws(()=>store.transaction(()=>{}),OwnerUnavailable);
   // Simulate a restart. Require the two immutable decisions to agree.
   const x = writerChange(left,pair.left), y = writerChange(right,pair.right);
