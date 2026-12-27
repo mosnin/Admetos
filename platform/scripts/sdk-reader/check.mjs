@@ -46,7 +46,7 @@ try {
     }
   };
   const chapters = await page.locator("#chapters a").evaluateAll((items) => items.map((a) => a.hash.slice(1)));
-  assert.equal(chapters.length, 45);
+  assert.equal(chapters.length, 46);
   // All navigation, article cross-references and code controls must point at local resources.
   assert.deepEqual(await page.evaluate(() => {
     const problems = [];
@@ -386,6 +386,44 @@ try {
     const all=Array.from({length:row.n},(_,i)=>i+1);
     assert.deepEqual(sent,({none:all,first:[1],last:[row.n],all:[],alternate:all.filter(n=>n%2===0)})[row.prior]);
     assert.equal(caption.includes("went missing"), row.loss!=="none");
+  }
+  await go("meter");
+  assert.equal(await text("meter-waiting"),"499,700");
+  const meterComparison = await page.evaluate(() => {
+    const {assets}=JSON.parse(document.getElementById("materials").textContent);
+    const rows=[];
+    const select=document.getElementById("meter-jobs");
+    for(const opt of [...select.options]) {
+      select.value=opt.value;
+      select.dispatchEvent(new Event("change"));
+      for(const b of document.querySelectorAll(".meter-line")) {
+        b.click();
+        if(!b.matches('[aria-pressed="true"]') || document.querySelectorAll('.meter-line[aria-pressed="true"]').length!==1)
+          throw Error("Missing meter selection");
+        rows.push({shape:b.dataset.shape,jobs:Number(opt.value),
+          now:b.children[1].textContent,finish:b.children[2].textContent,
+          stats:["orgs","apps","waiting","delay"].map(k=>document.getElementById("meter-"+k).textContent)});
+      }
+    }
+    document.querySelector('.meter-line[data-shape="skew"]').click();
+    return {rows,raw:JSON.parse(assets["evidence/meter-load-node24.json"]).runs};
+  });
+  const meterTime = label => {
+    if(label==="<1 ms") return 0.5;
+    assert.match(label,/^\d+(?:\.\d+)? (h|m|s|ms)( \d+(?:\.\d+)? (m|s))*$/);
+    return [...label.matchAll(/([\d.]+) (ms|s|m|h)/g)].reduce(
+      (total,[,n,unit])=>total+Number(n)*({h:3600000,m:60000,s:1000,ms:1})[unit],0);
+  };
+  assert.equal(meterComparison.rows.length,28);
+  assert.equal(new Set(meterComparison.rows.map(({jobs,shape})=>jobs+shape)).size,28);
+  for (const {shape,jobs,now,finish,stats} of meterComparison.rows) {
+    const r=meterComparison.raw.find(row=>row.shape===shape && row.jobs===jobs);
+    assert.equal(now,r.burst.toLocaleString("en-US"));
+    assert.equal(meterTime(finish),r.finish);
+    assert.deepEqual(stats.slice(0,3),[r.keys-r.pairs,r.pairs,jobs-r.burst].map(n=>n.toLocaleString("en-US")));
+    const mean=r.totalTime/jobs;
+    assert.equal(stats[3]==="<1 ms",mean>0 && mean<1);
+    assert(Math.abs(meterTime(stats[3])-mean) <= (mean>=60000?500:0.5));
   }
   await go("reads");
   assert.equal(await page.locator("#gr-case option").count(),31);
@@ -811,7 +849,7 @@ try {
   }
   assert.deepEqual(errors, []);
   assert.deepEqual(accessibility, []);
-  console.log("Verified 32 attachment transfers, 49 read results, 72 clock and load comparisons, 29 writer workloads, nine recovery steps, 15 membership placements, 60 directory comparisons, eleven catalog views, 38 service histories, five gate assignments, four reserve plans on two cuts, sixteen first reads, eight browser outcomes, geometry, capacity controls, joint census map, live interval pricing, archived movement budgets, deployment peaks, six temporal histories, search, copying, types, downloads, history and offline isolation.");
+  console.log("Verified 32 attachment transfers, 28 quota schedules, 49 read results, 72 clock and load comparisons, 29 writer workloads, nine recovery steps, 15 membership placements, 60 directory comparisons, eleven catalog views, 38 service histories, five gate assignments, four reserve plans on two cuts, sixteen first reads, eight browser outcomes, geometry, capacity controls, joint census map, live interval pricing, archived movement budgets, deployment peaks, six temporal histories, search, copying, types, downloads, history and offline isolation.");
 } finally {
   await browser.close();
 }
