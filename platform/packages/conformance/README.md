@@ -29,6 +29,16 @@ The generator claims a fresh directory and writes sources. It does no installati
 
 See the [quickstart](../../docs/sdk/v1/quickstart.md) or `architecture/quickstart.md` in the kit. Keep the checks below wired to your own handlers as the app changes.
 
+## Review an existing server
+
+Compare a local product manifest and one complete, paginated `tools/list` result with an optional private SDK build. Concatenate only the descriptors into a single `{"tools":[…]}` JSON file under one caller and revision. Use the local product names.
+
+```sh
+npx --no-install admetos-conformance --review-catalog manifest.json list.json .admetos/contract.v1.json --json
+```
+
+The default treats missing names as unobserved. Add `--inventory` only for an unfiltered product build. Exit 0 means a report was produced. Exit 2 indicates invalid inputs. No report approves a migration. Keep the files private. See [the review guide](../../docs/sdk/v1/adoption.md) for the `reviewCatalog` API, interpretation, limits and handler checks.
+
 ## Check the next build
 
 Keep the generated `.admetos/contract.v1.json` in private release storage. It describes the complete catalog, including tools individual callers cannot see. Use a reviewed baseline from the same application.

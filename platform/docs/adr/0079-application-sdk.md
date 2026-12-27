@@ -1,6 +1,6 @@
 # 0079 Application SDK, ordered records and stable placement
 
-**Proposed on 26 December 2026.** Amended 27 December. Design [v1.11](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
+**Proposed on 26 December 2026.** Amended 27 December. Design [v1.12](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
 
 ## Context
 
@@ -50,6 +50,8 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 29. **Support a first tool on existing data.** Offer [one status read](../sdk/v1/first-read.md) through the existing typed service. Recheck current access against the product's own full row identity, detach the selected fields and verify the returned URN. Preserve the original notebook as the generator default. Both ship with installed offline tests.
 
 30. **Check whether a batch can fit as well as whether a fleet is safe.** On identical processes and one fixed cut, compute the minimum [gate count](../sdk/v1/demand.md) for unassigned simultaneous requests. Construct an integer allocation for private rehearsals. Leave live admission, outstanding reservations, instance inventory and ownership unchanged.
+
+31. **Distinguish a caller's view from a product's inventory.** Use an optional, private [catalog review](../sdk/v1/adoption.md) before a full SDK build exists. Compare request and result directions separately. Keep missing schemas unresolved, preserve hidden names as unobserved and confirm actual behavior in product tests.
 
 ## Alternatives considered
 

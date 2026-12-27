@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Evidence](verification.md) · [Research](research.md)
 
-**Architecture 1.11 · SDK 0.9.0 preview · 27 December 2026**
+**Architecture 1.12 · SDK 0.9.0 preview · 27 December 2026**
 
 Status is proposed for internal development and pilot review. No package release, listing or change in production authority is implied. The three packages move together. The wire and storage rules have their own lifetimes.
 
@@ -10,10 +10,11 @@ Status is proposed for internal development and pilot review. No package release
 
 | Surface | Current identity | Compatibility obligation |
 |---|---|---|
-| This decision record | `docs/sdk/v1/`, revision 1.11 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
+| This decision record | `docs/sdk/v1/`, revision 1.12 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
 | Python caller | `admetos-agent` 0.9.0, profile 1 | Compare the [Python API](python-api.json), credential checks, selected tools, generated types and [journal handoff](evidence/python.json). Live deployments pin the whole private app contract. |
 | JavaScript packages | `@admetos/contracts`, `@admetos/sdk`, `@admetos/conformance` 0.9.0 | Pin the same release and run a packed consumer. Review the [entry points and declarations](api.json), CLI, defaults and observable behavior. |
 | Platform protocols | Manifest v1, Accounts, shared model, negotiated MCP versions, application events | Their owning specifications govern compatibility. The SDK cannot upgrade an issuer, change policy or add permission by itself. |
+| [Catalog review](adoption.md) | `catalogReviewVersion: 1` in `@admetos/conformance/review` | Preserve coverage, source ordering, separate request and result directions, and the meaning of unresolved observations. No authority or upgrade decision comes from this report. |
 | [Service measurements](metrics.md) | `@admetos/sdk/metrics` in preview 0.9.0 · OTLP JSON | Keep names, units, upper bounds, role semantics, labels and cumulative temporality stable. A new meter starts a new writer. Private prefix observations have no wire consumer. |
 | [Browser sessions](web.md) | `webVersion: 1`, `adm_web1_`, `adm_form1_` | Preserve exact issuer, client, subject and Accounts session routing, current grant checks, end marker retention, handle digest and separate registered origins across upgrades. |
 | [Pull worker](consumers.md) | `consumerVersion: 1`, Events migrations 0016 and 0017 | Preserve the complete binding, original lease handle, reviewed grant and durable inbox. Identity, position and local reduction have separate lifetimes. |
@@ -45,6 +46,14 @@ Status is proposed for internal development and pilot review. No package release
 | Fixtures and results | [Interop cases](interop.json), [evidence](evidence/summary.json) and [test protocol](experiments.md) | Preserve negative examples, original workloads and raw observations. Record an amended experiment before changing its success conditions. |
 
 Independent versions prevent an application deploy from quietly changing the address of a receipt or treating a stale grant as current.
+
+## From architecture 1.11 to 1.12
+
+The 1.11 checkpoint is `6f5ebf9`. Revision 1.12 adds `reviewCatalog` and three types to the existing review entry point, plus `admetos-conformance --review-catalog`. The preview remains 0.9.0. The 49 JavaScript entry points, Python client, live requests, authority, storage and placement remain unchanged.
+
+1. Before migrating a server, review its local listing as [one view or an inventory](adoption.md). Retain each private report with the corresponding build and grant assumptions. Coverage is supplied by the reviewer.
+2. Compare a possible SDK build under the same app id. Check agent eligibility, conditions, key binding and handlers in the product. Continue using the full `--compare` for two SDK releases.
+3. To roll back the review tool, remove the invocation. It installs no service state. A separately approved product change still requires a product rollback plan.
 
 ## From architecture 1.10 to 1.11
 
@@ -197,7 +206,7 @@ A tool added or removed appears in the policy results. For a shared tool, the co
 
 ## What was checked across versions
 
-Use the [latest packed comparison](evidence/compatibility-demand.json) for the current surface. Every trial compares against `7b600ce` on the main development branch and a second installation of those original packages. Node 22.24.0 loaded all paths. TypeScript 5.9.3 checked declarations in strict mode with library checking enabled. Both sides used Zod 4.6.7 and jose 6.3.0.
+Use the [latest packed comparison](evidence/compatibility-adoption.json) for the current surface. Every trial compares against `7b600ce` on the main development branch and a second installation of those original packages. Node 22.24.0 loaded all paths. TypeScript 5.9.3 checked declarations in strict mode with library checking enabled. Both sides used Zod 4.6.7 and jose 6.3.0.
 
 | Change under review | Paths after change | Retained comparisons |
 |---|---:|---|
@@ -216,6 +225,7 @@ Use the [latest packed comparison](evidence/compatibility-demand.json) for the c
 | Leased consumption and on-disk consolidation | 46 | [Pull worker](evidence/compatibility-consumers.json) at `320ee7b` and [contraction](evidence/compatibility-contraction.json) |
 | Data transfer and confidential sessions | 47 to 48 | [Archive](evidence/compatibility-archive.json) and [web](evidence/compatibility-web.json) |
 | Service observations and two new functions with five types on the fleet path | 49 | [Metrics](evidence/compatibility-metrics.json) and [gate demand](evidence/compatibility-demand.json) |
+| Existing catalog review on the release review path | 49 | [Catalog review](evidence/compatibility-adoption.json) at `fb2f03c` |
 
 | Check | Result |
 |---|---|
@@ -429,6 +439,15 @@ The [service observations](verification.md) extend the 1.11 decision record. The
 | `44f24fb` | Fix the save, observation and publish cases before measurement. |
 | `b6e903c` | Repeat an installed change across eight service boundaries with a person and an agent under both protocols. |
 | `66e3ed8` | Preserve full-delay results, separately count service work and check the final effects. |
+
+### Revision 1.12
+
+| Checkpoint | Change and reason |
+|---|---|
+| `6f5ebf9` | Publish the service observations and the offline recovery exercise for 1.11. |
+| `33a36a2` | Specify observations, counterexamples and the comparison with existing products. |
+| `fb2f03c` | Add the private catalog review and directional checks. |
+| `b301ac6` | Compare eleven catalogs through the installed CLI and library and retain totals across runtimes. |
 
 ## Graduation criteria
 

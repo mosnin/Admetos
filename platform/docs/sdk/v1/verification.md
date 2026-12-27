@@ -396,6 +396,26 @@ The [per-request profile](mcp.md) adds 24 sessions with the same four client rel
 
 A finite model separately compared two identical client observations. A lost response could follow either a failed dispatch or a durable commit. Repeating the request id on the stream cannot tell which occurred. The model also checked 5,876 segmentations of 11 short byte streams. The real adapter tests cover longer frames, malformed UTF-8, backpressure, conflicting ids, missing terminators and failed output. These checks do not turn the disposable store into a recovery mechanism.
 
+## What an existing server can tell you
+
+We compared local product declarations at `fb2f03c` with two SDK builds under the [adoption protocol](experiments.md). Three authored inventories, six caller views and two generated inventories reached the workspace library and the installed command and library. [Node 22](evidence/adoption-node22.json) and [Node 24](evidence/adoption-node24.json) agreed including every source digest. The table counts the broadest tested listing once for each product.
+
+| Product | Visible counts | Closed inputs | Success schemas | Different hint sets |
+|---|---:|---:|---:|---:|
+| Drive | 21 | 21 | 0 | 10 |
+| Cards | 4 | 4 | 0 | 4 |
+| Candor | 18 | 18 | 0 | 5 |
+| Messaging | 0, 1, 2 | 2 | 0 | 1 |
+| Research | 0, 4, 8 | 0 | 0 | 8 |
+| **Five products** | **53 at widest** | **45** | **0** | **28** |
+| Generated Job Desk and Field Notes | 1 and 3 | 4 | 4 | 0 |
+
+All 53 matched a policy name. None marked the SDK's tool error profile. An exact hint difference includes omitting an explicit `false`. Neither a hint difference nor an open input establishes a faulty handler. We made no product tool calls. In the two generated inventories the four tools agreed with their own private release files, including scopes, descriptions and request and reply schemas.
+
+For two possible scalar values we compared all three nonempty sets on both sides of both messages. All 81 combinations agreed with direct enumeration across four directions (324 decisions). In a separate finite model we allowed the old tool to be absent, hidden, partially described or fully described. Across 1,692 decisions, grouping identical evidence yielded 234 views and 936 directional questions. The same evidence allowed different answers to 90 questions when a reply schema was missing and 36 when the name was hidden or absent. This justifies keeping those questions unresolved. The model cannot establish actual client behavior.
+
+Recheck `e2e/test/sdk-adoption.test.ts` on the source tree and `python3 -IBS scripts/sdk-adoption.py` on the retained counts. Setting `ADMETOS_LOCAL_CATALOGS` to a fresh private directory in that test exports the authored samples. Run `node scripts/sdk-adoption.mjs /path/to/built/field-notes /path/to/samples` to repeat the installed command comparison. Omit the directory to try the two starter cases in the [guide](adoption.md).
+
 ## Application changes across a release
 
 The [Node 22](evidence/app-review-node22.json) and [Node 24](evidence/app-review-node24.json) runs each installed the preview and compared Field Notes builds through its local CLI. Disabling agent access, dropping the conditional-write check and removing the operation key declaration left the policy digest unchanged. The private comparison identified all three changes. An identical pair exited 0, a changed pair exited 1 and an invalid pair exited 2.
