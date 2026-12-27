@@ -9,7 +9,7 @@ import { activateWebhook, inspectWebhook, liveRoom, prepareWebhook, pruneWebhook
 import { WEBHOOK_LIMITS } from "@admetos/contracts";
 
 export default {async fetch(request,{DB:raw}){
-  const {after,history,other,foreign,expired,open}=await request.json();
+  const {after,history,other,foreign,expired,open,replacing}=await request.json();
   const org="org_limits01", app="notes", now=2_000_000;
   const results={};
   let stage;
@@ -38,6 +38,23 @@ export default {async fetch(request,{DB:raw}){
     await run(rows+"INSERT INTO subscriptions(id,orgid,app,filter,endpoint,secret,created_at,disabled_at) "+
       "SELECT ?2||n, ?3, "+(distinct?"'app-'||n":"?4")+", 'com.admetos.*', 'https://example.org/events', 'unused', 1, "+
       (retired?"2":"NULL")+" FROM items",n,prefix,tenant,...(distinct?[]:[app]));
+  }
+  if(replacing!==undefined){
+    await subscribers(history,"past",org,true,false);
+    await subscribers(50-replacing,"current",org,false,false);
+    await subscribers(replacing,"past-live",org,false,false);
+    await run("UPDATE subscriptions SET webhook_installation=CASE WHEN id LIKE 'current%' THEN ? ELSE ? END "+
+      "WHERE disabled_at IS NULL",JSON.stringify({id:"demo",generation:2}),JSON.stringify({id:"demo",generation:1}));
+    await raw.prepare("DELETE FROM pending_webhooks").run();
+    const binding={webhookVersion:1,orgId:org,appId:app,id:"sub_"+"1".repeat(32),createdAt:now,
+      filter:"com.admetos.*",endpoint:"https://example.org/events",installation:{id:"demo",generation:2}};
+    if(!await prepareWebhook(raw,binding,"unused")) throw Error("no replacement");
+    start("promotion");
+    const result=await activateWebhook(db,binding,now);
+    const count=async sql=>(await raw.prepare("SELECT count(*) n FROM "+sql).first()).n;
+    return Response.json({...results,state:result.state,live:await count("subscriptions WHERE disabled_at IS NULL"),
+      erased:await count("subscriptions WHERE disabled_at IS NOT NULL AND secret=''"),
+      pending:await count("pending_webhooks")});
   }
   await subscribers(49,"live",org,false,false);
   await subscribers(history,"past",org,true,false);
@@ -107,9 +124,24 @@ try{
       item[after?"after":"before"]=await response.json();
     }
   }
+  const replacements=[];
+  for(const history of [0,50_000]){
+    for(const replacing of [0,1,2,8,25,49,50]){
+      const response=await mf.dispatchFetch("https://fixture.example.org/",{
+        method:"POST",body:JSON.stringify({history,replacing}),
+      });
+      assert.equal(response.status,200,"D1 replacement");
+      const row=await response.json();
+      assert.equal(row.erased,replacing);
+      assert.equal(row.live,50-replacing+Number(replacing>0));
+      assert.equal(row.pending,Number(replacing===0));
+      assert.equal(row.state,replacing?"active":"prepared");
+      replacements.push({history,replacing,...row});
+    }
+  }
   const digest=path=>createHash("sha256").update(readFileSync("apps/events/"+path)).digest("hex");
   console.log(JSON.stringify({
-    experiment:1,node:process.version,runtime:localVersions(),store:digest("src/webhook-store.ts"),
-    schema:digest("migrations/0020_webhook_registration.sql"),cases,
+    experiment:2,node:process.version,runtime:localVersions(),store:digest("src/webhook-store.ts"),
+    schema:digest("migrations/0020_webhook_registration.sql"),cases,replacements,
   },null,2));
 } finally { await mf.dispose(); }

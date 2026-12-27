@@ -2117,6 +2117,13 @@
     "immediate": 18,
     "lastPosition": 24,
     "overlapping": 186,
+    "reclaim": {
+      "calls": 1,
+      "read": 156,
+      "statements": 4,
+      "written": 107
+    },
+    "replacements": 28,
     "staged": 18,
     "storage": 50,
     "work": 10

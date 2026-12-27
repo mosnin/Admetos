@@ -103,7 +103,7 @@ def account(history=0, other=0, foreign=0, expired=0, live=0):
 
 
 def measure(report):
-    check(report["experiment"] == 1, "cost variant")
+    check(report["experiment"] == 2, "cost variant")
     series = [account()]
     for n in (100, 1_000, 10_000, 50_000):
         series.extend((account(history=n), account(other=n), account(foreign=n), account(history=n, other=n),
@@ -111,6 +111,16 @@ def measure(report):
     for i, row in enumerate(series):
         equal(report["cases"][i], row, f"local D1 population {i}")
     check(len(report["cases"]) == len(series), "population count")
+    # Start full, with r predecessors of this same installation. The D1
+    # trial also counts index visits, including the last not-found probe.
+    expected = []
+    for history in (0, 50_000):
+        for r in (0, 1, 2, 8, 25, 49, 50):
+            activate = int(r > 0)
+            expected.append(dict(history=history, replacing=r, promotion=cost(106+r, 2*r+7*activate, 4),
+                                 state="active" if activate else "prepared", live=50-r+activate,
+                                 erased=r, pending=1-activate))
+    equal(report["replacements"], expected, "replacement cost and capacity")
     return "cost"
 
 
@@ -140,6 +150,7 @@ def review():
     return dict(immediate=len(before["legacy"])*6, staged=len(STEPS)*2, lastPosition=2*sum(
                 len(modes[name]["limits"]) for name in ("before", "upgrade", "current")),
                 overlapping=sum(SIZES)*2, work=2*len(SIZES), storage=len(physical["cases"])*2,
+                replacements=len(physical["replacements"])*2, reclaim=physical["replacements"][-1]["promotion"],
                 history=row["history"], countReads=[row[k]["count"]["read"] for k in ("before", "after")])
 
 

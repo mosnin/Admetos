@@ -1,12 +1,12 @@
 {
-  "experiment": 1,
+  "experiment": 2,
   "node": "v24.22.3",
   "runtime": {
     "wrangler": "4.171.0",
     "miniflare": "5.20261201.0-beta",
     "workerd": "1.20261201.1"
   },
-  "store": "b45e268c6583ce0a3bb2f9d183c5c55b0d87f53b315ec76afd68b5cbd2e32452",
+  "store": "74dd527569b344fd11525cebe81928a6c19866b397408b455d13aa1d88379cfd",
   "schema": "ed822fb52f597a4332c30a21cdab753d29cea9378fcd0d198dbb14d5a697a753",
   "cases": [
     {
@@ -2083,6 +2083,204 @@
           "written": 500
         }
       }
+    }
+  ],
+  "replacements": [
+    {
+      "history": 0,
+      "replacing": 0,
+      "promotion": {
+        "calls": 1,
+        "statements": 4,
+        "read": 106,
+        "written": 0
+      },
+      "state": "prepared",
+      "live": 50,
+      "erased": 0,
+      "pending": 1
+    },
+    {
+      "history": 0,
+      "replacing": 1,
+      "promotion": {
+        "calls": 1,
+        "statements": 4,
+        "read": 107,
+        "written": 9
+      },
+      "state": "active",
+      "live": 50,
+      "erased": 1,
+      "pending": 0
+    },
+    {
+      "history": 0,
+      "replacing": 2,
+      "promotion": {
+        "calls": 1,
+        "statements": 4,
+        "read": 108,
+        "written": 11
+      },
+      "state": "active",
+      "live": 49,
+      "erased": 2,
+      "pending": 0
+    },
+    {
+      "history": 0,
+      "replacing": 8,
+      "promotion": {
+        "calls": 1,
+        "statements": 4,
+        "read": 114,
+        "written": 23
+      },
+      "state": "active",
+      "live": 43,
+      "erased": 8,
+      "pending": 0
+    },
+    {
+      "history": 0,
+      "replacing": 25,
+      "promotion": {
+        "calls": 1,
+        "statements": 4,
+        "read": 131,
+        "written": 57
+      },
+      "state": "active",
+      "live": 26,
+      "erased": 25,
+      "pending": 0
+    },
+    {
+      "history": 0,
+      "replacing": 49,
+      "promotion": {
+        "calls": 1,
+        "statements": 4,
+        "read": 155,
+        "written": 105
+      },
+      "state": "active",
+      "live": 2,
+      "erased": 49,
+      "pending": 0
+    },
+    {
+      "history": 0,
+      "replacing": 50,
+      "promotion": {
+        "calls": 1,
+        "statements": 4,
+        "read": 156,
+        "written": 107
+      },
+      "state": "active",
+      "live": 1,
+      "erased": 50,
+      "pending": 0
+    },
+    {
+      "history": 50000,
+      "replacing": 0,
+      "promotion": {
+        "calls": 1,
+        "statements": 4,
+        "read": 106,
+        "written": 0
+      },
+      "state": "prepared",
+      "live": 50,
+      "erased": 0,
+      "pending": 1
+    },
+    {
+      "history": 50000,
+      "replacing": 1,
+      "promotion": {
+        "calls": 1,
+        "statements": 4,
+        "read": 107,
+        "written": 9
+      },
+      "state": "active",
+      "live": 50,
+      "erased": 1,
+      "pending": 0
+    },
+    {
+      "history": 50000,
+      "replacing": 2,
+      "promotion": {
+        "calls": 1,
+        "statements": 4,
+        "read": 108,
+        "written": 11
+      },
+      "state": "active",
+      "live": 49,
+      "erased": 2,
+      "pending": 0
+    },
+    {
+      "history": 50000,
+      "replacing": 8,
+      "promotion": {
+        "calls": 1,
+        "statements": 4,
+        "read": 114,
+        "written": 23
+      },
+      "state": "active",
+      "live": 43,
+      "erased": 8,
+      "pending": 0
+    },
+    {
+      "history": 50000,
+      "replacing": 25,
+      "promotion": {
+        "calls": 1,
+        "statements": 4,
+        "read": 131,
+        "written": 57
+      },
+      "state": "active",
+      "live": 26,
+      "erased": 25,
+      "pending": 0
+    },
+    {
+      "history": 50000,
+      "replacing": 49,
+      "promotion": {
+        "calls": 1,
+        "statements": 4,
+        "read": 155,
+        "written": 105
+      },
+      "state": "active",
+      "live": 2,
+      "erased": 49,
+      "pending": 0
+    },
+    {
+      "history": 50000,
+      "replacing": 50,
+      "promotion": {
+        "calls": 1,
+        "statements": 4,
+        "read": 156,
+        "written": 107
+      },
+      "state": "active",
+      "live": 1,
+      "erased": 50,
+      "pending": 0
     }
   ]
 }
