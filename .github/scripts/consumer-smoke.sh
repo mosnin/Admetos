@@ -99,6 +99,8 @@ node "$guide/../../../scripts/sdk-mcp-wire.mjs" "$work/field-notes" --check "$gu
 node "$guide/../../../scripts/sdk-negotiation.mjs" "$work/field-notes" --check "$guide/evidence/negotiation.json"
 node "$guide/../../../scripts/sdk-local.mjs" "$work/field-notes"
 node "$guide/../../../e2e/scripts/sdk-bundle-audit.mjs" "$work/field-notes" --check
+# A caller view must leave invisible tools unresolved. The installed CLI and library must agree.
+node "$guide/../../../scripts/sdk-adoption.mjs" "$work/field-notes"
 # Compare the installed CLI with all retained finite reader outcomes.
 node "$guide/../../../scripts/sdk-contract-review.mjs" "$work/field-notes" > "$work/review.json"
 node --input-type=module - "$guide/evidence/app-review-node22.json" "$work/review.json" "$guide/evidence/web-registration.json" <<'JS'

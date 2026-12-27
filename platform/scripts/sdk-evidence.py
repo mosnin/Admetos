@@ -1042,7 +1042,7 @@ def compatibility(name="compatibility-history-light", additions=29, canonical=10
                              "compatibility-history", "compatibility-history-light", "compatibility-stdio", "compatibility-modern-control", "compatibility-modern", "compatibility-negotiation", "compatibility-ranges",
                              "compatibility-growth", "compatibility-intervals", "compatibility-intervals-light",
                              "compatibility-pages", "compatibility-shared") else [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]]
-    if name in ("compatibility-consumers","compatibility-contraction","compatibility-archive","compatibility-web","compatibility-metrics","compatibility-demand"):
+    if name in ("compatibility-consumers","compatibility-contraction","compatibility-archive","compatibility-web","compatibility-metrics","compatibility-demand","compatibility-adoption"):
         changes = [[trio[0], "AppManifest"], [trio[0], "TurnEventData"]]
     check(r["changedDeclarations"] == changes, "changed declarations")
     check(r["examples"] == dict(urn=11, hash=8, canonical=canonical, manifest=2, event=2, trace=5, publish=14),
@@ -1228,6 +1228,8 @@ def main():
     compatibility("compatibility-archive", 62, 11, 47)
     compatibility("compatibility-web", 64, 11, 48)
     compatibility("compatibility-metrics", 64, 11, 49)
+    compatibility("compatibility-demand", 64, 11, 49)
+    adoption = runpy.run_path(str(HERE / "sdk-adoption.py"))["review"]()
     interruptions = runpy.run_path(str(HERE / "sdk-interruptions.py"))["review"]()
     demand = runpy.run_path(str(HERE / "sdk-demand.py"))["review"]()
     pressure = runpy.run_path(str(HERE / "sdk-pressure.py"))["review"]()
@@ -1238,7 +1240,7 @@ def main():
     graph = runpy.run_path(str(HERE / "sdk-graph-evidence.py"))["review"]()
     data = dict(evidenceVersion=1, placement=placement(), ranges=ranges, directory=access(), owners=owners(), delivery=delivery(),
                 handoff=handoff(), offlineBundleBytes=bundles(), graph=graph, pull=pull, web=web,
-                gateDemand=demand, pressure=pressure, metrics=metrics, compatibility=compatibility("compatibility-demand", 64, 11, 49),
+                catalogAdoption=adoption, gateDemand=demand, pressure=pressure, metrics=metrics, compatibility=compatibility("compatibility-adoption", 64, 11, 49),
                 generatedImports=starter_bundles(), firstRead=first_read(), interruptions=interruptions,
                 pythonMcp=connectors(), localClients=local_clients(), negotiation=negotiation(), jointReview=workload(), routing=routing(), retirement=retirement(), alarms=alarms(),
                 applicationReview=application_review(), fleet=fleet(), history=layout_history(), discovery=discovery(), publication=publication())
@@ -1248,7 +1250,7 @@ def main():
         check(path.read_text() == output, "summary drift")
     else:
         path.write_text(output)
-    print("Verified three SDK censuses, independent counts, ordered ranges, interval pressure, copy schedules, 625 writer trees, 1,359,020 contraction budgets, record transfers from one, eight and 512 writers, dense activity, repeated decisions, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, six capacity histories, workspace discovery, 34,992 view orders, 12,288 neighbourhoods, 12 relationship pages, 16 transfers, 136 SQLite publication runs, membership, physical subdivision, browser bundles, four languages, twelve signed browser workloads, two browser widths, three independent session populations, 16,878 admission histories, six placement samples, three OTLP snapshots on two runtimes, 123,552 batch assignments and five demand examples, 16 read outcomes on two stores, starter sizes, compatibility, two Python HTTP clients, 42 stdio sessions, 384 transcript reads, nine protocol selections, 56 validator outcomes, two consumer upgrades, 420 queue observations, nine delivery trials, six receipt bindings and four paired trials.")
+    print("Verified three SDK censuses, independent counts, ordered ranges, interval pressure, copy schedules, 625 writer trees, 1,359,020 contraction budgets, record transfers from one, eight and 512 writers, dense activity, repeated decisions, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, six capacity histories, workspace discovery, 34,992 view orders, 12,288 neighbourhoods, 12 relationship pages, 16 transfers, 136 SQLite publication runs, membership, physical subdivision, browser bundles, four languages, twelve signed browser workloads, two browser widths, three independent session populations, 16,878 admission histories, six placement samples, three OTLP snapshots on two runtimes, 123,552 batch assignments and five demand examples, 16 read outcomes on two stores, eleven tool catalogs, starter sizes, compatibility, two Python HTTP clients, 42 stdio sessions, 384 transcript reads, nine protocol selections, 56 validator outcomes, two consumer upgrades, 420 queue observations, nine delivery trials, six receipt bindings and four paired trials.")
 
 
 if __name__ == "__main__":
