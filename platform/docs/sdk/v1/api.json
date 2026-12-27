@@ -1397,6 +1397,12 @@
           "SECURITY_HEADERS",
           "withSecurityHeaders"
         ],
+        "@admetos/sdk/http": [
+          "AdmetosError",
+          "ErrorCode",
+          "PRIVATE_FETCH",
+          "readUtf8"
+        ],
         "@admetos/sdk/inbox": [
           "EventPage",
           "EventQuery",
@@ -1773,9 +1779,9 @@
         "fleet.d.ts": "5c3acd69cd5d7936bf454e40908cfdf6dc0ff8e3901bf199e0a4dd0066d85db3",
         "gateway.d.ts": "db948a824dcdf780b9d58592c5ef31a993be12717477c65746bab2d41a079725",
         "geometry.d.ts": "c984182ecea7ad30d25114310f90a9e5a12cef718e50d66bd2726c51dc344ca1",
-        "graph.d.ts": "09c814a4d9b35ea68311e9b8f1480f9bc5c343f069ef870099dcc6cb5387a571",
+        "graph.d.ts": "331753d2def161a7b54bc313fdfaeafb1cc61f099e52227e0cd342bfb12179dc",
         "headers.d.ts": "a2420eddbc903957c25b48d52331ec14752a08f50aa339f060324b1320e2005e",
-        "http.d.ts": "5248fd4d25bda42b93f4f6c743271e6ba35866a6c6aa2cd0aab9be6bb67ddf0f",
+        "http.d.ts": "c86ab53ae2fb14868505c381ced3b4190ebfd84edd48dc9ec8282ece7c6c6e60",
         "inbox.d.ts": "f4955300bf7faef841a9140e1c675bec5fa9bd10d8e4c664ebb09bfea9a852f3",
         "index.d.ts": "cb0322e5552ccb983f8421b304b6aab75286142080ed070158791aa6491a3965",
         "json.d.ts": "f5c8801d48118703e507ab17b7ae963f879a78fc56c341cbca1dbdcc4e251953",
@@ -1819,7 +1825,7 @@
         "ssrf.d.ts": "625884193e3c531875c7eda91a3137dc0a784541f2d883f81252398efe0e6d07",
         "storage.d.ts": "f4d68b166ec750473e810635efa72589cb5b117a0aa02f26c284819671607038",
         "trace.d.ts": "84cb4d8f54a8b6e523b9abc848e726ce69368a297eec2d260b9f48665fe1d438",
-        "transport.d.ts": "afb2002bc218f7882fe1dd489c2dfcfa4a5e87dce8774281ce71f3e234f6fbfa",
+        "transport.d.ts": "edc87bd0e52980221bd06156c3551a1043adc4bc7db555dbb5133300daeb58fb",
         "version.d.ts": "11b77ff0388876e8fe45b9e353581715b6ee3b5073cd9c25d601826833d24b4b",
         "webhooks.d.ts": "23b0dba8a0b5bc6505178a8987d5588507206414d783adb8a3b2e4f4493ffd44",
         "workload.d.ts": "154aedfe022092c37091da8a2f1881dab738bcb6d1adedc9d1f4f90d3b447019"

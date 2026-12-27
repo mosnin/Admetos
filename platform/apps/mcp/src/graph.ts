@@ -1,3 +1,4 @@
+import { AdmetosError, PRIVATE_FETCH, readUtf8 } from "@admetos/sdk/http";
 import type { Graph, GraphLinks, GraphObject } from "./gateway.js";
 import type { GraphNeighbourhood, GraphNodeView } from "./brief.js";
 
@@ -14,12 +15,27 @@ export function httpGraph(opts: { eventsUrl: string; fetch?: typeof fetch }): Gr
   const base = new URL(opts.eventsUrl).origin;
 
   async function get(path: string, token: string, signal: AbortSignal): Promise<Record<string, unknown> | null> {
-    const res = await doFetch(`${base}${path}`, { headers: { authorization: `Bearer ${token}`, accept: "application/json" }, redirect: "manual", signal });
-    if (res.status === 404) return null;
-    if (!res.ok) throw new Error(`the graph answered ${res.status}`);
-    const text = await res.text();
-    if (text.length > MAX_BODY_BYTES) throw new Error("graph response too large");
-    return JSON.parse(text) as Record<string, unknown>;
+    if (signal.aborted) throw new AdmetosError("aborted");
+    let res: Response;
+    try {
+      res = await doFetch(`${base}${path}`, { ...PRIVATE_FETCH, headers: { authorization: `Bearer ${token}`, accept: "application/json" }, signal });
+    } catch {
+      throw new AdmetosError(signal.aborted ? "aborted" : "unavailable", true);
+    }
+    if (!res.ok) {
+      void res.body?.cancel().catch(() => {});
+      if (res.status === 404) return null;
+      throw new Error(`the graph answered ${res.status}`);
+    }
+    try {
+      const text = await readUtf8(res, MAX_BODY_BYTES, signal);
+      const data: unknown = JSON.parse(text.replace(/^\uFEFF/, ""));
+      if (data !== null && typeof data === "object" && !Array.isArray(data)) return data as Record<string, unknown>;
+    } catch (error) {
+      if (error instanceof AdmetosError) throw new AdmetosError(error.code, true, res.status);
+      // Runtime syntax errors may contain fragments of a workspace record.
+    }
+    throw new AdmetosError("invalid_response", true, res.status);
   }
 
   return {

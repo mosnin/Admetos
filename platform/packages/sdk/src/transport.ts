@@ -1,25 +1,8 @@
-import { PRIVATE_FETCH } from "./http.js";
+import { PRIVATE_FETCH, AdmetosError, readUtf8 as readBody, type ErrorCode } from "./http.js";
 import { AGENT_TOKEN_HEADER } from "@admetos/contracts";
 import { activeTraceparent, formatTraceparent, startTrace } from "./context.js";
 
-export type ErrorCode =
-  | "invalid_argument" | "unauthenticated" | "forbidden" | "not_found" | "conflict"
-  | "precondition_failed" | "rate_limited" | "unavailable" | "invalid_response"
-  | "capacity_exhausted" | "payload_too_large" | "deadline_exceeded" | "aborted" | "http_error";
-
-export class AdmetosError extends Error {
-  readonly name = "AdmetosError";
-  constructor(
-    readonly code: ErrorCode,
-    /** The request reached fetch. A lost reply after this point may cover a committed write. */
-    readonly sent = false,
-    readonly status?: number,
-    readonly retryAfterMs?: number,
-    readonly traceId?: string,
-  ) {
-    super(status ? `Admetos: ${code} (HTTP ${status})` : `Admetos: ${code}`);
-  }
-}
+export { AdmetosError, type ErrorCode, readUtf8 as readBody } from "./http.js";
 
 export interface CallOptions {
   signal?: AbortSignal;
@@ -56,38 +39,6 @@ export function serviceBase(value: string): string {
 export function boundedInteger(value: number, max: number): number {
   if (!Number.isSafeInteger(value) || value < 1 || value > max) throw new AdmetosError("invalid_argument");
   return value;
-}
-
-/** Stream to a byte ceiling even if the peer gives no length or the compressed length. */
-export async function readBody(message: Request | Response, max: number, signal?: AbortSignal): Promise<string> {
-  if (Number(message.headers.get("content-length")) > max) {
-    void message.body?.cancel().catch(() => {});
-    throw new AdmetosError("payload_too_large");
-  }
-  const reader = message.body?.getReader();
-  if (!reader) return "";
-  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-  let size = 0;
-  let text = "";
-  const cancel = () => { void reader.cancel().catch(() => {}); };
-  signal?.addEventListener("abort", cancel, { once: true });
-  try {
-    while (true) {
-      signal?.throwIfAborted();
-      const { value, done } = await reader.read();
-      signal?.throwIfAborted();
-      if (done) return text + decoder.decode();
-      size += value.byteLength;
-      if (size > max) throw new AdmetosError("payload_too_large");
-      text += decoder.decode(value, { stream: true });
-    }
-  } catch (error) {
-    cancel();
-    throw error;
-  } finally {
-    signal?.removeEventListener("abort", cancel);
-    reader.releaseLock();
-  }
 }
 
 export { isObject } from "./json.js";

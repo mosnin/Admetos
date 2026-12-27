@@ -6,6 +6,8 @@
  * response from an SSE stream.
  */
 
+import { AdmetosError, PRIVATE_FETCH, readUtf8 } from "@admetos/sdk/http";
+
 export const DOWNSTREAM_PROTOCOL_VERSION = "2025-06-18";
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 
@@ -57,12 +59,14 @@ export async function openSession(doFetch: (url: string, init: RequestInit) => P
   };
 
   async function post(message: Record<string, unknown>, extra?: Record<string, string>, deadline: AbortSignal = signal): Promise<Response> {
+    if (deadline.aborted) throw new DownstreamError("timed out");
     let res: Response;
     try {
-      res = await doFetch(url, { method: "POST", headers: { ...extra, ...headers }, body: JSON.stringify(message), redirect: "manual", signal: deadline });
-    } catch (err) {
-      throw new DownstreamError(deadline.aborted ? "timed out" : `unreachable: ${err instanceof Error ? err.message : String(err)}`, true);
+      res = await doFetch(url, { method: "POST", headers: { ...extra, ...headers }, body: JSON.stringify(message), ...PRIVATE_FETCH, signal: deadline });
+    } catch {
+      throw new DownstreamError(deadline.aborted ? "timed out" : "unreachable", true);
     }
+    if (!res.ok) void res.body?.cancel().catch(() => {});
     if (res.status >= 300 && res.status < 400) throw new DownstreamError(`redirected (${res.status}); not followed`);
     return res;
   }
@@ -76,11 +80,11 @@ export async function openSession(doFetch: (url: string, init: RequestInit) => P
     if (session) headers["mcp-session-id"] = session;
     let reply: Awaited<ReturnType<typeof readReply>>;
     try {
-      reply = await readReply(res, msgId);
+      reply = await readReply(res, msgId, deadline ?? signal);
     } catch (err) {
       // The app accepted the message and answered something unreadable: it may have acted on it.
       if (err instanceof DownstreamError) throw new DownstreamError(err.message, true);
-      throw new DownstreamError(`unreadable reply: ${err instanceof Error ? err.message : String(err)}`, true);
+      throw new DownstreamError("unreadable reply", true);
     }
     if (reply.error) throw new RpcError(reply.error.code, reply.error.message, reply.error.data);
     return reply.result;
@@ -93,17 +97,20 @@ export async function openSession(doFetch: (url: string, init: RequestInit) => P
   })) as { protocolVersion?: unknown } | undefined;
   if (typeof init?.protocolVersion === "string") headers["mcp-protocol-version"] = init.protocolVersion;
   await post({ jsonrpc: "2.0", method: "notifications/initialized" }).then(
-    (r) => r.body?.cancel(),
+    (r) => { void r.body?.cancel().catch(() => {}); },
     () => undefined,
   );
   return { request };
 }
 
-async function readReply(res: Response, msgId: number): Promise<{ result?: unknown; error?: { code: number; message: string; data?: unknown } }> {
-  const declared = Number(res.headers.get("content-length") ?? "0");
-  if (declared > MAX_BODY_BYTES) throw new DownstreamError("response too large");
-  const text = await res.text();
-  if (text.length > MAX_BODY_BYTES) throw new DownstreamError("response too large");
+async function readReply(res: Response, msgId: number, signal: AbortSignal): Promise<{ result?: unknown; error?: { code: number; message: string; data?: unknown } }> {
+  let text: string;
+  try {
+    text = (await readUtf8(res, MAX_BODY_BYTES, signal)).replace(/^\uFEFF/, "");
+  } catch (err) {
+    if (err instanceof AdmetosError && err.code === "payload_too_large") throw new DownstreamError("response too large");
+    throw new DownstreamError(signal.aborted ? "timed out" : "unreadable response");
+  }
   const type = res.headers.get("content-type") ?? "";
   const messages = type.includes("text/event-stream") ? sseMessages(text) : [parse(text)];
   const reply = messages.find((m) => m !== null && typeof m === "object" && (m as { id?: unknown }).id === msgId) as { result?: unknown; error?: unknown } | undefined;
