@@ -5,6 +5,10 @@ import { storeKey, type AtomicStore, type StoreReader } from "./storage.js";
 
 export { LayoutEntry };
 export {
+  reviewLayoutHistory, type LayoutDemand, type LayoutPrices, type LayoutHistoryInput, type LayoutHistoryReview,
+  type LayoutScenario, type LayoutStepCost,
+} from "./layout-history.js";
+export {
   WorkloadReport, WorkloadWindow, workloadSurvey, type WorkloadOptions, type WorkloadPlan,
   type WorkloadStats, type WorkloadSurvey,
 } from "./workload.js";

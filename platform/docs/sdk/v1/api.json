@@ -1345,9 +1345,15 @@
           "webhookInbox"
         ],
         "@admetos/sdk/layouts": [
+          "LayoutDemand",
           "LayoutEntry",
+          "LayoutHistoryInput",
+          "LayoutHistoryReview",
           "LayoutJournalOptions",
+          "LayoutPrices",
           "LayoutResult",
+          "LayoutScenario",
+          "LayoutStepCost",
           "WorkloadOptions",
           "WorkloadPlan",
           "WorkloadReport",
@@ -1355,6 +1361,7 @@
           "WorkloadSurvey",
           "WorkloadWindow",
           "layoutJournal",
+          "reviewLayoutHistory",
           "workloadSurvey"
         ],
         "@admetos/sdk/lifecycle": [
@@ -1653,7 +1660,8 @@
         "inbox.d.ts": "f4955300bf7faef841a9140e1c675bec5fa9bd10d8e4c664ebb09bfea9a852f3",
         "index.d.ts": "cb0322e5552ccb983f8421b304b6aab75286142080ed070158791aa6491a3965",
         "jwks.d.ts": "8a25c93de9eb203f6fda98fcdb80eaf2680f6f53cfb1c98f2d82ab40b740bdd4",
-        "layouts.d.ts": "35572f8f237c9ca3aefe20fb98dc45765e154363e53727c488ca133146c02aac",
+        "layout-history.d.ts": "342adcc78b1b54d579975523571690987007e8948ee4bac695b1a91dfac4f4c3",
+        "layouts.d.ts": "5b584ceafa2da1cf543d606fe66e62370e218a133fccd4179ee4f09d712a656b",
         "lifecycle.d.ts": "913da86d8c4edf1417e076851cf1fdffa0ca6d07cba4b66f91720146d2bfa498",
         "local-rows.d.ts": "addcad0a9c1da3a84901abbaa321c771c284f52a75f01153a20386c1ae338480",
         "logs.d.ts": "4c67d3e8aa93751e22bcb4661dc7aaa1b68e04f6a0a3f7524487a64d89b1a142",
