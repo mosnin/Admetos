@@ -53,9 +53,19 @@ export const BRIEF_NODES = 60;
  * characters of JSON. When it is too long, the farthest neighbours go first
  * (and the links that name them), then the oldest events, then open claims,
  * then other names; if the record's own card is still too long it is cut to
- * its kind and a short title. The result never exceeds `max`.
+ * its kind and a short title. Never drop the requested URN to fit a
+ * budget. Refuse inconsistent roots or a limit smaller than the identity.
  */
 export function assembleBrief(node: GraphNodeView, around: GraphNeighbourhood | null, openUrl: (urn: string) => string, max = MAX_BRIEF_CHARS): Brief {
+  if (!Number.isSafeInteger(max) || max < 1) throw new RangeError("Expected a positive brief limit");
+  if (!node.urns.includes(node.urn) || !node.urns.includes(node.id)) throw new Error("Unexpected brief identity");
+  if (around) {
+    // Separate Graph reads can straddle a same_as change or a visibility
+    // change. Never attach the neighbours of a different identity.
+    const root = around.nodes.find(n => n.depth === 0);
+    if (around.root !== node.id || root?.id !== node.id || root.urns.length !== node.urns.length ||
+        root.urns.some(u => !node.urns.includes(u))) throw new Error("Graph identity changed during the read");
+  }
   const neighbours = (around?.nodes ?? [])
     .filter((n) => n.id !== node.id)
     .sort((a, b) => a.depth - b.depth || (a.id < b.id ? -1 : 1))
@@ -92,7 +102,10 @@ export function assembleBrief(node: GraphNodeView, around: GraphNeighbourhood | 
     brief.truncated = true;
   }
   while (size() > max && brief.alsoKnownAs.length) {
-    brief.alsoKnownAs.pop();
+    const last = brief.alsoKnownAs.length - 1;
+    const drop = brief.alsoKnownAs[last] === brief.urn ? last - 1 : last;
+    if (drop < 0) break;
+    brief.alsoKnownAs.splice(drop, 1);
     brief.truncated = true;
   }
   if (size() > max && brief.card) {
@@ -107,5 +120,6 @@ export function assembleBrief(node: GraphNodeView, around: GraphNeighbourhood | 
     brief.card = null;
     brief.truncated = true;
   }
+  if (size() > max) throw new RangeError("Brief identity does not fit");
   return brief;
 }

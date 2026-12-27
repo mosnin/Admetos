@@ -50,7 +50,7 @@ export interface GraphNode {
   card?: ObjectCard;
   /** The live records of the group, sorted by URN. */
   records: NodeRecord[];
-  /** True when the group reached `MAX_IDENTITY` and was cut. */
+  /** A limit cut the identity or, in a NodeView, its recent activity or open claims. */
   truncated?: true;
 }
 
@@ -261,12 +261,14 @@ export async function readNodeView(db: D1Database, orgid: string, urn: string, r
               substr(json_extract(envelope, '$.traceparent'), 4, 32) AS traceId
        FROM events WHERE orgid = ? AND subject IN (${ph})${RESTRICTED_SQL} ORDER BY seq DESC LIMIT ?`,
     )
-    .bind(orgid, ...node.urns, ...RESTRICTED_ARGS, MAX_RECENT)
+    .bind(orgid, ...node.urns, ...RESTRICTED_ARGS, MAX_RECENT + 1)
     .all<Record<string, unknown>>();
   const recent: ActivityItem[] = [];
-  for (const r of recentRows.results) {
+  let truncated = node.truncated || recentRows.results.length > MAX_RECENT;
+  for (const r of recentRows.results.slice(0, MAX_RECENT)) {
     const item = ActivityItem.safeParse({ ...r, traceId: r.traceId ?? null });
     if (item.success) recent.push(item.data);
+    else truncated = true;
   }
   if (!node.records.length && !recent.length) return null;
 
@@ -279,15 +281,17 @@ export async function readNodeView(db: D1Database, orgid: string, urn: string, r
          AND ${READABLE_SQL}
        ORDER BY o.event_time DESC, o.urn LIMIT ?`,
     )
-    .bind(orgid, ...node.urns, ...readableArgs(reader), MAX_CLAIMS)
+    .bind(orgid, ...node.urns, ...readableArgs(reader), MAX_CLAIMS + 1)
     .all<{ urn: string; card: string; event_time: number }>();
   const claims: NodeView["claims"] = [];
-  for (const r of claimRows.results) {
+  if (claimRows.results.length > MAX_CLAIMS) truncated = true;
+  for (const r of claimRows.results.slice(0, MAX_CLAIMS)) {
     // Claims the reader may not read are left out in the query, so they do not use up the page.
     const card = parseCard(r.card);
     if (card) claims.push({ urn: r.urn, card, time: new Date(r.event_time).toISOString() });
+    else truncated = true;
   }
-  return { urn, ...node, recent, claims };
+  return { urn, ...node, recent, claims, ...(truncated ? { truncated: true as const } : {}) };
 }
 
 /**
@@ -319,6 +323,7 @@ export async function readNeighbours(db: D1Database, orgid: string, urn: string,
       hidden.add(u);
       return null;
     }
+    if (node.truncated) truncated = true;
     for (const m of node.urns) byUrn.set(m, node.id);
     if (!nodes.has(node.id)) nodes.set(node.id, { ...node, depth: at });
     return node.id;

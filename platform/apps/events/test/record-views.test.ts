@@ -97,6 +97,19 @@ describe("complete views over the event log", () => {
     expect(h.raw.prepare("SELECT view_revision FROM objects").get()).toEqual({ view_revision: 5 });
   });
 
+  it("reports a recent activity cut only when an eleventh visible event exists", async () => {
+    const h = harness();
+    const path = "/v1/graph/nodes/" + subject;
+    const history = Array.from({ length: 10 }, (_, i) => view(i + 1));
+    expect((await h.post(history)).status).toBe(200);
+    const node = async () => (await h.read("mcp", path)).json() as Promise<{ recent: unknown[]; truncated?: boolean }>;
+    expect((await node()).truncated).toBeUndefined();
+    expect((await h.post([view(11)])).status).toBe(200);
+    const cut = await node();
+    expect(cut.recent).toHaveLength(10);
+    expect(cut.truncated).toBe(true);
+  });
+
   it("preserves the other publisher's incoming link and hides its hints behind a tombstone", async () => {
     const h = harness();
     const incoming = createEvent({

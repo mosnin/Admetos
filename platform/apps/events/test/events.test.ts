@@ -1525,7 +1525,10 @@ describe("who may read a record in the graph (ObjectAudience)", () => {
     }
     const member = await get("member", `/v1/graph/nodes/${OPEN}`);
     expect((member.json.claims as { urn: string }[]).map((c) => c.urn)).toEqual(["urn:admetos:operate:claim:public1"]);
-    expect((await get("owner", `/v1/graph/nodes/${OPEN}`)).json.claims).toHaveLength(MAX_CLAIMS);
+    const own = await get("owner", `/v1/graph/nodes/${OPEN}`);
+    expect(own.json.claims).toHaveLength(MAX_CLAIMS);
+    expect(own.json.truncated).toBe(true);
+    expect(member.json.truncated).toBeUndefined();
   });
 
   it("does not let restricted neighbours use up a step of the neighbourhood", async () => {

@@ -39,6 +39,26 @@ describe("admetos_brief's shape", () => {
     expect(b.openClaims).toEqual([{ urn: "urn:admetos:operate:claim:k1", title: "Out by Friday", due: "2026-12-18T00:00:00.000Z" }]);
   });
 
+  it("keeps the requested alias when other names must go and refuses an impossible limit", () => {
+    const ask = "urn:admetos:workshop:note:z";
+    const id = "urn:admetos:govern:person:1";
+    const aliases = Array.from({ length: 30 }, (_, n) => "urn:admetos:workshop:note:" + n);
+    const current = node({ urn: ask, id, urns: [id, ...aliases, ask] });
+    const brief = assembleBrief(current, null, open, 400);
+    expect(brief).toMatchObject({ urn: ask, id, truncated: true });
+    expect(brief.alsoKnownAs).toContain(ask);
+    expect(JSON.stringify(brief).length).toBeLessThanOrEqual(400);
+    expect(() => assembleBrief(current, null, open, 20)).toThrow(/fit/);
+    expect(() => assembleBrief(current, null, open, NaN)).toThrow();
+  });
+
+  it("refuses to combine a card from one root with another root's links", () => {
+    const a = around(3, () => 1);
+    expect(() => assembleBrief(node(), { ...a, root: a.nodes[1]!.id }, open)).toThrow(/identity/);
+    expect(() => assembleBrief(node({ urns: [ROOT, "urn:admetos:another:issue:1"] }), a, open)).toThrow(/identity/);
+    expect(() => assembleBrief(node({ urn: "urn:admetos:another:issue:1" }), a, open)).toThrow(/identity/);
+  });
+
   it("says when the Graph itself cut the walk", () => {
     expect(assembleBrief(node(), { ...around(1, () => 1), truncated: true }, open).truncated).toBe(true);
   });
