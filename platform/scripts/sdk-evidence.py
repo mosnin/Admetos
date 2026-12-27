@@ -621,7 +621,26 @@ def application_review():
         ], "same-pin changes")
         check(expected is None or report == expected, "different application review")
         expected = report
-    return dict(readerPairs=sum(counts.values()), equivalent=counts["="], upgradeOnly=counts[">"],
+    release = load("web-registration")
+    change, history = release["change"], release["registration"]
+    check(history["beforeWeb"] == expected, "retained pre-web baseline")
+    check(change["changes"] == expected["changes"], "current agent, conditional and key decisions")
+    old = expected["baseline"]
+    fresh = change["baseline"]
+    examples = [report[k] for report in (expected, change) for k in ("baseline", "candidate")]
+    check(len({record["contractDigest"] for record in examples}) == 4 and
+          len({record["toolsDigest"] for record in examples}) == 1, "four builds, one tool policy")
+    for key, a, b, action in (("upgrade", old, fresh, "added"), ("rollback", fresh, old, "removed")):
+        check(history[key] == dict(reviewVersion=1, appId="field-notes", status="changed",
+            baseline=a, candidate=b,
+            changes=[dict(area="manifest", field="auth.backchannelLogoutUri", kind=action)]),
+            "registration " + key)
+    prior, current = load("python-pre-web"), load("python")
+    check(prior["vectors"]["contract"] == old["contractDigest"] and
+          current["vectors"]["contract"] == fresh["contractDigest"], "Python application pins")
+    prior["vectors"]["contract"] = fresh["contractDigest"]
+    check(prior == current, "Python mixed-runtime trial apart from the registration")
+    return dict(registrationChanges=1, readerPairs=sum(counts.values()), equivalent=counts["="], upgradeOnly=counts[">"],
                 rollbackOnly=counts["<"], neither=counts["!"], samePinChanges=3)
 
 

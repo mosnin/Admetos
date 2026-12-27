@@ -398,6 +398,8 @@ A finite model separately compared two identical client observations. A lost res
 
 The [Node 22](evidence/app-review-node22.json) and [Node 24](evidence/app-review-node24.json) runs each installed the preview and compared Field Notes builds through its local CLI. Disabling agent access, dropping the conditional-write check and removing the operation key declaration left the policy digest unchanged. The private comparison identified all three changes. An identical pair exited 0, a changed pair exited 1 and an invalid pair exited 2.
 
+The 1.8 starter adds one registered receiver. Its [forward and reverse comparison](evidence/web-registration.json) reports exactly `auth.backchannelLogoutUri` as added or removed. Four builds share a tool policy digest and have four distinct full contract digests. Re-running the [earlier Python trial](evidence/python-pre-web.json) with the [new registration](evidence/python.json) changes only the pinned private contract. Rebuild and approve the exact caller bindings even when the tool policy is identical.
+
 For each of two fields we chose absence, optional or required with one of three nonempty sets of two possible values. This gives seven choices per field and 49 closed object languages. An independent Python check enumerated all nine objects and compared every ordered pair to the recorded table.
 
 | Satisfied directions | Pairs |
@@ -409,7 +411,7 @@ For each of two fields we chose absence, optional or required with one of three 
 
 All 2,401 comparisons agreed. The reply checks reverse the request direction. A changed unsupported keyword gave an unresolved result. Two validators with identical JSON Schemas and a different hidden refinement produced an unchanged comparison while disagreeing on a real input. Keep behavior tests in the [release process](versions.md).
 
-From `platform/` set `KIT` to the absolute directory of an installed developer kit. Run `node scripts/sdk-contract-review.mjs "$KIT/field-notes" > review.json` and compare against the report for your Node release. The fixture needs no live registration, developer token or network.
+From `platform/` set `KIT` to the absolute directory of an installed developer kit. Run `node scripts/sdk-contract-review.mjs "$KIT/field-notes" > review.json` and compare the `change` and `registration` fields with the [current registration report](evidence/web-registration.json). The earlier reports contain the same `commands` and `matrix` and use `registration.beforeWeb` as their change. The fixture needs no live registration, developer token or network.
 
 ## Model and transport checks
 

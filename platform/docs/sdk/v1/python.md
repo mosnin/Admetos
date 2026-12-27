@@ -129,6 +129,8 @@ A host with existing infrastructure may instead supply `Gateway(token, verify, p
 | Size | At most 1 MiB per contract or wire message, 50,000 JSON nodes including keys, depth 32 and schema depth 12. Duplicate JSON keys, non-finite values, unsupported schemas and a different negotiated version stop the affected operation. |
 | State | Existing caller claim v1 and held claim v2. A v1 approval id alone cannot authorize recovery. Preserve v2 proposal source, hold expiry and the continuation marker during upgrades and rollback. |
 
+Revision 1.8 adds the web logout endpoint to Field Notes. Its private contract digest changes even though every tool policy is identical. Compare [the prior trial](evidence/python-pre-web.json) and [the registration comparison](evidence/web-registration.json) before regenerating. Generate from your own approved snapshot. Never copy the starter's digest into a deployed client.
+
 Compare the [Python surface](python-api.json), [wire cases](interop.json) and [mixed-runtime results](evidence/python.json) when changing this profile. After building the supplied Node example with `npm test`, an optional interop check from the kit root needs local Node 22.24 or 24 as well as the installed Python environment.
 
 ```sh

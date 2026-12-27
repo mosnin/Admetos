@@ -98,14 +98,16 @@ node "$guide/../../../scripts/sdk-local.mjs" "$work/field-notes"
 node "$guide/../../../e2e/scripts/sdk-bundle-audit.mjs" "$work/field-notes" --check
 # Compare the installed CLI with all retained finite reader outcomes.
 node "$guide/../../../scripts/sdk-contract-review.mjs" "$work/field-notes" > "$work/review.json"
-node --input-type=module - "$guide/evidence/app-review-node22.json" "$work/review.json" <<'JS'
+node --input-type=module - "$guide/evidence/app-review-node22.json" "$work/review.json" "$guide/evidence/web-registration.json" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const replay = file => {
   const { node, ...result } = JSON.parse(readFileSync(file, "utf8"));
   return result;
 };
-assert.deepEqual(replay(process.argv[2]), replay(process.argv[3]));
+const { change, registration, ...run } = replay(process.argv[3]);
+assert.deepEqual({ ...run, change: registration.beforeWeb }, replay(process.argv[2]));
+assert.deepEqual({ change, registration }, JSON.parse(readFileSync(process.argv[4], "utf8")));
 JS
 # Check fleet envelopes and the capacity timeline independently of timing and memory.
 node "$guide/../../../scripts/sdk-fleet.mjs" "$work/field-notes" > "$work/fleet.json"
