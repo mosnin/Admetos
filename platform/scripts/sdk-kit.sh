@@ -32,11 +32,11 @@ trap 'rm -rf "$bootstrap"' EXIT
   npm run build
 )
 bash scripts/sdk-python-kit.sh "$bootstrap/field-notes/.admetos/contract.v1.json" "$dest/python"
-sed -e 's|(approvals.md)|(architecture/approvals.md)|g' -e 's|(consumers.md)|(architecture/consumers.md)|g' -e 's|(python.md)|(architecture/python.md)|g' -e 's|(contraction.md)|(architecture/contraction.md)|g' docs/sdk/v1/kit.md > "$dest/README.md"
+sed -e 's|(approvals.md)|(architecture/approvals.md)|g' -e 's|(consumers.md)|(architecture/consumers.md)|g' -e 's|(python.md)|(architecture/python.md)|g' -e 's|(contraction.md)|(architecture/contraction.md)|g' -e 's|(portability.md)|(architecture/portability.md)|g' docs/sdk/v1/kit.md > "$dest/README.md"
 cp -R schemas "$dest/schemas"
 cp -R docs/sdk/v1 "$dest/architecture"
 # Preserve cross-references when the versioned guide travels without the repository.
-for page in discovery ranges contraction versions range-checks shared approvals consumers; do
+for page in discovery ranges contraction portability versions range-checks shared approvals consumers; do
   sed 's|(../../../schemas/|(../schemas/|g' "docs/sdk/v1/$page.md" > "$dest/architecture/$page.md"
 done
 sed 's|(../sdk/v1/|(|g' docs/adr/0079-application-sdk.md > "$dest/architecture/decision.md"

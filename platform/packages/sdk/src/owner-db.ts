@@ -129,7 +129,7 @@ export function attach<T>(db: DB, parts: readonly [Attached, string][], run: () 
 export type Source = "main" | "adm_right";
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
-function decode(bytes: Uint8Array, limit: number) {
+export function decode(bytes: Uint8Array, limit: number) {
   if (!(bytes instanceof Uint8Array) || bytes.length > limit) throw new TypeError("Unexpected owner field");
   const text = utf8.decode(bytes);
   if (text.includes("\0")) throw new TypeError("Unexpected owner field");
@@ -144,10 +144,14 @@ interface Raw {
   valid: number;
 }
 
-/** Read bounded raw bytes. No implicit replacement of invalid UTF-8 or truncation at NUL. */
-export function* ownerRows(db: DB, from: Source) {
+export function requireUtf8(db: DB) {
   const encoding = db.prepare("PRAGMA main.encoding").all()[0] as { encoding: string };
   if (encoding.encoding !== "UTF-8") throw new Error("Writer changes require UTF-8 databases");
+}
+
+/** Read bounded raw bytes. No implicit replacement of invalid UTF-8 or truncation at NUL. */
+export function* ownerRows(db: DB, from: Source) {
+  requireUtf8(db);
   const table = from + ".admetos_sdk_v1";
   const page = db.prepare(
     "SELECT substr(CAST(k AS BLOB),1,4097) AS k, substr(CAST(v AS BLOB),1,262145) AS v," +

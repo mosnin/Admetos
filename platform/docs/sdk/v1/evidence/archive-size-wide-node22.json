@@ -1,0 +1,391 @@
+{
+  "experiment": 1,
+  "node": "v22.24.0",
+  "sdk": "0.9.0",
+  "platform": "linux",
+  "arch": "x64",
+  "outcomes": {
+    "depth": 9,
+    "firstFields": 100663296,
+    "field": 196608,
+    "raw": 704643072,
+    "rows": 4096,
+    "reads": {
+      "keys": 4096,
+      "values": 4096,
+      "peakHeads": 512
+    },
+    "archive": {
+      "inventory": {
+        "archiveVersion": 1,
+        "appId": "sheets",
+        "orgId": "org_original",
+        "snapshotId": "size-1",
+        "kinds": [
+          {
+            "kind": "page",
+            "is": "document",
+            "schemaVersion": 3,
+            "live": 3584,
+            "deleted": 512
+          }
+        ]
+      },
+      "bytes": 704974469,
+      "digest": "sha256:fd8efde184ced15232a312aef26bdd35949809a1d4f7aad29ff6909b52876fdd",
+      "recordsDigest": "sha256:edf457c6ce58eec35131ab0088653043b7d1c951f15e6a96989138cd30555d27"
+    },
+    "independent": {
+      "bytes": 704974469,
+      "rows": 4096,
+      "deleted": 512,
+      "values": 3584,
+      "writers": 512
+    },
+    "passes": 5,
+    "byteCeiling": true,
+    "candidates": 2059686
+  },
+  "observed": {
+    "maxRSSKiB": 250564,
+    "heapLimit": 62914560,
+    "measurements": [
+      {
+        "stage": "start",
+        "heapUsed": 21992720,
+        "external": 2184259,
+        "rss": 91201536,
+        "maxRSSKiB": 89064
+      },
+      {
+        "stage": "seeded",
+        "heapUsed": 23904520,
+        "external": 3167821,
+        "rss": 104845312,
+        "maxRSSKiB": 112964
+      },
+      {
+        "stage": "row-512",
+        "heapUsed": 29671296,
+        "external": 4150526,
+        "rss": 238608384,
+        "maxRSSKiB": 240292
+      },
+      {
+        "stage": "row-1024",
+        "heapUsed": 32447744,
+        "external": 4347217,
+        "rss": 243224576,
+        "maxRSSKiB": 240292
+      },
+      {
+        "stage": "row-1536",
+        "heapUsed": 29897352,
+        "external": 4347216,
+        "rss": 240001024,
+        "maxRSSKiB": 240292
+      },
+      {
+        "stage": "row-2048",
+        "heapUsed": 26568504,
+        "external": 4347143,
+        "rss": 237039616,
+        "maxRSSKiB": 240292
+      },
+      {
+        "stage": "row-2560",
+        "heapUsed": 26000304,
+        "external": 3560530,
+        "rss": 235614208,
+        "maxRSSKiB": 240292
+      },
+      {
+        "stage": "row-3072",
+        "heapUsed": 29266072,
+        "external": 4347073,
+        "rss": 239751168,
+        "maxRSSKiB": 240292
+      },
+      {
+        "stage": "row-3584",
+        "heapUsed": 21007736,
+        "external": 3757147,
+        "rss": 231755776,
+        "maxRSSKiB": 240736
+      },
+      {
+        "stage": "row-4096",
+        "heapUsed": 22075840,
+        "external": 2592126,
+        "rss": 231624704,
+        "maxRSSKiB": 240736
+      },
+      {
+        "stage": "inspected",
+        "heapUsed": 22179464,
+        "external": 2621420,
+        "rss": 231624704,
+        "maxRSSKiB": 240736
+      },
+      {
+        "stage": "row-512",
+        "heapUsed": 30888488,
+        "external": 4179821,
+        "rss": 248700928,
+        "maxRSSKiB": 248156
+      },
+      {
+        "stage": "row-1024",
+        "heapUsed": 27142424,
+        "external": 3786582,
+        "rss": 244256768,
+        "maxRSSKiB": 248156
+      },
+      {
+        "stage": "row-1536",
+        "heapUsed": 27542200,
+        "external": 3983062,
+        "rss": 243310592,
+        "maxRSSKiB": 248156
+      },
+      {
+        "stage": "row-2048",
+        "heapUsed": 25006232,
+        "external": 3786621,
+        "rss": 242286592,
+        "maxRSSKiB": 248156
+      },
+      {
+        "stage": "row-2560",
+        "heapUsed": 31910544,
+        "external": 4573170,
+        "rss": 250224640,
+        "maxRSSKiB": 248448
+      },
+      {
+        "stage": "row-3072",
+        "heapUsed": 30775368,
+        "external": 4376619,
+        "rss": 248086528,
+        "maxRSSKiB": 248448
+      },
+      {
+        "stage": "row-3584",
+        "heapUsed": 28805008,
+        "external": 4376623,
+        "rss": 246476800,
+        "maxRSSKiB": 248448
+      },
+      {
+        "stage": "row-4096",
+        "heapUsed": 29332832,
+        "external": 3821944,
+        "rss": 244903936,
+        "maxRSSKiB": 248448
+      },
+      {
+        "stage": "exported",
+        "heapUsed": 29392288,
+        "external": 3821944,
+        "rss": 244903936,
+        "maxRSSKiB": 248448
+      },
+      {
+        "stage": "row-512",
+        "heapUsed": 30395200,
+        "external": 3917843,
+        "rss": 249630720,
+        "maxRSSKiB": 248924
+      },
+      {
+        "stage": "row-1024",
+        "heapUsed": 26454736,
+        "external": 3524534,
+        "rss": 246018048,
+        "maxRSSKiB": 249872
+      },
+      {
+        "stage": "row-1536",
+        "heapUsed": 29054216,
+        "external": 3327876,
+        "rss": 247410688,
+        "maxRSSKiB": 249872
+      },
+      {
+        "stage": "row-2048",
+        "heapUsed": 22355848,
+        "external": 3524534,
+        "rss": 240795648,
+        "maxRSSKiB": 249872
+      },
+      {
+        "stage": "row-2560",
+        "heapUsed": 19434432,
+        "external": 4114534,
+        "rss": 238178304,
+        "maxRSSKiB": 250292
+      },
+      {
+        "stage": "row-3072",
+        "heapUsed": 31640608,
+        "external": 3524634,
+        "rss": 250187776,
+        "maxRSSKiB": 250564
+      },
+      {
+        "stage": "row-3584",
+        "heapUsed": 27902000,
+        "external": 3721226,
+        "rss": 246956032,
+        "maxRSSKiB": 250564
+      },
+      {
+        "stage": "row-4096",
+        "heapUsed": 27941856,
+        "external": 3168618,
+        "rss": 244600832,
+        "maxRSSKiB": 250564
+      },
+      {
+        "stage": "verified",
+        "heapUsed": 27962752,
+        "external": 3168618,
+        "rss": 244600832,
+        "maxRSSKiB": 250564
+      },
+      {
+        "stage": "row-512",
+        "heapUsed": 28278872,
+        "external": 3328127,
+        "rss": 246956032,
+        "maxRSSKiB": 250564
+      },
+      {
+        "stage": "row-1024",
+        "heapUsed": 28282680,
+        "external": 3917772,
+        "rss": 247767040,
+        "maxRSSKiB": 250564
+      },
+      {
+        "stage": "row-1536",
+        "heapUsed": 29487504,
+        "external": 3524495,
+        "rss": 249049088,
+        "maxRSSKiB": 250564
+      },
+      {
+        "stage": "row-2048",
+        "heapUsed": 21016032,
+        "external": 3327944,
+        "rss": 240156672,
+        "maxRSSKiB": 250564
+      },
+      {
+        "stage": "row-2560",
+        "heapUsed": 29095592,
+        "external": 3327876,
+        "rss": 248557568,
+        "maxRSSKiB": 250564
+      },
+      {
+        "stage": "row-3072",
+        "heapUsed": 25006328,
+        "external": 3524493,
+        "rss": 244932608,
+        "maxRSSKiB": 250564
+      },
+      {
+        "stage": "row-3584",
+        "heapUsed": 31121192,
+        "external": 3524495,
+        "rss": 251334656,
+        "maxRSSKiB": 250564
+      },
+      {
+        "stage": "row-4096",
+        "heapUsed": 31870560,
+        "external": 2827396,
+        "rss": 247926784,
+        "maxRSSKiB": 250564
+      },
+      {
+        "stage": "committed",
+        "heapUsed": 27859144,
+        "external": 2738062,
+        "rss": 247926784,
+        "maxRSSKiB": 250564
+      },
+      {
+        "stage": "row-512",
+        "heapUsed": 19439968,
+        "external": 3196373,
+        "rss": 238411776,
+        "maxRSSKiB": 250564
+      },
+      {
+        "stage": "row-1024",
+        "heapUsed": 27556064,
+        "external": 4376550,
+        "rss": 246370304,
+        "maxRSSKiB": 250564
+      },
+      {
+        "stage": "row-1536",
+        "heapUsed": 25987168,
+        "external": 4573241,
+        "rss": 244252672,
+        "maxRSSKiB": 250564
+      },
+      {
+        "stage": "row-2048",
+        "heapUsed": 24026240,
+        "external": 3196300,
+        "rss": 242798592,
+        "maxRSSKiB": 250564
+      },
+      {
+        "stage": "row-2560",
+        "heapUsed": 32103864,
+        "external": 3589610,
+        "rss": 251039744,
+        "maxRSSKiB": 250564
+      },
+      {
+        "stage": "row-3072",
+        "heapUsed": 30912152,
+        "external": 3196300,
+        "rss": 249946112,
+        "maxRSSKiB": 250564
+      },
+      {
+        "stage": "row-3584",
+        "heapUsed": 29143272,
+        "external": 2999752,
+        "rss": 248811520,
+        "maxRSSKiB": 250564
+      },
+      {
+        "stage": "row-4096",
+        "heapUsed": 31339104,
+        "external": 2476226,
+        "rss": 247422976,
+        "maxRSSKiB": 250564
+      },
+      {
+        "stage": "reopened",
+        "heapUsed": 31360056,
+        "external": 2476226,
+        "rss": 247422976,
+        "maxRSSKiB": 250564
+      },
+      {
+        "stage": "confirmed",
+        "heapUsed": 31494664,
+        "external": 2486796,
+        "rss": 247422976,
+        "maxRSSKiB": 250564
+      }
+    ]
+  }
+}

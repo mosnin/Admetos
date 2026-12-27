@@ -1,5 +1,6 @@
 """Replay installed interval decisions offline. Defaults to the small grids.
 For population trials provide a fresh output directory outside the kit.
+For the separate Linux archive trial use --scale archive with at least 3 GiB of temporary space.
 The billion trial repeats several whole censuses and can take hours.
 """
 import argparse
@@ -42,6 +43,18 @@ def python(script,*rest):
     return [sys.executable,"-IBS",HERE/("sdk-"+script+".py"),*rest]
 
 
+def archive(project,work,wide):
+    require(sys.platform=="linux","The record file replay requires Linux")
+    size="wide" if wide else "one"
+    case="archive-size-"+size
+    command=node("range-archive-size",project)
+    command[1:1]=["--max-old-space-size=48","--max-semi-space-size=4"]
+    if wide:
+        command.append("--wide")
+    observed=run(command,work/(case+".json"))
+    require(observed["outcomes"]==load(EVIDENCE/(case+"-node22.json"))["outcomes"],case+" replay")
+
+
 def small(project,work):
     run(python("intervals"))
     for script,reference,options in [
@@ -56,12 +69,14 @@ def small(project,work):
     ]:
         run(node(script,project,*options,"--check",EVIDENCE/(reference+".json")))
     if sys.platform=="linux":
+        archive(project,work,False)
         # Stop only temporary child processes spawned by these synthetic fixtures.
-        for case, options in [("growth-move",[]),("contraction",["--join"]),("contraction-plan",["--plan"])]:
+        for case, options in [("growth-move",[]),("contraction",["--join"]),("contraction-plan",["--plan"]),
+                              ("archive-move",["--archive"])]:
             observed=run(node("range-move",project,*options),work/(case+".json"))
             require(observed["outcomes"]==load(EVIDENCE/(case+"-node22.json"))["outcomes"],case+" replay")
     else:
-        print("Skipping forced-stop exercise, which requires Linux.")
+        print("Skipping archive and forced-stop exercises, which requires Linux.")
 
 
 def population(project,work,scale,workers):
@@ -104,24 +119,30 @@ def population(project,work,scale,workers):
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("project",nargs="?",type=Path,default=HERE.parent/"field-notes")
-    p.add_argument("--scale",choices=["small","million","billion"],default="small")
+    p.add_argument("--scale",choices=["small","archive","million","billion"],default="small")
     p.add_argument("--output",type=Path,help="New directory. Required for population trials.")
     p.add_argument("--workers",type=int,choices=range(1,9),default=2)
     args=p.parse_args()
     app=args.project.resolve()
     require((app/"node_modules/@admetos/sdk/package.json").is_file(),"Install the kit's field-notes project first")
     require(shutil.which("node"),"Node 22.24 or Node 24 required")
-    if args.scale!="small" and not args.output:
+    population_trial=args.scale in ("million","billion")
+    if population_trial and not args.output:
         p.error("population trials require --output")
+    def replay(dest):
+        if population_trial:
+            population(app,dest,args.scale,args.workers)
+        elif args.scale=="archive":
+            archive(app,dest,True)
+        else:
+            small(app,dest)
+
     if args.output:
         dest=args.output.resolve()
         dest.mkdir()
-        if args.scale=="small":
-            small(app,dest)
-        else:
-            population(app,dest,args.scale,args.workers)
+        replay(dest)
     else:
         from tempfile import TemporaryDirectory
         with TemporaryDirectory() as tmp:
-            small(app,Path(tmp))
+            replay(Path(tmp))
     print("Passed",args.scale,"interval replay.")

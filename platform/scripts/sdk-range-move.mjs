@@ -1,6 +1,7 @@
 // Linux, Node 22.13+ or 24, Python 3. Synthetic, temporary files only.
 // node scripts/sdk-range-move.mjs <kit>/field-notes [ranges-billion-independent.json]
-// Or pass --join for a fixed return or --plan for a priced return. Stop only disposable child
+// Or pass --join for a fixed return, --plan for a priced return or --archive for a new workspace.
+// Stop only disposable child
 // processes in this temporary fixture. Reopen from the retained
 // parent and check the files independently before authorizing new work.
 import assert from "node:assert/strict";
@@ -14,6 +15,7 @@ import { pathToFileURL } from "node:url";
 
 const [project, source, phase] = process.argv.slice(2);
 const returning = source==="--join" || source==="--plan";
+const transferring = source==="--archive" || source==="--archive-stop";
 assert(project && process.platform==="linux","Use an installed application on Linux");
 const req = createRequire(resolve(project,"package.json"));
 const load = name => import(pathToFileURL(req.resolve("@admetos/"+name)));
@@ -126,7 +128,7 @@ async function trial(dir,fixture) {
     },
     tools:{
       prepare:{...read,description:"Prepare a change.",input:z.strictObject({urn:ObjectUrn}),
-        output:z.strictObject({operationKey:PreparedOperationKey})},
+        output:z.strictObject({operationKey:PreparedOperationKey,...(transferring?{version:z.number().int(),value:value.nullable()}:{})})},
       save:{agents:true,description:"Change a profile.",scopes:["context:write"],
         policy:{effect:"write",target},keyArgument:"requestId",
         input:z.strictObject({urn:ObjectUrn,requestId:OperationKey,title:z.string()}),output:RecordReceipt},
@@ -134,6 +136,9 @@ async function trial(dir,fixture) {
         output:z.strictObject({receipt:RecordReceipt.nullable()})},
     },
   });
+  const transfer=transferring ? await import("./sdk-range-archive.mjs") : undefined;
+  const port=transfer && (await load("sdk/archive")).portableRecords(app,[{kind:"profile",schema:value,schemaVersion:1}]);
+  if (source==="--archive-stop") transfer.interrupt(phase,port);
   const issuer=await mockIssuer();
   const verification={issuer:issuer.issuer,jwks:issuer.jwks};
   const auth={audience:appAudience(appId),scope:"context:read context:write"};
@@ -164,7 +169,10 @@ async function trial(dir,fixture) {
     const items=records({app,kind:"profile",schema:value,schemaVersion:1,current,store,event:"changed",
       retainPreparedForMs:60_000,now:()=>time});
     const handlers={
-      async prepare(ctx) { return {operationKey:(await items.prepare(ctx)).operationKey}; },
+      async prepare(ctx) {
+        const {operationKey,version,value}=await items.prepare(ctx);
+        return transferring ? {operationKey,version,value} : {operationKey};
+      },
       save(ctx,args) { return items.change(ctx,0,{title:args.title}); },
       proof(ctx,args) { return {receipt:items.receipt(ctx,args.requestId)}; },
     };
@@ -205,10 +213,16 @@ async function trial(dir,fixture) {
     const receipt=RecordReceipt.parse(await call(before,token,"save",input));
     assert.equal(receipt.subject,urn);
     assert.equal(receipt.principal.kind,i%2 ? "agent" : "person");
+    if (transferring) {
+      const seen=await call(before,token,"prepare",{urn});
+      assert.deepEqual(seen.value,{title:input.title});
+      assert.equal(seen.version,1);
+    }
     writes.push({token,input});
     receipts.push(receipt);
   }
   assert.equal(new Set(receipts.map(r=>r.id)).size,104);
+  const evidence=transfer?.start(port,orgId,authority.transaction(tx=>registry.grant(tx,orgId)),root,primary);
   const oldRows=image(primary);
   assert.equal(oldRows.length,368);
   writeFileSync(join(dir,"source.json"),JSON.stringify(oldRows));
@@ -321,6 +335,10 @@ async function trial(dir,fixture) {
     refresh(store);
     owners.set(w.ownerId,serve(store,p=>active.locate(p).ownerId===w.ownerId));
   }
+  const archive=evidence && await evidence.complete({
+    dir,project,script:import.meta.filename,load,writers:index.leaves,connections,writes,
+    scopes,appId,issuer,auth,TEST_ORG,TEST_AGENT,registry,serve,call,person,agent,address,
+  });
   const at = p=>owners.get(active.locate(p).ownerId);
   let sends=0;
   const router=ownerFor=>routeApp(app,{...verification,authorize:authorize(authority),ownerFor});
@@ -363,11 +381,11 @@ async function trial(dir,fixture) {
   assert.equal(all.filter(r=>r.queue!==null).length,0);
   assert.equal(all.length,104+4*stores.length);
   for (const db of connections) db.close();
-  const outcomes={home,records:points.length,whole:scan.whole.peak,rangePeak:plan.peak,
+  const outcomes={home,records:points.length,whole:scan.whole.peak,rangePeak:plan.peak,...(archive?{archive}:{}),
     principal:{person:52,agent:52},stops,decisions:history.length,growth,files,...(contraction?{contraction:contraction.data}:{}),served,sends,
     verified:receipts.length,otherActorMisses:writes.length,replayed:writes.length,
     retired,delivered:bus.stored.length,remaining:all.length};
-  return {experiment:source==="--plan"?4:contraction?3:2,node:process.version,sdk:SDK_VERSION,platform:process.platform,arch:process.arch,outcomes};
+  return {experiment:archive?5:source==="--plan"?4:contraction?3:2,node:process.version,sdk:SDK_VERSION,platform:process.platform,arch:process.arch,outcomes};
 }
 
 if (source==="--interrupt") {
@@ -375,7 +393,7 @@ if (source==="--interrupt") {
   interrupt();
 } else {
   const local=join(import.meta.dirname,"../docs/sdk/v1/evidence/ranges-billion-independent.json");
-  const file=(returning?undefined:source)??(existsSync(local)?local:join(import.meta.dirname,"../architecture/evidence/ranges-billion-independent.json"));
+  const file=(returning||transferring?undefined:source)??(existsSync(local)?local:join(import.meta.dirname,"../architecture/evidence/ranges-billion-independent.json"));
   const fixture=JSON.parse(readFileSync(file,"utf8"));
   const dir=mkdtempSync(join(tmpdir(),"admetos-intervals-"));
   try { console.log(JSON.stringify(await trial(dir,fixture),null,2)); }

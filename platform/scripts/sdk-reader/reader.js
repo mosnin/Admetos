@@ -433,6 +433,7 @@
   setupHistory({ $, all, set, count, assets, ranges });
   setupIntervals({ $, all, el, set, count, assets });
   setupReturn({ $, all, el, set, count, assets });
+  setupTransfer({ $, el, set, count, assets, homeOf, HOME_BITS });
 
   // A two-pool illustration of the retained experiment. Evaluate a
   // single snapshot on paper and compare its extrema with the SDK run.

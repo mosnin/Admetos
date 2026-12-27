@@ -41,7 +41,7 @@ def verify(path=FIXTURES, schemas=ROOT / "schemas"):
         else:
             rejected.add(name)
     require(covered == rejected == validators.keys(), "missing accept or reject case")
-    require(len(runtime) == 72, "missing semantic controls")
+    require(len(runtime) == 80, "missing semantic controls")
     # This finite set uses prefix filters and inline JSON with small integers.
     # The common schema cannot compare a payload with its returned position.
     for row in data["contracts"]:
@@ -79,6 +79,34 @@ def verify(path=FIXTURES, schemas=ROOT / "schemas"):
         require((len(edges) == len(set(edges)) and ordered and claim) == row["runtime"], row["name"])
     runpy.run_path(str(HERE / "sdk-intervals.py"))["verify"](data["contracts"])
     by_name = {row["name"]: row["value"] for row in data["contracts"]}
+    # Archive samples use scalar strings, ASCII property names and small integer versions.
+    def line(value):
+        return (json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
+
+    for case in data["contracts"]:
+        if not case["structural"]:
+            continue
+        v, name = case["value"], case["schema"]
+        if name == "record-inventory.v1.schema.json":
+            kinds = [k["kind"] for k in v["kinds"]]
+            total = sum(k["live"] + k["deleted"] for k in v["kinds"])
+            valid = kinds == sorted(set(kinds)) and total < 2**53 and all(ord(c) >= 32 and ord(c) != 127 for c in v["orgId"])
+        elif name == "archived-record.v1.schema.json":
+            valid = len(v["subject"].split(":")[2]) <= 40 and (v["value"] is not None or v["version"] > 1)
+        elif name == "record-archive.v1.schema.json":
+            inventory = v["inventory"]
+            count = sum(k["live"] + k["deleted"] for k in inventory["kinds"])
+            available = v["bytes"] - len(line(inventory))
+            valid = available >= count if count else available == 0
+        else:
+            continue
+        require(valid == case["runtime"], case["name"])
+    archive = by_name["reviewed record file"]
+    rows = line(by_name["current note"]) + line(by_name["deleted note"])
+    complete = line(by_name["closed workspace snapshot"]) + rows
+    require(archive["inventory"] == by_name["closed workspace snapshot"] and len(complete) == archive["bytes"]
+            and archive["digest"] == "sha256:" + sha256(complete).hexdigest()
+            and archive["recordsDigest"] == "sha256:" + sha256(rows).hexdigest(), "archive framing")
     window = {"protocol": "admetos.workload.window.v1", "window": by_name["joint demand interval"]}
     # This case is ASCII with only integer quantities and an already sorted layout.
     canonical = json.dumps(window, sort_keys=True, separators=(",", ":")).encode("utf-8")

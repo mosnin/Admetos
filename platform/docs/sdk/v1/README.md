@@ -1,10 +1,10 @@
 # Admetos application SDK
 
-**Architecture v1.6 · SDK preview 0.9.0 · 27 December 2026**
+**Architecture v1.7 · SDK preview 0.9.0 · 27 December 2026**
 
 An app owns a product decision, its records and its tools. Admetos supplies the workspace, identities, installation, gateway, policy, shared object names and event bus. A person and an authorized agent can use the same tool. Each uses their own identity and permissions.
 
-**Start with [Field Notes](quickstart.md).** One installable example defines three typed tools, uses a test issuer, handles an interrupted save and checks delivery across restarts. `npm run demo:agent` exercises a model proposal, trusted review, a separate workspace approval and recovery after a lost reply. `npm run demo:graph` uses a task from another app to draft a note. `npm run demo:worker` counts task completions across interrupted deliveries. `npm run test:owners` exercises a two-file split and optional receipt retirement. `npm run test:ranges` separates two workspaces at the same home, then reunites the writers and checks all receipts. Use `npm run dev` to try calls interactively. The same contract runs through the real in-process Accounts, MCP and Events services. The starter uses a shared notebook to make ownership, concurrency and recovery visible.
+**Start with [Field Notes](quickstart.md).** One installable example defines three typed tools, uses a test issuer, handles an interrupted save and checks delivery across restarts. `npm run demo:agent` exercises a model proposal, trusted review, a separate workspace approval and recovery after a lost reply. `npm run demo:graph` uses a task from another app to draft a note. `npm run demo:worker` counts task completions across interrupted deliveries. `npm run test:owners` exercises a two-file split, optional receipt retirement and a transfer to a new workspace. `npm run test:ranges` separates two workspaces at the same home, then reunites the writers and checks all receipts. Use `npm run dev` to try calls interactively. The same contract runs through the real in-process Accounts, MCP and Events services. The starter uses a shared notebook to make ownership, concurrency and recovery visible.
 
 | If you need to… | Open |
 |---|---|
@@ -13,6 +13,7 @@ An app owns a product decision, its records and its tools. Admetos supplies the 
 | Process events with a durable worker or migrate from a webhook | [Run a pull worker](consumers.md) · [Verify delivery](pull-checks.md) |
 | Check an approval, continue a held edit or recover the result | [Continue a held change](approvals.md) |
 | Connect records across products or use a task title in an agent proposal | [Share a record](shared.md) · [Check Graph reads](graph-checks.md) |
+| Take product data to a new workspace | [Move product records](portability.md) · [Reproduce the file checks](range-checks.md) |
 | Find an installed tool or check a reviewed agent workflow | [Workspace discovery](discovery.md) |
 | Implement the protocol in another runtime | [Application protocol](protocol.md) · [MCP revisions](mcp.md) · [API inventory](api.json) |
 | Size a deployment or change its grouping | [Geometry and capacity](geometry.md) · [Capacity over time](history.md) · [Fleet budgets](fleet.md) · [Ordered ranges](ranges.md) · [Physical owners](owners.md) · [Return to fewer writers](contraction.md) |
@@ -78,6 +79,7 @@ The three npm packages and the Python caller share one preview version. JavaScri
 | `@admetos/sdk/ranges` | Exact-key routing within homes, ordered load reviews, growth under movement limits and local pressure |
 | `@admetos/sdk/range-pages` | Optional Node maintenance index for a dense, immutable weight source |
 | `@admetos/sdk/owners` | Dedicated SQLite writers, guarded transactions, on-host splits, costed sibling joins and recovery from the original files |
+| `@admetos/sdk/archive` | Offline transfer of current values and deletions, independent approval and observation before activation |
 | `@admetos/sdk/layouts` | Joint capacity review, costs over time, private layout history and forward-only changes |
 | `@admetos/sdk/storage` · `/records` | Transaction port, in-memory fixture, SQLite adapters, versions, complete record views, receipts, `commitLog`, prepared keys and bounded retirement |
 | `@admetos/sdk/outbox` · `/inbox` | Durable publish attempts, dead letters, authenticated webhooks and paged log reads |

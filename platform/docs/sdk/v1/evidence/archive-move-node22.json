@@ -1,0 +1,183 @@
+{
+  "experiment": 5,
+  "node": "v22.24.0",
+  "sdk": "0.9.0",
+  "platform": "linux",
+  "arch": "x64",
+  "outcomes": {
+    "home": 198738,
+    "records": 104,
+    "whole": 104,
+    "rangePeak": 13,
+    "archive": {
+      "archive": {
+        "inventory": {
+          "archiveVersion": 1,
+          "appId": "demo",
+          "orgId": "org_example1",
+          "snapshotId": "population-104",
+          "kinds": [
+            {
+              "kind": "profile",
+              "is": "document",
+              "schemaVersion": 1,
+              "live": 104,
+              "deleted": 0
+            }
+          ]
+        },
+        "bytes": 9718,
+        "digest": "sha256:bbd57518a25fd7801cd14c7b4bb8ddbe07e11675cc3d34b19303dd3a7af3e697",
+        "recordsDigest": "sha256:9217bebff27731babdb861ebffe1d0dbbb9a5bf7f17e67e700a5899eb3c49f93"
+      },
+      "writers": [
+        1,
+        8
+      ],
+      "stops": [
+        {
+          "phase": "copy",
+          "copied": 51,
+          "rows": 1,
+          "committed": false
+        },
+        {
+          "phase": "before",
+          "copied": 104,
+          "rows": 1,
+          "committed": false
+        },
+        {
+          "phase": "after",
+          "copied": 104,
+          "rows": 107,
+          "committed": true
+        }
+      ],
+      "checked": {
+        "rows": 107,
+        "profiles": 104,
+        "importedAccess": 0,
+        "importedOperations": 0,
+        "events": 0
+      },
+      "reads": 104,
+      "absent": 104,
+      "unadmitted": 2,
+      "oldWorkspace": 2,
+      "homeCount": 104,
+      "prefixCount": 101
+    },
+    "principal": {
+      "person": 52,
+      "agent": 52
+    },
+    "stops": [
+      {
+        "phase": "copy",
+        "copied": 110,
+        "committed": false,
+        "parentRows": 367,
+        "sizes": [
+          0,
+          0
+        ]
+      },
+      {
+        "phase": "before",
+        "copied": 370,
+        "committed": false,
+        "parentRows": 367,
+        "sizes": [
+          0,
+          0
+        ]
+      },
+      {
+        "phase": "after",
+        "copied": 370,
+        "committed": true,
+        "parentRows": 0,
+        "sizes": [
+          185,
+          185
+        ]
+      }
+    ],
+    "decisions": 7,
+    "growth": {
+      "heldAt": 103,
+      "steps": 7,
+      "maxDepth": 3,
+      "affectedRecords": 104,
+      "recordCopies": "312",
+      "unchanged": 416,
+      "committedCopies": 1134
+    },
+    "files": {
+      "activeRows": [
+        48,
+        48,
+        48,
+        48,
+        49,
+        49,
+        49,
+        49
+      ],
+      "checks": 19,
+      "committedRecords": 312,
+      "committedRows": 1134,
+      "emptyFiles": 4,
+      "files": 15,
+      "kinds": {
+        "agent": 1,
+        "event": 104,
+        "installation": 1,
+        "member": 1,
+        "operation": 104,
+        "receipt-retirement": 52,
+        "record": 104
+      },
+      "leaves": [
+        13,
+        13,
+        13,
+        13,
+        13,
+        13,
+        13,
+        13
+      ],
+      "pivots": [
+        13,
+        26,
+        39,
+        52,
+        65,
+        78,
+        91
+      ],
+      "scheduled": 260,
+      "source": 367,
+      "sumActive": 388
+    },
+    "served": [
+      13,
+      13,
+      13,
+      13,
+      13,
+      13,
+      13,
+      13
+    ],
+    "sends": 312,
+    "verified": 104,
+    "otherActorMisses": 104,
+    "replayed": 104,
+    "retired": 104,
+    "delivered": 104,
+    "remaining": 136
+  }
+}

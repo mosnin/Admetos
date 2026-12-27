@@ -1,0 +1,31 @@
+<section class="screen" id="transfer-lab" aria-label="Trace one of the 104 transferred profiles">
+  <div class="fields">
+    <label>Profile identifier
+      <select data-squircle id="transfer-profile"></select>
+    </label>
+    <label>Prefix length
+      <select data-squircle id="transfer-prefix">
+        <option value="0">0 bits · one group</option>
+        <option value="4">4 bits · 16 groups</option>
+        <option value="8">8 bits · 256 groups</option>
+        <option value="12" selected>12 bits · 4,096 groups</option>
+        <option value="16">16 bits · 65,536 groups</option>
+        <option value="24">24 bits · one group per home</option>
+      </select>
+    </label>
+  </div>
+  <figure class="survey" data-squircle>
+    <dl class="stats">
+      <div><dt>Profiles</dt><dd id="transfer-total"></dd></div>
+      <div><dt>Homes used</dt><dd id="transfer-homes"></dd></div>
+      <div><dt>Groups used</dt><dd id="transfer-groups"></dd></div>
+      <div><dt>Busiest group</dt><dd id="transfer-peak"></dd></div>
+    </dl>
+    <div class="transfer-label">Original workspace <span id="transfer-from"></span></div>
+    <svg id="transfer-paths" aria-hidden="true" viewBox="0 0 640 154" preserveAspectRatio="none"></svg>
+    <div class="transfer-label">New workspace <span id="transfer-to"></span></div>
+    <figcaption>Each path follows one record along the full 24-bit address space. The thick line follows the selected profile. The shaded interval marks its new group, widened for visibility at high depths. All 104 started at the busiest home in the billion-profile trial.</figcaption>
+  </figure>
+  <p id="transfer-result" role="status" aria-atomic="true"></p>
+  <p class="fine">The packed SDK recomputes placement locally. The <a href="#data~evidence/archive-move-node22.json">recorded transfer</a> yielded the same 9,718 bytes from one and eight source writers. No memberships or receipts crossed the boundary.</p>
+</section>

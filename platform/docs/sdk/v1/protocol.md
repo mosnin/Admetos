@@ -252,6 +252,12 @@ The reproducible sample is in [the interrupted writer report](evidence/owners-li
 
 A crash between reserve and send can leave a permanently unresolved intention. The log chooses one possible dispatch over automatic progress. A fresh authorization and explicit new business decision are required before superseding such work. There is no global exactly-once execution claim.
 
+### Offline record archive v1
+
+The [record file profile](portability.md) serializes the current state of one app and workspace in UTF-8 JSON Lines. It preserves every subject and positive edit version, including tombstones. Match an independently approved description, the complete inventory, the product's schema versions, per-kind counts and both byte digests. Reject the whole import on any refusal or mismatch.
+
+Only a private maintenance host can associate a file with a new, independently authorized workspace. A file conveys no access. The receiving transaction initializes an isolated root and records private evidence of the accepted plan. Restore reachability, policy and derived views separately. There is no new remote tool, token scope or user-facing import endpoint.
+
 ## 7. Publish and consume
 
 - **Deferred record event.** The owner transaction queues the same event identity for every attempt. The system actor is the installed product. The data names the version and, when applicable, the initiating agent id. No user or agent bearer is saved. A durable alarm or cron must actually run the publisher.

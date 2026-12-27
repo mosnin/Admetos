@@ -21,6 +21,7 @@ For a working app, start with the [Field Notes quickstart](../../docs/sdk/v1/qui
 | `/consumers` | [Run a pull worker](../../docs/sdk/v1/consumers.md), pin the exact position and share a durable inbox with webhooks. Try `npm run demo:worker`. |
 | `/outbox` · `/inbox` | Publish on a durable schedule and apply verified deliveries atomically at the consumer. |
 | `/alarms` | Cover local producers with one durable timer per active actor. Use `wake` for bounded maintenance and `repair` after a move. The host must deliver alarms and monitor exhausted retries. |
+| `/archive` | [Move product records](../../docs/sdk/v1/portability.md) between approved workspaces with a canonical file, streaming checks and isolated SQLite import. Offline Node host only. |
 | `/owners` | Initialize, verify and subdivide a dedicated SQLite record writer. [Price and recover a return to fewer writers](../../docs/sdk/v1/contraction.md) during a maintenance window. |
 | `/ranges` | Route by exact key inside a home. Review boundary accuracy, peak load, migration budgets and local concurrency against [ordered ranges](../../docs/sdk/v1/ranges.md). |
 | `/range-pages` | Index an immutable dense activity source in a private Node maintenance worker. Keep this synchronous import off the request path. |

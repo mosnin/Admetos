@@ -10,6 +10,7 @@ export * from "./objects.js";
 export * from "./views.js";
 export * from "./geometry.js";
 export * from "./records.js";
+export * from "./archives.js";
 export * from "./owners.js";
 export * from "./intervals.js";
 export * from "./contraction.js";

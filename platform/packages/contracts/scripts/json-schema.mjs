@@ -1,7 +1,7 @@
 // Use the very same emitted module that ships to consumers.
 import { readFileSync, writeFileSync } from "node:fs";
 import { z } from "zod";
-import { AppContract, AppManifest, CatalogObservation, CatalogSelection, CellLayout, ConsumerBatch, ConsumerBinding, ConsumerRequest, EventEnvelope, FleetWindow, InstallationSnapshot, LayoutEntry, OwnerBinding, OwnerSplit, RangeBinding, RangePartition, RangeSplit, WriterJoin, PrincipalQuery, PrincipalDecision, RecordHold, RecordReceipt, RecordView, WorkloadWindow, WorkloadReport, PreparedOperationKey } from "../dist/index.js";
+import { AppContract, AppManifest, ArchivedRecord, RecordArchive, RecordInventory, CatalogObservation, CatalogSelection, CellLayout, ConsumerBatch, ConsumerBinding, ConsumerRequest, EventEnvelope, FleetWindow, InstallationSnapshot, LayoutEntry, OwnerBinding, OwnerSplit, RangeBinding, RangePartition, RangeSplit, WriterJoin, PrincipalQuery, PrincipalDecision, RecordHold, RecordReceipt, RecordView, WorkloadWindow, WorkloadReport, PreparedOperationKey } from "../dist/index.js";
 
 const out = new URL("../../../schemas/", import.meta.url);
 const check = process.argv.includes("--check");
@@ -20,6 +20,9 @@ for (const [name, schema] of Object.entries({
   "workload-window.v1.schema.json": WorkloadWindow,
   "workload-report.v1.schema.json": WorkloadReport,
   "record-receipt.v1.schema.json": RecordReceipt,
+  "record-inventory.v1.schema.json": RecordInventory,
+  "archived-record.v1.schema.json": ArchivedRecord,
+  "record-archive.v1.schema.json": RecordArchive,
   "record-hold.v1.schema.json": RecordHold,
   "record-view.v1.schema.json": RecordView,
   "prepared-operation-key.v1.schema.json": PreparedOperationKey,

@@ -44,7 +44,7 @@ try {
     }
   };
   const chapters = await page.locator("#chapters a").evaluateAll((items) => items.map((a) => a.hash.slice(1)));
-  assert.equal(chapters.length, 29);
+  assert.equal(chapters.length, 30);
   // All navigation, article cross-references and code controls must point at local resources.
   assert.deepEqual(await page.evaluate(() => {
     const problems = [];
@@ -230,6 +230,27 @@ try {
   assert.equal(await text("move-max"),"0");
   assert.equal(await text("move-peak"),"31,352,419");
   assert.equal(await text("move-replaced"),"0");
+  await go("portability");
+  assert.equal(await page.locator("#transfer-profile option").count(),104);
+  assert.equal(await page.locator("#transfer-paths path").count(),104);
+  assert.equal(await text("transfer-homes"),"1 → 104");
+  assert.equal(await text("transfer-from"),"Home 198,738");
+  assert.equal(await text("transfer-to"),"Home 7,996,149");
+  assert.equal(await text("transfer-groups"),"1 → 101");
+  assert.equal(await text("transfer-peak"),"104 → 2");
+  assert.match(await text("transfer-result"),/540293269 reaches group 1,952.*56033243/);
+  await page.selectOption("#transfer-profile","46");
+  assert.equal(await text("transfer-to"),"Home 7,996,530");
+  await page.selectOption("#transfer-prefix","4");
+  assert.equal(await text("transfer-peak"),"104 → 10");
+  await page.selectOption("#transfer-prefix","16");
+  assert.equal(await text("transfer-peak"),"104 → 1");
+  await page.selectOption("#transfer-prefix","24");
+  assert.equal(await text("transfer-groups"),"1 → 104");
+  assert.match(await text("transfer-result"),/only profile/);
+  await page.selectOption("#transfer-prefix","0");
+  assert.equal(await text("transfer-peak"),"104 → 104");
+  assert.match(await text("transfer-result"),/103 other profiles/);
   await go("contraction");
   assert.equal(await text("join-paid"),"207,734");
   assert.equal(await text("join-live"),"4");

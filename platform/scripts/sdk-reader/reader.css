@@ -166,6 +166,28 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
 #matches a span{display:block;color:var(--muted);font-size:.8125rem;line-height:1.4}
 #matches a span:last-child{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 #matches a:focus-visible{background:var(--soft);color:var(--accent)}
+#transfer-lab{margin:1.25rem 0 2rem}
+#transfer-lab .fields{margin-bottom:1rem}
+#transfer-lab .stats{grid-template-columns:.7fr 1fr 1fr 1.15fr}
+#transfer-paths{width:100%;height:10rem;display:block;margin:.4rem 0}
+#transfer-paths :is(line,path){fill:none;stroke:var(--edge);vector-effect:non-scaling-stroke}
+#transfer-paths .other{stroke:var(--muted);opacity:.23}
+#transfer-paths .same{stroke:var(--accent);stroke-width:1.5;opacity:.5}
+#transfer-paths .focus{stroke:var(--accent);stroke-width:3.5;stroke-linecap:round}
+#transfer-paths .interval{fill:var(--accent);opacity:.14}
+.transfer-label{font-size:.8125rem;display:flex;justify-content:space-between;gap:.25rem;flex-wrap:wrap}
+.transfer-label span{font-weight:600;font-variant-numeric:tabular-nums}
+#transfer-to,#transfer-groups{color:var(--accent)}
+#transfer-result{font-weight:470}
+@media(max-width:36rem) {
+ #transfer-lab .stats{grid-template-columns:1fr 1fr}
+ #transfer-paths{height:8rem}
+}
+@media(forced-colors:active) {
+ #transfer-paths :is(line,path){stroke:CanvasText}
+ #transfer-paths .focus{stroke:Highlight}
+ #transfer-paths .interval{fill:Highlight}
+}
 #join-lab .fields{margin-bottom:.875rem}
 #join-lab .examples button{white-space:normal}
 #join-lab .stats{grid-template-columns:1fr 1.25fr 1fr 1.2fr}
@@ -357,11 +379,11 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  .print,.chapter:not(.interactive),.active .chapter:not(.interactive),#workspace,#columns{display:block!important}
  body{font-size:10pt;line-height:1.48}
  #cover{padding:3mm 0;break-after:page}
- #cover h1{font-size:30pt;margin:7mm 0}
+ #cover h1{font-size:30pt;margin:5mm 0}
  #cover p{font-size:12pt;margin:4mm 0}
- #cover .abstract{max-width:135mm;margin:12mm 0;color:var(--muted)}
- #cover div{display:grid;grid-template-columns:1fr 1fr;gap:1mm 10mm;counter-reset:chapter;margin:6mm 0;font-size:10.5pt}
- #cover div a{counter-increment:chapter;display:flex;align-items:center;border-bottom:1px solid var(--line);padding:1.35mm 0}
+ #cover .abstract{max-width:135mm;margin:7mm 0;color:var(--muted)}
+ #cover div{display:grid;grid-template-columns:1fr 1fr;gap:1mm 10mm;counter-reset:chapter;margin:4mm 0;font-size:10pt}
+ #cover div a{counter-increment:chapter;display:flex;align-items:center;border-bottom:1px solid var(--line);padding:1mm 0}
  #cover div a::before{content:counter(chapter,decimal-leading-zero);font-size:9pt;color:var(--muted);margin-right:4mm}
  #cover .fine{font-size:9pt;color:var(--muted)}
  #columns{padding:0}
@@ -374,6 +396,11 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  #owners{font-size:9.65pt;line-height:1.4}
  #owners td,#owners th{padding:4pt}
  #overview h2{margin:12pt 0 6pt}
+ #overview h2:last-of-type{break-before:page}
+ :is(#geometry,#owners,#operations,#graph-checks){line-height:1.38}
+ :is(#geometry,#owners,#operations,#graph-checks) td{padding:4pt}
+ :is(#geometry,#owners,#operations,#graph-checks) .snippet{margin:7pt 0}
+ :is(#geometry,#owners,#operations,#graph-checks) p{margin-top:5pt;margin-bottom:5pt}
  #overview td,#overview th{padding:2.5pt;font-size:8.5pt}
  #verification td,#verification th{padding:4pt}
  #kit{font-size:9.35pt;line-height:1.3}

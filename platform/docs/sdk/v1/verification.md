@@ -260,6 +260,60 @@ The [installed reader](evidence/contraction-orders-node22.json) reconstructs all
 
 For [copy prices](evidence/contraction-prices-node22.json) a separate dynamic program distributes a requested number of moves between the left and right child. It prices a full return only after both complete. With two to six leaves, 64 trees, three possible private byte weights per leaf and five constraint profiles, [both runtimes](evidence/contraction-prices-node24.json) agree on 172,440 reviews. Every legal stopping count and 1,359,020 budget choices match, including one byte below every positive breakpoint. See [planning and recovery](contraction.md) for the general argument and [reproduction](range-checks.md) for the commands.
 
+## Moving product data to a different workspace
+
+The [archive profile](portability.md) follows dimension 11 of `docs/benchmark.md`. Recreate application state in an empty workspace and check it with ordinary tools. The five-note starter exercises its only kind. A two-kind test calls the SDK application over MCP using a person and two authorized agents across the workspaces. It creates, deletes and recreates a subject, retains a different deletion, confirms exact values and versions, then edits only the destination. Both SQLite drivers also cover a kind without data, old installation keys, same-second credentials, malformed rows and refusal before opening any source. The ecosystem benchmark still needs the full product routes and per-kind card runs.
+
+### A different home for the same name
+
+Take all 104 profiles at home 198,738 in `org_example1`. The [Node 22](evidence/archive-move-node22.json) and [Node 24](evidence/archive-move-node24.json) runs used actual app handlers, 52 records each for a person and an agent. One source and the eight writers after seven splits produced the same **9,718 bytes**. Python independently constructed the complete expected file and inspected the destination.
+
+The name alone does not determine placement. Recomputing the 104 addresses in `org_example2` gave 104 distinct homes. For these same profiles the independent check and packed SDK found the following distribution.
+
+| Prefix bits | Original groups used | Destination groups used | Largest destination group |
+|---:|---:|---:|---:|
+| 0 | 1 | 1 | 104 |
+| 4 | 1 | 16 | 10 |
+| 8 | 1 | 82 | 3 |
+| 12 | 1 | 101 | 2 |
+| 16 | 1 | 104 | 1 |
+| 24 | 1 | 104 | 1 |
+
+This change reflects a new workspace identity. Ordinary subdivision inside one workspace left every home unchanged.
+
+| Process stopped | Records staged | Rows on reopen | Observation |
+|---|---:|---:|---|
+| During copy | 51 | 1 | Original empty header |
+| Immediately before commit | 104 | 1 | Original empty header |
+| Immediately after commit | 104 | 107 | Header, installation, private decision and 104 records |
+
+No access rows, operations or events came from the source. Both unadmitted readers and both callers presenting their original workspace were refused. Newly authorized readers recovered all 104 product values. All 104 former receipts were absent. This is process interruption on local Linux with a rollback journal. It leaves power loss and coordinated regional recovery open.
+
+### What a complete file can still miss
+
+The [registered checks](experiments.md) included a finite independent study. Its transaction model reached 26 states and 45 transitions, with 24 distinct future behaviors. Nine variants allowed a wrong outcome, including missing a deletion, acting after withdrawal, replaying after an uncertain response and transferring extra rights or history. The state bounds and assumptions limit these results.
+
+In a second check, allow two homes, up to eight ordered names and one optional subdivision of the first home. Given `n` names, first choose the subset at that home and then a prefix of that subset. This yields `2ⁿ + n·2ⁿ⁻¹` assignments for positive `n` and one for zero. A sorted merge agreed over 2,304 assignments and 13,824 reply orders. At eight names, 1,235 of the 1,280 assignments changed order under simple concatenation. A dynamic program and enumeration agreed on home and writer movement across 2,051,034 ordered pairs. These are small abstract arrangements. The exact 24-bit routes are checked separately.
+
+At six fixed names, each with two possible live values or a deletion, there are 729 logical results. Different contents had matching counts in 127,176 ordered pairs. Even matching the positions of every deletion left 14,896 pairs. The first reconstruction code checked every value but still accepted another valid snapshot with the same data. Four of 16 file tests failed this control. Once the source header and actual new grant became part of a durable observation, both empty and populated cases rejected the alternative.
+
+A separate two-choice model varied source workspace, snapshot, schema, app, destination, root, Accounts installation, scopes, grant and contents. Without private evidence the 1,024 populated cases produced only 128 distinguishable groups based on the recovered product and plan fields. Removing contents gave 512 empty cases and 32 groups, since no row showed the schema. All cases were distinct after including the hidden fields. A production operator must still bind the database to the original decision outside the file.
+
+### A stream larger than the process
+
+This [replay](range-checks.md) used a 60 MiB V8 heap limit and one or 512 SQLite writers. Every writer held seven 192 KiB fields and a deletion. The 512 first fields totaled 96 MiB. Across 2,059,686 candidate names the generator selected 4,096 that alternated through every writer eight times in logical order. The sources were filled with synthetic rows directly to isolate the reader. The separate 104-profile trial above used real application writes.
+
+| Installed build | Open sources | Product records | File bytes | Peak process RSS, KiB |
+|---|---:|---:|---:|---:|
+| [Node 22](evidence/archive-size-one-node22.json) | 1 | 8 | 1,377,061 | 100,772 |
+| [Node 24](evidence/archive-size-one-node24.json) | 1 | 8 | 1,377,061 | 83,724 |
+| [Node 22](evidence/archive-size-wide-node22.json) | 512 | 4,096 | 704,974,469 | 250,564 |
+| [Node 24](evidence/archive-size-wide-node24.json) | 512 | 4,096 | 704,974,469 | 228,732 |
+
+The scan and export each returned exactly 4,096 keys and 4,096 values from SQLite. At most 512 of those keys were awaiting their value. This counts successful row reads at the adapter, excluding end probes and metadata. The record review checked every position during scan, export, verification, import and readback. A ceiling one byte short was refused. Python independently checked the file, routing order, values, deletions, edit and storage versions, private decision and destination rows. File length and both digests agreed across runtimes.
+
+The measurements include the Node process and SQLite with a requested 96 KiB page cache per connection and memory mapping disabled. They exclude the system page cache and independent Python process. Peak memory still grows with open files, per-connection caches, application validators and buffers. The largest file exceeded the measured Node peak on both runs. This is a working set test with synthetic rows. A single transaction on a new writer still limits destination size and recovery time.
+
 ## Publisher request counts
 
 The [delivery experiment](evidence/delivery-linux-x64.json) committed 4,096 independent changes for each workload. Each trial started from a copy of the same closed SQLite files for that workload. The public publisher drained up to 100 events per sweep. The columns count **machine token and publish calls combined** against an in-process recorder. Every trial checked 8,192 individual grants and confirmed all 4,096 distinct ids in due order within each owner.
@@ -363,7 +417,7 @@ From `platform/` set `KIT` to the absolute directory of an installed developer k
 
 `specs/tla/SdkWake.tla` explored 1,031 distinct states. It checks coverage across a single interruption and eventual quiescence separately. Progress requires finite work, fair execution, lease expiry and resumed delivery. Six negative controls remove the guard before entry, protection for overlapping producers, ordering of timer changes, visibility of erasure, preservation of an earlier timer or the runtime retry. Five reachability checks include an interrupted claim and a firing while a timer decision is outstanding.
 
-[Wire examples](interop.json) record structural and runtime verdicts separately. Seventy-two of 151 cases have valid shape and fail the semantic check. Eleven canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises all 26 exported schemas on the same corpus. A separate reader evaluates interval ordering, placement, parent and child relations and counts on 39 structurally admissible examples. It does not implement every application policy. The [API inventory](api.json) includes all 46 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. A separate Node 20.20.2 run imported every entry and passed the compiled starter's 56 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
+[Wire examples](interop.json) record structural and runtime verdicts separately. Eighty of 169 cases have valid shape and fail the semantic check. Eleven canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises all 29 exported schemas on the same corpus. A separate reader evaluates interval ordering, placement, parent and child relations and counts on 39 structurally admissible examples. It does not implement every application policy. The [API inventory](api.json) includes all 47 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. A separate Node 20.20.2 run imported every entry and passed the compiled starter's 56 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
 
 ### Pull consumers
 
@@ -563,7 +617,7 @@ bash scripts/sdk-alarms.sh > alarms.json
 bash scripts/sdk-owners.sh > owners.json
 ```
 
-`pnpm sdk:check` rebuilds the packages, checks the 26 schemas, both API inventories, Python profile, base Python tests, wire examples and independent vectors and recalculates the retained [summary](evidence/summary.json). It does not rerun the billion or the load tests. For an additional independent structural check install `jsonschema==4.26.0` in a Python environment, then run `python3 -IB scripts/sdk-schema-interop.py`. Pass a kit directory as the final argument to check the extracted files.
+`pnpm sdk:check` rebuilds the packages, checks the 29 schemas, both API inventories, Python profile, base Python tests, wire examples and independent vectors and recalculates the retained [summary](evidence/summary.json). It does not rerun the billion or the load tests. For an additional independent structural check install `jsonschema==4.26.0` in a Python environment, then run `python3 -IB scripts/sdk-schema-interop.py`. Pass a kit directory as the final argument to check the extracted files.
 
 Use an otherwise idle host for comparisons. The independent census uses a little-endian machine and a C++17 compiler. Budget at least 1 GiB for the full SDK census, additional space for package builds and enough local storage for temporary databases. Keep each output separate.
 
