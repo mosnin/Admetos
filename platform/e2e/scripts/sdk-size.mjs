@@ -10,6 +10,7 @@ const resolveDir = resolve(process.argv[2]);
 assert(existsSync(join(resolveDir, "node_modules/@admetos/sdk/dist/geometry.js")));
 const results = [];
 for (const [name, code, ceiling, portable] of [
+  ["counter", 'export {TokenBuckets,memoryLimiter} from "@admetos/sdk/ratelimit";', 8 * 1024, true],
   ["home", 'export {homeOf} from "@admetos/sdk/geometry";', 4 * 1024, true],
   ["routing", 'export * from "@admetos/sdk/geometry"; export * from "@admetos/sdk/capacity";', 16 * 1024, true],
   ["demand", 'export {reviewGateDemand,planGateBatch} from "@admetos/sdk/fleet";', 16 * 1024, true],

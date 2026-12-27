@@ -2050,6 +2050,7 @@
         "context.d.ts": "4c88671e9ffbb8cb07bcadda7bcc3c926c86f810bfaea252f4a50dc005aed830",
         "continuations.d.ts": "75554c0308fbbf99c75b075f9651e7d04403acb4b4b56f42cf693622315b77cc",
         "core-read.d.ts": "45bcbdad4d1dca62e89053fa3dec37091e975fbd199c2dbfe78f5fe894f9e91d",
+        "counter-index.d.ts": "2724b81665ca28c4d563ec0393dc9935ef274bf1ee0dabb6efdf7db3370cbf81",
         "definition.d.ts": "239328ff2d6f93249b5435e23fe1950928fe0c4a67c55ef8df70db864b269ebf",
         "directory-batches.d.ts": "694befc99130c105c3a8799253603b2d70daddf7acef8e59090fe20c97ca30ae",
         "directory.d.ts": "f8fd0b722f904e8e6be43a5e3679ff8eab8dd5fb9c2e20fd8ad66a19d4e8b7b6",

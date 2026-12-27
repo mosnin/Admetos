@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Geometry](geometry.md) · [Version policy](versions.md)
 
-**Decision for v1.23** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
+**Decision for v1.24** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
 
 ## Minimum deployment
 
@@ -25,6 +25,16 @@ Start with a single Web Request/Response service, a dedicated SQLite owner, a pr
 A [single read](first-read.md) can use the existing product owner. It needs an installation, verified workspace identities, a local source of current permission, signed access subscriptions and product erasure. It needs no publisher, save receipt, migration of job rows or separate queue. Document where the product can check the active installation, principal, product rights and exact source row in one serializable observation. If the answer crosses stores, resolve that ownership boundary before launch. Stop reads on stale access or an inconsistent binding. Use separate alarms for ordinary absence, changes in permission and service errors. Never log the raw row or the bearer.
 
 For [overlapping reads of one job](reads.md), measure per-owner demand by the exact key inside a controlled study. Do not export the key in metrics. Compare source work and refusal rates under the same admission limits, including one quiet workspace and one busy job. Enable grouping only where the product returns an identical public view to all authorized callers. Test the full resident and human paths together. Avoid pausing writers for long groups. To revert, stop new traffic to the instance, close its read queue and resume the direct handler with the same stored grant.
+
+### Keep a quota together through a split
+
+Suppose a workspace allows 20 status reads per minute. Creating a second record owner with its own copy of the allowance would permit 40 at once. Keep this decision upstream. Derive the subject and scope from verified identity. Route both limits to the same `RateLimiter`, including calls made by an agent. Only after a grant should the app consume a concurrency slot or join a group of simultaneous readers.
+
+1. Start locally with `memoryLimiter`. Create it once per process. The memory adapter shares one table across scopes, so each key must include its full identity. Use the [compiled example](protocol.md) to check a separate person and agent with the same local label.
+2. When multiple isolates serve the product, bind `durableObjectLimiter` and re-export `RateLimitCounter`. Route one workspace's decision to the same object through a move or rollout. Verify this on the actual service binding. Each object keeps its own counters in memory. A new instance starts full. A deployment, crash or eviction can restore an allowance early.
+3. Price the number of simultaneously active keys for that authority. At the default 50,000 places, one shared limit and one principal limit per caller leave 49,999 distinct active callers for one class. Additional classes consume more places. A key remains active until its last charge fully refills. Size the process for the [storage and index overhead](verification.md) as well as key bytes. Never log raw keys.
+4. A 429 means a capacity or quota decision. Respect the retry delay, then check current authority. Do not move to another scope or resubmit an uncertain write. A rejected promise is an availability failure. Retain the product's explicit outage policy. ADR 0023 separates unauthenticated and authenticated routes. A limiter alone cannot enforce a contractual spend cap.
+5. Keep each multi-key decision on one owner. If a workspace needs more active keys, measure an adequately provisioned owner or design an explicit division of its allowance with conservation and recovery tests. Unrelated workspaces can already use separate owners. Moving record homes does not divide the allowance.
 
 ### Storage contract
 

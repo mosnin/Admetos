@@ -525,6 +525,128 @@
     "previousEntries": 20,
     "runtime": 1122
   },
+  "counters": {
+    "current": {
+      "accepted": 10896,
+      "bursts": 156,
+      "credits": 13928670,
+      "excess": 0,
+      "forgotten": 0,
+      "issues": 0,
+      "load": [
+        {
+          "heap": [
+            7848544,
+            7862296,
+            7855984
+          ],
+          "knownCPU": [
+            2739,
+            5412,
+            5440
+          ],
+          "peakRSSKiB": 105708,
+          "refillCPU": [
+            190027,
+            144959,
+            138001
+          ]
+        },
+        {
+          "heap": [
+            7873728,
+            7873328,
+            7831808
+          ],
+          "knownCPU": [
+            4394,
+            2503,
+            1646
+          ],
+          "peakRSSKiB": 190440,
+          "refillCPU": [
+            188988,
+            210805,
+            165642
+          ]
+        }
+      ],
+      "peak": 2,
+      "repeated": 0,
+      "sequences": 7776
+    },
+    "heapAccess": {
+      "1024": 438,
+      "128": 328,
+      "262144": 721,
+      "32": 240,
+      "4096": 502,
+      "50000": 641,
+      "8": 104
+    },
+    "prior": {
+      "accepted": 14931,
+      "bursts": 156,
+      "credits": 14023691,
+      "excess": 1215,
+      "forgotten": 2811,
+      "issues": 73,
+      "load": [
+        {
+          "heap": [
+            4238208,
+            4231744,
+            4243352
+          ],
+          "knownCPU": [
+            373537,
+            388574,
+            302311
+          ],
+          "peakRSSKiB": 102864,
+          "refillCPU": [
+            128545,
+            91888,
+            73613
+          ]
+        },
+        {
+          "heap": [
+            4227824,
+            4244376,
+            4241728
+          ],
+          "knownCPU": [
+            479337,
+            446576,
+            566113
+          ],
+          "peakRSSKiB": 116356,
+          "refillCPU": [
+            181986,
+            99299,
+            101854
+          ]
+        }
+      ],
+      "peak": 3,
+      "repeated": 627,
+      "sequences": 7776
+    },
+    "stateTotals": {
+      "admitted": 24491,
+      "checks": 64935,
+      "needSpace": 5722,
+      "quotaOnly": 34722,
+      "states": 5151
+    },
+    "trace": {
+      "calls": 1048576,
+      "granted": 94127,
+      "quota": 314001,
+      "storage": 640448
+    }
+  },
   "delivery": {
     "calls": {
       "alternating": {
@@ -1741,6 +1863,7 @@
     "app": 218691,
     "appWithReads": 223555,
     "attachments": 132885,
+    "counter": 3132,
     "demand": 7651,
     "discovery": 142935,
     "gateway": 138189,

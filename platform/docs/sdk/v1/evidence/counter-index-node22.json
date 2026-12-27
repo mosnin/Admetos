@@ -1,0 +1,440 @@
+{
+  "format": 1,
+  "runtime": "v22.24.0",
+  "rows": [
+    {
+      "capacity": 8,
+      "bound": 464,
+      "probes": [
+        {
+          "name": "eight missing",
+          "reads": 28,
+          "writes": 0,
+          "ok": false,
+          "places": 8
+        },
+        {
+          "name": "seven occupied",
+          "reads": 28,
+          "writes": 0,
+          "ok": false,
+          "places": 8
+        },
+        {
+          "name": "four occupied",
+          "reads": 28,
+          "writes": 0,
+          "ok": false,
+          "places": 8
+        },
+        {
+          "name": "eight known",
+          "reads": 13,
+          "writes": 10,
+          "ok": true,
+          "places": 8
+        },
+        {
+          "name": "quota",
+          "reads": 0,
+          "writes": 0,
+          "ok": false,
+          "places": 8
+        },
+        {
+          "name": "eight replacements",
+          "reads": 73,
+          "writes": 31,
+          "ok": true,
+          "places": 8
+        },
+        {
+          "name": "known after refill",
+          "reads": 44,
+          "writes": 17,
+          "ok": true,
+          "places": 8
+        },
+        {
+          "name": "one replacement",
+          "reads": 49,
+          "writes": 20,
+          "ok": true,
+          "places": 1
+        }
+      ]
+    },
+    {
+      "capacity": 32,
+      "bound": 624,
+      "probes": [
+        {
+          "name": "eight missing",
+          "reads": 64,
+          "writes": 0,
+          "ok": false,
+          "places": 32
+        },
+        {
+          "name": "seven occupied",
+          "reads": 64,
+          "writes": 0,
+          "ok": false,
+          "places": 32
+        },
+        {
+          "name": "four occupied",
+          "reads": 64,
+          "writes": 0,
+          "ok": false,
+          "places": 32
+        },
+        {
+          "name": "eight known",
+          "reads": 54,
+          "writes": 17,
+          "ok": true,
+          "places": 32
+        },
+        {
+          "name": "quota",
+          "reads": 0,
+          "writes": 0,
+          "ok": false,
+          "places": 32
+        },
+        {
+          "name": "eight replacements",
+          "reads": 190,
+          "writes": 50,
+          "ok": true,
+          "places": 32
+        },
+        {
+          "name": "known after refill",
+          "reads": 0,
+          "writes": 8,
+          "ok": true,
+          "places": 32
+        },
+        {
+          "name": "one replacement",
+          "reads": 144,
+          "writes": 46,
+          "ok": true,
+          "places": 25
+        }
+      ]
+    },
+    {
+      "capacity": 128,
+      "bound": 784,
+      "probes": [
+        {
+          "name": "eight missing",
+          "reads": 64,
+          "writes": 0,
+          "ok": false,
+          "places": 128
+        },
+        {
+          "name": "seven occupied",
+          "reads": 64,
+          "writes": 0,
+          "ok": false,
+          "places": 128
+        },
+        {
+          "name": "four occupied",
+          "reads": 64,
+          "writes": 0,
+          "ok": false,
+          "places": 128
+        },
+        {
+          "name": "eight known",
+          "reads": 48,
+          "writes": 14,
+          "ok": true,
+          "places": 128
+        },
+        {
+          "name": "quota",
+          "reads": 0,
+          "writes": 0,
+          "ok": false,
+          "places": 128
+        },
+        {
+          "name": "eight replacements",
+          "reads": 261,
+          "writes": 67,
+          "ok": true,
+          "places": 128
+        },
+        {
+          "name": "known after refill",
+          "reads": 0,
+          "writes": 8,
+          "ok": true,
+          "places": 128
+        },
+        {
+          "name": "one replacement",
+          "reads": 215,
+          "writes": 64,
+          "ok": true,
+          "places": 121
+        }
+      ]
+    },
+    {
+      "capacity": 1024,
+      "bound": 1024,
+      "probes": [
+        {
+          "name": "eight missing",
+          "reads": 64,
+          "writes": 0,
+          "ok": false,
+          "places": 1024
+        },
+        {
+          "name": "seven occupied",
+          "reads": 64,
+          "writes": 0,
+          "ok": false,
+          "places": 1024
+        },
+        {
+          "name": "four occupied",
+          "reads": 64,
+          "writes": 0,
+          "ok": false,
+          "places": 1024
+        },
+        {
+          "name": "eight known",
+          "reads": 48,
+          "writes": 14,
+          "ok": true,
+          "places": 1024
+        },
+        {
+          "name": "quota",
+          "reads": 0,
+          "writes": 0,
+          "ok": false,
+          "places": 1024
+        },
+        {
+          "name": "eight replacements",
+          "reads": 349,
+          "writes": 89,
+          "ok": true,
+          "places": 1024
+        },
+        {
+          "name": "known after refill",
+          "reads": 0,
+          "writes": 8,
+          "ok": true,
+          "places": 1024
+        },
+        {
+          "name": "one replacement",
+          "reads": 312,
+          "writes": 89,
+          "ok": true,
+          "places": 1017
+        }
+      ]
+    },
+    {
+      "capacity": 4096,
+      "bound": 1184,
+      "probes": [
+        {
+          "name": "eight missing",
+          "reads": 64,
+          "writes": 0,
+          "ok": false,
+          "places": 4096
+        },
+        {
+          "name": "seven occupied",
+          "reads": 36,
+          "writes": 0,
+          "ok": false,
+          "places": 4096
+        },
+        {
+          "name": "four occupied",
+          "reads": 49,
+          "writes": 0,
+          "ok": false,
+          "places": 4096
+        },
+        {
+          "name": "eight known",
+          "reads": 92,
+          "writes": 25,
+          "ok": true,
+          "places": 4096
+        },
+        {
+          "name": "quota",
+          "reads": 0,
+          "writes": 0,
+          "ok": false,
+          "places": 4096
+        },
+        {
+          "name": "eight replacements",
+          "reads": 399,
+          "writes": 103,
+          "ok": true,
+          "places": 4096
+        },
+        {
+          "name": "known after refill",
+          "reads": 0,
+          "writes": 8,
+          "ok": true,
+          "places": 4096
+        },
+        {
+          "name": "one replacement",
+          "reads": 376,
+          "writes": 105,
+          "ok": true,
+          "places": 4089
+        }
+      ]
+    },
+    {
+      "capacity": 50000,
+      "bound": 1504,
+      "probes": [
+        {
+          "name": "eight missing",
+          "reads": 64,
+          "writes": 0,
+          "ok": false,
+          "places": 50000
+        },
+        {
+          "name": "seven occupied",
+          "reads": 36,
+          "writes": 0,
+          "ok": false,
+          "places": 50000
+        },
+        {
+          "name": "four occupied",
+          "reads": 49,
+          "writes": 0,
+          "ok": false,
+          "places": 50000
+        },
+        {
+          "name": "eight known",
+          "reads": 208,
+          "writes": 54,
+          "ok": true,
+          "places": 50000
+        },
+        {
+          "name": "quota",
+          "reads": 0,
+          "writes": 0,
+          "ok": false,
+          "places": 50000
+        },
+        {
+          "name": "eight replacements",
+          "reads": 492,
+          "writes": 127,
+          "ok": true,
+          "places": 50000
+        },
+        {
+          "name": "known after refill",
+          "reads": 0,
+          "writes": 8,
+          "ok": true,
+          "places": 50000
+        },
+        {
+          "name": "one replacement",
+          "reads": 504,
+          "writes": 137,
+          "ok": true,
+          "places": 49993
+        }
+      ]
+    },
+    {
+      "capacity": 262144,
+      "bound": 1664,
+      "probes": [
+        {
+          "name": "eight missing",
+          "reads": 64,
+          "writes": 0,
+          "ok": false,
+          "places": 262144
+        },
+        {
+          "name": "seven occupied",
+          "reads": 36,
+          "writes": 0,
+          "ok": false,
+          "places": 262144
+        },
+        {
+          "name": "four occupied",
+          "reads": 49,
+          "writes": 0,
+          "ok": false,
+          "places": 262144
+        },
+        {
+          "name": "eight known",
+          "reads": 272,
+          "writes": 70,
+          "ok": true,
+          "places": 262144
+        },
+        {
+          "name": "quota",
+          "reads": 0,
+          "writes": 0,
+          "ok": false,
+          "places": 262144
+        },
+        {
+          "name": "eight replacements",
+          "reads": 563,
+          "writes": 144,
+          "ok": true,
+          "places": 262144
+        },
+        {
+          "name": "known after refill",
+          "reads": 0,
+          "writes": 8,
+          "ok": true,
+          "places": 262144
+        },
+        {
+          "name": "one replacement",
+          "reads": 568,
+          "writes": 153,
+          "ok": true,
+          "places": 262137
+        }
+      ]
+    }
+  ]
+}

@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Evidence](verification.md) · [Research](research.md)
 
-**Architecture 1.23 · SDK 0.9.0 preview · 27 December 2026**
+**Architecture 1.24 · SDK 0.9.0 preview · 27 December 2026**
 
 Status is proposed for internal development and pilot review. No package release, listing or change in production authority is implied. The three packages move together. The wire and storage rules have their own lifetimes.
 
@@ -10,7 +10,7 @@ Status is proposed for internal development and pilot review. No package release
 
 | Surface | Current identity | Compatibility obligation |
 |---|---|---|
-| This decision record | `docs/sdk/v1/`, revision 1.23 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
+| This decision record | `docs/sdk/v1/`, revision 1.24 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
 | [Project generator](project.md) | `projectVersion: 1` for local CLI results | Preserve file digest order, no-overwrite behavior, exit codes and plan comparison. Changes to generated code require new review. |
 | Python caller | `admetos-agent` 0.9.0, profile 1 | Compare the [Python API](python-api.json), credential checks, selected tools, generated types and [journal handoff](evidence/python.json). Live deployments pin the whole private app contract. |
 | JavaScript packages | `@admetos/contracts`, `@admetos/sdk`, `@admetos/conformance` 0.9.0 | Pin the same release and run a packed consumer. Review the [entry points and declarations](api.json), CLI, defaults and observable behavior. |
@@ -55,6 +55,14 @@ Status is proposed for internal development and pilot review. No package release
 | Fixtures and results | [Interop cases](interop.json), [evidence](evidence/summary.json) and [test protocol](experiments.md) | Preserve negative examples, original workloads and raw observations. Record an amended experiment before changing its success conditions. |
 
 Independent versions prevent an application deploy from quietly changing the address of a receipt or treating a stale grant as current.
+
+## From architecture 1.23 to 1.24
+
+The 1.23 checkpoint is `db82ffe`. The preview still has 56 public imports and 43 schemas. The [quota decision](protocol.md) keeps the same TypeScript signatures. The [inventory](api.json) adds the private declaration for the deadline index. The behavior of `TokenBuckets`, the memory adapter and the Durable Object changes at capacity and at fractional refill times.
+
+1. Check every counter configuration. Use a positive safe integer capacity at least as large as the widest batch. Supply one to eight limits. Repeated identical names and settings count once. A name with conflicting settings in one decision is invalid. Clocks use milliseconds rounded down. Use nondecreasing time within an instance.
+2. Compare [active keys and storage](verification.md). Earlier versions could exceed capacity and reset a busy key. The new implementation can refuse fresh keys until enough other keys refill. A storage wait names the first absent or refilled input key. Retain the existing retry and outage handling. Keep memory for the index. Avoid frequent policy changes. Replacing a rate conservatively rounds an existing fractional obligation up by less than one unit of the new rate's millisecond subdivision.
+3. Roll one authority at a time. Never send one workspace's decisions to two full tables. Account for a fresh burst on restart in either direction. Quiesce or gate work through the longest outstanding window before replacement where double admission would matter. The older implementation has both earlier failure modes. Keep the bounded version or stop the affected traffic if a reversal would expose those conditions again. There is no durable table format to migrate.
 
 ## From architecture 1.22 to 1.23
 
@@ -307,7 +315,7 @@ A tool added or removed appears in the policy results. For a shared tool, the co
 
 ## What was checked across versions
 
-Use the [latest packed comparison](evidence/compatibility-meter.json) for the current surface. Every trial compares against `7b600ce` on the main development branch and a second installation of those original packages. Node 22.24.0 loaded all paths. TypeScript 5.9.3 checked declarations in strict mode with library checking enabled. Both sides used Zod 4.6.7 and jose 6.3.0.
+Use the [latest packed comparison](evidence/compatibility-counter.json) for the current surface. Every trial compares against `7b600ce` on the main development branch and a second installation of those original packages. Node 22.24.0 loaded all paths. TypeScript 5.9.3 checked declarations in strict mode with library checking enabled. Both sides used Zod 4.6.7 and jose 6.3.0.
 
 | Change under review | Paths after change | Retained comparisons |
 |---|---:|---|
@@ -328,6 +336,7 @@ Use the [latest packed comparison](evidence/compatibility-meter.json) for the cu
 | Service observations and two new functions with five types on the fleet path | 49 | [Metrics](evidence/compatibility-metrics.json) and [gate demand](evidence/compatibility-demand.json) |
 | Existing catalog review on the release review path | 49 | [Catalog review](evidence/compatibility-adoption.json) at `fb2f03c` |
 | Two admission layouts | 49 | [Packed comparison](evidence/compatibility-pair.json) changes the SDK fingerprint. [Bundle check](evidence/bundles-pair.json) includes both new functions. |
+| Counter precision and capacity | 56 | [Installed comparison](evidence/compatibility-counter.json), [earlier import costs](evidence/bundles-counter-prior.json) and [current costs](evidence/bundles-counter.json) |
 | Product metering | 56 | [Installed comparison](evidence/compatibility-meter.json), [entry costs](evidence/bundles-meter.json) and [indexed reads](evidence/meter-sql.json) |
 | Product attachments | 54 | [Installed comparison](evidence/compatibility-attachments.json), [entry costs](evidence/bundles-attachments.json) and [maximum transfer](evidence/attachment-node24.json) |
 | One busy record | 53 | [Packed comparison](evidence/compatibility-group.json), [entry costs](evidence/bundles-group.json) and [generated projects](evidence/starter-group.json) at `d0dce92` |
@@ -684,6 +693,16 @@ This amendment adds a local `demo:inbox` to new Field Notes projects. Existing i
 | `e17644b` | Compare 43 schemas and 17 request and response pairs with an independent implementation. |
 | `b556abd` | Exercise concurrent clients in two local Workers with four app installations and two wallets. |
 | `c5f88e9`, `adcd92d` | Register the admission test. Compare 28 schedules on both installed runtimes with independent time bounds. |
+
+### Revision 1.24
+
+| Primary checkpoint | Evidence and change |
+|---|---|
+| `0e4332f` | Record the two original counter failures and the checks for work, capacity and timing. |
+| `66a69aa` | Retain active keys, carry exact fractions and decide the whole batch before updating the index. |
+| `f817038` | Check shared limits, refusal time and a fresh object in the local Worker runtime. |
+| `9256230` | Retain original controls and compare both installed runtimes with integer work, reachable decisions and index access counts. |
+| `f37b776` | Compile the example in the application protocol and run the exact checks in the packed consumer. |
 
 ## Graduation criteria
 

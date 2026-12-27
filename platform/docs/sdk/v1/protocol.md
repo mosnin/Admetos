@@ -152,6 +152,36 @@ An operation key matches `^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$`. Use opaque rando
 
 The app constructs the same `toolAction` as the gateway from the actual validated arguments. The gateway may ask for approvals and later re-evaluate. The SDK server conservatively refuses any local floor decision other than allow, even with a decision id. This preview has no approval attestation that would discharge a local obligation. Keep those effects on a service with verified enforcement. Never interpret `admetos-receipt-id`, a mandate id, a declared role, a caller-supplied tag or an approval URL as permission.
 
+### Admit a person or an agent
+
+Use `@admetos/sdk/ratelimit` to admit the request at a shared boundary. The product chooses its own policy. This local example gives each caller a 17-read burst and shares 20 reads across the workspace per minute, with continuous refill. Supply the stable IDs from the verified principal and the decision to let that principal read. Do not take a counter key from a tool argument.
+
+```ts
+import { rateLimitedResponse, type RateLimiter } from "@admetos/sdk/ratelimit";
+
+type Principal = {
+  orgId: string;
+  kind: "person" | "agent";
+  id: string;
+};
+
+export async function admitStatus(limiter: RateLimiter, who: Principal) {
+  const scope = ["status", who.orgId];
+  const result = await limiter.take(JSON.stringify(scope), [
+    { key: JSON.stringify([...scope, who.kind, who.id]),
+      max: 17, windowSeconds: 60 },
+    { key: JSON.stringify(scope), max: 20, windowSeconds: 60 },
+  ]);
+  return result.ok ? null : rateLimitedResponse(result.retryAfterSeconds);
+}
+```
+
+Pass the same limiter for every call. On a returned response, stop. On `null`, continue under the current access checks and concurrency limit. If the limiter rejects, use the host's explicit unavailability policy. A local refusal on one product cannot tell you whether a previous operation committed elsewhere. Use the [original receipt](operations.md) for that.
+
+A batch has one through eight limits. Keys must independently identify their service, class and owner. Use one to 256 UTF-16 code units and exclude secrets. Each limit has an integer `max` from 1 to 1,000,000 and an integer `windowSeconds` from 1 to 86,400. Identical rules for one key count once. Different rules in the same batch for that key are invalid. Admission advances every distinct bucket together. Failure to admit advances none.
+
+A full table waits for enough unrequested keys to refill. The first cold key in request order names a binding storage wait. A key is cold when absent or fully refilled. The longest wait wins, with the first named quota winning an exact tie. A refusal returns the positive ceiling in seconds. The protocol never sends the internal key to an end user. Apply the appropriate HTTP or MCP refusal profile. See [service operation](operations.md) for scope ownership, failure and rollout.
+
 ### Physical writer history
 
 The private `owner-join.v1` schema describes a pair, fresh target, operator limits, observation time and confirmed totals. Require both ordered spans from the same actual split. Verify exact input identities and byte-identical shared state. For left and right non-header row counts `L` and `R` and shared input count `S`, the new writer retains `L + R − S`. The same subtraction applies to combined key, value and queue bytes. Record the identical decision at both permanently retired files. Replace the tree id only when the full root returns. Older split-only readers must stop on this fact.
