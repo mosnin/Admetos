@@ -22,7 +22,8 @@ ASSETS = ROOT / "apps/accounts/public"
 ADR = ROOT / "docs/adr/0079-application-sdk.md"
 GROUPS = [
     ("Guide", [
-        ("overview", "Overview", "README.md"), ("quickstart", "Build an application", "quickstart.md"),
+        ("overview", "Overview", "README.md"), ("first-read", "Start with one read", "first-read.md"),
+        ("quickstart", "Build an application", "quickstart.md"),
         ("web", "Sign in on the web", "web.md"),
         ("local", "Try a local agent", "local.md"), ("revisions", "MCP revisions", "mcp.md"),
         ("python", "Call from Python", "python.md"),
@@ -103,7 +104,8 @@ def chapter(key, path, assets):
         first = soup.find("p", class_="version").find_next_sibling("p")
         first["class"] = "intro"
         cta = soup.find("p", class_="intro").find_next_sibling("p")
-        cta.insert_after(html('<p class="actions screen"><a class="primary" data-squircle href="#quickstart">Build an application</a>'
+        cta.insert_after(html('<p class="actions screen"><a class="primary" data-squircle href="#first-read">Add one read tool</a>'
+                              '<a href="#quickstart">Build an application</a>'
                               '<a href="#lab">Explore placement →</a></p>'))
         cta["class"] = "print"
         table = soup.table.extract()
@@ -112,6 +114,9 @@ def chapter(key, path, assets):
         soup.find("pre").replace_with(html(read(HERE / "save.html")))
     if key == "geometry":
         soup.find("p").insert_after(html('<p class="screen"><a href="#lab">Try your own record in the placement lab →</a></p>'))
+    if key == "first-read":
+        section = soup.find("h2", string="When access or the row changes")
+        section.find_next_sibling("p").insert_after(html(read(HERE / "first-read.html")))
     if key == "metrics":
         soup.find("h2", string="Add one observer").insert_before(html(read(HERE / "metrics.html")))
     if key == "web":
@@ -249,7 +254,8 @@ def render(consumer):
     # The only executable code is local and covered by an exact CSP hash.
     code = "\n".join([read(ASSETS / "assets/squircles.js"), lib["bundle"], read(HERE / "history.js"),
                      read(HERE / "ranges.js"), read(HERE / "contraction.js"),
-                     read(HERE / "portability.js"), read(HERE / "web.js"), read(HERE / "metrics.js"), read(HERE / "reader.js")])
+                     read(HERE / "portability.js"), read(HERE / "web.js"), read(HERE / "metrics.js"),
+                     read(HERE / "first-read.js"), read(HERE / "reader.js")])
     if re.search("</script", code, re.I):
         raise ValueError("Unexpected script end")
     markup = read(HERE / "reader.html")

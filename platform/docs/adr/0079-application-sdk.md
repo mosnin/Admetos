@@ -1,6 +1,6 @@
 # 0079 Application SDK, ordered records and stable placement
 
-**Proposed on 26 December 2026.** Amended 27 December. Design [v1.9](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
+**Proposed on 26 December 2026.** Amended 27 December. Design [v1.10](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
 
 ## Context
 
@@ -47,6 +47,8 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 
 28. **Observe the lifetime of the reservation.** An [optional observer](../sdk/v1/metrics.md) follows the matched request and response separately from the underlying work. Keep OTLP dimensions finite, instance identity fresh and shipment in the host. Measure local placement at a fixed prefix depth, including busy outcomes and actual joint peaks. Never attach a prefix, subject, workspace or trace id to a metrics series.
 
+29. **Support a first tool on existing data.** Offer [one status read](../sdk/v1/first-read.md) through the existing typed service. Recheck current access against the product's own full row identity, detach the selected fields and verify the returned URN. Preserve the original notebook as the generator default. Both ship with installed offline tests.
+
 ## Alternatives considered
 
 - A new identity, authorization system or agent runtime would duplicate an existing authority and create different paths for first- and third-party products.
@@ -65,6 +67,8 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 - A database copy would move unrelated workspaces and private access. Concatenating writers would change output order when ownership changed. A new grant plus matching product rows can agree with more than one valid snapshot. Keep a private digest of the accepted plan and access lifetime in the destination transaction.
 
 - Counting successful calls omits demand at capacity. Counting only unanswered calls loses work after deadlines. Adding the maxima of two adjacent cells assumes that those peaks coincided. Retain distinct measurements for each question.
+
+- Requiring a read-only product to model its own writes and outbound events obscures its first integration. A generic row wrapper could release private fields or apply the caller's identifiers to an unrelated row. Keep the example specific and check the source binding inside the product.
 
 ## Consequences and tests
 

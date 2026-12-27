@@ -14,6 +14,10 @@ This profile defines the SDK's supported path through manifest v1, Admetos OAuth
 - Declare the true effect, irreversible operations, sensitive areas, environmental facts, spend, affected recipients and any inverse. Default tool output is untrusted. Promote output only under the platform's reviewed trusted-output policy.
 - Expose `GET /.well-known/admetos-app.json` at the homepage origin. A successful discovery request is public and grants no tool access. Register and install through Accounts. A change to the live catalog needs matching registration and grant review.
 
+### One read on existing data
+
+A [read-only starter](first-read.md) uses the same manifest v1, typed tool, policy target, agent opt-in, signed delivery and negotiated invocation. Authorize before the handler. Recheck the installation lifetime, grant revision and product permission against the actual row in a single local transaction. Require the source's own workspace, installation and URN. Reject inconsistent bindings. Distinguish absence from failure to obtain the row. Validate the public fields and detach them before releasing the transaction. Match the caller's expected URN even on a typed success. No new wire version, effect, read receipt or cross-service transaction follows from the template.
+
 ### Compare builds in private
 
 `AppContract` v1 holds the normalized manifest with MCP and one entry per tool in ascending name order. Each entry records its description, input and output JSON Schemas, ordered scopes, `agents`, `acceptsIfMatch` and optional `keyArgument`. Both schemas describe closed objects. The validator checks coverage, applicable scopes, required fields, key placement and declared links. It does not evaluate every schema keyword. Use `captureAppContract` with the reviewed `defineApp` output. Do not derive a baseline from a caller-filtered catalog.

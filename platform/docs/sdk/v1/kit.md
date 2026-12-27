@@ -1,8 +1,23 @@
 # Admetos application developer kit
 
-Preview 0.9.0 · Architecture v1.9 · 27 December 2026
+Preview 0.9.0 · Architecture v1.10 · 27 December 2026
 
-Use Node 22.24 or Node 24 and npm. Start in the extracted directory. Verify the files before editing them.
+Use Node 22.24 or Node 24 and npm. Start in the extracted directory. Verify the files before editing them. Both projects work offline.
+
+## Read one job from an existing product
+
+```sh
+node verify.mjs
+cd job-desk
+npm ci --offline --ignore-scripts --no-audit --no-fund
+npm test
+```
+
+Look for `A person and an enrolled agent read job demo at version 2.` Use [Start with one read](first-read.md) to adapt the lookup and permission checks to your product. Return to the kit root and run `node checks/sdk-first-read.mjs job-desk` to compare memory and SQLite, including a permission change and two jobs at the same home.
+
+## Build and operate a notebook
+
+Start at the kit root. Field Notes includes all the demos below.
 
 ```sh
 node verify.mjs
@@ -11,7 +26,7 @@ npm ci --offline --ignore-scripts --no-audit --no-fund
 npm test
 ```
 
-Keep `packs/` next to `field-notes/`. The three Admetos tarballs and their three external dependencies install from local files, even with an empty npm cache. No network, account, secret, cloud resources or payment are needed. `packs/vendor/NOTICE.md` lists versions, licences and integrity values. The file inventory detects changes. It cannot authenticate the source.
+Keep `packs/` next to both `job-desk/` and `field-notes/`. The three Admetos tarballs and their three external dependencies install from local files, even with an empty npm cache. No network, account, secret, cloud resources or payment are needed. `packs/vendor/NOTICE.md` lists versions, licences and integrity values. The file inventory detects changes. It cannot authenticate the source.
 
 A successful run prints `One saved note, one receipt and one event.`, checks the app and its publisher, and validates `dist/admetos-app.json`. The delivery tests deliberately cause failed requests to a local test bus. Look for the ten passing `delivery.` lines at the end.
 

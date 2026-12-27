@@ -1,0 +1,152 @@
+{
+  "experiment": 1,
+  "app": "job-desk",
+  "home": 6461956,
+  "jobs": [
+    3183,
+    5305
+  ],
+  "trials": [
+    {
+      "actor": "person",
+      "storage": "memory",
+      "calls": 16
+    },
+    {
+      "actor": "person",
+      "storage": "sqlite",
+      "calls": 16
+    },
+    {
+      "actor": "agent",
+      "storage": "memory",
+      "calls": 16
+    },
+    {
+      "actor": "agent",
+      "storage": "sqlite",
+      "calls": 16
+    }
+  ],
+  "fields": [
+    "step",
+    "http",
+    "outcome",
+    "productReads",
+    "version"
+  ],
+  "cases": [
+    [
+      "current",
+      200,
+      "ok",
+      1,
+      1
+    ],
+    [
+      "other job",
+      200,
+      "ok",
+      1,
+      2
+    ],
+    [
+      "other workspace",
+      200,
+      "ok",
+      1,
+      3
+    ],
+    [
+      "updated before capture",
+      200,
+      "ok",
+      1,
+      4
+    ],
+    [
+      "update after capture",
+      200,
+      "ok",
+      1,
+      4
+    ],
+    [
+      "next read",
+      200,
+      "ok",
+      1,
+      5
+    ],
+    [
+      "early withdrawal",
+      403,
+      "denied",
+      0,
+      null
+    ],
+    [
+      "withdrawal before capture",
+      200,
+      "refused",
+      0,
+      null
+    ],
+    [
+      "withdrawal after capture",
+      200,
+      "ok",
+      1,
+      5
+    ],
+    [
+      "withdrawn",
+      403,
+      "denied",
+      0,
+      null
+    ],
+    [
+      "absent",
+      200,
+      "refused",
+      1,
+      null
+    ],
+    [
+      "wrong job",
+      500,
+      "error",
+      1,
+      null
+    ],
+    [
+      "wrong lifetime",
+      500,
+      "error",
+      1,
+      null
+    ],
+    [
+      "wrong workspace",
+      500,
+      "error",
+      1,
+      null
+    ],
+    [
+      "invalid version",
+      500,
+      "error",
+      1,
+      null
+    ],
+    [
+      "refreshed before capture",
+      200,
+      "refused",
+      0,
+      null
+    ]
+  ]
+}

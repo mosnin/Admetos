@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Evidence](verification.md) · [Research](research.md)
 
-**Architecture 1.9 · SDK 0.9.0 preview · 27 December 2026**
+**Architecture 1.10 · SDK 0.9.0 preview · 27 December 2026**
 
 Status is proposed for internal development and pilot review. No package release, listing or change in production authority is implied. The three packages move together. The wire and storage rules have their own lifetimes.
 
@@ -10,7 +10,7 @@ Status is proposed for internal development and pilot review. No package release
 
 | Surface | Current identity | Compatibility obligation |
 |---|---|---|
-| This decision record | `docs/sdk/v1/`, revision 1.9 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
+| This decision record | `docs/sdk/v1/`, revision 1.10 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
 | Python caller | `admetos-agent` 0.9.0, profile 1 | Compare the [Python API](python-api.json), credential checks, selected tools, generated types and [journal handoff](evidence/python.json). Live deployments pin the whole private app contract. |
 | JavaScript packages | `@admetos/contracts`, `@admetos/sdk`, `@admetos/conformance` 0.9.0 | Pin the same release and run a packed consumer. Review the [entry points and declarations](api.json), CLI, defaults and observable behavior. |
 | Platform protocols | Manifest v1, Accounts, shared model, negotiated MCP versions, application events | Their owning specifications govern compatibility. The SDK cannot upgrade an issuer, change policy or add permission by itself. |
@@ -45,6 +45,14 @@ Status is proposed for internal development and pilot review. No package release
 | Fixtures and results | [Interop cases](interop.json), [evidence](evidence/summary.json) and [test protocol](experiments.md) | Preserve negative examples, original workloads and raw observations. Record an amended experiment before changing its success conditions. |
 
 Independent versions prevent an application deploy from quietly changing the address of a receipt or treating a stale grant as current.
+
+## From architecture 1.9 to 1.10
+
+The 1.9 checkpoint is `9ce8e1b`. Revision 1.10 adds a second [generated project](first-read.md). The JavaScript preview remains 0.9.0 with the same 49 public entry points. No protocol, scope, receipt, SDK storage format or mandatory dependency changes. `admetos-create` with no template keeps the notebook. Explicit `--template notes` and `--template read` require the new generator. Old kits remain usable with their own verifier.
+
+1. Generate Job Desk in a new directory for a product adding one read. Review the new app's name, publisher, target, access scopes, callback, MCP and event endpoints. Register it separately. Never use the sample installation, users, policy or signing material outside the checks.
+2. Adapt the authority and source binding together. Compare a person's result and a separately authorized agent's result on the deployed product. Try a missing job, mismatched source row, withdrawal before the transaction and update after it. Review each omitted conformance category. Keep payloads and job URNs out of telemetry.
+3. Roll back an existing integration with its own reviewed product build. Withdraw an unused new installation and reconcile signed notifications and retention before removing the service. Changing project templates does not convert identities, data or installed grants. For a later expansion to writes, review the whole declaration and migration.
 
 ## From architecture 1.8 to 1.9
 
@@ -367,6 +375,14 @@ Commit references follow the development line based on `7b600ce`. A port may hav
 | `f0da9ae` | Register the relationship between replies, outstanding reservations and pressure, the memory bound and the independent transport checks. |
 | `a0789c8`, `3ec6242` | Isolate observers, count real overlap at each prefix and separate a nested timeout from local expiration. Keep malformed tickets out of the pressure totals for known cells. |
 | `88af43d` | Compare installed and independent placement streams, check OTLP JSON through the protobuf reader and repeat the installation comparison. |
+
+### Revision 1.10
+
+| Checkpoint | Change and reason |
+|---|---|
+| `2362a4c` | Define an existing-product read, the release boundary, wrong-row controls, measurements and failure cases before implementation. |
+| `d7707bd` | Generate one job lookup. Check both principal kinds through the workspace gateway and recheck each product observation on memory and SQLite. |
+| `7b3f44f` | Ship both projects offline, check custom generation and measure the two installed starters with the same compiler. |
 
 ## Graduation criteria
 

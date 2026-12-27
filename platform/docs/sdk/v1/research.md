@@ -105,6 +105,14 @@ An independent review of two requests sharing one or two slots reached 70 and 64
 
 A second review used 16,878 histories of two cells up to seven steps. Of 428 summaries that included the per-cell peaks, 144 could have more than one joint peak. Histories `ABa` and `AaB` are a minimal illustration, where uppercase starts and lowercase finishes work. The two cells each see a peak of one. The joint peak can be one or two. The [observer](metrics.md) therefore updates ancestors during the reservation instead of retrospectively adding child maxima. A private 12-bit observation cut bounds storage. It does not reconstruct activity inside a hot prefix, correlate peaks between instances or expose identifiers.
 
+### How little product code can an existing team adopt?
+
+An existing job service has its own status, identifiers and permission rules. Requiring the full notebook would ask its developer to reason about write evidence, publication, a login loop, a model and a second durable caller before the first lookup. A generic database-to-tool adapter cannot determine the product's actual authority boundary. The [smaller starter](first-read.md) instead exposes one concrete typed lookup with four host responsibilities around that data. The host verifies current access, supplies the source observation, binds subscription secrets and owns erasure. The starter checks the shape, identity, installation and release surface. The shared platform still handles discovery, policy and exchange.
+
+Four tempting shortcuts fail on short schedules. Checking only at entry misses a later withdrawal. Comparing only the revision misses an installation replacement. Comparing only the installation misses a grant refresh. Comparing only the numeric home can select another product record. Keep both grant coordinates and the source's full row key. A further complication is a live object held by the source. Select and validate the public fields inside the transaction so a later mutation cannot replace them before serialization.
+
+The [paired measurements](verification.md) found substantially fewer template files with a smaller change to the server bundle. Most runtime work is common to both products. Time to integrate, accessibility of the APIs to a new developer, choice of product schema and the operational cost of roster reconciliation still need observations from teams outside this implementation.
+
 ## External references and choices
 
 The sources below informed the profile. Conformance is measured against Admetos' own executable contracts. Using a design principle does not imply certification by its author.

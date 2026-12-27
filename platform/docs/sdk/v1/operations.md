@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Geometry](geometry.md) · [Version policy](versions.md)
 
-**Decision for v1.9** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
+**Decision for v1.10** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
 
 ## Minimum deployment
 
@@ -19,6 +19,10 @@ Start with a single Web Request/Response service, a dedicated SQLite owner, a pr
 | Changes | Keep a reviewed code version, storage schema version, active configuration and restore plan. | Retain the authorized, versioned layout at one control owner. Roll out to the fleet independently of the record path. |
 
 `memoryStore` is an offline fixture with default limits of 10,000 rows and 16 MiB of key, value and queue payloads. Its snapshots can reveal **all** data. Use `sqliteStore` for a dedicated `node:sqlite` or compatible synchronous connection. It takes `BEGIN IMMEDIATE` before local reads, including the current grant. Busy waiting blocks the owning JS thread. Measure contention and keep unrelated event loops separate. For a SQLite-backed Durable Object, `durableObjectStore` uses the host's `transactionSync`. The host still supplies alarms, backups, secrets, private service authentication and refresh.
+
+### Read an existing job
+
+A [single read](first-read.md) can use the existing product owner. It needs an installation, verified workspace identities, a local source of current permission, signed access subscriptions and product erasure. It needs no publisher, save receipt, migration of job rows or separate queue. Document where the product can check the active installation, principal, product rights and exact source row in one serializable observation. If the answer crosses stores, resolve that ownership boundary before launch. Stop reads on stale access or an inconsistent binding. Use separate alarms for ordinary absence, changes in permission and service errors. Never log the raw row or the bearer.
 
 ### Storage contract
 

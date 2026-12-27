@@ -12,6 +12,8 @@ The generated project includes `npm run demo:graph` for a trusted host, a synthe
 
 ## Create a product
 
+To add just one status tool, use the kit's `job-desk/` project. After installation, `npx --no-install admetos-create ../reports --template read --packs ../packs` generates a sibling with one read, product permission checks and signed access updates. See [the first read](../../docs/sdk/v1/first-read.md) or `architecture/first-read.md` in the kit. The demo commands below belong to the default `notes` project.
+
 Preview 0.9.0 includes `admetos-create` alongside the existing `admetos-conformance` command. From an installed developer kit's `field-notes/` directory, generate a private sibling project. Use Node 22 or 24 and keep the matching local packages together.
 
 ```sh
@@ -278,7 +280,7 @@ It needs no adapter and no network, so it runs offline in any product's tests. `
 
 0.9.0 preview
 
-- `admetos-create` scaffolds a typed app with a server, recoverable caller, bounded agent host and offline test. A real publisher exercises ten delivery rules. Strict conformance accounts for each inapplicable manifest feature explicitly.
+- By default `admetos-create` scaffolds a typed app with a server, recoverable caller, bounded agent host and offline test. A real publisher exercises ten delivery rules. Strict conformance accounts for each inapplicable manifest feature explicitly.
 - `--compare` and the new `/review` import expose local contract v1 comparisons. The starter keeps its private file outside the discovery directory.
 - The conformance CLI and prior adapter APIs remain available. The packages are aligned at one preview version. The [protocol guide](../../docs/sdk/v1/protocol.md) explains the product responsibilities outside a conformance run.
 

@@ -652,6 +652,27 @@ A million visits in one cell can produce no concurrency issue, or one active rec
 
 Use the [kit commands](kit.md) to repeat the wire and placement checks. The TypeScript excerpts in the metrics chapter are compiled together and run against an external installation. The short pressure check uses all release histories and the five-record streams. Use the full replay for population results.
 
+## One tool on an existing product
+
+The [read-only starter](first-read.md) and the full notebook used the same packed 0.9.0 projects and compiler. Count template files, including tests, the README, compilation config and manifest writer. Exclude the generated package descriptor, lockfile, ignore rules, declarations, output and dependencies. Count LF characters. Entry lines cover only the contract and server. In the kit both installations resolve the same local archives. On the registry path JOSE is transitive. There is no SDK runtime dependency added by this choice.
+
+| Measure | Field Notes | Job Desk |
+|---|---:|---:|
+| Template files · TypeScript sources | 21 · 11 | 6 · 3 |
+| All template lines · contract and server | 2,022 · 152 | 301 · 119 |
+| Tools · outbound events · access subscriptions | 3 · 1 · 8 | 1 · 0 · 8 |
+| Contract bytes · gzip | 166,041 · 49,117 | 161,502 · 47,774 |
+| Server bytes · gzip | 255,702 · 80,920 | 237,006 · 74,544 |
+| Typed caller with gateway bytes · gzip | 197,212 · 59,794 | 182,436 · 55,239 |
+
+[Bundle observations](evidence/first-read-bundles.json) use esbuild 0.28.2, ES2022, browser platform, bundled minified ESM, no externals, gzip level 9. The caller exports its typed helpers plus `connectGateway`. The bundles exclude the project's local hosts and test harness. Node 22.24 and 24.22 produced identical results. A reduction in template lines includes many demos and tests. The 18,696-byte server difference is far smaller proportionally. No developer time or remote latency was measured.
+
+For the timing question a separate finite model starts after entry. It considers withdrawal, expiry, installation changes, grant refresh, target and unrelated updates, and five source bindings around the second check, capture and reply. Of 210,395 short ordered histories, 192,140 must avoid a source lookup. A further 10,953 encounter a mismatched source and 3,651 find no row. Only 3,651 return a matching value. An independent count grouped by relative order agreed. These counts come from a bounded research model, separate from the installed checks. It assumes serializable local observation. The study cannot establish roster freshness, distributed consistency or the rate of any case in production.
+
+[Sixteen installed steps](evidence/first-read.json) ran with a person or an admitted agent as the main caller on memory and SQLite for each runtime. A separate workspace uses its own person in all four sequences. A change immediately after the first check can stop a lookup. An update after a successful read even mutates the fixture's original row. The returned version stays at 4 while the next read sees 5. Two jobs with different URNs share a home and return different versions. An inconsistent binding or invalid version yields an empty error. The typed caller also rejected an otherwise consistent success for the other job.
+
+Run `node checks/sdk-first-read.mjs job-desk` from a kit with the read project installed and built. The repository's packed consumer also checks both template names, custom app ids at both length limits, HTTPS with a port, existing directories, invalid choices, compilation of the guide and cold offline installs. In the in-process platform test Accounts registers the manifest, installs it and supplies separate credentials for a person and an agent. The gateway and tool run with both MCP profiles. Each response preserves its untrusted label and omits the private log and installation. No live service, third-party deployment or model is involved.
+
 ## Reproduce
 
 Run from `platform/` with a clean checkout. Pin pnpm 10.28.0 and use Node 22.24 or Node 24, npm, Python 3.11+ with `venv` and Bash. Install Java 11+ for the pinned TLC runner. The direct SQLite experiments here used Node 24.22.3 and SQLite 3.54.1. The first run can need the network for packages and the verified TLC jar.
