@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
-import control from "../../../docs/sdk/v1/evidence/directory-control.json";
+import { MCP_AUDIENCE } from "@admetos/contracts";
+import { mintAgentToken } from "@admetos/sdk";
+import measured from "../../../docs/sdk/v1/evidence/directory.json";
+import { installFirstPartyApp } from "../src/clients.js";
+import { listInstallations, uninstall } from "../src/installations.js";
 import { mcpCatalog, downstreamScopes, type Subject } from "../src/mcp.js";
 import type { Db } from "../src/org.js";
-import { setup, org, type Env } from "./helpers.js";
+import { setup, org, register, manifest, ISSUER, type Env } from "./helpers.js";
 
 const product = (i: number) => "product-" + String(i).padStart(3, "0");
 
@@ -58,12 +62,73 @@ describe("MCP workspace directory", () => {
       const apps = await mcpCatalog(db, caller);
       const full = take();
       const target = product(size);
-      const single = await downstreamScopes(db, caller, target);
+      const single = await mcpCatalog(db, caller, target);
       const direct = take();
-      expect(single.mcpUrl).toBe("https://" + target + ".example.com/mcp");
+      expect(single).toEqual(apps.slice(-1));
+      expect(apps.map((entry) => entry.id)).toEqual(Array.from({ length: size }, (_, i) => product(i + 1)));
+      expect(single[0]!.mcp).toBe("https://" + target + ".example.com/mcp");
       expect(direct).toEqual({ one: 2, many: 0 });
       samples.push({ size, returned: apps.length, includesLast: apps.some((app) => app.id === target), full, direct });
     }
-    expect({ samples, plans: accessPlan(env) }).toEqual(control);
+    expect(samples).toEqual(measured.samples);
+    const plans = accessPlan(env);
+    expect(plans.clients.join(" ")).toContain("oauthClient_softwareId_applicationType_idx");
+    expect(plans.grants.join(" ")).toContain("appInstallation_organizationId_appId_uidx");
+    expect((await downstreamScopes(db, caller, product(256))).scopes).toEqual(["context:read", "context:write"]);
+    expect(await listInstallations(db, id)).toHaveLength(256);
+    expect(await mcpCatalog(db, { ...caller, org: { ...caller.org, id: "org_otherspace" } })).toEqual([]);
+    expect(await mcpCatalog(db, { ...caller, org: { ...caller.org, id: "org_otherspace" } }, product(256))).toEqual([]);
+    // A disabled registration and a removal must be absent in both views.
+    env.sqlite.prepare(`UPDATE "oauthClient" SET "disabled" = 1 WHERE "softwareId" = ?`).run(product(128));
+    await uninstall((await env.auth.$context).adapter, { orgId: id, appId: product(64), by: owner.id });
+    env.sqlite.prepare(`INSERT INTO "oauthClient"
+      ("id", "clientId", "name", "softwareId", "applicationType", "metadata", "redirectUris", "scopes")
+      SELECT 'native-row', 'native-client', 'Native', "softwareId", 'native', "metadata", '[]', "scopes"
+      FROM "oauthClient" WHERE "softwareId" = ?`).run(product(128));
+    const filtered = await mcpCatalog(db, caller);
+    expect(filtered).toHaveLength(254);
+    for (const n of [1, 63, 64, 65, 127, 128, 129, 256]) {
+      const name = product(n);
+      expect(await mcpCatalog(db, caller, name)).toEqual(filtered.filter((app) => app.id === name));
+    }
+    env.sqlite.prepare(`INSERT INTO "oauthClient"
+      ("id", "clientId", "name", "softwareId", "applicationType", "metadata", "redirectUris", "scopes")
+      SELECT 'second-row', 'second-client', 'Duplicate', "softwareId", 'web', "metadata", '[]', "scopes"
+      FROM "oauthClient" WHERE "softwareId" = ?`).run(product(1));
+    const duplicates = await mcpCatalog(db, caller);
+    expect(duplicates).toHaveLength(filtered.length);
+    expect(duplicates.filter((item) => item.id === product(1))).toEqual(await mcpCatalog(db, caller, product(1)));
+  }, 30_000);
+
+  it("includes late agent grants and checks the real principal on the targeted directory path", async () => {
+    const env = await setup();
+    const govern = await register(env, manifest({ id: "govern", firstParty: true,
+      scopes: ["openid", "org:read", "agents:read", "agents:act"] }));
+    const { id, owner, slug } = await org(env, "wide");
+    await installFirstPartyApp(env.auth, env.config, { org: slug, appId: "govern" }, { headers: env.operator });
+    const add = install(env, id, owner.id);
+    for (let i = 1; i <= 256; i++) add(i);
+    async function mint() {
+      return mintAgentToken({
+        issuer: ISSUER, clientId: govern.clientId, clientSecret: govern.clientSecret!, org: slug,
+        agent: { id: "agt_live_mcp12345", name: "Directory reader" }, resource: MCP_AUDIENCE,
+        fetch: (url, init) => Promise.resolve(env.app.request(String(url), init)),
+      });
+    }
+    const token = await mint();
+    expect(token.scope.split(" ").sort()).toEqual(["context:read", "context:write"]);
+    const read = async (query = "") => {
+      const res = await env.app.request(ISSUER + "/mcp/apps" + query, { headers: { authorization: "Bearer " + token.access_token } });
+      expect(res.status).toBe(200);
+      return (await res.json() as { apps: { id: string; scopes: string[] }[] }).apps;
+    };
+    const all = await read();
+    expect(all).toHaveLength(256);
+    const last = await read("?app=product-256");
+    expect(last).toEqual([all.at(-1)]);
+    expect(last[0]!.scopes).toContain("context:write");
+    await uninstall((await env.auth.$context).adapter, { orgId: id, appId: product(256), by: owner.id });
+    expect(await read("?app=product-256")).toEqual([]);
+    expect((await mint()).scope).toBe("context:read");
   }, 30_000);
 });

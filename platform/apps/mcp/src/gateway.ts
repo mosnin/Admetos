@@ -139,7 +139,8 @@ export interface CatalogApp {
 
 /** Accounts, as the gateway uses it. Every call presents the caller's token to its issuer only. */
 export interface Accounts {
-  catalog(callerToken: string, signal: AbortSignal): Promise<CatalogApp[]>;
+  /** Request one app when known. Older implementations can ignore the final argument. */
+  catalog(callerToken: string, signal: AbortSignal, only?: string): Promise<CatalogApp[]>;
   exchange(callerToken: string, appId: string, signal: AbortSignal): Promise<{ access_token: string; scope: string; expires_in?: number }>;
   /** A read-only token for the caller's org's shared graph at the event bus. Refused when the caller lacks `events:read`. */
   graphToken(callerToken: string, signal: AbortSignal): Promise<{ access_token: string }>;
@@ -434,8 +435,10 @@ export function createGateway(deps: GatewayDeps) {
     );
   }
 
-  async function catalog(token: string): Promise<CatalogApp[]> {
-    return deps.accounts.catalog(token, AbortSignal.timeout(t.accounts));
+  async function catalog(token: string, only?: string): Promise<CatalogApp[]> {
+    if (only !== undefined && !Slug.safeParse(only).success) return [];
+    const apps = await deps.accounts.catalog(token, AbortSignal.timeout(t.accounts), only);
+    return only === undefined ? apps : apps.filter((a) => a.id === only);
   }
 
   /** The app's tools this caller may use, filtered by the downstream token's scopes. Cached briefly. */
@@ -537,7 +540,7 @@ export function createGateway(deps: GatewayDeps) {
 
   /** Every federated tool the caller may use, and the apps that could not be listed. */
   async function federated(caller: Caller, token: string, only?: string): Promise<{ tools: IndexedTool[]; unavailable: string[] }> {
-    const apps = (await catalog(token)).filter((a) => !only || a.id === only);
+    const apps = await catalog(token, only);
     const unavailable: string[] = [];
     const perApp = await Promise.all(
       apps.map((app) =>
@@ -570,7 +573,7 @@ export function createGateway(deps: GatewayDeps) {
     const split = splitFederatedToolName(name);
     const unknown = { error: { code: -32602, message: `Unknown tool: ${name}` } };
     if (!split) return unknown;
-    const app = (await catalog(token)).find((a) => a.id === split.appId);
+    const app = (await catalog(token, split.appId))[0];
     if (!app) return unknown;
     setSpanAttributes({ "admetos.app": app.id });
     // Only a tool the caller would see listed may be called.
@@ -1186,7 +1189,7 @@ export function createGateway(deps: GatewayDeps) {
     // Approved. Re-check against the installation as it is now and the stored arguments, never the cache.
     const stored = JSON.parse(held.arguments) as Record<string, unknown>;
     if ((await argumentsHash(stored)) !== held.argumentsHash) return heldView(await end(held, "mismatch"));
-    const app = (await catalog(token)).find((a) => a.id === held.app);
+    const app = (await catalog(token, held.app))[0];
     if (!app) return heldView(await refuse(held, "app_unavailable"));
     let request: PolicyRequest;
     try {
@@ -1392,7 +1395,7 @@ export function createGateway(deps: GatewayDeps) {
     }
     if (entry.status === "compensated" || entry.status === "failed") return undoView(entry);
     if (now() >= Date.parse(entry.expiresAt)) return undoView(entry, "This call is past the journal's 30 days and cannot be taken back here.");
-    const app = (await catalog(token)).find((a) => a.id === entry!.app);
+    const app = (await catalog(token, entry.app))[0];
     if (!app) return undoView(entry, `${entry.app} is not reachable on this connection; nothing was run.`);
     const served = await servedTo(caller, token, app);
 
@@ -1607,7 +1610,7 @@ export function createGateway(deps: GatewayDeps) {
     const core = CORE_TOOLS.find((c) => c.name === name);
     if (core) return ok({ ...core, app: "admetos" });
     const split = splitFederatedToolName(name);
-    const app = split && (await catalog(token)).find((a) => a.id === split.appId);
+    const app = split && (await catalog(token, split.appId))[0];
     if (!split || !app) return fail(`No tool is named ${name}. Find one with admetos_search.`);
     let listing: AppListing;
     try {

@@ -22,7 +22,7 @@ import {
 import type { Sql } from "./limits.js";
 import { appAudience, clientAppMetadata } from "./apps.js";
 import type { Security } from "./security.js";
-import { activeInstallation, findApp, findOrg, listInstallations } from "./installations.js";
+import { activeInstallation, findApp, findOrg, installedProducts } from "./installations.js";
 
 /**
  * Agent tokens (ADR 0011): Govern, the one agent authority, asks for a
@@ -263,9 +263,8 @@ export function agentTokenGrant(jwtOptions: JwtOptions): OAuthExtensionGrantHand
 /** The union, over the org's installed apps, of each app's agent scopes ∩ what its installation granted. */
 async function agentScopesInOrg(db: Pick<DBAdapter, "findOne" | "findMany">, orgId: string): Promise<Scope[]> {
   const out = new Set<Scope>();
-  for (const installation of await listInstallations(db, orgId)) {
-    const app = await findApp(db, installation.appId);
-    for (const s of app?.agentScopes ?? []) if ((installation.scopes as string[]).includes(s)) out.add(s);
+  for await (const { installation, app } of installedProducts(db, orgId)) {
+    for (const s of app.agentScopes ?? []) if ((installation.scopes as string[]).includes(s)) out.add(s);
   }
   return [...out];
 }

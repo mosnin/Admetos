@@ -129,9 +129,10 @@ describe("gateway discovery paths", () => {
       const { first, repeat } = await trial(32, route);
       const products = route === "all" ? 32 : route === "installed" ? 0 : 1;
       const requests = route === "all" ? 3 : route === "compare" ? 2 : 1;
-      expect(first).toEqual({ requests, catalogs: requests, catalogEntries: requests * 32, exchanges: products, products,
+      const catalogEntries = requests * (route === "all" || route === "installed" ? 32 : 1);
+      expect(first).toEqual({ requests, catalogs: requests, catalogEntries, exchanges: products, products,
         initializations: products, notifications: products, lists: products, calls: 0 });
-      expect(repeat).toEqual({ requests, catalogs: requests, catalogEntries: requests * 32, exchanges: 0, products: 0,
+      expect(repeat).toEqual({ requests, catalogs: requests, catalogEntries, exchanges: 0, products: 0,
         initializations: 0, notifications: 0, lists: 0, calls: 0 });
     }
   });

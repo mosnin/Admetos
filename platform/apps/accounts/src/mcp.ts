@@ -26,7 +26,7 @@ import {
 } from "@admetos/contracts";
 import { AGENT_AUTHORITY_SCOPE, AGENT_STATUS, type AgentPrincipal } from "./agents.js";
 import { appAudience, clientAppMetadata } from "./apps.js";
-import { activeInstallation, findApp, installedTools, list, listInstallations } from "./installations.js";
+import { activeInstallation, findApp, installedProducts, installedTools, list, type Installation } from "./installations.js";
 import { findOrgClaim, type Db } from "./org.js";
 import type { AuditLog } from "./audit.js";
 import type { AccessKeyCheck } from "./access-keys.js";
@@ -156,6 +156,10 @@ export async function downstreamScopes(
   if (!app) throw new Refused("invalid_target", "unknown app");
   const installed = await activeInstallation(db, subject.org.id, appId);
   if (!installed) throw new Refused("invalid_target", "that app is not installed in the organization");
+  return grantedScopes(subject, app, installed);
+}
+
+async function grantedScopes(subject: Subject, app: NonNullable<Awaited<ReturnType<typeof findApp>>>, installed: Installation) {
   let ceiling: string[] = installed.scopes;
   if (subject.kind === "agent") {
     if (!app.agentScopes?.length) throw new Refused("invalid_target", "that app accepts no agent tokens");
@@ -188,12 +192,22 @@ export interface CatalogEntry {
 }
 
 /** The org's installed apps that declare an MCP endpoint and that this subject could reach with at least one scope. */
-export async function mcpCatalog(db: Db, subject: Subject): Promise<CatalogEntry[]> {
+export async function mcpCatalog(db: Db, subject: Subject, only?: string): Promise<CatalogEntry[]> {
   const out: CatalogEntry[] = [];
-  for (const installation of await listInstallations(db, subject.org.id)) {
-    const reach = await downstreamScopes(db, subject, installation.appId).catch(() => undefined);
+  async function include(id: string, lookup: ReturnType<typeof downstreamScopes>) {
+    const reach = await lookup.catch((err) => {
+      if (err instanceof Refused) return undefined;
+      throw err;
+    });
     if (reach?.mcpUrl && reach.scopes.length) {
-      out.push({ id: installation.appId, name: reach.name, mcp: reach.mcpUrl, scopes: reach.scopes, tools: reach.mcpTools ?? [] });
+      out.push({ id, name: reach.name, mcp: reach.mcpUrl, scopes: reach.scopes, tools: reach.mcpTools ?? [] });
+    }
+  }
+  if (only !== undefined) {
+    await include(only, downstreamScopes(db, subject, only));
+  } else {
+    for await (const { installation, app } of installedProducts(db, subject.org.id)) {
+      await include(installation.appId, grantedScopes(subject, app, installation));
     }
   }
   return out.sort((a, b) => a.id.localeCompare(b.id));

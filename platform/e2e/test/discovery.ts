@@ -48,7 +48,12 @@ export async function workspace(
       org: { id: "org_acme0001", slug: "acme", name: "Acme", role: "owner" },
     }),
     accounts: {
-      async catalog() { counters.catalogs++; counters.catalogEntries += apps.length; return apps; },
+      async catalog(_token, _signal, only) {
+        const selected = only === undefined ? apps : apps.filter((app) => app.id === only);
+        counters.catalogs++;
+        counters.catalogEntries += selected.length;
+        return selected;
+      },
       async exchange(_token, id) {
         counters.exchanges++;
         return { access_token: "downstream-fixture", scope: apps.find((app) => app.id === id)!.scopes.join(" ") };

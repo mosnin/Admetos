@@ -70,6 +70,15 @@ export function machineScopes(declared: readonly string[]): Scope[] {
   return [...new Set(declared)].filter((s): s is Scope => s in SCOPES && !(PERSON_SCOPES as readonly string[]).includes(s));
 }
 
+interface WebClient {
+  clientId: string;
+  softwareId: string;
+  name?: string | null;
+  scopes?: unknown;
+  metadata?: unknown;
+  disabled?: boolean | null;
+}
+
 /** The app's web (confidential) client: its name, declared scopes, subscribe filters, agent scopes, MCP endpoint and first-party flag, by manifest id. */
 export async function findApp(
   db: Db,
@@ -88,13 +97,17 @@ export async function findApp(
     }
   | undefined
 > {
-  const client = await db.findOne<{ clientId: string; name?: string | null; scopes?: unknown; metadata?: unknown; disabled?: boolean | null }>({
+  const client = await db.findOne<WebClient>({
     model: "oauthClient",
     where: [
       { field: "softwareId", value: appId },
       { field: "applicationType", value: "web" },
     ],
   });
+  return webApp(appId, client);
+}
+
+function webApp(appId: string, client?: WebClient | null) {
   const meta = client && !client.disabled ? clientAppMetadata(client.metadata) : undefined;
   if (!client || !meta || meta.appId !== appId) return undefined;
   const agentScopes = meta.agentScopes ? machineScopes(meta.agentScopes) : undefined;
@@ -144,18 +157,61 @@ export async function activeInstallation(db: Db, orgId: string, appId: string): 
   return row?.status === INSTALLATION_STATUS.active ? row : undefined;
 }
 
-export async function listInstallations(db: Db, orgId: string): Promise<Installation[]> {
-  const rows = await db.findMany<Installation>({
-    model: "appInstallation",
-    where: [
-      { field: "organizationId", value: orgId },
-      { field: "status", value: INSTALLATION_STATUS.active },
-    ],
-  });
-  return rows.map(fromRow);
+// Better Auth defaults an unspecified findMany limit to 100. Keyset reads also
+// keep the follow-up registration query below the D1 bound on SQL parameters.
+const DIRECTORY_PAGE = 64;
+async function* activePages(db: Db, orgId: string) {
+  let after: string | undefined;
+  for (;;) {
+    const rows: Installation[] = await db.findMany<Installation>({
+      model: "appInstallation",
+      where: [
+        { field: "organizationId", value: orgId },
+        { field: "status", value: INSTALLATION_STATUS.active },
+        ...(after ? [{ field: "appId", operator: "gt" as const, value: after }] : []),
+      ],
+      limit: DIRECTORY_PAGE, sortBy: { field: "appId", direction: "asc" },
+    });
+    if (!rows.length) return;
+    for (const row of rows) {
+      if (!row.appId || (after && row.appId <= after)) throw new Error("Invalid application directory order");
+      after = row.appId;
+    }
+    yield rows.map(fromRow);
+    if (rows.length < DIRECTORY_PAGE) return;
+  }
 }
 
-/** An installation row as the adapter returns it: arrays may be JSON text, and `tools` always is. */
+export async function listInstallations(db: Db, orgId: string): Promise<Installation[]> {
+  const rows: Installation[] = [];
+  for await (const page of activePages(db, orgId)) rows.push(...page);
+  return rows;
+}
+
+/** Current registrations for a workspace directory read. Each exchange still checks its own grant. */
+export async function* installedProducts(db: Db, orgId: string) {
+  for await (const page of activePages(db, orgId)) {
+    const clients = await db.findMany<WebClient>({
+      model: "oauthClient",
+      select: ["softwareId", "name", "clientId", "scopes", "disabled", "metadata"],
+      where: [
+        { field: "softwareId", operator: "in", value: page.map((item) => item.appId) },
+        { field: "applicationType", value: "web" },
+      ],
+      limit: page.length + 1,
+    });
+    const byApp = new Map(clients.map((client) => [client.softwareId, client]));
+    // The registrar maintains one web client per id. On inconsistent data use
+    // the exchange path for this page, including any rows displaced by duplicates.
+    const ambiguous = byApp.size !== clients.length;
+    for (const installation of page) {
+      const { appId } = installation;
+      const app = ambiguous ? await findApp(db, appId) : webApp(appId, byApp.get(appId));
+      if (app) yield { installation, app };
+    }
+  }
+}
+
 function fromRow(row: Installation): Installation {
   return { ...row, scopes: list(row.scopes) as Scope[], subscribes: row.subscribes == null ? null : list(row.subscribes), tools: pinned(row.tools) };
 }
