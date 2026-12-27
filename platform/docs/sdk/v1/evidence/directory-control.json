@@ -1,0 +1,116 @@
+{
+  "samples": [
+    {
+      "size": 1,
+      "returned": 1,
+      "includesLast": true,
+      "full": {
+        "many": 1,
+        "one": 2
+      },
+      "direct": {
+        "many": 0,
+        "one": 2
+      }
+    },
+    {
+      "size": 63,
+      "returned": 63,
+      "includesLast": true,
+      "full": {
+        "many": 1,
+        "one": 126
+      },
+      "direct": {
+        "many": 0,
+        "one": 2
+      }
+    },
+    {
+      "size": 64,
+      "returned": 64,
+      "includesLast": true,
+      "full": {
+        "many": 1,
+        "one": 128
+      },
+      "direct": {
+        "many": 0,
+        "one": 2
+      }
+    },
+    {
+      "size": 65,
+      "returned": 65,
+      "includesLast": true,
+      "full": {
+        "many": 1,
+        "one": 130
+      },
+      "direct": {
+        "many": 0,
+        "one": 2
+      }
+    },
+    {
+      "size": 99,
+      "returned": 99,
+      "includesLast": true,
+      "full": {
+        "many": 1,
+        "one": 198
+      },
+      "direct": {
+        "many": 0,
+        "one": 2
+      }
+    },
+    {
+      "size": 100,
+      "returned": 100,
+      "includesLast": true,
+      "full": {
+        "many": 1,
+        "one": 200
+      },
+      "direct": {
+        "many": 0,
+        "one": 2
+      }
+    },
+    {
+      "size": 101,
+      "returned": 100,
+      "includesLast": false,
+      "full": {
+        "many": 1,
+        "one": 200
+      },
+      "direct": {
+        "many": 0,
+        "one": 2
+      }
+    },
+    {
+      "size": 256,
+      "returned": 100,
+      "includesLast": false,
+      "full": {
+        "many": 1,
+        "one": 200
+      },
+      "direct": {
+        "many": 0,
+        "one": 2
+      }
+    }
+  ],
+  "plans": {
+    "clients": [
+      "SCAN oauthClient"
+    ],
+    "grants": [
+      "SEARCH appInstallation USING INDEX appInstallation_organizationId_appId_uidx (organizationId=? AND appId=?)"
+    ]
+  }
+}
