@@ -12,7 +12,7 @@ const [project, mode, phase] = process.argv.slice(2);
 const base = resolve(project);
 const file = createRequire(join(base, "package.json")).resolve("@admetos/sdk/owners");
 assert(file.startsWith(base + sep));
-const { joinWriters, openWriter, OwnerUnavailable, recoverWriters, replayWriters, writerChange } = await import(pathToFileURL(file));
+const { inspectWriter, joinWriters, openWriter, OwnerUnavailable, recoverWriters, replayWriters, writerChange } = await import(pathToFileURL(file));
 
 const pathFor = (dir, root) => binding => join(dir, binding.ownerId === root.ownerId ? "root.db" : binding.ownerId + ".db");
 const rows = db => db.prepare("SELECT k,v,queue,at FROM admetos_sdk_v1 ORDER BY k").all();
@@ -134,13 +134,54 @@ function readTree(root, path) {
   return recovered;
 }
 
+function price(index, path) {
+  const snapshot = "paused";
+  let shared;
+  const loads = index.leaves.map(w => {
+    const db = open(path(w));
+    try {
+      db.exec("PRAGMA query_only=ON");
+      const image = inspectWriter(db,w,review);
+      const local = rows(db).filter(r => ["installation","agent","member"].includes(JSON.parse(r.k)[2]));
+      assert.equal(local.length,3);
+      shared ??= local;
+      assert.deepEqual(local,shared);
+      return { ...image, snapshot, agreement:"compared", units:image.records };
+    } finally { db.close(); }
+  });
+  const {maxRows,maxSharedRows,maxBytes} = review;
+  const quote = (maxCopiedBytes, maxUnits=104) => index.planJoins({
+    loads, snapshot, targetWriters:1, maxCopiedBytes, maxUnits, maxRows, maxSharedRows, maxBytes,
+  });
+  const full = quote(1<<20);
+  const installation = shared.find(r=>JSON.parse(r.k)[2]==="installation");
+  const refresh = Buffer.byteLength(installation.k+installation.v+(installation.queue??""));
+  function sample(plan) {
+    const { after, copiedBytes, recordCopies, savedSharedRows, savedSharedBytes, reason } = plan;
+    // One unchanged-size installation observation refreshed in each writer.
+    // Include a later inverse split under identical row sizes as a second case.
+    const saved = refresh*(loads.length-after);
+    const reverse = plan.steps.reduce((s,x)=>s+x.counts.sourceBytes,0);
+    return { budget:plan.window.maxCopiedBytes,maxUnits:plan.window.maxUnits,after,reason,
+      copiedBytes,recordCopies,savedSharedRows,savedSharedBytes,reverse,avoidedPerRefresh:saved,
+      recoverAfter:saved?Math.ceil(copiedBytes/saved):null,
+      withReturn:saved?Math.ceil((copiedBytes+reverse)/saved):null };
+  }
+  const data = { refresh, cases:[...[0,100000,210000,400000,full.copiedBytes-1,full.copiedBytes].map(n=>sample(quote(n))),
+    sample(quote(1<<20,26)),sample(quote(1<<20,52))] };
+  return { data, full };
+}
+
 export function reunite(dir, root, points, sourceRows) {
   const path = pathFor(dir, root);
   let index = readTree(root, path);
   const steps = [], stops = [];
   assert.equal(index.leaves.length, 8);
+  const estimate = mode==="--plan" ? price(index,path) : undefined;
   while (index.leaves.length > 1) {
-    const pair = index.pairs[0];
+    const step = estimate?.full.steps[steps.length];
+    if (estimate) assert(step);
+    const pair = step ? index.pairs.find(p=>p.parent.ownerId===step.parentId) : index.pairs[0];
     assert(pair);
     const touched = points.filter(p => [pair.left, pair.right].includes(index.locate(p)));
     const left = open(path(pair.left)), right = open(path(pair.right));
@@ -153,6 +194,10 @@ export function reunite(dir, root, points, sourceRows) {
         }
       }
       const fact = joinWriters(left, pair, { review, pathFor: path });
+      if (step) {
+        assert.equal(touched.length,step.records);
+        assert.deepEqual(fact.counts,step.counts);
+      }
       for (const store of cached) assert.throws(() => store.transaction(() => {}), OwnerUnavailable);
       const next = readTree(root, path);
       assert.equal(next.leaves.length, index.leaves.length - 1);
@@ -179,7 +224,12 @@ export function reunite(dir, root, points, sourceRows) {
   assert.equal(files.recordsCopied, sum("records"));
   assert.equal(files.rowsCopied, sum("target"));
   assert.equal(files.bytesCopied, sum("targetBytes"));
-  return { index, path, data: { steps, stops, files } };
+  if (estimate) {
+    assert.equal(files.rowsCopied,estimate.full.copiedRows);
+    assert.equal(files.bytesCopied,estimate.full.copiedBytes);
+    assert.equal(files.recordsCopied,estimate.full.recordCopies);
+  }
+  return { index, path, data: { steps, stops, files, ...(estimate ? {prices:estimate.data} : {}) } };
 }
 
 if (process.argv[1] === import.meta.filename && mode === "--interrupt") interrupt();

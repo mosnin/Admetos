@@ -1,6 +1,6 @@
 // Linux, Node 22.13+ or 24, Python 3. Synthetic, temporary files only.
 // node scripts/sdk-range-move.mjs <kit>/field-notes [ranges-billion-independent.json]
-// Or pass --join to also exercise contraction. Stop only disposable child
+// Or pass --join for a fixed return or --plan for a priced return. Stop only disposable child
 // processes in this temporary fixture. Reopen from the retained
 // parent and check the files independently before authorizing new work.
 import assert from "node:assert/strict";
@@ -13,6 +13,7 @@ import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 
 const [project, source, phase] = process.argv.slice(2);
+const returning = source==="--join" || source==="--plan";
 assert(project && process.platform==="linux","Use an installed application on Linux");
 const req = createRequire(resolve(project,"package.json"));
 const load = name => import(pathToFileURL(req.resolve("@admetos/"+name)));
@@ -308,7 +309,7 @@ async function trial(dir,fixture) {
   assert.equal(files.committedRecords,Number(proposal.recordCopies));
   const growth={heldAt:103,steps:schedule.steps.length,maxDepth:proposal.maxDepth,
     affectedRecords:proposal.affectedRecords,recordCopies:proposal.recordCopies,unchanged,committedCopies};
-  const contraction=source==="--join"
+  const contraction=returning
     ? (await import("./sdk-range-join.mjs")).reunite(dir,root,points,oldRows) : undefined;
   const active=contraction?.index??index;
   const connections=[],stores=[],owners=new Map();
@@ -366,7 +367,7 @@ async function trial(dir,fixture) {
     principal:{person:52,agent:52},stops,decisions:history.length,growth,files,...(contraction?{contraction:contraction.data}:{}),served,sends,
     verified:receipts.length,otherActorMisses:writes.length,replayed:writes.length,
     retired,delivered:bus.stored.length,remaining:all.length};
-  return {experiment:contraction?3:2,node:process.version,sdk:SDK_VERSION,platform:process.platform,arch:process.arch,outcomes};
+  return {experiment:source==="--plan"?4:contraction?3:2,node:process.version,sdk:SDK_VERSION,platform:process.platform,arch:process.arch,outcomes};
 }
 
 if (source==="--interrupt") {
@@ -374,7 +375,7 @@ if (source==="--interrupt") {
   interrupt();
 } else {
   const local=join(import.meta.dirname,"../docs/sdk/v1/evidence/ranges-billion-independent.json");
-  const file=(source==="--join"?undefined:source)??(existsSync(local)?local:join(import.meta.dirname,"../architecture/evidence/ranges-billion-independent.json"));
+  const file=(returning?undefined:source)??(existsSync(local)?local:join(import.meta.dirname,"../architecture/evidence/ranges-billion-independent.json"));
   const fixture=JSON.parse(readFileSync(file,"utf8"));
   const dir=mkdtempSync(join(tmpdir(),"admetos-intervals-"));
   try { console.log(JSON.stringify(await trial(dir,fixture),null,2)); }
