@@ -1,0 +1,322 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "meterVersion": {
+      "type": "number",
+      "const": 1
+    },
+    "appId": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 40,
+      "pattern": "^[a-z][a-z0-9-]*[a-z0-9]$"
+    },
+    "orgId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "agentId": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^agt_[A-Za-z0-9_]{8,64}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "action": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "idempotencyKey": {
+              "$ref": "#/$defs/__schema0"
+            },
+            "description": {
+              "$ref": "#/$defs/__schema1"
+            },
+            "kind": {
+              "$ref": "#/$defs/__schema2"
+            },
+            "meter": {
+              "$ref": "#/$defs/__schema3"
+            },
+            "quantity": {
+              "$ref": "#/$defs/__schema4"
+            },
+            "micros": {
+              "$ref": "#/$defs/__schema6"
+            }
+          },
+          "required": [
+            "idempotencyKey",
+            "kind",
+            "meter",
+            "micros"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "idempotencyKey": {
+              "$ref": "#/$defs/__schema0"
+            },
+            "description": {
+              "$ref": "#/$defs/__schema1"
+            },
+            "kind": {
+              "$ref": "#/$defs/__schema2"
+            },
+            "meter": {
+              "$ref": "#/$defs/__schema3"
+            },
+            "quantity": {
+              "$ref": "#/$defs/__schema4"
+            },
+            "credits": {
+              "$ref": "#/$defs/__schema7"
+            }
+          },
+          "required": [
+            "idempotencyKey",
+            "kind",
+            "meter",
+            "credits"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "idempotencyKey": {
+              "$ref": "#/$defs/__schema0"
+            },
+            "description": {
+              "$ref": "#/$defs/__schema1"
+            },
+            "kind": {
+              "$ref": "#/$defs/__schema8"
+            },
+            "meter": {
+              "$ref": "#/$defs/__schema9"
+            },
+            "ttlSeconds": {
+              "$ref": "#/$defs/__schema10"
+            },
+            "micros": {
+              "$ref": "#/$defs/__schema6"
+            }
+          },
+          "required": [
+            "idempotencyKey",
+            "kind",
+            "micros"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "idempotencyKey": {
+              "$ref": "#/$defs/__schema0"
+            },
+            "description": {
+              "$ref": "#/$defs/__schema1"
+            },
+            "kind": {
+              "$ref": "#/$defs/__schema8"
+            },
+            "meter": {
+              "$ref": "#/$defs/__schema9"
+            },
+            "ttlSeconds": {
+              "$ref": "#/$defs/__schema10"
+            },
+            "credits": {
+              "$ref": "#/$defs/__schema7"
+            }
+          },
+          "required": [
+            "idempotencyKey",
+            "kind",
+            "credits"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "idempotencyKey": {
+              "$ref": "#/$defs/__schema0"
+            },
+            "description": {
+              "$ref": "#/$defs/__schema1"
+            },
+            "kind": {
+              "$ref": "#/$defs/__schema11"
+            },
+            "holdId": {
+              "$ref": "#/$defs/__schema12"
+            },
+            "meter": {
+              "$ref": "#/$defs/__schema13"
+            },
+            "quantity": {
+              "$ref": "#/$defs/__schema14"
+            },
+            "final": {
+              "$ref": "#/$defs/__schema15"
+            },
+            "micros": {
+              "$ref": "#/$defs/__schema6"
+            }
+          },
+          "required": [
+            "idempotencyKey",
+            "kind",
+            "holdId",
+            "micros"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "idempotencyKey": {
+              "$ref": "#/$defs/__schema0"
+            },
+            "description": {
+              "$ref": "#/$defs/__schema1"
+            },
+            "kind": {
+              "$ref": "#/$defs/__schema11"
+            },
+            "holdId": {
+              "$ref": "#/$defs/__schema12"
+            },
+            "meter": {
+              "$ref": "#/$defs/__schema13"
+            },
+            "quantity": {
+              "$ref": "#/$defs/__schema14"
+            },
+            "final": {
+              "$ref": "#/$defs/__schema15"
+            },
+            "credits": {
+              "$ref": "#/$defs/__schema7"
+            }
+          },
+          "required": [
+            "idempotencyKey",
+            "kind",
+            "holdId",
+            "credits"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "release"
+            },
+            "holdId": {
+              "$ref": "#/$defs/__schema12"
+            }
+          },
+          "required": [
+            "kind",
+            "holdId"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "required": [
+    "meterVersion",
+    "appId",
+    "orgId",
+    "agentId",
+    "action"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "__schema0": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+    },
+    "__schema1": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "__schema2": {
+      "type": "string",
+      "const": "usage"
+    },
+    "__schema3": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_.-]*$"
+    },
+    "__schema4": {
+      "$ref": "#/$defs/__schema5"
+    },
+    "__schema5": {
+      "type": "string",
+      "maxLength": 40,
+      "pattern": "^(0|[1-9][0-9]{0,19})(\\.[0-9]{1,6})?$"
+    },
+    "__schema6": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 1000000000000000
+    },
+    "__schema7": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 1000000000000
+    },
+    "__schema8": {
+      "type": "string",
+      "const": "hold"
+    },
+    "__schema9": {
+      "$ref": "#/$defs/__schema3"
+    },
+    "__schema10": {
+      "default": 900,
+      "type": "integer",
+      "minimum": 30,
+      "maximum": 604800
+    },
+    "__schema11": {
+      "type": "string",
+      "const": "capture"
+    },
+    "__schema12": {
+      "type": "string",
+      "pattern": "^hld_[A-Za-z0-9]{24}$"
+    },
+    "__schema13": {
+      "$ref": "#/$defs/__schema3"
+    },
+    "__schema14": {
+      "$ref": "#/$defs/__schema5"
+    },
+    "__schema15": {
+      "default": false,
+      "type": "boolean"
+    }
+  }
+}
