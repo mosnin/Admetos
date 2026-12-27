@@ -641,3 +641,7 @@ The fully recursive prototype reduced sequential reads on a 32-name chain. In a 
 ### Amendment · wire budget for agent briefs
 
 A gateway asks for at most 60 nodes to construct a 16,000-character brief. The default neighbourhood also transfers the real records and all aliases behind each node. Measure plain and worst-length titles, large cards and long identifiers with one and 32 names per visible node. Cross the size of the response with the current gateway input budget. Compare the full result against one that carries only the data the gateway consumes. Check identical assembled bytes, source identity and omitted-data flags. Require the default Graph response to remain available. Check both service update orders. A byte limit counts actual streamed bytes, including chunked and multibyte data. A failed or aborted read must not yield a partial answer.
+
+### Amendment · brief assembly
+
+A 60-node response with long URNs, 32 names per node and heavily escaped cards arrived at the gateway in 300,893 bytes using the reduced view. The first working gateway serialized the shrinking document on every removal. Compare a single initial measurement and incremental removal with that implementation. Retain stable output order, identity, aliases, cut flags and all edge-removal choices. Exercise every integer budget for several small graphs, including supplementary characters, JSON escapes, activity and claims. Recheck the 16 large fixtures and report alternating call timings for assembly alone. Do not treat these as endpoint latency.
