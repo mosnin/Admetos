@@ -170,6 +170,38 @@
     "windows": 12500
   },
   "gateDemand": {
+    "concentration": [
+      {
+        "available": 1000,
+        "kind": "shortfall",
+        "minimum": 1000000,
+        "peak": {
+          "perCell": 245818,
+          "perWorkspace": 1000000000,
+          "total": 1000000000
+        },
+        "required": {
+          "perCell": 1008,
+          "perWorkspace": 1000000,
+          "total": 1000
+        }
+      },
+      {
+        "available": 1000,
+        "kind": "shortfall",
+        "minimum": 4098361,
+        "peak": {
+          "perCell": 1000000000,
+          "perWorkspace": 1000000000,
+          "total": 1000000000
+        },
+        "required": {
+          "perCell": 4098361,
+          "perWorkspace": 1000000,
+          "total": 1000
+        }
+      }
+    ],
     "distinctWorkspaces": {
       "million": {
         "available": 1000,

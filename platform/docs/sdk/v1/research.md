@@ -113,6 +113,12 @@ Four tempting shortcuts fail on short schedules. Checking only at entry misses a
 
 The [paired measurements](verification.md) found substantially fewer template files with a smaller change to the server bundle. Most runtime work is common to both products. Time to integrate, accessibility of the APIs to a new developer, choice of product schema and the operational cost of roster reconciliation still need observations from teams outside this implementation.
 
+### Capacity can be constrained from either side
+
+`packages/sdk/src/geometry.ts` charges a slot before verification, charges the exact workspace after verification and later attaches a cell to the request. The [rolling inventory](fleet.md) determines how much work all allowed gates **could** accept. A separate question is how much room a simultaneous set of reservations **needs**. The total, peak workspace and peak cell control three different aspects. Treating the demand as divisible traffic or limiting each workspace independently fails to give an actual placement.
+
+A local reservation has two possible labels, workspace and cell. Representing requests as edges between those labels turns an integer distribution into successive rounding of balanced flows. The [construction](demand.md) keeps each input row as well as both labels and the total within a unit of its respective share. Fixed assignments destroy this symmetry. In one [three-request example](demand.md), the free tenant and free cell slots are on different gates. Keep the calculation offline. Adding a central request scheduler or a new routing authority to meet an offline bound would change the actual path a small team has to operate.
+
 ## External references and choices
 
 The sources below informed the profile. Conformance is measured against Admetos' own executable contracts. Using a design principle does not imply certification by its author.

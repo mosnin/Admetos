@@ -675,6 +675,40 @@ For the timing question a separate finite model starts after entry. It considers
 
 Run `node checks/sdk-first-read.mjs job-desk` from a kit with the read project installed and built. The repository's packed consumer also checks both template names, custom app ids at both length limits, HTTPS with a port, existing directories, invalid choices, compilation of the guide and cold offline installs. In the in-process platform test Accounts registers the manifest, installs it and supplies separate credentials for a person and an agent. The gateway and tool run with both MCP profiles. Each response preserves its untrusted label and omits the private log and installation. No live service, third-party deployment or model is involved.
 
+## A fresh assignment under three limits
+
+[Gate demand](demand.md) describes a simultaneous snapshot on interchangeable gates. One small reference used two workspaces, two cells and unresolved requests. Seven labels distinguish an unknown identity, two known workspaces without a cell and four complete pairs. Take every multiset through seven units and every triple of total, workspace and cell limits from the ranges 1–4, 1–3 and 1–3 respectively.
+
+There were 3,432 input multisets and 123,552 comparisons. Every calculated minimum agreed with a direct search on a separate model and an independent Python count. The latter enumerates one gate's legal contents, then adds copies, keeping the first copy count at which each multiset appears. Removing the total, workspace or cell test would understate the minimum in 59,375, 23,145 or 9,102 comparisons respectively. This small study supplements the proof for arbitrary batch size.
+
+For every comparison, the installed [Node 22](evidence/gate-demand-node22.json) and [Node 24](evidence/gate-demand-node24.json) checks constructed a placement at the minimum. They submitted the assigned units to local admission controllers, verified every charge and released 756,756 reservations per runtime. Removing one available copy gave a shortfall on each nonempty input. The reports agree on all optima. The [portable import](evidence/bundles-demand.json) for both functions used 7,338 minified browser bytes, 3,438 gzip, with no third-party runtime source.
+
+| Additional rehearsal | Rows | Units | Busiest workspace | Busiest cell | Minimum gates |
+|---|---:|---:|---:|---:|---:|
+| Five in one group | 5 | 5 | 5 | 5 | 1 |
+| Three repeated pairs | 3 | 6 | 4 | 4 | 2 |
+| Burst across 1,024 workspaces | 12,500 | 150,000 | 156 | 132 | 293 |
+| Even cycle | 65,536 | 65,536 | 2 | 2 | 2 |
+| Compressed synthetic counts | 100 | 1,000,000,000 | 10,000,000 | 20,000,000 | 1,000 |
+
+The burst sets limits of 512 total, 64 per workspace and 4 per cell on each gate. It uses 300 copies less 7 unavailable. The first three rehearsals also ran the local controller at every assigned slot. The even cycle places its one unfilled cell far from the final unmatched workspace to exercise a long alternating path. The last two cases check integer assignments without expanding them into live requests. The compressed billion uses caps of 1,000,000, 10,000 and 100,000. Its 100 rows stand for 100 distinct jobs with ten million requests each.
+
+An independent bounded scheduling study also tried arriving requests in order. With two gates each permitting (2, 1, 1), first fit failed on 206 of 1,552 feasible orders. At limits (3, 2, 2) it failed on 12,978 of 121,928, including 588 where every workspace and cell was known. No failure rate in production follows from these counts. A plan for a fresh batch cannot move reservations already in use.
+
+### Change the workspace distribution
+
+Use the same million and billion counters as in the placement study, this time with a different synthetic workspace for each record. The installed scan uses workspace order and the C++ check uses numerical order. Both build the full histogram of 4,096 cells. For the [first million](evidence/gate-demand-million-independent.json) all 4,096 counts agreed across the independent scan, [Node 22](evidence/gate-demand-million-node22.json) and [Node 24](evidence/gate-demand-million-node24.json). The smallest cell held 192 and the largest 306. A separate aggregate control uses the earlier one-workspace [population](evidence/workload-ranges.json). Another concentrates the same total at one record.
+
+Assume 1,024 identical copies with 24 unavailable, a million total reservations per copy, 1,000 per workspace and 244 per cell. These are illustrative arithmetic limits well outside any measured service level.
+
+| Synthetic snapshot | Needed by total | By workspace | By cell | Minimum |
+|---|---:|---:|---:|---:|
+| One million requests, distinct workspaces | 1 | 1 | 2 | 2 |
+| One billion requests, one workspace | 1,000 | 1,000,000 | 1,008 | 1,000,000 |
+| One billion requests, one workspace and record | 1,000 | 1,000,000 | 4,098,361 | 4,098,361 |
+
+The final row exceeds the supported fleet size. Increasing stateless gate counts would still leave that one ordered record with one writer. A product must manage contention there. Keep the number of simultaneous reservations, the user population and the number of ordered records distinct. Use [the kit checks](kit.md) to repeat the assignment tests and count exercise.
+
 ## Reproduce
 
 Run from `platform/` with a clean checkout. Pin pnpm 10.28.0 and use Node 22.24 or Node 24, npm, Python 3.11+ with `venv` and Bash. Install Java 11+ for the pinned TLC runner. The direct SQLite experiments here used Node 24.22.3 and SQLite 3.54.1. The first run can need the network for packages and the verified TLC jar.

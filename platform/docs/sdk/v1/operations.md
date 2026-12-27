@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Geometry](geometry.md) · [Version policy](versions.md)
 
-**Decision for v1.10** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
+**Decision for v1.11** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
 
 ## Minimum deployment
 
@@ -279,6 +279,10 @@ When refining [ordered intervals](ranges.md), capture a closed authority invento
 3. **Check.** Preserve record identity, versions and replay semantics. Rebuild indexes, verify counts and content digests in a protected environment, reconcile subscription lifetimes and rotate bindings as needed. An application record schema change requires a version-aware transformation. A schema mismatch stops reads and writes in this adapter.
 4. **Activate once.** Confirm the source remains fenced. Update the private binding generation, reconcile all authority and erasure projections, verify sampled receipt reads and resume on the destination alone. Re-arm scheduled work. Resolve any outstanding remote acknowledgements against original identities.
 5. **Recover.** If the destination has already served writes, treat a return move as another migration of its newest complete state. Restoring an older snapshot in place can lose duplicate markers, reopen denied access or issue a second effect. Keep both sides closed when a single source of truth cannot be established.
+
+### Capacity before and during a loss
+
+Pick one service boundary. Record a simultaneous inventory of reservations in flight or a separately specified batch to be offered. Reconcile row and stage counts at the source. Use [the demand review](demand.md) to compute the minimum identical copies needed for a fresh assignment. Review the assigned workspace and cell peaks, uncertainty in pending work, any mandatory destinations and the dependency path. Test actual arrival orders at the selected gates. Use [the fleet review](fleet.md) for the opposite constraint on maximum admission across deployments. A dead or unreachable process can still have work outstanding at the owner. Keep its reservation accounted for until fencing and actual completion are established.
 
 ### Evidence needed to grow
 

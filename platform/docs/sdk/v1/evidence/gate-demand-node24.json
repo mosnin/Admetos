@@ -120,9 +120,41 @@
       "slots": 0
     }
   },
+  "concentration": [
+    {
+      "kind": "shortfall",
+      "available": 1000,
+      "peak": {
+        "total": 1000000000,
+        "perWorkspace": 1000000000,
+        "perCell": 245818
+      },
+      "required": {
+        "total": 1000,
+        "perWorkspace": 1000000,
+        "perCell": 1008
+      },
+      "minimum": 1000000
+    },
+    {
+      "kind": "shortfall",
+      "available": 1000,
+      "peak": {
+        "total": 1000000000,
+        "perWorkspace": 1000000000,
+        "perCell": 1000000000
+      },
+      "required": {
+        "total": 1000,
+        "perWorkspace": 1000000,
+        "perCell": 4098361
+      },
+      "minimum": 4098361
+    }
+  ],
   "observed": {
-    "checkedMs": 26094.625215,
-    "casesMs": 4763.479930999998,
-    "rssKiB": 377952
+    "checkedMs": 45369.83406,
+    "casesMs": 8969.590169999996,
+    "rssKiB": 381668
   }
 }

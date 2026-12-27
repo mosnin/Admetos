@@ -1,6 +1,7 @@
 // Verify integer distributions against installed SDK gates. No live dispatch or grants.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -186,6 +187,25 @@ const scenarios = {
   five: verify(five,cut(0),cap(8,8,8),1,0,true),
   greedy: verify(example,halves,cap(3,2,2),2,1,true),
 };
+// Reuse the earlier one-workspace histogram. A representative home is sufficient at the fixed cut.
+function concentration() {
+  const fixed = cut(12);
+  const limits = cap(1e6, 1000, 244);
+  const doc = new URL("../docs/sdk/v1/evidence/workload-ranges.json", import.meta.url);
+  const file = existsSync(doc) ? doc : new URL("../architecture/evidence/workload-ranges.json", import.meta.url);
+  const { population } = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal(population.length, 8192);
+  const grouped = population.map((count, i) => ({ orgId: "org_example1", home: i << 11, count }));
+  const hot = [{ orgId: "org_example1", home: homeOf("org_example1", name(0)), count: 1e9 }];
+  return [grouped, hot].map(entries => {
+    const { rows, spec } = input(fixed, limits, 1024, 24, entries);
+    assert.equal(spec.expected.placed, 1e9);
+    const review = reviewGateDemand(spec,rows);
+    assert.deepEqual(planGateBatch(spec, rows), review);
+    assert.equal(review.kind, "shortfall");
+    return review;
+  });
+}
 const start = performance.now();
 const all = complete(small ? 3 : 7);
 const checkedMs = performance.now() - start;
@@ -206,5 +226,5 @@ if (!small) {
   scenarios.billion = verify(entries.slice(0,100).map(r => ({...r,count:1e7})),cut(12),
     cap(1e6,1e4,1e5),1000,24,false);
 }
-console.log(JSON.stringify({ experiment: 1, node: process.version, all, scenarios,
+console.log(JSON.stringify({ experiment: 1, node: process.version, all, scenarios, concentration: concentration(),
   observed: { checkedMs, casesMs: performance.now()-began, rssKiB: process.resourceUsage().maxRSS } }, null, 2));

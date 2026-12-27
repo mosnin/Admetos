@@ -247,6 +247,10 @@ In [the directory experiment](evidence/directory-linux-x64.json), 10,000 princip
 
 Retain the history behind a physical cut. The same regions can have different legal moves and very different copy costs on the way back. For a stopped SQLite deployment, [price the return](contraction.md) and compare with the cost of carrying spare capacity. Keep a shallow split history when other costs are equal. An [experiment on the same billion keys](verification.md) compares a depth of 16 with 65,535 for the same 65,536 regions.
 
+### How many gates could accept the work?
+
+For a trusted snapshot, [size a batch](demand.md) from total slots, the busiest workspace and the busiest cell. Each is a separate bound. With identical gates, unassigned unit requests and no forced destination, the greatest of the three copy counts is attainable. With the example limits, a million simultaneous requests in a million workspaces need two gates. Concentrating them in one workspace requires at least 1,000 for the workspace limit alone. Existing placements, online arrival order and physical writers need separate treatment.
+
 ### A workload budget for a billion accounts
 
 Treat the following as a sizing example. Assume 1,000,000,000 accounts, 1% active in a busy minute and three record calls per active account in that minute. That gives 500,000 calls/s on average during that minute. A 3× instantaneous burst gives 1,500,000 calls/s. At 100 ms mean service time, Little's law gives approximately 150,000 concurrent calls at sustained burst load. At 4,096 balanced cells, the mean is about 366 calls/s per cell. Each additional receipt read, approval, token exchange, CRDT room or event fan-out adds separate work. A cell may contain thousands of distinct physical writers.

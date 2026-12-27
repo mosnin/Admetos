@@ -96,8 +96,15 @@ def examples(small):
 
 
 def verify(report, search, cases):
-    require(set(report) == {"experiment","node","all","scenarios","observed"} and report["experiment"] == 1,
+    require(set(report) == {"experiment","node","all","scenarios","observed","concentration"} and report["experiment"] == 1,
             "demand report")
+    bins = load("workload-ranges")["population"]
+    peak = max(x+y for x,y in zip(bins[::2], bins[1::2]))
+    require(len(bins)==8192 and sum(bins)==10**9 and peak == 245818, "one workspace census")
+    controls = [dict(kind="shortfall",available=1000,minimum=max(10**6,(n+243)//244),
+                     peak=dict(total=10**9,perWorkspace=10**9,perCell=n),
+                     required=dict(total=1000,perWorkspace=10**6,perCell=(n+243)//244)) for n in (peak,10**9)]
+    require(report["concentration"] == controls, "single workspace and hot record")
     require(report["all"] == search and report["scenarios"] == cases, "minimum or assignment differs")
     require(min(report["observed"][k] for k in ("checkedMs", "casesMs", "rssKiB")) > 0, "trial observations")
 
@@ -119,7 +126,7 @@ def review():
             node = population["compare"](load(f"gate-demand-{label}-node{version}"),control)
             require(node.startswith(f"v{version}."), "population version")
         measurements[label] = data["review"]
-    return dict(search=search, scenarios=cases, distinctWorkspaces=measurements)
+    return dict(search=search, scenarios=cases, concentration=report["concentration"], distinctWorkspaces=measurements)
 
 
 if __name__ == "__main__":
