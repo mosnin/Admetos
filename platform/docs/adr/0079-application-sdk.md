@@ -1,6 +1,6 @@
 # 0079 Application SDK, ordered records and stable placement
 
-**Proposed on 26 December 2026.** Amended 27 December. Design [v1.21](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
+**Proposed on 26 December 2026.** Amended 27 December. Design [v1.22](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
 
 ## Context
 
@@ -66,6 +66,8 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 37. **Retain one permanent source decision across independent files.** A [writer transfer](../sdk/v1/transfer.md) can seed both destinations during service. Stop the parent and check a complete image for each side. Require two durable seals for this exact attempt before retiring it. Keep one additional proof row beside its ordinary split. A destination must see that permanent decision and verify its own local image before opening. A confirmed cancellation leaves both destinations dormant.
 
 38. **Share only a common product observation.** [Group reads](../sdk/v1/reads.md) inside the local owner for one pure tool and exact key. Check each caller at capture, preserve attempt identities independently and retain nothing for later arrivals. Keep the direct handler as the default.
+
+39. **Pin the file version to the product decision.** Use [Drive app spaces](../sdk/v1/attachments.md) under ADR 0053 decision 13. Issue a confidential backend one `drive:app` scope for one installed workspace at Drive. Respect the separate authority of a delegated ticket. Save it privately before sending any parts. After uncertainty, inspect the service's part set and the version on the ticket. Require the product to bind the reviewed version to the exact record. Keep file bytes, machine authority and capabilities outside agent tool results.
 
 ## Alternatives considered
 

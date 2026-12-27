@@ -414,7 +414,9 @@ export interface AppTokens {
  * app, with the scopes the installation granted (narrow with `scopes`).
  * `org` is the org's id or slug. `resource` is the app's own audience (the
  * default) or `EVENTS_AUDIENCE` for the event bus, where the token publishes
- * as `actortype: "system"`, `actorid: <app id>`.
+ * as `actortype: "system"`, `actorid: <app id>`. For the product's own Drive
+ * attachments, register a confidential product with `drive:app` and request
+ * `DRIVE_AUDIENCE` with that scope alone. See `@admetos/sdk/attachments`.
  *
  * Web (confidential) clients only. Removing the installation refuses the next
  * token; an issued one lasts until it expires.

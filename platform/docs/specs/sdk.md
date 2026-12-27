@@ -70,6 +70,10 @@ const logout = await admetos.verifyLogoutToken(logoutToken);
 - `tierFor(policy, class, orgId)` and `parseOrgOverrides(json, classes)`: per-class caps per principal and per org, with per-org overrides from configuration.
 - `addressBucket(ip)`: the bucket an unauthenticated caller counts in, an IPv4 address as is and an IPv6 address by its /64.
 
+## Product files
+
+Use [attachments](../sdk/v1/attachments.md) on the backend for an installed product's Drive space. `ATTACHMENT_GRANT` gives the exact resource and scope for `appToken`. `prepareAttachment` verifies a fixed source. `attachmentSpace` can reserve, inspect, advance, cancel or read a version. Save a reservation in a private workflow before advancing. The installed examples recover an accepted part, check a download and withhold it on a permission change.
+
 ## Pull workers
 
 Use [`@admetos/sdk/consumers`](../sdk/v1/consumers.md) for a named position. `consumerRegistry` provisions or inspects the binding. `pullConsumer` controls leases, explicit settlements and dead letters. `consumerWorker` checks the owner's current grant and binding, commits the local change with a durable event marker and then requests settlement. It can share that marker with `webhookInbox`. An unknown acknowledgement remains unknown. See [the service checks](../sdk/v1/pull-checks.md) and [Events](events.md).
