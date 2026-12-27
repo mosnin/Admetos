@@ -102,6 +102,8 @@ if (mixed.kind !== "shortfall" || mixed.peak.total !== 9) {
 
 The scan retains one current workspace and pages of 256 counters for the cells it visits. Prefix length distinguishes a parent code from its descendants. A 12-bit uniform layout touches at most 16 pages, 32 KiB of counters, plus the runtime, geometry and map overhead. The maximum uniform depth of 24 can use 128 MiB of counters if every cell is visited. Work per row is bounded by the workspace length and the 24 placement bits. It never allocates a table of all workspaces, gates or units.
 
+The [one-billion-row replay](verification.md) illustrates a shortfall that a total counter would miss. Each synthetic workspace occupies one slot. The 1,000 surviving copies have exactly one billion total slots, yet the busiest of 4,096 cells has 246,192 simultaneous requests. With a cap of 244 per copy it needs **1,009** copies. Use the actual per-cell and per-workspace peaks, including when planning the first process split.
+
 Inputs admit 1 to 1,000,000 copies, zero through that many unavailable, positive local limits through one billion and at most 10¹⁵ simultaneous units. Zero work needs zero copies. A nonempty batch with no survivors returns `shortfall`. A calculated minimum can exceed the supported inventory. Revise the architecture in that case.
 
 ## Why the minimum is attainable

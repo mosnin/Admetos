@@ -214,6 +214,21 @@
       }
     ],
     "distinctWorkspaces": {
+      "billion": {
+        "available": 1000,
+        "kind": "shortfall",
+        "minimum": 1009,
+        "peak": {
+          "perCell": 246192,
+          "perWorkspace": 1,
+          "total": 1000000000
+        },
+        "required": {
+          "perCell": 1009,
+          "perWorkspace": 1,
+          "total": 1000
+        }
+      },
       "million": {
         "available": 1000,
         "kind": "fits",

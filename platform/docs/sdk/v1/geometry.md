@@ -249,7 +249,7 @@ Retain the history behind a physical cut. The same regions can have different le
 
 ### How many gates could accept the work?
 
-For a trusted snapshot, [size a batch](demand.md) from total slots, the busiest workspace and the busiest cell. Each is a separate bound. With identical gates, unassigned unit requests and no forced destination, the greatest of the three copy counts is attainable. With the example limits, a million simultaneous requests in a million workspaces need two gates. Concentrating them in one workspace requires at least 1,000 for the workspace limit alone. Existing placements, online arrival order and physical writers need separate treatment.
+For a trusted snapshot, [size a batch](demand.md) from total slots, the busiest workspace and the busiest cell. Each is a separate bound. With identical gates, unassigned unit requests and no forced destination, the greatest of the three copy counts is attainable. With the example limits, a million simultaneous requests in a million workspaces need two gates. Concentrating them in one workspace requires at least 1,000 for the workspace limit alone. With one billion simultaneous requests spread one per synthetic workspace the total fits 1,000 gates, but the busiest of 4,096 cells requires 1,009. [Compare three distributions](verification.md) at that load. Existing placements, online arrival order and physical writers need separate treatment.
 
 ### A workload budget for a billion accounts
 
