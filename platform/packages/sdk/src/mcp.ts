@@ -140,7 +140,7 @@ function complete(method: McpToolsMethod, info: Identity, body: unknown): Fields
 }
 
 /** Build the exact per-request fields for Admetos tool names (already restricted to header-safe ASCII). */
-function outbound(method: McpToolsMethod, info: Identity, params: Fields) {
+function mirrors(method: McpToolsMethod, params: Fields): Record<string, string> {
   const headers: Record<string, string> = { "mcp-protocol-version": version, "mcp-method": method };
   if (method === "tools/call") {
     if (typeof params.name !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(params.name)) {
@@ -148,8 +148,12 @@ function outbound(method: McpToolsMethod, info: Identity, params: Fields) {
     }
     headers["mcp-name"] = params.name;
   }
+  return headers;
+}
+
+function outbound(method: McpToolsMethod, info: Identity, params: Fields) {
   const meta = isObject(params._meta) ? params._meta : {};
-  return { headers, params: { ...params, _meta: {
+  return { headers: mirrors(method, params), params: { ...params, _meta: {
     ...meta, [protocol]: version, [clientInfo]: info, [clientCaps]: capabilities,
   } } };
 }
@@ -171,5 +175,5 @@ function applicationError(error: { code: number; message: string; data?: unknown
 /** Pass to an app, gateway or local host to accept the per-request revision as well as the handshake revisions. */
 export const mcp20260728 = Object.freeze({
   version, headers: Object.freeze(["mcp-method", "mcp-name"]),
-  modernHeaders, inspect, supports, complete, outbound, policyCode, applicationError,
+  modernHeaders, inspect, supports, complete, mirrors, outbound, policyCode, applicationError,
 });

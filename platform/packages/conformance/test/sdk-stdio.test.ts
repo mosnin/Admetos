@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { mcp20260728 } from "@admetos/sdk/mcp";
 import { serveApp } from "@admetos/sdk/app";
 import { serveStdioAgent, type StdioAgentOptions } from "../src/stdio.js";
 import { app, urn } from "./sdk-fixture.js";
@@ -26,12 +27,12 @@ function fixture(edit = false) {
   const options: StdioAgentOptions = {
     app, scopes: edit ? ["context:read", "context:write"] : ["context:read"],
     instructions: "Local data only.",
-    open({ store, issuer, jwks, orgId, agentId }) {
+    open({ store, issuer, jwks, orgId, agentId, mcp }) {
       expect(agentId).toBe(TEST_AGENT.id);
       expect(orgId).toBe(TEST_ORG.id);
       expect(issuer).toBe("https://local.admetos.invalid");
       return serveApp(app, {
-        issuer, jwks,
+        issuer, jwks, mcp,
         authorize: ({ principal }) => allowed && principal.kind === "agent" && principal.id === agentId &&
           principal.org.id === orgId ? { installationId: "one", revision: 1 } : null,
         handlers: {
@@ -190,5 +191,104 @@ describe("a local stdio agent process", () => {
     const body = Array.from({ length: 4096 }, (_, i) => read(i)).join("") + init(4096);
     const last = (await run(options, from(body))).at(-1);
     expect(last.error.message).toMatch(/session limit/);
+  });
+});
+
+describe("per-request calls over stdio", () => {
+  const _meta = {
+    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+    "io.modelcontextprotocol/clientCapabilities": {},
+  };
+  const write = (id: number) => frame("tools/call", id, { ...change, _meta });
+  const lookup = (id: number) => frame("tools/call", id, { name: "read", arguments: { urn }, _meta });
+  const cancel = (requestId: number) => frame("notifications/cancelled", undefined, { requestId });
+  const modern = () => {
+    const ctx = fixture(true);
+    ctx.options.mcp = mcp20260728;
+    return ctx;
+  };
+
+  it("uses per-request metadata without changing legacy session state", async () => {
+    const { options, seen } = modern();
+    const results = await run(options, from(
+      lookup(1), frame("server/discover", 2, { _meta }), read(3), init(4), ready, read(5), write(6),
+    ));
+    expect(results.map(r => r.id)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(results[0].result).toMatchObject({ resultType: "complete", structuredContent: { title: "empty" } });
+    expect(results[1].result).toMatchObject({ resultType: "complete", ttlMs: 0, cacheScope: "private", instructions: options.instructions });
+    expect(results[2].error.code).toBe(-32000);
+    expect(results[3].result.protocolVersion).toBe("2025-11-25");
+    expect(results[4].result).not.toHaveProperty("resultType");
+    expect(results[5].result.resultType).toBe("complete");
+    expect(seen).toEqual(["read", "read", title]);
+  });
+
+  it.each(["before", "after"])("cancels the active call %s commit and skips another queued call", async at => {
+    const { options, seen } = modern();
+    const open = options.open;
+    let arrived!: () => void;
+    const started = new Promise<void>(resolve => { arrived = resolve; });
+    options.open = host => {
+      const app = open(host);
+      let first = true;
+      return { async fetch(req) {
+        if (!first) return app.fetch(req);
+        first = false;
+        const result = at === "after" ? await app.fetch(req) : undefined;
+        const aborted = new Promise<void>(resolve => req.signal.addEventListener("abort", () => resolve(), { once: true }));
+        arrived();
+        await aborted;
+        return result ?? new Response(null, { status: 504 });
+      } };
+    };
+    async function* input() {
+      yield bytes(write(1));
+      await started;
+      yield bytes(write(2) + cancel(2) + cancel(1) + lookup(3));
+    }
+    const results = await run(options, input());
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ id: 3, result: { structuredContent: { title: at === "after" ? title : "empty" } } });
+    expect(seen).toEqual(at === "after" ? [title, "read"] : ["read"]);
+  });
+
+  it("keeps lookahead bounded and stops dispatch if stdout fails", async () => {
+    const { options, seen } = modern();
+    let pulled = 0;
+    async function* input() {
+      for (let i = 1; i <= 200; i++) { pulled++; yield bytes(write(i)); }
+    }
+    await expect(serveStdioAgent(options, {
+      input: input(), write() { throw new Error("closed output"); },
+    })).rejects.toThrow("closed output");
+    expect(pulled).toBeLessThanOrEqual(9);
+    expect(seen).toEqual([title]);
+  });
+
+  it("distinguishes a pending id from a completed one and requires a new envelope each time", async () => {
+    const { options, seen } = modern();
+    const twice = await run(options, from(write(3) + write(3)));
+    expect(twice[0].result.structuredContent).toEqual({ version: 1 });
+    expect(twice[1].error.code).toBe(-32600);
+    expect(seen).toEqual([title]);
+    let release!: () => void;
+    const first = new Promise<void>(resolve => { release = resolve; });
+    async function* serial() { yield bytes(lookup(4)); await first; yield bytes(lookup(4)); }
+    const responses: string[] = [];
+    await serveStdioAgent(options, { input: serial(), write(line) { responses.push(line); release(); } });
+    expect(responses.map(s => JSON.parse(s).result.resultType)).toEqual(["complete", "complete"]);
+    expect(seen).toEqual([title, "read", "read"]);
+  });
+
+  it("rejects unsupported revisions, missing capabilities and unknown methods before any tool dispatch", async () => {
+    const { options, seen } = modern();
+    const reports = await run(options, from(
+      frame("tools/call", 1, { ...change, _meta: { ..._meta, "io.modelcontextprotocol/protocolVersion": "future" } }),
+      frame("tools/call", 2, { ...change, _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } }),
+      frame("initialize", 3, { _meta }), frame("ping", 4, { _meta }),
+    ));
+    expect(reports.map(r => r.error.code)).toEqual([-32022, -32602, -32601, -32601]);
+    expect(reports[0].error.data.supported).toContain("2026-07-28");
+    expect(seen).toEqual([]);
   });
 });

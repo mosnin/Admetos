@@ -1676,7 +1676,7 @@
         "local-rows.d.ts": "addcad0a9c1da3a84901abbaa321c771c284f52a75f01153a20386c1ae338480",
         "logs.d.ts": "4c67d3e8aa93751e22bcb4661dc7aaa1b68e04f6a0a3f7524487a64d89b1a142",
         "manifest.d.ts": "412068419b50a23d0af04fa4ae75b4c207180c9ce27241fc089f49152afe28d2",
-        "mcp.d.ts": "29eebeb581f751c696b1bf37fd5bf8ba399709ee7edffbf7e90f059faba3ea97",
+        "mcp.d.ts": "fcab492a1e7d8c618164ccd5ef9a6bdacab1ac490ccfcfb80155ad5f041511c6",
         "messaging.d.ts": "75b0a2e501db5ed939c9febc71d1d566d365dc0fba443d70e80b2b8b8e5aaa82",
         "oauth.d.ts": "86c6a405819c1e3516902c1c6916827bfac8d4348a863eb70eb9c7d3a288b339",
         "objects.d.ts": "7496132af1df35f474b5999a16da815df5bfa376c9d9adfbf7a42a169596c928",
@@ -1850,7 +1850,7 @@
         "review.d.ts": "13fa37c0f1e506187fdec3dc361f7245932a168b21c41df3b8a8387e3f8a805b",
         "run.d.ts": "01cc647c0f5f0c62a1f63cf6d004e4f7211bc7860df006c35a6267c55a794c9f",
         "shape-inclusion.d.ts": "4d9075d5ff91fef65fc5621a4404b249df0eb7a39dd834982651244f4d6fd668",
-        "stdio.d.ts": "974d79939f1d858a39ffb6ff2f7a9bfda9956bc48a5681b5a375541d593f2bbe"
+        "stdio.d.ts": "77a4f62438cc796b8f148565e4e55935696a070f5dd2037ab808483ba86f7786"
       }
     }
   }
