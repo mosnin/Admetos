@@ -369,6 +369,44 @@ Across all 12 cases, each job and each firing read the timer twice. Each owner s
 - `e2e/test/sdk-owner.test.ts` uses Miniflare, SQLite-backed Durable Objects, private roster and record bindings, concurrent requests, pressure, a reversible split and a fresh runtime on retained storage. The local fixture cannot establish hosted latency, quotas, regional behavior or recovery guarantees.
 - The generated project runs the manifest CLI, strict applicable app checks and ten delivery cases against its publisher. Non-applicable rules are printed individually. Passing the sample establishes neither a product's access policy nor its eligibility for listing.
 
+### How often could both checks stay on the same machine?
+
+The [placement guide](directory.md) compares the record and directory homes for five people, a million and a billion. Use one `demo` workspace, `org_example1`. Person `i` has id `usr_` followed by nine decimal digits and reads profile `i`. Each group of 100 consecutive people shares one admitted agent with id `agt_` and 16 hexadecimal digits spelling the zero-based group number. That agent also reads each profile in its group. The final partial group has one agent. This is a synthetic contact count with no authentication or actual service reads.
+
+The installed [Node 22](evidence/locality-million-node22.json) and [Node 24](evidence/locality-million-node24.json) million-person pass agreed with the [independent calculation](evidence/locality-million-independent.json). The [five-person control](evidence/locality-five-independent.json) includes the partial agent group. The [independent billion pass](evidence/locality-billion-independent.json) counted all two billion contacts. Its record marginal matches the earlier census cell for cell. It placed a billion people and ten million distinct agents. The most populated principal home held 103 identities and 7,532,906 homes had at least one person and one agent.
+
+| Directory and record groups | Pairs used out of all possible | Same prefix | Greedy | Highest local count | Moves with one spare |
+|---|---:|---:|---:|---:|---:|
+| 1 | 1 of 1 | 2,000,000,000 | 2,000,000,000 | 2,000,000,000 | 0 |
+| 4 | 16 of 16 | 500,011,349 | 500,019,108 | 500,040,551 | 3 |
+| 64 | 4,096 of 4,096 | 31,250,201 | 31,337,320 | 31,349,602 | 64 |
+| 512 | 262,144 of 262,144 | 3,906,441 | 4,027,509 | 4,036,345 | 515 |
+| 4,096 | 16,777,216 of 16,777,216 | 489,357 | 644,491 | 652,556 | 4,100 |
+
+At depth 12 each of the 16,777,216 pairs received at least 23 personal and 23 delegated reads. The largest pair had 182 total. The matching-prefix count divides into 244,390 personal and 244,967 delegated. The busiest directory group saw 504,661 checks versus 491,636 at the busiest record group. Whole-group pairing cannot rescue a single busy principal.
+
+**How to verify an assignment.** Suppose there are `k` positions. Give a possible placement `(k + 1) × contacts` points plus one if the position is unchanged. The most any assignment can earn for ties is `k`. Maximizing this integer score therefore selects maximum local contacts and then minimum groups moved. A C++ assignment solver supplies a permutation and prices for every row and column. The Python checker verifies that the prices sum to at least the score at each intersection, with equality at each selected pair. Adding the inequalities along any permutation charges every price once. No other permutation can earn more.
+
+Taking the smaller of row and column maxima sums would allow 658,270 local checks at depth 12. Only 652,556 are attainable. On all 528 binary matrices of order two and three, greedy assignment missed the maximum in 142. The marginal bound was loose in 18. The programs also check weighted and empty cases and three invalid certificates. The [reproduction procedure](range-checks.md) regenerates the assignment and verifies every selected move.
+
+The depth-12 optimum moves 4,096 groups in four nontrivial cycles. With one eligible temporary position each cycle costs its length plus one. The first step frees a place, the intermediate steps fill vacated positions and the last brings the staged group back. A finite placement model confirmed all 153 shortest distances for one through five positions. No move was possible from a full arrangement without a spare under these single-group rules. Some equally good pairings may have different cycle counts. This prices abstract moves only. It omits bytes, withdrawal traffic, replica lag and fault handling.
+
+### Private envelopes and independent checks
+
+A [Node 22](evidence/directory-waves-node22.json) and [Node 24](evidence/directory-waves-node24.json) comparison with 44 cases gives the fewest private envelopes possible when all participants and destinations in a wave are known. For each workspace and directory leaf, take its question count divided by 32 and rounded up. Add those results across leaves, workspaces and waves. The independent Python replay computes every address and counts the envelopes by filling them in order. With 4,096 distinct people in one workspace arriving 256 at a time, 64 groups need 1,001 requests. With 4,096 groups the minimum rises to 3,972. The same people in 4,096 separate workspaces require 4,096 requests at every depth. Repeating one agent in one workspace needs 128. This counts possible grouping, with no imposed arrival time within the wave.
+
+The [Node 22](evidence/directory-batches-node22.json) and [Node 24](evidence/directory-batches-node24.json) installed application trials follow the [predeclared comparison](experiments.md). These use the generated `field-notes` app and its ordinary `get` handler on a previously unwritten note. Each call passes through the service verifier with a locally issued test identity. One memory or SQLite store holds enrollment. A second has only the current installation. All named directory leaves use the same roster database. A bounded in-process queue with eight active slots serializes and parses compact JSON at both ends. The injected delay applies once per envelope.
+
+| Mode | Calls | Allowed | Refused | Private requests | Body bytes, both ways |
+|---|---:|---:|---:|---:|---:|
+| Separate | 24,696 | 23,520 | 1,176 | 24,696 | 11,627,952 |
+| Next microtask | 24,696 | 23,520 | 1,176 | 24,696 | 15,220,320 |
+| 2 ms timer or full | 24,696 | 23,520 | 1,176 | 9,683 | 13,088,456 |
+
+In 360 trials every private nonce reached one roster check. The independent replay also verifies the numbers of decisions, local reads and exact UTF-8 body lengths. Requests include no public action or bearer. The time figures in the [directory guide](directory.md) are medians of separately measured elapsed times. Pair trials only within one runtime, store, delay, population, depth and repetition. With 8 ms of added delay, the timer finished first against separate requests in 11 of 12 agent trials, one of 12 trials with five people and four of 12 with 256 people at depth 12. The timer's mean wait reached 14.922 ms in one trial. With no added delay, the median elapsed times for five people were 8.82 ms and 13.8 ms respectively for separate and timed transports. The 256-call agent comparison gave 452.95 ms and 400.32 ms. These are observations on a shared machine. They cannot estimate a hosted service level. Elapsed time includes the local storage work. It excludes actual network calls, transport headers, durable queue delivery and retries.
+
+In an independent finite model with two callers and one probe for remaining space, separate and grouped requests reached the same 24 final observations. All 9,530 schedules across those two and four deliberately broken controls were checked against a second enumeration. Stopping both callers before dispatch and abandoning them after dispatch look the same to the callers. Only the first frees the reservation immediately. Tests in `packages/sdk/test/directory-batches.test.ts` and `packages/conformance/test/sdk-directory.test.ts` cover cancellation, errors, individual freshness, binding errors, withdrawals and the local transaction. Agreement in this finite model says nothing about service latency or arbitrary interleavings.
+
 ## Two independent MCP clients
 
 The official Python MCP clients [1.30.0](evidence/mcp-python-1.30.0.json) and [2.4.1](evidence/mcp-python-2.4.1.json) negotiated `2025-11-25` with a generated and installed Field Notes service. Both used their own Streamable HTTP implementation and validated the structured output. An HTTPX test transport delivered messages to the Node process over pipes. The test used a mock issuer and recording bus, with no live credentials, gateway, network socket or hosted service.

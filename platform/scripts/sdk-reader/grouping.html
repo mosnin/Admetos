@@ -1,0 +1,34 @@
+<figure class="screen survey" data-squircle id="grouping-lab" aria-label="Compare measured private transports">
+  <label>Who is reading?
+    <select id="grouping-case" data-squircle>
+      <option value="five-0">5 people · 1 group</option>
+      <option value="people-0">256 people · 1 group</option>
+      <option value="people-6">256 people · 64 groups</option>
+      <option value="people-12">256 people · 4,096 groups</option>
+      <option selected value="agent-12">1 agent, 256 reads · 4,096 groups</option>
+    </select>
+  </label>
+  <div class="demand-inputs">
+    <label>Compare
+      <select id="grouping-measure" data-squircle>
+        <option value="envelopes">Private requests</option>
+        <option value="elapsedMs">Full elapsed time</option>
+        <option value="tail">95th percentile call time</option>
+        <option value="group">Mean grouping delay</option>
+        <option value="wait">Mean wait for connection</option>
+        <option value="bytes">Total JSON body bytes</option>
+      </select>
+    </label>
+    <label>Added delay
+      <select id="grouping-delay" data-squircle>
+        <option value="0">None</option>
+        <option selected value="8">8 ms</option>
+      </select>
+    </label>
+  </div>
+  <div role="status" aria-atomic="true">
+    <div id="grouping-bars"></div>
+    <p class="lab-result" id="grouping-summary"></p>
+  </div>
+  <figcaption>Each bar shows the median of 12 local trials at the selected setting. Delay applies once to each private request. Both stores used the same eight connection slots. Inspect the <a href="#data~evidence/directory-batches-node22.json">Node 22</a> or <a href="#data~evidence/directory-batches-node24.json">Node 24</a> runs.</figcaption>
+</figure>

@@ -1,6 +1,8 @@
 // Optional, offline browser checks and print export. Keep test tools outside product dependencies.
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { readFile, writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 
@@ -44,7 +46,7 @@ try {
     }
   };
   const chapters = await page.locator("#chapters a").evaluateAll((items) => items.map((a) => a.hash.slice(1)));
-  assert.equal(chapters.length, 35);
+  assert.equal(chapters.length, 36);
   // All navigation, article cross-references and code controls must point at local resources.
   assert.deepEqual(await page.evaluate(() => {
     const problems = [];
@@ -230,6 +232,43 @@ try {
   assert.equal(await text("move-max"),"0");
   assert.equal(await text("move-peak"),"31,352,419");
   assert.equal(await text("move-replaced"),"0");
+  await go("directory");
+  // Check both recorded assignments and all 60 views of the measured service runs.
+  const contacts = await page.evaluate(() => {
+    const { assets } = JSON.parse(document.getElementById("materials").textContent);
+    return ["five","million","billion"].map(name => [name, JSON.parse(assets["evidence/locality-"+name+"-independent.json"])]);
+  });
+  for (const [size, report] of contacts) {
+    await page.selectOption("#contacts-size", size);
+    for (const plan of report.assignments) {
+      await page.selectOption("#contacts-depth", String(plan.depth));
+      assert.equal(await text("contacts-count"), (report.profiles * 2).toLocaleString("en-US"));
+      const local = await page.locator("#contacts-bars .bar-value").allTextContents();
+      assert.deepEqual(local, [plan.identity, plan.greedy, plan.optimum].map(v => v.toLocaleString("en-US")));
+      assert.equal(await text("contacts-moved"), plan.moved.toLocaleString("en-US"));
+      assert.equal(await text("contacts-steps"), plan.steps.toLocaleString("en-US"));
+      assert.equal(await page.locator("#contacts-evidence").getAttribute("href"), "#data~evidence/locality-"+size+"-independent.json");
+    }
+  }
+  for (const key of ["five-0","people-0","people-6","people-12","agent-12"]) {
+    await page.selectOption("#grouping-case", key);
+    for (const delay of ["0","8"]) {
+      await page.selectOption("#grouping-delay", delay);
+      for (const field of ["envelopes","elapsedMs","tail","group","wait","bytes"]) {
+        await page.selectOption("#grouping-measure", field);
+        const sample = await page.locator("#grouping-bars .bar-value").allTextContents();
+        assert.equal(sample.length, 3);
+        assert(sample.every(v => /^[0-9,.]+( ms)?$/.test(v)));
+        if (key==="agent-12" && delay==="8") {
+          if (field==="envelopes") assert.deepEqual(sample, ["256","256","8"]);
+          if (field==="bytes") assert.deepEqual(sample, ["118,016","156,416","119,712"]);
+          assert.match(await text("grouping-summary"), /11 of 12 paired/);
+        }
+      }
+    }
+  }
+  await page.selectOption("#contacts-depth","12");
+  await page.selectOption("#grouping-measure","envelopes");
   await go("demand");
   for (const [key, expected] of Object.entries({
     pairs: ["2","2","2","2"], tenant: ["2","3","2","3"], cell: ["2","2","3","3"],
@@ -451,11 +490,27 @@ try {
       document.title = "Admetos application SDK · " + document.querySelector("footer span").innerText;
       for (const a of document.querySelectorAll('a[href^="#data~"]')) a.replaceWith(a.innerText);
     });
-    await page.pdf({ path: process.argv[3], preferCSSPageSize: true, printBackground: true, tagged: true, outline: true });
+    const links = page.locator("#cover div a");
+    const keys = await links.evaluateAll((anchors) => anchors.map((a) => a.hash.slice(1)));
+    const script = fileURLToPath(new URL("./print-index.py", import.meta.url));
+    const inspect = (input) => JSON.parse(execFileSync(process.env.GUIDE_PYTHON ?? "python3",
+      ["-IB", script, ...keys], { input, encoding: "utf8" }));
+    const print = () => page.pdf({ preferCSSPageSize: true, printBackground: true, tagged: true, outline: true });
+    // A browser or font update can change pagination. Read this rendition's destinations.
+    const index = inspect(await print());
+    await links.evaluateAll((anchors, pages) => anchors.forEach((a, i) => {
+      const number = document.createElement("span");
+      number.textContent = String(pages[i]);
+      a.append(number);
+    }), index.chapters);
+    const pdf = await print();
+    assert.deepEqual(inspect(pdf), index);
+    await writeFile(process.argv[3], pdf);
+    console.log(index.pages, "pages with", keys.length, "verified chapter links and page numbers.");
   }
   assert.deepEqual(errors, []);
   assert.deepEqual(accessibility, []);
-  console.log("Verified eleven catalog views, 38 service histories, five gate assignments, sixteen first reads, eight browser outcomes, geometry, capacity controls, joint census map, live interval pricing, archived movement budgets, deployment peaks, six temporal histories, search, copying, types, downloads, history and offline isolation.");
+  console.log("Verified 15 membership placements, 60 directory comparisons, eleven catalog views, 38 service histories, five gate assignments, sixteen first reads, eight browser outcomes, geometry, capacity controls, joint census map, live interval pricing, archived movement budgets, deployment peaks, six temporal histories, search, copying, types, downloads, history and offline isolation.");
 } finally {
   await browser.close();
 }

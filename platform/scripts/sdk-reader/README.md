@@ -13,7 +13,7 @@ python3 -m venv "$work/render"
 "$work/render/bin/python" scripts/sdk-reader/build.py "$work/kit/field-notes" "$work/guide.html"
 ```
 
-Open `guide.html` in a browser. Use `/` to search, Enter to open the first match and Escape to dismiss. Raw schemas and evidence are local downloads. The placement inputs stay in the tab. The browser calculates new routes and small load examples with the installed JavaScript bundle. It reads the large population peaks from the independent census. Print the guide for the narrative chapters. The file browser, declaration explorer and live calculator are available in the HTML.
+Open `guide.html` in a browser. In **Place membership checks**, change the population and the number of groups to compare directory assignments. Use the second control to compare the latency, volume and request count of three transports under the same workload. Use `/` to search, Enter to open the first match and Escape to dismiss. Raw schemas and evidence are local downloads. The placement inputs stay in the tab. The browser calculates new routes and small load examples with the installed JavaScript bundle. It reads the large population peaks from the independent census. Print the guide for the narrative chapters. The file browser, declaration explorer and live calculator are available in the HTML.
 
 ## Verify and print
 
@@ -24,10 +24,12 @@ npm install --prefix "$work/check" --no-fund --no-audit --ignore-scripts playwri
 export PLAYWRIGHT_MODULE="$work/check/node_modules/playwright"
 export AXE_FILE="$work/check/node_modules/axe-core/axe.min.js"
 export CHROMIUM_PATH="$(command -v chromium)"
+export GUIDE_PYTHON="$work/render/bin/python"
+"$GUIDE_PYTHON" -m pip install pypdf==6.21.4
 node scripts/sdk-reader/check.mjs "$work/guide.html" "$work/guide.pdf"
 ```
 
-The final PDF argument is optional. Without `AXE_FILE` the accessibility engine is skipped. The test covers all 30 chapter routes at 320, 390, 820 and 1440 px, both color schemes, local links, every placement vector, reversible subdivision, a collision, a hot-home hold, four exact placement scenarios, all three activity series at one billion profiles, all recorded group categories, the depth-13 limit on the joint map, the single-wave and two-wave deployment peaks, six histories with price controls, keyboard navigation, search, copy, type-only re-exports, a downloaded file and back navigation. The accessibility pass uses WCAG 2.0 and 2.1 A/AA rules at the desktop and narrow dark layouts. Inspect actual renders, keyboard order, screen-reader behavior and the final PDF separately. Automated checks alone cannot establish accessibility conformance.
+The final PDF argument is optional. For a PDF the script uses pypdf from `GUIDE_PYTHON` (default `python3`) to look up each chapter in a first rendering. It adds page numbers to the cover and confirms every chapter link, bookmark location and the final page count in a second rendering before saving. Printing directly from the HTML leaves out the page locators. Without `AXE_FILE` the accessibility engine is skipped. The test covers all 36 chapter routes at 320, 390, 820 and 1440 px, both color schemes, local links, sixteen first reads, eleven catalog views, eight browser outcomes, 38 service histories, five gate assignments, 15 membership placements, 60 transport comparisons, every placement vector, reversible subdivision, a collision, a hot-home hold, four exact placement scenarios, all three activity series at one billion profiles, all recorded group categories, the depth-13 limit on the joint map, the single-wave and two-wave deployment peaks, six histories with price controls, keyboard navigation, search, copy, type-only re-exports, a downloaded file and back navigation. The accessibility pass uses WCAG 2.0 and 2.1 A/AA rules at the desktop and narrow dark layouts. Inspect actual renders, keyboard order, screen-reader behavior and the final PDF separately. Automated checks alone cannot establish accessibility conformance.
 
 ## What the builder verifies
 

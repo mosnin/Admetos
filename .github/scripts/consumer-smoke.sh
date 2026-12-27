@@ -134,7 +134,7 @@ JS
 node --input-type=module - "$guide" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-for (const [name, count] of [["quickstart", 7], ["adoption", 1], ["web", 3], ["metrics", 3], ["mcp", 1], ["discovery", 3], ["shared", 6], ["portability", 3], ["approvals", 4], ["geometry", 5], ["history", 2], ["demand", 3], ["fleet", 3], ["operations", 2], ["owners", 3], ["contraction", 3], ["ranges", 6]]) {
+for (const [name, count] of [["quickstart", 7], ["adoption", 1], ["web", 3], ["metrics", 3], ["mcp", 1], ["discovery", 3], ["shared", 6], ["portability", 3], ["approvals", 4], ["geometry", 5], ["directory", 3], ["history", 2], ["demand", 3], ["fleet", 3], ["operations", 2], ["owners", 3], ["contraction", 3], ["ranges", 6]]) {
   const doc = readFileSync(process.argv[2] + "/" + name + ".md", "utf8");
   const examples = [...doc.matchAll(/^```ts\n([\s\S]*?)^```$/gm)];
   assert(examples.length >= count, "Missing examples in " + name);
@@ -152,6 +152,9 @@ python3 -IBS "$guide/../../../scripts/sdk-pressure.py" --check "$work/pressure.j
 node "$guide/../../../scripts/sdk-web-flow.mjs" "$work/field-notes" > "$work/web-flow.json"
 cmp "$work/web-flow.json" "$guide/evidence/web-flow.json"
 node dist/geometry.js
+node dist/directory.js
+node "$guide/../../../scripts/sdk-directory-batches.mjs" "$work/field-notes" --small > "$work/directory-batches.json"
+python3 -IBS "$guide/../../../scripts/sdk-directory-evidence.py" --check "$work/directory-batches.json"
 node dist/history.js
 node dist/fleet.js
 node dist/demand.js

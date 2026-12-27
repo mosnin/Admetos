@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Geometry](geometry.md) · [Version policy](versions.md)
 
-**Decision for v1.12** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
+**Decision for v1.13** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
 
 ## Minimum deployment
 
@@ -262,6 +262,12 @@ Keep labels low in cardinality. Never attach raw subjects, tenants, credential m
 3. Apply verified removal and erasure facts at affected owners. The starter removes its local display record. `eraseReceipts` reduces owner receipts and local caller attempts in pages of 1–500, with a default of 100. A separate caller store needs its own authenticated deletion process. The SDK does not discover all owners containing a person's data. Maintain a protected reverse index or an auditable bounded sweep.
 4. The retained deny marker contains an identifier and must itself have a lawful retention policy. Review personal information inside shared product records, object names, event payloads, browser sessions, projections, exports, indexes and backups. Restrict restored systems until applicable deletion state has been re-applied. If a product must delete an identifier, preserve a safe refusal rule for any retired operation namespace.
 5. Resume only after checking withdrawal convergence, pending effects and fresh grant provenance. Escalate unresolved external or regulated actions to the responsible operator.
+
+## Before grouping directory calls
+
+Begin with local membership. If the product can tolerate a documented withdrawal interval, rehearse the [private directory](directory.md) with one lookup per request. Require separately authenticated issuer, membership refresh and control-plane paths. Observe source lag, clock disagreement, the lifetime of the slowest current decision and withdrawal on every active owner. A route by itself proves nothing about access.
+
+Only consider `batchPrincipalChecks` after replaying a representative distribution of simultaneous questions. Count private calls, total bytes, mean and tail wait per caller and the unchanged number of fresh decisions. Run a removal and key-retirement drill while a group is active. Verify that the remaining caller and local writer still perform their own checks. If requests stop completing, count unresolved work even after cancellation. Isolate the transport before reusing physical capacity. Keep the individual port available to subsequent requests during rollback. Never resubmit an uncertain application command as part of a transport rollback.
 
 ## Roll out a grouping
 

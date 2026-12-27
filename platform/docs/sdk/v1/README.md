@@ -1,10 +1,10 @@
 # Admetos application SDK
 
-**Architecture v1.12 · SDK preview 0.9.0 · 27 December 2026**
+**Architecture v1.13 · SDK preview 0.9.0 · 27 December 2026**
 
 An app owns a product decision, its records and its tools. Admetos supplies the workspace, identities, installation, gateway, policy, shared object names and event bus. A person and an authorized agent can use the same tool. Each uses their own identity and permissions.
 
-**Start with [Job Desk](first-read.md)** for one tool on existing product data. A person or an enrolled agent asks about one job. Check the product's current permission, read the exact record and return its state and version. **Use [Field Notes](quickstart.md)** for a new application. This installable example defines three typed tools, uses a test issuer, handles an interrupted save and checks delivery across restarts. `npm run demo:web` signs in two browsers and ends their access. `npm run demo:agent` exercises a model proposal, trusted review, a separate workspace approval and recovery after a lost reply. `npm run demo:graph` uses a task from another app to draft a note. `npm run demo:worker` counts task completions across interrupted deliveries. `npm run test:owners` exercises a two-file split, optional receipt retirement and a transfer to a new workspace. `npm run test:ranges` separates two workspaces at the same home, then reunites the writers and checks all receipts. Use `npm run dev` to try calls interactively. The same contract runs through the real in-process Accounts, MCP and Events services. The starter uses a shared notebook to make ownership, concurrency and recovery visible.
+**Start with [Job Desk](first-read.md)** for one tool on existing product data. A person or an enrolled agent asks about one job. Check the product's current permission, read the exact record and return its state and version. **Use [Field Notes](quickstart.md)** for a new application. This installable example defines three typed tools, uses a test issuer, handles an interrupted save and checks delivery across restarts. `npm run demo:web` signs in two browsers and ends their access. `npm run demo:agent` exercises a model proposal, trusted review, a separate workspace approval and recovery after a lost reply. `npm run demo:graph` uses a task from another app to draft a note. `npm run demo:worker` counts task completions across interrupted deliveries. `npm run demo:inbox` recovers a received message after a lost acknowledgment. `npm run test:owners` exercises a two-file split, optional receipt retirement and a transfer to a new workspace. `npm run test:ranges` separates two workspaces at the same home, then reunites the writers and checks all receipts. Use `npm run dev` to try calls interactively. The same contract runs through the real in-process Accounts, MCP and Events services. The starter uses a shared notebook to make ownership, concurrency and recovery visible.
 
 | If you need to… | Open |
 |---|---|
@@ -19,6 +19,7 @@ An app owns a product decision, its records and its tools. Admetos supplies the 
 | Take product data to a new workspace | [Move product records](portability.md) · [Reproduce the file checks](range-checks.md) |
 | Find an installed tool or check a reviewed agent workflow | [Workspace discovery](discovery.md) |
 | Implement the protocol in another runtime | [Application protocol](protocol.md) · [MCP revisions](mcp.md) · [API inventory](api.json) |
+| Decide where to check a person or an agent | [Place membership checks](directory.md) |
 | Size a deployment or change its grouping | [Geometry and capacity](geometry.md) · [Gate demand](demand.md) · [Capacity over time](history.md) · [Fleet budgets](fleet.md) · [Ordered ranges](ranges.md) · [Physical owners](owners.md) · [Return to fewer writers](contraction.md) |
 | Check an uncertain save or plan a pilot | [Measure a running app](metrics.md) · [Operations](operations.md) |
 | Understand what was reused and why | [Research and design decisions](research.md) · [ADR 0079](../../adr/0079-application-sdk.md) |
@@ -58,6 +59,8 @@ Choose the smallest record that needs a single order. A profile, invoice, note o
 
 The compiled SDK placed **one billion synthetic profiles** in a single workspace across 4,096 groups. The busiest group held 245,818, about 0.69% over the mean. Three SDK runs on two Node versions agreed with an independent implementation. A weighted case needed 1,394 extra splits under its chosen ceiling. A joint review based on 4,096 range reports met both a profile ceiling and an activity ceiling in 6,501 groups.
 
+A second census assigned a billion distinct synthetic workspace labels, one per profile. Under the [example gate limits](demand.md), total work fits 1,000 gates while the busiest cell needs 1,009. The [membership comparison](directory.md) measures a different cost. A well-balanced writer can still need a remote permission check on nearly every read.
+
 Prefix groups stop at one home. A private [ordered partition](ranges.md) can distinguish exact records there. In the same census, an operator with 4,096 positions could cap the busiest at 244,141 records. A separate test used the 104 records at the fullest home to exercise seven real SQLite subdivisions, preserving every receipt across the move. [The evidence](verification.md) separates this address census from local SQLite performance, service capacity and production assumptions.
 
 ## What ships
@@ -77,7 +80,7 @@ The three npm packages and the Python caller share one preview version. JavaScri
 | `@admetos/sdk/agent` | `openAgentTurn` for a bounded host and `openModelTurn` for selected model inputs and outputs. Both require a verified agent and host review. `resumeAgentChange` is a separate host method for an already held edit. |
 | `@admetos/sdk/web` | Short person sessions, current installation and membership checks, same-origin form changes and Accounts logout |
 | `@admetos/sdk/signin` | Confidential web authorization code flow, PKCE, browser binding and token verification |
-| `@admetos/sdk/lifecycle` | Installation lifetimes, bounded installation observations, optional partitioned membership, explicit enrollment and verified withdrawal |
+| `@admetos/sdk/lifecycle` | Installation lifetimes, bounded installation observations, optional partitioned membership, independent [private queries](directory.md), explicit enrollment and verified withdrawal |
 | `@admetos/sdk/geometry` · `/capacity` | Fixed home, changeable prefix groups, local admission and offline refinement advice |
 | `@admetos/sdk/metrics` | Separate responses from live reservations, compare private pressure by prefix and produce a bounded OTLP collection |
 | `@admetos/sdk/fleet` | Size a fresh batch on identical gates, review rolling peaks, plan an exclusive handoff through an intermediate cut, bind and retire one local gate |

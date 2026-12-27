@@ -1,6 +1,6 @@
 # 0079 Application SDK, ordered records and stable placement
 
-**Proposed on 26 December 2026.** Amended 27 December. Design [v1.12](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
+**Proposed on 26 December 2026.** Amended 27 December. Design [v1.13](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
 
 ## Context
 
@@ -52,6 +52,8 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 30. **Check whether a batch can fit as well as whether a fleet is safe.** On identical processes and one fixed cut, compute the minimum [gate count](../sdk/v1/demand.md) for unassigned simultaneous requests. Construct an integer allocation for private rehearsals. Leave live admission, outstanding reservations, instance inventory and ownership unchanged.
 
 31. **Distinguish a caller's view from a product's inventory.** Use an optional, private [catalog review](../sdk/v1/adoption.md) before a full SDK build exists. Compare request and result directions separately. Keep missing schemas unresolved, preserve hidden names as unobserved and confirm actual behavior in product tests.
+
+32. **Group private requests without sharing permissions.** At an authenticated [directory boundary](../sdk/v1/directory.md), retain one enrollment and one fresh decision per question. An optional v1 batch can save transport calls when repeated principals are active together. Keep full keys, grant matching and transaction checks. Every live or outstanding question still consumes a position through physical completion.
 
 ## Alternatives considered
 

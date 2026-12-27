@@ -133,6 +133,14 @@ Read `apps/{drive,cards,messaging,research}/src/mcp.ts`, `apps/candor/src/tools.
 
 The [catalog review](adoption.md) takes an explicit coverage statement and keeps the raw request and result questions independent. Every one of the 53 existing product descriptors in the broadest tested lists lacked a success schema. A code generator would have to guess or silently weaken the caller's expectations. For example, two old clients may send the same request but one reads only `"open"` while the other reads both `"open"` and `"closed"`. They see the same listing. Introducing `"closed"` can break one. A [finite check](verification.md) found both outcomes under identical public observations. Require the product owner to supply evidence about the old reader.
 
+### What does a private membership check cost?
+
+The directory already binds a question to a fresh nonce, the verified person or agent, the installation and the individual request. The record's home ignores those fields so a change and a read arrive at the same writer regardless of who acts. A fleet plan that balances the number of records cannot predict how often their permissions also live there.
+
+We tested three ideas with [fixed workloads and alternative designs](experiments.md). Pairing each directory group with one record group helped little in the broadest replay. The best 4,096-position assignment kept 652,556 of two billion synthetic reads on the same machine. A shared request to one authenticated destination can help with many overlapping checks for one agent. But the same two-millisecond timer added delay for five people. Waiting for just one microtask failed to collect any of the independently verified application calls in this trial.
+
+The [optional transport](directory.md) therefore leaves the old port in place. It charges each question, including abandoned work, until the corresponding transport settles. Actors retain separate outcomes. A single shared stop should not deny an independent caller. Losing a private reply should never prompt a second write. A release of the same stable names without these lifetime rules would give a materially different contract.
+
 ## External references and choices
 
 The sources below informed the profile. Conformance is measured against Admetos' own executable contracts. Using a design principle does not imply certification by its author.

@@ -89,6 +89,30 @@ node checks/sdk-range-shrink.mjs field-notes "$dir/growth" --chain --check "$ev/
 python3 -IBS checks/sdk-range-shrink.py --inputs "$dir/growth" --check "$ev/contraction-million-independent.json"
 ```
 
+## Place principals beside records
+
+The first check uses the installed SDK. The second independently builds counts, checks the contact matrix and proves a one-to-one assignment at each of five depths. Use a little-endian host, a C++17 compiler, Python 3.12 and enough temporary space for four arrays of 16,777,216 four-byte integers and the assignment inputs. Allow 1 GiB of temporary storage and at least 1 GiB of available memory even for the five-profile case. The program keeps the same cut for every sample.
+
+```sh
+node checks/sdk-locality.mjs field-notes 5 > contacts.json
+python3 -IBS checks/sdk-locality.py five --installed contacts.json \
+  --check architecture/evidence/locality-five-independent.json
+```
+
+Use `1000000` and `million`, or `1000000000` and `billion`, in **all** corresponding positions. The billion run places one billion profiles, one billion people and ten million distinct agents. It can take hours. To avoid re-running placement when checking a second installation, keep the output of the independent counter locally and reuse it.
+
+```sh
+c++ -std=c++17 -O3 checks/geometry-crosscheck.cpp -o counter
+./counter --locality --million > million.bin
+node checks/sdk-locality.mjs field-notes 1000000 > million.json
+python3 -IBS checks/sdk-locality.py million --counts million.bin \
+  --installed million.json --check architecture/evidence/locality-million-independent.json
+```
+
+The raw file holds four consecutive tables of unsigned 32-bit counts. Verify the population, the two principal-home histograms and both contact matrices, including their empty positions. The result reports the digest of each assignment and its prices. It verifies the optimal score against an independent enumeration on 533 small inputs and checks three corrupted certificates. The [placement guide](directory.md) explains which costs a placement can change.
+
+Run `node checks/sdk-directory-waves.mjs field-notes` for the separate same-wave bounds. These use `demo`, one through 4,096 workspaces and at most 256 questions in each wave. The [private transport comparison](kit.md) uses the installed application's actual id, checks permissions and permits a wait between arrivals. Grouping can reduce envelope count without moving either owner.
+
 ## Inspect a discrepancy
 
 Check the installation, [public declarations](api.json), population, workload, ordering, snapshot and source digests before looking at time or memory. Compare `histogram` first, then the hot-rank digest or dense byte digest. Compare the counts at the original boundaries and the unit budget. Finally compare the selected loads, rank neighbors, key boundaries, rejected threshold and copy schedule. The compact digest for a window covers the numeric loads, rank marks, concrete cuts and first failed trial in that order.

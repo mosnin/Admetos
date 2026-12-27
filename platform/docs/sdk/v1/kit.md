@@ -1,6 +1,6 @@
 # Admetos application developer kit
 
-Preview 0.9.0 · Architecture v1.12 · 27 December 2026
+Preview 0.9.0 · Architecture v1.13 · 27 December 2026
 
 Use Node 22.24 or Node 24 and npm. Start in the extracted directory. Verify the files before editing them. Both projects work offline.
 
@@ -73,6 +73,17 @@ python3 -IBS checks/sdk-demand.py --check assignments.json
 ```
 
 Omit `--small` for the full assignment check, including 150,000 actual local gate reservations, an even cycle of 65,536 input rows and a billion units represented by 100 counts. For the separate one-row-per-workspace check, use a little-endian machine with a C++17 compiler. Run `node checks/sdk-demand-population.mjs field-notes > census.json` followed by `python3 -IBS checks/sdk-demand-population.py census.json`. The default is one million workspaces. To request a billion, add `--billion` to both commands. Allow hours for that full scan. No real tenant, server or gateway is created.
+
+## Compare membership placements
+
+Use [the directory guide](directory.md) to decide whether one owner, a private check per request or grouping fits the product. After building Field Notes run the small transport and compare its checks, body lengths and lower bounds independently.
+
+```sh
+node checks/sdk-directory-batches.mjs field-notes --small > calls.json
+python3 -IBS checks/sdk-directory-evidence.py --check calls.json
+```
+
+Omit `--small` for all 180 measurements on the current runtime. Run `python3 -IBS checks/sdk-directory-evidence.py` to check both archived runtime reports. For the independent contact calculation, see [Replay the placement decisions](range-checks.md).
 
 ## Compare an existing product
 
