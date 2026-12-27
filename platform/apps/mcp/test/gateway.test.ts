@@ -20,6 +20,8 @@ import {
   PENDING_APPROVAL_META,
   RECEIPT_ID_HEADER,
   PendingApproval,
+  RecordHold,
+  recordHoldBinding,
   TOKEN_EXCHANGE_GRANT,
   MCP_ACCESS_KEY_CLIENT,
   MCP_ACCESS_KEY_GRANT,
@@ -1278,6 +1280,90 @@ describe("the approval waitpoint (ADR 0026)", () => {
     expect(recheck.action.argumentsHash).toBe(pending.argumentsHash);
     expect(h.approvals.reports).toEqual([{ handle: id, outcome: expect.objectContaining({ outcome: "executed", resultHash: expect.stringMatching(/^sha256:/) }) }]);
     expect(h.logs.map((l) => l.event)).toEqual(expect.arrayContaining(["mcp.call_held", "mcp.held_call_ran"]));
+  });
+
+  async function holdRecord() {
+    h.catalog[0]!.tools = [{ name: "create_task", effect: "write", target: { argument: "task" } }];
+    h.policy.decide = memoryPolicy({ rule: () => ({
+      decision: "require_approval", reasons: [{ code: "policy.requires_approval" }],
+    }) }).decide;
+    const agent = await agentToken();
+    const key = "approval-operation-99";
+    const result = await h.rpc(agent, "tools/call", {
+      name: "operate_create_task", arguments: { task: TASK, title: "Private payload" },
+      _meta: { "com.admetos/idempotency-key": key },
+    });
+    const pending = PendingApproval.parse(result.json.result!.structuredContent);
+    const { id, expiresAt, url } = pending.approval!;
+    const read = (token = agent, method = "GET") => h.gateway.fetch(new Request(url + "/record", {
+      method, headers: { authorization: `Bearer ${token}` },
+    }));
+    const binding = await recordHoldBinding({
+      id, expiresAt, idempotencyKey: key, subject: TASK, orgId: ACME.id, tool: "create_task",
+      principal: { kind: "agent", id: AGENT.id }, argumentsHash: pending.argumentsHash,
+    });
+    const view = (status: RecordHold["status"]) => ({ holdVersion: 1, id, expiresAt, status, binding });
+    return { agent, id, read, view, url, key };
+  }
+
+  it("observes an approved record with no claim and never reads status from a kept answer", async () => {
+    const { id, read, view, agent, url, key } = await holdRecord();
+    const first = await read();
+    expect(first.headers.get("cache-control")).toBe("no-store");
+    expect(await first.json()).toEqual(view("pending"));
+    expect((await read(await personToken())).status).toBe(404);
+    expect((await read(agent, "POST")).status).toBe(405);
+    expect((await h.gateway.fetch(new Request(url + "/record"))).status).toBe(401);
+    h.approvals.vote(id, person("usr_bob00001", "admin"));
+    expect(await (await read()).json()).toEqual(view("approved"));
+    expect(appCalls()).toHaveLength(0);
+    expect(h.waitpoints.calls.get(id)?.status).toBe("held");
+    expect(h.approvals.reports).toHaveLength(0);
+    await follow(agent, id);
+    expect(appCalls()).toHaveLength(1);
+    const held = h.waitpoints.calls.get(id)!;
+    expect(held.status).toBe("ran");
+    held.result = { content: [], structuredContent: { ...view("approved"), debug: key } };
+    const final = await read();
+    expect(await final.json()).toEqual(view("finished"));
+    expect(appCalls()).toHaveLength(1);
+    expect(h.approvals.reports).toHaveLength(1);
+    expect(JSON.stringify(h.logs)).not.toContain(key);
+  });
+
+  it("keeps an unverified, late, denied or running decision out of the ready set", async () => {
+    const { id, read, view } = await holdRecord();
+    const saved = h.approvals.state;
+    h.approvals.state = async () => { throw new Error("unreachable"); };
+    expect(await (await read()).json()).toEqual(view("unavailable"));
+    const current = (await saved(ACME.id, id))!;
+    for (const other of [{ handle: "apr_" + "z".repeat(26) }, { orgId: "org_other" },
+      { argumentsHash: "sha256:" + "a".repeat(64) }, { expiresAt: "2030-01-01T00:00:00.000Z" }]) {
+      h.approvals.state = async () => ({ ...current, ...other, status: "approved" as const });
+      expect(await (await read()).json()).toEqual(view("unavailable"));
+    }
+    h.approvals.state = saved;
+    h.approvals.vote(id, { ...person("usr_bob00002", "admin"), decision: "deny" });
+    expect(await (await read()).json()).toEqual(view("denied"));
+    h.advance(86_400_001);
+    expect(await (await read()).json()).toEqual(view("expired"));
+    const held = h.waitpoints.calls.get(id)!;
+    expect(held.status).toBe("held");
+    held.status = "running";
+    held.runningSince = 0;
+    expect(await (await read()).json()).toEqual(view("running"));
+    expect(held.status).toBe("running");
+    expect(h.approvals.reports).toHaveLength(0);
+    expect(appCalls()).toHaveLength(0);
+  });
+
+  it("withholds a status binding for calls outside the record profile", async () => {
+    const { pending, agent } = await heldCall();
+    const answer = await h.gateway.fetch(new Request(pending.approval!.url + "/record", {
+      headers: { authorization: `Bearer ${agent}` },
+    }));
+    expect(answer.status).toBe(404);
+    expect(appCalls()).toHaveLength(0);
   });
 
   it("preserves the original operation key through approval and ignores metadata on a follow", async () => {

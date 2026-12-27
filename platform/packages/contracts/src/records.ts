@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { ApprovalHandle } from "./approvals.js";
 import { OPERATION_KEY_PATTERN_SOURCE } from "./placement.js";
 import { CellLayout } from "./geometry.js";
 import { AgentId, AppId, Slug } from "./ids.js";
@@ -99,6 +100,32 @@ export const RecordReceipt = z.strictObject({
   eventId: z.string().min(8).max(128).optional(),
 });
 export type RecordReceipt = z.infer<typeof RecordReceipt>;
+
+/** A gateway observation, without votes, tool output or any authorization to run. */
+export const RecordHold = z.strictObject({
+  holdVersion: z.literal(1),
+  id: ApprovalHandle,
+  expiresAt: z.string().datetime(),
+  binding: Sha256Ref,
+  status: z.enum(["pending", "approved", "running", "finished", "denied", "expired", "closed", "unavailable"]),
+});
+export type RecordHold = z.infer<typeof RecordHold>;
+
+const HoldFields = RecordReceipt.pick({
+  orgId: true, principal: true, subject: true, tool: true, argumentsHash: true,
+}).extend({
+  id: ApprovalHandle, expiresAt: RecordHold.shape.expiresAt, idempotencyKey: OperationKey,
+});
+
+/**
+ * Correlate a held record tool with the caller's operation, including a key
+ * supplied only through metadata. The expected version is checked separately
+ * against the caller's intention and the app receipt. This is not a signature.
+ */
+export async function recordHoldBinding(fields: z.input<typeof HoldFields>): Promise<string> {
+  const checked = HoldFields.parse(fields);
+  return argumentsHash({ protocol: "admetos.record.hold.v1", ...checked });
+}
 
 /**
  * A reserved record-operation key spelling. The holder can neither bypass

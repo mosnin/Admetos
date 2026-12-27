@@ -69,6 +69,14 @@ def verify(path=FIXTURES, schemas=ROOT / "schemas"):
     require(page["protocol"] == "admetos.mcp.catalog.v1" and observation["appId"] == page["appId"] and
             [tool["name"] for tool in page["tools"]] == sorted(set(observation["names"])) == observation["names"] and
             observation["digest"] == "sha256:" + sha256(encoded).hexdigest(), "catalog page binding")
+    pending = by_name["status of an exact pending operation"]
+    held = next(row["value"] for row in data["json"] if row["name"] == "held record binding")
+    encoded = json.dumps(held, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    require(held["protocol"] == "admetos.record.hold.v1" and
+            all(held[k] == pending[k] for k in ("id", "expiresAt")) and
+            all(held[k] == by_name["committed record after restart"][k]
+                for k in ("orgId", "subject", "principal", "tool", "argumentsHash")) and
+            pending["binding"] == "sha256:" + sha256(encoded).hexdigest(), "held record binding")
     position = next(row["value"] for row in data["json"] if row["name"] == "prepared position")
     encoded = json.dumps(position, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     require(position["protocol"] == "admetos.record.position.v1" and

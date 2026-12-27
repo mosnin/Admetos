@@ -11,6 +11,9 @@ import {
   isMcpAccessKey,
   acceptableOrigin,
   ApprovalHandle,
+  parseUrn,
+  RecordHold,
+  recordHoldBinding,
   COMPENSATION_META,
   JOURNAL_META,
   changedFields,
@@ -1139,6 +1142,16 @@ export function createGateway(deps: GatewayDeps) {
 
   // ---- following a held call ----------------------------------------------
 
+  function sameCaller(held: HeldCall, caller: Caller, handle: string): boolean {
+    return held.handle === handle && held.orgId === caller.org.id && held.principal.kind === caller.kind &&
+      held.principal.sub === caller.sub && held.principal.id === policyPrincipal(caller).id;
+  }
+
+  function sameDecision(held: HeldCall, state: ApprovalState): boolean {
+    return state.handle === held.handle && state.orgId === held.orgId &&
+      state.argumentsHash === held.argumentsHash;
+  }
+
   /**
    * Where a held call stands, and the one place it runs. Only the principal
    * that asked may follow it. A held call runs only when Govern says its
@@ -1159,7 +1172,7 @@ export function createGateway(deps: GatewayDeps) {
       return fail("Held calls are unavailable right now. Nothing was run; try again shortly.");
     }
     // Someone else's handle reads exactly like one that does not exist.
-    if (!held || held.orgId !== caller.org.id || held.principal.sub !== caller.sub) return fail(`No held call is named ${handle}.`);
+    if (!held || !sameCaller(held, caller, handle)) return fail(`No held call is named ${handle}.`);
     const base = { org: held.orgId, app: held.app, tool: held.tool, principal: held.principal.kind, handle, traceId: held.traceId };
     setSpanAttributes({ "admetos.app": held.app });
 
@@ -1188,7 +1201,7 @@ export function createGateway(deps: GatewayDeps) {
       return heldView(held, "pending", "Govern could not be reached; nothing was run. Try again shortly.");
     }
     if (!state) return heldView(await end(held, "unknown"));
-    if (state.argumentsHash !== held.argumentsHash) return heldView(await end(held, "mismatch"));
+    if (!sameDecision(held, state)) return heldView(await end(held, "mismatch"));
     if (state.status === "pending") return heldView(held, "pending", undefined, state);
     if (state.status !== "approved") {
       const r = await endHeld(held, state.status === "denied" ? "denied" : state.status === "expired" ? "expired" : "ended");
@@ -1957,8 +1970,46 @@ export function createGateway(deps: GatewayDeps) {
     return undefined;
   }
 
-  /** `GET /<slug>/approvals/<handle>`: where a held call stands, for the principal that asked. Never runs it. */
-  async function handleApproval(req: Request, slug: string, handle: string): Promise<Response> {
+  /**
+   * The record view is only a read. Never use heldView here, since a kept
+   * reply (including an app object that looks like a status) may replace it.
+   * No claim, vote, report, timeout settlement or downstream call on this path.
+   */
+  async function recordObservation(caller: Caller, handle: string): Promise<Response> {
+    const headers = { "cache-control": "no-store" };
+    const missing = () => Response.json({ error: "not_found" }, { headers, status: 404 });
+    if (!deps.waitpoints || !deps.approvals || !ApprovalHandle.safeParse(handle).success) return missing();
+    const held = await deps.waitpoints.get(handle).catch(() => null);
+    if (held === null) return Response.json({ error: "unavailable" }, { headers, status: 503 });
+    if (!held || !sameCaller(held, caller, handle)) return missing();
+    const { action, context } = held.request;
+    const { idempotencyKey, argumentsHash, expiresAt, orgId, tool } = held;
+    if (!idempotencyKey || !action.target || parseUrn(action.target)?.app !== held.app ||
+        action.app !== held.app || action.tool !== tool || action.argumentsHash !== argumentsHash ||
+        !action.declared || action.effect !== "write" || action.irreversible || context.compensates) return missing();
+    const binding = await recordHoldBinding({
+      id: handle, expiresAt, idempotencyKey, orgId, tool, argumentsHash, subject: action.target,
+      principal: { kind: held.principal.kind, id: held.principal.id },
+    });
+    let status: RecordHold["status"];
+    if (held.status === "ran" || held.status === "failed") status = "finished";
+    else if (held.status === "running") status = "running";
+    else if (held.status === "ended") {
+      status = held.reason === "expired" || held.reason === "denied" ? held.reason : "closed";
+    } else if (now() >= Date.parse(expiresAt)) status = "expired";
+    else {
+      const state = await deps.approvals.state(orgId, handle, AbortSignal.timeout(t.approvals)).catch(() => null);
+      if (!state || !sameDecision(held, state) || Date.parse(state.expiresAt) !== Date.parse(expiresAt)) status = "unavailable";
+      else if (now() >= Date.parse(expiresAt)) status = "expired";
+      else if (state.status === "approved" || state.status === "pending" ||
+               state.status === "expired" || state.status === "denied") status = state.status;
+      else status = "closed";
+    }
+    return Response.json(RecordHold.parse({ holdVersion: 1, id: handle, expiresAt, binding, status }), { headers });
+  }
+
+  /** `GET /<slug>/approvals/<handle>` and its status-only `/record` projection. */
+  async function handleApproval(req: Request, slug: string, handle: string, record = false): Promise<Response> {
     if (req.method !== "GET") return unauthenticated(req, () => new Response(null, { status: 405, headers: { allow: "GET" } }));
     const presented = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1];
     if (!presented) return unauthenticated(req, () => challenge(slug, 401));
@@ -1973,6 +2024,7 @@ export function createGateway(deps: GatewayDeps) {
     const refused = await limited(caller, "list", null);
     if (refused) return refused;
     if (caller.org.slug !== slug) return challenge(slug, 403, "invalid_token", "this address belongs to another organization");
+    if (record) return recordObservation(caller, handle);
     const view = await followApproval(caller, bearer, { id: handle }, false);
     if (!view.structuredContent) return Response.json({ error: "not_found", error_description: view.content[0]?.text }, { status: 404, headers: { "cache-control": "no-store" } });
     return Response.json(view.structuredContent, { headers: { "cache-control": "no-store" } });
@@ -1981,7 +2033,10 @@ export function createGateway(deps: GatewayDeps) {
   async function route(req: Request): Promise<Response> {
     const url = new URL(req.url);
     const segments = url.pathname.split("/").filter(Boolean);
-    if (segments.length === 3 && segments[1] === "approvals" && Slug.safeParse(segments[0]).success) return handleApproval(req, segments[0]!, segments[2]!);
+    if (segments[1] === "approvals" && Slug.safeParse(segments[0]).success) {
+      if (segments.length === 3) return handleApproval(req, segments[0]!, segments[2]!);
+      if (segments.length === 4 && segments[3] === "record") return handleApproval(req, segments[0]!, segments[2]!, true);
+    }
     const prm = /^\/\.well-known\/oauth-protected-resource\/(.+)$/.exec(url.pathname);
     if (prm && req.method === "GET") {
       const at = address(prm[1]!.split("/"));
