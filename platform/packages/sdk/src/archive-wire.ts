@@ -143,17 +143,22 @@ function productRow(value: unknown, defs: Collection, line: number) {
   throw new ArchiveError("record", line);
 }
 
-/** Shared accounting. A consumer may only stage a validated row inside a private transaction. */
-function sequence(defs: Collection, input: RecordInventory, gate: Review, expected?: RecordArchive) {
-  const inventory = copied(input, v => RecordInventory.parse(v));
-  const left = new Map(inventory.kinds.map(k => [k.kind, { live: k.live, deleted: k.deleted }]));
-  requireArchive(inventory.appId === defs.id && defs.kinds.size === left.size, "inventory");
+export function recordCount(defs: Collection, inventory: RecordInventory) {
+  requireArchive(inventory.appId === defs.id && defs.kinds.size === inventory.kinds.length, "inventory");
   let remaining = 0;
   for (const k of inventory.kinds) {
     const local = defs.kinds.get(k.kind);
     requireArchive(local && local.is === k.is && local.schemaVersion === k.schemaVersion, "inventory");
     remaining += k.live + k.deleted;
   }
+  return remaining;
+}
+
+/** Shared accounting. A consumer may only stage a validated row inside a private transaction. */
+function sequence(defs: Collection, input: RecordInventory, gate: Review, expected?: RecordArchive) {
+  const inventory = copied(input, v => RecordInventory.parse(v));
+  const left = new Map(inventory.kinds.map(k => [k.kind, { live: k.live, deleted: k.deleted }]));
+  let remaining = recordCount(defs, inventory);
   const ceiling = expected?.bytes ?? gate.maxBytes;
   requireArchive(ceiling <= gate.maxBytes && remaining <= gate.maxRecords, "limit");
   const header = encoded(inventory, 1);
@@ -270,4 +275,38 @@ export function consume(defs: Collection, expected: RecordArchive, source: Itera
     stage?.(row, stored);
   }
   return seq.finish();
+}
+
+/** Establish independent totals before the first byte is written. Source rows are checked SQLite records. */
+export function measure(defs: Collection, identity: Pick<RecordInventory, "orgId" | "snapshotId">,
+                        source: Iterable<ArchiveSourceRecord>, gate: Review) {
+  const inventory = RecordInventory.parse({
+    archiveVersion: 1, appId: defs.id, orgId: identity.orgId, snapshotId: identity.snapshotId,
+    kinds: [...defs.kinds.keys()].sort().map(k => {
+      const { kind, is, schemaVersion } = defs.kinds.get(k)!;
+      return { kind, is, schemaVersion, live: 0, deleted: 0 };
+    }),
+  });
+  const counts = new Map(inventory.kinds.map(k => [k.kind, k]));
+  const hash = createHash("sha256");
+  let previous = "", bytes = 0, line = 1;
+  gate.permitted();
+  for (const { orgId, subject, schemaVersion, value, version } of source) {
+    gate.active();
+    requireArchive(line <= gate.maxRecords, "limit", line + 1);
+    const { row, def } = productRow({ subject, version, value }, defs, ++line);
+    requireArchive(inventory.orgId === orgId && def.schemaVersion === schemaVersion, "source", line);
+    requireArchive(subject > previous, "order", line);
+    previous = subject;
+    counts.get(def.kind)![row.value === null ? "deleted" : "live"]++;
+    const chunk = encoded(row, line);
+    requireArchive(chunk.length <= gate.maxBytes - bytes, "limit", line);
+    gate.permitted(row, line);
+    bytes += chunk.length;
+    hash.update(chunk);
+  }
+  const size = encoded(inventory, 1).length;
+  requireArchive(size <= gate.maxBytes - bytes, "limit");
+  gate.permitted();
+  return freezeJson({ inventory, bytes: bytes + size, recordsDigest: "sha256:" + hash.digest("hex") });
 }

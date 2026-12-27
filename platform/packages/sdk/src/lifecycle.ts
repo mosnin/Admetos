@@ -1,4 +1,4 @@
-import { Installation, Membership } from "./local-rows.js";
+import { Installation, Membership, installationActive } from "./local-rows.js";
 import * as z from "zod";
 import {
   ACCOUNTS_EVENT_TYPES as types, AgentId, AgentRevokedData, GrantRevision, InstallationRemovedData, InstallationSnapshot,
@@ -63,9 +63,7 @@ export function lifecycle(app: Application) {
   }
 
   function active(tx: StoreReader, orgId: string): InstallationState | null {
-    const value = state(tx, orgId);
-    return value?.status === "active" && (!value.copy || (value.copy.observedAt <= Date.now() && value.copy.expiresAt > Date.now()))
-      ? value : null;
+    return installationActive(state(tx, orgId));
   }
 
   function grant(tx: StoreReader, orgId: string, scope?: Scope): GrantRevision | null {

@@ -4,7 +4,7 @@ import { HOME_BITS, homeOf, type RecordAddress } from "./geometry.js";
 import { inside, type WriterBinding } from "./owner-range.js";
 import { compare, type RangeBoundary } from "./range-order.js";
 import { retirementQueue } from "./retirement.js";
-import { Installation, Membership, Operation, Retirement, Stored, ViewPosition } from "./local-rows.js";
+import { ImportWitness, Installation, Membership, Operation, Retirement, Stored, ViewPosition } from "./local-rows.js";
 import { deadQueue, pendingQueue, type QueueEntry } from "./queue.js";
 import { storeKey, type Schedule, type Transaction } from "./storage.js";
 
@@ -97,6 +97,11 @@ export function classify(
       }
       return side(b, event.subject);
     }
+    case "record-import":
+      requireRow(a === appId && length === 5);
+      at();
+      if (value !== undefined) ImportWitness.parse(JSON.parse(value));
+      return "shared";
     case "installation":
       requireRow(a === appId && length === 5);
       if (value !== undefined) Installation.parse(JSON.parse(value));
