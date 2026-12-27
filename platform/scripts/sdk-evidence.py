@@ -684,6 +684,87 @@ def discovery():
                        for o in observations if o["size"] == final["size"]})
 
 
+def registration():
+    sizes = (1, 63, 64, 65, 99, 100, 101, 256, 4096, 256)
+    results = {}
+    for control in (True, False):
+        samples = load("registration-control" if control else "registration")
+        rows = samples["observations"]
+        check(samples["experiment"] == 1 and tuple(r["size"] for r in rows) == sizes, "release fixtures")
+        for index, (n, row) in enumerate(zip(sizes, rows)):
+            notices = min(n, 100) if control else n
+            distinct = n if index == len(rows)-1 else min(6, n)
+            work = 18 + notices if control else 41 if distinct == 256 else 21
+            check(row == dict(size=n, policies=distinct, statements=work, unchanged=17, notices=notices,
+                              missing=n-notices, extra=0, duplicate=0, wrong=0), "registration audit")
+        results["control" if control else "current"] = dict(shared=rows[-2], diverse=rows[-1])
+    return results
+
+
+def publication():
+    sizes = dict(empty=0, one=1, oneOther=1, six=4096, common=65536, commonOther=65536,
+                 wide=4096, skew=4096, unique256=256, unique1024=1024, unique4096=4096, uniqueWide=4096)
+    cases = [(name, auto) for name in sizes for auto in
+             ((True, False) if name == "wide" or name.startswith("unique") else (True,))]
+    named = dict(sort="bab1146", distinct="74e96b4", keyed="3e8a7c2", reuse="c76528e")
+    data = load("publication")
+    rows = data.pop("observations")
+    check(data.pop("order") == [list(named), list(reversed(named))] and data.pop("versions") == named,
+          "publication orders")
+    check(data == dict(experiment=1, sqlite="3.53.1", architecture="x86_64", database="DELETE/FULL",
+                       tempStore="memory", cacheKiB=4096), "capture environment")
+    check([(r["case"], r["automaticIndex"]) for r in rows] == cases, "capture cases")
+    old = load("publication-control")
+    controls = old.pop("observations")
+    check(data == old and len(controls) == 15, "early publication control")
+    selected = {}
+    for row in rows:
+        name, auto = row["case"], row["automaticIndex"]
+        n = sizes[name]
+        check(row["pageSize"] == 4096 and row["active"] == row["checked"] == n and row["removed"] == 1
+              and row["unrelated"] == (65536 if name.endswith("Other") else 0), "audience")
+        weights = Counter(i if name.startswith("unique") else i % 6 if name == "six"
+                          else (1 + i // 8 % 31 if i % 8 == 0 else 0) if name == "skew" else 0 for i in range(n))
+        bins = Counter()
+        for count in weights.values():
+            full, rest = divmod(count, 256)
+            if full:
+                bins["256"] += full
+            if rest:
+                bins[str(rest)] += 1
+        check(len(weights) == row["distinct"] and row["groupSizes"] == bins and
+              row["memberBytes"] == 32 * n + sum(bins.values()) and
+              0 <= row["capturedPinBytes"] <= row["sourcePinBytes"] < max(1, n * 65536), "group coverage")
+        trials = row.pop("measurements")
+        check(list(trials) == list(named), "capture variants")
+        if name != "uniqueWide":
+            early = controls.pop(0)
+            check(all(early[field] == value for field, value in row.items()), "unchanged capture controls")
+        for edition, pair in trials.items():
+            check(len(pair) == 2, "capture repetitions")
+            for t in pair:
+                check(all(type(v) is int and v >= 0 for v in t.values()) and t["peakKiB"] >= t["beforeKiB"] > 0
+                      and t["wallNs"] and t["cpuNs"] and t["stepsRoundedDown"] % 1000 == 0
+                      and 0 <= t["freedBytes"] < t["databaseBytesAfter"]
+                      and 0 < t["databaseBytesBefore"] <= t["databaseBytesAfter"], "SQLite measurements")
+        if name.startswith("unique"):
+            check(max(t["stepsRoundedDown"] for t in trials["reuse"]) <= 200 * n, "distinct pin scaling")
+        if name in ("wide", "uniqueWide"):
+            check(min(t["peakKiB"] for t in trials["sort"]) > 450 * 1024
+                  and max(t["peakKiB"] for t in trials["reuse"]) < 24 * 1024, "wide capture RSS")
+        if name == "uniqueWide":
+            check(row["capturedPinBytes"] == row["sourcePinBytes"] and
+                  max(t["databaseBytesAfter"] for t in trials["reuse"]) <=
+                  min(t["databaseBytesAfter"] for t in trials["sort"]) + 4 * 1048576,
+                  "wide distinct database allocation")
+        if auto and name in ("common", "wide", "uniqueWide"):
+            selected[name] = dict(sourceBytes=row["sourcePinBytes"], capturedBytes=row["capturedPinBytes"],
+                                  groups=sum(bins.values()), **{key: {measure: max(t[measure] for t in trials[key])
+                                  for measure in ("peakKiB", "databaseBytesAfter", "stepsRoundedDown")}
+                                  for key in ("sort", "reuse")})
+    return dict(registration=registration(), engineRuns=len(cases)*len(named)*2, capture=selected)
+
+
 def compatibility(name="compatibility-discovery", additions=29, canonical=10, paths=38):
     r = load(name)
     trio = ["@admetos/" + name for name in ("contracts", "sdk", "conformance")]
@@ -757,14 +838,14 @@ def main():
     data = dict(evidenceVersion=1, placement=placement(), directory=access(), owners=owners(), delivery=delivery(),
                 handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility(),
                 pythonMcp=connectors(), jointReview=workload(), routing=routing(), retirement=retirement(), alarms=alarms(),
-                applicationReview=application_review(), fleet=fleet(), discovery=discovery())
+                applicationReview=application_review(), fleet=fleet(), discovery=discovery(), publication=publication())
     path = BASE / "summary.json"
     output = json.dumps(data, indent=2, sort_keys=True) + "\n"
     if args.check:
         check(path.read_text() == output, "summary drift")
     else:
         path.write_text(output)
-    print("Verified three SDK censuses, independent counts, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, workspace discovery, membership, physical subdivision, bundles, compatibility, two Python clients, nine delivery trials, six receipt bindings and four paired trials.")
+    print("Verified three SDK censuses, independent counts, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, workspace discovery, 136 SQLite publication runs, membership, physical subdivision, bundles, compatibility, two Python clients, nine delivery trials, six receipt bindings and four paired trials.")
 
 
 if __name__ == "__main__":

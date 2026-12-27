@@ -197,4 +197,6 @@ Return `await login.begin({ expectedOrgId })` from the login route. Choose the e
 
 Registration and installation remain separate operations. A platform operator can review the manifest at Accounts `/operator/apps`. Store the issued client secret in the backend's secret manager. A workspace owner or admin installs at `/install?app=<id>`. Obtain and validate the installation and membership data through an authorized channel before running privileged enrollment. Check the gateway catalog as a person and a permitted agent, then revoke each one and verify denial.
 
+On a later release, an error after publication can leave the new tool policy active. Check the [operator audit and recovery steps](operations.md) before resubmitting a registration or rotating a secret. A wider grant still needs separate workspace approval.
+
 The current kit is an offline preview. An external listing still needs a reviewed domain, real OAuth handling, product access rules, subscriptions, data rights, monitoring and capacity tests. Follow [the pilot checklist](operations.md).

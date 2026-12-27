@@ -276,6 +276,106 @@
     "weightedPeakAfter": 2499995,
     "weightedPeakBefore": 2905876
   },
+  "publication": {
+    "capture": {
+      "common": {
+        "capturedBytes": 17920,
+        "groups": 256,
+        "reuse": {
+          "databaseBytesAfter": 24412160,
+          "peakKiB": 22016,
+          "stepsRoundedDown": 6181000
+        },
+        "sort": {
+          "databaseBytesAfter": 24395776,
+          "peakKiB": 30976,
+          "stepsRoundedDown": 4338000
+        },
+        "sourceBytes": 4587520
+      },
+      "uniqueWide": {
+        "capturedBytes": 246713258,
+        "groups": 4096,
+        "reuse": {
+          "databaseBytesAfter": 507318272,
+          "peakKiB": 19840,
+          "stepsRoundedDown": 778000
+        },
+        "sort": {
+          "databaseBytesAfter": 504815616,
+          "peakKiB": 502272,
+          "stepsRoundedDown": 512000
+        },
+        "sourceBytes": 246713258
+      },
+      "wide": {
+        "capturedBytes": 963680,
+        "groups": 16,
+        "reuse": {
+          "databaseBytesAfter": 254164992,
+          "peakKiB": 17792,
+          "stepsRoundedDown": 386000
+        },
+        "sort": {
+          "databaseBytesAfter": 254152704,
+          "peakKiB": 500224,
+          "stepsRoundedDown": 271000
+        },
+        "sourceBytes": 246702080
+      }
+    },
+    "engineRuns": 136,
+    "registration": {
+      "control": {
+        "diverse": {
+          "duplicate": 0,
+          "extra": 0,
+          "missing": 156,
+          "notices": 100,
+          "policies": 256,
+          "size": 256,
+          "statements": 118,
+          "unchanged": 17,
+          "wrong": 0
+        },
+        "shared": {
+          "duplicate": 0,
+          "extra": 0,
+          "missing": 3996,
+          "notices": 100,
+          "policies": 6,
+          "size": 4096,
+          "statements": 118,
+          "unchanged": 17,
+          "wrong": 0
+        }
+      },
+      "current": {
+        "diverse": {
+          "duplicate": 0,
+          "extra": 0,
+          "missing": 0,
+          "notices": 256,
+          "policies": 256,
+          "size": 256,
+          "statements": 41,
+          "unchanged": 17,
+          "wrong": 0
+        },
+        "shared": {
+          "duplicate": 0,
+          "extra": 0,
+          "missing": 0,
+          "notices": 4096,
+          "policies": 6,
+          "size": 4096,
+          "statements": 21,
+          "unchanged": 17,
+          "wrong": 0
+        }
+      }
+    }
+  },
   "pythonMcp": {
     "acceptedPerClient": 1,
     "callsPerClient": 9,

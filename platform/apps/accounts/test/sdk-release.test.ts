@@ -201,7 +201,7 @@ describe("publication of the installed app policy", () => {
     env.sqlite.exec(`create trigger interrupt_rotation before update of clientSecret on oauthClient
       when new.clientSecret is not old.clientSecret
       begin select raise(abort, 'interrupted after policy update'); end;`);
-    await expect(registerThroughPage(env, product(current), { browser, rotate: true })).rejects.toThrow();
+    await expect(registerThroughPage(env, product(current), { browser, rotate: true })).rejects.toThrow(/Check the client and operator audit/);
     expect(live()).toBe(JSON.stringify(current));
     expect(env.sqlite.prepare("select count(*) from auditLog where action='operator.app_registered'").pluck().get()).toBe(1);
     expect([snapshot.registrations(), snapshot.jobs(), snapshot.notices()]).toEqual([1, 1, 0]);
@@ -224,7 +224,7 @@ describe("publication preconditions", () => {
     const before = live();
     sqlite.exec(`create trigger reject_capture before insert on toolReleaseGroup
       begin select raise(abort, 'interrupted while capturing'); end;`);
-    await expect(registerThroughPage(env, product(current), { browser })).rejects.toThrow();
+    await expect(registerThroughPage(env, product(current), { browser })).rejects.toThrow(/Registration did not finish/);
     expect(live()).toBe(before);
     expect([registrations(), groups(), notices()]).toEqual([0, 0, 0]);
     sqlite.exec("drop trigger reject_capture");

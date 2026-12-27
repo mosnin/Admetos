@@ -70,13 +70,19 @@ def rss():
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 
 
-def trial(name, auto):
+# Keep the registered alternatives addressable without putting multiple
+# versions of a migration in the regular migration directory.
+VERSIONS = dict(sort="bab1146", distinct="74e96b4", keyed="3e8a7c2", reuse="c76528e")
+MIGRATION = "0020_tool_release_audit.sql"
+
+
+def trial(name, auto, source=None):
     n, unrelated, shape = CASES[name]
     with TemporaryDirectory(prefix="admetos-release-") as folder, closing(sqlite3.connect(Path(folder) / "accounts.db")) as db:
         db.executescript("pragma foreign_keys=on; pragma journal_mode=delete; pragma synchronous=full; "
                          "pragma temp_store=memory; pragma cache_size=-4096; pragma automatic_index=" + str(auto))
         for path in sorted(MIGRATIONS.glob("*.sql")):
-            db.executescript(path.read_text())
+            db.executescript((source if source and path.name == MIGRATION else path).read_text())
         check(db.execute("select unixepoch('subsec')").fetchone()[0] is not None, "requires SQLite 3.42 or later")
         before = [{"name": "get", "effect": "read"}]
         after = before + [{"name": "save", "effect": "write"}]
@@ -152,19 +158,59 @@ def trial(name, auto):
                     stepsRoundedDown=steps, wallNs=wall, cpuNs=work, beforeKiB=baseline, peakKiB=peak)
 
 
+def combine(runs):
+    names = list(VERSIONS)
+    first = runs[0][names[0]]
+    settings = {k: v for k, v in first.items() if k != "observations"}
+    measured = ("databaseBytesBefore", "databaseBytesAfter", "freedBytes", "stepsRoundedDown",
+                "wallNs", "cpuNs", "beforeKiB", "peakKiB")
+    rows = [{k: v for k, v in item.items() if k not in measured} for item in first["observations"]]
+    cases = [dict(**item, measurements={name: [] for name in names}) for item in rows]
+    for run in runs:
+        for name, sample in run.items():
+            check({k: v for k, v in sample.items() if k != "observations"} == settings, "SQLite settings")
+            check([{k: v for k, v in item.items() if k not in measured}
+                   for item in sample["observations"]] == rows, "unequal audience and pin contents")
+            for case, sample_row in zip(cases, sample["observations"]):
+                case["measurements"][name].append({k: sample_row[k] for k in measured})
+    return dict(**settings, versions=VERSIONS, order=[list(run) for run in runs], observations=cases)
+
+
+def compare():
+    runs = []
+    with TemporaryDirectory(prefix="admetos-sql-input-") as directory:
+        source = Path(directory) / MIGRATION
+        for order in (list(VERSIONS), list(reversed(VERSIONS))):
+            run = {}
+            for name in order:
+                ref = VERSIONS[name] + ":platform/apps/accounts/migrations/" + MIGRATION
+                source.write_bytes(subprocess.check_output(["git", "show", ref], cwd=MIGRATIONS))
+                line = subprocess.check_output([sys.executable, "-IBS", __file__, "--source", str(source)])
+                run[name] = json.loads(line)
+            runs.append(run)
+    return combine(runs)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--case", choices=CASES)
     parser.add_argument("--no-index", action="store_true", help="disable SQLite automatic indexes")
+    parser.add_argument("--compare", action="store_true", help="two orders of the four retained Git revisions")
+    parser.add_argument("--source", type=Path, help="substitute a trusted local edition of migration 0020")
     args = parser.parse_args()
     check(sys.platform == "linux", "Linux ru_maxrss is required")
-    if args.case:
-        print(json.dumps(trial(args.case, int(not args.no_index))))
+    if args.compare:
+        check(not args.case and not args.source and not args.no_index, "compare requires the complete matrix")
+        print(json.dumps(compare(), indent=2))
+    elif args.case:
+        print(json.dumps(trial(args.case, int(not args.no_index), args.source)))
     else:
+        check(not args.no_index, "use --no-index with one case")
         results = []
+        edition = ["--source", str(args.source)] if args.source else []
         for name in CASES:
             for flags in ([[], ["--no-index"]] if name.startswith("unique") or name == "wide" else [[]]):
-                line = subprocess.check_output([sys.executable, "-IBS", __file__, "--case", name, *flags])
+                line = subprocess.check_output([sys.executable, "-IBS", __file__, "--case", name, *flags, *edition])
                 results.append(json.loads(line))
         print(json.dumps(dict(experiment=1, sqlite=sqlite3.sqlite_version, architecture=platform.machine(),
                               database="DELETE/FULL", tempStore="memory", cacheKiB=4096, observations=results), indent=2))
