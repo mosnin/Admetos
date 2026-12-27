@@ -23,5 +23,5 @@ cp scripts/sdk-python-types.py "$tmp/python/negative.py"
   cd "$tmp/python"
   "$py" -IB -m mypy --strict notes.py field_notes.py local.py negative.py
 )
-"$py" -IB scripts/sdk-python-cross.py "$notes"
+"$py" -IB scripts/sdk-python-cross.py "$notes" --check
 ADMETOS_AGENT_PYTHON="$py" pnpm --filter @admetos/e2e exec vitest run test/demo.test.ts -t 'passes a held edit between Python'

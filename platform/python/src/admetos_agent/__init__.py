@@ -1,5 +1,6 @@
 """Admetos agent caller. Preview APIs for a trusted application host."""
 
+from ._schema import PACKAGE_VERSION as __version__
 from ._wire import canonical, digest
 from .contract import Application
 from .errors import AdmetosError
@@ -29,6 +30,7 @@ __all__ = [
     "Source",
     "Submission",
     "VerifiedToken",
+    "__version__",
     "canonical",
     "compare",
     "digest",

@@ -17,6 +17,7 @@ async function load(name) {
 }
 const { captureAppContract, formatAppContract } = await load("@admetos/conformance/review");
 const { canonicalJson, argumentsHash } = await load("@admetos/contracts");
+const { SDK_VERSION } = await load("@admetos/sdk/app");
 const { homeOf } = await load("@admetos/sdk/geometry");
 const { commitLog, expectCommit, compareReceipt } = await load("@admetos/sdk/records");
 const { sqliteStore } = await load("@admetos/sdk/storage");
@@ -52,7 +53,7 @@ async function vectors() {
   const catalog = notes.catalog.map((tool) => ({
     ...tool, app: notes.manifest.id, name: notes.manifest.id + "_" + tool.name,
   }));
-  return { hash: hash.digest("hex"), rows, catalog, contract: formatAppContract(release), digest: await argumentsHash(release) };
+  return { version: SDK_VERSION, hash: hash.digest("hex"), rows, catalog, contract: formatAppContract(release), digest: await argumentsHash(release) };
 }
 
 async function trials() {

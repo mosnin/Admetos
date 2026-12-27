@@ -6,6 +6,7 @@ for check in scripts/sdk-*.mjs; do node --check "$check"; done
 node packages/contracts/scripts/json-schema.mjs --check
 node scripts/sdk-api.mjs
 node scripts/sdk-python-profile.mjs
+python3 -IBS scripts/sdk-python-api.py
 node scripts/sdk-wire.mjs --check
 python3 scripts/geometry-vectors.py --check
 (cd python && PYTHONPATH=src python3 -BS -m unittest discover -s tests)

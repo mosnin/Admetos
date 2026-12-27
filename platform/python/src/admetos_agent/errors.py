@@ -21,6 +21,8 @@ Code = Literal[
 class AdmetosError(Exception):
     """A local failure. An exception never grants permission to resubmit."""
 
+    code: Code
+
     def __init__(self, code: Code) -> None:
         super().__init__(code)
         self.code = code

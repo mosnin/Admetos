@@ -12,6 +12,7 @@ pnpm build:packages
 node packages/contracts/scripts/json-schema.mjs --check
 node scripts/sdk-api.mjs
 node scripts/sdk-python-profile.mjs
+python3 -IBS scripts/sdk-python-api.py
 node scripts/sdk-wire.mjs --check
 mkdir "$dest/packs"
 for part in contracts sdk conformance; do

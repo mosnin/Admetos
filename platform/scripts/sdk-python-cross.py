@@ -20,6 +20,7 @@ from admetos_agent import (
     Hold,
     Journal,
     Source,
+    __version__,
     canonical,
     compare,
     digest,
@@ -28,7 +29,12 @@ from admetos_agent import (
 )
 
 HERE = Path(__file__).resolve()
+if len(sys.argv) not in (2, 3) or sys.argv[2:] not in ([], ["--check"], ["--worker"]):
+    raise SystemExit("Usage: sdk-python-cross.py <built Field Notes directory> [--check]")
 NOTES = Path(sys.argv[1]).resolve()
+GUIDE = HERE.parents[1] / "docs/sdk/v1"
+if not GUIDE.exists():
+    GUIDE = HERE.parents[1] / "architecture"
 TEMPLATE = {
     "orgId": "org_⛰️",
     "agentId": "agt_012345678",
@@ -117,9 +123,7 @@ def run(lang, body, rc=0):
 
 
 def vectors():
-    reference = HERE.parents[1] / "docs/sdk/v1/interop.json"
-    if not reference.exists():
-        reference = HERE.parents[1] / "architecture/interop.json"
+    reference = GUIDE / "interop.json"
     fixture = json.loads(reference.read_text(encoding="utf-8"))
     for item in fixture["json"]:
         check(
@@ -159,6 +163,7 @@ def vectors():
             }
         )
     result = run("node", {"rows": rows, "binary64": binary})
+    check(result["version"] == __version__, "package versions differ")
     check(result["hash"] == h.hexdigest(), "number spelling")
     application = Application(
         result["contract"], tools=["save", "get", "receipt"], expected_digest=result["digest"]
@@ -294,14 +299,14 @@ if __name__ == "__main__":
     else:
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
-            print(
-                json.dumps(
-                    {
-                        "vectors": vectors(),
-                        "a": direct(folder, "node", "python"),
-                        "b": direct(folder, "python", "node"),
-                        "race": race(folder),
-                    },
-                    sort_keys=True,
-                )
-            )
+            evidence = {
+                "runVersion": 1,
+                "package": __version__,
+                "vectors": vectors(),
+                "orders": [direct(folder, "node", "python"), direct(folder, "python", "node")],
+                "race": race(folder),
+            }
+            if sys.argv[2:] == ["--check"]:
+                saved = json.loads((GUIDE / "evidence/python.json").read_bytes())
+                check(saved == evidence, "mixed-runtime evidence changed")
+            print(json.dumps(evidence, sort_keys=True, indent=2))

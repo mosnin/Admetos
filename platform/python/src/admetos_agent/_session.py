@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from ._schema import META, PENDING
+from ._schema import META, PACKAGE_VERSION, PENDING
 from ._wire import MAX_BYTES, canonical, decode, digest, integer, invalid, mapping, shape
 from .contract import Application, _Tool
 from .errors import AdmetosError
@@ -133,7 +133,7 @@ class Session:
             {
                 "protocolVersion": VERSION,
                 "capabilities": {},
-                "clientInfo": {"name": "admetos-agent", "version": "0.9.0"},
+                "clientInfo": {"name": "admetos-agent", "version": PACKAGE_VERSION},
             },
         )
         if (

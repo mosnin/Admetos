@@ -9,6 +9,7 @@ from ._wire import MAX_BYTES, MAX_INTEGER, decode, integer, invalid, mapping, te
 from .records import instant
 
 PROFILE = mapping(decode(files(__package__).joinpath("_profile.json").read_bytes()))
+PACKAGE_VERSION: str = PROFILE["packageVersion"]
 META = mapping(PROFILE["meta"])
 _TIME = PROFILE["receipt"]["properties"]["committedAt"]
 _DIALECT = "https://json-schema.org/draft/2020-12/schema"
