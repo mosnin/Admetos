@@ -201,6 +201,16 @@ class Log(unittest.TestCase):
         with ThreadPoolExecutor(8) as pool:
             self.assertEqual(Counter(pool.map(claim, range(32))), {"claimed": 1, "observe": 31})
 
+    def test_stuck_writer_cannot_create_a_claim(self) -> None:
+        lock = sqlite3.connect(self.path)
+        try:
+            lock.execute("BEGIN IMMEDIATE")
+            with self.assertRaisesRegex(AdmetosError, "storage_busy"):
+                self.db.claim(self.first, KEY)
+        finally:
+            lock.close()
+        self.assertIsNone(self.db.lookup(NOTE, KEY))
+
     def test_file_replacement_is_not_no_claim(self) -> None:
         self.db.claim(self.first, KEY)
         self.path.rename(self.path.with_suffix(".retired"))

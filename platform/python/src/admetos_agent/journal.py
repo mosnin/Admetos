@@ -146,7 +146,7 @@ class Journal:
     def _transaction(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
         try:
             db = sqlite3.connect(
-                self._path.as_uri() + "?mode=rw", uri=True, isolation_level=None, timeout=0.5
+                self._path.as_uri() + "?mode=rw", uri=True, isolation_level=None, timeout=2.0
             )
             try:
                 st = self._path.stat()
@@ -161,7 +161,11 @@ class Journal:
                 # An interrupted transaction rolls back on close. Never turn
                 # a lost commit return into a fresh dispatch right.
                 db.close()
-        except (OSError, sqlite3.Error):
+        except (OSError, sqlite3.Error) as error:
+            if isinstance(error, sqlite3.OperationalError) and (
+                getattr(error, "sqlite_errorcode", 0) & 255
+            ) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise AdmetosError("storage_busy") from None
             raise AdmetosError("storage") from None
 
     def _slot(self, subject: str, operation: str) -> str:

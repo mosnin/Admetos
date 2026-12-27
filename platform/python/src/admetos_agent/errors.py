@@ -14,6 +14,7 @@ Code = Literal[
     "deadline_exceeded",
     "closed",
     "storage",
+    "storage_busy",
 ]
 
 
