@@ -165,6 +165,14 @@ The finite study used the private research workbench to vary eight independent s
 
 The worker still needs a delivery decision per real endpoint. The [registered controls](experiments.md) include a full broadcast, overlapping permissions and a large retained history. In those cases, a genuinely popular filter can overwhelm a single worker even when the cost of identifying unrelated rows is small. A small workspace also pays a few more reads for the six lookups.
 
+## Why placement needs the same row in both cuts
+
+`packages/sdk/src/gate-balance.ts` can divide a fresh assignment on identical gates because workspace and cell counts can be rounded together. During a rollout even the name of a cell can change. Summing budgets or computing an independent count for each resource misses the [three-request example](gate-pair.md). The useful property of this geometry is that two prefixes containing one home are always comparable. A bounded circulation can check both leaf counts along the same path, even when the two layouts refine different regions.
+
+The private geometry and hierarchy workbench compared 1,764 small placements under two operation sets. With only arrivals, 676 groups distinguished by per-gate margins each had consistent behavior, and refinement left 121 behavioral classes. Allow releasing a named request and 420 of those groups have more than one behavior. All 1,764 states become distinct. An anonymous capacity margin is insufficient for a release. Keep the real gate and ticket attached to a running request. An offline count naming only a pool cannot recover that identity.
+
+The [separate assignment search](verification.md) found an attainable interval without gaps in every small example. The residual flow argument explains why it extends to larger valid inputs. Neither arbitrary overlapping partitions, multiple concurrent layout changes within a side nor restrictions to arbitrary subsets of processes are covered. A common total can hide a large change in the individual rows, so we also priced the smallest change in a controlled, one-workspace case.
+
 ## External references and choices
 
 The sources below informed the profile. Conformance is measured against Admetos' own executable contracts. Using a design principle does not imply certification by its author.

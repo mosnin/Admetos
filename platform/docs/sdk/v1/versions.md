@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Evidence](verification.md) · [Research](research.md)
 
-**Architecture 1.16 · SDK 0.9.0 preview · 27 December 2026**
+**Architecture 1.17 · SDK 0.9.0 preview · 27 December 2026**
 
 Status is proposed for internal development and pilot review. No package release, listing or change in production authority is implied. The three packages move together. The wire and storage rules have their own lifetimes.
 
@@ -10,7 +10,7 @@ Status is proposed for internal development and pilot review. No package release
 
 | Surface | Current identity | Compatibility obligation |
 |---|---|---|
-| This decision record | `docs/sdk/v1/`, revision 1.16 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
+| This decision record | `docs/sdk/v1/`, revision 1.17 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
 | [Project generator](project.md) | `projectVersion: 1` for local CLI results | Preserve file digest order, no-overwrite behavior, exit codes and plan comparison. Changes to generated code require new review. |
 | Python caller | `admetos-agent` 0.9.0, profile 1 | Compare the [Python API](python-api.json), credential checks, selected tools, generated types and [journal handoff](evidence/python.json). Live deployments pin the whole private app contract. |
 | JavaScript packages | `@admetos/contracts`, `@admetos/sdk`, `@admetos/conformance` 0.9.0 | Pin the same release and run a packed consumer. Review the [entry points and declarations](api.json), CLI, defaults and observable behavior. |
@@ -50,6 +50,14 @@ Status is proposed for internal development and pilot review. No package release
 | Fixtures and results | [Interop cases](interop.json), [evidence](evidence/summary.json) and [test protocol](experiments.md) | Preserve negative examples, original workloads and raw observations. Record an amended experiment before changing its success conditions. |
 
 Independent versions prevent an application deploy from quietly changing the address of a receipt or treating a stale grant as current.
+
+## From architecture 1.16 to 1.17
+
+The 1.16 checkpoint is `9e50e38`. Revision 1.17 adds `planGatePair` and `verifyGateConflict` and seven related types to `@admetos/sdk/fleet`. The wire protocols, service deployment and SDK preview number stay the same.
+
+1. Keep using `reviewGateDemand` for one homogeneous observation in workspace order. For a private rehearsal across two versions, prepare [one simultaneous observation](gate-pair.md) with independent row, stage, restriction and hold counts. A held request must identify a single survivor.
+2. Review the feasible interval or verify the conflict against the exact original order. Check the true eligibility and movement model before using the result in a capacity decision. Keep the existing full fleet review for the whole rollout.
+3. To revert, stop the analysis and remove the two imports. The review changes neither live gates nor persisted state.
 
 ## From architecture 1.15 to 1.16
 
@@ -264,6 +272,7 @@ Use the [latest packed comparison](evidence/compatibility-project.json) for the 
 | Data transfer and confidential sessions | 47 to 48 | [Archive](evidence/compatibility-archive.json) and [web](evidence/compatibility-web.json) |
 | Service observations and two new functions with five types on the fleet path | 49 | [Metrics](evidence/compatibility-metrics.json) and [gate demand](evidence/compatibility-demand.json) |
 | Existing catalog review on the release review path | 49 | [Catalog review](evidence/compatibility-adoption.json) at `fb2f03c` |
+| Two admission layouts | 49 | [Packed comparison](evidence/compatibility-pair.json) changes the SDK fingerprint. [Bundle check](evidence/bundles-pair.json) includes both new functions. |
 | Webhook filter lookup | 49 | [Contract addition](evidence/compatibility-webhooks.json) changes the contracts fingerprint only. Existing [bundle sizes](evidence/bundles-webhooks.json) stay within their budgets. |
 | Installed creator and kit plan | 49 | [Packed creator](evidence/compatibility-project.json) adds an internal module. Only the conformance package fingerprint changed since the agent read binding. |
 | Agent read binding on an existing preview path | 49 | [Public compatibility](evidence/compatibility-resident.json) for `c3c5930`. Compare the two optional method parameters and new type with the previous preview separately. |
@@ -549,6 +558,14 @@ This amendment adds a local `demo:inbox` to new Field Notes projects. Existing i
 | `b7c17db`, `8f3a2db` | Register the filter and cost comparisons, then capture the previous queue on two Node releases and local D1. |
 | `801511b` | Add the contract helper, partial indexes, guarded fallback, queue use and per-endpoint regression test. |
 | `bbf4ff4` | Compare the installed contract and six SQL alternatives, then reconstruct the expected recipients of every case independently. |
+
+### Revision 1.17
+
+| Primary checkpoint | Evidence and change |
+|---|---|
+| `c678b3f` | Register the two-layout comparison and boundary conditions. |
+| `616d374` | Add the interval, conflict checker, joint assignment and shared bounded circulation. |
+| `26c34c9` | Replay both installed packages, independent assignment masks, single losses and a minimum change construction. |
 
 ## Graduation criteria
 

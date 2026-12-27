@@ -1,6 +1,6 @@
 # 0079 Application SDK, ordered records and stable placement
 
-**Proposed on 26 December 2026.** Amended 27 December. Design [v1.16](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
+**Proposed on 26 December 2026.** Amended 27 December. Design [v1.17](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
 
 ## Context
 
@@ -58,6 +58,8 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 33. **Bind a read before showing its result.** Keep the [read operation key and result comparison](../sdk/v1/residents.md) in the host. Leave enrollment and product access with their existing authorities. A private resident can select this interface instead of its general gateway. Claim the turn and resolve the current effect with the local budget in conditional transactions. Recover from the committed information only. A still-authorized call in transit can outlive a turn.
 
 34. **Select every matching webhook in the workspace.** Invert the existing v1 [event filter](../sdk/v1/webhooks.md) into six names. Index active and potentially final subscriptions separately and read them together. Keep the forward matcher, installation decisions, audience, quiet timers and delivery ordering with Events. Unknown stored type shapes retain forward selection.
+
+35. **Keep the same request in every limit it consumes.** For [two layouts](../sdk/v1/gate-pair.md), follow the nested prefixes of the same home through one integer circulation. Report an interval of feasible totals or two conflicting sets of limits. Allow a hold only when it identifies a single surviving gate. Plan movement separately and use the real ticket for release.
 
 ## Alternatives considered
 

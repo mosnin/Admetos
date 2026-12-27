@@ -442,6 +442,7 @@
   setupDirectory({ $, assets, set, count, bars });
   setupInterruptions({ $, assets, el, set });
   setupDemand({ $, el, set, count, homeOf });
+  const showGatePair = setupPair({ $, assets, set, el, count });
   setupPressure({ $, all, el, set });
   setupTransfer({ $, el, set, count, assets, homeOf, HOME_BITS });
 
@@ -617,6 +618,7 @@
     set("label", page.dataset.title);
     set("group", page.dataset.group);
     document.title = page.dataset.title + " · Admetos SDK";
+    if (page.id === "gate-pair") showGatePair();
     if (page.id === "data") showFile(path);
     if (page.id === "api") {
       const entry = entries.find((r) => r.path === path && r.name === symbol);

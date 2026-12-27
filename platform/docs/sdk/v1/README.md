@@ -1,6 +1,6 @@
 # Admetos application SDK
 
-**Architecture v1.16 · SDK preview 0.9.0 · 27 December 2026**
+**Architecture v1.17 · SDK preview 0.9.0 · 27 December 2026**
 
 An app owns a product decision, its records and its tools. Admetos supplies the workspace, identities, installation, gateway, policy, shared object names and event bus. A person and an authorized agent can use the same tool. Each uses their own identity and permissions.
 
@@ -23,7 +23,7 @@ An app owns a product decision, its records and its tools. Admetos supplies the 
 | Find an installed tool or check a reviewed agent workflow | [Workspace discovery](discovery.md) |
 | Implement the protocol in another runtime | [Application protocol](protocol.md) · [MCP revisions](mcp.md) · [API inventory](api.json) |
 | Decide where to check a person or an agent | [Place membership checks](directory.md) |
-| Size a deployment or change its grouping | [Geometry and capacity](geometry.md) · [Gate demand](demand.md) · [Capacity over time](history.md) · [Fleet budgets](fleet.md) · [Ordered ranges](ranges.md) · [Physical owners](owners.md) · [Return to fewer writers](contraction.md) |
+| Size a deployment or change its grouping | [Geometry and capacity](geometry.md) · [Gate demand](demand.md) · [Two layouts](gate-pair.md) · [Capacity over time](history.md) · [Fleet budgets](fleet.md) · [Ordered ranges](ranges.md) · [Physical owners](owners.md) · [Return to fewer writers](contraction.md) |
 | Check an uncertain save or plan a pilot | [Measure a running app](metrics.md) · [Operations](operations.md) |
 | Understand what was reused and why | [Research and design decisions](research.md) · [ADR 0079](../../adr/0079-application-sdk.md) |
 | Challenge the scale and reliability claims | [Experiments](experiments.md) · [Verification and limitations](verification.md) · [Reproduce placement](range-checks.md) |
@@ -64,6 +64,8 @@ The compiled SDK placed **one billion synthetic profiles** in a single workspace
 
 A second census assigned a billion distinct synthetic workspace labels, one per profile. Under the [example gate limits](demand.md), total work fits 1,000 gates while the busiest cell needs 1,009. The [membership comparison](directory.md) measures a different cost. A well-balanced writer can still need a remote permission check on nearly every read.
 
+When two versions use different prefix groups, [place work during a rollout](gate-pair.md) checks both at once. A three-request example shows why four slots may still be insufficient. A second, billion-unit example shows when a single spare gate helps.
+
 Prefix groups stop at one home. A private [ordered partition](ranges.md) can distinguish exact records there. In the same census, an operator with 4,096 positions could cap the busiest at 244,141 records. A separate test used the 104 records at the fullest home to exercise seven real SQLite subdivisions, preserving every receipt across the move. [The evidence](verification.md) separates this address census from local SQLite performance, service capacity and production assumptions.
 
 ## What ships
@@ -86,7 +88,7 @@ The three npm packages and the Python caller share one preview version. JavaScri
 | `@admetos/sdk/lifecycle` | Installation lifetimes, bounded installation observations, optional partitioned membership, independent [private queries](directory.md), explicit enrollment and verified withdrawal |
 | `@admetos/sdk/geometry` · `/capacity` | Fixed home, changeable prefix groups, local admission and offline refinement advice |
 | `@admetos/sdk/metrics` | Separate responses from live reservations, compare private pressure by prefix and produce a bounded OTLP collection |
-| `@admetos/sdk/fleet` | Size a fresh batch on identical gates, review rolling peaks, plan an exclusive handoff through an intermediate cut, bind and retire one local gate |
+| `@admetos/sdk/fleet` | Size a fresh batch, check assignments across two cuts, review rolling peaks, plan a handoff, bind and retire a local gate |
 | `@admetos/sdk/ranges` | Exact-key routing within homes, ordered load reviews, growth under movement limits and local pressure |
 | `@admetos/sdk/range-pages` | Optional Node maintenance index for a dense, immutable weight source |
 | `@admetos/sdk/owners` | Dedicated SQLite writers, guarded transactions, on-host splits, costed sibling joins and recovery from the original files |

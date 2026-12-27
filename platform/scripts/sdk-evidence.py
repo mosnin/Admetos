@@ -1042,7 +1042,7 @@ def compatibility(name="compatibility-history-light", additions=29, canonical=10
                              "compatibility-history", "compatibility-history-light", "compatibility-stdio", "compatibility-modern-control", "compatibility-modern", "compatibility-negotiation", "compatibility-ranges",
                              "compatibility-growth", "compatibility-intervals", "compatibility-intervals-light",
                              "compatibility-pages", "compatibility-shared") else [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]]
-    if name in ("compatibility-consumers","compatibility-contraction","compatibility-archive","compatibility-web","compatibility-metrics","compatibility-demand","compatibility-adoption","compatibility-batches","compatibility-resident","compatibility-project","compatibility-webhooks"):
+    if name in ("compatibility-consumers","compatibility-contraction","compatibility-archive","compatibility-web","compatibility-metrics","compatibility-demand","compatibility-adoption","compatibility-batches","compatibility-resident","compatibility-project","compatibility-webhooks","compatibility-pair"):
         changes = [[trio[0], "AppManifest"], [trio[0], "TurnEventData"]]
     check(r["changedDeclarations"] == changes, "changed declarations")
     check(r["examples"] == dict(urn=11, hash=8, canonical=canonical, manifest=2, event=2, trace=5, publish=14),
@@ -1057,7 +1057,7 @@ def bundles():
     for name in ("bundles", "bundles-offline", "bundles-compact", "bundles-position", "bundles-review", "bundles-fleet",
                  "bundles-discovery", "bundles-model", "bundles-history-control", "bundles-history", "bundles-stdio",
                  "bundles-modern-control", "bundles-modern", "bundles-ranges", "bundles-growth", "bundles-intervals", "bundles-intervals-light",
-                 "bundles-pages", "bundles-metrics", "bundles-demand", "bundles-resident", "bundles-webhooks"):
+                 "bundles-pages", "bundles-metrics", "bundles-demand", "bundles-resident", "bundles-webhooks", "bundles-pair"):
         inspected.add(name)
         r = load(name)
         check((r["esbuild"], r["platform"], r["target"]) == ("0.28.2", "browser", "es2022"), "bundle toolchain")
@@ -1095,6 +1095,9 @@ def bundles():
         if "bundles-demand" in inspected:
             expected.add("demand")
             check(rows["demand"]["nonAdmetosSources"] == 0 and rows["demand"]["ceiling"] == 16384, "gate demand size")
+        if "bundles-pair" in inspected:
+            expected.add("pair")
+            check(rows["pair"]["nonAdmetosSources"] == 0 and rows["pair"]["ceiling"] == 16384, "mixed gate size")
         check(set(rows) == expected and len(r["results"]) == len(expected), "bundle set")
         for key, row in rows.items():
             check(0 < row["gzipBytes"] < row["minifiedBytes"] <= row["ceiling"], "bundle size")
@@ -1239,6 +1242,8 @@ def main():
     compatibility("compatibility-batches", 67, 11, 49)
     compatibility("compatibility-resident", 67, 11, 49)
     compatibility("compatibility-project", 67, 11, 49)
+    compatibility("compatibility-webhooks", 68, 11, 49)
+    pairs = runpy.run_path(str(HERE / "sdk-gate-pair.py"))["review"]()
     webhooks = runpy.run_path(str(HERE / "sdk-fanout-evidence.py"))["review"]()
     starters = runpy.run_path(str(HERE / "sdk-starter-evidence.py"))["review"]()
     residents = runpy.run_path(str(HERE / "sdk-resident-evidence.py"))["review"]()
@@ -1255,8 +1260,8 @@ def main():
     graph = runpy.run_path(str(HERE / "sdk-graph-evidence.py"))["review"]()
     data = dict(evidenceVersion=1, placement=placement(), ranges=ranges, directory=access(), owners=owners(), delivery=delivery(),
                 handoff=handoff(), offlineBundleBytes=bundles(), graph=graph, pull=pull, web=web,
-                catalogAdoption=adoption, directoryBatches=grouping, locality=locality, gateDemand=demand, pressure=pressure, metrics=metrics, compatibility=compatibility("compatibility-webhooks", 68, 11, 49),
-                residents=residents, starters=starters, webhooks=webhooks,
+                catalogAdoption=adoption, directoryBatches=grouping, locality=locality, gateDemand=demand, pressure=pressure, metrics=metrics, compatibility=compatibility("compatibility-pair", 68, 11, 49),
+                residents=residents, starters=starters, webhooks=webhooks, gatePair=pairs,
                 generatedImports=starter_bundles(), firstRead=first_read(), interruptions=interruptions,
                 pythonMcp=connectors(), localClients=local_clients(), negotiation=negotiation(), jointReview=workload(), routing=routing(), retirement=retirement(), alarms=alarms(),
                 applicationReview=application_review(), fleet=fleet(), history=layout_history(), discovery=discovery(), publication=publication())
@@ -1266,7 +1271,7 @@ def main():
         check(path.read_text() == output, "summary drift")
     else:
         path.write_text(output)
-    print("Verified three SDK censuses, independent counts, ordered ranges, interval pressure, copy schedules, 625 writer trees, 1,359,020 contraction budgets, record transfers from one, eight and 512 writers, dense activity, repeated decisions, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, six capacity histories, workspace discovery, 34,992 view orders, 12,288 neighbourhoods, 12 relationship pages, 16 transfers, 136 SQLite publication runs, membership, physical subdivision, browser bundles, four languages, twelve signed browser workloads, two browser widths, three independent session populations, 16,878 admission histories, six placement samples, three OTLP snapshots on two runtimes, 123,552 batch assignments and five demand examples, 16 read outcomes on two stores, eleven tool catalogs, paired placement at five depths, 44 private grouping bounds, 360 directory trials, 34 resident controls, 12 recovery cases, 8 durable runs, 12 installed agent checks, starter sizes, compatibility, two Python HTTP clients, 42 stdio sessions, 384 transcript reads, nine protocol selections, 56 validator outcomes, two consumer upgrades, 476,739 filter comparisons, 272 webhook decisions, 228 SQL comparisons, 420 queue observations, nine delivery trials, six receipt bindings and four paired trials.")
+    print("Verified three SDK censuses, independent counts, ordered ranges, interval pressure, copy schedules, 625 writer trees, 1,359,020 contraction budgets, record transfers from one, eight and 512 writers, dense activity, repeated decisions, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, six capacity histories, workspace discovery, 34,992 view orders, 12,288 neighbourhoods, 12 relationship pages, 16 transfers, 136 SQLite publication runs, membership, physical subdivision, browser bundles, four languages, twelve signed browser workloads, two browser widths, three independent session populations, 16,878 admission histories, six placement samples, three OTLP snapshots on two runtimes, 123,552 batch assignments, five demand examples, 462,315 mixed batches and 285,520 side totals, 16 read outcomes on two stores, eleven tool catalogs, paired placement at five depths, 44 private grouping bounds, 360 directory trials, 34 resident controls, 12 recovery cases, 8 durable runs, 12 installed agent checks, starter sizes, compatibility, two Python HTTP clients, 42 stdio sessions, 384 transcript reads, nine protocol selections, 56 validator outcomes, two consumer upgrades, 476,739 filter comparisons, 272 webhook decisions, 228 SQL comparisons, 420 queue observations, nine delivery trials, six receipt bindings and four paired trials.")
 
 
 if __name__ == "__main__":

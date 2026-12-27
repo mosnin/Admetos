@@ -8,6 +8,10 @@ export {
   reviewGateDemand, planGateBatch,
   type GateDemandRow, type GateDemandInput, type GateDemandReview, type GateBatch, type GateAssignment,
 } from "./gate-demand.js";
+export {
+  planGatePair, verifyGateConflict, type GatePool, type GatePairInput, type GatePairRow,
+  type GateConstraint, type GateConflict, type GateShare, type GatePairPlan,
+} from "./gate-pair.js";
 
 type Immutable<T> = { readonly [K in keyof T]: Immutable<T[K]> };
 /** Accept snapshots from geometry() without requiring mutable layout arrays. */

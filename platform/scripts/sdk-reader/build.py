@@ -42,6 +42,7 @@ GROUPS = [
         ("geometry", "Geometry and capacity", "geometry.md"), ("lab", "Placement lab", None),
         ("directory", "Place membership checks", "directory.md"),
         ("demand", "Size a batch of requests", "demand.md"),
+        ("gate-pair", "Place work during a rollout", "gate-pair.md"),
         ("history", "Capacity over time", "history.md"), ("fleet", "Fleet budgets", "fleet.md"),
         ("ranges", "Split a busy home", "ranges.md"), ("owners", "Physical owners", "owners.md"),
         ("contraction", "Return to fewer writers", "contraction.md"),
@@ -123,6 +124,9 @@ def chapter(key, path, assets):
     if key == "directory":
         soup.find("h3").find_next_sibling("p").insert_after(html(read(HERE / "contacts.html")))
         soup.find("h2", string="Decide whether the wait pays").insert_after(html(read(HERE / "grouping.html")))
+    if key == "gate-pair":
+        section = soup.find("h2", string="Plan for one gate loss")
+        section.find_next_sibling("p").insert_after(html(read(HERE / "gate-pair.html")))
     if key == "demand":
         soup.find("h2", string="Review the count").insert_before(html(read(HERE / "demand.html")))
     if key == "adoption":
@@ -279,7 +283,7 @@ def render(consumer):
     code = "\n".join([read(ASSETS / "assets/squircles.js"), lib["bundle"], read(HERE / "history.js"),
                      read(HERE / "ranges.js"), read(HERE / "contraction.js"),
                      read(HERE / "portability.js"), read(HERE / "web.js"), read(HERE / "metrics.js"),
-                     read(HERE / "directory.js"), read(HERE / "first-read.js"), read(HERE / "adoption.js"), read(HERE / "demand.js"), read(HERE / "interruptions.js"),
+                     read(HERE / "directory.js"), read(HERE / "first-read.js"), read(HERE / "adoption.js"), read(HERE / "demand.js"), read(HERE / "gate-pair.js"), read(HERE / "interruptions.js"),
                      read(HERE / "residents.js"), read(HERE / "webhooks.js"), read(HERE / "project.js"), read(HERE / "reader.js")])
     if re.search("</script", code, re.I):
         raise ValueError("Unexpected script end")

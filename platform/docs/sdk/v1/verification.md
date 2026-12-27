@@ -869,6 +869,25 @@ With a billion separate workspaces the **total** fits exactly. The busiest cell 
 
 The final row exceeds the supported fleet size. Increasing stateless gate counts would still leave that one ordered record with one writer. A product must manage contention there. Keep the number of simultaneous reservations, the user population and the number of ordered records distinct. Use [the kit checks](kit.md) to repeat the assignment tests and count exercise.
 
+## Can two different layouts accept this batch?
+
+The [mixed deployment](gate-pair.md) review used seven pairs of pools, eleven possible classifications per request and three choices of side eligibility. Each pool has homogeneous gates. The pairs vary cell splits, capacity, gate count and unavailability. For each pair, the [installed Node 22](evidence/gate-pair-node22.json) and [Node 24](evidence/gate-pair-node24.json) programs each tried all 66,045 multisets of zero through four units, including repeated rows.
+
+An independent program assigned the requests to individual gates directly. For each input it recorded a bit for every achievable left total. It compared counts, the distribution of interval sizes and a digest of the masks in the same input order. The 462,315 decisions agreed. There were 193,026 fits, with 285,520 attainable totals and no gaps in an individual interval. Both installed runs constructed all of them and checked every gate. They also expanded the 269,289 conflicts back to their original rows, recomputed both bounds and compared the coefficients. Solving separately for workspaces and cells and intersecting their attainable totals would accept 2,096 impossible batches and 3,304 impossible totals.
+
+Each runtime also replayed 103 reservations at every feasible total from 34 through 70, with two existing reservations entered first. All 3,811 slot acquisitions and releases went through the real local admission controllers. Releasing one ticket twice changed the count only once. A diagonal chain of 65,536 input rows forced a long reassignment without recursion through the flow paths. The earlier 123,552 identical-gate comparisons still passed after the two planners began sharing the same flow implementation.
+
+| Installed run | Long chain | Find interval for 8,192 rows | Construct and check one large assignment | Peak process RSS for the whole suite |
+|---|---:|---:|---:|---:|
+| Node 22.24 | 1,703 ms | 257 ms | 9.80 s | 347,292 KiB |
+| Node 24.22 | 664 ms | 87 ms | 5.38 s | 419,080 KiB |
+
+The large assignment used one synthetic unit per profile in the earlier [13-bit population](evidence/workload-ranges.json). Each row groups homes with the same binding on both cuts. It retains one workspace and the exact child counts. It does not replay the billion individual operations. The interval was 484,559,360 through 491,520,000. At 488,039,680 on the left, the 1,020 gates needed 8,355,840 positive row entries. The left peaks were 976,080 units per gate and 240 per cell. Right peaks were 984,540 and 121. Separate losses on the left and right created deficits of 421 and 425 across the two hot prefixes. The busiest prefix held 245,818, leaving just 22 spare slots in the intact configuration.
+
+One additional left gate allowed the same aggregate assignment after either loss, with 1,837,862 units differing by side between the two independent proposals. A right spare gave 1,829,564 differences. The special [matching construction](gate-pair.md) reduced those to 850 and 842 respectively, meeting lower bounds. The installed comparison expanded all four fixed proposals into physical allocations on the survivors. A separate calculation reconstructed each sequence of row counts and checked both peaks and all four digests. The figures count side choices for interchangeable, unsent units. They exclude physical reassignment within a side, movement of data and the cost of coordinating a live system.
+
+Use [the kit replay](kit.md) for a fresh run. Durations are single local observations under shared CPU load. The [browser-targeted build](evidence/bundles-pair.json) measured 11,144 minified bytes, 4,866 gzip, for the two new functions together with their reachable dependencies. The original demand functions grew from 7,338 to 7,651 minified bytes. Neither bundle pulls in a third-party runtime.
+
 ## A save across eight service boundaries
 
 The [registered rehearsal](experiments.md) exercises one new note, a receipt read and event publication. The real local Accounts, MCP and Events code runs alongside the generated Field Notes server and client. The credentials are test credentials. The storage ports use local SQLite and memory, the decision provider uses the in-process policy, and a local queue captures the work for later delivery. No external service receives a call.
