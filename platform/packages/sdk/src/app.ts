@@ -255,7 +255,10 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
     }
     signal.throwIfAborted();
     if (metric) metric.actor = principal.kind;
-    if (!slot.identify(principal.org.id)) return busy(null, profile?.modernHeaders(req.headers));
+    if (!slot.identify(principal.org.id)) {
+      metric?.release();
+      return busy(null, profile?.modernHeaders(req.headers));
+    }
     const modern = profile?.modernHeaders(req.headers);
     let msg: unknown;
     try {
@@ -337,7 +340,10 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
     // becomes a storage key or confers ownership of a record.
     const subject = action?.target ?? principalSubject(manifest.id, principal);
     const ticket = slot.enter(subject);
-    if (!ticket.ok) return busy(id as string | number, !!review);
+    if (!ticket.ok) {
+      metric?.release();
+      return busy(id as string | number, !!review);
+    }
     try {
       signal.throwIfAborted();
       const access = Object.freeze({ principal, appId: manifest.id, action, signal });
@@ -458,16 +464,22 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
       const traceparent = formatTraceparent(startTrace(request.headers.get("traceparent")));
       const metric = observe ? serviceObservation(router ? "ingress" : owns ? "owner" : "app", observe) : undefined;
       let stopped: "deadline" | "cancelled" | undefined;
+      let local: AbortSignal | undefined;
       let res: Response;
       const lifetime = new AbortController();
       try {
-        res = await deadline(timeout, request.signal, (signal) => handle(request, AbortSignal.any([signal, lifetime.signal]), traceparent, metric));
+        res = await deadline(timeout, request.signal, (signal) => {
+          local = signal;
+          return handle(request, AbortSignal.any([signal, lifetime.signal]), traceparent, metric);
+        });
       } catch (error) {
-        if (error instanceof AdmetosError) {
-          if (error.code === "deadline_exceeded") stopped = "deadline";
-          if (error.code === "aborted") stopped = "cancelled";
+        const timeoutError = error instanceof AdmetosError &&
+          (error.code === "deadline_exceeded" || error.code === "aborted");
+        // An inner client can throw the same code without cancelling this boundary.
+        if (timeoutError && (local ? local.aborted && local.reason === error : request.signal.aborted)) {
+          stopped = error.code === "deadline_exceeded" ? "deadline" : "cancelled";
         }
-        res = empty(stopped ? 504 : 500);
+        res = empty(timeoutError ? 504 : 500);
       } finally {
         // A saved context must not let background work outlive its handler.
         lifetime.abort();

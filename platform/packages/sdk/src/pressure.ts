@@ -73,7 +73,7 @@ export function measureAdmission(base: AdmissionPort, depth = 0): AdmissionPort 
     if (!slot) { totalDenied++; return; }
     pending++;
     peak = Math.max(peak, pending + active[1]!);
-    let held = true, assigned = 0, classified = false;
+    let held = true, assigned = 0, classified = false, entered = false;
     let workspace: string | undefined;
     function release() {
       if (!held) return;
@@ -99,21 +99,28 @@ export function measureAdmission(base: AdmissionPort, depth = 0): AdmissionPort 
         } catch (error) { release(); throw error; }
       },
       enter(subject): Admission {
-        if (!held || workspace === undefined || classified) throw new Error("Expected an identified reservation");
+        if (!held || workspace === undefined || entered) throw new Error("Expected an identified reservation");
+        entered = true;
         try {
           const ticket = slot.enter(subject);
+          // Reconstruct the target from the inputs, including for a refusal. A broken
+          // custom ticket must never contribute to a different prefix (or home zero).
+          let home: number | undefined;
+          try { home = homeOf(workspace, subject); } catch { /* no verified placement */ }
           if (!ticket.ok) {
-            // Even a rejected placement has a target. A custom gate may refuse malformed
-            // subjects. Count those as unplaced without changing the actual answer.
-            try {
-              const index = homeOf(workspace, subject) >>> (HOME_BITS - depth);
-              refused[index]! += 1;
+            if (home !== undefined) {
+              refused[home >>> (HOME_BITS - depth)]! += 1;
               classified = true;
-            } catch { /* no verified placement */ }
+            }
             release();
             return ticket;
           }
-          const index = ticket.route.home >>> (HOME_BITS - depth);
+          const route = ticket.route;
+          if (home === undefined || route?.home !== home || route.subject !== subject || route.orgId !== workspace) {
+            // Stay pending until release. Leave the service's own consistency check intact.
+            return { ok: true, route, release };
+          }
+          const index = home >>> (HOME_BITS - depth);
           classified = true;
           assigned = size + index;
           pending--;
@@ -122,7 +129,7 @@ export function measureAdmission(base: AdmissionPort, depth = 0): AdmissionPort 
             active[n]! += 1;
             peaks[n] = Math.max(peaks[n]!, active[n]!);
           }
-          return { ok: true, route: ticket.route, release };
+          return { ok: true, route, release };
         } catch (error) { release(); throw error; }
       },
       release,

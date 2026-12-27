@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { IDEMPOTENCY_META } from "@admetos/contracts";
 import { appAudience } from "@admetos/sdk/auth";
-import { routeApp, serveApp, ToolRefusal, type Handlers } from "@admetos/sdk/app";
+import { AdmetosError, routeApp, serveApp, ToolRefusal, type Handlers } from "@admetos/sdk/app";
 import { admission } from "@admetos/sdk/geometry";
 import { serviceMetrics, measureAdmission, type ServiceMetric } from "@admetos/sdk/metrics";
 import { app, urn } from "./sdk-fixture.js";
@@ -116,6 +116,15 @@ it.each(["deadline", "cancelled"] as const)("keeps late work visible on %s, even
   expect(meter.stats()).toMatchObject({ outstanding: 0, reserved: 0, afterResponse: 0, dropped: 0 });
   expect(responses()).toHaveLength(2);
   expect(events.at(-1)).toMatchObject({ phase: "release", afterResponse: true });
+});
+
+it("does not report a local cancellation for a failed nested call", async () => {
+  const { options, responses } = watch();
+  for (const code of ["aborted", "deadline_exceeded"] as const) {
+    const api = serveApp(app, { ...options, handlers: { ...handlers, read() { throw new AdmetosError(code); } } });
+    expect((await api.fetch(read())).status).toBe(504);
+  }
+  expect(responses().map(r => r.outcome)).toEqual(["upstream", "upstream"]);
 });
 
 it("records no reservation for a request already cancelled before entering", async () => {

@@ -102,6 +102,26 @@ it("accounts for a failed placement without changing the exception or holding ca
   expect(gate.stats().active).toBe(0);
 });
 
+it("never assigns a mismatched custom ticket to the wrong cell", () => {
+  const bad = { ...geometry().route(org, a), home: 2 ** 24 };
+  let releases = 0;
+  const gate = measureAdmission({ prepare: () => ({
+    identify: () => true,
+    enter: () => ({ ok: true, route: bad, release: () => { releases++; } }),
+    release() { releases++; },
+  }) }, 2);
+  const slot = gate.prepare()!;
+  slot.identify(org);
+  const ticket = slot.enter(a);
+  expect(ticket.ok && ticket.route).toBe(bad);
+  expect(gate.snapshot(0)).toMatchObject({ active: 1, pending: 1, cells: [{ accepted: 0, active: 0 }] });
+  expect(() => slot.enter(a)).toThrow();
+  if (ticket.ok) ticket.release();
+  slot.release();
+  expect(gate.snapshot()).toMatchObject({ active: 0, unplaced: 1, offered: 1 });
+  expect(releases).toBe(1);
+});
+
 const role = "app";
 const begin = { role, phase: "request" } as const;
 const reserve = { role, phase: "reserve" } as const;
