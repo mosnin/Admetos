@@ -447,6 +447,51 @@
     "samePinChanges": 3,
     "upgradeOnly": 312
   },
+  "attachments": {
+    "interrupted": 6,
+    "largestRead": 8388608,
+    "maximum": {
+      "all": {
+        "calls": 1,
+        "checks": 12,
+        "input": 0,
+        "replies": 4085,
+        "requests": 5
+      },
+      "alternate": {
+        "calls": 20,
+        "checks": 690,
+        "input": 2684354560,
+        "replies": 46823,
+        "requests": 344
+      },
+      "first": {
+        "calls": 1,
+        "checks": 14,
+        "input": 8388608,
+        "replies": 4106,
+        "requests": 6
+      },
+      "last": {
+        "calls": 1,
+        "checks": 14,
+        "input": 8388608,
+        "replies": 4106,
+        "requests": 6
+      },
+      "none": {
+        "calls": 40,
+        "checks": 1370,
+        "input": 5368709120,
+        "replies": 66651,
+        "requests": 684
+      }
+    },
+    "preflightBytes": 5553258505,
+    "runs": 32,
+    "sentBytes": 8489271354,
+    "sources": 8
+  },
   "catalogAdoption": {
     "broadestProductViews": {
       "closedInputs": 45,
@@ -1600,6 +1645,7 @@
     "agent": 188286,
     "app": 218691,
     "appWithReads": 223555,
+    "attachments": 132885,
     "demand": 7651,
     "discovery": 142935,
     "gateway": 138189,
