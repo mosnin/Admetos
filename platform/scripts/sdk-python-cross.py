@@ -16,6 +16,7 @@ from pathlib import Path
 
 from admetos_agent import (
     Agent,
+    Application,
     Hold,
     Journal,
     Source,
@@ -28,17 +29,17 @@ from admetos_agent import (
 
 HERE = Path(__file__).resolve()
 NOTES = Path(sys.argv[1]).resolve()
-TEMPLATE = dict(
-    orgId="org_⛰️",
-    agentId="agt_012345678",
-    version=0,
-    title="Brutalist 🏠",
-    subject="urn:admetos:field-notes:note:launch",
-    operation="op",
-)
+TEMPLATE = {
+    "orgId": "org_⛰️",
+    "agentId": "agt_012345678",
+    "version": 0,
+    "title": "Brutalist 🏠",
+    "subject": "urn:admetos:field-notes:note:launch",
+    "operation": "op",
+}
 OLD = {"app": "field-notes", "tool": "get", "since": "2026-12-27T00:00:00Z"}
 LATEST = dict(OLD, since="2026-12-27T00:00:01.000Z")
-HELD = dict(id="apr_" + "8" * 26, expiresAt="2026-12-27T00:01:00Z")
+HELD = {"id": "apr_" + "8" * 26, "expiresAt": "2026-12-27T00:01:00Z"}
 
 
 def check(value, reason):
@@ -52,9 +53,12 @@ def agent(row):
 
 def binding(row):
     # Deliberately vary object order between runtimes.
-    args = dict(
-        version=row["version"], requestId=row["operation"], value={"text": row["title"]}, urn=row["subject"]
-    )
+    args = {
+        "version": row["version"],
+        "requestId": row["operation"],
+        "value": {"text": row["title"]},
+        "urn": row["subject"],
+    }
     return expect(
         agent(row), row["subject"], "save", args, operation=row["operation"], expected_version=row["version"]
     )
@@ -86,13 +90,13 @@ def worker(spec):
         attempt = db.lookup(task["subject"], operation)
         check(attempt is not None, "missing claim")
         answers.append(
-            dict(
-                kind=result.kind,
-                expected=attempt.expected.wire(),
-                untrusted=attempt.untrusted.wire() if attempt.untrusted else None,
-                approval=attempt.hold.id if attempt.hold else None,
-                continued=attempt.continued,
-            )
+            {
+                "kind": result.kind,
+                "expected": attempt.expected.wire(),
+                "untrusted": attempt.untrusted.wire() if attempt.untrusted else None,
+                "approval": attempt.hold.id if attempt.hold else None,
+                "continued": attempt.continued,
+            }
         )
     return answers
 
@@ -145,36 +149,42 @@ def vectors():
         text = ["east", "é", "e\u0301", "🏔️", "\u0000", "\u2028", '"\\', "\r\n"][i % 8]
         rows.append(
             TEMPLATE
-            | dict(
-                title=text * 3 + str(i),
-                version=i**3,
-                operation=f"op.{1024 - i}",
-                subject=f"urn:admetos:field-notes:note:n{i}",
-                orgId=f'org_"\\山{i % 11}',
-                agentId=f"agt_{i:08d}",
-            )
+            | {
+                "title": text * 3 + str(i),
+                "version": i**3,
+                "operation": f"op.{1024 - i}",
+                "subject": f"urn:admetos:field-notes:note:n{i}",
+                "orgId": f'org_"\\山{i % 11}',
+                "agentId": f"agt_{i:08d}",
+            }
         )
-    result = run("node", dict(rows=rows, binary64=binary))
+    result = run("node", {"rows": rows, "binary64": binary})
     check(result["hash"] == h.hexdigest(), "number spelling")
+    application = Application(
+        result["contract"], tools=["save", "get", "receipt"], expected_digest=result["digest"]
+    )
+    check([application.describe(k) for k in application.names] == result["catalog"], "catalog")
     for row, response in zip(rows, result["rows"], strict=True):
         e = binding(row)
         check(response["expected"] == e.wire(), "binding")
         check(home(row["orgId"], row["subject"]) == response["home"], "home")
         r = dict(e.wire(), receiptVersion=1, id="local-id", committedAt="2026-12-27T00:00:00Z")
-        cases = [r, None, r | dict(version=0), r | dict(orgId="other")]
+        cases = [r, None, r | {"version": 0}, r | {"orgId": "other"}]
         check(
             [compare(e, case).kind for case in cases]
             == response["outcomes"]
             == ["match", "missing", "invalid", "mismatch"],
             "receipt comparison",
         )
-    return dict(
-        homes=len(rows),
-        bindings=len(rows),
-        comparisons=len(rows) * 4,
-        binary64=len(binary),
-        digest=h.hexdigest(),
-    )
+    return {
+        "contract": result["digest"],
+        "descriptors": len(application.names),
+        "homes": len(rows),
+        "bindings": len(rows),
+        "comparisons": len(rows) * 4,
+        "binary64": len(binary),
+        "digest": h.hexdigest(),
+    }
 
 
 def direct(root, first, other):
@@ -184,27 +194,27 @@ def direct(root, first, other):
         Journal.create(path, agent(TEMPLATE))
 
     def invoke(language, tasks, code=0, db=path):
-        return run(language, dict(db=str(db), calls=str(calls), tasks=tasks), code)
+        return run(language, {"db": str(db), "calls": str(calls), "tasks": tasks}, code)
 
-    initial = [TEMPLATE, TEMPLATE | dict(operation="held", source=OLD, label=LATEST, hold=HELD)]
+    initial = [TEMPLATE, TEMPLATE | {"operation": "held", "source": OLD, "label": LATEST, "hold": HELD}]
     saved = invoke(first, initial)
     check([x["kind"] for x in saved] == ["claimed"] * 2, "first claims")
     second = invoke(
         other,
-        initial
-        + [
-            TEMPLATE | dict(title="other"),
-            TEMPLATE | dict(version=1),
-            TEMPLATE | dict(orgId="different"),
-            TEMPLATE | dict(agentId="agt_22222222"),
-            TEMPLATE | dict(subject="urn:admetos:field-notes:note:other"),
+        [
+            *initial,
+            TEMPLATE | {"title": "other"},
+            TEMPLATE | {"version": 1},
+            TEMPLATE | {"orgId": "different"},
+            TEMPLATE | {"agentId": "agt_22222222"},
+            TEMPLATE | {"subject": "urn:admetos:field-notes:note:other"},
         ],
     )
     check(
         [x["kind"] for x in second] == ["observe", "observe", "conflict", "conflict"] + ["claimed"] * 3,
         "slot",
     )
-    check(second[:2] == [x | dict(kind="observe") for x in saved], "held attempt")
+    check(second[:2] == [x | {"kind": "observe"} for x in saved], "held attempt")
     check(second[1]["approval"] == HELD["id"] and second[1]["untrusted"] == LATEST, "source")
     with sqlite3.connect(path) as db:
         for key, value in db.execute("SELECT k,v FROM admetos_sdk_v1"):
@@ -213,27 +223,27 @@ def direct(root, first, other):
                 check(doc["proposalLabel"] == OLD, "original source")
                 db.execute(
                     "UPDATE admetos_sdk_v1 SET v=? WHERE k=?",
-                    (canonical(doc | dict(continuation="claimed")), key),
+                    (canonical(doc | {"continuation": "claimed"}), key),
                 )
     db.close()
     check(invoke(other, initial)[1]["continued"], "lost continuation")
     for label, code in (("before", 74), ("after", 75)):
-        task = TEMPLATE | dict(operation="interrupt." + label)
-        invoke(first, [task | dict(stop=label)], code)
+        task = TEMPLATE | {"operation": "interrupt." + label}
+        invoke(first, [task | {"stop": label}], code)
         check(invoke(other, [task])[0]["kind"] == "observe", "restart")
     counts = Counter(x.split(" ")[1] for x in calls.read_text().splitlines())
     check(counts == {"op": 4, "held": 1, "interrupt.after": 1}, "dispatch history")
     different = root / (first + ".separate.db")
     Journal.create(different, agent(TEMPLATE))
     check(invoke(other, [TEMPLATE], db=different)[0]["kind"] == "claimed", "separate log control")
-    return dict(first=first, dispatches=counts, separate_logs_allow_duplicate=True)
+    return {"first": first, "dispatches": counts, "separate_logs_allow_duplicate": True}
 
 
 def race(root):
     path, calls = root / "race.db", root / "race.calls"
     Journal.create(path, agent(TEMPLATE))
     start = root / "start"
-    tasks = [TEMPLATE | dict(operation=f"race-{i}") for i in range(48)]
+    tasks = [TEMPLATE | {"operation": f"race-{i}"} for i in range(48)]
     workers = []
     languages = ("node", "python", "node", "python")
     try:
@@ -243,7 +253,13 @@ def race(root):
             inp = root / f"{i}.json"
             inp.write_text(
                 json.dumps(
-                    dict(db=str(path), calls=str(calls), tasks=batch, ready=str(ready), start=str(start))
+                    {
+                        "db": str(path),
+                        "calls": str(calls),
+                        "tasks": batch,
+                        "ready": str(ready),
+                        "start": str(start),
+                    }
                 )
             )
             with inp.open("rb") as file:
@@ -269,7 +285,7 @@ def race(root):
     events = Counter(x.split(" ")[1] for x in calls.read_text().splitlines())
     check(events == Counter(t["operation"] for t in tasks), "concurrent duplicate")
     check(answers == {"claimed": len(tasks), "observe": 3 * len(tasks)}, "claim reports")
-    return dict(hosts=len(workers), outcomes=answers)
+    return {"hosts": len(workers), "outcomes": answers}
 
 
 if __name__ == "__main__":
@@ -280,12 +296,12 @@ if __name__ == "__main__":
             folder = Path(temp)
             print(
                 json.dumps(
-                    dict(
-                        vectors=vectors(),
-                        a=direct(folder, "node", "python"),
-                        b=direct(folder, "python", "node"),
-                        race=race(folder),
-                    ),
+                    {
+                        "vectors": vectors(),
+                        "a": direct(folder, "node", "python"),
+                        "b": direct(folder, "python", "node"),
+                        "race": race(folder),
+                    },
                     sort_keys=True,
                 )
             )

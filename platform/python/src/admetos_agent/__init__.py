@@ -1,6 +1,7 @@
 """Admetos agent caller. Preview APIs for a trusted application host."""
 
 from ._wire import canonical, digest
+from .contract import Application
 from .errors import AdmetosError
 from .journal import Attempt, Claim, Hold, Journal
 from .records import Agent, Evidence, Expected, Receipt, Source, compare, expect, home
@@ -8,6 +9,7 @@ from .records import Agent, Evidence, Expected, Receipt, Source, compare, expect
 __all__ = [
     "AdmetosError",
     "Agent",
+    "Application",
     "Attempt",
     "Claim",
     "Evidence",

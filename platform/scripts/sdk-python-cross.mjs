@@ -15,7 +15,8 @@ async function load(name) {
   assert(path.startsWith(root + sep));
   return import(pathToFileURL(path).href);
 }
-const { canonicalJson } = await load("@admetos/contracts");
+const { captureAppContract, formatAppContract } = await load("@admetos/conformance/review");
+const { canonicalJson, argumentsHash } = await load("@admetos/contracts");
 const { homeOf } = await load("@admetos/sdk/geometry");
 const { commitLog, expectCommit, compareReceipt } = await load("@admetos/sdk/records");
 const { sqliteStore } = await load("@admetos/sdk/storage");
@@ -47,7 +48,11 @@ async function vectors() {
       .map(r => compareReceipt(expected, r).kind);
     rows.push({ home: homeOf(item.orgId, item.subject), expected, outcomes });
   }
-  return { hash: hash.digest("hex"), rows };
+  const release = captureAppContract(notes);
+  const catalog = notes.catalog.map((tool) => ({
+    ...tool, app: notes.manifest.id, name: notes.manifest.id + "_" + tool.name,
+  }));
+  return { hash: hash.digest("hex"), rows, catalog, contract: formatAppContract(release), digest: await argumentsHash(release) };
 }
 
 async function trials() {
