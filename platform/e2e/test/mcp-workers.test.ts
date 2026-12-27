@@ -1,3 +1,4 @@
+import { checkFixtureListing } from "./mcp-fixture-listing.js";
 import { createHash } from "node:crypto";
 import { oauthHost } from "../workerd/oauth.js";
 import { expect, it } from "vitest";
@@ -83,6 +84,7 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     await blocked.text();
     expect((await rpc("tools/list")).tools).toHaveLength(10);
     const names = await list();
+    checkFixtureListing(names, "workerOwner");
     const counts = Object.fromEntries(products.map(p => [String(p.id), names.filter(n => n.startsWith(p.id + "_")).length]));
     expect(counts).toEqual({ billing: 2, candor: 18, cards: 3, collab: 3, drive: 21, research: 8, connections: 0, messaging: 0 });
     expect(names).not.toContain("cards_pay");
@@ -114,6 +116,7 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const connection = (await getConnection(links, acme.id, id))!;
     await putGrantStatement(links, connection, { kind: "agent", id: agent.id }, acme.owner.id, now).run();
     const delegated = await list(machine);
+    checkFixtureListing(delegated, "workerAgent");
     expect(delegated).toContain("messaging_peek");
     expect(delegated).toContain("cards_pay");
     expect(delegated).toContain("connections_linear_list_linear_issues");

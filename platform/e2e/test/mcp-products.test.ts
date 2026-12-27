@@ -1,3 +1,4 @@
+import { checkFixtureListing } from "./mcp-fixture-listing.js";
 import { verifyMcpCommandOrder, verifyMcpCommands } from "@admetos/conformance";
 import { productRoutes } from "@admetos/mcp/src/routes.js";
 import { memoryOperations } from "@admetos/mcp/src/operations.js";
@@ -38,29 +39,6 @@ import researchManifest from "../../apps/research/admetos-app.json";
 // are in memory. A product cannot silently drop out of discovery.
 const AGENT = { id: "agt_live_mcp12345", name: "Scout" };
 type Json = Record<string, unknown>;
-
-// The release fixture gives the agent a specific Linear connection and
-// access to seven services. A partial list must not count as a speedup.
-function checkAgentPage(names: string[]) {
-  expect(new Set(names).size).toBe(names.length);
-  const counts: Record<string, number> = {};
-  for (const name of names) {
-    const app = name.split("_", 1)[0]!;
-    counts[app] = (counts[app] ?? 0) + 1;
-  }
-  expect(counts).toEqual({
-    admetos: 10, candor: 13, cards: 4, collab: 3, connections: 2, drive: 19, messaging: 3, research: 5,
-  });
-  for (const manifest of [candorManifest, driveManifest]) {
-    const prefix = manifest.id + "_";
-    const allowed = manifest.mcp.tools.filter(t => t.access.principals.includes("agent"));
-    expect(names.filter(n => n.startsWith(prefix)).sort()).toEqual(allowed.map(t => prefix + t.name).sort());
-  }
-  for (const name of [
-    "candor_evidence_set_tier", "candor_review_draft", "candor_review_import", "candor_review_submit",
-    "candor_trust_page_rollback", "drive_forget_folder", "drive_remember_folder",
-  ]) expect(names).not.toContain(name);
-}
 
 async function world(benchmark = false) {
   const counts = { directory: 0, exchanges: 0, product: 0 };
@@ -267,7 +245,7 @@ describe("one gateway across the first-party HTTP products", () => {
       "drive_list_files", "cards_list_cards", "candor_evidence_list", "research_get_task", "collab_list_threads",
       "connections_linear_list_linear_issues", "messaging_peek",
     ]));
-    checkAgentPage(names);
+    checkFixtureListing(names, "handlerAgent");
     expect(names).not.toContain("research_catalog_call");
     expect(names).not.toContain("billing_wallet_summary");
     expect(new Set(w.seen.map(t => t.app)).size).toBe(7);
@@ -879,7 +857,7 @@ if (process.env.MCP_BENCH === "1") it("measures the authorized local request pat
         if (keyed) expect(tools).toBe(16);
         else if (all) {
           const names = (r.result!.tools as { name: string }[]).map(t => t.name);
-          checkAgentPage(names);
+          checkFixtureListing(names, "handlerAgent");
           referenceNames ??= names;
         }
       }
