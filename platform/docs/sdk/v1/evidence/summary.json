@@ -274,7 +274,7 @@
   },
   "offlineBundleBytes": {
     "agent": 175861,
-    "app": 214909,
+    "app": 214990,
     "discovery": 141685,
     "gateway": 137021,
     "gatewayWithMcp": 140984,
@@ -283,6 +283,8 @@
     "lab": 10598,
     "mcp": 4069,
     "model": 180507,
+    "rangeDirectory": 3013,
+    "ranges": 8776,
     "routing": 6808,
     "wire": 1270
   },

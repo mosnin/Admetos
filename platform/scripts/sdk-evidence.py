@@ -1019,7 +1019,7 @@ def compatibility(name="compatibility-history-light", additions=29, canonical=10
           "separate installations")
     # The earlier builds reordered enum properties in declarations for two event maps.
     changes = [] if name in ("compatibility-discovery", "compatibility-model",
-                             "compatibility-history", "compatibility-history-light", "compatibility-stdio", "compatibility-modern-control", "compatibility-modern", "compatibility-negotiation") else [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]]
+                             "compatibility-history", "compatibility-history-light", "compatibility-stdio", "compatibility-modern-control", "compatibility-modern", "compatibility-negotiation", "compatibility-ranges") else [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]]
     check(r["changedDeclarations"] == changes, "changed declarations")
     check(r["examples"] == dict(urn=11, hash=8, canonical=canonical, manifest=2, event=2, trace=5, publish=14),
           "observations")
@@ -1029,23 +1029,26 @@ def compatibility(name="compatibility-history-light", additions=29, canonical=10
 
 def bundles():
     final = {}
+    inspected = set()
     for name in ("bundles", "bundles-offline", "bundles-compact", "bundles-position", "bundles-review", "bundles-fleet",
-                 "bundles-discovery", "bundles-model", "bundles-history-control", "bundles-history", "bundles-stdio", "bundles-modern-control", "bundles-modern"):
+                 "bundles-discovery", "bundles-model", "bundles-history-control", "bundles-history", "bundles-stdio",
+                 "bundles-modern-control", "bundles-modern", "bundles-ranges"):
+        inspected.add(name)
         r = load(name)
         check((r["esbuild"], r["platform"], r["target"]) == ("0.28.2", "browser", "es2022"), "bundle toolchain")
         rows = {row["name"]: row for row in r["results"]}
         expected = {"home", "routing", "app", "agent", "gateway"}
-        if name in ("bundles-discovery", "bundles-model", "bundles-history-control", "bundles-history", "bundles-stdio", "bundles-modern-control", "bundles-modern"):
+        if "bundles-discovery" in inspected:
             expected.add("discovery")
-        if name in ("bundles-model", "bundles-history-control", "bundles-history", "bundles-stdio", "bundles-modern-control", "bundles-modern"):
+        if "bundles-model" in inspected:
             expected.add("model")
-        if name in ("bundles-history-control", "bundles-history", "bundles-stdio", "bundles-modern-control", "bundles-modern"):
+        if "bundles-history-control" in inspected:
             expected.update(("history", "lab"))
             portable = name != "bundles-history-control"
             for k in ("history", "lab"):
                 check((rows[k]["nonAdmetosSources"] == 0) == portable and
                       (rows[k]["minifiedBytes"] <= 16384) == portable, "history runtime cost")
-        if name.startswith("bundles-modern"):
+        if "bundles-modern-control" in inspected:
             expected.update(("mcp", "gatewayWithMcp"))
             control = name.endswith("-control")
             check((rows["mcp"]["nonAdmetosSources"] > 0) == control, "MCP import control")
@@ -1053,8 +1056,14 @@ def bundles():
                 expected.add("wire")
                 check(rows["wire"]["nonAdmetosSources"] == 0 and rows["wire"]["ceiling"] == 4096 and
                       rows["mcp"]["ceiling"] == 8192, "wire import cost")
-                check(all(rows[k]["minifiedBytes"] < final[k] for k in ("gateway", "mcp", "gatewayWithMcp",
-                          "app", "discovery", "agent", "model")), "optimized imports")
+                if name == "bundles-modern":
+                    check(all(rows[k]["minifiedBytes"] < final[k] for k in ("gateway", "mcp", "gatewayWithMcp",
+                              "app", "discovery", "agent", "model")), "optimized imports")
+        if "bundles-ranges" in inspected:
+            expected.update(("rangeDirectory", "ranges"))
+            for key, ceiling in (("rangeDirectory", 8192), ("ranges", 16384)):
+                check(rows[key]["nonAdmetosSources"] == 0 and rows[key]["ceiling"] == ceiling, "range import cost")
+            check(rows["rangeDirectory"]["minifiedBytes"] < rows["ranges"]["minifiedBytes"], "range separation")
         check(set(rows) == expected and len(r["results"]) == len(expected), "bundle set")
         for key, row in rows.items():
             check(0 < row["gzipBytes"] < row["minifiedBytes"] <= row["ceiling"], "bundle size")
@@ -1130,8 +1139,9 @@ def main():
     compatibility("compatibility-stdio", 31, 10, 39)
     compatibility("compatibility-modern-control", 31, 10, 40)
     compatibility("compatibility-modern", 31, 10, 41)
+    compatibility("compatibility-negotiation", 32, 10, 41)
     data = dict(evidenceVersion=1, placement=placement(), directory=access(), owners=owners(), delivery=delivery(),
-                handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility("compatibility-negotiation", 32, 10, 41),
+                handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility("compatibility-ranges", 32, 10, 42),
                 generatedImports=starter_bundles(),
                 pythonMcp=connectors(), localClients=local_clients(), negotiation=negotiation(), jointReview=workload(), routing=routing(), retirement=retirement(), alarms=alarms(),
                 applicationReview=application_review(), fleet=fleet(), history=layout_history(), discovery=discovery(), publication=publication())
