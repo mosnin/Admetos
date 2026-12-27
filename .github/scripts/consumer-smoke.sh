@@ -211,6 +211,9 @@ npm run demo:webhook
 npm run demo:web
 node "$guide/../../../scripts/sdk-local.mjs" "$work/offline-notes"
 node "$guide/../../../scripts/sdk-attachment-guide.mjs" "$work/offline-notes"
+node "$guide/../../../scripts/sdk-counter-guide.mjs" "$work/offline-notes"
+node "$guide/../../../scripts/sdk-counter.mjs" "$work/offline-notes" > "$work/counter.json"
+python3 -IBS "$guide/../../../scripts/sdk-counter-evidence.py" "$work/counter.json"
 node "$guide/../../../scripts/sdk-meter-guide.mjs" "$work/offline-notes"
 node "$guide/../../../scripts/sdk-meter-load.mjs" "$work/offline-notes" > "$work/meter-admission.json"
 python3 -IBS "$guide/../../../scripts/sdk-meter-evidence.py" --admission "$work/meter-admission.json"
