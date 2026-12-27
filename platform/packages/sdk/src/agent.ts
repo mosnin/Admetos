@@ -38,7 +38,14 @@ export interface AgentReview {
   readonly mandate?: string;
   /** Present on a proposed write. Compare with the host's intended action and new version. */
   readonly expected?: ExpectedCommit;
+  /** The host's optional read key or its required record operation key. */
   readonly operation?: string;
+}
+
+/** Optional host condition on one read. Check the structured value before projecting it to a provider. */
+export interface AgentReadBinding<Value = Record<string, unknown>> {
+  readonly idempotencyKey: string;
+  readonly accept: (request: AgentReview, value: Readonly<Value>) => boolean;
 }
 
 export interface AgentTurnOptions<K extends string>
@@ -69,7 +76,7 @@ export interface AgentTurnOptions<K extends string>
 export interface AgentTurn<T extends ToolDefinitions, K extends AgentTool<T>> {
   /** The reviewed local schemas. The service and gateway make the actual access decisions. */
   readonly catalog: readonly ListedTool[];
-  read<N extends K & Reader<T>>(name: N, input: InputOf<T[N]>): Promise<ToolOutcome<OutputOf<T[N]>>>;
+  read<N extends K & Reader<T>>(name: N, input: InputOf<T[N]>, binding?: AgentReadBinding<OutputOf<T[N]>>): Promise<ToolOutcome<OutputOf<T[N]>>>;
   /** One record submission at most. Supply the operation id independently of the proposed input. */
   submit<N extends K & Writer<T>>(name: N, input: InputOf<T[N]>, intent: {
     expectedVersion: number; idempotencyKey: string;
@@ -238,11 +245,15 @@ async function startTurn<T extends ToolDefinitions, K extends AgentTool<T>>(
     }
   }
 
-  async function review(name: string, input: unknown, intent?: { expectedVersion: number; idempotencyKey: string }) {
+  async function review(
+    name: string, input: unknown, intent?: { expectedVersion: number; idempotencyKey: string }, readKey?: string,
+  ): Promise<AgentReview> {
     const spec = names.has(name) && app.tools[name];
     if (!spec || spec.policy.effect !== (intent ? "write" : "read")) throw new AdmetosError("forbidden");
     const args = validateShape(spec.input, input);
-    if (!args) throw new AdmetosError("invalid_argument");
+    if (!args || (readKey !== undefined && spec.keyArgument && args[spec.keyArgument] !== readKey)) {
+      throw new AdmetosError("invalid_argument");
+    }
     const declared = app.manifest.mcp.tools.find((item) => item.name === name)!;
     const action = await toolAction(app.manifest.id, name, declared, args);
     const target = action.target && parseUrn(action.target);
@@ -254,12 +265,12 @@ async function startTurn<T extends ToolDefinitions, K extends AgentTool<T>>(
     });
     ensureLive();
     const request = freezeJson({
-      orgId, agentId, input: args, action, untrusted: label, mandate, expected, operation: intent?.idempotencyKey,
+      orgId, agentId, input: args, action, untrusted: label, mandate, expected, operation: intent?.idempotencyKey ?? readKey,
       ...(source ? { brief: source } : {}),
     });
     if (permit(request) !== true) throw new AdmetosError("forbidden");
     ensureLive();
-    return args;
+    return request;
   }
 
   function remember(next?: TaintLabel) {
@@ -272,19 +283,36 @@ async function startTurn<T extends ToolDefinitions, K extends AgentTool<T>>(
       phase: ended() ? "closed" : busy ? "busy" : "open",
       remaining: ended() ? 0 : maximum - used, untrusted: label,
     }),
-    read<N extends K & Reader<T>>(name: N, input: InputOf<T[N]>) {
+    read<N extends K & Reader<T>>(name: N, input: InputOf<T[N]>, binding?: AgentReadBinding<OutputOf<T[N]>>) {
       return run(false, async () => {
-        const args = await review(name, input);
+        const { idempotencyKey, accept } = binding ?? {};
+        if (binding !== undefined && (typeof accept !== "function" || !OperationKey.safeParse(idempotencyKey).success)) {
+          throw new AdmetosError("invalid_argument");
+        }
+        const request = await review(name, input, undefined, idempotencyKey);
         // review() checked the selected name and effect. Narrow that one entry for the gateway overload.
         type ReadContract = Record<string, ToolDefinition & { policy: { effect: "read" } }>;
         const reviewed = app as Application<ReadContract>;
-        const result = await client.call<ReadContract, string>(reviewed, name, args, { signal, traceparent, mandate, untrusted: label });
+        const result = await client.call<ReadContract, string>(reviewed, name, request.input, {
+          signal, traceparent, mandate, untrusted: label, idempotencyKey,
+        });
         // Even if an older gateway omitted its label, retain an untrusted read locally.
         const supplied = result.untrusted;
         if (!supplied && result.kind === "result" && app.tools[name]!.policy.output !== "trusted") {
           remember({ app: app.manifest.id, tool: name, since: new Date().toISOString() });
         } else remember(supplied);
         if (result.kind !== "result") close();
+        else if (accept) {
+          if (ended()) throw new AdmetosError("aborted", true);
+          let accepted = false;
+          try {
+            accepted = accept(request, freezeJson(result.value) as OutputOf<T[N]>) === true;
+          } catch {
+            // A host comparison must never expose raw product fields in its error.
+          }
+          if (!accepted) throw new AdmetosError("invalid_response", true);
+          if (ended()) throw new AdmetosError("aborted", true);
+        }
         return { ...result, untrusted: label } as ToolOutcome<OutputOf<T[N]>>;
       });
     },
@@ -292,7 +320,7 @@ async function startTurn<T extends ToolDefinitions, K extends AgentTool<T>>(
       return run(true, async () => {
         if (!OperationKey.safeParse(intent?.idempotencyKey).success) throw new AdmetosError("invalid_argument");
         const fixed = { idempotencyKey: intent.idempotencyKey, expectedVersion: intent.expectedVersion };
-        const args = await review(name, input, fixed);
+        const { input: args } = await review(name, input, fixed);
         const submission = await log.submit(name, args as InputOf<T[N]>, { ...fixed, signal, traceparent, mandate, untrusted: label });
         if (submission.kind !== "conflict") remember(submission.attempt.untrusted);
         if (submission.kind === "attempted") remember(submission.outcome.untrusted);
