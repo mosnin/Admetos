@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Evidence](verification.md) · [Research](research.md)
 
-**Architecture 1.12 · SDK 0.9.0 preview · 27 December 2026**
+**Architecture 1.13 · SDK 0.9.0 preview · 27 December 2026**
 
 Status is proposed for internal development and pilot review. No package release, listing or change in production authority is implied. The three packages move together. The wire and storage rules have their own lifetimes.
 
@@ -10,7 +10,7 @@ Status is proposed for internal development and pilot review. No package release
 
 | Surface | Current identity | Compatibility obligation |
 |---|---|---|
-| This decision record | `docs/sdk/v1/`, revision 1.12 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
+| This decision record | `docs/sdk/v1/`, revision 1.13 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
 | Python caller | `admetos-agent` 0.9.0, profile 1 | Compare the [Python API](python-api.json), credential checks, selected tools, generated types and [journal handoff](evidence/python.json). Live deployments pin the whole private app contract. |
 | JavaScript packages | `@admetos/contracts`, `@admetos/sdk`, `@admetos/conformance` 0.9.0 | Pin the same release and run a packed consumer. Review the [entry points and declarations](api.json), CLI, defaults and observable behavior. |
 | Platform protocols | Manifest v1, Accounts, shared model, negotiated MCP versions, application events | Their owning specifications govern compatibility. The SDK cannot upgrade an issuer, change policy or add permission by itself. |
@@ -34,6 +34,7 @@ Status is proposed for internal development and pilot review. No package release
 | [Ordered ranges](ranges.md) | `rangeVersion: 1`, private route stamp 2 for exact routing | Preserve half-open intervals, UTF-16 order and inclusive lower bounds. Keep the home-only route stamp at 1. Admission revisions cannot move data. |
 | Planning inputs | `RangeSample` in preview 0.9.0 | Use one closed source, a unique snapshot identity and a recorded pricing rule. A run index and a page index provide the same decisions. Derived numeric buffers are local to a process. |
 | Access | `snapshotVersion`, `queryVersion`, `decisionVersion` all 1 | Reject incompatible shapes. Match the installed lifetime, revision, source and freshness. Membership and token issuance have separate ordering. |
+| [Private directory transport](directory.md) | `batchVersion: 1` | Keep one workspace, application, layout revision and cell per request. Preserve one decision or refusal in order for each question. Neither delivery nor grouping renews a grant. |
 | A committed record | `receiptVersion: 1` and the record's increasing `version` | Preserve operation scope, canonical input and receipt interpretation across upgrades and tombstones for the supported retention period. |
 | Prepared operation keys | `adm.r1.` and `admetos.record.position.v1` | Enforce the lifetime and predecessor binding on every writer regardless of receipt retention. Carry eligibility schedules with the record and old tombstones across migrations. |
 | Owner scheduling | `AlarmPort` in preview 0.9.0 | One actor, one timer writer and retry ownership through handler return. Quiesce both producer and scheduler before changing the binding. Reconcile imported queues before reopening access. |
@@ -46,6 +47,15 @@ Status is proposed for internal development and pilot review. No package release
 | Fixtures and results | [Interop cases](interop.json), [evidence](evidence/summary.json) and [test protocol](experiments.md) | Preserve negative examples, original workloads and raw observations. Record an amended experiment before changing its success conditions. |
 
 Independent versions prevent an application deploy from quietly changing the address of a receipt or treating a stale grant as current.
+
+## From architecture 1.12 to 1.13
+
+The 1.12 checkpoint including the inbox example is `d7a05e6`. Revision 1.13 adds `PrincipalBatch`, `PrincipalBatchResult` and `MAX_PRINCIPAL_BATCH` to `@admetos/contracts`. The existing `@admetos/sdk/lifecycle` path adds `batchPrincipalChecks`, `bindPrincipalBatch`, `PrincipalBatchOptions` and `PrincipalBatcher`. The 49 entry points, package version, Python API, placement and default checks stay unchanged. There is no storage migration.
+
+1. Keep local enrollment or the single-question directory unless the [service measurements](directory.md) justify grouping. Record actual overlap, time budget and queue limits. Recheck revocation with an agent and a person.
+2. Install the authenticated private receiver on each participating owner first. Match its exact geometry and layout revision. Limit request bytes and outstanding work before accepting questions. A missing, reordered, expired or unbound answer must never authorize work.
+3. Opt in by sender and destination. A checked response still goes through the normal installation, subject, freshness and grant comparisons. Observe failures and tail latency per caller including time spent waiting.
+4. To roll back, stop admission and let the sender drain. Account for callers that have abandoned a still-running transport. Return to the single-question path before retiring the receiver. Do not repeat an uncertain product write to recover a directory check.
 
 ## From architecture 1.11 to 1.12
 
@@ -206,7 +216,7 @@ A tool added or removed appears in the policy results. For a shared tool, the co
 
 ## What was checked across versions
 
-Use the [latest packed comparison](evidence/compatibility-adoption.json) for the current surface. Every trial compares against `7b600ce` on the main development branch and a second installation of those original packages. Node 22.24.0 loaded all paths. TypeScript 5.9.3 checked declarations in strict mode with library checking enabled. Both sides used Zod 4.6.7 and jose 6.3.0.
+Use the [latest packed comparison](evidence/compatibility-batches.json) for the current surface. Every trial compares against `7b600ce` on the main development branch and a second installation of those original packages. Node 22.24.0 loaded all paths. TypeScript 5.9.3 checked declarations in strict mode with library checking enabled. Both sides used Zod 4.6.7 and jose 6.3.0.
 
 | Change under review | Paths after change | Retained comparisons |
 |---|---:|---|
@@ -226,10 +236,11 @@ Use the [latest packed comparison](evidence/compatibility-adoption.json) for the
 | Data transfer and confidential sessions | 47 to 48 | [Archive](evidence/compatibility-archive.json) and [web](evidence/compatibility-web.json) |
 | Service observations and two new functions with five types on the fleet path | 49 | [Metrics](evidence/compatibility-metrics.json) and [gate demand](evidence/compatibility-demand.json) |
 | Existing catalog review on the release review path | 49 | [Catalog review](evidence/compatibility-adoption.json) at `fb2f03c` |
+| Optional membership checks on the existing lifecycle path | 49 | [Private directory transport](evidence/compatibility-batches.json) recorded at `65b24a1` |
 
 | Check | Result |
 |---|---|
-| Entry points and exports | Retained 20 paths, 1,122 runtime names with matching JavaScript kinds and 1,373 declared names. The first preview added 14 paths and 17 names on the retained paths. The pull comparison adds 26 paths and 56 names to the baseline. The contraction comparison adds 26 paths and 59 names to the baseline. The archive comparison adds 27 paths and 62 names to the baseline. The web comparison adds 28 paths and 64 names. The metrics comparison adds 29 paths and 64 names. The reports above preserve intermediate builds. Counts include re-exports per path. |
+| Entry points and exports | Retained 20 paths, 1,122 runtime names with matching JavaScript kinds and 1,373 declared names. The first preview added 14 paths and 17 names on the retained paths. The pull comparison adds 26 paths and 56 names to the baseline. The contraction comparison adds 26 paths and 59 names to the baseline. The archive comparison adds 27 paths and 62 names to the baseline. The web comparison adds 28 paths and 64 names. The metrics comparison adds 29 paths and 64 names. The directory comparison adds 29 paths and 67 names. The reports above preserve intermediate builds. Counts include re-exports per path. |
 | Source shape | Compared new values to prior value types and exposed types both ways. Checked ten generic types with a shared type parameter and nine generic callables. No prior top-level export had an unconstrained `any` type. |
 | Controls | Detected a removed declaration, a changed function result, a changed field type and a generic result independent of its input. Nine other comparisons failed identically with two original installs and unchanged declarations. |
 | Inspection | The earlier fleet comparison recorded property order changes in two inferred Zod enums. Both passed the type check. Keeping the existing order in the declaration build removed all differences in the compared bodies on `18ab6f9`. The pull build adds optional `AppManifest.events.consumes`. In `TurnEventData.wake` the emitted enum keys `answer` and `event` exchanged order. Both changes passed the assignment tests. |
@@ -460,6 +471,21 @@ This amendment adds a local `demo:inbox` to new Field Notes projects. Existing i
 | `b66c60e` | Recheck the 54 placement windows against independently rebuilt inputs on both runtimes. |
 | `9286c54` | Review the two Messaging declarations and record what a second observation can recover. |
 | `09d42d4` | Demonstrate a single local commit across interruption, restart and overlapping readers. |
+
+### Revision 1.13
+
+27 December 2026. The measurements separate logical placement, requests reaching an owner and the time to return one tool result. Changing a measurement never switches the default transport.
+
+| Checkpoint | Change and reason |
+|---|---|
+| `d7a05e6` | Complete the inbox recovery amendment on 1.12. |
+| `61ef139`, `4c1df89`, `904255a` | Define paired reads and count record and principal contacts in opposite orders. |
+| `8747fa4`, `e0ed07a`, `30d3ad1` | Set the exact pairing objective, verify it independently and replay moves on small and million-person inputs. |
+| `67df5b8`, `0b24687` | Specify the limits on sharing one private request and measure overlap by destination and workspace. |
+| `3d6d3dc` | Compare a billion distinct workspace keys and price the busiest cell. |
+| `dafb59c`, `02d7d0f`, `a8bb247` | Bind each group, declare the service comparison, implement the private adapters and test individual refusal and cancellation. |
+| `fb6e883`, `65b24a1` | Replay installed Field Notes calls and reconcile decisions, bytes and request counts with independent bounds. |
+| `1bf80eb` | Check the optional inbox module in the full project and keep the smaller project independent. |
 
 ## Graduation criteria
 

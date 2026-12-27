@@ -436,6 +436,7 @@
   setupWeb({ $, assets, el, set });
   setupFirstRead({ $, assets, el, set, homeOf, count });
   setupAdoption({ $, assets, el, set });
+  setupDirectory({ $, assets, set, count, bars });
   setupInterruptions({ $, assets, el, set });
   setupDemand({ $, el, set, count, homeOf });
   setupPressure({ $, all, el, set });
