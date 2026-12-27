@@ -19,7 +19,7 @@ An app owns a product decision, its records and its tools. Admetos supplies the 
 | Find an installed tool or check a reviewed agent workflow | [Workspace discovery](discovery.md) |
 | Implement the protocol in another runtime | [Application protocol](protocol.md) · [MCP revisions](mcp.md) · [API inventory](api.json) |
 | Size a deployment or change its grouping | [Geometry and capacity](geometry.md) · [Gate demand](demand.md) · [Capacity over time](history.md) · [Fleet budgets](fleet.md) · [Ordered ranges](ranges.md) · [Physical owners](owners.md) · [Return to fewer writers](contraction.md) |
-| Prepare a pilot or diagnose an incident | [Measure a running app](metrics.md) · [Operations](operations.md) |
+| Check an uncertain save or plan a pilot | [Measure a running app](metrics.md) · [Operations](operations.md) |
 | Understand what was reused and why | [Research and design decisions](research.md) · [ADR 0079](../../adr/0079-application-sdk.md) |
 | Challenge the scale and reliability claims | [Experiments](experiments.md) · [Verification and limitations](verification.md) · [Reproduce placement](range-checks.md) |
 | Compare application builds, plan a rollback or ship another version | [Compatibility and history](versions.md) |

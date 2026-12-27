@@ -794,7 +794,7 @@ For the arithmetic stress case, choose 1,024 identical copies, 24 unavailable be
 
 ## A saved note across service interruptions · 27 December 2026
 
-The [Admetos benchmark](../../benchmark.md) asks whether a job stays correct or tells the truth when a dependency fails. This is a service rehearsal for one job on this checkout. Product scoring requires its own independent job cards and runners.
+The Admetos benchmark (`docs/benchmark.md`) asks whether a job stays correct or tells the truth when a dependency fails. This is a service rehearsal for one job on this checkout. Product scoring requires its own independent job cards and runners.
 
 **Job.** Use the generated Field Notes caller to create one record from version zero in an installed workspace. Read back the receipt with a new client. Drain the outbox through Accounts and Events. Use the real local gateway and application services, a fresh operation and target for each case, first as an enrolled human and then as an enrolled agent. Cross both MCP client profiles. Run against the primary Node 22 and 24 builds. Keep ordinary test runs short. Retain a separate run with at least 3,000 ms of extra delay per selected request.
 

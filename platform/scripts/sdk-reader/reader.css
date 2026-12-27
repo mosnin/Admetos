@@ -203,15 +203,20 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  .demand-inputs{grid-template-columns:minmax(0,1fr)}
  #demand-shares b{width:100%}
 }
-#read-lab .stats{margin-top:1.25rem}
+#save-replay .demand-inputs{grid-template-columns:1fr 1fr}
+#save-replay li{padding-inline-start:.375rem}
+#save-replay li::marker{font-weight:600;color:var(--accent)}
+#save-replay ol{font-size:.9375rem;padding-inline-start:1.375rem;margin-bottom:0}
+#save-replay .stats,#read-lab .stats{margin-top:1.25rem}
+@media(max-width:36rem){#save-replay .demand-inputs{grid-template-columns:minmax(0,1fr)}}
 #read-outcome{color:var(--accent)}
-#demand-lab .stats,#read-lab .stats,#pressure-stats .stats{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:.875rem}
+#demand-lab .stats,#save-replay .stats,#read-lab .stats,#pressure-stats .stats{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:.875rem}
 #pressure-history{color:var(--accent);font-size:.8125rem;font-weight:540}
 #pressure-reading{font-size:.9375rem;margin-top:.375rem}
 .pressure-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;margin-top:1rem}
 .pressure-controls button{padding:.375rem .25rem}
 @media(max-width:36rem) {
- #demand-lab .stats,#read-lab .stats,#pressure-stats .stats{grid-template-columns:1fr 1fr}
+ #demand-lab .stats,#save-replay .stats,#read-lab .stats,#pressure-stats .stats{grid-template-columns:1fr 1fr}
  #pressure-sequence{font-size:.75rem;gap:.125rem;grid-template-columns:2rem repeat(7,minmax(0,1fr))}
  .pressure-controls{gap:.375rem}
  .pressure-controls button{font-size:.75rem;min-height:2.5rem}

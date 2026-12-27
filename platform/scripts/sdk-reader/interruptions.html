@@ -1,0 +1,27 @@
+<figure class="screen survey" data-squircle id="save-replay" aria-label="Follow a recorded change">
+  <div class="demand-inputs">
+    <label>Service step
+      <select id="save-step" data-squircle></select>
+    </label>
+    <label>What happened?
+      <select id="save-fault" data-squircle></select>
+    </label>
+  </div>
+  <div role="status" aria-atomic="true">
+    <dl class="stats">
+      <div><dt>Commands</dt><dd id="save-sends"></dd></div>
+      <div><dt>Versions</dt><dd id="save-versions"></dd></div>
+      <div><dt>Accepted</dt><dd id="save-accepted"></dd></div>
+      <div><dt>Fan-outs</dt><dd id="save-fanouts"></dd></div>
+    </dl>
+    <ol>
+      <li id="save-initial"></li>
+      <li id="save-later"></li>
+      <li id="save-delivery"></li>
+    </ol>
+  </div>
+  <figcaption>One reviewed intent on a new note. Each step uses actual local service results from the
+    <a href="#data~evidence/interruptions-node22.json">Node 22</a> and
+    <a href="#data~evidence/interruptions-node24.json">Node 24</a> runs. A queued fan-out is the start of delivery.
+  </figcaption>
+</figure>

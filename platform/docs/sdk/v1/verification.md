@@ -709,6 +709,44 @@ Assume 1,024 identical copies with 24 unavailable, a million total reservations 
 
 The final row exceeds the supported fleet size. Increasing stateless gate counts would still leave that one ordered record with one writer. A product must manage contention there. Keep the number of simultaneous reservations, the user population and the number of ordered records distinct. Use [the kit checks](kit.md) to repeat the assignment tests and count exercise.
 
+## A save across eight service boundaries
+
+The [registered rehearsal](experiments.md) exercises one new note, a receipt read and event publication. The real local Accounts, MCP and Events code runs alongside the generated Field Notes server and client. The credentials are test credentials. The storage ports use local SQLite and memory, the decision provider uses the in-process policy, and a local queue captures the work for later delivery. No external service receives a call.
+
+The [Node 22](evidence/interruptions-node22.json) and [Node 24](evidence/interruptions-node24.json) results agree across both MCP versions and both caller types. Across eight 38-case matrices that makes 304 observations, 200 committed notes and 200 queued fan-outs.
+
+Each matrix has one healthy control, four conditions at each boundary, a duplicate on four business paths and one delayed command. The conditions are an unavailable transport, HTTP 503 before dispatch, at least three seconds of added delay and loss of the response after service execution. For the receipt cases the gateway response to a successful save is also lost, forcing a recovery read. For the delayed command the product sees the change only after the first read completes.
+
+| Step under observation | Requests made | Requests reaching the service |
+|---|---:|---:|
+| Submit command to MCP | 38 | 37 |
+| Read installation directory | 37 | 35 |
+| Ask for app access for listing and calling | 62 | 60 |
+| List app tools | 31 | 29 |
+| Call product save | 28 | 27 |
+| Read product receipt | 91 | 90 |
+| Ask for publisher grant | 31 | 29 |
+| Publish event | 28 | 27 |
+
+These are counts per 38-case matrix. The command path starts with the change and excludes initial reads, session setup and verification calls. The receipt count includes every automatic check plus two later observations per case. Publisher counts include scheduled retries. A duplicate increases deliveries at a boundary. An unavailable transport or a pre-dispatch error reduces them. A lost answer still counts as delivery.
+
+- The caller received 17 exact results and six tool errors before the app could run the save. It tried immediate reconciliation 15 times. Four reads found a match, eight found no receipt and three reads failed.
+- Later, 25 of the original operations matched a receipt and the product held exactly version 1. Thirteen controls had version 0 and no event. Only the test knows those deliveries were prevented. The first missing observation included **one late commit**. Repeating the caller workflow issued no additional command.
+- Six publications needed another scheduled attempt. Events accepted 27 copies and queued 25 fan-outs. Duplicate delivery and loss of a successful acknowledgement each accounted for one extra acceptance. The bus log and the queue stop short of proving any subsequent recipient action.
+
+The ordinary test uses short delays. To reproduce the measurements in a built checkout, create a fresh report directory and use this command from `platform/` for each Node major.
+
+```sh
+out=$(mktemp -d)
+ADMETOS_INTERRUPTION_REPORTS="$out" pnpm --filter @admetos/e2e exec vitest run \
+  test/demo.test.ts -t 'observes saves across' --maxWorkers=1
+python3 -IBS scripts/sdk-interruptions.py --capture "$out" > "$out/results.json"
+```
+
+In a kit use `python3 -IBS checks/sdk-interruptions.py` to verify the retained observations. The checker computes expected requests, deliveries and effects at each step separately. It rejects disagreement between callers or protocol versions. Inspect the actual delays separately. They measure injected time, excluding service work.
+
+**Scope.** This rehearsal disables downstream session and tool-list reuse to expose dependencies. An early run exhausted the local minute budget by packing independent cases together. The fixture now gives each case its own minute on the test limiter while retaining the actual limits. The separate [pressure tests](metrics.md) exercise saturation. These experiments do not reproduce a hosted network, stock traffic mix, provider costs, durable replication or forced loss of a region.
+
 ## Reproduce
 
 Run from `platform/` with a clean checkout. Pin pnpm 10.28.0 and use Node 22.24 or Node 24, npm, Python 3.11+ with `venv` and Bash. Install Java 11+ for the pinned TLC runner. The direct SQLite experiments here used Node 24.22.3 and SQLite 3.54.1. The first run can need the network for packages and the verified TLC jar.

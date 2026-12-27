@@ -419,6 +419,17 @@ Commit references follow the development line based on `7b600ce`. A port may hav
 | `0ff68c4` | Compare 123,552 minima, replay every unit at a real gate, verify a large alternating cycle and independently count a million workspaces. |
 | `1f35c04` | Record two more billion-profile directory and two more peak comparisons with complete independent outcomes. |
 
+### Service tests on 1.11
+
+The [service observations](verification.md) extend the 1.11 decision record. They add no runtime interfaces. Rollout and rollback continue to use the same operation keys, event identities and recovery rules.
+
+| Checkpoint | Change and reason |
+|---|---|
+| `bf217be` | Publish the fixed-demand interpretation and the offline rehearsal in the 1.11 guide. |
+| `44f24fb` | Fix the save, observation and publish cases before measurement. |
+| `b6e903c` | Repeat an installed change across eight service boundaries with a person and an agent under both protocols. |
+| `66e3ed8` | Preserve full-delay results, separately count service work and check the final effects. |
+
 ## Graduation criteria
 
 Before external distribution, have the platform and product owners approve the protocol and authority boundaries, resolve the package publishing identity, establish a release and deprecation policy, and pass an independently built integration. Test migration and rollback on data with unresolved effects. Demonstrate revocation and erasure including replicas and backups. Run a production-shaped deployment under realistic skew, partial failure and cost limits with published objectives and on-call ownership. Extend the reference only where the evidence calls for it.

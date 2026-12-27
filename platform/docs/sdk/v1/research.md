@@ -119,6 +119,14 @@ The [paired measurements](verification.md) found substantially fewer template fi
 
 A local reservation has two possible labels, workspace and cell. Representing requests as edges between those labels turns an integer distribution into successive rounding of balanced flows. The [construction](demand.md) keeps each input row as well as both labels and the total within a unit of its respective share. Fixed assignments destroy this symmetry. In one [three-request example](demand.md), the free tenant and free cell slots are on different gates. Keep the calculation offline. Adding a central request scheduler or a new routing authority to meet an offline bound would change the actual path a small team has to operate.
 
+### What can be known after a lost response?
+
+Dimension 9 in `docs/benchmark.md` asks whether the job still finishes or tells the truth when a service fails. One operation has several observers. Even if the publisher eventually succeeds, no caller can infer the current state of a different observer solely from a timeout.
+
+A separate finite model crossed zero, one or two deliveries with two receipt observations and a publisher that could miss an acknowledgement. A direct count of possible operation orders agreed on 1,596 terminal histories. In 56 an early read found no receipt and the original request committed later. In 28 of those histories the second read was unavailable. Both observations are also possible when a command never arrives. The counts describe possible orders, without estimating their frequency. The model assumes stable grants and closure after all command deliveries for the second read. A deployed client has no such cutoff.
+
+The [service rehearsal](verification.md) tests that distinction in the installed app. Keep separate caller, owner and bus evidence. Show “unconfirmed” at the relevant step. A later recovery reuses the original intended change only to compare the receipt. A scheduled publisher uses the original event identity.
+
 ## External references and choices
 
 The sources below informed the profile. Conformance is measured against Admetos' own executable contracts. Using a design principle does not imply certification by its author.
