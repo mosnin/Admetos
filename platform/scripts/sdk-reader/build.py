@@ -23,6 +23,7 @@ ADR = ROOT / "docs/adr/0079-application-sdk.md"
 GROUPS = [
     ("Guide", [
         ("overview", "Overview", "README.md"), ("quickstart", "Build an application", "quickstart.md"),
+        ("discovery", "Discover workspace tools", "discovery.md"),
         ("kit", "Developer kit", "kit.md"), ("protocol", "Application protocol", "protocol.md"),
     ]),
     ("Scale and operate", [

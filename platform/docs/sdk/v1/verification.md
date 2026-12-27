@@ -220,9 +220,44 @@ From `platform/` set `KIT` to the absolute directory of an installed developer k
 
 `specs/tla/SdkWake.tla` explored 1,031 distinct states. It checks coverage across a single interruption and eventual quiescence separately. Progress requires finite work, fair execution, lease expiry and resumed delivery. Six negative controls remove the guard before entry, protection for overlapping producers, ordering of timer changes, visibility of erasure, preservation of an earlier timer or the runtime retry. Five reachability checks include an interrupted claim and a firing while a timer decision is outstanding.
 
-[Wire examples](interop.json) record structural and runtime verdicts separately. Twenty-four of 59 cases have valid shape and fail the semantic check. Nine canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises the exported schemas on the same corpus. It does not implement every application policy. The [API inventory](api.json) includes all 37 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. A separate Node 20.20.2 run imported every entry and passed the compiled starter's 56 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
+[Wire examples](interop.json) record structural and runtime verdicts separately. Twenty-seven of 67 cases have valid shape and fail the semantic check. Ten canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises the exported schemas on the same corpus. It does not implement every application policy. The [API inventory](api.json) includes all 38 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. A separate Node 20.20.2 run imported every entry and passed the compiled starter's 56 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
 
-[Early bundle measurements](evidence/bundles.json) use esbuild 0.28.2 with a browser ES2022 target and the installed tarballs. The home calculation took 729 minified bytes. Routing, local admission and planning together took 5,953 bytes, 2,711 gzipped, without third-party sources. The gateway, app and agent surfaces took 490,850, 570,314 and 521,151 minified bytes respectively. The [offline kit measurement](evidence/bundles-offline.json) after staged admission and the lockfile install gave 748 bytes for `homeOf` and 6,369 for routing, 2,897 gzipped. The gateway, app and agent yielded 490,850, 571,557 and 521,117 minified bytes. The [compact router](evidence/bundles-compact.json) kept `homeOf` at 748 bytes. Routing reached 6,808 bytes, 3,086 gzipped, and the app reached 571,947. The other two imports were unchanged. With [prepared keys](evidence/bundles-position.json), placement sizes stayed the same. The gateway, app and agent measured 491,120, 572,217 and 521,387 bytes respectively. In the [release comparison build](evidence/bundles-review.json) the app measured 572,237 minified bytes, 130,476 gzipped. With [fleet membership](evidence/bundles-fleet.json) it measured 572,361 minified bytes, 130,517 gzipped. The other four measurements were unchanged. These are isolated imports. Measure the actual application bundle before shipping.
+[Early bundle measurements](evidence/bundles.json) use esbuild 0.28.2 with a browser ES2022 target and the installed tarballs. The home calculation took 729 minified bytes. Routing, local admission and planning together took 5,953 bytes, 2,711 gzipped, without third-party sources. The gateway, app and agent surfaces took 490,850, 570,314 and 521,151 minified bytes respectively. The [offline kit measurement](evidence/bundles-offline.json) after staged admission and the lockfile install gave 748 bytes for `homeOf` and 6,369 for routing, 2,897 gzipped. The gateway, app and agent yielded 490,850, 571,557 and 521,117 minified bytes. The [compact router](evidence/bundles-compact.json) kept `homeOf` at 748 bytes. Routing reached 6,808 bytes, 3,086 gzipped, and the app reached 571,947. The other two imports were unchanged. With [prepared keys](evidence/bundles-position.json), placement sizes stayed the same. The gateway, app and agent measured 491,120, 572,217 and 521,387 bytes respectively. In the [release comparison build](evidence/bundles-review.json) the app measured 572,237 minified bytes, 130,476 gzipped. With [fleet membership](evidence/bundles-fleet.json) it measured 572,361 minified bytes, 130,517 gzipped. The other four measurements were unchanged. With [workspace discovery](evidence/bundles-discovery.json) the gateway measured 494,335 minified bytes, 105,903 gzipped. The gateway with all discovery helpers measured 499,148 minified bytes, 107,319 gzipped. The agent took 528,231 minified bytes, 117,485 gzipped. Placement, routing and the app stayed the same. These are isolated imports. Measure the actual application bundle before shipping.
+
+## Workspace discovery
+
+Two different experiments test the [discovery workflow](discovery.md). One measures a packed SDK client and the actual gateway with an injected, complete directory. The other measures an Accounts directory with the pinned adapter and real local SQLite tables. Neither measures production latency.
+
+### Work visible at the gateway
+
+The [first gateway run](evidence/discovery-control.json) compared six questions on 1, 32 and 256 products. Each app served eight tools. Full inventory also included nine core tools, with 100 per gateway page. The [replay](evidence/discovery.json) uses a directory that honors a single-app filter. At 256 products the cold results were as follows.
+
+| Question | Client requests | Directory entries before | Entries after | Product lists |
+|---|---:|---:|---:|---:|
+| Enumerate all tools | 21 | 5,376 | 5,376 | 256 |
+| Show installed apps | 1 | 256 | 256 | 0 |
+| Search in one app | 1 | 256 | 1 | 1 |
+| Describe one tool | 1 | 256 | 1 | 1 |
+| Describe two tools individually | 2 | 512 | 2 | 1 |
+| Compare the same two on one page | 1 | 256 | 1 | 1 |
+
+Each first product list needed one token exchange, initialization and initialized notification. No product tool ran. On immediate repetition the directory work remained but product sessions fell to zero. The counts exclude initial client negotiation. They measure records returned over the directory boundary, independent of database reads. An app with multiple pages costs more downstream requests.
+
+A separate test moved across two incompatible releases. Two individual matches succeeded even though the two names were never together. The page check stopped setup. In a different case a stale comparison still passed at 29,999 ms. Current policy refused the call and at 30,000 ms a new comparison detected the change. Keep using current authorization on every action.
+
+### Work inside Accounts
+
+The [adapter control](evidence/directory-control.json) read all products only up to 100 installations. It returned the same 100 after adding the 101st and 256th, though each final installation was individually reachable. At 256 the old path used one multi-row read plus 200 single-row reads for the incomplete result. The [updated reader](evidence/directory.json) returned all 256 in nine multi-row reads. It interleaves 64-row installation reads with registered-client lookups and checks for a final empty chunk on exact multiples. An individual lookup used two single-row reads at every tested size.
+
+The test checks eight sizes, selected ids, scope and tenant isolation, and SQLite query plans. A chunked read may observe concurrent edits. Large inventories still need an output bound in the host. A directory handling many installations within one workspace is a different problem from distributing a billion records among owners.
+
+To repeat from `platform/`, install the [developer kit](kit.md) and set `KIT` to its absolute directory. Keep the repository dependencies installed for the gateway build.
+
+```sh
+pnpm --filter @admetos/accounts test test/sdk-directory.test.ts
+node e2e/scripts/sdk-discovery.mjs "$KIT/field-notes" > observed.json
+cmp observed.json docs/sdk/v1/evidence/discovery.json
+```
 
 ## Reproduce
 
@@ -244,7 +279,7 @@ bash scripts/sdk-alarms.sh > alarms.json
 bash scripts/sdk-owners.sh > owners.json
 ```
 
-`pnpm sdk:check` rebuilds the packages, checks the fifteen schemas, declaration inventory, wire examples and independent vectors and recalculates the retained [summary](evidence/summary.json). It does not rerun the billion or the load tests. For an additional independent structural check install `jsonschema==4.26.0` in a Python environment, then run `python3 -IB scripts/sdk-schema-interop.py`. Pass a kit directory as the final argument to check the extracted files.
+`pnpm sdk:check` rebuilds the packages, checks the seventeen schemas, declaration inventory, wire examples and independent vectors and recalculates the retained [summary](evidence/summary.json). It does not rerun the billion or the load tests. For an additional independent structural check install `jsonschema==4.26.0` in a Python environment, then run `python3 -IB scripts/sdk-schema-interop.py`. Pass a kit directory as the final argument to check the extracted files.
 
 Use an otherwise idle host for comparisons. The independent census uses a little-endian machine and a C++17 compiler. Budget at least 1 GiB for the full SDK census, additional space for package builds and enough local storage for temporary databases. Keep each output separate.
 

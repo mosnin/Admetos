@@ -15,7 +15,7 @@ Keep `packs/` next to `field-notes/`. The three Admetos tarballs and their three
 
 A successful run prints `One saved note, one receipt and one event.`, checks the app and its publisher, and validates `dist/admetos-app.json`. The delivery tests deliberately cause failed requests to a local test bus. Look for the ten passing `delivery.` lines at the end.
 
-Run `npm run demo:agent` to watch a bounded agent submit one reviewed change. The example blocks two unreviewed actions before dispatch. A test gateway loses a successful reply. The trusted caller reopens its own SQLite file and matches the receipt without a second save.
+Run `npm run demo:agent` to watch a bounded agent submit one reviewed change. The first setup stops when the second descriptor changes on the app's page. After restoring the local fixture, the example blocks two unreviewed actions before dispatch. A test gateway loses a successful reply. The trusted caller reopens its own SQLite file and matches the receipt without a second save.
 
 For a private Workers deployment, `field-notes/src/owner.ts` connects the typed save handler to a durable actor timer. The service host supplies private storage, policy, a current directory and a publisher. Read `architecture/operations.md` before connecting a real tenant.
 
@@ -59,6 +59,7 @@ The official Python clients contact the example service over a local test pipe. 
 ## Read next
 
 - `architecture/README.md` maps the SDK and its decisions. It contains the guide from `platform/docs/sdk/v1/` and the proposed architecture decision in `architecture/decision.md`. Source paths in the text refer to the companion source checkout.
+- `architecture/discovery.md` walks through product search, descriptor review and the optional single-page check for an agent.
 - `architecture/protocol.md` explains authenticated calls, ambiguous outcomes, agent activity and lifecycle handling.
 - `architecture/geometry.md` works from a single owner through a billion synthetic addresses. `architecture/verification.md` records the evidence and its limits.
 - `schemas/` contains the machine-readable wire shapes. Use the runtime validators too. The package tarballs contain the public TypeScript declarations and licences.

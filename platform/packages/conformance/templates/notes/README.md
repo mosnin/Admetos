@@ -2,7 +2,7 @@
 
 Use Node 22 or later. Run `npm install --offline --ignore-scripts --no-audit --no-fund` with the complete local developer kit or `npm install` with registry access. Run `npm test` offline. It issues local person and agent tokens, checks the live tool catalog, repeats one save and verifies one event at the test bus. No workspace or paid services are needed.
 
-Run `npm run demo:agent` on Node 22.24 or 24 for a reviewed edit, a blocked change of intent, a lost reply and recovery from a reopened SQLite caller log. The test transport in `agent-demo.mjs` substitutes for the workspace gateway. It has no live credentials or deployment authority. A real host must use the workspace gateway for access, policy, approvals and token exchange.
+Run `npm run demo:agent` on Node 22.24 or 24 for a stopped setup after a descriptor change, a reviewed edit, a blocked change of intent, a lost reply and recovery from a reopened SQLite caller log. The test transport in `agent-demo.mjs` substitutes for the workspace gateway. It has no live credentials or deployment authority. A real host must use the workspace gateway for access, policy, approvals and token exchange.
 
 The optional `npm run test:owners` exercise uses SQLite on Node 22.13+ or 24. A person and an agent create five notes in one temporary database and move them to two. The test recovers all five receipts, retires four prepared receipts, verifies stale writes are rejected and publishes all five queued notifications. Keep this disposable fixture separate from your service. Only dedicated record stores with reviewed access projections qualify for that maintenance procedure. Webhook inboxes and custom rows need separate storage.
 
@@ -14,6 +14,8 @@ The optional `npm run test:owners` exercise uses SQLite on Node 22.13+ or 24. A 
 - Mount `service.fetch` at the declared MCP and well-known URLs. The sample demonstrates tools. Add the actual OAuth callback and note UI before listing the app. Update publisher, HTTPS origin, redirects and object URLs first. Keep test keys out of that process.
 - Supply confidential client credentials to `createPublisher` only on the server. Run its drain from a durable alarm or cron on every owner. Authorize operator access to dead letters separately.
 - `src/client.ts` accepts a client from `connectGateway` in `@admetos/sdk/gateway`. Provide a gateway token for the workspace. Use a distinct request id for each new operation. After an interruption read the original receipt. An absent receipt can also mean access changed or the operation is still running.
+
+For a known product, use `@admetos/sdk/discovery` on the default gateway connection to describe one tool or check an explicit list. For example, `requireCatalogMatch(client, notes, ["get", "save"])` requires a match on one downstream page. Run it with `await` before depending on the result. Stop on error. A successful comparison can use cached information. Keep authorizing each action separately.
 
 ## Reviewing a build
 

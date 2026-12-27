@@ -109,7 +109,7 @@ export async function inspectSave(
 }
 ```
 
-A match concerns a historical commit. Read the current version separately. For new writes, handle every outcome described in [the protocol](protocol.md). Use `client.tools()` only when dynamic discovery is needed. Always treat tool content as data. Preserve the `untrusted` label when using returned data in another call.
+A match concerns a historical commit. Read the current version separately. For new writes, handle every outcome described in [the protocol](protocol.md). For an installed product, [search within that app](discovery.md) by id. Reserve `client.tools()` on `mode: "all"` for a full workspace inventory. Always treat tool content as data. Preserve the `untrusted` label when using returned data in another call.
 
 ### Prepare an edit with a limited receipt lifetime
 
@@ -140,7 +140,7 @@ export async function runReviewedEdit(
 }
 ```
 
-The host needs an agent-private persistent `store`, `token(signal)`, `orgId`, `slug`, `agentId` and `durationMs`. Include `untrusted` whenever previous inputs such as external text or memory already carry a label. Keep the request id across interruptions. After an uncertain result use `recoverNote` with the same trusted caller scope and store. Read [the agent protocol](protocol.md) before delegating a tool.
+The host needs an agent-private persistent `store`, `token(signal)`, `orgId`, `slug`, `agentId` and `durationMs`. Include `untrusted` whenever previous inputs such as external text or memory already carry a label. Set `catalogCheck: "page"` to require a [match on one page](discovery.md) before a turn on a gateway that supports it. Keep the request id across interruptions. After an uncertain result use `recoverNote` with the same trusted caller scope and store. Read [the agent protocol](protocol.md) before delegating a tool.
 
 ### Compare the same declarations from TypeScript
 
