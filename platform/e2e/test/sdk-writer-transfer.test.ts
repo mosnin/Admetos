@@ -155,7 +155,9 @@ for (const [driver, open] of Object.entries(drivers)) describe("independent writ
     expect(writerChange(db, root)).toEqual(change);
   });
 
-  it("separates three exact addresses sharing one home over two independent splits", async () => {
+  // This case deliberately copies one row per page with synchronous=FULL,
+  // then transfers a second time. Disk flushes can outlast the unit-test timeout.
+  it("separates three exact addresses sharing one home over two independent splits", { timeout: 30_000 }, async () => {
     const { db, cached, split, rebuild, root, host } = setup();
     expect([a,b,c].map(id => point(id).home)).toEqual([8010548,8010548,8010548]);
     cached.transaction(tx => {
