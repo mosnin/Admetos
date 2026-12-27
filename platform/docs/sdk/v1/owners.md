@@ -4,6 +4,8 @@
 
 **Use a maintenance window.** The optional `@admetos/sdk/owners` adapter moves one dedicated SQLite record store into two files on the same host. It is designed for the first physical subdivisions of a small deployment. If a process just needs different concurrency limits, [change the admission groups](geometry.md) and leave its files alone.
 
+When the destination files need independent hosts, follow [Move a writer to two hosts](transfer.md). The same placement law and movable row rules apply. A committed transfer keeps a second private row with its stopped image description at the source. Update inventory, backup, inspection and joining code before that first transfer. A stopped parent or a sealed file cannot answer as an active leaf.
+
 To move current product data into a different, empty workspace, follow [Move product records](portability.md). A logical import adds one shared record of the accepted decision. Include this row in split, join and recovery budgets. A migration host must understand it before the first import.
 
 ## Try it locally
@@ -26,6 +28,8 @@ For a second example, `npm run test:ranges` divides two notes belonging to diffe
 | `RangeSplit` | A version 2 decision preserving the original prefix and adding a boundary between two new writers. Its cut includes the distinct record count on each side. |
 | `WriterJoin` | Two matching retirement reports for a reviewed return to a fresh writer. The recovered directory preserves the original branch. |
 | `CellLayout` | Independent admission configuration. Its lifetime, review and revision numbers have no power over a storage binding. |
+
+`openWriter` also refuses a key from another leaf even when that key is absent in the local store. Refresh a stale directory and use the exact address.
 
 A version 1 split adds one bit, `0` on the left or `1` on the right. It stops at the 24th bit. A version 2 split can instead divide the parent at an interior home or exact key. It preserves the prefix, even at full depth. An interval child can only divide further by another interval decision. No existing key changes its home. The split decision is permanent. A subsequent [join](contraction.md) can remove a boundary under new ownership. Merging admission groups cannot merge files.
 

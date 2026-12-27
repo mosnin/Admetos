@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Evidence](verification.md) · [Research](research.md)
 
-**Architecture 1.19 · SDK 0.9.0 preview · 27 December 2026**
+**Architecture 1.20 · SDK 0.9.0 preview · 27 December 2026**
 
 Status is proposed for internal development and pilot review. No package release, listing or change in production authority is implied. The three packages move together. The wire and storage rules have their own lifetimes.
 
@@ -10,7 +10,7 @@ Status is proposed for internal development and pilot review. No package release
 
 | Surface | Current identity | Compatibility obligation |
 |---|---|---|
-| This decision record | `docs/sdk/v1/`, revision 1.19 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
+| This decision record | `docs/sdk/v1/`, revision 1.20 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
 | [Project generator](project.md) | `projectVersion: 1` for local CLI results | Preserve file digest order, no-overwrite behavior, exit codes and plan comparison. Changes to generated code require new review. |
 | Python caller | `admetos-agent` 0.9.0, profile 1 | Compare the [Python API](python-api.json), credential checks, selected tools, generated types and [journal handoff](evidence/python.json). Live deployments pin the whole private app contract. |
 | JavaScript packages | `@admetos/contracts`, `@admetos/sdk`, `@admetos/conformance` 0.9.0 | Pin the same release and run a packed consumer. Review the [entry points and declarations](api.json), CLI, defaults and observable behavior. |
@@ -32,6 +32,7 @@ Status is proposed for internal development and pilot review. No package release
 | Workload evidence | `windowVersion` and `reportVersion` both 1 | Bind the complete normalized layout and interval. Require an ordered prefix cover, control totals, fixed metric order and independent peaks on the same cut. |
 | Fleet admission | `fleetVersion: 1` and `admetos.fleet.window.v1` | Bind a complete, reviewed window to one app, domain, inventory and budget. Count every simultaneous gate and confirm the intermediate state before a second stage. |
 | Physical writers | `ownerVersion` and `splitVersion` 1 or 2 under `geometryVersion: 1` | Bind app, tree, writer, prefix and interval. Keep every retired parent. Use mixed readers before introducing an interval. |
+| [Independent writer transfer](transfer.md) | `transferVersion: 1` with a v1 prefix or v2 interval decision | Bind new slots, the exact stop and both sealed images. Retain the decision with its stop. Refuse activation without the original source. |
 | [Returning to fewer writers](contraction.md) | `joinVersion: 1` under the current owner bindings | Verify actual siblings and identical shared state. Preserve two witnesses and a fresh identity. A complete return to one root starts a fresh tree. |
 | [Ordered ranges](ranges.md) | `rangeVersion: 1`, private route stamp 2 for exact routing | Preserve half-open intervals, UTF-16 order and inclusive lower bounds. Keep the home-only route stamp at 1. Admission revisions cannot move data. |
 | Planning inputs | `RangeSample` in preview 0.9.0 | Use one closed source, a unique snapshot identity and a recorded pricing rule. A run index and a page index provide the same decisions. Derived numeric buffers are local to a process. |
@@ -51,6 +52,14 @@ Status is proposed for internal development and pilot review. No package release
 | Fixtures and results | [Interop cases](interop.json), [evidence](evidence/summary.json) and [test protocol](experiments.md) | Preserve negative examples, original workloads and raw observations. Record an amended experiment before changing its success conditions. |
 
 Independent versions prevent an application deploy from quietly changing the address of a receipt or treating a stale grant as current.
+
+## From architecture 1.19 to 1.20
+
+The 1.19 checkpoint is `0ce4fc3`. Revision 1.20 adds [independent writer transfer](transfer.md), two imports and five private message schemas to the same unpublished 0.9.0 preview. There is no Accounts or Events migration for this feature. The home function and existing split formats remain unchanged.
+
+1. Upgrade the storage administrator, backups, inspection, receivers, history and joining code together. Before the first transfer check that every live product path uses the guarded writer. Never use a file copy as a second authority. Keep a current independent inventory for recovery.
+2. Pre-copy only to fresh approved destinations. Require a restartable private channel and explicit agreement on message limits. During development the first implementation understood only 32-row windows and whole-window comparisons. For that comparison use `rowsPerPage: 32` with `strategy: "compare"`. Upgrade both ends together before larger messages or row references. Reject unsupported messages.
+3. Before commitment, roll back by canceling the exact stopped attempt, inspecting the source, retiring inert files and reconciling access and queues. After retirement preserve the second private row with the permanent decision. Earlier join code expects a single row. Keep the newer reader and move forward. A later return still needs [a local join](contraction.md) or a separately reviewed transfer of ownership.
 
 ## From architecture 1.18 to 1.19
 
@@ -291,6 +300,7 @@ Use the [latest packed comparison](evidence/compatibility-registration.json) for
 | Service observations and two new functions with five types on the fleet path | 49 | [Metrics](evidence/compatibility-metrics.json) and [gate demand](evidence/compatibility-demand.json) |
 | Existing catalog review on the release review path | 49 | [Catalog review](evidence/compatibility-adoption.json) at `fb2f03c` |
 | Two admission layouts | 49 | [Packed comparison](evidence/compatibility-pair.json) changes the SDK fingerprint. [Bundle check](evidence/bundles-pair.json) includes both new functions. |
+| Private writer movement | 52 | [Installed comparison](evidence/compatibility-transfer.json) and [browser import costs](evidence/bundles-transfer.json) at `4415663`. The generated projects kept the previous bundle sizes. |
 | Prepared webhook registration | 50 | [Installed compatibility](evidence/compatibility-registration.json), [browser target](evidence/bundles-registration.json) and [generated starters](evidence/starter-registration.json) |
 | Webhook filter lookup | 49 | [Contract addition](evidence/compatibility-webhooks.json) changes the contracts fingerprint only. Existing [bundle sizes](evidence/bundles-webhooks.json) stay within their budgets. |
 | Installed creator and kit plan | 49 | [Packed creator](evidence/compatibility-project.json) adds an internal module. Only the conformance package fingerprint changed since the agent read binding. |
@@ -299,7 +309,7 @@ Use the [latest packed comparison](evidence/compatibility-registration.json) for
 
 | Check | Result |
 |---|---|
-| Entry points and exports | Retained 20 paths, 1,122 runtime names with matching JavaScript kinds and 1,373 declared names. The first preview added 14 paths and 17 names on the retained paths. The pull comparison adds 26 paths and 56 names to the baseline. The contraction comparison adds 26 paths and 59 names to the baseline. The archive comparison adds 27 paths and 62 names to the baseline. The web comparison adds 28 paths and 64 names. The metrics comparison adds 29 paths and 64 names. The directory comparison adds 29 paths and 67 names. The webhook lookup adds a 68th name. Prepared registration brings the totals to 30 additional paths and 77 new names on retained paths. The reports above preserve intermediate builds. Counts include re-exports per path. |
+| Entry points and exports | Retained 20 paths, 1,122 runtime names with matching JavaScript kinds and 1,373 declared names. The first preview added 14 paths and 17 names on the retained paths. The pull comparison adds 26 paths and 56 names to the baseline. The contraction comparison adds 26 paths and 59 names to the baseline. The archive comparison adds 27 paths and 62 names to the baseline. The web comparison adds 28 paths and 64 names. The metrics comparison adds 29 paths and 64 names. The directory comparison adds 29 paths and 67 names. The webhook lookup adds a 68th name. Prepared registration brings the totals to 30 additional paths and 77 new names on retained paths. The transfer adds two separate entry points and leaves the retained paths unchanged. The reports above preserve intermediate builds. Counts include re-exports per path. |
 | Source shape | Compared new values to prior value types and exposed types both ways. Checked ten generic types with a shared type parameter and nine generic callables. No prior top-level export had an unconstrained `any` type. |
 | Controls | Detected a removed declaration, a changed function result, a changed field type and a generic result independent of its input. Nine other comparisons failed identically with two original installs and unchanged declarations. |
 | Inspection | The earlier fleet comparison recorded property order changes in two inferred Zod enums. Both passed the type check. Keeping the existing order in the declaration build removed all differences in the compared bodies on `18ab6f9`. The pull build adds optional `AppManifest.events.consumes`. In `TurnEventData.wake` the emitted enum keys `answer` and `event` exchanged order. Both changes passed the assignment tests. Generation-aware registration also changes the declaration text of the org claim, access, ID and agent claims, installation grant, removal data and Accounts event descriptors. All passed the assignment checks. Test any closed readers separately. |
@@ -602,6 +612,16 @@ This amendment adds a local `demo:inbox` to new Field Notes projects. Existing i
 | `16e9138`, `9b470e7` | Stamp a return to active in Accounts. Carry the reference to trusted readers. Define the database populations. |
 | `c800c13`, `a3b3efc` | Isolate preparations, add an installed caller and replay first contact through the local Worker. |
 | `789e13d`, `b399a0c`, `562f723` | Keep delayed decisions within a lifetime. Check each staged send and measure the cost of reclaiming predecessor positions. |
+
+### Revision 1.20
+
+| Primary checkpoint | Evidence and change |
+|---|---|
+| `b8d1b5a`, `2267f16` | Specify independent files, renewal and the peak population before the installed test. |
+| `1e59e03`, `27d01be`, `9ef1277` | Separate stop, copy, retirement and activation. Reconstruct all rows and costs with the original 32-row messages. |
+| `e4eb34e`, `615740c`, `e24c470` | Specify process failures. Group windows and check each reused tuple inside its local write. Compare all peak records again. |
+| `b30b255`, `4415663` | Interrupt three real storage processes and replay agent and person receipts. Extract five wire schemas and validate disjoint byte totals. |
+| `977af76`, `6ddba08` | Model two attempts and verify safety and conditional progress. Retain package comparisons and independent traffic reconstruction. |
 
 ## Graduation criteria
 

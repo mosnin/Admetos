@@ -491,7 +491,9 @@ From `platform/` set `KIT` to the absolute directory of an installed developer k
 
 `specs/tla/SdkWake.tla` explored 1,031 distinct states. It checks coverage across a single interruption and eventual quiescence separately. Progress requires finite work, fair execution, lease expiry and resumed delivery. Six negative controls remove the guard before entry, protection for overlapping producers, ordering of timer changes, visibility of erasure, preservation of an earlier timer or the runtime retry. Five reachability checks include an interrupted claim and a firing while a timer decision is outstanding.
 
-[Wire examples](interop.json) record structural and runtime verdicts separately. Eighty-nine of 203 cases have valid shape and fail the semantic check. Eleven canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises all 35 exported schemas on the same corpus, including the batch identity, nonce and answer checks. A separate reader evaluates interval ordering, placement, parent and child relations and counts on 39 structurally admissible examples. It does not implement every application policy. The [API inventory](api.json) includes all 50 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. An earlier Node 20.20.2 run imported every entry at that revision and passed the compiled starter's 57 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
+`specs/tla/SdkTransfer.tla` explored 2,698 distinct states for both safety and conditional progress. Seven controls and five reachability checks cover cancellation, a new attempt, reopening and a lost decision read. The [separate transfer checks](transfer-checks.md) cover all profiles under the busiest prefix, 29 workloads per runtime, 19 controlled process exits per runtime, 30 two-driver cases and 500 generated ordered subsets. The first workload version used 32 rows per message. Grouping and checked row reuse came later.
+
+[Wire examples](interop.json) record structural and runtime verdicts separately. Of 242 cases, 106 have valid shape and fail the semantic check. Eleven canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises all 40 exported schemas on the same corpus, including the batch identity, nonce and answer checks. A separate reader evaluates interval ordering, placement, parent and child relations and counts on 39 structurally admissible examples. It does not implement every application policy. The transfer replay independently checks session bytes, the previous row references, an erasure schedule, the reconstructed page and both image digests. The [API inventory](api.json) includes all 52 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. An earlier Node 20.20.2 run imported every entry at that revision and passed the compiled starter's 57 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
 
 ### Pull consumers
 
@@ -1037,6 +1039,7 @@ pnpm typecheck
 pnpm test
 bash specs/tla/run.sh SdkCommit
 bash specs/tla/run.sh SdkWake
+bash specs/tla/run.sh SdkTransfer
 bash scripts/sdk-geometry.sh > short.json
 bash scripts/sdk-directory.sh > directory.json
 bash scripts/sdk-delivery.sh > delivery.json
@@ -1046,7 +1049,7 @@ bash scripts/sdk-alarms.sh > alarms.json
 bash scripts/sdk-owners.sh > owners.json
 ```
 
-`pnpm sdk:check` rebuilds the packages, checks the 35 schemas, both API inventories, Python profile, base Python tests, wire examples and independent vectors and recalculates the retained [summary](evidence/summary.json). It does not rerun the billion or the load tests. For an additional independent structural check install `jsonschema==4.26.0` in a Python environment, then run `python3 -IB scripts/sdk-schema-interop.py`. Pass a kit directory as the final argument to check the extracted files.
+`pnpm sdk:check` rebuilds the packages, checks the 40 schemas, both API inventories, Python profile, base Python tests, wire examples and independent vectors and recalculates the retained [summary](evidence/summary.json). It does not rerun the billion or the load tests. For an additional independent structural check install `jsonschema==4.26.0` in a Python environment, then run `python3 -IB scripts/sdk-schema-interop.py`. Pass a kit directory as the final argument to check the extracted files.
 
 Use an otherwise idle host for comparisons. The independent census uses a little-endian machine and a C++17 compiler. Budget at least 1 GiB for the full SDK census, additional space for package builds and enough local storage for temporary databases. Keep each output separate.
 

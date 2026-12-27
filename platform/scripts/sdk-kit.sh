@@ -37,7 +37,7 @@ sed -E 's|]\(([a-z0-9-]+\.md)\)|](architecture/\1)|g' docs/sdk/v1/kit.md > "$des
 cp -R schemas "$dest/schemas"
 cp -R docs/sdk/v1 "$dest/architecture"
 # Preserve cross-references when the versioned guide travels without the repository.
-for page in directory discovery ranges contraction portability versions range-checks shared approvals consumers protocol; do
+for page in directory discovery ranges contraction portability versions range-checks shared approvals consumers protocol transfer; do
   sed 's|(../../../schemas/|(../schemas/|g' "docs/sdk/v1/$page.md" > "$dest/architecture/$page.md"
 done
 sed 's|(../sdk/v1/|(|g' docs/adr/0079-application-sdk.md > "$dest/architecture/decision.md"

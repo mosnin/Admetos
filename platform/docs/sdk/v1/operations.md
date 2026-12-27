@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Geometry](geometry.md) · [Version policy](versions.md)
 
-**Decision for v1.19** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
+**Decision for v1.20** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
 
 ## Minimum deployment
 
@@ -339,7 +339,11 @@ Check storage capacity, journal space, cold recovery time, file descriptor limit
 
 ## Move a physical writer or storage schema
 
-Moving rows between stores is independent of changing grouping. Use a maintenance window for the first migration. For a dedicated local record store, follow the [SQLite procedure](owners.md) to move a single writer to two child files. The SDK does not supply a distributed fencing service or a live data mover.
+Moving rows between stores is independent of changing grouping. Use a maintenance window for the first migration. For a dedicated local record store, follow the [SQLite procedure](owners.md) to move a single writer to two child files. For independent destinations follow the [three-participant procedure](transfer.md). Both procedures require exclusive ownership and a period without service at the affected writer. Neither coordinates raw file access, clones or competing operators.
+
+Before an independent transfer, install the same protocol on each host and reserve each file once. Test the authenticated inventory, deny public access to maintenance calls, simulate a lost commit reply and rehearse reading the original database after restart. Size each direction of the private channel, include the cost of copying shared state and protect every intermediate image. Record position by slot and attempt, pre-copy traffic, resends, full-scan duration, overdue erasures and the interval without service. Use bounded metric labels. Keep exact file ids and record data private.
+
+**Recover by reading the source.** An uncertain retirement never justifies a timeout-based opening. Only a matching stopped source can cancel. A matching commitment is permanent. Reopen each child against that decision or recover its subsequent history. Keep the original decision and its companion proof. When the source is unreachable, keep sealed files dormant. Do not restore a predecessor while a successor or its descendants might still take writes.
 
 When returning to fewer writers, [inspect the stopped files and price the proposed joins](contraction.md). Require the same shared grant state including scheduled removals. Recover both retirement witnesses and each target. Use a new identity, even when the entire root returns. A shorter list of active boundaries cannot identify a safe merge.
 

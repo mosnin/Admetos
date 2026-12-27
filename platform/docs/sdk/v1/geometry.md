@@ -245,6 +245,10 @@ In [the directory experiment](evidence/directory-linux-x64.json), 10,000 princip
 
 A [paired replay](directory.md) compares the record owner with the principal owner. At depth 12, even the best one-to-one placement of directory groups could keep only 652,556 of two billion synthetic contacts on one machine. Prefer measuring the cost of a real lookup before relocating groups. An optional private transport can group up to 32 questions for the same workspace and directory cell. A full group still requires 32 independent checks.
 
+### Moving one busy group
+
+Separating storage has a different cost from changing admission. A [local split](owners.md) can attach three files. An [independent transfer](transfer.md) reserves two new writers and retires the source only after both destinations confirm their complete rows. It can pre-copy while the source is live. The final pass still stops this writer. In the [peak prefix trial](transfer-checks.md), cold copying used 157,236,036 bytes of requests and replies. With a prior copy and changes to every 64th profile, the stopped copy used 15,952,672 bytes but nearly twice as many exchanges. Price both directions and the earlier copy before deciding.
+
 ### The cost of removing a boundary
 
 Retain the history behind a physical cut. The same regions can have different legal moves and very different copy costs on the way back. For a stopped SQLite deployment, [price the return](contraction.md) and compare with the cost of carrying spare capacity. Keep a shallow split history when other costs are equal. An [experiment on the same billion keys](verification.md) compares a depth of 16 with 65,535 for the same 65,536 regions.

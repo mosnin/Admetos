@@ -14,7 +14,7 @@ For a new signed receiver, use [webhook registration v1](../sdk/v1/registration.
 
 For a labelled cross-product read, use [`workspaceGraph`](../sdk/v1/shared.md) with one authenticated gateway. A host can pin one optional Graph brief before offering a tool. The linked example also publishes an owner-ordered record view. Check the audience of the original event as well as the Graph.
 
-For deployment geometry, see [prefix groups](../sdk/v1/geometry.md), [membership placement](../sdk/v1/directory.md), [ordered records within a home](../sdk/v1/ranges.md) and [reviewed writer migration](../sdk/v1/owners.md). The mixed reader supports v1 and v2 writer decisions on the same v1 coordinate system. The SDK's optional Node page index belongs in a maintenance worker.
+For deployment geometry, see [prefix groups](../sdk/v1/geometry.md), [membership placement](../sdk/v1/directory.md), [ordered records within a home](../sdk/v1/ranges.md) and [reviewed writer migration](../sdk/v1/owners.md). The mixed reader supports v1 and v2 writer decisions on the same v1 coordinate system. For two independent destinations use [writer transfer v1](../sdk/v1/transfer.md) after reviewing its [availability and cost](../sdk/v1/transfer-checks.md). The SDK's optional Node page index belongs in a maintenance worker.
 
 For a confidential site, [`@admetos/sdk/web`](../sdk/v1/web.md) adds a short person session around Sign in with Admetos, a form guard and a signed Accounts logout recipient. The host provides current local permission checks and durable cleanup. Use `@admetos/sdk/signin` alone when the host already owns the subsequent browser session.
 

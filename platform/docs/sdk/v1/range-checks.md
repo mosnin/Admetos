@@ -123,6 +123,10 @@ The raw file holds four consecutive tables of unsigned 32-bit counts. Verify the
 
 Run `node checks/sdk-directory-waves.mjs field-notes` for the separate same-wave bounds. These use `demo`, one through 4,096 workspaces and at most 256 questions in each wave. The [private transport comparison](kit.md) uses the installed application's actual id, checks permissions and permits a wait between arrivals. Grouping can reduce envelope count without moving either owner.
 
+## Copy the busiest prefix
+
+The [independent transfer replay](transfer-checks.md) uses a separate selection from the census. It takes all 245,818 profiles under prefix `011000011101` and checks each home. Compare it with the 104-profile experiment inside the busiest individual home above. Both preserve the complete workspace and record key.
+
 ## Inspect a discrepancy
 
 Check the installation, [public declarations](api.json), population, workload, ordering, snapshot and source digests before looking at time or memory. Compare `histogram` first, then the hot-rank digest or dense byte digest. Compare the counts at the original boundaries and the unit budget. Finally compare the selected loads, rank neighbors, key boundaries, rejected threshold and copy schedule. The compact digest for a window covers the numeric loads, rank marks, concrete cuts and first failed trial in that order.
