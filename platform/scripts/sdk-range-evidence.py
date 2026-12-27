@@ -98,13 +98,15 @@ def reuse():
     # one for each contiguous cold segment. The uniform sample has one.
     hot_runs=(10**6+(windows[-1]["runs"]+1)//2)
     reads=sum(hot_runs if w["weighted"] else 1 for w in windows)
-    for v in (22,24):
-        r=load(f"growth-reuse-node{v}")
+    processes=0
+    for v,suffix in ((22,""),(24,""),(22,"-repeat"),(24,"-repeat")):
+        r=load(f"growth-reuse-node{v}{suffix}")
         require(r["records"]==10**9 and r["node"].startswith(f"v{v}.") and
                 r["digest"]==digest and r["histogram"]==controls["histogram"] and
                 r["decisions"]==len(windows)==54,"reuse reference")
         require([t["mode"] for t in r["trials"]]==["single","reuse","reuse","single"],"trial order")
         for trial in r["trials"]:
+            processes+=1
             single=trial["mode"]=="single"
             price=trial["buildMs"]
             require(trial["sourceScans"]==(len(windows) if single else 2) and
@@ -112,7 +114,7 @@ def reuse():
                     (price is None if single else price>0) and
                     trial["elapsedMs"]>=trial["planMs"]+trial["bindMs"]+(price or 0) and
                     min(trial["rssKiB"],trial["planMs"],trial["bindMs"])>0,"reuse measurements")
-    return dict(processes=8,decisions=len(windows),freshReadRuns=reads,reusedReadRuns=1+hot_runs)
+    return dict(processes=processes,decisions=len(windows),freshReadRuns=reads,reusedReadRuns=1+hot_runs)
 
 
 def census(label,n):

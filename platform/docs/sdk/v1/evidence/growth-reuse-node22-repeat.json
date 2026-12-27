@@ -1,0 +1,52 @@
+{
+  "experiment": 1,
+  "node": "v22.24.0",
+  "platform": "linux",
+  "arch": "x64",
+  "records": 1000000000,
+  "histogram": "6078b9e0cc5c52f998f4cd1e43c885534bec5b7eb0dd9b32d18d31e3229669b0",
+  "decisions": 54,
+  "digest": "1e3098d4e999e0660483520d5862dc51fdca228974cb4830c03277fd12373113",
+  "trials": [
+    {
+      "mode": "single",
+      "sourceScans": 54,
+      "runReads": 53973621,
+      "elapsedMs": 58881.14,
+      "rssKiB": 319520,
+      "buildMs": null,
+      "planMs": 52020.643,
+      "bindMs": 1363.301
+    },
+    {
+      "mode": "reuse",
+      "sourceScans": 2,
+      "runReads": 1999023,
+      "elapsedMs": 7996.638,
+      "rssKiB": 249308,
+      "buildMs": 716.819,
+      "planMs": 1657.978,
+      "bindMs": 888.236
+    },
+    {
+      "mode": "reuse",
+      "sourceScans": 2,
+      "runReads": 1999023,
+      "elapsedMs": 8951.02,
+      "rssKiB": 271096,
+      "buildMs": 652.014,
+      "planMs": 2407.795,
+      "bindMs": 831.394
+    },
+    {
+      "mode": "single",
+      "sourceScans": 54,
+      "runReads": 53973621,
+      "elapsedMs": 50598.482,
+      "rssKiB": 279316,
+      "buildMs": null,
+      "planMs": 44448.817,
+      "bindMs": 1051.371
+    }
+  ]
+}
