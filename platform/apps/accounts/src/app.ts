@@ -128,7 +128,7 @@ import { ACCESS_KEYS_SCRIPT, accessKeysPage } from "./access-keys-page.js";
 import { addTeamMember, createTeam, deleteTeam, listTeams, removeTeamMember, renameTeam } from "./teams.js";
 import { driveRetirements, listSigningKeys, retireSigningKey, retirementProgress, rotateSigningKey } from "./keys.js";
 import type { AuditInput } from "./audit.js";
-import { drainToolReleases, recordToolRelease } from "./tool-release.js";
+import { drainToolReleases } from "./tool-release.js";
 import type { BusPublisher } from "./outbox.js";
 import {
   CLEAR_LINK_COOKIE,
@@ -1416,28 +1416,23 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     }
     let registered;
     try {
-      registered = await registerAppFromManifest(auth, json, { headers: c.req.raw.headers, rotateSecret });
+      registered = await registerAppFromManifest(auth, json, { headers: c.req.raw.headers, rotateSecret, operator: { actorId: user.id, ip: ipOf(c) } });
     } catch (err) {
       if (err instanceof ManifestRejected) return operatorAppsPage({ manifest: f.manifest, problems: err.problems }, 400);
       throw err;
     }
-    // Never pass the generated client secret to the audit system.
-    const { appId, clientId, created, toolRelease } = registered;
-    const rotated = Boolean(registered.rotated);
-    if (toolRelease) {
-      // One durable snapshot for the operator and affected workspaces. A
-      // failure after capture leaves the remaining groups for the cron.
-      await recordToolRelease(auth.security.db, { actorId: user.id, ip: ipOf(c), appId, clientId, created, rotated, release: toolRelease });
+    // The whole operation succeeded, including any secret rotation or
+    // native-client update. Publication of the web tool policy was earlier.
+    await record(c, {
+      action: "operator.app_registered", actorType: "operator", actorId: user.id, target: registered.appId,
+      detail: { clientId: registered.clientId, created: registered.created, rotated: Boolean(registered.rotated) },
+    });
+    if (registered.toolsPublished) {
       try {
-        await drainToolReleases(auth.security.db, appId);
+        await drainToolReleases(auth.security.db, registered.appId);
       } catch {
-        log.warn("workspace audit delivery deferred", { appId });
+        log.warn("workspace audit delivery deferred", { appId: registered.appId });
       }
-    } else {
-      await record(c, {
-        action: "operator.app_registered", actorType: "operator", actorId: user.id, target: appId,
-        detail: { clientId, created, rotated },
-      });
     }
     const name = (await findApp((await auth.$context).adapter, registered.appId))?.name ?? registered.appId;
     return operatorDonePage({

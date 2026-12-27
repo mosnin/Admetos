@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { pendingToolChanges, toolChanges, type ToolPolicyDeclaration as Policy } from "@admetos/contracts";
+import { pendingToolChanges, type ToolPolicyDeclaration as Policy } from "@admetos/contracts";
 import measured from "../../../docs/sdk/v1/evidence/registration.json";
-import { drainToolReleases, recordToolRelease } from "../src/tool-release.js";
+import { drainToolReleases, expireToolReviews, prepareToolReview } from "../src/tool-release.js";
 import control from "../../../docs/sdk/v1/evidence/registration-control.json";
 import { D1_QUERY_LIMIT, QUERY_LIMIT_MESSAGE, queryMeter, withQueryMeter } from "../src/queries.js";
 import { manifest, operatorBrowser, registerThroughPage, setup, type Env } from "./helpers.js";
@@ -88,14 +88,23 @@ function delivery(env: Env) {
   const { sqlite } = env;
   const count = (query: string) => sqlite.prepare("select count(*) from " + query).pluck().get();
   return {
-    capture: (next: Policy[] = current, prior: Policy[] = previous) => recordToolRelease(db, {
-      appId: "notebook", actorId: "usr_operator", ip: "192.0.2.9", created: false, rotated: false, clientId: "cl_notebook",
-      release: { changes: toolChanges(prior, next), declarations: next },
-    }),
+    capture: async (next: Policy[] = current, prior: Policy[] = previous) => {
+      const metadata = (mcpTools: Policy[], admetosReview?: string) =>
+        JSON.stringify({ admetos: { appId: "notebook", firstParty: false, mcpTools }, admetosReview });
+      sqlite.prepare(`insert or ignore into oauthClient (id,clientId,softwareId,applicationType,metadata,redirectUris)
+        values ('web','cl_notebook','notebook','web',?,'[]')`).run(metadata(prior));
+      const revision = sqlite.prepare(`select json_extract(metadata, '$.admetosReview') from oauthClient
+        where clientId='cl_notebook'`).pluck().get() as string | null;
+      const review = await prepareToolReview(db, {
+        appId: "notebook", actorId: "usr_operator", ip: "192.0.2.9", clientId: "cl_notebook",
+        previous: prior, revision, declarations: next,
+      });
+      sqlite.prepare(`update oauthClient set metadata = ? where clientId='cl_notebook'`).run(metadata(next, review.id));
+    },
     drain: (app?: string) => drainToolReleases(db, app),
     jobs: () => count("toolRelease"),
     groups: () => count("toolReleaseGroup"),
-    registrations: () => count("auditLog where action='operator.app_registered'"),
+    registrations: () => count("auditLog where action='operator.tools_published'"),
     notices: () => count("auditLog where action='installation.tools_changed'"),
   };
 }
@@ -180,7 +189,7 @@ describe("durable workspace audit delivery", () => {
 });
 
 describe("publication of the installed app policy", () => {
-  it("observes the provider boundary when a later secret rotation fails", async () => {
+  it("keeps the policy and its notices together when a later secret rotation fails", async () => {
     const env = await setup();
     const browser = await operatorBrowser(env);
     const first = await registerThroughPage(env, product(previous), { browser });
@@ -194,10 +203,83 @@ describe("publication of the installed app policy", () => {
       begin select raise(abort, 'interrupted after policy update'); end;`);
     await expect(registerThroughPage(env, product(current), { browser, rotate: true })).rejects.toThrow();
     expect(live()).toBe(JSON.stringify(current));
-    expect([snapshot.registrations(), snapshot.jobs(), snapshot.notices()]).toEqual([1, 0, 0]);
+    expect(env.sqlite.prepare("select count(*) from auditLog where action='operator.app_registered'").pluck().get()).toBe(1);
+    expect([snapshot.registrations(), snapshot.jobs(), snapshot.notices()]).toEqual([1, 1, 0]);
     env.sqlite.exec("drop trigger interrupt_rotation");
     await registerThroughPage(env, product(current), { browser });
-    expect(await snapshot.drain()).toBe(0);
-    expect(snapshot.notices()).toBe(0);
+    expect(await snapshot.drain()).toBe(2);
+    expect(snapshot.notices()).toBe(2);
+  });
+});
+
+describe("publication preconditions", () => {
+  it("rolls back the provider change on failed capture and publishes removal of the last tool", async () => {
+    const env = await setup();
+    const browser = await operatorBrowser(env);
+    const first = await registerThroughPage(env, product(previous), { browser });
+    install(env, 2, false);
+    const { sqlite } = env;
+    const { registrations, groups, notices } = delivery(env);
+    const live = () => sqlite.prepare("select metadata from oauthClient where clientId=?").pluck().get(first.clientId) as string;
+    const before = live();
+    sqlite.exec(`create trigger reject_capture before insert on toolReleaseGroup
+      begin select raise(abort, 'interrupted while capturing'); end;`);
+    await expect(registerThroughPage(env, product(current), { browser })).rejects.toThrow();
+    expect(live()).toBe(before);
+    expect([registrations(), groups(), notices()]).toEqual([0, 0, 0]);
+    sqlite.exec("drop trigger reject_capture");
+    await registerThroughPage(env, product([]), { browser });
+    expect(JSON.parse(live()).admetos.mcpTools).toBeUndefined();
+    expect([registrations(), groups(), notices()]).toEqual([1, 0, 2]);
+    const details = sqlite.prepare("select detail from auditLog where action='installation.tools_changed'").pluck().all();
+    for (const detail of details) expect(JSON.parse(detail as string)).toMatchObject({ removed: "get save", pending: 0 });
+    await registerThroughPage(env, product([]), { browser });
+    expect([registrations(), notices()]).toEqual([1, 2]);
+  });
+
+  it("rejects stale, wrong-client, unreviewed and expired writes including a return to identical policy bytes", async () => {
+    const env = await setup();
+    const browser = await operatorBrowser(env);
+    const first = await registerThroughPage(env, product(previous), { browser });
+    install(env, 1, false);
+    const { sqlite } = env;
+    const { db, audit } = env.auth.security;
+    const actorId = "usr_operator";
+    const live = () => JSON.parse(sqlite.prepare("select metadata from oauthClient where clientId=?").pluck().get(first.clientId) as string);
+    const prepare = (revision: string | null, declarations = current, clientId = first.clientId) =>
+      prepareToolReview(db, { actorId, ip: "192.0.2.2", clientId, appId: "notebook", previous, revision, declarations });
+    const publish = (tools: Policy[], id?: string) => {
+      const stored = live();
+      const next = JSON.stringify({ ...stored, admetosReview: id, admetos: { ...stored.admetos, mcpTools: tools } });
+      sqlite.prepare("update oauthClient set metadata=? where clientId=?").run(next, first.clientId);
+    };
+    const stale = await prepare(null, previous);
+    const wrong = await prepare(null, current, "another");
+    const expired = await prepare(null);
+    sqlite.prepare("update toolReview set expires=0 where id=?").run(expired.id);
+    expect(() => publish(current, expired.id)).toThrow(/review no longer matches/);
+    await expireToolReviews(db);
+    expect(sqlite.prepare("select 1 from toolReview where id=?").get(expired.id)).toBeUndefined();
+    expect(() => publish(current)).toThrow(/review no longer matches/);
+    expect(() => publish(current, wrong.id)).toThrow(/review no longer matches/);
+    const winner = await prepare(null);
+    expect(() => publish([previous[0]!], winner.id)).toThrow(/review no longer matches/);
+    expect(live().admetos.mcpTools).toEqual(previous);
+    await audit.forget(actorId);
+    publish(current, winner.id);
+    expect(() => publish(previous, stale.id)).toThrow(/review no longer matches/);
+    const back = await prepareToolReview(db, {
+      actorId: "usr_second", ip: "192.0.2.3", appId: "notebook", clientId: first.clientId, previous: current,
+      revision: winner.id, declarations: previous,
+    });
+    publish(previous, back.id);
+    expect(live().admetos.mcpTools).toEqual(previous);
+    expect(() => publish(previous, stale.id)).toThrow(/review no longer matches/);
+    expect(() => publish(current, winner.id)).toThrow(/review no longer matches/);
+    expect(JSON.stringify(live())).not.toMatch(/usr_operator|usr_second|192\.0\.2|toolRelease/);
+    expect(await drainToolReleases(db)).toBe(2);
+    expect(sqlite.prepare(`select actorId,ip from auditLog where action='installation.tools_changed' order by seq`).all())
+      .toEqual([{ actorId, ip: null }, { actorId: "usr_second", ip: "192.0.2.3" }]);
+    expect(sqlite.prepare("select count(*) from toolReview where ip is not null").pluck().get()).toBe(0);
   });
 });

@@ -1,38 +1,37 @@
 import { generateRandomString } from "better-auth/crypto";
 import { sql } from "kysely";
-import { ToolPolicyDeclaration, pendingToolChanges, type ToolChange } from "@admetos/contracts";
+import { ToolPolicyDeclaration, pendingToolChanges, toolChanges, type ToolChange } from "@admetos/contracts";
 import { currentTrace } from "@admetos/sdk/trace";
 import { pinnedTools } from "./installations.js";
 import type { Sql } from "./limits.js";
 import { D1_QUERY_LIMIT, queryMeter } from "./queries.js";
 
-/** Information from a successful operator registration, excluding all credentials. */
-export interface ToolRelease {
-  changes: ToolChange[];
-  declarations: ToolPolicyDeclaration[];
-}
-
-/**
- * Snapshot membership at the operator audit statement, after the OAuth provider
- * has accepted the registration. No credentials, IPs or per-workspace callbacks
- * in the queue. See migration 0020 for the two atomic database operations.
- */
-export async function recordToolRelease(db: Sql, input: {
+/** Stage the comparison. Only the matching provider write can capture and publish it. */
+export async function prepareToolReview(db: Sql, input: {
   actorId: string;
-  ip: string;
+  ip: string | null;
   appId: string;
   clientId: string;
-  created: boolean;
-  rotated: boolean;
-  release: ToolRelease;
-}): Promise<void> {
-  const { actorId, ip, appId, clientId, created, rotated, release: { changes, declarations } } = input;
+  previous: ToolPolicyDeclaration[];
+  revision: string | null;
+  declarations: ToolPolicyDeclaration[];
+}): Promise<{ id: string; changed: boolean }> {
+  const { actorId, ip, appId, clientId, previous, revision, declarations } = input;
+  const changes = toolChanges(previous, declarations);
   const names = (kind: ToolChange["kind"]) => changes.filter((c) => c.kind === kind).map((c) => c.tool).join(" ");
   const summary = { added: names("added"), loosened: names("loosened"), tightened: names("tightened"), removed: names("removed") };
   const id = "aud_" + generateRandomString(24, "a-z", "A-Z", "0-9");
-  await sql`insert into "toolRelease" ("id", "appId", "at", "actorId", "ip", "traceId", "registration", "summary", "declarations")
-    values (${id}, ${appId}, ${Date.now()}, ${actorId}, ${ip}, ${currentTrace()?.traceId ?? null},
-      ${JSON.stringify({ clientId, created, rotated })}, ${JSON.stringify(summary)}, ${JSON.stringify(declarations)})`.execute(db);
+  await sql`insert into "toolReview"
+    ("id", "appId", "clientId", "actorId", "ip", "traceId", "expires", "revision", "previous", "summary", "declarations")
+    values (${id}, ${appId}, ${clientId}, ${actorId}, ${ip}, ${currentTrace()?.traceId ?? null}, unixepoch() + 300,
+      ${revision}, ${JSON.stringify(previous)}, ${changes.length ? JSON.stringify(summary) : null}, ${JSON.stringify(declarations)})`.execute(db);
+  return { id, changed: changes.length > 0 };
+}
+
+/** Remove abandoned reviews. Expired reviews cannot activate even before this sweep. */
+export async function expireToolReviews(db: Sql): Promise<void> {
+  await sql`delete from "toolReview" where "id" in (select "id" from "toolReview"
+    where "expires" <= unixepoch() order by "expires" limit 128)`.execute(db);
 }
 
 const MAX_GROUPS = 32;

@@ -45,6 +45,7 @@ export const AUDIT_ACTIONS = [
   "installation.tools_changed",
   "installation.tools_approved",
   "operator.app_registered",
+  "operator.tools_published",
   "token.exchanged",
   "token.exchange_refused",
   "mcp_key.created",
@@ -191,6 +192,7 @@ export class AuditLog {
 
   /** An erased person (rights.ts): their rows stay, by id, but lose the IP. The only update the triggers allow. */
   async forget(userId: string): Promise<number> {
+    await sql`update "toolReview" set "ip" = null where "actorId" = ${userId} and "ip" is not null`.execute(this.db);
     const r = await sql`update "auditLog" set "ip" = null where ("userId" = ${userId} or "actorId" = ${userId}) and "ip" is not null`.execute(this.db);
     return Number(r.numAffectedRows ?? 0);
   }

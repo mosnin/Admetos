@@ -1,4 +1,4 @@
--- ADR 0026. An operator registration and the recipients of its workspace
+-- ADR 0026. A tool policy change and the recipients of its workspace
 -- notices are one statement. Capture the grant bytes before a later approval,
 -- removal or reinstall can change what this particular registration meant.
 create index "appInstallation_app_status_idx" on "appInstallation" ("appId", "status");
@@ -33,7 +33,7 @@ create index "toolReleaseGroup_release_seq_idx" on "toolReleaseGroup" ("releaseI
 create trigger "toolRelease_capture" after insert on "toolRelease"
 begin
   insert into "auditLog" ("id", "at", "actorType", "actorId", "action", "target", "outcome", "ip", "traceId", "detail")
-    values (new."id", new."at", 'operator', new."actorId", 'operator.app_registered', new."appId", 'success',
+    values (new."id", new."at", 'operator', new."actorId", 'operator.tools_published', new."appId", 'success',
             new."ip", new."traceId", new."registration");
 
   -- Only auditLog retains this value. Erasure can clear it before dispatch.
@@ -70,4 +70,58 @@ begin
   delete from "toolReleaseGroup" where "seq" = new."seq";
   delete from "toolRelease" where "id" = new."releaseId"
     and not exists (select 1 from "toolReleaseGroup" where "releaseId" = new."releaseId");
+end;
+
+-- An operator stages one private comparison before the provider updates its
+-- web client. Only the fresh, opaque revision travels in provider metadata.
+-- Each update consumes the matching review. A failed request can leave a
+-- short-lived review here but cannot append a notice for an inactive policy.
+create table "toolReview" (
+  "id" text not null primary key,
+  "clientId" text not null,
+  "appId" text not null,
+  "actorId" text not null,
+  "ip" text,
+  "traceId" text,
+  "expires" integer not null,
+  "previous" text not null,
+  "revision" text,
+  "declarations" text not null,
+  "summary" text
+);
+
+create index "toolReview_expires_idx" on "toolReview" ("expires");
+
+-- Publishing a different policy without a matching review is refused.
+-- Also check no-change edits so a stale form cannot undo a concurrent
+-- registration. Rotations, native clients and unrelated metadata are inert.
+create trigger "toolReview_publish" after update of "metadata" on "oauthClient"
+when old."applicationType" = 'web' and old."softwareId" is not null
+  and (case when json_valid(old."metadata") then json_extract(old."metadata", '$.admetos.appId') end) = old."softwareId"
+  and (
+    (case when json_valid(new."metadata") then json_extract(new."metadata", '$.admetosReview') end)
+      is not json_extract(old."metadata", '$.admetosReview')
+    or coalesce((case when json_valid(new."metadata") then json_extract(new."metadata", '$.admetos.mcpTools') end), '[]')
+      <> coalesce(json_extract(old."metadata", '$.admetos.mcpTools'), '[]')
+  )
+begin
+  select case when not exists (
+    select 1 from "toolReview"
+    where "id" = json_extract(new."metadata", '$.admetosReview')
+      and "clientId" = old."clientId" and "clientId" = new."clientId"
+      and "appId" = old."softwareId" and "appId" = new."softwareId"
+      and "appId" = json_extract(new."metadata", '$.admetos.appId')
+      and new."applicationType" = 'web'
+      and "expires" > unixepoch()
+      and "revision" is json_extract(old."metadata", '$.admetosReview')
+      and "previous" = coalesce(json_extract(old."metadata", '$.admetos.mcpTools'), '[]')
+      and "declarations" = coalesce(json_extract(new."metadata", '$.admetos.mcpTools'), '[]')
+  ) then raise(abort, 'tool review no longer matches') end;
+
+  insert into "toolRelease" ("id", "appId", "at", "actorId", "ip", "traceId", "registration", "summary", "declarations")
+    select "id", "appId", cast(unixepoch('subsec') * 1000 as integer), "actorId", "ip", "traceId",
+           json_object('clientId', "clientId"), "summary", "declarations"
+    from "toolReview" where "id" = json_extract(new."metadata", '$.admetosReview') and "summary" is not null;
+
+  delete from "toolReview" where "id" = json_extract(new."metadata", '$.admetosReview');
 end;

@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
 import { Miniflare } from "miniflare";
-import { toolChanges, type ToolPolicyDeclaration } from "@admetos/contracts";
+import type { ToolPolicyDeclaration } from "@admetos/contracts";
 import { migrateAccounts } from "@admetos/accounts/test/release-d1.js";
-import { drainToolReleases, recordToolRelease } from "@admetos/accounts/src/tool-release.js";
+import { drainToolReleases, prepareToolReview } from "@admetos/accounts/src/tool-release.js";
 
 it("records a release through D1, resumes with changed grants and emits once under competing drains", async () => {
   const name = "sdk-registration";
@@ -28,17 +28,21 @@ it("records a release through D1, resumes with changed grants and emits once und
       binding.prepare(`insert into appInstallation (id,organizationId,appId,scopes,status,installedBy,createdAt,updatedAt,tools)
         select 'ins_' || id,id,'notes','[]','active','owner',1,1,? from organization`).bind(JSON.stringify(previous)),
     ]);
-    const input = {
-      actorId: "usr_operator", ip: "192.0.2.1", appId: "notes", clientId: "client_notes", created: false, rotated: false,
-      release: { changes: toolChanges(previous, declarations), declarations },
-    };
-    await recordToolRelease(security.db, input);
+    const metadata = (mcpTools: ToolPolicyDeclaration[], admetosReview?: string) =>
+      JSON.stringify({ admetos: { appId: "notes", firstParty: false, mcpTools }, admetosReview });
+    await binding.prepare(`insert into oauthClient (id,clientId,softwareId,applicationType,metadata,redirectUris)
+      values ('web','client_notes','notes','web',?,'[]')`).bind(metadata(previous)).run();
+    const actorId = "usr_operator";
+    const review = await prepareToolReview(security.db, {
+      actorId, ip: "192.0.2.1", appId: "notes", clientId: "client_notes", revision: null, previous, declarations,
+    });
+    await binding.prepare("update oauthClient set metadata = ? where clientId='client_notes'").bind(metadata(declarations, review.id)).run();
     const groups = await binding.prepare("select json_array_length(members) as n from toolReleaseGroup order by n").all();
     expect(groups.results).toEqual([{ n: 1 }, { n: 256 }, { n: 256 }]);
 
     // A later approval, uninstall and erasure cannot change past membership or resurrect the IP.
     await binding.prepare("update appInstallation set tools = ?, status = 'removed'").bind(JSON.stringify(declarations)).run();
-    await security.audit.forget(input.actorId);
+    await security.audit.forget(actorId);
     const run = () => drainToolReleases(security.db);
     const attempts = await Promise.all([run(), run()]);
     expect(attempts[0]! + attempts[1]!).toBe(3);

@@ -1268,6 +1268,7 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   "installation.created": "App installed",
   "installation.removed": "App removed",
   "operator.app_registered": "App registered",
+  "operator.tools_published": "App tool policy published",
   "installation.tools_changed": "App tools changed",
   "installation.tools_approved": "App tool changes approved",
   "token.exchanged": "Token issued through the gateway",
