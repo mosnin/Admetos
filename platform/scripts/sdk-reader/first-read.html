@@ -1,0 +1,15 @@
+<figure class="screen survey" data-squircle id="read-lab" aria-label="Inspect a recorded job lookup">
+  <label>What changed during the request?
+    <select id="read-case" data-squircle></select>
+  </label>
+  <div id="read-answer" role="status" aria-atomic="true">
+    <dl class="stats">
+      <div><dt>Source lookups</dt><dd id="read-rows"></dd></div>
+      <div><dt>HTTP</dt><dd id="read-http"></dd></div>
+      <div><dt>Service</dt><dd id="read-outcome"></dd></div>
+      <div><dt>Job version</dt><dd id="read-version"></dd></div>
+    </dl>
+    <div id="read-explanation"></div>
+  </div>
+  <figcaption>Compare the <a href="#data~evidence/first-read.json">16 recorded steps</a> at the application boundary. Both stores returned these observations. Selecting a step makes no request.</figcaption>
+</figure>

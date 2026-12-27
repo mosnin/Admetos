@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Application protocol](protocol.md) · [Operations](operations.md)
 
-Build Field Notes first. A person reads a workspace note. An authorized agent can edit it. Both use the same manifest and typed tools. Each caller can read evidence of their own save after a lost reply.
+For one tool on existing data, [start with a read](first-read.md). For an application that owns changes, build Field Notes. A person reads a workspace note. An authorized agent can edit it. Both use the same manifest and typed tools. Each caller can read evidence of their own save after a lost reply.
 
 ## 1. Run it outside the repository
 
@@ -54,7 +54,7 @@ npm install --offline --ignore-scripts --no-audit --no-fund
 npm test
 ```
 
-Pick a non-reserved lowercase slug, an HTTPS origin you control and a new directory. The generator writes files without installing, registering or publishing anything. With the full kit, `--packs` includes the local compiler and runtime dependencies. A packs directory with just the Admetos tarballs uses npm for external dependencies. Omitting `--packs` pins the three matching Admetos versions for an organization with a configured registry.
+This command defaults to `--template notes`. Use `--template read` to generate the smaller Job Desk application. Pick a non-reserved lowercase slug, an HTTPS origin you control and a new directory. The generator writes files without installing, registering or publishing anything. With the full kit, `--packs` includes the local compiler and runtime dependencies. A packs directory with just the Admetos tarballs uses npm for external dependencies. Omitting `--packs` pins the three matching Admetos versions for an organization with a configured registry.
 
 | File in the generated application | First change |
 |---|---|

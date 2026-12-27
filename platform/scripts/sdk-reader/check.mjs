@@ -44,7 +44,7 @@ try {
     }
   };
   const chapters = await page.locator("#chapters a").evaluateAll((items) => items.map((a) => a.hash.slice(1)));
-  assert.equal(chapters.length, 32);
+  assert.equal(chapters.length, 33);
   // All navigation, article cross-references and code controls must point at local resources.
   assert.deepEqual(await page.evaluate(() => {
     const problems = [];
@@ -230,6 +230,22 @@ try {
   assert.equal(await text("move-max"),"0");
   assert.equal(await text("move-peak"),"31,352,419");
   assert.equal(await text("move-replaced"),"0");
+  await go("first-read");
+  assert.equal(await page.locator("#read-case option").count(), 16);
+  const readCases = await page.evaluate(() => {
+    const { assets } = JSON.parse(document.getElementById("materials").textContent);
+    return JSON.parse(assets["evidence/first-read.json"]).cases;
+  });
+  for (const [key, http, outcome, hits, value] of readCases) {
+    await page.selectOption("#read-case", key);
+    assert.equal(await text("read-http"), String(http));
+    assert.equal(await text("read-outcome"), outcome);
+    assert.equal(await text("read-rows"), String(hits));
+    assert.equal(await text("read-version"), String(value ?? "None"));
+    assert((await text("read-explanation")).length > 32);
+    if (key === "other job") assert.match(await text("read-explanation"), /3183.*5305.*6,461,956/);
+  }
+  await page.selectOption("#read-case", "withdrawal before capture");
   await go("metrics");
   const peak = async () => Promise.all(["now", "peak", "high", "busy"].map(s => text("pressure-" + s)));
   for (const [order, expected] of Object.entries({
@@ -386,7 +402,7 @@ try {
   }
   assert.deepEqual(errors, []);
   assert.deepEqual(accessibility, []);
-  console.log("Verified eight browser outcomes, geometry, capacity controls, joint census map, live interval pricing, archived movement budgets, deployment peaks, six temporal histories, search, copying, types, downloads, history and offline isolation.");
+  console.log("Verified sixteen first reads, eight browser outcomes, geometry, capacity controls, joint census map, live interval pricing, archived movement budgets, deployment peaks, six temporal histories, search, copying, types, downloads, history and offline isolation.");
 } finally {
   await browser.close();
 }
