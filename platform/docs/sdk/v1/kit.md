@@ -38,6 +38,8 @@ Try `npm run dev` for a local read-only agent. Type `/schema get` or copy the ex
 
 Run `npm run demo:agent` to watch a bounded agent submit one reviewed change. The first setup stops when the second descriptor changes on the app's page. After restoring the local fixture, the example blocks two unreviewed actions before dispatch. A second turn rejects the first turn's late reply. The model fixture receives a projected read and proposes text for the host to check. A test gateway loses a successful reply. The trusted caller reopens its own SQLite file and matches the receipt without a second save. A different edit then waits for approval. Another restart illustrates a [fresh host decision and a durable reservation](approvals.md).
 
+Run `npm run demo:inbox` to repeat an incoming item after a restart and a missing acknowledgement. The local source simulates a product destination that reads and marks separately. The agent MCP inbox marks immediately. See [how to choose a reader](adoption.md).
+
 Run `npm run demo:worker` to count task completions through the installed pull client, lose an acknowledgement and recover after a SQLite restart. The fixture simulates Events. See [Run a pull worker](consumers.md) for the service contract, local authority and scheduling choices.
 
 Run `npm run demo:graph` for a two-product workflow. The host requests one task title, verifies a labelled source, reviews the proposed note and publishes a fixed card and link. See `architecture/shared.md` before using any real data. From the kit root run `python3 -IBS checks/sdk-graph-evidence.py` to check the retained publication and read comparisons. The full local D1 replay uses the platform checkout.

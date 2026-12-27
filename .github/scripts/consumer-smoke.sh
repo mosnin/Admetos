@@ -191,6 +191,7 @@ npm run test:ranges
 npm run demo:agent
 npm run demo:graph
 npm run demo:worker
+npm run demo:inbox
 npm run demo:web
 node "$guide/../../../scripts/sdk-local.mjs" "$work/offline-notes"
 node "$guide/../../../e2e/scripts/sdk-starters.mjs" "$work/offline-notes" "$work/job-desk"
