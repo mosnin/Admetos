@@ -1,0 +1,702 @@
+import { test } from "node:test";
+import { registry } from "../guide-registry.mjs";
+import release from "../discovery.lock.json" with { type: "json" };
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import JSZip from "jszip";
+import { build, render, version } from "../build.mjs";
+import { artifact, clients } from "../console/archive.mjs";
+import { collectHealth, checkBudget } from "../health/aggregate.mjs";
+import { consoleData, consoleHtml } from "../console/build.mjs";
+
+const config = { base: "https://mcp.admetos.invalid", issuer: "https://accounts.admetos.invalid" };
+const digest = (bytes, encoding = "hex") => createHash("sha256").update(bytes).digest(encoding);
+
+async function checkZip(bytes, files, type) {
+  const zip = await JSZip.loadAsync(bytes, { checkCRC32: true });
+  const match = [...files.keys()].filter(name => type === "kit" || name.startsWith(type + "/"));
+  const entry = name => type === "kit" ? name : name.slice(type.length + 1);
+  assert.deepEqual(Object.keys(zip.files).sort(), match.map(entry).sort());
+  for (const name of match) {
+    assert.ok(Buffer.from(files.get(name)).equals(await zip.file(entry(name)).async("nodebuffer")), name);
+  }
+}
+
+test("offline packages and full kits match every CLI file on both surfaces", async () => {
+  const { assets } = await consoleData(config);
+  for (const surface of ["core", "all"]) {
+    const setup = { ...config, workspace: "studio-42", surface,
+      ...(surface === "all" ? { product: registry.products } : {}) };
+    const canonical = await render(setup);
+    const sums = new Set();
+    for (const type of clients.keys()) {
+      const result = await artifact(JSZip, assets, setup, type);
+      assert.equal(digest(result.bytes), result.digest);
+      assert.ok(!sums.has(result.digest), "Every host profile has a different package");
+      sums.add(result.digest);
+      await checkZip(result.bytes, canonical, type);
+    }
+    await assert.rejects(artifact(JSZip, assets, setup, "../chatgpt"));
+    await assert.rejects(artifact(JSZip, assets, { ...setup, workspace: "../other" }, "kit"));
+  }
+});
+
+test("CLI and browser produce identical ZIPs and verify only an independently selected exact build", async t => {
+  const tmp = await mkdtemp(join(tmpdir(), "admetos-mcp-zip-"));
+  t.after(() => rm(tmp, { force: true, recursive: true }));
+  const run = (...args) => spawnSync("python3", ["-B", ...args], {
+    cwd: fileURLToPath(new URL("..", import.meta.url)), encoding: "utf8",
+  });
+  const { assets } = await consoleData(config);
+  for (const surface of ["core", "all"]) {
+    const options = { ...config, workspace: "studio-42", surface, product: surface === "all" ? ["research", "drive"] : [] };
+    const out = join(tmp, "files-" + surface);
+    const destination = join(tmp, "zips-" + surface);
+    await build({ ...options, out });
+    const made = run("pack.py", out, destination, "--kit");
+    assert.equal(made.status, 0, made.stderr);
+    for (const client of clients.keys()) {
+      const file = join(destination, "admetos-" + client + "-" + version + ".zip");
+      const result = await artifact(JSZip, assets, options, client);
+      const bytes = await readFile(file);
+      assert.equal(digest(bytes), result.digest, client + " / " + surface);
+      assert.ok(bytes.equals(result.bytes));
+      const verify = (path, o = options, host = client) => run("verify.py", path,
+        "--workspace", o.workspace, "--surface", o.surface, "--base", o.base, "--issuer", o.issuer, "--client", host,
+        ...o.product.flatMap(id => ["--product", id]));
+      const checked = verify(file);
+      assert.equal(checked.status, 0, checked.stderr);
+      assert.deepEqual(JSON.parse(checked.stdout), {
+        verified: true, client, version, surface, bytes: bytes.length, sha256: result.digest,
+      });
+      if (client === "chatgpt" && surface === "all") {
+        assert.equal(verify(file, { ...options, product: [] }).status, 1);
+        assert.equal(verify(file, { ...options, product: ["billing", "drive"] }).status, 1);
+        assert.equal(verify(file, { ...options, product: ["drive", "research"] }).status, 0);
+      }
+      if (client !== "chatgpt" || surface !== "core") continue;
+      for (const different of [
+        { workspace: "other" }, { issuer: "https://sign-in.invalid" }, { base: "https://other.invalid" }, { surface: "all" },
+      ]) assert.equal(verify(file, { ...options, ...different }).status, 1);
+      assert.equal(verify(file, options, "claude").status, 1);
+      const altered = join(tmp, "changed.zip");
+      bytes[bytes.length - 1] ^= 1;
+      await writeFile(altered, bytes);
+      const failed = verify(altered);
+      assert.equal(failed.status, 1);
+      assert.equal(failed.stdout, "");
+      assert.doesNotMatch(failed.stderr, /studio-42|changed\.zip/);
+      await writeFile(altered, "unrelated data");
+      assert.equal(verify(altered).status, 1);
+      const link = join(tmp, "linked.zip");
+      await symlink(file, link);
+      assert.equal(verify(link).status, 1);
+      assert.equal(verify(join(tmp, "absent.zip")).status, 2);
+      assert.equal(verify(file, { ...options, workspace: "../untrusted" }).status, 2);
+    }
+  }
+});
+
+test("operator page embeds the real inventory and decisions with a locked-down content policy", async () => {
+  const html = await consoleHtml(config);
+  for (const item of release.products) {
+    if (item.guide) {
+      assert.ok(html.includes(item.guide.reviewId));
+      assert.ok(html.includes(item.registeredBinding) && html.includes(item.listingDigest));
+    }
+    for (const hash of Object.values(item.definitions)) assert.ok(!html.includes(hash));
+  }
+  const policy = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html)[1];
+  assert.match(policy, /default-src 'none'; connect-src 'none'/);
+  assert.doesNotMatch(policy, /unsafe-|https?:|blob:/);
+  assert.doesNotMatch(html, /<script\s+src|@@(DATA|SCRIPT|STYLES|POLICY)@@|<form|<iframe/i);
+  for (const tag of ["script", "style"]) {
+    const bytes = new RegExp("<" + tag + ">([\\s\\S]+?)</" + tag + ">").exec(html)[1];
+    assert.ok(policy.includes(tag + "-src 'sha256-" + digest(bytes, "base64") + "'"));
+  }
+  const data = JSON.parse(/id="source" type="application\/json">([^<]+)<\/script>/.exec(html)[1]);
+  assert.deepEqual(data.settings, config);
+  assert.equal(new Set(data.tools.map(t => t.name)).size, data.tools.length);
+  assert.ok(data.tools.length >= 125 && data.decisions.length >= 347);
+  const choices = data.tools.filter(t => t.readList);
+  assert.ok(choices.length && choices.every(t => t.effect === "read" && !t.extra.includes("credential")));
+  assert.ok(choices.some(t => t.name === "drive_list_files"));
+  assert.ok(!choices.some(t => t.name === "research_get_task" || t.name === "research_catalog_describe"));
+  assert.ok(data.measurements.some(x => x.name === "Core tools"));
+  assert.ok(data.measurements.some(x => x.name === "Key list, same verified key"));
+  await assert.rejects(consoleData({ issuer: "https://user@example.org" }));
+});
+
+async function compareReceipts(page, view) {
+  const receipt = revision => {
+    // The exact canonical key order is part of the receipt contract.
+    const entry = {
+      boundary: { apps: [{
+        app: "private-app", binding: "sha256:" + (revision === 1 ? "a" : "b").repeat(64),
+        scopes: ["drive:read"], tools: ["private_tool"],
+      }], graph: false, mode: "custom", version: 1 },
+      format: "admetos.mcp.selection/v1", nonce: "00000000-0000-4000-8000-00000000000" + revision,
+      organizationId: "private-org", revision, target: ["person", "private-id"], updatedAt: 1800000000000,
+    };
+    const buffer = Buffer.from(JSON.stringify(entry));
+    return { buffer, name: revision + ".json", mimeType: "application/json" };
+  };
+  const earlier = receipt(1);
+  const later = receipt(3);
+  await page.click("#receipts summary");
+  assert.ok(await page.isDisabled("#compare-files"));
+  await page.setInputFiles("#receipt-before", earlier);
+  await page.setInputFiles("#receipt-after", later);
+  const check = async state => {
+    await page.click("#compare-files");
+    await page.waitForFunction(want => document.querySelector("#comparison-status").dataset.result === want, state);
+  };
+  await page.fill("#digest-before", "sha256:" + digest(earlier.buffer));
+  await page.fill("#digest-after", "sha256:" + digest(earlier.buffer));
+  await check("failed");
+  assert.ok(await page.isHidden("#comparison-details"));
+  await page.fill("#digest-after", "sha256:" + digest(later.buffer));
+  await check("verified");
+  const result = await page.textContent("#comparison-details");
+  assert.match(result, /Intermediate revisions omitted · 1/);
+  assert.match(result, /May allow more · app versions/);
+  assert.match(result, /May allow less · app versions/);
+  assert.doesNotMatch(result, /private-|private_tool|sha256:/);
+  await page.locator("#comparison-status").scrollIntoViewIfNeeded();
+  await view("receipts");
+  await page.fill("#digest-after", "");
+  assert.ok(await page.isHidden("#comparison-details"));
+  assert.equal(await page.textContent("#comparison-details"), "");
+  await page.click("#receipts summary");
+  await page.waitForFunction(() => !document.querySelector("#receipt-before").files.length);
+  assert.equal(await page.inputValue("#digest-before"), "");
+}
+
+async function readList(page, view) {
+  await page.click("#read-builder > summary");
+  assert.ok(await page.isHidden("#read-plan"));
+  const apps = () => page.locator("#read-app option").allTextContents();
+  assert.equal(await page.inputValue("#read-person"), "member");
+  assert.ok(!(await apps()).includes("Billing"));
+  assert.ok(!(await apps()).includes("Research"));
+  assert.ok(!(await apps()).includes("Messaging"));
+  await page.selectOption("#read-app", "Drive");
+  const check = name => page.locator('#read-options input[value="' + name + '"]');
+  assert.equal(await check("drive_create_folder").count(), 0);
+  await check("drive_list_files").check();
+  await page.selectOption("#read-app", "Collab");
+  await check("collab_list_threads").check();
+  await check("collab_list_comments").check();
+  await check("collab_recent_notifications").check();
+  assert.equal(await page.textContent("#read-count"), "4 reads · 2 apps");
+  assert.deepEqual(await page.locator("#read-scopes dd").allTextContents(), ["collab:inbox + collab:read", "drive:read"]);
+  const expected = "admetos.read-list/v1 person\ncollab_list_comments collab:read\ncollab_list_threads collab:read\n" +
+    "collab_recent_notifications collab:inbox\ndrive_list_files drive:read\n";
+  assert.equal(await page.inputValue("#read-output"), expected);
+  await page.locator("#read-count").evaluate(el => el.scrollIntoView({ block: "center" }));
+  await view("reads");
+  await page.click("#read-select");
+  assert.equal(await page.locator("#read-output").evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), expected);
+  const [file] = await Promise.all([page.waitForEvent("download"), page.click("#read-save")]);
+  assert.equal(file.suggestedFilename(), "admetos-reads-person.txt");
+  assert.equal(await readFile(await file.path(), "utf8"), expected);
+  for (const role of ["admin", "owner"]) {
+    await page.selectOption("#read-person", role);
+    assert.ok(await page.isHidden("#read-plan"));
+    assert.ok((await apps()).includes("Billing"));
+    await page.selectOption("#read-app", "Billing");
+    await check("billing_org_budgets").check();
+    assert.equal(await page.inputValue("#read-output"), "admetos.read-list/v1 person\nbilling_org_budgets billing:summary\n");
+    assert.equal(await page.textContent("#coverage-title"), "1 other tool matches these scopes");
+    assert.deepEqual(await page.locator("#coverage-list code").allTextContents(), ["billing_wallet_summary"]);
+    await check("billing_wallet_summary").check();
+    assert.ok(await page.isHidden("#read-coverage"));
+  }
+  await page.selectOption("#read-person", "agent");
+  assert.ok(await page.isHidden("#read-plan"));
+  assert.ok(!(await apps()).includes("Billing"));
+  assert.ok(await page.isDisabled("#read-reset"));
+  await page.selectOption("#read-app", "Messaging");
+  await check("messaging_peek").check();
+  assert.equal(await page.inputValue("#read-output"), "admetos.read-list/v1 agent\nmessaging_peek messaging:read\n");
+  await page.click("#read-reset");
+  assert.equal(await page.inputValue("#read-output"), "");
+  await page.selectOption("#read-app", "Connections");
+  await check("connections_cloudflare_list_accounts").check();
+  assert.ok(await page.isVisible("#read-mixed"));
+  assert.match(await page.textContent("#read-mixed"), /connections:use/);
+  assert.match(await page.textContent("#coverage-title"), /other tools match these scopes .*actions/);
+  await page.click("#coverage-title");
+  assert.ok((await page.locator("#coverage-list code").allTextContents()).includes("connections_cloudflare_create_dns_record"));
+  assert.ok(!(await page.locator("#coverage-list code").allTextContents()).includes("connections_cloudflare_list_accounts"));
+  assert.ok(!(await page.inputValue("#read-output")).includes("create_dns_record"));
+  await page.locator("#coverage-title").evaluate(el => el.scrollIntoView({ block: "center" }));
+  await view("scope-coverage");
+  await page.selectOption("#read-person", "member");
+  assert.ok(!(await apps()).includes("Billing"));
+  assert.ok(!(await page.locator("#read-coverage").evaluate(el => el.open)));
+  assert.ok(await page.isHidden("#read-mixed"));
+  assert.equal(await page.inputValue("#read-output"), expected);
+  await page.selectOption("#read-app", "Drive");
+  assert.ok(await check("drive_list_files").isChecked());
+  await check("drive_list_files").uncheck();
+  assert.equal(await page.textContent("#read-count"), "3 reads · 1 app");
+  await page.click("#clear");
+  assert.equal(await page.textContent("#read-count"), "3 reads · 1 app");
+  await page.click("#read-reset");
+  assert.equal(await page.textContent("#read-count"), "0 reads · 0 apps");
+  await page.click("#read-builder > summary");
+}
+
+async function health(page, view, full) {
+  const load = async (button, data, selector, prefix) => {
+    const [dialog] = await Promise.all([page.waitForEvent("filechooser"), page.click(button)]);
+    await dialog.setFiles({ name: "private-fixture.json", mimeType: "application/json",
+      buffer: Buffer.from(typeof data === "string" ? data : JSON.stringify(data)) });
+    await page.waitForFunction(([key, text]) => document.querySelector(key).textContent.startsWith(text), [selector, prefix]);
+  };
+  const rows = [];
+  for (let i = 0; i < 880; i++) {
+    const search = i % 2 === 0;
+    rows.push(JSON.stringify({
+      schema: "admetos.mcp.telemetry/v1", service: "mcp", msg: "request", method: "POST", path: "/:workspace",
+      status: 200, ms: search ? 31 : 97, ignored: "<img src=private-fixture>",
+      "admetos.mcp.operation": search ? "admetos_search" : "admetos_call",
+      "admetos.mcp.principal": "person", "admetos.mcp.protocol": "stateless",
+      "admetos.mcp.outcome": i === 1 ? "tool_error" : "result",
+      ...(search ? { "admetos.catalog.apps": 8, "admetos.catalog.unavailable": i === 2 ? 1 : 0,
+        "admetos.catalog.hits": 7, "admetos.catalog.loads": 1 } : {}),
+    }));
+  }
+  rows.push(JSON.stringify({ schema: "admetos.mcp.telemetry/v1", service: "mcp", msg: "gateway", event: "mcp.app_unavailable" }));
+  const input = rows.join("\n");
+  assert.ok(input.length > 256 * 1024);
+  const targets = { schema: "admetos.mcp.budget/v1",
+    rules: [{ operation: "all", minimumRequests: 880, maxP95Ms: 90, maxPartialPagePpm: 0 }] };
+  await page.click("#health summary");
+  await load("#health-open", input, "#health-status", "880 requests");
+  assert.match(await page.textContent("#health-metrics"), /p95 time97 ms/);
+  await page.selectOption("#health-group", "admetos_search");
+  assert.match(await page.textContent("#health-metrics"), /p95 time31 ms/);
+  assert.match(await page.textContent("#health-metrics"), /Partial pages1 of 440/);
+  assert.equal(await page.textContent("#health-counts"), "mcp.app_unavailable1");
+  assert.equal(await page.inputValue("#health-input"), "");
+  await load("#health-targets", targets, "#health-outcome", "2 of 3");
+  assert.equal(await page.locator("#health-checks li").count(), 2);
+  assert.doesNotMatch(await page.textContent("#health"), /private-fixture/);
+  await page.locator("#health-status").evaluate(el => el.scrollIntoView());
+  await view("health");
+  const [file] = await Promise.all([page.waitForEvent("download"), page.click("#health-save")]);
+  const data = await readFile(await file.path(), "utf8");
+  assert.equal(file.suggestedFilename(), "admetos.mcp.health.json");
+  const report = await collectHealth([Buffer.from(input)]);
+  assert.deepEqual(JSON.parse(data), { ...report, evaluation: checkBudget(report, targets) });
+  assert.doesNotMatch(data, /private-fixture/);
+  if (full) {
+    await load("#health-targets", { ...targets, rules: [{ operation: "all", minimumRequests: 1, maxP95Ms: 97 }] },
+      "#health-outcome", "This sample met");
+    assert.equal(await page.locator("#health-checks li").count(), 0);
+    await load("#health-targets", { unexpected: "private-fixture" }, "#health-outcome", "Targets were not applied");
+    await load("#health-open", input + "\nprivate-fixture", "#health-status", "A complete sample");
+    assert.equal(await page.isVisible("#health-result"), false);
+    assert.equal(await page.textContent("#health-metrics"), "");
+    assert.doesNotMatch(await page.textContent("#health"), /private-fixture/);
+  }
+  await page.click("#health-clear");
+  assert.equal(await page.isVisible("#health-result"), false);
+  assert.equal(await page.textContent("#health-status"), "");
+  assert.equal(await page.locator("#health-group option").count(), 0);
+}
+
+async function review(page, view, full) {
+  await page.click("a[href='#onboard']");
+  await view("review");
+  const enabled = selector => page.isEnabled(selector);
+  const read = async selector => {
+    const [file] = await Promise.all([page.waitForEvent("download"), page.click(selector)]);
+    const text = await readFile(await file.path(), "utf8");
+    const value = JSON.parse(text);
+    assert.equal(text, JSON.stringify(value, null, 2) + "\n");
+    return { name: file.suggestedFilename(), value };
+  };
+  const markdown = async (button, filename) => {
+    const [file] = await Promise.all([page.waitForEvent("download"), page.click(button)]);
+    assert.equal(file.suggestedFilename(), filename);
+    return readFile(await file.path());
+  };
+  const load = async (button, data) => {
+    const [dialog] = await Promise.all([page.waitForEvent("filechooser"), page.click(button)]);
+    const md = button.startsWith("#guide-");
+    await dialog.setFiles({ name: md ? "workflow.md" : "fixture.json", mimeType: md ? "text/markdown" : "application/json",
+      buffer: Buffer.isBuffer(data) ? data : Buffer.from(JSON.stringify(data)) });
+    await page.waitForFunction(() => !document.getElementById("workbench").inert);
+  };
+  const role = value => '#review-roles input[value="' + value + '"]';
+  const actor = value => '#review-actors input[value="' + value + '"]';
+  const scope = value => '#review-scopes input[value="' + value + '"]';
+  await page.click("#review-demo");
+  await page.waitForSelector("#review-editor");
+  assert.equal(await page.textContent("#review-name"), "get.note");
+  assert.equal(await page.locator("#review-editor input:checked").count(), 0);
+  assert.equal(await enabled("#review-apply"), false);
+  assert.equal(await enabled("#review-validate"), false);
+  await page.check(actor("agent"));
+  assert.equal(await page.isVisible("#review-roles"), false);
+  await page.check(actor("person"));
+  await page.check(scope("context:read"));
+  assert.equal(await enabled("#review-apply"), false);
+  assert.match(await page.textContent("#review-advice"), /workspace role/);
+  await page.check(role("member"));
+  assert.equal(await enabled("#review-download"), false);
+  await view("review-tool");
+  await page.click("#review-apply");
+  assert.equal(await page.textContent("#review-name"), "create_note");
+  await page.check(actor("agent"));
+  await page.check(scope("context:write"));
+  assert.equal(await enabled("#review-apply"), false);
+  assert.match(await page.textContent("#review-advice"), /people-only/);
+  await page.uncheck(actor("agent"));
+  await page.check(actor("person"));
+  await page.check(role("owner"));
+  await page.click("#review-apply");
+  await page.click("#review-validate");
+  await page.waitForSelector("#review-exports");
+  assert.match(await page.textContent("#review-result"), /checks passed/);
+  await view("review-check");
+  const demo = await read("#review-report");
+  assert.equal(demo.name, "notes.report.json");
+  assert.equal(demo.value.runtimeChecked, false);
+  assert.equal(demo.value.approved, false);
+
+  // The same approved inputs produce the downloadable file and review
+  // record. These files must never be activated as an installed skill.
+  const prepareSkill = async (pilot = false) => {
+    await page.click("#review-guide > summary");
+    assert.equal(await page.textContent("#guide-name"), "admetos-app-notes");
+    await page.click("#guide-sample");
+    await page.waitForSelector("#guide-ready");
+    const record = await read("#guide-record");
+    assert.equal(record.name, pilot ? "notes.pilot.guide.json" : "notes.guide.json");
+    assert.equal(record.value.approved, false);
+    assert.equal(record.value.reproduced, false);
+    assert.equal(record.value.entry.tools, pilot ? 1 : 2);
+    assert.equal(Object.hasOwn(record.value, "text"), false);
+    const raw = await markdown("#guide-save", "SKILL.md");
+    assert.equal(record.value.entry.digest, "sha256:" + digest(raw));
+    assert.equal(record.value.entry.size, raw.length);
+    await page.click("#guide-reader > summary");
+    assert.equal(await page.textContent("#guide-body"), raw.toString());
+    assert.equal(raw.includes("notes_create_note"), !pilot);
+    assert.ok(raw.includes("notes_get.note"));
+    assert.equal(await page.textContent("#guide-id"), record.value.reviewId);
+    await page.click("#guide-reader > summary");
+    return { raw, id: record.value.reviewId };
+  };
+  const complete = await prepareSkill();
+  await page.click("#guide-compare > summary");
+  assert.equal(await enabled("#guide-check"), false);
+  await page.fill("#guide-expected", complete.id);
+  await load("#guide-check", complete.raw);
+  assert.match(await page.textContent("#guide-verified"), /match this release/);
+  await page.locator("#guide-status").evaluate(el => el.scrollIntoView({ block: "center" }));
+  await view("guide-review");
+  await page.fill("#guide-expected", "sha256:" + "0".repeat(64));
+  assert.equal(await page.textContent("#guide-verified"), "");
+  await load("#guide-check", complete.raw);
+  assert.match(await page.textContent("#guide-verified"), /Could not verify/);
+  await page.fill("#guide-expected", complete.id);
+  const edited = Buffer.from(complete.raw);
+  edited[edited.length - 1] = 13;
+  await load("#guide-check", edited);
+  assert.match(await page.textContent("#guide-verified"), /Could not verify/);
+  await page.click("#review-undo");
+  assert.equal(await page.textContent("#guide-body"), "");
+  assert.equal(await page.inputValue("#guide-expected"), "");
+  assert.equal(await page.isVisible("#review-exports"), false);
+  assert.equal(await enabled("#review-validate"), false);
+  assert.ok(await page.isVisible("#review-pilot"));
+  await page.click("#review-pilot summary");
+  assert.equal(await enabled("#pilot-check"), false);
+  assert.equal(await page.locator("#pilot-options input").count(), 1);
+  await page.check('#pilot-options input[value="get.note"]');
+  assert.match(await page.textContent("#pilot-count"), /1 included .* 1 deferred/);
+  await page.click("#pilot-check");
+  await page.waitForSelector("#review-exports");
+  await view("review-pilot");
+  const pilot = await read("#review-report");
+  assert.deepEqual(pilot.value.selected, ["get.note"]);
+  assert.deepEqual(pilot.value.deferred, ["create_note"]);
+  assert.equal(pilot.name, "notes.pilot.report.json");
+  assert.equal(pilot.value.approved, false);
+  const subset = await read("#review-candidate");
+  assert.equal(subset.name, "notes.pilot.candidate.json");
+  assert.deepEqual(subset.value.mcp.tools.map(t => t.name), ["get.note"]);
+  const subsetSkill = await prepareSkill(true);
+  assert.notEqual(subsetSkill.id, complete.id);
+  assert.equal(await page.textContent("#guide-verified"), "");
+  await page.uncheck("#pilot-options input");
+  assert.equal(await page.isVisible("#review-exports"), false);
+  assert.equal(await enabled("#pilot-check"), false);
+  const partial = await read("#review-download");
+  assert.equal(partial.name, "notes.plan.json");
+  assert.equal(partial.value.tools[1].access, null);
+  await page.click("#review-close");
+  if (!full) return;
+
+  // One pre-existing declaration, one new decision. The manifest
+  // extension must survive export without being printed in this page.
+  const fixture = async name => JSON.parse(await readFile(new URL(
+    "../../../packages/conformance/test/fixtures/" + name, import.meta.url), "utf8"));
+  const source = await fixture("mcp-app.json");
+  const list = await fixture("mcp-listing.json");
+  source.extension = { private: "fixture-private-sentinel" };
+  const protocol = source.mcp.protocolVersion;
+  delete source.mcp.protocolVersion;
+  source.mcp.tools.push({ name: "get.other", effect: "read" });
+  list.tools.push({ ...list.tools[0], name: "get.other" });
+  for (const data of [Buffer.from([0x7b,0xff,0x7d]), Buffer.alloc(4 * 1024 * 1024 + 1), { ...partial.value, extra: "no" }]) {
+    await load("#open-plan", data);
+    assert.ok(await page.isVisible("#review-message"));
+    assert.equal(await page.isVisible("#review-work"), false);
+  }
+  await load("#open-plan", source);
+  assert.equal(await page.isVisible("#review-pilot"), false);
+  const initial = await read("#review-download");
+  assert.deepEqual(initial.value.tools[0].access, source.mcp.tools[0].access);
+  assert.doesNotMatch(JSON.stringify(initial.value), /fixture-private-sentinel|example\.org/);
+  assert.equal(await page.textContent("#review-name"), "get.other");
+  await page.fill("#review-filter", "get_note");
+  assert.equal(await enabled(actor("person")), false);
+  await page.check("#review-pending");
+  assert.ok(await page.isVisible("#review-empty"));
+  await page.fill("#review-filter", "read");
+  assert.equal(await page.textContent("#review-name"), "get.other");
+  await page.click("#review-close");
+  await load("#open-plan", initial.value);
+  assert.match(await page.textContent("#review-status"), /Draft only/);
+  await page.check(actor("person"));
+  await page.check(role("admin"));
+  await page.check(role("owner"));
+  await page.check(scope("context:read"));
+  await page.click("#review-apply");
+  assert.equal(await enabled("#review-validate"), false);
+  const filled = await read("#review-download");
+  await page.click("#review-close");
+  await load("#open-plan", filled.value);
+  assert.equal(await enabled(actor("person")), false);
+  await load("#review-attach", { ...source, extension: {} });
+  assert.match(await page.textContent("#review-message"), /source differs/);
+  assert.equal(await enabled("#review-validate"), false);
+  await load("#review-attach", source);
+  assert.match(await page.textContent("#review-status"), /Source matched/);
+  assert.equal(await enabled(actor("person")), false);
+  await page.locator("#review-index button").last().click();
+  assert.ok(await enabled(actor("person")));
+  assert.equal(await page.isChecked(role("admin")), true);
+  assert.equal(await page.isChecked(role("owner")), true);
+  assert.equal(await page.isChecked(role("member")), false);
+  await load("#review-validate", list.tools.slice(0, 1));
+  assert.match(await page.textContent("#review-errors"), /get\.other/);
+  assert.equal(await page.isVisible("#review-candidate"), false);
+  await load("#review-validate", list);
+  assert.ok(await page.isVisible("#review-exports"));
+  const candidate = await read("#review-candidate");
+  const expected = structuredClone(source);
+  expected.mcp.protocolVersion = protocol;
+  expected.mcp.tools[1].access = { scopes: ["context:read"], principals: ["person"], personRoles: ["admin", "owner"] };
+  assert.equal(candidate.name, "notes.candidate.json");
+  assert.deepEqual(candidate.value, expected);
+  await page.click("#review-guide > summary");
+  assert.ok(await page.isHidden("#guide-sample"));
+  const blank = await markdown("#guide-template", "notes.workflow.md");
+  const valid = Buffer.from(blank.toString().replace("description: \n", "description: Read a note.\n")
+    .replace("# \n", "# Read a note\n") + "Check `notes_get_note` in the current workspace.\n");
+  for (const bad of [blank, Buffer.from([0xff]), Buffer.alloc(16385), Buffer.from(valid + "`notes_missing`\n")]) {
+    await load("#guide-open", bad);
+    assert.ok(await page.isHidden("#guide-ready"));
+    assert.match(await page.textContent("#guide-status"), /Could not build/);
+  }
+  await load("#guide-open", valid);
+  const received = await markdown("#guide-save", "SKILL.md");
+  assert.ok(received.toString().startsWith(valid.toString()));
+  assert.equal(received.includes("fixture-private-sentinel"), false);
+  assert.equal(received.includes("Read the title of one workspace note"), false);
+  assert.equal(received.includes("notes_get.other"), true);
+  await load("#guide-open", blank);
+  assert.ok(await page.isHidden("#guide-ready"));
+  assert.equal(await page.textContent("#guide-body"), "");
+  assert.equal(await page.textContent("#guide-id"), "");
+  assert.doesNotMatch(await page.innerText("body"), /fixture-private-sentinel/);
+  await load("#review-validate", Buffer.from("bad json"));
+  assert.equal(await page.isVisible("#review-exports"), false);
+  await page.click("#review-close");
+  await load("#open-plan", source);
+  const different = structuredClone(filled.value);
+  different.tools[0].access.principals = ["agent"];
+  await load("#review-attach", different);
+  assert.match(await page.textContent("#review-message"), /source differs/);
+  assert.equal(await enabled("#review-validate"), false);
+  await load("#review-attach", filled.value);
+  assert.ok(await enabled("#review-validate"));
+  await page.click("#review-close");
+  // A local candidate with both reads available. Only an explicit
+  // subset can enter the pilot and an unrelated file cannot pass.
+  const legacy = structuredClone(source);
+  delete legacy.mcp.tools[0].access;
+  await load("#open-plan", legacy);
+  for (let n = 0; n < 2; n++) {
+    await page.check(actor("person"));
+    await page.check(role("member"));
+    await page.check(scope("context:read"));
+    await page.click("#review-apply");
+  }
+  await page.click("#review-pilot summary");
+  const options = page.locator("#pilot-options input");
+  assert.equal(await options.count(), 2);
+  await options.first().check();
+  await options.last().check();
+  assert.equal(await enabled("#pilot-check"), false);
+  await options.last().uncheck();
+  await load("#pilot-check", list);
+  assert.equal(await page.isVisible("#review-exports"), false);
+  assert.match(await page.textContent("#review-result"), /Pilot checks failed/);
+  await load("#pilot-check", list.tools.slice(0, 1));
+  const reviewed = await read("#review-candidate");
+  assert.equal(reviewed.value.mcp.tools.length, 1);
+  assert.equal(reviewed.value.mcp.tools[0].name, legacy.mcp.tools[0].name);
+  assert.deepEqual(reviewed.value.extension, source.extension);
+  assert.doesNotMatch(await page.innerText("body"), /fixture-private-sentinel/);
+  await page.click("#review-undo");
+  assert.equal(await page.isVisible("#review-exports"), false);
+  assert.equal(await page.locator("#pilot-options input:checked").count(), 0);
+  await read("#review-download");
+  await page.click("#review-close");
+  assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
+}
+
+test("an offline operator can build a ZIP, inspect the catalog and review rollout on a phone and desktop", {
+  skip: process.env.MCP_BROWSER_TEST !== "1", timeout: 90_000,
+}, async t => {
+  const { launch } = await import("../../../packages/benchmark/src/browser/playwright.ts");
+  const fixture = "https://fixture.example.org/toolkit.html";
+  const html = await consoleHtml(config);
+  const engine = await launch();
+  assert.ok(engine, "Chromium and Playwright are required for browser checks");
+  t.after(() => engine.close());
+  const evidence = process.env.MCP_CONSOLE_PROOFS;
+  for (const [width, colorScheme] of [[1440, "light"], [390, "dark"], [1440, "dark"], [390, "light"]]) {
+    const context = await engine.newContext({ offline: true, colorScheme, acceptDownloads: true, serviceWorkers: "block",
+      viewport: { width, height: width === 390 ? 844 : 900 } });
+    const page = await context.newPage();
+    const failures = [];
+    await context.addInitScript(() => {
+      document.addEventListener("securitypolicyviolation", event => console.error("Blocked by CSP", event.violatedDirective));
+    });
+    page.setDefaultTimeout(8_000);
+    page.on("pageerror", err => failures.push(err.message));
+    page.on("console", msg => { if (msg.type() === "error") failures.push(msg.text().slice(0, 250)); });
+    // No listener or network. Serve only the synthetic document directly
+    // from memory, in a secure context for Web Crypto.
+    await context.route("**/*", async route => {
+      if (route.request().url() === fixture && route.request().isNavigationRequest()) {
+        return route.fulfill({ status: 200, body: html, contentType: "text/html; charset=utf-8" });
+      }
+      failures.push("Unexpected network request");
+      await route.abort();
+    });
+    await page.goto(fixture);
+    assert.deepEqual(failures, []);
+    const view = async name => {
+      if (evidence) await page.screenshot({ path: join(evidence, name + "-" + width + "-" + colorScheme + ".png") });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+    };
+    assert.ok(await page.isDisabled("#download"));
+    await page.fill("#workspace", "acme/other");
+    assert.ok(await page.isDisabled("#download"));
+    await page.fill("#workspace", "acme");
+    await page.selectOption("#client", "chatgpt");
+    assert.equal(await page.textContent("#endpoint"), config.base + "/acme");
+    await view("package");
+    await page.click("#product-guides summary");
+    assert.equal(await page.locator("#guide-choices input").count(), registry.products.length);
+    assert.equal(await page.locator("#guide-choices input:checked").count(), 0);
+    await page.check("#guide-choices input[value=research]");
+    await page.check("#guide-choices input[value=drive]");
+    assert.match(await page.textContent("#guide-total"), /2 selected/);
+    await view("product-guides");
+    await page.click("#product-guides summary");
+    await page.check("input[value=all]");
+    const [download] = await Promise.all([page.waitForEvent("download"), page.click("#download")]);
+    const bytes = await readFile(await download.path());
+    assert.ok(download.suggestedFilename().includes("-guides-" + digest(bytes).slice(0, 12)));
+    await checkZip(bytes, await render({ ...config, workspace: "acme", surface: "all", product: ["drive", "research"] }), "chatgpt");
+    assert.ok((await page.textContent("#receipt")).includes(digest(bytes)));
+    await page.click("#check-package summary");
+    const verify = async (buffer, expected) => {
+      const [picker] = await Promise.all([page.waitForEvent("filechooser"), page.click("#package-verify")]);
+      await picker.setFiles({ name: "private-fixture.zip", mimeType: "application/zip", buffer });
+      await page.waitForFunction(state => document.querySelector("#package-match").dataset.result === state, expected);
+      assert.equal(await page.inputValue("#package-input"), "");
+      assert.doesNotMatch(await page.textContent("#package-match"), /private-fixture/);
+    };
+    await verify(bytes, "matched");
+    assert.ok((await page.textContent("#package-match")).includes(digest(bytes)));
+    await view("verified");
+    const changed = Buffer.from(bytes);
+    changed[13] ^= 1;
+    await verify(changed, "failed");
+    await verify(Buffer.from("other"), "failed");
+    await page.fill("#workspace", "other");
+    assert.equal(await page.textContent("#package-match"), "");
+    await verify(bytes, "failed");
+    await page.fill("#workspace", "acme");
+    await page.click("#product-guides summary");
+    await page.click("#guide-reset");
+    assert.equal(await page.locator("#guide-choices input:checked").count(), 0);
+    assert.equal(await page.textContent("#package-match"), "");
+    await verify(bytes, "failed");
+    await page.click("a[href='#tools']");
+    await page.fill("#term", "drive:read");
+    await page.selectOption("#effect", "read");
+    assert.ok((await page.locator("#inventory code").allTextContents()).includes("drive_list_files"));
+    await page.click("#inventory details:first-child summary");
+    await view("tools");
+    await page.click("#clear");
+    await page.selectOption("#app", "Billing");
+    for (const role of ["member", "admin", "owner"]) {
+      await page.selectOption("#actor", role);
+      assert.equal(await page.locator("#inventory code").count(), role === "member" ? 0 : 2);
+    }
+    await page.selectOption("#actor", "agent");
+    assert.equal(await page.locator("#inventory code").count(), 0);
+    await readList(page, view);
+    await compareReceipts(page, view);
+    await review(page, view, colorScheme === "light");
+    await page.click("a[href='#decisions']");
+    for (const [query, expected] of [["D210", "D210"], [" d021 ", "D21"], ["d245", "D245"]]) {
+      await page.fill("#query", query);
+      assert.deepEqual(await page.locator("#choices code").allTextContents(), [expected]);
+    }
+    await page.fill("#query", "D21");
+    assert.equal(await page.locator("#choices summary").count(), 1);
+    await page.click("#choices summary");
+    const idLines = await page.locator("#choices code").first().evaluate(el =>
+      el.offsetHeight / Number.parseFloat(getComputedStyle(el).lineHeight));
+    assert.ok(idLines < 1.5, "Each decision number should fit on one line");
+    await view("decisions");
+    await page.click("a[href='#rollout']");
+    await page.locator("#checks input").first().check();
+    assert.match(await page.textContent("#progress"), /^1 of /);
+    await view("rollout");
+    await health(page, view, colorScheme === "light");
+    await page.reload();
+    assert.match(await page.textContent("#progress"), /^0 of /);
+    assert.deepEqual(failures, []);
+    await context.close();
+  }
+});

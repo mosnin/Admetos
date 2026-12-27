@@ -1,8 +1,65 @@
-import { readFile } from "node:fs/promises";
+import { open, readFile, writeFile } from "node:fs/promises";
+import { parseJson } from "@admetos/sdk/mcp-wire";
+import { compareMcpReceipts, MCP_RECEIPT_BYTES } from "./mcp-receipts.js";
+import { MCP_GUIDE_BYTES, prepareMcpGuide, verifyMcpGuide } from "./mcp-guide.js";
+import { scaffoldMcpStore } from "./mcp-store.js";
+import { scaffoldMcp } from "./scaffold.js";
+import { planMcpAdoption, prepareMcpAdoption, prepareMcpPilot } from "./mcp-adoption.js";
+import { verifyMcpProposal } from "./mcp-proposal.js";
+import { stageMcpProduct } from "./mcp-stage.js";
+import { MCP_REGISTRY_BYTES, recordMcpRelease, upgradeMcpProduct } from "./mcp-release.js";
+import { reviewMcpProduct } from "./mcp-review.js";
 import { MANIFEST_WELL_KNOWN_PATH } from "@admetos/contracts";
 import { checkManifest, fetchManifest, type ManifestResult } from "@admetos/sdk";
 
 export const USAGE = `usage: admetos-conformance [<manifest>]
+       admetos-conformance --init-mcp <id> --origin <https-origin> --out <new-directory>
+       admetos-conformance --guide-mcp <file> --listing <file> --instructions <workflow.md> --out <new-file>
+       admetos-conformance --init-mcp-store <d1|postgres|convex> --out <new-directory>
+       admetos-conformance --mcp <file> [--listing <file>] [--previous <file>] [--previous-listing <file>]
+       admetos-conformance --stage-mcp <file> --listing <file> --registry <file> --transport <service|public|disabled> --out <new-file>
+       admetos-conformance --record-mcp <file> --listing <file> --registry <file>
+       admetos-conformance --upgrade-mcp <file> --listing <file> --registry <file> --previous <file> --previous-listing <file> --from <release-id> --out <new-file>
+       admetos-conformance --compare-mcp-receipts <earlier> --from <audit-digest> --later <file> --to <audit-digest> [--no-expansion]
+       admetos-conformance --plan-mcp <file>
+       admetos-conformance --prepare-mcp <file> --plan <file> --listing <file> --out <new-file>
+       admetos-conformance --pilot-mcp <file> --plan <file> --only <name[,name...]> --listing <file> --out <new-file>
+
+--compare-mcp-receipts checks two private files against independent sha256:
+values from Audit log · MCP settings. It compares one saved rule offline
+and prints counts and possible changes. --no-expansion returns 1 for
+any possible expansion or skipped revision. Neither mode tests live access.
+
+--guide-mcp generates a bounded product SKILL.md from a human workflow
+and a complete local release. It prints a review record, never the guide.
+Replace --out <new-file> with --check <file> --expect <review-id> to
+reproduce the exact bytes and compare an independent review id.
+
+--init-mcp-store writes a command store starter for an existing product.
+Review the schema and permissions. No deployment or connection is made.
+
+--plan-mcp prints a source-bound JSON worksheet. Review each null access
+entry. --prepare-mcp checks those choices and a complete candidate listing,
+then writes a separate proposed manifest. For an unversioned product without
+access declarations, --pilot-mcp checks a named subset of reviewed reads and
+a listing of exactly those tools. These commands are offline.
+
+--stage-mcp proposes a single new product in a separate local deployment
+registry. Choose the transport explicitly. Existing names and destinations
+cannot be replaced. Review the digest, binding and destination before use.
+--record-mcp reproduces a product release id from retained artifacts.
+--upgrade-mcp proposes one in-place change against a separately recorded
+release id. Retain the same route and provider exceptions. Review the
+complete diff before deploying. All three commands work offline.
+
+For --stage-mcp or --upgrade-mcp replace --out <new-file> with
+--check <candidate> --expect <proposal-id> to reproduce the reviewed
+change from the current registry and the product evidence without writing.
+Take the proposal id from a separate controlled record.
+
+--mcp reads only local JSON files. It checks the enterprise manifest,
+optionally compares the combined product listing and a previous manifest,
+and writes a JSON review report. No deployment or approval is performed.
 
 <manifest> is a file (default: admetos.app.json), an app origin such as
 https://app.example (fetches ${MANIFEST_WELL_KNOWN_PATH}), or the full URL of a
@@ -25,12 +82,224 @@ export async function loadManifest(target: string, doFetch: typeof fetch = fetch
   return checkManifest(await res.json());
 }
 
+async function localBytes(file: string, limit: number) {
+  const f = await open(file, "r");
+  try {
+    const info = await f.stat();
+    if (!info.isFile() || info.size < 2 || info.size > limit) throw new Error();
+    const data = Buffer.alloc(info.size + 1);
+    let offset = 0;
+    while (offset < data.byteLength) {
+      const { bytesRead } = await f.read(data, offset, data.byteLength - offset, null);
+      if (!bytesRead) break;
+      offset += bytesRead;
+    }
+    if (offset !== info.size) throw new Error();
+    return data.subarray(0, offset);
+  } finally {
+    await f.close();
+  }
+}
+
+async function localJson(file: string, limit = 4 * 1024 * 1024) {
+  return parseJson(new TextDecoder("utf-8", { fatal: true }).decode(await localBytes(file, limit)));
+}
+
+async function receipts(args: string[], io: CliIo) {
+  const gate = args.length === 9 && args[8] === "--no-expansion";
+  if ((args.length !== 8 && !gate) || args[2] !== "--from" || args[4] !== "--later" || args[6] !== "--to" ||
+      [1, 3, 5, 7].some(i => !args[i] || args[i]!.startsWith("-"))) {
+    io.err(USAGE);
+    return 2;
+  }
+  try {
+    const result = await compareMcpReceipts(
+      { bytes: await localBytes(args[1]!, MCP_RECEIPT_BYTES), expected: args[3]! },
+      { bytes: await localBytes(args[5]!, MCP_RECEIPT_BYTES), expected: args[7]! },
+    );
+    const ok = result.ok && (!gate || (result.mayExpand.length === 0 && result.skippedRevisions === 0));
+    io.out(JSON.stringify({ ...result, ok, verified: result.ok, noExpansionRequired: gate }, null, 2));
+    return ok ? 0 : 1;
+  } catch {
+    io.err("Could not read both local MCP receipts. Use regular files up to 544 KiB each.");
+    return 2;
+  }
+}
+
+async function guide(args: string[], io: CliIo) {
+  const check = args[6] === "--check";
+  const flags = ["--guide-mcp", "--listing", "--instructions", ...(check ? ["--check", "--expect"] : ["--out"])];
+  if (args.length !== flags.length * 2 || flags.some((flag, i) =>
+    args[2 * i] !== flag || !args[2 * i + 1] || args[2 * i + 1]!.startsWith("-"))) {
+    io.err(USAGE);
+    return 2;
+  }
+  try {
+    const [input, listing, body] = await Promise.all([
+      localJson(args[1]!), localJson(args[3]!), localBytes(args[5]!, MCP_GUIDE_BYTES),
+    ]);
+    const instructions = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(body);
+    if (check) {
+      const candidate = await localBytes(args[7]!, MCP_GUIDE_BYTES);
+      const result = await verifyMcpGuide(input, { listing, instructions, candidate, expect: args[9]! });
+      io.out(JSON.stringify(result, null, 2));
+      return result.ok ? 0 : 1;
+    }
+    const result = await prepareMcpGuide(input, { listing, instructions });
+    if (!result.ok) {
+      io.out(JSON.stringify(result, null, 2));
+      return 1;
+    }
+    const { text, ...report } = result;
+    await writeFile(args[7]!, text, { mode: 0o600, flag: "wx" });
+    io.out(JSON.stringify({ ...report, reproduced: false }, null, 2));
+    return 0;
+  } catch {
+    io.err("Use local manifest and listing JSON, a UTF-8 workflow, and a new output file or a complete review record.");
+    return 2;
+  }
+}
+
+async function review(args: string[], io: CliIo) {
+  const paths = new Map<string, string>();
+  for (let i = 0; i < args.length; i += 2) {
+    const key = args[i]!;
+    const value = args[i + 1];
+    if (!["--mcp", "--listing", "--previous", "--previous-listing"].includes(key) || !value || value.startsWith("-") || paths.has(key)) {
+      io.err(USAGE);
+      return 2;
+    }
+    paths.set(key, value);
+  }
+  try {
+    const load = (key: string) => paths.has(key) ? localJson(paths.get(key)!) : undefined;
+    const [manifest, listing, previous, previousListing] = await Promise.all([
+      load("--mcp"), load("--listing"), load("--previous"), load("--previous-listing"),
+    ]);
+    const result = await reviewMcpProduct(manifest, { listing, previous, previousListing });
+    io.out(JSON.stringify(result, null, 2));
+    return result.ok ? 0 : 1;
+  } catch {
+    io.err("Could not review the local MCP inputs. Use valid UTF-8 JSON files under 4 MiB.");
+    return 2;
+  }
+}
+
+async function adoption(args: string[], io: CliIo) {
+  const pilot = args[0] === "--pilot-mcp";
+  const prepare = pilot || args[0] === "--prepare-mcp";
+  const flags = pilot ? ["--pilot-mcp", "--plan", "--only", "--listing", "--out"] :
+    prepare ? ["--prepare-mcp", "--plan", "--listing", "--out"] : ["--plan-mcp"];
+  if (args.length !== flags.length * 2 || flags.some((key, i) =>
+    args[i * 2] !== key || !args[i * 2 + 1] || (key !== "--only" && args[i * 2 + 1]!.startsWith("-")))) {
+    io.err(USAGE);
+    return 2;
+  }
+  try {
+    const input = await localJson(args[1]!);
+    if (!prepare) {
+      const planned = await planMcpAdoption(input);
+      io.out(JSON.stringify(planned.ok ? planned.plan : planned, null, 2));
+      return planned.ok ? 0 : 1;
+    }
+    const plan = await localJson(args[3]!);
+    const listing = await localJson(args.at(-3)!);
+    const result = pilot ? await prepareMcpPilot(input, plan, listing, args[5]!.split(",")) :
+      await prepareMcpAdoption(input, plan, listing);
+    if (!result.ok) {
+      io.out(JSON.stringify(result, null, 2));
+      return 1;
+    }
+    const data = JSON.stringify(result.candidate, null, 2) + "\n";
+    if (Buffer.byteLength(data) > 4 * 1024 * 1024) throw new Error();
+    await writeFile(args.at(-1)!, data, { mode: 0o600, flag: "wx" });
+    io.out(JSON.stringify(result.report, null, 2));
+    return 0;
+  } catch {
+    io.err("Use local UTF-8 JSON inputs under 4 MiB and a new writable output path for the candidate.");
+    return 2;
+  }
+}
+
+async function stage(args: string[], io: CliIo) {
+  const mode = args[0]!;
+  const verify = mode !== "--record-mcp" && args.includes("--check");
+  const output = verify ? ["--check", "--expect"] : ["--out"];
+  const extra = mode === "--stage-mcp" ? ["--transport", ...output] :
+    mode === "--upgrade-mcp" ? ["--previous", "--previous-listing", "--from", ...output] : [];
+  const flags = [mode, "--listing", "--registry", ...extra];
+  if (args.length !== flags.length * 2 || flags.some((flag, i) =>
+    args[2 * i] !== flag || !args[2 * i + 1] || args[2 * i + 1]!.startsWith("-"))) {
+    io.err(USAGE);
+    return 2;
+  }
+  try {
+    const [manifest, listing, registry] = await Promise.all([
+      localJson(args[1]!), localJson(args[3]!), localJson(args[5]!, MCP_REGISTRY_BYTES),
+    ]);
+    if (mode === "--record-mcp") {
+      const result = await recordMcpRelease(manifest, { listing, registry });
+      io.out(JSON.stringify(result.ok ? result.report : result, null, 2));
+      return result.ok ? 0 : 1;
+    }
+    const inputs = mode === "--upgrade-mcp" ? {
+      mode: "upgrade" as const, listing, registry,
+      previous: await localJson(args[7]!), previousListing: await localJson(args[9]!), from: args[11]!,
+    } : { mode: "stage" as const, listing, registry, transport: args[7] };
+    if (verify) {
+      const checked = await verifyMcpProposal(manifest, {
+        ...inputs, candidate: await localJson(args.at(-3)!, MCP_REGISTRY_BYTES), expect: args.at(-1)!,
+      });
+      io.out(JSON.stringify(checked.ok ? checked.report : checked, null, 2));
+      return checked.ok ? 0 : 1;
+    }
+    const result = inputs.mode === "upgrade" ? await upgradeMcpProduct(manifest, inputs) : await stageMcpProduct(manifest, inputs);
+    if (!result.ok) {
+      io.out(JSON.stringify(result, null, 2));
+      return 1;
+    }
+    await writeFile(args.at(-1)!, JSON.stringify(result.candidate, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+    io.out(JSON.stringify(result.report, null, 2));
+    return 0;
+  } catch {
+    io.err("Use local JSON inputs up to 4 MiB each, registries up to 16 MiB each and a new path for --out.");
+    return 2;
+  }
+}
+
 /** The CLI without the process: returns the exit code. */
 export async function runCli(args: string[], io: CliIo): Promise<number> {
   if (args.includes("-h") || args.includes("--help")) {
     io.out(USAGE);
     return 0;
   }
+  if (args[0] === "--compare-mcp-receipts") return receipts(args, io);
+  if (args[0] === "--init-mcp-store") {
+    if (args.length !== 4 || args[2] !== "--out" || args[3]!.startsWith("-")) { io.err(USAGE); return 2; }
+    try {
+      await scaffoldMcpStore(args[1]!, args[3]!);
+      io.out("Created a local " + args[1] + " MCP command store starter");
+      return 0;
+    } catch {
+      io.err("Choose d1, postgres or convex and supply a new writable directory.");
+      return 2;
+    }
+  }
+  if (args[0] === "--init-mcp") {
+    if (args.length !== 6 || args[2] !== "--origin" || args[4] !== "--out") { io.err(USAGE); return 2; }
+    try {
+      await scaffoldMcp(args[1]!, args[3]!, args[5]!);
+      io.out("Created the local MCP starter for " + args[1]);
+      return 0;
+    } catch {
+      io.err("Use a non-reserved app slug, a canonical public HTTPS origin and a new writable directory.");
+      return 2;
+    }
+  }
+  if (args[0] === "--plan-mcp" || args[0] === "--prepare-mcp" || args[0] === "--pilot-mcp") return adoption(args, io);
+  if (["--stage-mcp", "--record-mcp", "--upgrade-mcp"].includes(args[0]!)) return stage(args, io);
+  if (args[0] === "--guide-mcp") return guide(args, io);
+  if (args[0] === "--mcp") return review(args, io);
   const positional = args.filter((a) => !a.startsWith("-"));
   if (positional.length > 1 || positional.length !== args.length) {
     io.err(USAGE);

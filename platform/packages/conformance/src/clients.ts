@@ -1,4 +1,4 @@
-import { CLIENT_TOOL_NAME, MCP_PROTOCOL_VERSIONS, type AppManifest } from "@admetos/contracts";
+import { CLIENT_TOOL_NAME, nativeMcpName, MCP_PROTOCOL_VERSIONS, MCP_STATELESS_VERSION, type AppManifest } from "@admetos/contracts";
 import type { Check } from "./check.js";
 import type { AppUnderTest } from "./index.js";
 
@@ -40,7 +40,7 @@ export interface McpClientProfile {
 }
 
 /** The handshake-free revision of the MCP specification; a client on it falls back to initialize (ADR 0058). */
-export const MODERN_PROTOCOL_VERSION = "2026-07-28";
+export const MODERN_PROTOCOL_VERSION = MCP_STATELESS_VERSION;
 /** The modern revision's "unsupported version" error: a server that answers it is telling a modern client it speaks modern, so it must not. */
 export const MODERN_UNSUPPORTED_VERSION_CODE = -32022;
 
@@ -97,6 +97,31 @@ export const CLIENT_PROFILES = {
     protocolVersion: "2025-03-26",
     source:
       "xAI, Remote MCP tools (docs.x.ai/developers/tools/remote-mcp): server_url, an optional authorization sent as the Authorization header, extra headers, allowed_tools; Streamable HTTP or SSE",
+  },
+  cursor: {
+    id: "cursor",
+    name: "Cursor desktop / Grok Build",
+    auth: "oauth",
+    redirectUri: "http://localhost:8787/callback",
+    protocolVersion: "2025-11-25",
+    source: "cursor.com/docs/context/mcp (desktop callback). Protocol revision is the matrix fixture.",
+  },
+  "grok-build": {
+    id: "grok-build",
+    name: "Grok Build Agents / Cursor web",
+    auth: "oauth",
+    redirectUri: "https://www.cursor.com/agents/mcp/oauth/callback",
+    protocolVersion: "2025-11-25",
+    source: "docs.grok.com/build/agents-window/mcp (web callback). Protocol revision is the matrix fixture.",
+  },
+  gemini: {
+    id: "gemini",
+    name: "Gemini CLI",
+    auth: "oauth",
+    redirectUri: "http://localhost:49821/oauth/callback",
+    issuerIdentification: true,
+    protocolVersion: "2025-11-25",
+    source: "geminicli.com/docs/tools/mcp-server (loopback on a random port with iss). Protocol revision is the matrix fixture.",
   },
   browser: {
     id: "browser",
@@ -259,32 +284,56 @@ export async function checkMcpClient(profile: McpClientProfile, endpoint: McpEnd
   // A client that sends what was pasted as the whole header (Grok's `authorization`) is given `Bearer <key>` by the person.
   const auth = { authorization: profile.pastedHeader === "authorization" ? token : `Bearer ${token}` };
 
-  // 3. A modern client asks first in its own revision and falls back on a 400 that is not one of its errors.
+  // Modern clients send the complete per-request metadata on discovery, list and call.
+  const metadata = {
+    "io.modelcontextprotocol/protocolVersion": MODERN_PROTOCOL_VERSION,
+    "io.modelcontextprotocol/clientInfo": { name: profile.id, version: "1" },
+    "io.modelcontextprotocol/clientCapabilities": {},
+  };
+  const stateless = async (method: string, params: Record<string, unknown>) =>
+    readAnswer(await rpc(method, { ...params, _meta: metadata }, {
+      ...auth, "mcp-protocol-version": MODERN_PROTOCOL_VERSION, "mcp-method": method,
+      ...(typeof params.name === "string" ? { "mcp-name": params.name } : {}),
+    }));
+  const verifyModern = (answer: RpcAnswer, method: string) => {
+    const result = answer.body?.result;
+    if (result?.resultType !== "complete") problems.push(method + ": expected a complete result");
+    if (method !== "tools/call" && (typeof result?.ttlMs !== "number" || result.ttlMs < 0 ||
+      (result.cacheScope !== "private" && result.cacheScope !== "public"))) problems.push(method + ": missing cache semantics");
+  };
+  let modern = false;
   if (profile.modern) {
-    const first = await readAnswer(await rpc("server/discover", {}, { ...auth, "mcp-protocol-version": MODERN_PROTOCOL_VERSION }));
+    const first = await stateless("server/discover", {});
     if (first.status === 200 && first.body?.result) {
-      // The endpoint speaks the modern revision; nothing to fall back from.
-    } else if (first.status !== 400) problems.push(`modern client: expected 400 to fall back to initialize, got ${first.status}`);
-    else if (first.body?.error?.code === MODERN_UNSUPPORTED_VERSION_CODE) problems.push(`modern client: the 400 is the modern revision's own error (${MODERN_UNSUPPORTED_VERSION_CODE}), so the client never falls back`);
+      modern = true;
+      verifyModern(first, "server/discover");
+      const versions = first.body.result.supportedVersions;
+      if (!Array.isArray(versions) || !versions.includes(MODERN_PROTOCOL_VERSION)) problems.push("server/discover: revision is not advertised");
+    } else if (first.status !== 400) problems.push("modern client: expected 400 for legacy fallback");
+    else if (first.body?.error?.code === MODERN_UNSUPPORTED_VERSION_CODE) problems.push("modern client: incompatible protocol versions");
   }
 
-  // 4. initialize, initialized, tools/list and one call, as the client sends them.
-  const init = await readAnswer(await rpc("initialize", { protocolVersion: profile.protocolVersion, capabilities: {}, clientInfo: { name: profile.id, version: "1" } }, auth));
-  if (init.status !== 200 || !init.body?.result) {
-    problems.push(`initialize: ${init.status} ${init.body?.error?.message ?? ""}`.trim());
-    return problems;
+  let after: Record<string, string> = auth;
+  if (!modern) {
+    const init = await readAnswer(await rpc("initialize", { protocolVersion: profile.protocolVersion, capabilities: {}, clientInfo: { name: profile.id, version: "1" } }, auth));
+    if (init.status !== 200 || !init.body?.result) {
+      problems.push(`initialize: ${init.status} ${init.body?.error?.message ?? ""}`.trim());
+      return problems;
+    }
+    if (profile.origin && init.headers.get("access-control-allow-origin") !== profile.origin && init.headers.get("access-control-allow-origin") !== "*") problems.push("initialize: a browser cannot read the answer");
+    const version = init.body.result.protocolVersion;
+    // A server that speaks the version asked for answers with it; any other answer is one this client does not speak and it disconnects.
+    if (version !== profile.protocolVersion) problems.push(`initialize: asked for ${profile.protocolVersion}, answered ${String(version)}; speak ${MCP_PROTOCOL_VERSIONS.join(", ")}`);
+    const session = init.headers.get("mcp-session-id");
+    after = { ...auth, "mcp-protocol-version": typeof version === "string" ? version : profile.protocolVersion, ...(session ? { "mcp-session-id": session } : {}) };
+
+    const note = await post({ jsonrpc: "2.0", method: "notifications/initialized" }, after);
+    if (note.status < 200 || note.status > 299) problems.push(`notifications/initialized: expected 202, got ${note.status}`);
   }
-  if (profile.origin && init.headers.get("access-control-allow-origin") !== profile.origin && init.headers.get("access-control-allow-origin") !== "*") problems.push("initialize: a browser cannot read the answer");
-  const version = init.body.result.protocolVersion;
-  // A server that speaks the version asked for answers with it; any other answer is one this client does not speak and it disconnects.
-  if (version !== profile.protocolVersion) problems.push(`initialize: asked for ${profile.protocolVersion}, answered ${String(version)}; speak ${MCP_PROTOCOL_VERSIONS.join(", ")}`);
-  const session = init.headers.get("mcp-session-id");
-  const after = { ...auth, "mcp-protocol-version": typeof version === "string" ? version : profile.protocolVersion, ...(session ? { "mcp-session-id": session } : {}) };
-
-  const note = await post({ jsonrpc: "2.0", method: "notifications/initialized" }, after);
-  if (note.status < 200 || note.status > 299) problems.push(`notifications/initialized: expected 202, got ${note.status}`);
-
-  const list = await readAnswer(await rpc("tools/list", {}, after));
+  const send = (method: string, params: Record<string, unknown>) =>
+    modern ? stateless(method, params) : rpc(method, params, after).then(readAnswer);
+  const list = await send("tools/list", {});
+  if (modern) verifyModern(list, "tools/list");
   const tools = (list.body?.result?.tools ?? null) as { name?: unknown; inputSchema?: { type?: unknown; required?: unknown }; annotations?: { readOnlyHint?: unknown } }[] | null;
   if (list.status !== 200 || !Array.isArray(tools)) {
     problems.push(`tools/list: ${list.status} ${list.body?.error?.message ?? ""}`.trim());
@@ -304,7 +353,8 @@ export async function checkMcpClient(profile: McpClientProfile, endpoint: McpEnd
     problems.push("tools/call: no read-only tool without required arguments to call; name one in mcpEndpoint.call");
     return problems;
   }
-  const result = await readAnswer(await rpc("tools/call", { name: call.name, arguments: call.arguments ?? {} }, after));
+  const result = await send("tools/call", { name: call.name, arguments: call.arguments ?? {} });
+  if (modern) verifyModern(result, "tools/call");
   const content = result.body?.result?.content;
   if (result.status !== 200 || !Array.isArray(content)) problems.push(`tools/call ${call.name}: ${result.status} ${result.body?.error?.message ?? "no content"}`.trim());
   else if (result.body?.result?.isError === true) problems.push(`tools/call ${call.name}: answered isError`);
@@ -340,14 +390,14 @@ const profileRule = (id: ClientProfileId): Check => ({
 
 export const CLIENT_CHECKS: Check[] = [
   {
-    // The gateway lists a product's tool as `<app>_<tool>`; one whose federated name a client refuses is left off the list (ADR 0058).
+    // The enterprise gateway lists canonical names or reversible dotted aliases (ADR 0083).
     id: "clients.tool-names",
     needs: ["mcpTools"],
     notFor: noMcp,
     async run(app, _iss, appId) {
       const tools = await listedTools(app);
       if (typeof tools === "string") return tools;
-      const bad = tools.map((t) => `${appId}_${String(t.name)}`).filter((n) => !CLIENT_TOOL_NAME.test(n));
+      const bad = tools.filter(t => typeof t.name !== "string" || !nativeMcpName(appId, t.name)).map(t => `${appId}_${String(t.name)}`);
       return bad.length ? `federated names Claude and ChatGPT refuse (letters, digits, _ and -, at most 64): ${bad.join(", ")}` : null;
     },
   },

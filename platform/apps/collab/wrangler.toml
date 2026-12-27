@@ -6,6 +6,7 @@ compatibility_flags = ["nodejs_compat", "fetch_redirect_error"]
 # Production. Preview is a separate Worker with its own database (ADR 0052).
 [vars]
 ISSUER = "https://accounts.admetos.org"
+PUBLIC_URL = "https://collab.admetos.org"
 EVENTS_URL = "https://events.admetos.org"
 
 # Secrets (Doppler project admetos-collab syncs them; never in this file):
@@ -24,9 +25,18 @@ migrations_dir = "../../packages/collab/migrations"
 name = "COLLAB_ROOM"
 class_name = "CollabRoom"
 
+# Authenticated discussion reads have independent org and principal budgets.
+[[durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimitCounter"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["CollabRoom"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["RateLimitCounter"]
 
 # No R2 bucket: comments carry no attachments; files belong to Drive (ADR 0053) and are linked by URN.
 
@@ -39,7 +49,7 @@ entrypoint = "DriveStore"
 
 [env.preview]
 name = "admetos-collab-preview"
-vars = { ISSUER = "https://accounts.preview.admetos.org", EVENTS_URL = "https://events.preview.admetos.org" }
+vars = { PUBLIC_URL = "https://collab.preview.admetos.org", ISSUER = "https://accounts.preview.admetos.org", EVENTS_URL = "https://events.preview.admetos.org" }
 d1_databases = [{ binding = "COLLAB_DB", database_name = "admetos-collab-preview", database_id = "REPLACE_WITH_D1_ID", migrations_dir = "../../packages/collab/migrations" }]
-durable_objects.bindings = [{ name = "COLLAB_ROOM", class_name = "CollabRoom" }]
+durable_objects.bindings = [{ name = "COLLAB_ROOM", class_name = "CollabRoom" }, { name = "RATE_LIMITER", class_name = "RateLimitCounter" }]
 services = [{ binding = "DRIVE", service = "admetos-drive-preview", entrypoint = "DriveStore" }]

@@ -1,3 +1,4 @@
+import { readJson, record } from "@admetos/sdk/mcp-wire";
 import type { ConnectionStatus, ConnectionsProvider, ProviderExecution, ToolSchema } from "@admetos/contracts";
 
 /**
@@ -146,8 +147,8 @@ export function composioProvider(opts: ComposioOptions): ConnectionsProvider {
     async listTools(toolkit, signal) {
       const res = await call("GET", `/tools?toolkit_slug=${encodeURIComponent(toolkit)}&limit=${MAX_TOOLS}`, undefined, signal);
       if (!res.ok) throw new ProviderUnavailableError(`tools answered ${res.status}`);
-      const body = await json(res);
-      const items = Array.isArray(body.items) ? body.items : [];
+      const body = await readJson(res, 4 * 1024 * 1024, signal);
+      const items = record(body) && Array.isArray(body.items) ? body.items : [];
       const out: ToolSchema[] = [];
       for (const raw of items.slice(0, MAX_TOOLS)) {
         if (!raw || typeof raw !== "object") continue;

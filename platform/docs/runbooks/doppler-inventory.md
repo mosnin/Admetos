@@ -84,6 +84,7 @@ Repo `Admetos`, `platform/apps/collab`, `platform/packages/collab`. Runs on Clou
 | `EVENTS_TOKEN` | yes | Cloudflare Workers |
 | `EVENTS_URL` | no | Cloudflare Workers |
 | `ISSUER` | no | Cloudflare Workers |
+| `PUBLIC_URL` | no | Cloudflare Workers |
 
 ### admetos-connections
 
@@ -169,8 +170,12 @@ Repo `Admetos`, `platform/apps/mcp`. Runs on Cloudflare Workers. Doppler configs
 |---|---|---|
 | `EVENTS_URL` | no | Cloudflare Workers |
 | `ISSUER` | no | Cloudflare Workers |
+| `MCP_BATCH_DISCOVERY` | no | Cloudflare Workers |
+| `MCP_BROWSER_ORIGINS` | no | Cloudflare Workers |
 | `MCP_CLIENT_ID` | no | Cloudflare Workers |
 | `MCP_CLIENT_SECRET` | yes | Cloudflare Workers |
+| `MCP_PROFILE` | no | Cloudflare Workers |
+| `MCP_ROUTES` | no | Cloudflare Workers |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | no | Cloudflare Workers |
 | `OTEL_EXPORTER_OTLP_HEADERS` | yes | Cloudflare Workers |
 | `POLICY_SECRET` | yes | Cloudflare Workers |

@@ -1,3 +1,5 @@
+import { connectionsToolDeclarations } from "@admetos/contracts";
+import { productAdapter, productRpc } from "@admetos/sdk/mcp-wire";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import {
@@ -10,6 +12,7 @@ import {
   ExecuteRequest,
   LifecycleDelivery,
   SLACK_HISTORY_TOOL,
+  UserId,
   catalogToolkit,
   slackHistoryInputSchema,
   hasScope,
@@ -30,6 +33,9 @@ import { getConnection, type Connection } from "./store.js";
 import { connectorFor, isDirectConnection, receiveDelivery } from "./direct.js";
 import { cloudflareWebhookSecret, normalizeCloudflare, normalizeGithub, normalizeVercel, verifyCloudflare, verifyGithub, verifyVercel, type Normalized } from "./webhooks.js";
 
+const mcpAdapter = productAdapter("connections", connectionsToolDeclarations(), true);
+
+
 const log = createLogger("connections");
 
 export interface Deps {
@@ -37,9 +43,9 @@ export interface Deps {
   /** Verifies a token at `CONNECTIONS_AUDIENCE`: a product's (machine or person) or Accounts' own. Throws if invalid. */
   verify(token: string): Promise<AccessTokenClaims>;
   /** Verifies a person's token at this app's own audience, as the gateway's exchange issues it. */
-  verifyPerson(token: string): Promise<AccessTokenClaims>;
+  verifyPerson(token: string, mcpRequest?: Request): Promise<AccessTokenClaims>;
   /** Verifies an agent token at this app's own audience (ADR 0011). */
-  verifyAgent(token: string): Promise<AgentTokenClaims>;
+  verifyAgent(token: string, mcpRequest?: Request): Promise<AgentTokenClaims>;
   manifest: Record<string, unknown>;
   /** Webhook secrets (ADR 0046). A platform without one answers 404: nothing to verify against. */
   webhooks?: { github?: string; vercel?: string; cloudflareKey?: string };
@@ -397,12 +403,13 @@ export function createApp(deps: Deps) {
     if (Number(c.req.header("content-length") ?? 0) > BODY_CAPS.api) return c.json({ error: "too_large" }, 413);
     let caller: { orgId: string; principal: ConnectionPrincipal; scopes: string[] };
     try {
-      const claims = await deps.verifyAgent(token);
+      const claims = await deps.verifyAgent(token, c.req.raw);
       caller = { orgId: claims.org.id, principal: { kind: "agent", id: claims.agent.id }, scopes: claims.scope.split(/\s+/) };
     } catch {
       let claims: AccessTokenClaims;
       try {
-        claims = await deps.verifyPerson(token);
+        claims = await deps.verifyPerson(token, c.req.raw);
+        UserId.parse(claims.sub);
       } catch {
         return (await countFailure(c, "credential_failure", LIMITS.credentialFailures, { id: null })) ?? c.json({ error: "unauthorized" }, 401, { "www-authenticate": 'Bearer realm="connections", error="invalid_token"' });
       }
@@ -421,8 +428,7 @@ export function createApp(deps: Deps) {
     if (Array.isArray(msg)) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "batches are not supported" } }, 400);
     const over = await takeCall(caller.orgId, `${caller.principal.kind}:${caller.principal.id}`, LIMITS.mcp, "mcp");
     if (over) return refuse(over.wait, "mcp", over.key, { id: rpcId(msg) });
-    const answer = await handleRpc(core, caller, msg);
-    return answer ? c.json(answer) : c.body(null, 202);
+    return productRpc(c.req.raw, msg, mcpAdapter, core.db, () => handleRpc(core, caller, msg));
   });
   /** The id of a JSON-RPC request, for the refusal; null when it has none we can echo. */
   const rpcId = (msg: unknown): string | number | null => {

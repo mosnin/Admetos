@@ -10,6 +10,20 @@ Products install these instead of copying the Sign in with Admetos client by han
 
 All three are ESM with TypeScript types, need Node 20 or later, and are released together at one version.
 
+## Global MCP
+
+Use the [product guide](mcp-product-guide.md) and [package test](../testing/mcp.md#package-testing) with the same candidate version of all three packages. The current source includes release-candidate features. Confirm availability in the selected registry before installing by name, or use verified local tarballs.
+
+| Component | Responsibility |
+| --- | --- |
+| [Contracts](../../packages/contracts/src/mcp-access.ts) | Permission boundaries, binding digests, names, versions and audience rules |
+| [`@admetos/sdk/mcp`](../../packages/sdk/src/mcp.ts) | Typed tool declarations, product handlers, permit checks and command ownership |
+| [`@admetos/sdk/mcp-wire`](../../packages/sdk/src/mcp-wire.ts) | Stateless and negotiated wire formats, bounded messages and portable schemas |
+| [`@admetos/sdk/mcp-client`](../../packages/sdk/src/mcp-client.ts) | Stateless consumer of a fixed gateway URL, including [independent reads](../../packages/sdk/README.md#independent-product-reads), with per-request identity, deadline and bounded pagination |
+| [Conformance](../../packages/conformance/src/mcp-review.ts) | `--init-mcp` generates an example, `--mcp` checks a manifest and `--listing` and `--previous` add release evidence |
+
+A product must still apply domain ACLs. Use [MCP permissions](mcp-permissions.md) to narrow what a gateway credential can request. Those settings have no effect on independently issued product credentials.
+
 ## Install
 
 They are published to GitHub Packages. Point the `@admetos` scope at it in the product's `.npmrc`; GitHub Packages asks for a token even to read, so use one with `read:packages`:
@@ -101,11 +115,12 @@ The current trace lives in an `AsyncLocalStorage`, so a Worker needs `compatibil
 
 ## Security headers
 
-`@admetos/sdk/headers` is the one set of response headers every platform Worker sends (Accounts, the bus, the MCP gateway, billing), on HTML and JSON alike: `Strict-Transport-Security` (two years, subdomains), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, a `Permissions-Policy` that turns off camera, microphone, geolocation, payment and the other powerful features, and a `Content-Security-Policy`.
+`@admetos/sdk/headers` provides the default response headers for Workers, including Accounts, Events, MCP and Billing. The defaults include `Strict-Transport-Security` (two years, subdomains), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, a `Permissions-Policy` that turns off camera, microphone, geolocation, payment and the other powerful features, and a `Content-Security-Policy`.
 
 - `withSecurityHeaders(response)` adds whichever of them the response does not already carry, so a page keeps its own CSP and referrer policy. It copies a response whose headers are immutable and leaves a 101 alone. Hono apps call it from one `app.use("*")`; the gateway wraps its `fetch`.
 - `DEFAULT_CSP` (`default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`) is what a response without its own CSP gets: JSON, redirects, errors, Better Auth's endpoints. Accounts pages send their own, which allows same-origin styles, fonts and images (and, on the activity page, its one script).
 - The edge router (ADR 0021) sends the full set on the responses it writes itself (unknown host, `www` redirect, upstream unreachable). On a product's response it never overwrites a header and never adds a CSP or a `Permissions-Policy`; it fills only a missing `nosniff`, HSTS, `Referrer-Policy: strict-origin-when-cross-origin`, and `X-Frame-Options: DENY` when the product set no `X-Frame-Options` and no CSP `frame-ancestors`.
+- Accounts HTML with POST forms uses `Referrer-Policy: same-origin`. Browsers can send an opaque Origin on a form submission from a `no-referrer` page. Accounts requires an exact Origin on those submissions. Local asset tags explicitly set `referrerpolicy="no-referrer"` to avoid sending authorization URLs to static resources. The [browser fixture](../../e2e/test/mcp-permissions-browser.test.ts) tests these conditions with scripts off.
 - Accounts' static assets are served before the Worker runs, so `apps/accounts/public/_headers` declares the same set; a test fails when the two differ.
 
 ## Conformance in CI

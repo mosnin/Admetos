@@ -1,6 +1,6 @@
 {
   "name": "@admetos/conformance",
-  "version": "0.8.0",
+  "version": "0.9.0-rc.1",
   "description": "The Admetos conformance suite: a mock issuer, the offline checks an app passes before listing, and a manifest CLI for CI.",
   "license": "Apache-2.0",
   "repository": {
@@ -17,10 +17,12 @@
     "admetos-conformance": "./src/cli.ts"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./mcp-store": "./src/mcp-store.ts"
   },
   "files": [
     "dist",
+    "templates",
     "README.md"
   ],
   "sideEffects": false,
@@ -30,6 +32,10 @@
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
+      },
+      "./mcp-store": {
+        "types": "./dist/mcp-store.d.ts",
+        "default": "./dist/mcp-store.js"
       }
     },
     "bin": {
@@ -48,6 +54,10 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7"
+    "@types/node": "^22.20.7",
+    "@types/pg": "8.23.1",
+    "convex": "1.52.0",
+    "convex-test": "0.0.76",
+    "pg": "8.23.1"
   }
 }

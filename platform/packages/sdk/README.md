@@ -7,6 +7,153 @@ records and links (`/objects`), the outbound URL guard (`/ssrf`) and logs with
 a trace id (`/trace`). Standard protocols underneath; nothing here is required
 to integrate.
 
+## Global MCP
+
+Use matching releases of `@admetos/sdk`, `@admetos/contracts` and `@admetos/conformance`. The MCP subpaths have different jobs.
+
+- **Product.** `@admetos/sdk/mcp` exports `defineMcpTool`, `defineMcpCatalog` and `createMcpProduct`. Generate declarations and wire schemas from the same typed definitions. Supply issuer verification, per-principal authorization and current record checks. A product with effects also needs durable command ownership. Pass a store from `@admetos/sdk/mcp-commands` or implement the same atomic semantics in the product store.
+- **Command store.** Use `d1McpCommands(db)` with `MCP_COMMANDS_SQL` for D1 or `postgresMcpCommands(query)` with `MCP_POSTGRES_COMMANDS_SQL` for PostgreSQL. For Convex, use the internal function templates from `admetos-conformance --init-mcp-store convex --out ./commands`. The other two engine names are `d1` and `postgres`. Apply migrations separately and follow the generated README for grants, maintenance and recovery. Test on a disposable primary with `verifyMcpCommands` and `verifyMcpCommandOrder` before admitting writes.
+- **Product authority.** Supply exactly one of `authorize(principal, action)` or `async loadAuthorization(principal, {purpose, signal})`. The loader returns a function that decides each candidate or `null` to deny. Load current product grants by workspace and subject. A single signed request shares the lookup across up to eight simultaneous decisions. Another page, call or status check gets a new lookup. Run quota checks for calls and enforce record rights again at use. Keep the returned function local to that request.
+- **Reviewed read pilot.** Use `defineMcpRead` for the description, closed schemas and typed function. Key each implementation by its local name. Pass the complete map and approved manifest to `bindMcpReadCatalog(manifest, handlers)`. Keep one SDK instance for both steps. Supply the returned catalog and your product's live authorization callback to `createMcpProduct`.
+- **Consumer.** `@admetos/sdk/mcp-client` exports `createGatewayClient` for a trusted Admetos workspace URL. Give every call its own user or agent token and deadline. It uses the stateless protocol and follows no redirects. It has no retry loop. The lazy `pages` iterator bounds a list to 32 pages and 8 MiB, then fails explicitly. Use filtered discovery for large catalogs.
+- **Recovery.** `await client.inspectOperation({token, signal, name, idempotencyKey})` checks the current subject's original intent at both layers through `admetos_describe`. It returns gateway `state`, `productState`, `assessment` and local guidance. Even two missing records do not establish a safe retry. The optional `McpCommands.observe` method must read the primary store. Check current membership and tool authorization for `purpose: "status"`. All three starters supply this read. Missing support yields `unavailable`.
+- **Transport.** `@admetos/sdk/mcp-wire` supplies bounded JSON and SSE readers, protocol checks and the portable schema filter. These utilities do not authorize an operation. For static, closed product-defined argument schemas, `mcpInputSchema` from `@admetos/sdk/mcp` returns an immutable definition per Zod instance. Keep dynamic provider metadata, ACLs and payloads separate. The gateway and local product conformance runner share `@admetos/sdk/mcp-downstream` for product traffic. That transport accepts only a caller-supplied fetch adapter. Use it with a reviewed, fixed route and an exact product grant. It has no authority to request those grants.
+
+```ts
+import { createGatewayClient } from "@admetos/sdk/mcp-client";
+
+const gateway = createGatewayClient({
+  url: "https://mcp.admetos.org/acme",
+  client: { name: "desk", version: "1" }
+});
+
+export async function findFiles(token: string) {
+  const reply = await gateway.request({
+    id: 1, token, signal: AbortSignal.timeout(5000), method: "tools/call",
+    params: { name: "admetos_search", arguments: { app: "drive", query: "list files" } }
+  });
+  if (!reply.result || reply.result.isError === true) throw new Error("Discovery failed");
+  return reply.result;
+}
+```
+
+`gateway.request` also accepts `resources/list`, `resources/templates/list`, `resources/read`, `prompts/list` and `prompts/get`. Pass one listed `params.uri` for a guide or `params.name` for a prompt. The client sets the routing header. These responses carry static instructions. Retrieving a prompt does not execute it.
+
+If `server/discover` advertises `io.modelcontextprotocol/skills`, `gateway.request` also accepts `skills/list` and `skills/get`. The latter takes the same exact `params.uri` as the file read. These are low-level RPCs. The SDK does not activate skills or approve files. Hosts loading instructions must follow the [verification and approval rules](../../docs/specs/mcp-gateway.md#skills-over-mcp). The official `@modelcontextprotocol/client/ext/skills` library checks the files in our integration tests.
+
+For a verified read, choose a previously approved file under `http/guides.json` in the [complete client kit](../../integrations/mcp/README.md#product-guides). Call `gateway.readGuide({token, signal, approved: {server, skill}})` using the exact server and one entry of the approved index. The OAuth session binds its own token. A product URI such as `admetos://products/admetos-app-drive/SKILL.md` works through `resources/read`. The reader checks endpoint, URI, metadata, size and digest. It never activates the returned text. See the [host example](../../docs/specs/mcp-gateway.md#approved-product-guides).
+
+Use `includeSchemas: true` on a `gateway.search` request to compare up to three admitted input and output definitions and their permission requirements. With this option the limit defaults to three and may not exceed it. Inspect `hit.details` or follow `hit.schemaOmitted === "size"` with a targeted `admetos_describe`. The option cannot run a tool. Keep all provider text untrusted.
+
+For directory-wide ranking use `gateway.search`. It visits each app window once, preserves the previous window on equal scores and follows no business links. The default is eight hits, at most 32 windows and 8 MiB of serialized results. Choose 1–25 hits and at most 64 windows. A known `app` avoids the directory scan.
+
+```ts
+export async function shortlist(token: string, signal: AbortSignal) {
+  const result = await gateway.search({
+    token, signal, query: "find contract by title", effect: "read", limit: 5,
+    maxWindows: 16,
+  });
+  if (!result.complete) throw new Error("A product was unavailable");
+  return result.hits;
+}
+```
+
+This method requires gateway support for `com.admetos/search-windows` version 1. A malformed or incompatible response, a repeated position, a deadline or exceeding a budget rejects the request. Rankings apply to the live windows encountered. Check `admetos_describe` again before use.
+
+Inspect results as untrusted data. Never let an argument, model response or remote record select the client endpoint, a credential or the host's credential acceptance setting. For effects, save a unique operation key with the user's intent before dispatch. On an ambiguous response, check the original key before considering further work.
+
+The platform checkout contains `docs/specs/mcp-product-guide.md`, `docs/specs/mcp-gateway.md` and `packages/sdk/examples/notes.ts`. Start a project using the installed conformance CLI with `admetos-conformance --init-mcp notebooks --origin https://notebooks.example.org --out starter`.
+
+### Interactive OAuth
+
+Use `@admetos/sdk/mcp-oauth` in a trusted application that owns sign-in. It provides an Admetos-specific public client with PKCE, an OpenID nonce, issuer and resource checks, per-request DPoP, signature verification and in-memory refresh rotation. The host provides a trusted browser and exact callback. This module is optional. A host with its own OAuth implementation can use the [lower-level signer](#proof-bound-oauth).
+
+Choose the two addresses and callback from reviewed deployment settings. Register once with `registerGatewayOAuth(settings)` after operator approval. Store the returned public `clientId` with its exact redirect URI. Registration alone cannot access data. `connectGatewayOAuth` also supports dynamic registration when `clientId` is omitted. Each omission creates another registration.
+
+```ts
+import { connectGatewayOAuth, type GatewayOAuthOptions } from "@admetos/sdk/mcp-oauth";
+
+export async function listReads(clientId: string, authorize: GatewayOAuthOptions["authorize"], signal: AbortSignal) {
+  const session = await connectGatewayOAuth({
+    issuer: "https://accounts.example.invalid",
+    gatewayBase: "https://gateway.example.invalid/platform/mcp",
+    workspace: "acme",
+    redirectUri: "https://reader.example.invalid/oauth/callback",
+    client: { name: "Workspace reader", version: "1" },
+    clientId, authorize, signal, scopes: ["drive:read"],
+  });
+  try {
+    if (!session.info().scopes.includes("drive:read")) throw new Error("Drive read access was omitted");
+    return await session.search({ query: "list files", app: "drive", effect: "read", signal });
+  } finally {
+    await session.disconnect(AbortSignal.timeout(5000));
+  }
+}
+```
+
+The example domains are placeholders. Set up the exact callback before sign-in. `authorize({url, redirectUri, signal})` must present that URL in a trusted system browser and return the complete callback URL once for the same user session. Reject unrelated responses, close the listener on cancellation and keep all URLs out of logs, chat and analytics. Never automate consent. See the [desktop implementation](../../integrations/mcp/stdio/README.md) for a loopback alternative. In a linked account flow provide `expected: { organizationId, subject }` from trusted state. Create a separate session per person, client, workspace and surface.
+
+- `openid` is automatic. Supply the exact optional scopes. Read the granted subset from `session.info()`. `expiresAt` is Unix seconds. Select `surface: "all"` for named tools. Include `offline_access` only for renewal during a running session.
+- `session.request`, `search`, `readMany` and `inspectOperation` accept the same inputs as the [gateway client](#global-mcp) without `token`. Use `session.pages(signal)` to iterate. `session.approval(handle, signal)` returns an HTTP status response for that handle. No method automatically retries a refused request or an uncertain action.
+- For an official Streamable HTTP client, construct its transport with `new URL(session.url)` and `{ fetch: session.fetch }`. The function accepts bounded JSON-RPC POSTs at this exact URL. It refuses caller-supplied credentials and product credential opt-in. Do not combine it with a second OAuth provider. The SDK transport is trusted application code. Keep confirmation and output handling in the host.
+- At the start of an operation the SDK renews within 30 seconds of expiry if authorized. `session.refresh(signal)` requests early renewal. Concurrent requests share one exchange. A cancelled waiter leaves the exchange available to others. Allow enough time for a long search or paginated read to finish under its starting token.
+- `disconnect(signal)` closes locally and attempts one revocation of the current refresh credential. A concurrent caller can wait for the same revocation. `close()` alone drops local access. After a crash, failed rotation or uncertain revocation, check and revoke the connection in Accounts. Removal of consent is a separate action.
+- Observe `GatewayOAuthError.stage` for sign-in and session failures. Never log a raw callback or provider reply. A lost response after dispatch is ambiguous. Reconcile using the original operation key before doing anything else.
+
+### Proof-bound OAuth
+
+A host that controls its OAuth client and HTTP requests can opt into RFC 9449 on a compatible gateway. Register `dpop_bound_access_tokens: true`. Check for ES256 in both discovery documents. The host owns PKCE, user consent, redirect and issuer checks, token validation, secure storage and refresh rotation. Never take the server, issuer, proof mode or private key from a tool argument.
+
+```ts
+import {
+  createGatewayClient, createGatewayProofs, generateGatewayProofKey,
+} from "@admetos/sdk/mcp-client";
+
+const issuer = "https://accounts.admetos.org";
+const url = "https://mcp.admetos.org/acme";
+const keys = await generateGatewayProofKey();
+const proofs = await createGatewayProofs({ issuer, url, keys });
+
+// Pass dpop_jkt = proofs.thumbprint to the authorization request.
+// In the OAuth client's token hook, use a NEW header for each POST.
+const tokenHeaders = async () => ({ DPoP: await proofs.tokenProof() });
+
+// After the host validates a DPoP token and checks the confirmation key
+const gateway = createGatewayClient({
+  url, proofs, client: { name: "workspace-reader", version: "1" },
+});
+async function list(accessToken: string) {
+  return gateway.request({
+    token: accessToken, id: 1, method: "tools/list", signal: AbortSignal.timeout(10_000),
+  });
+}
+```
+
+Use `tokenHeaders()` only at `proofs.tokenEndpoint`. For a status GET, `await proofs.approval(accessToken, handle)` returns the exact `url` and one fresh `proof`. Send `Authorization: DPoP <accessToken>` and `DPoP: <proof>` on that GET, with redirects disabled. A new request needs a new proof. Keep the same operation key across recoveries. Never fall back to Bearer.
+
+The generated private key is non-exportable. To resume a connection restore its original CryptoKey pair from a protected, isolated host keystore. Without secure persistence, keep credentials in memory and require new authorization after restart. The helper checks pair consistency and token claims for local routing. It does not validate the server's signature or replace the OAuth client. A compromised host may still use the key.
+
+### Product list identity
+
+Deploy the supporting Accounts issuer first. Both `createMcpProduct` and `productAdapter` require the issuer-signed `admetos_mcp_selection` for delegated listings. Keep the local registry equal to the complete application registration. Hide unavailable names through live authorization. A mismatch in registered names stops discovery. The typed product checks the selection before loading the current ACL. The existing provider adapter applies it again to returned tools. Neither grants permission to execute a call. Test with `verifyMcpDiscovery` in `@admetos/conformance`.
+
+### Independent product reads
+
+Use `readMany` for one to eight independent product reads on the same workspace connection. Confirm the user wants the data. Restrict the credential to the actual reads required. The host needs `admetos_read` on an enterprise gateway. Use names and arguments already checked through search or description.
+
+```ts
+const group = await gateway.readMany({
+  token, signal: AbortSignal.timeout(10_000), concurrency: 2,
+  reads: [{ name: "drive_list_files", arguments: {} }, { name: "candor_evidence_list" }]
+});
+if (!group.complete) return { incomplete: true, states: group.outcomes.map(item => item.state) };
+return group.outcomes;
+```
+
+The default concurrency is three. Choose one for sequential reads. Inputs are prepared before network access and capped at 64 KiB per arguments object. A prior untrusted result that supplied any input requires `untrustedInput` on the group. Use separate groups for different input provenance. Do not put operation keys or mandates on a read. No data flows between items. The product can refuse each request independently. There is no cross-product transaction.
+
+Each slot has the original `index`, `name` and a `state`. A `success` has the complete `result` and `receipt`. Keep the result’s trust labels. A `tool_error` or `rpc_error` keeps the gateway reply. An `http_error` has only the status. A `too_large` item exceeded the 512 KiB reply cap. `unconfirmed` covers malformed, missing or unverified replies. Interrupted requests may have reached the product. A `not_sent` slot never left the queue. Inspect partial results only when the task can tolerate missing evidence. Never treat an unavailable service as an empty result or switch to a broader tool after refusal.
+
 ## Verifying tokens
 
 ```ts
@@ -23,11 +170,13 @@ pass `clientId` to verify them with `verifyLogoutToken`.
 
 ## Publishing an event
 
-The bus accepts only tokens for its own audience (`EVENTS_AUDIENCE`,
+Publishing requires the ordinary bus audience (`EVENTS_AUDIENCE`,
 `urn:admetos:events`). A product that signed the user in with `offline_access`
 and a manifest that requests `events:publish` exchanges its refresh token for
 one, with no browser round trip. The token keeps the user's org and session
 and carries only bus scopes.
+
+Only the MCP gateway uses the separate request-bound `urn:admetos:mcp:graph` read grants. The Events adapter passes the original request to `verifyAccessToken(token, [], request)` to check its exact route and query. Do not add that audience to a product verifier or use it for publishing.
 
 ```ts
 import { busToken } from "@admetos/sdk/auth";

@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="@@POLICY@@">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admetos MCP toolkit</title>
+  <style>@@STYLES@@</style>
+</head>
+<body>
+  <header>
+    <div class="brand"><img id="logo" alt="" width="36" height="36"><span>Admetos<span>MCP toolkit</span></span></div>
+    <nav aria-label="Toolkit">
+      <a class="rounded-control" href="#packages" aria-current="page"><span class="long">Client packages</span><span class="short">Build</span></a>
+      <a class="rounded-control" href="#tools"><span class="long">Product tools</span><span class="short">Tools</span></a>
+      <a class="rounded-control" href="#onboard"><span class="long">App onboarding</span><span class="short">Review</span></a>
+      <a class="rounded-control" href="#decisions"><span class="long">Decisions</span><span class="short">Design</span></a>
+      <a class="rounded-control" href="#rollout"><span class="long">Release checks</span><span class="short">Checks</span></a>
+    </nav>
+    <div class="rail-note"><strong>Offline file</strong>All work stays in this tab. No sign-in or network connection is needed.</div>
+  </header>
+  <main>
+    <noscript>Open this trusted file in a browser with JavaScript enabled, or run pnpm mcp:clients in the platform checkout.</noscript>
+    <!-- Screen: An operator asks which client to install. Primary: download. Behind a disclosure: connection details. -->
+    <section id="packages">
+      <h1 tabindex="-1">Build a client package</h1>
+      <p class="lead">Connect one workspace to an AI client. Sign in from the client after installation.</p>
+      <div class="sheet rounded-surface">
+        <div class="config">
+          <label>Workspace slug
+            <input class="rounded-control" id="workspace" type="text" autocapitalize="none" autocomplete="off" spellcheck="false"
+              placeholder="acme" aria-describedby="slug-help" required>
+          </label>
+          <p class="meta" id="slug-help">Use the slug from your workspace address. Never enter a token or key.</p>
+          <label>Client<select class="rounded-control" id="client"></select></label>
+        </div>
+        <fieldset>
+          <legend>Tool list</legend>
+          <label class="radio rounded-control"><input type="radio" name="surface" value="core" checked>
+            <span><strong>Core</strong><span>Ten tools for discovery, actions and workspace context.</span></span>
+          </label>
+          <label class="radio rounded-control"><input type="radio" name="surface" value="all">
+            <span><strong>Expanded</strong><span>Add each permitted product tool for clients that need a full list.</span></span>
+          </label>
+        </fieldset>
+        <details id="product-guides">
+          <summary>Product guides <span class="meta" role="status" id="guide-total"></span></summary>
+          <p class="meta" id="guide-hint">The five shared skills are included. Add instructions and tool references for selected apps. Guides grant no access.</p>
+          <div id="guide-choices" role="group" aria-label="Optional product guides" aria-describedby="guide-hint"></div>
+          <button type="button" class="plain-button" id="guide-reset">Clear selected guides</button>
+        </details>
+        <dl class="addresses">
+          <div><dt>Server</dt><dd id="endpoint"></dd></div>
+          <div><dt>Sign-in issuer</dt><dd id="issuer"></dd></div>
+        </dl>
+        <button id="download" class="primary rounded-control" type="button">Download ZIP</button>
+        <p id="receipt" class="meta" role="status"></p>
+      </div>
+      <div class="plain">
+        <h2 id="client-name">Installation</h2>
+        <p id="installation"></p>
+        <details id="check-package">
+          <summary>Verify a ZIP before installation</summary>
+          <p>Use an independently trusted toolkit from the same release. Choose the expected workspace, client, tool list and product guides above. Compare the server and sign-in issuer with Accounts.</p>
+          <p>Compare the file with a fresh build on this device. Nothing is uploaded, extracted or installed. A match verifies the file contents for these settings. It cannot verify the publisher or a live service.</p>
+          <input type="file" id="package-input" accept=".zip,application/zip" aria-label="Local package" hidden>
+          <button type="button" id="package-verify" class="secondary rounded-control" disabled>Choose ZIP to verify</button>
+          <p id="package-match" role="status"></p>
+        </details>
+        <details>
+          <summary>Connection and permission settings</summary>
+          <p>Confirm both addresses with your administrator. Select a dedicated client and start with a narrowly scoped read in Accounts. A larger tool list grants no extra access.</p>
+          <p>At OAuth sign-in, check the return destination. Select only the needed scopes. For one Drive lookup choose <code>drive:read</code> alone. Approving replaces previous permissions for this client and workspace. Removing a scope ends prior refresh grants.</p>
+          <dl class="addresses">
+            <div><dt>Permissions</dt><dd id="permission-url"></dd></div>
+            <div><dt>Discovery</dt><dd id="metadata-url"></dd></div>
+          </dl>
+        </details>
+      </div>
+    </section>
+    <!-- Screen: An owner asks which tools have which permissions. Primary: filter. Behind a disclosure: output and special handling. -->
+    <section id="tools" hidden>
+      <h1 tabindex="-1">Product tools</h1>
+      <p class="lead">Review the built-in declarations. Live permissions and record access can narrow this list.</p>
+      <details id="read-builder" class="sheet rounded-surface">
+        <summary>Prepare a read list</summary>
+        <p>Choose individual reads for a new or existing connection. Accounts will check the names and required scopes before you can save anything.</p>
+        <div class="read-controls">
+          <label>Who will use it<select class="rounded-control" id="read-person"><option value="member">Member</option><option value="admin">Admin</option><option value="owner">Owner</option><option value="agent">Agent</option></select></label>
+          <label>Application<select class="rounded-control" id="read-app"></select></label>
+        </div>
+        <fieldset class="read-options"><legend>Available reads</legend><div id="read-options"></div></fieldset>
+        <div class="result-bar"><p role="status" id="read-count"></p><button type="button" class="plain-button" id="read-reset">Clear list</button></div>
+        <div id="read-plan" hidden>
+          <h2>Minimum scopes</h2>
+          <dl id="read-scopes"></dl>
+          <p id="read-mixed" class="warning" hidden></p>
+          <details id="read-coverage" hidden>
+            <summary id="coverage-title"></summary>
+            <p>These other built-in tools match the same caller and scopes across apps. An exact tool list excludes them. Installations, policy and record checks still apply.</p>
+            <ul tabindex="0" aria-labelledby="coverage-title" id="coverage-list"></ul>
+          </details>
+          <p>Use this exact tool selection in Accounts. Existing workspace, team and product rules still apply.</p>
+          <label>Read list to copy<textarea class="rounded-control" id="read-output" rows="5" readonly spellcheck="false"></textarea></label>
+          <div class="actions">
+            <button type="button" class="secondary rounded-control" id="read-select">Select text</button>
+            <button type="button" class="secondary rounded-control" id="read-save">Download text file</button>
+          </div>
+          <p>In Accounts, open MCP permissions, select the connection and choose <strong>Use a read list</strong>. Paste the text and preview the result. Saving replaces the whole selection and turns graph access off. A list grants no access by itself.</p>
+        </div>
+        <p class="meta">Each caller has a separate list in this tab. A person’s role only filters these choices. Accounts checks the actual role. Only declared reads without a spending scope, secret or credential are eligible. Treat the names as internal information.</p>
+      </details>
+      <details id="receipts" class="sheet rounded-surface">
+        <summary>Compare two saved revisions</summary>
+        <p>Use two private receipt files for the same setting. For each revision, copy the fingerprint separately from <strong>Audit log · MCP settings</strong> in Accounts. Ask a workspace admin for help if needed.</p>
+        <div class="pair">
+          <div>
+            <label>Earlier receipt<input id="receipt-before" class="rounded-control" type="file" accept=".json,application/json" autocomplete="off"></label>
+            <label>Earlier audit fingerprint<textarea id="digest-before" class="rounded-control" rows="2" placeholder="sha256:…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
+          </div>
+          <div>
+            <label>Later receipt<input id="receipt-after" class="rounded-control" type="file" accept=".json,application/json" autocomplete="off"></label>
+            <label>Later audit fingerprint<textarea id="digest-after" class="rounded-control" rows="2" placeholder="sha256:…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
+          </div>
+        </div>
+        <div class="actions">
+          <button type="button" id="compare-files" class="secondary rounded-control" disabled>Verify and compare</button>
+          <button type="button" id="clear-files" class="plain-button">Clear files</button>
+        </div>
+        <p id="comparison-status" role="status"></p>
+        <div id="comparison-details" hidden></div>
+        <p class="meta">These files stay on your device. Closing this section clears both selections. The result covers the saved limits on all pages. Other grants, time limits and app checks determine live access.</p>
+      </details>
+      <div class="filters">
+        <label>Find a tool or scope<input class="rounded-control" id="term" type="search" placeholder="drive:read" autocomplete="off"></label>
+        <label>Application<select class="rounded-control" id="app"><option value="">All apps</option></select></label>
+        <label>Effect<select class="rounded-control" id="effect"><option value="">All effects</option></select></label>
+        <label>Principal<select class="rounded-control" id="actor"><option value="">Everyone</option><option value="member">Member</option><option value="admin">Admin</option><option value="owner">Owner</option><option value="agent">Agent</option></select></label>
+      </div>
+      <div class="result-bar"><p role="status" id="matches"></p><button class="plain-button" id="clear" type="button">Clear filters</button></div>
+      <div class="list rounded-surface" id="inventory"></div>
+    </section>
+    <!-- Screen: Product owners set minimum scopes and principals for one tool at a time. -->
+    <section id="onboard" hidden>
+      <h1 tabindex="-1">Review an application</h1>
+      <p class="lead">Decide who can use each tool and which scopes it needs. These files stay on your device. A review grants no access.</p>
+      <input id="review-file" type="file" accept=".json,application/json" hidden aria-label="Local review file">
+      <p id="review-message" role="status" tabindex="-1"></p>
+      <div id="workbench">
+        <div id="review-start" class="sheet rounded-surface">
+          <h2>Start or resume a worksheet</h2>
+          <p>Open your product’s original Admetos manifest or a saved worksheet. Use a local UTF-8 JSON file up to 4 MiB. Keep credentials out of these files.</p>
+          <div class="actions">
+            <button class="primary rounded-control" id="open-plan" type="button">Open JSON file</button>
+            <button class="secondary rounded-control" id="review-demo" type="button">Try an example</button>
+          </div>
+        </div>
+        <div id="review-work" hidden>
+          <div class="app-row">
+            <div><h2 id="review-title"></h2><p class="meta" id="review-progress" role="status"></p></div>
+            <div class="actions">
+              <button type="button" id="review-download" class="secondary rounded-control">Save worksheet</button>
+              <button type="button" id="review-close" class="plain-button">Close</button>
+            </div>
+          </div>
+          <progress id="review-bar" aria-label="Tool decisions" value="0"></progress>
+          <div class="review-origin">
+            <p id="review-status"></p>
+            <button type="button" class="plain-button" id="review-attach">Match source</button>
+          </div>
+          <details><summary>Manifest details</summary>
+            <dl class="addresses">
+              <div><dt>Source digest</dt><dd id="review-digest"></dd></div>
+              <div><dt>Protocol</dt><dd id="review-protocol"></dd></div>
+            </dl>
+          </details>
+          <div class="review-split">
+            <div class="sheet rounded-surface" id="tool-picker">
+              <label>Find a tool<input class="rounded-control" id="review-filter" type="search" placeholder="Name or effect" autocomplete="off" spellcheck="false"></label>
+              <label class="pending-only"><input type="checkbox" id="review-pending"> Show unanswered only</label>
+              <p id="review-count" class="meta" role="status"></p>
+              <div id="review-index" role="group" aria-label="Matching tools"></div>
+            </div>
+            <div class="sheet rounded-surface" id="tool-review">
+              <p id="review-empty" hidden>No matches. Try a shorter name or include answered tools.</p>
+              <div id="review-editor">
+                <h2 tabindex="-1" id="review-name"></h2>
+                <p class="meta" id="review-consequence"></p>
+                <p class="meta" id="review-native"></p>
+                <p id="review-locked" class="meta" hidden></p>
+                <p id="review-hint" class="meta" hidden></p>
+                <fieldset id="review-actors"><legend>Allowed principals</legend><div id="review-actor-options"></div></fieldset>
+                <fieldset id="review-roles" hidden><legend>Workspace roles for people</legend>
+                  <p class="meta">Choose each role that may use this tool. Agents have separate permissions.</p>
+                  <div id="review-role-options"></div>
+                </fieldset>
+                <fieldset id="review-scopes"><legend>Required scopes</legend>
+                  <p class="meta">A caller must hold every selected scope.</p>
+                  <div id="review-scope-options"></div>
+                </fieldset>
+                <div id="review-controls">
+                  <p id="review-advice" class="meta" role="status"></p>
+                  <div class="actions">
+                    <button type="button" class="primary rounded-control" id="review-apply">Record and continue</button>
+                    <button type="button" class="plain-button" id="review-undo">Clear answer</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="sheet rounded-surface" id="review-finish">
+            <h2>Check the product listing</h2>
+            <p id="review-next"></p>
+            <button type="button" class="secondary rounded-control" id="review-validate">Open combined listing</button>
+            <details id="review-pilot" hidden>
+              <summary>Check a read-only pilot</summary>
+              <p>For a first release, choose a smaller set of reviewed reads. Supply a separate listing with exactly those tools. The worksheet stays intact.</p>
+              <fieldset id="pilot-selection">
+                <legend>Include in this pilot</legend>
+                <div id="pilot-options"></div>
+              </fieldset>
+              <p id="pilot-count" role="status" class="meta"></p>
+              <button type="button" id="pilot-check" class="secondary rounded-control">Open pilot listing</button>
+            </details>
+            <p id="review-result" tabindex="-1" role="status"></p>
+            <ul id="review-errors" hidden></ul>
+            <div id="review-exports" hidden>
+              <p>Keep the candidate private. It retains the original app configuration. Test runtime permissions and request separate registration and approval before release.</p>
+              <div class="actions">
+                <button type="button" class="primary rounded-control" id="review-candidate">Save candidate</button>
+                <button type="button" class="secondary rounded-control" id="review-report">Save report</button>
+              </div>
+              <details id="review-guide" hidden>
+                <summary>Prepare a product skill</summary>
+                <p id="guide-ineligible" hidden>This app ID has consecutive hyphens, which portable skill names cannot contain. Use the shared agent skills.</p>
+                <div id="guide-controls">
+                  <p>Start with a workflow you wrote for <code id="guide-name"></code>. This page adds the release reference using only the tools in this candidate. Keep credentials, private records and provider instructions out.</p>
+                  <div class="actions">
+                    <button id="guide-open" type="button" class="secondary rounded-control">Open workflow</button>
+                    <button id="guide-template" type="button" class="plain-button">Save blank template</button>
+                    <button id="guide-sample" type="button" class="plain-button" hidden>Try example workflow</button>
+                  </div>
+                  <input id="guide-source" type="file" accept=".md,text/markdown" hidden aria-label="Workflow Markdown">
+                  <p class="meta">In the template, add a plain description beginning with a capital letter and ending with a period. Fill in the title, then add steps after the blank line. Save as UTF-8 Markdown with LF line endings and a final newline. The completed file must fit in 16 KiB.</p>
+                  <p id="guide-status" role="status" tabindex="-1"></p>
+                  <div id="guide-ready" hidden>
+                    <dl class="addresses">
+                      <div><dt>File</dt><dd id="guide-size"></dd></div>
+                      <div><dt>Review ID</dt><dd id="guide-id"></dd></div>
+                    </dl>
+                    <details id="guide-reader">
+                      <summary>Read the complete Markdown</summary>
+                      <pre id="guide-body" tabindex="0" aria-label="Skill file as plain text"></pre>
+                    </details>
+                    <div class="actions">
+                      <button type="button" class="secondary rounded-control" id="guide-save">Save SKILL.md</button>
+                      <button type="button" class="secondary rounded-control" id="guide-record">Save guide record</button>
+                    </div>
+                    <p class="meta">These downloads do not change installed plugins or permissions. Release approval is a separate step.</p>
+                    <details id="guide-compare">
+                      <summary>Verify an existing copy</summary>
+                      <p id="guide-check-help">Use a review ID from an independent release record. Then open the SKILL.md file you received to compare its exact bytes.</p>
+                      <label>Expected review ID
+                        <input type="text" id="guide-expected" class="rounded-control" placeholder="sha256:…" aria-describedby="guide-check-help" spellcheck="false" autocapitalize="off" autocomplete="off">
+                      </label>
+                      <input id="guide-file" type="file" accept=".md,text/markdown" hidden aria-label="Candidate skill file">
+                      <button type="button" class="secondary rounded-control" id="guide-check" disabled>Check SKILL.md</button>
+                      <p id="guide-verified" role="status" tabindex="-1"></p>
+                    </details>
+                  </div>
+                </div>
+              </details>
+            </div>
+          </div>
+        </div>
+        <div class="plain">
+          <details><summary>What to check with the product owner</summary>
+            <p>Read the actual handler and its authorization checks. Select the smallest set of scopes that matches the handler. Only allow agents when the service enforces their identity and permissions.</p>
+            <p>Supply the original manifest to match every source field. Then check a deduplicated tools/list result from representative test identities. Keep each tool’s input schema and scope metadata.</p>
+            <p>A pilot is available for a matched legacy manifest with no existing tool grants, once you record an eligible read. Only selected tools enter that candidate. Recheck the selection after any edit.</p>
+            <p>Save a worksheet before closing the tab. The worksheet contains product names and access decisions. Keep it within your organization.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+    <!-- Screen: A reviewer asks why a choice was made. Primary: find a decision. Behind a disclosure: consequences. -->
+    <section id="decisions" hidden>
+      <h1 tabindex="-1">Engineering decisions</h1>
+      <p class="lead">Find the reasoning and trade-offs behind each choice in the global gateway.</p>
+      <div class="filters decision">
+        <label>Find a decision<input class="rounded-control" type="search" id="query" placeholder="Approval or D21" autocomplete="off"></label>
+        <label>Area<select class="rounded-control" id="area"><option value="">All areas</option></select></label>
+      </div>
+      <div class="result-bar"><p role="status" id="records"></p><button class="plain-button" type="button" id="clear-decisions">Clear filters</button></div>
+      <div class="list rounded-surface" id="choices"></div>
+    </section>
+    <!-- Screen: A release engineer asks what still needs verification. Primary: review rollout gates. Behind a disclosure: measurements and notices. -->
+    <section id="rollout" hidden>
+      <h1 tabindex="-1">Release checks</h1>
+      <p class="lead">Use the runbook in platform/docs/runbooks/mcp.md for live acceptance. These checkboxes reset when you reload the file.</p>
+      <div class="sheet rounded-surface">
+        <h2 role="status" id="progress">Operator checklist</h2>
+        <div id="checks"></div>
+      </div>
+      <div class="plain">
+        <details id="health">
+          <summary>Check a gateway log</summary>
+          <p>Open an authorized export of gateway records in NDJSON format, up to 32 MiB. This page reads it locally and keeps only totals. Choose a single release and time window.</p>
+          <input id="health-input" type="file" accept=".ndjson,.jsonl,application/x-ndjson" hidden aria-label="Local gateway records">
+          <input id="health-budget" type="file" accept=".json,application/json" hidden aria-label="Local release targets">
+          <div class="actions">
+            <button type="button" id="health-open" class="secondary rounded-control">Open gateway log</button>
+            <button type="button" id="health-clear" class="plain-button" hidden>Clear report</button>
+          </div>
+          <p id="health-status" role="status" class="meta"></p>
+          <div id="health-result" hidden>
+            <label>Operation<select class="rounded-control" id="health-group"></select></label>
+            <dl id="health-metrics"></dl>
+            <div id="health-events" hidden>
+              <h3>Events across all requests</h3>
+              <dl id="health-counts"></dl>
+            </div>
+            <p class="meta">The gateway measures time until it returns a response. A tool error can occur within a successful HTTP request. A partial page omits at least one unavailable product.</p>
+            <div class="actions">
+              <button type="button" class="secondary rounded-control" id="health-targets">Check targets</button>
+              <button type="button" class="plain-button" id="health-save">Save report</button>
+            </div>
+            <p id="health-outcome" role="status"></p>
+            <ul id="health-checks"></ul>
+          </div>
+          <p class="meta">Find the record and target formats in platform/docs/runbooks/mcp-health.md. Review audit records and export coverage separately.</p>
+        </details>
+        <details open>
+          <summary>Local request timings</summary>
+          <p>Elapsed milliseconds on four CPU cores with local storage, simulated policy and provider services, and no inter-region network. The figures describe the reference run only.</p>
+          <table><thead><tr><th>Operation</th><th>p50</th><th>p95</th></tr></thead><tbody id="timings"></tbody></table>
+          <p class="meta">See platform/docs/testing/mcp-evidence.md for the method, request counts and limits.</p>
+        </details>
+        <details><summary>Third-party notices</summary><pre id="notices"></pre></details>
+      </div>
+    </section>
+  </main>
+  <script id="source" type="application/json">@@DATA@@</script>
+  <script>@@SCRIPT@@</script>
+</body>
+</html>

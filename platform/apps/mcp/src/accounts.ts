@@ -1,17 +1,130 @@
-import { ACCESS_TOKEN_TYPE, EVENTS_AUDIENCE, MCP_ACCESS_KEY_GRANT, TOKEN_EXCHANGE_GRANT, ToolPolicyDeclaration } from "@admetos/contracts";
-import { exchangeToken, TokenRequestError } from "@admetos/sdk/auth";
-import type { Accounts, CatalogApp } from "./gateway.js";
+import { base64url, decodeJwt, type JWTPayload } from "jose";
+import {
+  ACCESS_TOKEN_TYPE, AccessTokenClaims, MCP_GRAPH_AUDIENCE, mcpGraphAuthority, EXCHANGED_TOKEN_TTL_SECONDS, MCP_ACCESS_KEY_GRANT, MCP_ACCESS_VERSION,
+  MCP_CALL_TTL_SECONDS, MCP_DISCOVERY_RESOURCE, MCP_DISCOVERY_TYPE, MCP_DISCOVERY_WIDTH,
+  McpDiscoveryEnvelope, McpDiscoveryRequest, TOKEN_EXCHANGE_GRANT, canonicalJson, mcpPermit,
+  type McpPermit, type PolicyEffect,
+} from "@admetos/contracts";
+import { appAudience, exchangeToken, TokenRequestError } from "@admetos/sdk/auth";
+import { parseJson, readJson, record } from "@admetos/sdk/mcp-wire";
+import { decodeDirectory, type PageRequest } from "./issuer-directory.js";
+import type { Accounts, CatalogApp, CatalogWorkspace, ProductToken } from "./gateway.js";
 
 /**
  * Accounts over HTTP. The caller's gateway token goes only here, to its
- * issuer: as the bearer of the catalog, and as the RFC 8693 subject token,
+ * issuer: as the subject of a private directory lookup (or unbound
+ * bearer in standalone development), and as the RFC 8693 subject token,
  * with the gateway's own client credentials, of each exchange.
  */
-export function httpAccounts(opts: { issuer: string; clientId: string; clientSecret: string; fetch?: typeof fetch }): Accounts {
+export function httpAccounts(opts: { privateSubjects?: boolean; batchDiscovery?: boolean; requireAccessVersion?: boolean; issuer: string; clientId: string; clientSecret: string; fetch?: typeof fetch }): Accounts {
+  if (opts.privateSubjects && !opts.fetch) throw new Error("Delegated subjects require the private issuer binding");
   const doFetch = opts.fetch ?? fetch;
+  const scheme = opts.privateSubjects ? "Admetos-Subject" : "Bearer";
   const enc = (v: string) => encodeURIComponent(v).replace(/%20/g, "+");
   const basic = () => `Basic ${btoa(`${enc(opts.clientId)}:${enc(opts.clientSecret)}`)}`;
+  async function directory(callerToken: string, signal: AbortSignal, workspace: CatalogWorkspace, only?: string, page?: PageRequest) {
+    const query = new URLSearchParams({ access: String(MCP_ACCESS_VERSION) });
+    if (only !== undefined) query.set("app", only);
+    if (page) {
+      query.set("page", "1");
+      if (page.after) query.set("after", page.after);
+      if (page.view) query.set("view", page.view);
+    }
+    const res = await doFetch(`${opts.issuer}/mcp/apps?${query}`, { headers: { authorization: `${scheme} ${callerToken}`, accept: "application/json", "cache-control": "no-store" }, redirect: "manual", signal });
+    if (!res.ok) throw new TokenRequestError(res.status === 401 ? "invalid_token" : `http_${res.status}`, "Accounts refused the catalog");
+    const body = await readJson(res, 4 * 1024 * 1024, signal);
+    // A successful response is still unusable if it belongs to a different
+    // workspace. Check even compact views and empty pages before decoding.
+    if (opts.requireAccessVersion && (!workspace?.id || !workspace.slug || !record(body) || !record(body.org) ||
+        body.org.id !== workspace.id || body.org.slug !== workspace.slug)) {
+      throw new TokenRequestError("invalid_catalog", "Invalid directory workspace");
+    }
+    return decodeDirectory(body, !!opts.requireAccessVersion, page);
+  }
+  async function exchange(callerToken: string, appId: string, signal: AbortSignal, permit?: McpPermit, product?: CatalogApp) {
+    const issued = await exchangeToken({
+      issuer: opts.issuer, clientId: opts.clientId, clientSecret: opts.clientSecret,
+      subjectToken: callerToken, appId, permit, fetch: doFetch, signal,
+    });
+    if (permit) {
+      if (issued.issued_token_type !== ACCESS_TOKEN_TYPE || issued.token_type !== "Bearer") throw invalidBinding();
+      verifyBinding(issued, appId, permit, decodeJwt(callerToken), product);
+    }
+    return issued;
+  }
+  const invalidBinding = () => new TokenRequestError("invalid_response", "Issuer did not bind this exchange");
+
+  /** Consistency check on a trusted Accounts channel. Never forward a row
+   * issued for a different request, connection or scope. The product still
+   * independently verifies the signature, full request and current ACL. */
+  function verifyBinding(issued: ProductToken, appId: string, permit: McpPermit, caller: JWTPayload, product?: CatalogApp) {
+    const claims = decodeJwt(issued.access_token);
+    const now = Math.floor(Date.now() / 1000);
+    const max = permit.purpose === "list" ? EXCHANGED_TOKEN_TTL_SECONDS : MCP_CALL_TTL_SECONDS;
+    if (claims.aud !== appAudience(appId) || claims.iss !== opts.issuer || claims.scope !== issued.scope ||
+        !caller.sub || claims.sub !== caller.sub || !caller.client_id || claims.client_id !== caller.client_id ||
+        !record(claims.org) || !record(caller.org) || claims.org.id !== caller.org.id ||
+        claims.org.slug !== caller.org.slug || claims.org.role !== caller.org.role ||
+        (caller.org.membershipVersion !== undefined && claims.org.membershipVersion !== caller.org.membershipVersion) ||
+        !claims.iat || !claims.exp || !caller.exp || !Number.isSafeInteger(claims.exp) || !Number.isSafeInteger(claims.iat) ||
+        claims.exp > caller.exp || claims.exp <= now || claims.iat > now + 5 ||
+        claims.exp <= claims.iat || claims.exp - claims.iat > max || issued.expires_in !== claims.exp - claims.iat ||
+        canonicalJson(claims.admetos_mcp) !== canonicalJson(permit)) throw invalidBinding();
+    if (!product) {
+      if (opts.requireAccessVersion) throw invalidBinding();
+      return;
+    }
+    const tools = (product.tools ?? []).filter(t => permit.purpose === "list" || t.name === permit.tool);
+    const expected = new Set(tools.length && tools.every(t => t.access)
+      ? tools.flatMap(t => t.access!.scopes) : product.scopes);
+    const actual = issued.scope.split(" ");
+    const owned = new Set(String(caller.scope).split(" "));
+    if (product.id !== appId || !actual.length || actual.length !== expected.size ||
+        new Set(actual).size !== expected.size ||
+        actual.some(s => !s || !expected.has(s) || !product.scopes.includes(s) || !owned.has(s))) throw invalidBinding();
+  }
+
+  async function exchangeDiscovery(callerToken: string, apps: CatalogApp[], signal: AbortSignal) {
+    if (!apps.length || apps.length > MCP_DISCOVERY_WIDTH) throw new Error("Invalid discovery wave");
+    const tokens = new Map<string, ProductToken>();
+    if (apps.length === 1) {
+      const app = apps[0]!;
+      tokens.set(app.id, await exchange(callerToken, app.id, signal, await mcpPermit(app), app));
+      return tokens;
+    }
+    const batch = McpDiscoveryRequest.parse(await Promise.all(apps.map(async app => ({ app: app.id, permit: await mcpPermit(app) }))));
+    const response = await doFetch(`${opts.issuer}/oauth2/token`, {
+      method: "POST", signal, redirect: "manual", headers: {
+        "content-type": "application/x-www-form-urlencoded", accept: "application/json", authorization: basic(),
+      },
+      body: new URLSearchParams({
+        grant_type: TOKEN_EXCHANGE_GRANT, subject_token: callerToken, subject_token_type: ACCESS_TOKEN_TYPE,
+        resource: MCP_DISCOVERY_RESOURCE, requested_token_type: MCP_DISCOVERY_TYPE, admetos_mcp: JSON.stringify(batch),
+      }).toString(),
+    });
+    const invalid = () => new TokenRequestError("invalid_response", "Discovery exchange unavailable");
+    const body = await readJson(response, 192 * 1024, signal);
+    if (!response.ok || !record(body) || body.issued_token_type !== MCP_DISCOVERY_TYPE || body.token_type !== "N_A" ||
+        typeof body.access_token !== "string" || !/^[A-Za-z0-9_-]+$/.test(body.access_token) ||
+        typeof body.expires_in !== "number" || !Number.isSafeInteger(body.expires_in) ||
+        body.expires_in < 1 || body.expires_in > EXCHANGED_TOKEN_TTL_SECONDS) throw invalid();
+    try {
+      const wire = new TextDecoder("utf-8", { fatal: true }).decode(base64url.decode(body.access_token));
+      const { entries } = McpDiscoveryEnvelope.parse(parseJson(wire));
+      const caller = decodeJwt(callerToken);
+      for (const row of entries) {
+        const match = batch.find(entry => entry.app === row.app);
+        if (!match) throw invalid();
+        const issued = { access_token: row.access_token, scope: row.scope, expires_in: body.expires_in };
+        verifyBinding(issued, row.app, match.permit, caller, apps.find(a => a.id === row.app));
+        tokens.set(row.app, issued);
+      }
+    } catch { throw invalid(); }
+    return tokens;
+  }
+
   return {
+    ...(opts.requireAccessVersion && opts.batchDiscovery !== false ? { exchangeDiscovery } : {}),
     async accessKeyToken(key, signal) {
       // A person's MCP access key (ADR 0059), traded on every request so every use is checked and audited.
       const res = await doFetch(`${opts.issuer}/oauth2/token`, {
@@ -21,23 +134,31 @@ export function httpAccounts(opts: { issuer: string; clientId: string; clientSec
         redirect: "manual",
         signal,
       });
-      const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      const json = (await readJson(res, 64 * 1024, signal).catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || typeof json.access_token !== "string") {
         throw new TokenRequestError(typeof json.error === "string" ? json.error : `http_${res.status}`, typeof json.error_description === "string" ? json.error_description : "Accounts refused the access key");
       }
       return { access_token: json.access_token };
     },
-    async catalog(callerToken, signal) {
-      const res = await doFetch(`${opts.issuer}/mcp/apps`, { headers: { authorization: `Bearer ${callerToken}`, accept: "application/json" }, redirect: "manual", signal });
-      if (!res.ok) throw new TokenRequestError(res.status === 401 ? "invalid_token" : `http_${res.status}`, "Accounts refused the catalog");
-      const body = (await res.json()) as { apps?: unknown };
-      return (Array.isArray(body.apps) ? body.apps : []).filter(isCatalogApp).map((a) => ({ ...a, tools: toolDeclarations((a as { tools?: unknown }).tools) }));
+    async catalog(callerToken, signal, only, workspace) {
+      return (await directory(callerToken, signal, workspace, only)).apps;
     },
-    exchange(callerToken, appId, signal) {
-      return exchangeToken({ issuer: opts.issuer, clientId: opts.clientId, clientSecret: opts.clientSecret, subjectToken: callerToken, appId, fetch: doFetch, signal });
+    ...(opts.requireAccessVersion ? {
+      catalogPage: async (callerToken: string, signal: AbortSignal, after: string | undefined, effect: PolicyEffect | undefined, workspace: CatalogWorkspace) => {
+        const { apps, next } = await directory(callerToken, signal, workspace, undefined, { after, view: effect });
+        return { apps, next };
+      },
+      browsePage: async (callerToken: string, signal: AbortSignal, after: string | undefined, workspace: CatalogWorkspace) => {
+        const { names, next } = await directory(callerToken, signal, workspace, undefined, { after, view: "browse" });
+        return { apps: names, next };
+      },
+    } : {}),
+    async exchange(callerToken, appId, signal, permit, product) {
+      if (opts.requireAccessVersion && !permit) throw new TokenRequestError("invalid_request", "Unbound exchange");
+      return exchange(callerToken, appId, signal, permit, product);
     },
-    async graphToken(callerToken, signal) {
-      // The same exchange, for the event bus's audience: a read-only token for the caller's org's graph.
+    async graphToken(callerToken, signal, permit) {
+      // Require a purpose-bound response before contacting Events.
       const enc = (v: string) => encodeURIComponent(v).replace(/%20/g, "+");
       const res = await doFetch(`${opts.issuer}/oauth2/token`, {
         method: "POST",
@@ -46,40 +167,30 @@ export function httpAccounts(opts: { issuer: string; clientId: string; clientSec
           accept: "application/json",
           authorization: `Basic ${btoa(`${enc(opts.clientId)}:${enc(opts.clientSecret)}`)}`,
         },
-        body: new URLSearchParams({ grant_type: TOKEN_EXCHANGE_GRANT, subject_token: callerToken, subject_token_type: ACCESS_TOKEN_TYPE, resource: EVENTS_AUDIENCE }).toString(),
+        body: new URLSearchParams({ grant_type: TOKEN_EXCHANGE_GRANT, subject_token: callerToken, subject_token_type: ACCESS_TOKEN_TYPE,
+          resource: MCP_GRAPH_AUDIENCE, admetos_mcp: JSON.stringify(permit) }).toString(),
         redirect: "manual",
         signal,
       });
-      const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      const json = (await readJson(res, 64 * 1024, signal).catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || typeof json.access_token !== "string") {
         throw new TokenRequestError(typeof json.error === "string" ? json.error : `http_${res.status}`, typeof json.error_description === "string" ? json.error_description : "Accounts refused the graph token");
+      }
+      // This verifies correlation with a response from Accounts. Only the
+      // Events verifier authenticates the signature and checks the actual GET.
+      try {
+        const raw = decodeJwt(json.access_token);
+        const claims = AccessTokenClaims.parse(raw);
+        const bound = mcpGraphAuthority(claims, raw.admetos_mcp);
+        const caller = decodeJwt(callerToken);
+        if (!bound || bound.tool !== permit.tool || bound.request !== permit.request || claims.iss !== opts.issuer ||
+            !record(caller.org) || claims.org.id !== caller.org.id || claims.org.slug !== caller.org.slug ||
+            typeof caller.exp !== "number" || claims.exp > caller.exp || json.scope !== "events:read" ||
+            json.issued_token_type !== ACCESS_TOKEN_TYPE || json.token_type !== "Bearer") throw Error();
+      } catch {
+        throw new TokenRequestError("invalid_token", "Invalid graph exchange");
       }
       return { access_token: json.access_token };
     },
   };
-}
-
-function isCatalogApp(v: unknown): v is CatalogApp {
-  if (!v || typeof v !== "object") return false;
-  const a = v as Record<string, unknown>;
-  return (
-    typeof a.id === "string" &&
-    typeof a.name === "string" &&
-    typeof a.mcp === "string" &&
-    a.mcp.startsWith("https://") &&
-    Array.isArray(a.scopes) &&
-    a.scopes.every((s) => typeof s === "string")
-  );
-}
-
-/**
- * The manifest's tool declarations as Accounts sent them. One that does not
- * parse is dropped, so its tool counts as undeclared: the strictest reading.
- */
-function toolDeclarations(raw: unknown): ToolPolicyDeclaration[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.flatMap((t) => {
-    const parsed = ToolPolicyDeclaration.safeParse(t);
-    return parsed.success ? [parsed.data] : [];
-  });
 }

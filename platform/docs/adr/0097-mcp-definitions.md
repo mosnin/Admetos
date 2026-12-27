@@ -1,0 +1,30 @@
+# 0097 Review live tool definitions before exposing them
+
+Branch decision, 27 December 2026. Extends [0096](0096-mcp-listing-record.md) with an operator-controlled runtime check. A listing's text and schemas can influence subsequent agent decisions even when the app's id, URL and authority remain the same. A CI record alone cannot check the metadata coming back over a live route.
+
+## Decisions
+
+| ID | Decision | Reason and cost |
+| --- | --- | --- |
+| D99 | Require an operator-owned metadata review for each active enterprise route. Bind it to the product id, canonical endpoint and local names. | Neither an app nor a user can introduce an arbitrary definition by listing it. Reviews ship with the gateway, so a definition change requires a coordinated release. |
+| D100 | Check the digest of the entire raw definition before presenting or caching it, including product-specific fields. | Descriptions, inputs, outputs, annotations and scope hints matter. Cold discovery pays for canonicalization and a digest per returned tool. A removed or hidden tool can simply be absent. |
+| D101 | Allow a named provider input to vary only through an explicit, separately hashed exception. | Some Connections tools have a provider-dependent input. All other fields must still match. Operators accept the residual risk of variable argument names, constraints and untrusted text in those schemas. |
+| D102 | Discard the whole product listing on any discrepancy, including a late page. Keep other products available. | A partial list can mislead a client about available actions. The affected product needs a compatible build or fresh review. The failure is never stored as a successful cache entry. |
+| D103 | Show changed definition fields separately from declared authority changes. | A metadata-only edit can matter to agents. The diff shows fixed categories and reviewed tool names. It cannot decide compatibility, replace owner review or infer product behavior. |
+
+## Enforcement and scope
+
+The [policy file](../../apps/mcp/definitions.json) is a separate runtime input. The [source record](../../integrations/mcp/discovery.lock.json) remains test evidence. Neither authorizes an app, issues a scope, grants a record or alters a person's selection. The operator reviews the release candidate and ships the policy with the Worker. The enterprise entrypoint will not start with absent, duplicated or malformed rules, or an active route without an exact review. A suspended route may retain its previous review. Removing a review never creates a permissive fallback.
+
+For an exact tool, compute SHA-256 over UTF-8 of `canonicalJson(tool)` after parsing the bounded product response. The [canonicalizer](../../packages/contracts/src/policy.ts) sorts object keys in JavaScript string order. Array order matters. For an exception remove only the top-level `inputSchema` and hash the canonical JSON array `["admetos.mcp-provider-input/v1", rest]`. The tag and the different root type ensure that toggling the flag on an exact digest fails. Both forms require a closed object input and consistent required arguments. Existing size, portable-schema, credential, scope and permission checks also apply. No remote code, references or validation programs are executed by discovery.
+
+The initial review covers 87 exact definitions and 38 provider inputs. The [product test](../../e2e/test/mcp-listings.test.ts) derives the exceptions from tools that can actually use the provider, excluding the fixed Slack history schema. Direct-only definitions are exact. A GitHub tool that can use either a direct link or a delegated provider uses the exception for both. Keep all provider content untrusted. For workloads requiring a fixed input, accept only an exact owner-reviewed schema and expect incompatible provider versions to be unavailable.
+
+For a successful load, every returned record passed its check before admission. Induction over the response order proves the condition for each prefix. A later failure rejects the entire traversal. Only a successfully completed traversal can enter the [metadata cache](../../apps/mcp/src/catalog.ts). The cache belongs to this gateway instance and disappears with it. A hit reuses a previously checked listing for that partition within its lifetime. A product deployment can change while cached entries exist. Approval, execution and command observation still recheck current authority. This mechanism detects changes to **observed metadata**. It does not sign application code, attest an executing build, validate all argument semantics or prevent product behavior from changing behind an unchanged definition.
+
+## Operating procedure
+
+1. Review the [manifest and actual listing diff](../specs/mcp-product-guide.md#5-produce-an-authority-diff). Verify every variable input exception individually. [Preflight](../../integrations/mcp/preflight.py) checks active route coverage and the built-in rules against the reviewed source. It does not contact products.
+2. Stage the new product and compatible gateway together. For an incompatible change, suspend the route for the transition or use an isolated release environment. Check a cold list, description, approved read, refusal and recovery before enabling writes. Expect temporary unavailability if mixed releases disagree.
+3. On `cause=definition_mismatch`, identify the affected release and product in the protected deployment and audit records. Preserve release ids and the owner's controlled listing. Do not accept a digest learned from the unexpected response. Restore compatible versions or suspend the route. Follow the [incident procedure](../runbooks/mcp.md#incident-playbook).
+4. Run the [unit and multi-page checks](../../apps/mcp/test/definitions.test.ts), [signed discovery](../../e2e/test/mcp-discovery.test.ts) and the [integrated product path](../../e2e/test/mcp-products.test.ts). The [contract](../../packages/contracts/src/mcp-definitions.ts) and [JSON Schema](../../schemas/mcp-definitions.schema.json) are published with the source.

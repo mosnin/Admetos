@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { TeamId, TeamIds } from "./teams.js";
+import { Scope } from "./scopes.js";
 import { Slug } from "./ids.js";
 import { ObjectUrn } from "./objects.js";
 import { MemberRole, AGENT_ROLE } from "./tokens.js";
@@ -766,6 +767,43 @@ export const TOOL_OUTPUTS = ["trusted", "untrusted"] as const;
 export const ToolOutput = z.enum(TOOL_OUTPUTS);
 export type ToolOutput = z.infer<typeof ToolOutput>;
 
+/** An installed tool's minimum scopes and permitted kinds of caller. All
+ * listed scopes are required. An empty actor intersection means deny. */
+const uniqueGrant = (a: readonly string[]) => new Set(a).size === a.length;
+export const ToolAccess = z.object({
+  scopes: z.array(Scope).min(1).max(Scope.options.length).refine(uniqueGrant),
+  principals: z.array(z.enum(["person", "agent"])).max(2).refine(uniqueGrant),
+  /** Restrict the person branch only. Agents never inherit a person's role. */
+  personRoles: z.array(MemberRole).min(1).max(MemberRole.options.length).refine(uniqueGrant).optional(),
+}).strict().refine(a => !a.personRoles || a.principals.includes("person"));
+export type ToolAccess = z.infer<typeof ToolAccess>;
+
+/** A workspace editor (no principal) sees the union. A team editor
+ * ("people") sees the union of person roles. Neither issues authority.
+ * Every live person or agent path passes the verified kind and role. */
+export function admitsTool(
+  t: { access?: ToolAccess }, scopes: readonly string[], principal?: "person" | "agent" | "people", role?: string | null,
+) {
+  if (!t.access) return true; // Legacy installations also depend on the live product's _meta.
+  const { principals, personRoles } = t.access;
+  if (!principals.length || (principal !== undefined && !principals.includes(principal === "people" ? "person" : principal))) return false;
+  if (principal === "person" && personRoles && !personRoles.some(r => r === role)) return false;
+  return t.access.scopes.every(s => scopes.includes(s));
+}
+
+/** Both restrictions apply. Adding a required scope narrows acceptance. */
+function effectiveAccess(a?: ToolAccess, b?: ToolAccess): ToolAccess | undefined {
+  if (!a || !b) return a ?? b;
+  const roles = a.personRoles && b.personRoles ? a.personRoles.filter(r => b.personRoles!.includes(r)) : a.personRoles ?? b.personRoles;
+  // Disjoint person restrictions remove only that branch, including
+  // when two independently reviewed policies still admit agents.
+  const principals = a.principals.filter(p => b.principals.includes(p) && !(p === "person" && roles?.length === 0)).sort();
+  return {
+    scopes: [...new Set([...a.scopes, ...b.scopes])].sort(), principals,
+    ...(roles && principals.includes("person") ? { personRoles: [...roles].sort() } : {}),
+  };
+}
+
 /**
  * The policy facts an app declares for one of its MCP tools, in its manifest
  * (`mcp.tools`). Reviewed when an admin installs the app; the gateway reads
@@ -783,6 +821,7 @@ export type ToolOutput = z.infer<typeof ToolOutput>;
  */
 export const ToolPolicyDeclaration = z.object({
   name: ToolName,
+  access: ToolAccess.optional(),
   effect: PolicyEffect,
   /** Mark a write that cannot be taken back (a merge to a protected branch, say). Destructive and external are always irreversible. */
   irreversible: z.boolean().optional(),
@@ -817,6 +856,13 @@ export type ToolPolicyDeclaration = z.infer<typeof ToolPolicyDeclaration>;
 /** Whether a tool's answer passes the gateway unscrubbed: only when its declaration says it returns a credential (ADR 0075). */
 export function returnsCredential(d: Pick<ToolPolicyDeclaration, "credential"> | undefined): boolean {
   return d?.credential === true;
+}
+
+/** The common effect floor for a read-only connection preset and a single
+ * read request. The caller must still clear live scope, principal, policy
+ * and product checks. No annotation or spelling of a tool name is evidence. */
+export function isMcpRead(d: ToolPolicyDeclaration | undefined): boolean {
+  return d?.effect === "read" && !d.irreversible && !returnsCredential(d) && !d.areas?.includes("secrets");
 }
 
 /** Argument names a declaration reads, with the field that reads each: what conformance holds against the tool's input schema. */
@@ -1000,6 +1046,11 @@ const outputOf = toolOutput;
  * never starts returning a credential the gateway leaves unscrubbed.
  */
 export function declarationTightens(pinned: ToolPolicyDeclaration, next: ToolPolicyDeclaration): boolean {
+  if (pinned.access && (!next.access ||
+    !pinned.access.scopes.every(s => next.access!.scopes.includes(s)) ||
+    !next.access.principals.every(p => pinned.access!.principals.includes(p)))) return false;
+  if (pinned.access?.personRoles && next.access?.principals.includes("person") &&
+      !(next.access.personRoles ?? MemberRole.options).every(r => pinned.access!.personRoles!.includes(r))) return false;
   if (EFFECT_RANK[next.effect] < EFFECT_RANK[pinned.effect]) return false;
   if (EFFECT_RANK[pinned.effect] === 2 && next.effect !== pinned.effect) return false;
   if (declaredIrreversible(pinned) && !declaredIrreversible(next)) return false;
@@ -1040,8 +1091,10 @@ export function effectiveDeclaration(pinned: ToolPolicyDeclaration, current: Too
   const agreed = (k: "cardinality" | "compensation" | "observe") => (current && pinned[k] !== undefined && sameJson(pinned[k], current[k]) ? { [k]: pinned[k] } : {});
   const trusted = outputOf(pinned) === "trusted" && outputOf(current) === "trusted";
   const credential = returnsCredential(pinned) && returnsCredential(current);
+  const access = effectiveAccess(pinned.access, current?.access);
   return {
     name: pinned.name,
+    ...(access ? { access } : {}),
     effect,
     ...(irreversible && !isIrreversibleEffect(effect) ? { irreversible: true } : {}),
     ...(areas.length ? { areas } : {}),

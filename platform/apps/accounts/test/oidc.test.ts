@@ -282,10 +282,10 @@ describe("pages", () => {
     expect(csp).not.toContain("unsafe-inline");
     expect(csp).not.toContain("unsafe-eval");
     const html = await res.text();
-    expect(html).toContain('<link rel="stylesheet" href="/assets/base.css"><link rel="stylesheet" href="/assets/console.css"><link rel="stylesheet" href="/assets/auth.css">');
-    expect(html).toContain('<script src="/assets/auth.js"></script>');
+    expect(html).toContain('<link rel="stylesheet" href="/assets/base.css" referrerpolicy="no-referrer"><link rel="stylesheet" href="/assets/console.css" referrerpolicy="no-referrer"><link rel="stylesheet" href="/assets/auth.css" referrerpolicy="no-referrer">');
+    expect(html).toContain('<script src="/assets/auth.js" referrerpolicy="no-referrer"></script>');
     expect(html).toMatch(/<body class="ac" data-layout="auth"( data-step="\d+")?><div class="ac-shell"><div class="ac-art rounded-sheet" aria-hidden="true">/);
-    expect(html).toContain('<a class="ac-brand" href="/"><img src="/brand-mark-96.png" width="28" height="28" alt="">Admetos</a>');
+    expect(html).toContain('<a class="ac-brand" href="/"><img src="/brand-mark-96.png" referrerpolicy="no-referrer" width="28" height="28" alt="">Admetos</a>');
     // No inline style and nothing from another origin.
     expect(html).not.toMatch(/<style|style="/);
     expect(html).not.toMatch(/(src|href)="https?:/);

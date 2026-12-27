@@ -1,0 +1,18 @@
+# 0140 Serve a reviewed product read directly from Python
+
+Branch decision, 27 December 2026. Extends the [product boundary](0081-mcp-execution.md) and [pilot admission](0102-mcp-pilot.md). See [integration instructions](../../integrations/mcp/python/README.md) and [executable example](../../integrations/mcp/python/examples/notes.py).
+
+Some product logic lives in a Python service or behind a desktop MCP server. A global caller cannot safely inherit the desktop process's account, credentials or default workspace. Product teams need a small, testable way to serve the same domain functions under a verified Admetos identity.
+
+## Decisions
+
+| ID | Decision | Reason and cost |
+| --- | --- | --- |
+| D317 | Mount a stateless ASGI HTTP endpoint at one configured product URL. Require the existing Admetos product protocol and call it through the ordinary reviewed gateway route. | No new gateway trust path, subprocess in the serving path or application-specific gateway code. A product needs an HTTPS service and correct ingress settings. |
+| D318 | Start with the eleven enumerated pilot read scopes. Require explicit principal kinds, person roles where appropriate, closed schemas and an untrusted result. Export the same catalog to the review tools. | A portable integration covers pure reads without making claims about third-party write recovery or spend. Each handler still needs product review. |
+| D319 | Use PyJWT and cryptography to verify only current Accounts ES256 product grants. Accept verification keys from an owner-pinned source. Optionally share a short-lived public snapshot per event loop. Never retain actor decisions or reuse caller credentials. | Refresh coalescing bounds issuer work. Unknown key ids do not trigger fetches. A deployment must invalidate outstanding snapshots when emergency key retirement requires it. |
+| D320 | Compare the exact destination and purpose. For a read, require the signed name, read effect and canonical digest of all parameters and the receipt. Keep numbers within an interoperable JSON domain. | The HTTP route cannot substitute a different action. Accounts remains responsible for comparing the operator-approved installation at exchange. Cross-language schemas and serialization require compatibility tests. |
+| D321 | Compile immutable wire definitions once. Select authorized candidates before one batched application permission lookup per page. Fetch the current ACL again on each call and constrain the final query to the current principal and record. Bound bytes, pages, callback time and concurrent key reloads. | The same Worker can dispatch to a service implemented in another language. No authorization data is shared across requests. A service with blocking application code still needs driver deadlines. |
+| D322 | Build a wheel with a hash-locked test environment, exercise its public surface and run real local Accounts and enterprise gateway handlers against that installed artifact. Compare cross-runtime inputs and credential vocabularies directly. | This catches language drift and packaging mistakes. The local ASGI harness cannot validate DNS, a production reverse proxy, an owner's live IAM or provider data. |
+
+The [identity verifier](../../integrations/mcp/python/src/admetos_mcp/identity.py) and [ASGI service](../../integrations/mcp/python/src/admetos_mcp/product.py) keep JWTs out of application callbacks. The [catalog](../../integrations/mcp/python/src/admetos_mcp/catalog.py) defines the public projection. [Cross-language tests](../../e2e/test/mcp-python.test.ts) and [test limits](../testing/mcp-evidence.md#python-product-reads) record the exercised boundary.

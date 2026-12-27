@@ -21,6 +21,16 @@ import mcpAccess from "../migrations/0014_mcp_access.sql?raw";
 import workspaceSetup from "../migrations/0015_workspace_setup.sql?raw";
 import approvalRequester from "../migrations/0016_approval_requester.sql?raw";
 import agentColor from "../migrations/0017_agent_color.sql?raw";
+import mcpBoundaries from "../migrations/0018_mcp_boundaries.sql?raw";
+import mcpGrant from "../migrations/0019_mcp_grant.sql?raw";
+import mcpDirectory from "../migrations/0020_mcp_directory.sql?raw";
+import mcpTargets from "../migrations/0021_mcp_targets.sql?raw";
+import mcpClients from "../migrations/0022_mcp_clients.sql?raw";
+import mcpKeySelection from "../migrations/0023_mcp_key_selection.sql?raw";
+import mcpKeyActivity from "../migrations/0024_mcp_key_activity.sql?raw";
+import mcpReceipts from "../migrations/0025_mcp_revision_receipts.sql?raw";
+import mcpProofs from "../migrations/0027_mcp_proofs.sql?raw";
+import mcpConsent from "../migrations/0026_mcp_consent.sql?raw";
 import type { ActivityOptions } from "../src/activity.js";
 import { createApp, type AppOptions } from "../src/app.js";
 import { createAuth, type AuthDeps } from "../src/auth.js";
@@ -33,7 +43,7 @@ import type { GoogleConfig } from "../src/google.js";
 export const ISSUER = ADMETOS_ISSUER;
 
 /** Every file in migrations/, in order, as wrangler applies them. */
-export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal, twoFactor, personalWorkspaceName, installationSubscribes, security, dataRights, installationTools, signingKeyRetirement, membershipVersion, teams, mcpAccess, workspaceSetup, approvalRequester, agentColor];
+export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal, twoFactor, personalWorkspaceName, installationSubscribes, security, dataRights, installationTools, signingKeyRetirement, membershipVersion, teams, mcpAccess, workspaceSetup, approvalRequester, agentColor, mcpBoundaries, mcpGrant, mcpDirectory, mcpTargets, mcpClients, mcpKeySelection, mcpKeyActivity, mcpReceipts, mcpConsent, mcpProofs];
 
 /**
  * A real salted hash, without scrypt's cost: for tests whose subject is how
@@ -61,6 +71,9 @@ export async function setup(
     passwordHasher?: AuthDeps["passwordHasher"];
     clientMetadataFetcher?: AuthDeps["clientMetadataFetcher"];
     google?: GoogleConfig;
+    mcpOrigin?: string;
+    keyRecheck?: "read" | "compare";
+    publicRecheck?: "read" | "compare";
     bus?: AppOptions["bus"];
     later?: AppOptions["later"];
     connections?: AppOptions["connections"];
@@ -75,7 +88,7 @@ export async function setup(
   for (const sql of MIGRATIONS) sqlite.exec(sql);
   const deliveries: { uri: string; token: string }[] = [];
   const mailer = recordingMailer();
-  const env = { ISSUER, BETTER_AUTH_SECRET: "test-only-secret-not-for-production-use-000", OPERATOR_USER_IDS: "" };
+  const env = { ISSUER, MCP_KEY_RECHECK: opts.keyRecheck, MCP_PUBLIC_RECHECK: opts.publicRecheck, BETTER_AUTH_SECRET: "test-only-secret-not-for-production-use-000", OPERATOR_USER_IDS: "" };
   const auth = createAuth(
     env,
     {
@@ -282,7 +295,18 @@ export async function signUpThroughPages(env: Env, browser: Browser, pending: Pe
 }
 
 export async function consent(browser: Browser, consentUrl: string, accept = true): Promise<string> {
-  const res = await browser.post("/consent", { accept: String(accept), oauth_query: queryOf(consentUrl) });
+  const body = new URLSearchParams({ accept: String(accept), oauth_query: queryOf(consentUrl) });
+  if (accept && new URL(consentUrl, ISSUER).searchParams.get("resource") === "urn:admetos:mcp") {
+    // Simulate a user selecting every optional scope displayed by Accounts.
+    const page = await (await browser.fetch(consentUrl)).text();
+    const stamp = /name="mcp_review" value="([^"]+)"/.exec(page)?.[1];
+    if (!stamp) throw Error("Missing MCP consent review");
+    body.set("mcp_review", stamp);
+    for (const match of page.matchAll(/name="permission" value="([^"]+)"/g)) body.append("permission", match[1]!);
+  }
+  const res = await browser.fetch("/consent", {
+    method: "POST", headers: { origin: ISSUER, "content-type": "application/x-www-form-urlencoded" }, body: body.toString(),
+  });
   return location(res);
 }
 

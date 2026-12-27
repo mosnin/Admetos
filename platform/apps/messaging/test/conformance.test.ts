@@ -50,7 +50,12 @@ describe.each(cases)("the same scenario through $label", ({ make, approves }) =>
 
     // 3. A message reaches the agent's inbox, and the bus says so with ids only.
     expect(await say("Is the deploy done?")).toBe(204);
+    const peek = async () => (await h.rpc(agentToken(), "tools/call", { name: "peek", arguments: {} })).json.result.structuredContent.messages;
+    const preview = await peek();
+    expect(await peek()).toEqual(preview);
     const inbox = await h.rpc(agentToken(), "tools/call", { name: "inbox", arguments: {} });
+    expect(inbox.json.result.structuredContent.messages).toEqual(preview);
+    expect(await peek()).toEqual([]);
     const messages = inbox.json.result.structuredContent.messages;
     expect(messages).toEqual([expect.objectContaining({ person: ALICE, channel: p.channel, text: "Is the deploy done?" })]);
     const received = h.outbox().filter((e) => e.type === MESSAGING_EVENT_TYPES.received);

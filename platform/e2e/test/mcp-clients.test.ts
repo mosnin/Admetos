@@ -46,11 +46,12 @@ async function world() {
   const operator = await operatorBrowser(env);
   const client = await registerThroughPage(env, { ...(manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }) as object), name: "Admetos MCP" }, { browser: operator });
   const acme = await org(env, "acme");
-  const gateway = createGateway({
+  const makeGateway = (enterprise: boolean) => createGateway({
+    enterprise, browserOrigins: enterprise ? new Set(["https://reviewed.example.org"]) : undefined,
     origin: MCP_ORIGIN,
     issuer: ISSUER,
     verify: gatewayTokenVerifier({ issuer: ISSUER, jwks }),
-    accounts: httpAccounts({ issuer: ISSUER, clientId: client.clientId, clientSecret: client.clientSecret!, fetch: accountsFetch }),
+    accounts: httpAccounts({ requireAccessVersion: enterprise, issuer: ISSUER, clientId: client.clientId, clientSecret: client.clientSecret!, fetch: accountsFetch }),
     fetch: (async (input: RequestInfo | URL) => {
       throw new TypeError(`no app at ${String(input)}`);
     }) as typeof fetch,
@@ -59,9 +60,11 @@ async function world() {
     log: () => undefined,
   });
 
+  const gateway = makeGateway(true);
+  const inspector = makeGateway(false);
   let clients = 0;
   /** The network a client sees: the gateway and Accounts, and the person on the consent page. Each client calls from its own address, as each would. */
-  function network(browser: Browser, consented: string[]) {
+  function network(browser: Browser, consented: string[], local = false) {
     const address = `198.51.${++clients}.7`;
     let ip = 0;
     return async (req: Request): Promise<Response> => {
@@ -69,7 +72,7 @@ async function world() {
       if (url.origin === MCP_ORIGIN) {
         const headers = new Headers(req.headers);
         headers.set("cf-connecting-ip", address);
-        return gateway.fetch(new Request(req, { headers }));
+        return (local ? inspector : gateway).fetch(new Request(req, { headers }));
       }
       if (url.origin !== ISSUER) throw new TypeError(`no route to ${req.url}`);
       if (url.pathname === "/oauth2/authorize" && req.method === "GET") {
@@ -154,7 +157,7 @@ async function signIn(fetch: (req: Request) => Promise<Response>, profile: McpCl
 
 /** A key minted on the console, as a person does for Grok; resolves what they paste as Grok's `authorization`. */
 async function mintKey(browser: Browser, slug: string): Promise<string> {
-  const body = new URLSearchParams({ name: "Grok", org: slug, days: "30" });
+  const body = new URLSearchParams({ name: "Grok", org: slug, days: "30", selection: "inherit" });
   for (const s of ["org:read", "context:read"]) body.append("scope", s);
   const res = await browser.fetch("/mcp-keys", { method: "POST", headers: { origin: ISSUER, "content-type": "application/x-www-form-urlencoded" }, body: body.toString() });
   expect(res.status).toBe(200);
@@ -164,9 +167,9 @@ async function mintKey(browser: Browser, slug: string): Promise<string> {
 }
 
 /** The gateway as one client meets it: signed in through OAuth, or with a token the person pasted. */
-function endpoint(w: World, browser: Browser, url: string, pasted?: () => Promise<string>) {
+function endpoint(w: World, browser: Browser, url: string, pasted?: () => Promise<string>, local = false) {
   const consented: string[] = [];
-  const fetch = w.network(browser, consented);
+  const fetch = w.network(browser, consented, local);
   const tokens: { accessToken: string; refreshToken?: string }[] = [];
   const ep: McpEndpoint = {
     url,
@@ -195,7 +198,7 @@ describe("any AI connects once: the client matrix against the gateway", () => {
     const profile: McpClientProfile = CLIENT_PROFILES[id];
     // What Grok is given: an MCP access key the person minted on the console, pasted as `authorization` (ADR 0059).
     const pasted = async () => `Bearer ${await mintKey(w.acme.owner.browser, "acme")}`;
-    const { ep, consented, tokens } = endpoint(w, w.acme.owner.browser, `${MCP_ORIGIN}/acme`, pasted);
+    const { ep, consented, tokens } = endpoint(w, w.acme.owner.browser, `${MCP_ORIGIN}/acme`, pasted, id === "browser");
     expect(await checkMcpClient(profile, ep)).toEqual([]);
     if (profile.auth === "oauth") {
       expect(consented).toHaveLength(1);
@@ -205,6 +208,12 @@ describe("any AI connects once: the client matrix against the gateway", () => {
       expect(tokens[0]!.refreshToken, "offline_access gives a refresh token").toBeTruthy();
     }
   });
+
+  it("connects directly from a reviewed HTTPS web origin in enterprise mode", async () => {
+    const { ep } = endpoint(w, w.acme.owner.browser, `${MCP_ORIGIN}/acme`);
+    const profile = { ...CLIENT_PROFILES.browser, origin: "https://reviewed.example.org", redirectUri: "https://reviewed.example.org/callback" };
+    expect(await checkMcpClient(profile, ep)).toEqual([]);
+  }, 60_000);
 
   it("ChatGPT names itself by its metadata document, which Accounts reads once", { timeout: 60_000 }, async () => {
     expect(w.cimdReads).toEqual([CIMD_URL]);

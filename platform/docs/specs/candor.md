@@ -4,6 +4,10 @@ Why: ADR 0078. Service: `apps/candor` (working origin `candor.sh`, name pending 
 
 Candor shares a company's security evidence with outside reviewers under NDA, records exactly who saw what, and answers their questionnaires from approved, cited sources, with a person approving every answer.
 
+## Global MCP
+
+The [Candor tool inventory](mcp-products.md#candor) distinguishes person and agent permissions. [Global MCP](mcp-gateway.md) requires an installed, reviewed declaration and a bound product permit. Tool-specific [connection limits](mcp-permissions.md) can further narrow the shared `drive:app` grant. A gateway request cannot turn an agent into a person or a portal guest into a member. The product guards delegated changes with its own command table.
+
 ## Who calls what
 
 | caller | credential | reaches |

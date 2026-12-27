@@ -29,7 +29,7 @@ export interface Principal {
 }
 
 export interface TokenVerifier {
-  verify(token: string): Promise<Principal>;
+  verify(token: string, mcpRequest?: Request): Promise<Principal>;
   verifyLogout(token: string): Promise<LogoutTokenClaims>;
   /** Refuse a retired signing key at once in this isolate (`signing_key.retired`). */
   forget(kid: string): void;
@@ -49,7 +49,7 @@ export function tokenVerifier(opts: { issuer?: string; jwks?: JWTVerifyGetKey & 
   const issuer = opts.issuer ?? ADMETOS_ISSUER;
   const v = admetosVerifier({ issuer, audience: CANDOR_AUDIENCE, clientId: opts.clientId || CANDOR_APP, ...(opts.jwks ? { jwks: opts.jwks } : {}) });
   return {
-    async verify(token) {
+    async verify(token, mcpRequest) {
       let unverified: Record<string, unknown>;
       let kid: string | null;
       try {
@@ -59,10 +59,10 @@ export function tokenVerifier(opts: { issuer?: string; jwks?: JWTVerifyGetKey & 
         throw new Error("not a JWT");
       }
       if (isAgentToken(unverified as { sub?: unknown; org?: { role?: unknown } })) {
-        const a = await verifyAgentToken(token, { issuer, audience: CANDOR_AUDIENCE, ...(opts.jwks ? { jwks: opts.jwks } : {}) });
+        const a = await verifyAgentToken(token, { mcpRequest, issuer, audience: CANDOR_AUDIENCE, ...(opts.jwks ? { jwks: opts.jwks } : {}) });
         return { org: a.org.id, kind: "agent", id: a.agent.id, app: a.app, scopes: split(a.scope), role: null, issuedAt: a.iat, kid };
       }
-      const c = await v.verifyAccessToken(token);
+      const c = await v.verifyAccessToken(token, [], mcpRequest);
       if (c.org.role === APP_ROLE) return { org: c.org.id, kind: "app", id: c.app ?? c.client_id, app: c.app ?? c.client_id, scopes: split(c.scope), role: null, issuedAt: c.iat, kid };
       return {
         org: c.org.id,

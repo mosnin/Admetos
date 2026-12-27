@@ -18,6 +18,7 @@ import {
   nextFire,
   parseCron,
   toolAllowed,
+  wrapped,
   type AskPort,
   type GatewayOutcome,
   type GatewayPort,
@@ -330,6 +331,8 @@ describe("wakes and turns", () => {
     await w.host.deliver(ORG, taskEvent());
     await w.host.alarm(r.id);
     expect(w.calls).toEqual([]);
+    for (const name of ["admetos_read", "admetos_call", "admetos_approval", "admetos_undo"]) expect(wrapped(name, false)).toBe(true);
+    expect(wrapped("admetos_search", true)).toBe(false);
     expect(toolAllowed(["operate_*"], "operate_create_task")).toBe(true);
     expect(toolAllowed(["operate_*"], "operatex_create")).toBe(false);
   });
@@ -1068,29 +1071,46 @@ describe("the gateway adapter", () => {
   const call = { name: "operate_create_task", arguments: { title: "x" }, idempotencyKey: "eff_" + "a".repeat(32) };
 
   it("sends the idempotency key in _meta and reads the answer", async () => {
-    const { gw, seen } = fakeGateway(() => Response.json({ jsonrpc: "2.0", id: 2, result: { content: [{ type: "text", text: "made" }] } }));
+    const { gw, seen } = fakeGateway(() => Response.json({ jsonrpc: "2.0", id: 2, result: { resultType: "complete", content: [{ type: "text", text: "made" }] } }));
     expect(await gw.call("tok", call, signal())).toEqual({ kind: "ok", content: "made", isError: false });
-    expect(seen[1]!.params._meta).toEqual({ [IDEMPOTENCY_META]: call.idempotencyKey });
-    expect(seen[1]!.auth).toBe("Bearer tok");
+    expect(seen[0]!.params._meta).toMatchObject({ [IDEMPOTENCY_META]: call.idempotencyKey });
+    expect(seen[0]!.auth).toBe("Bearer tok");
+    expect(seen.map(r => r.method)).toEqual(["tools/call"]);
+    expect(seen[0]!.params._meta).toMatchObject({ "com.admetos/accept-credential": false, "io.modelcontextprotocol/protocolVersion": "2026-07-28" });
+  });
+
+  it("reads all pages, hides host-owned fields and excludes credential issuers", async () => {
+    const { gw, seen } = fakeGateway(({ params }) => {
+      const shape = { type: "object", properties: { name: { type: "string" }, idempotencyKey: {}, admetosOperationKey: {} }, required: ["name", "idempotencyKey"] };
+      const page = params.cursor ? { tools: [{ name: "drive_edit", inputSchema: shape }] }
+        : { tools: [{ name: "cards_pay", inputSchema: shape, _meta: { "com.admetos/returns-credential": true } }], nextCursor: "p2" };
+      return Response.json({ jsonrpc: "2.0", id: params.cursor ? 2 : 1, result: { ...page, resultType: "complete" } });
+    });
+    const tools = await gw.listTools("tok", signal());
+    expect(tools.map(t => t.name)).toEqual(["drive_edit"]);
+    expect(tools[0]?.inputSchema).toEqual({ type: "object", properties: { name: { type: "string" } }, required: ["name"] });
+    await gw.call("tok", { ...call, arguments: { title: "x", admetosOperationKey: "other", idempotencyKey: "untrusted" } }, signal());
+    expect(seen[2]!.params.arguments).toEqual({ title: "x" });
+    expect(seen[2]!.params._meta).toMatchObject({ [IDEMPOTENCY_META]: call.idempotencyKey });
   });
 
   it("treats a 5xx, a dropped connection or the gateway's own indeterminate mark as indeterminate, and a 4xx as refused", async () => {
     expect(await fakeGateway(() => new Response("", { status: 502 })).gw.call("t", call, signal())).toEqual({ kind: "indeterminate" });
     expect(await fakeGateway(() => Promise.reject(new Error("reset"))).gw.call("t", call, signal())).toEqual({ kind: "indeterminate" });
-    expect(await fakeGateway(() => Response.json({ jsonrpc: "2.0", id: 2, result: { content: [], _meta: { "com.admetos/indeterminate": true } } })).gw.call("t", call, signal())).toEqual({ kind: "indeterminate" });
+    expect(await fakeGateway(() => Response.json({ jsonrpc: "2.0", id: 2, result: { resultType: "complete", content: [], _meta: { "com.admetos/indeterminate": true } } })).gw.call("t", call, signal())).toEqual({ kind: "indeterminate" });
     expect((await fakeGateway(() => new Response("", { status: 403 })).gw.call("t", call, signal())).kind).toBe("refused");
   });
   it("carries untrusted input it holds in _meta, so the gateway labels the chain", async () => {
-    const { gw, seen } = fakeGateway(() => Response.json({ jsonrpc: "2.0", id: 2, result: { content: [] } }));
+    const { gw, seen } = fakeGateway(() => Response.json({ jsonrpc: "2.0", id: 2, result: { resultType: "complete", content: [] } }));
     const untrusted = { since: new Date(T0).toISOString(), app: "messaging", tool: "question" };
     await gw.call("tok", { ...call, untrusted }, signal());
-    expect(seen[1]!.params._meta).toEqual({ [IDEMPOTENCY_META]: call.idempotencyKey, [UNTRUSTED_INPUT_META]: untrusted });
+    expect(seen[0]!.params._meta).toMatchObject({ [IDEMPOTENCY_META]: call.idempotencyKey, [UNTRUSTED_INPUT_META]: untrusted });
   });
   it("reads the gateway's label on an untrusted answer, and ignores one that is not a label (ADR 0077)", async () => {
     const label = { since: new Date(T0).toISOString(), app: "operate", tool: "operate_list_tasks" };
-    const labelled = fakeGateway(() => Response.json({ jsonrpc: "2.0", id: 2, result: { content: [{ type: "text", text: "x" }], _meta: { [UNTRUSTED_OUTPUT_META]: label } } }));
+    const labelled = fakeGateway(() => Response.json({ jsonrpc: "2.0", id: 2, result: { resultType: "complete", content: [{ type: "text", text: "x" }], _meta: { [UNTRUSTED_OUTPUT_META]: label } } }));
     expect(await labelled.gw.call("t", call, signal())).toEqual({ kind: "ok", content: "x", isError: false, untrusted: label });
-    const junk = fakeGateway(() => Response.json({ jsonrpc: "2.0", id: 2, result: { content: [{ type: "text", text: "x" }], _meta: { [UNTRUSTED_OUTPUT_META]: "yes" } } }));
+    const junk = fakeGateway(() => Response.json({ jsonrpc: "2.0", id: 2, result: { resultType: "complete", content: [{ type: "text", text: "x" }], _meta: { [UNTRUSTED_OUTPUT_META]: "yes" } } }));
     expect(await junk.gw.call("t", call, signal())).toEqual({ kind: "ok", content: "x", isError: false });
   });
   it("reads the label on an app's own error, and none on the gateway's refusal (ADR 0077)", async () => {

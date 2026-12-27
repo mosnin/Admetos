@@ -1,0 +1,165 @@
+import { test } from "node:test";
+import { registry } from "../guide-registry.mjs";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, mkdtempSync, rmSync, writeFileSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
+import { dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const platform = fileURLToPath(new URL("../../../", import.meta.url));
+const read = path => readFileSync(resolve(platform, path), "utf8");
+const adrs = [
+  "docs/adr/0079-global-mcp.md", "docs/adr/0080-mcp-authority.md",
+  "docs/adr/0081-mcp-execution.md", "docs/adr/0082-mcp-federation.md", "docs/adr/0083-mcp-adoption.md",
+  "docs/adr/0084-mcp-directory.md", "docs/adr/0085-mcp-expiry.md", "docs/adr/0086-mcp-reconciliation.md", "docs/adr/0087-mcp-key-metadata.md",
+  "docs/adr/0088-mcp-connections.md",
+  "docs/adr/0089-mcp-identities.md",
+  "docs/adr/0090-mcp-teams.md",
+  "docs/adr/0091-mcp-worksheets.md",
+  "docs/adr/0092-mcp-product-discovery.md", "docs/adr/0093-mcp-links.md",
+  "docs/adr/0094-mcp-discovery-memory.md",
+  "docs/adr/0095-mcp-portability.md", "docs/adr/0096-mcp-listing-record.md",
+  "docs/adr/0097-mcp-definitions.md", "docs/adr/0098-mcp-search-details.md",
+  "docs/adr/0099-mcp-registration-read.md",
+  "docs/adr/0100-mcp-client-admission.md",
+  "docs/adr/0101-mcp-request-access.md",
+  "docs/adr/0102-mcp-pilot.md",
+  "docs/adr/0103-mcp-telemetry.md",
+  "docs/adr/0104-mcp-reads.md",
+  "docs/adr/0105-mcp-registry.md",
+  "docs/adr/0106-mcp-key-selection.md",
+  "docs/adr/0107-mcp-sparse.md",
+  "docs/adr/0108-mcp-key-activity.md",
+  "docs/adr/0109-mcp-read-list.md",
+  "docs/adr/0110-mcp-runtime.md",
+  "docs/adr/0111-mcp-authority-snapshot.md",
+  "docs/adr/0112-mcp-package-verification.md",
+  "docs/adr/0113-mcp-read-bindings.md",
+  "docs/adr/0114-mcp-product-upgrades.md",
+  "docs/adr/0115-mcp-declarations.md",
+  "docs/adr/0116-mcp-exchange-snapshot.md",
+  "docs/adr/0117-mcp-revision-receipts.md",
+  "docs/adr/0118-mcp-native-pages.md",
+  "docs/adr/0119-mcp-permission-comparison.md",
+  "docs/adr/0120-mcp-database-checks.md",
+  "docs/adr/0121-mcp-directory-views.md",
+  "docs/adr/0122-mcp-directory-workspace.md",
+  "docs/adr/0123-mcp-pilot-reads.md",
+  "docs/adr/0124-mcp-agent-resources.md",
+  "docs/adr/0125-mcp-current-access.md",
+  "docs/adr/0126-mcp-skill-extension.md",
+  "docs/adr/0127-mcp-search-view.md",
+  "docs/adr/0128-mcp-graph-bindings.md",
+  "docs/adr/0129-mcp-graph-permissions.md",
+  "docs/adr/0130-mcp-consent.md",
+  "docs/adr/0131-mcp-sender-proofs.md",
+  "docs/adr/0132-mcp-oauth-hosts.md",
+  "docs/adr/0133-mcp-key-comparison.md",
+  "docs/adr/0134-mcp-product-audience.md",
+  "docs/adr/0135-mcp-product-guides.md",
+  "docs/adr/0136-mcp-proposal-check.md",
+  "docs/adr/0137-mcp-scope-coverage.md",
+  "docs/adr/0138-mcp-public-key.md",
+  "docs/adr/0139-mcp-command-stores.md",
+  "docs/adr/0140-mcp-python-products.md",
+  "docs/adr/0141-mcp-key-redaction.md",
+  "docs/adr/0142-mcp-list-selection.md",
+  "docs/adr/0143-mcp-discovery-work.md",
+  "docs/adr/0144-mcp-guide-releases.md",
+];
+const pages = [
+  "docs/mcp.md", "docs/runbooks/mcp.md", "docs/runbooks/mcp-health.md", "docs/testing/mcp.md", "docs/testing/mcp-evidence.md",
+  "docs/specs/mcp-gateway.md", "docs/specs/mcp-products.md", "docs/specs/mcp-ecosystem.md", "docs/specs/mcp-product-guide.md",
+  "docs/specs/mcp-permissions.md", "integrations/mcp/README.md", "integrations/mcp/stdio/README.md", "packages/sdk/README.md", "apps/mcp/README.md", ...adrs,
+];
+
+test("the operator, product and client guides point at actual repository files and sections", () => {
+  const missing = [];
+  for (const source of pages) {
+    const prose = read(source).replace(/```[\s\S]*?```/g, "");
+    for (const [, link] of prose.matchAll(/\]\(([^)\s]+)\)/g)) {
+      if (/^https?:\/\//.test(link)) continue;
+      const [name, anchor] = link.split("#");
+      const target = name ? join(dirname(source), name) : source;
+      const full = resolve(platform, target);
+      if (relative(dirname(resolve(platform)), full).startsWith("..") || !existsSync(full)) {
+        missing.push({ source, link });
+      } else if (anchor && pages.includes(target)) {
+        const headings = Array.from(read(target).matchAll(/^#+\s+(.+)/gm), ([, title]) =>
+          title.toLowerCase().replace(/[^\w\s-]/g, "").replace(/\s/g, "-"));
+        if (!headings.includes(anchor)) missing.push({ source, link });
+      }
+    }
+  }
+  assert.deepEqual(missing, []);
+});
+
+test("the decision map covers each numbered decision once and the overview matches generated tool counts", () => {
+  const overview = read("docs/mcp.md");
+  const decisions = adrs.flatMap(adr => [...read(adr).matchAll(/^\| D(\d+) \|/gm)].map(([, n]) => Number(n)));
+  assert.ok(decisions.length >= 347);
+  assert.deepEqual(decisions, decisions.map((_, index) => index + 1));
+  const ranges = Array.from(overview.matchAll(/\[D(\d+)–D(\d+)\]\(adr\/([^)]+)\)/g));
+  const mapped = ranges.flatMap(([, start, end, filename]) => {
+    const content = read("docs/adr/" + filename);
+    return Array.from({ length: Number(end) - Number(start) + 1 }, (_, offset) => {
+      const id = Number(start) + offset;
+      assert.ok(content.includes("| D" + String(id).padStart(2, "0") + " |"), filename + " D" + id);
+      return id;
+    });
+  });
+  assert.deepEqual(mapped, decisions);
+  const inventory = read("docs/specs/mcp-products.md");
+  const tools = [...inventory.matchAll(/^\| `[a-z0-9-]+_[^`]+` \| (?:read|write|destructive|external) \|/gm)].length;
+  assert.ok(tools > 0);
+  assert.ok(overview.includes("**" + tools + " tools**"));
+});
+test("standalone agent, product and engineering skills stay in sync without overwriting local edits", t => {
+  const root = mkdtempSync(join(tmpdir(), "mcp-skills-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const directory = join(root, "skills");
+  const run = (...args) => spawnSync(process.execPath, [
+    resolve(platform, "integrations/mcp/install-skills.mjs"), "--out", directory, "--set", ...args,
+  ], { encoding: "utf8" });
+  assert.equal(run("all", "--check").status, 1);
+  assert.equal(existsSync(directory), false);
+  assert.equal(run("engineering").status, 0);
+  assert.equal(run("engineering", "--check").status, 0);
+  assert.equal(run("agents", "--check").status, 1);
+  for (const skill of ["admetos-onboard", "admetos-mcp-release"]) {
+    const file = skill + "/SKILL.md";
+    assert.equal(read(join(directory, file)), read("integrations/mcp/engineering/" + file));
+  }
+  const file = join(directory, "admetos-onboard/SKILL.md");
+  const original = read(file);
+  writeFileSync(file, "local changes");
+  assert.equal(run("all").status, 1);
+  assert.equal(run("all", "--check").status, 1);
+  assert.equal(read(file), "local changes");
+  assert.equal(existsSync(join(directory, "admetos-setup")), false);
+  writeFileSync(file, original);
+  assert.equal(run("products", "--product", "../private").status, 1);
+  assert.equal(run("products", "--product", "drive", "--product", "drive").status, 1);
+  assert.equal(run("agents", "--product", "drive").status, 1);
+  assert.match(run("products", "--product", "drive", "--product", "billing").stdout, /Verified 2 skills. Added 2/);
+  assert.equal(run("products", "--product", "billing", "--check").status, 0);
+  assert.equal(run("products", "--product", "research", "--check").status, 1);
+  assert.equal(run("all").status, 0);
+  assert.equal(run("all", "--check").stdout.trim(), "Verified " + (7 + registry.products.length) + " skills. Added 0.");
+  assert.equal(run("products", "--check").stdout.trim(), "Verified " + registry.products.length + " skills. Added 0.");
+  for (const id of registry.products) {
+    const path = "admetos-app-" + id + "/SKILL.md";
+    assert.equal(read(join(directory, path)), read("integrations/mcp/products/" + path));
+  }
+  assert.match(run("agents").stdout, /Verified 5 skills. Added 0/);
+  for (const name of ["setup", "discover", "context", "operate", "recover"]) {
+    const path = "admetos-" + name + "/SKILL.md";
+    assert.equal(read(join(directory, path)), read("integrations/mcp/skills/" + path));
+  }
+  if (process.platform !== "win32") {
+    rmSync(file);
+    symlinkSync(resolve(platform, "integrations/mcp/engineering/admetos-onboard/SKILL.md"), file);
+    assert.equal(run("engineering", "--check").status, 1);
+  }
+});

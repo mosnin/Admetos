@@ -10,11 +10,13 @@ Why: ADR 0037, ADR 0063, ADR 0066, ADR 0070. Types: `@admetos/contracts` `messag
 | Accounts' outbox | same audience, scope `messaging:lifecycle` | `POST /v1/lifecycle` |
 | an installed product | its machine token at `urn:admetos:messaging`, `messaging:read` and or `messaging:send` | `POST /v1/messages`, `GET /v1/inbox`, `POST /v1/inbox/ack` |
 | the agent layer, for its residents (ADR 0071, ADR 0076) | its machine token at `urn:admetos:messaging`, `app` agents, scope `messaging:send` | `/v1/questions`, and a resident's home conversation: `PUT /v1/agents/:agent`, `GET /v1/agents/:agent/inbox`, `POST /v1/agents/:agent/inbox/ack`, `POST /v1/agents/:agent/messages` |
-| an agent through the gateway | messaging's app audience | `POST /mcp`: `inbox`, `send` (federated as `messaging_inbox`, `messaging_send`) |
+| an agent through the gateway | messaging's app audience | [`POST /mcp`](mcp-products.md#messaging) offers `messaging_peek` for a read, `messaging_inbox` to consume and `messaging_send` for an external action |
 | a provider | its own signature (below) | `POST /v1/inbound/<provider>`; `POST /v1/inbound` is the first provider's |
 | a Slack workspace admin, sent back by Slack | the install's state | `GET /v1/installs/slack/callback` |
 
 Agent tokens are refused on the REST routes: agents send through the gateway, where policy runs. A person's own token at the gateway lists no tools.
+
+[Gateway permissions](mcp-permissions.md) can allow only `messaging_peek`. Both peek and inbox require `messaging:read`, so a scope alone cannot distinguish them. Consuming or sending requires an operation key, fresh delegation and the product's command claim. The service enforces consent, deferral and agent ownership on the actual operation.
 
 Rate limits (ADR 0062): a token that fails verification (the REST routes and `/mcp`) and a delivery to `/v1/inbound` whose signature fails count against the caller's address, 60 a minute; past that a failure is answered 429 instead of 401 (`/mcp` as JSON-RPC -32029), and a valid token or signed delivery is never refused for its address. Every request to the install callback counts, 30 a minute per address, because it carries no credential until its state is read. A limiter that cannot answer refuses with 503. Counters live in the `RATE_LIMITER` Durable Object (`RateLimitCounter`, `wrangler.toml`); without the binding each isolate counts alone. `GET /v1/faces/*` is not counted: it answers one of a fixed set of pictures (one per palette colour, rendered once per isolate), immutable and cacheable, and Slack fetches it from a few addresses for every workspace.
 

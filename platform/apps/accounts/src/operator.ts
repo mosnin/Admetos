@@ -113,7 +113,7 @@ export function manifestSummary(m: AppManifest): ManifestSummary {
     ...(m.auth.backchannelLogoutUri ? { backchannelLogoutUri: m.auth.backchannelLogoutUri } : {}),
     scopes: m.auth.scopes,
     agentScopes: m.auth.agents?.scopes ?? [],
-    ...(m.mcp ? { mcpUrl: m.mcp.url } : {}),
+    ...(m.mcp ? { mcpUrl: m.mcp.url, mcpProtocolVersion: m.mcp.protocolVersion } : {}),
     publishes: m.events.publishes.map((p) => p.type),
     subscribes: m.events.subscribes.map((s) => `${s.filter} ${s.endpoint}`),
     objects: m.objects.map((o) => `${o.kind} is ${o.is} ${o.url}`),

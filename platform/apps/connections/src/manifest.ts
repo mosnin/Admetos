@@ -42,7 +42,7 @@ export function connectionsManifest(publicUrl: string): Record<string, unknown> 
         { type: DEVELOPER_EVENT_TYPES.cloudflareAlertResolved, description: "A Cloudflare notification resolved." },
       ],
     },
-    mcp: { url: `${base}/mcp`, tools: connectionsToolDeclarations() },
+    mcp: { protocolVersion: "2026-07-28", url: `${base}/mcp`, tools: connectionsToolDeclarations() },
     categories: ["integrations"],
   };
 }

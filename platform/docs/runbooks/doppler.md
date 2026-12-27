@@ -24,6 +24,10 @@ Doppler pushes each config to where the app runs. Set these up once per project,
 | Docker (Podium) | `doppler run -- docker compose up -d`, or a service token in the host's environment with `doppler run` as the entrypoint. |
 | Terraform | `doppler run --project admetos-infra --config prd -- terraform apply` (see [cloudflare.md](cloudflare.md)). |
 
+## Global MCP settings
+
+Keep all gateway profile, batch, browser origin and route settings aligned with the [rendered deployment](mcp.md#enterprise-deployment-contract). The lists in `MCP_ROUTES` and `MCP_BROWSER_ORIGINS` are JSON strings. Require owner review for changes even though these values are configuration. Store `MCP_CLIENT_SECRET` as a Worker secret. The name `POLICY_SECRET` appears in the [inventory](doppler-inventory.md) because development can read it. Exclude it entirely from enterprise targets. The service token comes from Accounts.
+
 ## Observability variables
 
 Every platform Worker logs through `@admetos/sdk` and reads these, whether or not its own code names them:

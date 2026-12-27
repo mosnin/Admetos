@@ -45,6 +45,29 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
+      - name: Check product commands on a disposable PostgreSQL primary
+        run: pnpm mcp:check:postgres
+      - name: Stage a Python ASGI product and check signed reads
+        run: pnpm mcp:check:python
+      - name: Validate client packages and bounded discovery
+        run: |
+          pnpm mcp:clients:test
+          pnpm mcp:preflight --source
+          pnpm mcp:preflight:test
+          pnpm mcp:schema --source
+          pnpm mcp:schema:test
+          node apps/mcp/bench/search.mjs --check
+          node integrations/mcp/build.mjs --workspace sandbox --base https://mcp.example.invalid --issuer https://accounts.example.invalid --out "$RUNNER_TEMP/mcp-kit"
+          python3 integrations/mcp/pack.py "$RUNNER_TEMP/mcp-kit" "$RUNNER_TEMP/mcp-zips"
+          (cd "$RUNNER_TEMP/mcp-kit" && sha256sum -c SHA256SUMS)
+      - name: Race real local Worker reservations
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: node apps/mcp/test/local/check.mjs
+      - name: Exercise both gateway instances and the local product Workers
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: pnpm mcp:workerd
       # Candor's production dependencies: every licence on the allowlist (apps/candor/PROVENANCE.md), and an SBOM.
       - name: Candor licence gate and SBOM
         run: node apps/candor/scripts/licences.ts --sbom "$RUNNER_TEMP/candor-sbom.cdx.json"

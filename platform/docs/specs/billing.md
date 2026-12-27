@@ -2,6 +2,10 @@
 
 Decisions: [ADR 0017](../adr/0017-one-wallet-per-workspace.md), [ADR 0022](../adr/0022-reconciliation-and-reversals.md) (reconciliation, operator resolutions, reversals), [ADR 0023](../adr/0023-rate-limits.md) (rate limits). Contracts: `packages/contracts/src/billing.ts`. Service: `apps/billing` (Workers, D1, a one-minute cron).
 
+## Global MCP
+
+The [Billing product](../../apps/billing/src/mcp.ts) serves two aggregate reads on `POST /mcp`. The [global gateway](mcp-gateway.md) exposes [`billing_wallet_summary` and `billing_org_budgets`](mcp-products.md#billing) only to a person who is an owner or admin with the separate `billing:summary` scope. Review and enable the installation and authorize this scope explicitly. This path has no ledger detail, provider credentials, budget edits, top-ups, charges or refunds. The service and checkout APIs below have separate audiences and authorities.
+
 ## Units
 
 | Unit | Value | Used for |

@@ -96,12 +96,14 @@ describe("the edge of the app", () => {
 });
 
 describe("the MCP endpoint", () => {
-  it("initializes and lists the registry's tools for an agent; GET and DELETE answer 405", async () => {
+  it("initializes and lists the agent subset and refuses GET and DELETE", async () => {
     const w = await world();
     const t = await w.agentToken();
     const init = await w.call("POST", "/mcp", t, { jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
     expect(init.body.result).toMatchObject({ protocolVersion: "2025-06-18", capabilities: { tools: {} } });
-    expect((await w.call("POST", "/mcp", t, { jsonrpc: "2.0", id: 2, method: "tools/list" })).body.result.tools.map((x: { name: string }) => x.name)).toEqual(TOOLS.map((x) => x.name));
+    const peopleOnly = new Set(["evidence_set_tier", "review_import", "review_draft", "review_submit", "trust_page_rollback"]);
+    const listed = await w.call("POST", "/mcp", t, { jsonrpc: "2.0", id: 2, method: "tools/list" });
+    expect(listed.body.result.tools.map((x: { name: string }) => x.name)).toEqual(TOOLS.map(x => x.name).filter(n => !peopleOnly.has(n)));
     expect((await w.call("POST", "/mcp", t, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "no_such_tool" } })).body.error.code).toBe(-32602);
     expect((await w.call("POST", "/mcp", t, { jsonrpc: "2.0", method: "notifications/initialized" })).status).toBe(202);
     expect((await w.call("GET", "/mcp", t)).status).toBe(405);

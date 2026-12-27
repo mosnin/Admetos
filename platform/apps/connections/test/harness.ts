@@ -70,7 +70,7 @@ export function agentToken(opts: { agent?: string; orgId?: string; aud?: string 
   return sign({ client_id: "cl_govern", app: "govern", scope: "connections:read connections:use", org: org(opts.orgId ?? ORG_A, "agent"), agent: { id, name: "Scout" } }, `agent:${id}`, opts.aud ?? appAudience(CONNECTIONS_APP));
 }
 
-export function harness(opts: { provider?: boolean; wallet?: boolean; balances?: Record<string, number>; direct?: DirectDeps; webhooks?: { github?: string; vercel?: string; cloudflareKey?: string } } = {}) {
+export function harness(opts: { mcpIssuer?: Pick<import("@admetos/sdk/auth").AdmetosAuthOptions, "issuer" | "jwks">; provider?: boolean; wallet?: boolean; balances?: Record<string, number>; direct?: DirectDeps; webhooks?: { github?: string; vercel?: string; cloudflareKey?: string } } = {}) {
   forgetSchemas();
   const { d1, raw } = testD1();
   const provider = fakeConnectionsProvider();
@@ -78,12 +78,12 @@ export function harness(opts: { provider?: boolean; wallet?: boolean; balances?:
   const state = { clock: Date.UTC(2026, 11, 8, 12, 0, 0) };
   const core: Core = { db: d1, provider: opts.provider === false ? null : provider, wallet: opts.wallet === false ? null : wallet, ...(opts.direct ? { direct: opts.direct } : {}), now: () => state.clock };
   const service = admetosVerifier({ issuer: ISS, audience: CONNECTIONS_AUDIENCE, jwks });
-  const person = admetosVerifier({ issuer: ISS, audience: appAudience(CONNECTIONS_APP), jwks });
+  const person = admetosVerifier({ issuer: ISS, audience: appAudience(CONNECTIONS_APP), jwks, ...opts.mcpIssuer });
   const app = createApp({
     core,
     verify: (t) => service.verifyAccessToken(t),
-    verifyPerson: (t) => person.verifyAccessToken(t),
-    verifyAgent: (t) => verifyAgentToken(t, { issuer: ISS, audience: appAudience(CONNECTIONS_APP), jwks }),
+    verifyPerson: (t, mcpRequest) => person.verifyAccessToken(t, [], mcpRequest),
+    verifyAgent: (t, mcpRequest) => verifyAgentToken(t, { mcpRequest, issuer: ISS, audience: appAudience(CONNECTIONS_APP), jwks, ...opts.mcpIssuer }),
     manifest: connectionsManifest("https://connections.admetos.org"),
     publicUrl: "https://connections.admetos.org",
     // On the test's clock, so a slow run cannot refill a bucket mid-test.

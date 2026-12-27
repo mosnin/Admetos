@@ -1,3 +1,5 @@
+import { messagingToolDeclarations } from "@admetos/contracts";
+import { productAdapter, productRpc } from "@admetos/sdk/mcp-wire";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import {
@@ -63,6 +65,9 @@ import {
   type Core,
 } from "./service.js";
 
+const mcpAdapter = productAdapter("messaging", messagingToolDeclarations());
+
+
 const log = createLogger("messaging");
 
 export interface Deps {
@@ -70,9 +75,9 @@ export interface Deps {
   /** Verifies a token at `MESSAGING_AUDIENCE`: a product's machine token, or Accounts' own. Throws if invalid. */
   verify(token: string): Promise<AccessTokenClaims>;
   /** Verifies a person's token at this app's own audience, as the gateway's exchange issues it. */
-  verifyPerson(token: string): Promise<AccessTokenClaims>;
+  verifyPerson(token: string, mcpRequest?: Request): Promise<AccessTokenClaims>;
   /** Verifies an agent token at this app's own audience (ADR 0011). */
-  verifyAgent(token: string): Promise<AgentTokenClaims>;
+  verifyAgent(token: string, mcpRequest?: Request): Promise<AgentTokenClaims>;
   manifest: Record<string, unknown>;
   /** Providers whose app an admin adds to a workspace's own account (Slack). */
   installs?: readonly InstallFlow[];
@@ -449,14 +454,14 @@ export function createApp(deps: Deps) {
     if (!token) return c.json({ error: "unauthorized" }, 401, { "www-authenticate": 'Bearer realm="messaging"' });
     let caller: McpCaller;
     try {
-      const claims = await deps.verifyAgent(token);
+      const claims = await deps.verifyAgent(token, c.req.raw);
       caller = { orgId: claims.org.id, agent: claims.agent.id, scopes: claims.scope.split(/\s+/) };
       // What the agent is called, so its messages carry its name and `@Name` reaches it.
       await noteAgent(core, claims.org.id, claims.agent).catch((err: unknown) => log.warn("could not note an agent's name", errorFields(err)));
     } catch {
       let claims: AccessTokenClaims;
       try {
-        claims = await deps.verifyPerson(token);
+        claims = await deps.verifyPerson(token, c.req.raw);
       } catch {
         return (await countAddress(c, "credential_failure", LIMITS.credentialFailures, { id: null })) ?? c.json({ error: "unauthorized" }, 401, { "www-authenticate": 'Bearer realm="messaging", error="invalid_token"' });
       }
@@ -471,8 +476,7 @@ export function createApp(deps: Deps) {
       return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }, 400);
     }
     if (Array.isArray(msg)) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "batches are not supported" } }, 400);
-    const answer = await handleRpc(core, caller, msg);
-    return answer ? c.json(answer) : c.body(null, 202);
+    return productRpc(c.req.raw, msg, mcpAdapter, core.db, () => handleRpc(core, caller, msg));
   });
   app.on(["GET", "DELETE"], "/mcp", (c) => c.body(null, 405, { allow: "POST" }));
 

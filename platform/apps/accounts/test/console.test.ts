@@ -180,7 +180,7 @@ describe("the account page", () => {
     const acme = await acmeWithAdmin(env);
     const html = await (await acme.member.browser.fetch("/orgs/acme")).text();
     expect(html).toContain('<nav class="ui-tabs" aria-label="Workspace"><a class="ui-tab" href="/orgs/acme" aria-current="page">Overview</a>');
-    expect(html).toContain('<script src="/assets/tabs.js" defer></script>');
+    expect(html).toContain('<script src="/assets/tabs.js" referrerpolicy="no-referrer" defer></script>');
     expect(html).not.toMatch(/ui-tabs[^>]*>[^<]*·/);
     // A page with no tab row does not load it.
     expect(await (await acme.member.browser.fetch("/")).text()).not.toContain("/assets/tabs.js");

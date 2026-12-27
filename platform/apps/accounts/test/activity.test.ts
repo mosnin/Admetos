@@ -191,7 +191,7 @@ describe("activity page", () => {
     expect(csp).toContain("style-src 'self'");
     expect(page.html).toContain('<body class="ac" data-layout="console">');
     expect(csp).toContain(`connect-src 'self' ${feed.origin};`);
-    expect(page.html).toContain(`<script src="/assets/activity.js" defer></script>`);
+    expect(page.html).toContain(`<script src="/assets/activity.js" referrerpolicy="no-referrer" defer></script>`);
     expect(page.html).toContain(`data-feed="/orgs/acme/activity/feed"`);
   });
 

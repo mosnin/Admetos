@@ -1,4 +1,4 @@
-import { MCP_TOOL_SCOPES_META, type ToolPolicyDeclaration } from "@admetos/contracts";
+import { admitsTool, isIrreversibleEffect, MCP_TOOL_SCOPES_META, type ToolAccess, type ToolPolicyDeclaration } from "@admetos/contracts";
 import type { Principal } from "./auth.js";
 import type { Outcome } from "./errors.js";
 import { EVIDENCE_STATUSES, EVIDENCE_TIERS, RESTRICTED_TIERS, type EvidenceService } from "./evidence.js";
@@ -400,12 +400,30 @@ function num(v: unknown): number | undefined {
   return v === undefined ? undefined : typeof v === "number" && Number.isSafeInteger(v) ? v : Number.NaN;
 }
 
-/** What the manifest's `mcp.tools` must equal. */
-export function toolDeclarations(): ToolPolicyDeclaration[] {
-  return TOOLS.map((t) => t.declaration);
+// These are the person checks in Evidence, Reviews, Grants and Trust Pages.
+// The domain still checks the actual caller and record on every execution.
+const managers = new Set([
+  "evidence_set_tier", "evidence_restrict_tier", "review_import", "review_submit",
+  "review_archive", "access_revoke", "trust_page_rollback",
+]);
+
+function toolAccess(d: ToolPolicyDeclaration): ToolAccess {
+  // The local floor cannot discharge an agent's approval obligation.
+  const personOnly = isIrreversibleEffect(d.effect) || d.irreversible || (d.effect !== "read" && d.environment === "production");
+  return {
+    scopes: [TOOL_SCOPE], principals: personOnly ? ["person"] : ["agent", "person"],
+    ...(managers.has(d.name) ? { personRoles: ["admin", "owner"] } : {}),
+  };
 }
 
-/** The tools as `tools/list` answers them, each naming the scope it needs so the gateway lists it only to a token that holds it. */
-export function listedTools() {
-  return TOOLS.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations, _meta: { [MCP_TOOL_SCOPES_META]: [TOOL_SCOPE] } }));
+/** What the manifest's `mcp.tools` must equal. */
+export function toolDeclarations(): ToolPolicyDeclaration[] {
+  return TOOLS.map(t => ({ ...t.declaration, access: toolAccess(t.declaration) }));
+}
+
+/** Omit the caller only for the reviewed union used in release checks. */
+export function listedTools(caller?: Principal) {
+  const tools = caller ? TOOLS.filter(t => caller.kind !== "app" &&
+    admitsTool({ access: toolAccess(t.declaration) }, caller.scopes, caller.kind, caller.role)) : TOOLS;
+  return tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations, _meta: { [MCP_TOOL_SCOPES_META]: [TOOL_SCOPE] } }));
 }

@@ -1,0 +1,176 @@
+# Global MCP for Admetos
+
+One workspace address connects an AI host to the products installed there. Accounts decides who is asking and which tools may be offered. Govern reviews what the caller wants to do. Each product checks the actual record, connection or balance it owns. A product can always refuse.
+
+**Release status, 27 December 2026.** This is an implementation and local verification package. It requires databases, production service identities, reviewed installations, policy configuration and a controlled rollout. The domains in this guide describe the intended deployment. The [operator runbook](runbooks/mcp.md) lists the work that establishes readiness.
+
+| I need to… | Start here |
+| --- | --- |
+| Connect ChatGPT, Claude, Grok, Cursor, Gemini or another host | [Offline builder](../integrations/mcp/README.md#build-an-offline-toolkit) and [client packages](../integrations/mcp/README.md) |
+| Pick the permissions a host receives at sign-in | [Choose OAuth permissions](specs/mcp-permissions.md#choose-oauth-permissions) |
+| Let a team, person, client, key or agent use only selected tools | [Set permission limits in Accounts](specs/mcp-permissions.md) |
+| Check which tools a saved connection can reach | [Check current access](specs/mcp-permissions.md#check-current-access) |
+| Compare two full settings or require that a change only reduces access | [Review a change across all pages](specs/mcp-permissions.md#compare-two-saved-revisions) |
+| Verify exactly which settings were saved | [Download and check a private revision receipt](specs/mcp-permissions.md#verify-a-saved-revision) |
+| Give one connection a few specific reads | [Prepare and preview a read list](specs/mcp-permissions.md#prepare-a-read-list) |
+| Find out what can be used today | [Generated product inventory](specs/mcp-products.md) and [ten built-in tools](specs/mcp-gateway.md#tools) |
+| Inspect search results in a supported chat host | [Optional search view](specs/mcp-gateway.md#optional-search-view) |
+| Select product-specific instructions and verify the files | [Eight product guides](../integrations/mcp/README.md#product-guides) and [host approval](specs/mcp-gateway.md#approved-product-guides) |
+| Load a verified skill on a compatible host | [Skills over MCP](specs/mcp-gateway.md#skills-over-mcp) |
+| Read a guide from a host without a plugin | [MCP resources and prompts](specs/mcp-gateway.md#agent-guides-and-prompts) |
+| Operate the system as an agent | [Setup](../integrations/mcp/skills/admetos-setup/SKILL.md), [discover](../integrations/mcp/skills/admetos-discover/SKILL.md), [context](../integrations/mcp/skills/admetos-context/SKILL.md), [operate](../integrations/mcp/skills/admetos-operate/SKILL.md), [recover](../integrations/mcp/skills/admetos-recover/SKILL.md) |
+| Add a Python product read | [ASGI guide](../integrations/mcp/python/README.md) and [typed example](../integrations/mcp/python/examples/notes.py) |
+| Add an app or change its authority | [Product guide](specs/mcp-product-guide.md), [engineering skill](../integrations/mcp/engineering/admetos-onboard/SKILL.md) and [manifest contract](specs/app-manifest.md) |
+| Inspect a protocol detail or a design choice | [Wire contract](specs/mcp-gateway.md) and [decision map](#decision-map) |
+| Measure a specific release | [Canary report and operator targets](runbooks/mcp-health.md) |
+| Verify, roll out or contain an incident | [Test guide](testing/mcp.md), [evidence and limits](testing/mcp-evidence.md), [release skill](../integrations/mcp/engineering/admetos-mcp-release/SKILL.md) and [runbook](runbooks/mcp.md) |
+
+## A first session
+
+Use `https://mcp.admetos.org/<workspace-slug>` or the exact resource URL the operator supplied. Confirm the issuer and workspace before connecting. The default address exposes ten tools. A host that requires individually named tools can use `/<workspace-slug>/all` on the same base and follow every `nextCursor`. Both addresses apply the same permissions.
+
+A useful first test is a Drive lookup. At [OAuth consent](specs/mcp-permissions.md#choose-oauth-permissions), select only `drive:read`. In Accounts, restrict the connection to `drive:read` and `list_files`, leave graph access off, choose an end time for temporary access and preview the result. After signing in, make these tool calls through the host. Each line is a name with its arguments, in order.
+
+```json
+[
+  {"name":"admetos_search","arguments":{"app":"drive","query":"list files","effect":"read"}},
+  {"name":"admetos_describe","arguments":{"name":"drive_list_files"}},
+  {"name":"admetos_read","arguments":{"name":"drive_list_files","arguments":{}}}
+]
+```
+
+Only run the last call when a user asked to see files and the returned schema allows those arguments. A call can read private data. If a result says a product was unavailable, do not conclude that the workspace has no such records.
+
+A read-only host can expose just `admetos_search`, `admetos_describe` and `admetos_read`. Also restrict its actual grant in Accounts. A host filter controls what the assistant is offered. A grant controls what its bearer can do. For multiple independent reads the [SDK client](../packages/sdk/README.md#independent-product-reads) keeps each result separate. If a read is refused, stop. Never retry through a more powerful tool.
+
+When comparing a few tools, use `{"query":"file","app":"drive","includeSchemas":true}` with `admetos_search`. The [short-list option](specs/mcp-gateway.md#inspect-the-best-matches) can save three separate description requests.
+
+For hosts that manage their own signing key, Accounts and the gateway also support [DPoP](specs/mcp-gateway.md#oauth-sender-proofs). Check client compatibility before [requiring proof on every public OAuth connection](specs/mcp-permissions.md#require-oauth-sender-proofs). Use the [interactive SDK](../packages/sdk/README.md#interactive-oauth) for a custom OAuth host or build the [standalone desktop adapter](../integrations/mcp/README.md#desktop-oauth-over-stdio) for a trusted agent with stdio. Both keep tokens in process memory and require a new authorization after restart. The [signer example](../packages/sdk/README.md#proof-bound-oauth) covers hosts with existing OAuth handling.
+
+## Request path
+
+```mermaid
+flowchart LR
+    H[AI host or SDK] -->|OAuth with PKCE| A[Accounts]
+    H -->|workspace URL| G[Global MCP Worker]
+    G -->|proof reservation| Q[(Replay store)]
+    G -->|private directory and bound exchange| A
+    A -->|membership, installations and limits| D[(Accounts D1)]
+    G -->|decision and approval| P[Govern]
+    G -->|read-only graph grant| E[Events]
+    G -->|per-app JWT via service binding| S[Product Worker]
+    G -->|reviewed HTTPS route| X[External product]
+    G --> B[(Rate limits, taint, holds, operations and journal)]
+    G --> M[(Autonomy meters)]
+    S -->|current ACL and command claim| R[(Product data)]
+    S -->|product-owned connection| V[External provider]
+```
+
+1. **Authenticate.** The gateway verifies the exact issuer, type, audience, expiry and workspace. A host without OAuth can exchange an individually revocable MCP access key through Accounts. Browser access requires an explicitly admitted origin in enterprise mode.
+2. **Find the tool.** A core list fetches no product data. A directory lookup sees current installations and subject limits. A broad search visits one bounded window. An app filter or a direct name selects one app. The gateway checks the exact route and intersects live listings with the reviewed declarations. It never forwards the original gateway credential.
+3. **Decide.** Use the effective effect, sensitive areas, cost, principal, source labels and target to consult Govern. A held action waits for a separate decision. Status checks cannot cast votes. In enterprise mode, execution is explicit.
+4. **Delegate.** Accounts rechecks the live subject and installation. A list grant pins [the selected names](specs/mcp-gateway.md#signed-product-list-selection) and cannot call a tool. An action grant covers one product, destination, tool, effect, parameter digest and receipt. Every action uses a new exchange. List misses in the same wave can share one exchange while retaining separate signed product tokens.
+5. **Execute.** Record an intent key for each mutation. The gateway reserves it before dispatch. The product checks the request binding, actual data permissions and its independent claim for that operation. Business writes remain inside the owning service.
+6. **Recover.** Record the outcome without logging payloads or credentials. Follow a held handle with `admetos_approval`. Check a lost write with `admetos_describe` and its original key. Use `checkProduct: true` to [compare the command records](adr/0086-mcp-reconciliation.md#interpretation). A submitted operation needs reconciliation. Undo is possible only for a journaled inverse that still passes live checks.
+
+## What is connected
+
+Eight product Workers in this checkout declare **125 tools**. This is an inventory across grants. An individual caller will usually see far fewer. The [generated table](specs/mcp-products.md) records exact names, scopes, effects and eligible principals. The [integration test](../e2e/test/mcp-products.test.ts) loads the reviewed service routes and sends signed requests into the app handlers.
+
+| Service | MCP surface and boundary |
+| --- | --- |
+| Billing | Two aggregate reads for owners and admins with `billing:summary`. Wallet balance and workspace budget totals only. |
+| Candor | Evidence, reviews and associated actions. The product owns access to the underlying records and attachments. |
+| Cards | Card grants and payment workflows. Issued credentials require explicit host acceptance and dedicated handling. |
+| Collab | Room discussions and the caller's thread notifications. Live room or Drive file access controls each read. No realtime token, room creation, custom notification or document dump. |
+| Connections | Provider tools depend on a live link, tool grant and usable schema. An unknown provider parameter cannot become an ambient passthrough. |
+| Drive | File operations within the caller's actual file and sharing permissions. |
+| Messaging | Consent-aware messaging. Inbox operations have effects. Peeking at messages and consuming messages are separate actions. |
+| Research | Research and web tools. A request with spend is an external effect with an explicit cost limit. |
+
+The remaining Workers have different roles. **Accounts** issues tokens and hosts administration. **Events** supplies the shared graph and activity. **Web** hosts the dashboard and agent clients. **Edge** routes traffic. **MCP** coordinates the above. Giving an agent access to the gateway does not expose arbitrary admin, deployment, database or identity APIs. Govern is a separately operated authority.
+
+The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who owns the next integration. The [product map](product-map.md) and [site catalog](../../content/products.json) also name products whose application servers are maintained elsewhere. A marketing page, agent integration, repository reference or event card is insufficient to assert live tool support. Examples include Company OS, Stored, Operate, Cadre and Scalar. Treat a separate deployment as pending until the owner supplies a reviewed manifest, working service, route, installation, authorization tests and release evidence. Apply the [same admission procedure](specs/mcp-product-guide.md) to every such product. The SDK Notes example demonstrates a separately hosted app without editing gateway code.
+
+## Decision map
+
+| Decisions | Question | Implementation and evidence |
+| --- | --- | --- |
+| [D01–D05](adr/0079-global-mcp.md) | Where is the trust boundary and which transport is used? | [Deployment](../apps/mcp/src/deployment.ts), [routes](../apps/mcp/src/routes.ts), [wire adapter](../packages/sdk/src/mcp-wire.ts), [client matrix](../e2e/test/mcp-clients.test.ts) |
+| [D06–D10](adr/0079-global-mcp.md) | How does discovery scale across services and hosts? | [Gateway](../apps/mcp/src/gateway.ts), [ranking](../apps/mcp/src/search.ts), [bounded pages](../apps/mcp/test/directory.test.ts), [client generator](../integrations/mcp/build.mjs) |
+| [D11–D16](adr/0080-mcp-authority.md) | Which tools can this connection reach right now? | [Permission algebra](../packages/contracts/src/mcp-access.ts), [issuer](../apps/accounts/src/mcp.ts), [editor](../apps/accounts/src/mcp-permissions.ts), [exhaustive cases](../packages/contracts/test/mcp-access.test.ts) |
+| [D17–D20](adr/0080-mcp-authority.md) | What can cross a service boundary? | [Product checks](../packages/sdk/src/mcp-authorization.ts), [approval and output handling](../apps/mcp/src/gateway.ts), [decision grid](../apps/mcp/test/decision-grid.test.ts) |
+| [D21–D26](adr/0081-mcp-execution.md) | What if the same action arrives twice, is held, or loses its response? | [Operations](../apps/mcp/src/operations.ts), [product claims](../packages/sdk/src/mcp-commands.ts), [undo](../apps/mcp/test/undo.test.ts), [TLA+ model](../specs/tla/McpOperation.tla) |
+| [D27–D29](adr/0081-mcp-execution.md) | How are new capabilities tested? | [Product SDK](../packages/sdk/src/mcp.ts), [reviewer](../packages/conformance/src/mcp-review.ts), [rendered listings](../e2e/test/mcp-listings.test.ts) |
+| [D30–D36](adr/0082-mcp-federation.md) | What can be grouped, cached or added without weakening isolation? | [Discovery exchange](../apps/mcp/src/accounts.ts), [schema loading](../apps/connections/src/mcp-schemas.ts), [Billing](../apps/billing/src/mcp.ts), [Collab](../apps/collab/src/mcp.ts), [field measurements](testing/mcp-evidence.md) |
+| [D37–D41](adr/0083-mcp-adoption.md) | How can existing services join without changing tool identity or guessing grants? | [Names](../packages/contracts/src/mcp.ts), [owner worksheet](../packages/conformance/src/mcp-adoption.ts), [route checks](../apps/mcp/test/routes.test.ts), [combined rehearsal](../e2e/test/mcp-rehearsal.test.ts) |
+| [D42–D48](adr/0084-mcp-directory.md) | How do we rank across windows and check distributed behavior? | [Storage](../apps/accounts/migrations/0020_mcp_directory.sql), [search client](../packages/sdk/src/mcp-client.ts), [cross-window tests](../apps/mcp/test/directory.test.ts), [Worker stack](../e2e/test/mcp-workers.test.ts) |
+| [D49–D52](adr/0085-mcp-expiry.md) | How does access end across a workspace, team, person and connection? | [Rules](../packages/contracts/src/mcp-access.ts), [editor](../apps/accounts/src/mcp-permissions.ts), [deadline tests](../apps/accounts/test/mcp.test.ts), [Events](../apps/events/src/app.ts) |
+| [D53–D57](adr/0086-mcp-reconciliation.md) | What can we establish after a lost reply? | [Decision table](../packages/contracts/src/mcp-reconciliation.ts), [strict status grants](../packages/sdk/src/mcp-authorization.ts), [product tests](../e2e/test/mcp-products.test.ts) |
+| [D58–D61](adr/0087-mcp-key-metadata.md) | Which descriptions can be reused across access-key redemptions? | [Partitions](../apps/mcp/src/catalog.ts), [configuration](../apps/mcp/wrangler.toml), [tests](../apps/mcp/test/catalog.test.ts) |
+| [D62–D65](adr/0088-mcp-connections.md) | How can a member find the right connection and an admin plan a change? | [Connection editor](../apps/accounts/src/mcp-connections.ts) and [enrollment guide](specs/mcp-permissions.md) |
+| [D66–D69](adr/0089-mcp-identities.md) | How much issuer work is necessary on each request? | [Current identities](../apps/accounts/src/mcp-identity.ts), [exchange](../apps/accounts/src/mcp.ts) and [workload](../e2e/test/mcp-load.test.ts) |
+| [D70–D74](adr/0090-mcp-teams.md) | How do overlapping teams affect permissions and cost? | [Compiler](../packages/contracts/src/mcp-access.ts), [storage](../apps/accounts/src/mcp-boundaries.ts) and [measurements](testing/mcp-evidence.md#team-permission-cost) |
+| [D75–D78](adr/0091-mcp-worksheets.md) | How can owners review a product privately and resume a draft? | [Schema](../schemas/mcp-plan.schema.json), [review](../integrations/mcp/console/review.mjs) and [tests](../packages/conformance/test/mcp-adoption.test.ts) |
+| [D79–D83](adr/0092-mcp-product-discovery.md) | How does an owner test the product handler with real discovery grants in CI? | [Runner](../packages/conformance/src/mcp-discovery.ts), [shared transport](../packages/sdk/src/mcp-downstream.ts) and [matrix](../e2e/test/mcp-discovery.test.ts) |
+| [D84–D87](adr/0093-mcp-links.md) | Which provider account can a principal discover and use? | [Queries](../apps/connections/src/store.ts), [authorization](../packages/contracts/src/connections.ts) and [comparison](../apps/connections/test/mcp-visibility.test.ts) |
+| [D88–D91](adr/0094-mcp-discovery-memory.md) | How much product metadata can be under construction at once? | [Load accounting](../apps/mcp/src/catalog.ts), [body measurement](../packages/sdk/src/mcp-wire.ts) and [schema reuse](../packages/sdk/src/mcp.ts) |
+| [D92–D95](adr/0095-mcp-portability.md) | Which connection records belong in a person's account download? | [Data rights](../apps/accounts/src/rights.ts) and [privacy tests](../apps/accounts/test/rights.test.ts) |
+| [D96–D98](adr/0096-mcp-listing-record.md) | How do we detect a schema change shared by a product and its tests? | [Discovery record](../integrations/mcp/discovery.lock.json), [CI check](../e2e/test/mcp-discovery.test.ts) and [update guide](specs/mcp-product-guide.md#review-changes-to-a-built-in-product) |
+| [D99–D103](adr/0097-mcp-definitions.md) | What stops a product from replacing a reviewed description or schema? | [Operator policy](../apps/mcp/definitions.json), [runtime checks](../apps/mcp/src/definitions.ts) and [release diff](../packages/conformance/src/mcp-review.ts) |
+| [D104–D107](adr/0098-mcp-search-details.md) | Can an agent inspect several matches without a round trip for each one? | [Wire limits](../packages/contracts/src/mcp.ts), [field projection](../apps/mcp/src/tool-details.ts) and [SDK](../packages/sdk/src/mcp-client.ts) |
+| [D108–D111](adr/0099-mcp-registration-read.md) | How does Accounts pair a review with the right registered client? | [Directory query](../apps/accounts/src/mcp-directory.ts) and [scale tests](../apps/accounts/test/mcp-scale.test.ts) |
+| [D112–D117](adr/0100-mcp-client-admission.md) | Can administrators require the exact reviewed OAuth registration? | [Client rules](../apps/accounts/src/mcp-clients.ts), [issuer checks](../apps/accounts/src/mcp-registration.ts) and [verification](testing/mcp-evidence.md#independent-client-admission-check) |
+| [D118–D121](adr/0101-mcp-request-access.md) | How can a product avoid repeated lookups while rechecking each tool? | [Implementation](../packages/sdk/src/mcp.ts), [SDK tests](../packages/sdk/test/mcp.test.ts) and [signed comparison](../e2e/test/mcp-access-load.test.ts) |
+| [D122–D125](adr/0102-mcp-pilot.md) | How can an owner review a first release without granting the whole product? | [Pilot preparation](../packages/conformance/src/mcp-adoption.ts), [CLI tests](../packages/conformance/test/mcp-adoption.test.ts) and [operator checks](../integrations/mcp/test/console.test.mjs) |
+| [D126–D130](adr/0103-mcp-telemetry.md) | How can we check service health without copying customer records? | [Projection](../apps/mcp/src/telemetry.ts) and [health report](../integrations/mcp/health/aggregate.mjs) |
+| [D131–D135](adr/0104-mcp-reads.md) | How can a host read across apps without exposing the action dispatcher? | [Gateway](../apps/mcp/src/gateway.ts), [SDK](../packages/sdk/src/mcp-reads.ts) and [tests](../apps/mcp/test/guarded-reads.test.ts) |
+| [D136–D140](adr/0105-mcp-registry.md) | Who can activate a product and choose how the gateway reaches it? | [Contract](../packages/contracts/src/mcp-definitions.ts), [staging command](../packages/conformance/src/mcp-stage.ts) and [runtime](../apps/mcp/src/routes.ts) |
+| [D141–D145](adr/0106-mcp-key-selection.md) | How can someone issue one restricted key without changing every linked client? | [Key creation](../apps/accounts/src/access-keys.ts) and [migration](../apps/accounts/migrations/0023_mcp_key_selection.sql) |
+| [D146–D149](adr/0107-mcp-sparse.md) | How can a key or agent skip installations it cannot reach? | [SQL and live evaluation](../apps/accounts/src/mcp-directory.ts), [measurements](testing/mcp-evidence.md#sparse-authorization) |
+| [D150–D153](adr/0108-mcp-key-activity.md) | How do concurrent uses keep the audit and key activity consistent? | [Issuer](../apps/accounts/src/mcp-identity.ts) and [compiled test](../e2e/test/mcp-load.test.ts) |
+| [D154–D158](adr/0109-mcp-read-list.md) | How can someone prepare a minimal list across applications? | [Read list](specs/mcp-permissions.md#prepare-a-read-list) and [contract](../packages/contracts/src/mcp-read-list.ts) |
+| [D159–D162](adr/0110-mcp-runtime.md) | When can a warm gateway be reused? | [Deployment](../apps/mcp/src/deployment.ts) and [binding tests](../apps/mcp/test/deployment.test.ts) |
+| [D163–D167](adr/0111-mcp-authority-snapshot.md) | How are identity and limits read together? | [Live rules](../apps/accounts/src/mcp-boundaries.ts) and [statement checks](../apps/accounts/test/mcp.test.ts) |
+| [D168–D171](adr/0112-mcp-package-verification.md) | How can an operator verify a client ZIP without opening it? | [Offline verifier](../integrations/mcp/verify.py) and [steps](../integrations/mcp/README.md#verify-before-installing) |
+| [D172–D176](adr/0113-mcp-read-bindings.md) | Bind reviewed reads to the existing product service | [SDK and CI](specs/mcp-product-guide.md#bind-a-reviewed-read) |
+| [D177–D181](adr/0114-mcp-product-upgrades.md) | Check previous release and prepare an upgrade | [Product review](specs/mcp-product-guide.md#upgrade-an-existing-product) |
+| [D182–D185](adr/0115-mcp-declarations.md) | Reuse byte-identical first-party declarations | [Cache checks](../apps/accounts/test/mcp-declarations.test.ts) |
+| [D186–D191](adr/0116-mcp-exchange-snapshot.md) | Verify named products and live account state together | [Authority model](../specs/tla/McpAuthority.tla) |
+| [D192–D196](adr/0117-mcp-revision-receipts.md) | How can a reviewer match a private settings file to a committed revision? | [File and edit](../apps/accounts/src/mcp-boundaries.ts), [audit upgrade](../apps/accounts/migrations/0025_mcp_revision_receipts.sql) and [tests](../apps/accounts/test/mcp-receipts.test.ts) |
+| [D197–D201](adr/0118-mcp-native-pages.md) | How much of the directory must the expanded client list on each page? | [Ordering and scheduling](../apps/mcp/src/native-page.ts), [finite checks](../apps/mcp/test/native-page.test.ts) and [request counts](testing/mcp-evidence.md#native-tool-pages) |
+| [D202–D206](adr/0119-mcp-permission-comparison.md) | Did a permission change potentially allow more, even at the same tool count? | [Comparator](../packages/contracts/src/mcp-comparison.ts) · [Receipt check](../packages/conformance/src/mcp-receipts.ts) |
+| [D207–D211](adr/0120-mcp-database-checks.md) | Do the actual database definitions and migration ledgers match the release? | [Verifier](../integrations/mcp/schema_check.py) · [Runbook](runbooks/mcp.md#database-comparison) |
+| [D212–D216](adr/0121-mcp-directory-views.md) | Which payloads and product listings can a filtered search omit? | [Projection](../packages/contracts/src/mcp-directory.ts) · [Measurements](testing/mcp-evidence.md#directory-views) |
+| [D217–D220](adr/0122-mcp-directory-workspace.md) | How is each directory response matched to the verified workspace? | [Reader](../apps/mcp/src/accounts.ts) · [Integration](../e2e/test/mcp-products.test.ts) |
+| [D221–D225](adr/0123-mcp-pilot-reads.md) | How can a product owner check an actual read and a live refusal locally? | [Fixture](../packages/conformance/src/mcp-reads.ts) · [Guide](specs/mcp-product-guide.md#test-a-signed-read-and-revocation) |
+| [D226–D230](adr/0124-mcp-agent-resources.md) | How can a host use the agent guides without installing a plugin? | [Wire contract](specs/mcp-gateway.md#agent-guides-and-prompts) · [Tests](../apps/mcp/test/guidance.test.ts) |
+| [D231–D235](adr/0125-mcp-current-access.md) | What do a connection’s current limits allow across every level? | [Projection](../apps/accounts/src/mcp-effective.ts) · [Controls](specs/mcp-permissions.md#check-current-access) |
+| [D236–D240](adr/0126-mcp-skill-extension.md) | How can hosts select and verify a remote skill? | [Official clients](../e2e/test/mcp-sdk.test.ts) |
+| [D241–D245](adr/0127-mcp-search-view.md) | Can a user compare tools directly in a supported chat host? | [Search view](specs/mcp-gateway.md#optional-search-view) |
+| [D246–D250](adr/0128-mcp-graph-bindings.md) | What can a gateway graph credential read? | [Signed HTTP flow](../e2e/test/mcp-graph.test.ts) |
+| [D251–D256](adr/0129-mcp-graph-permissions.md) | Which graph reads can each connection perform? | [Selection checks](../packages/contracts/test/mcp-graph-limits.test.ts) |
+| [D257–D262](adr/0130-mcp-consent.md) | Which permissions does the host receive at sign-in? | [Grant checks](../apps/accounts/test/mcp-consent.test.ts) |
+| [D263–D270](adr/0131-mcp-sender-proofs.md) | How can a workspace require proof-bound OAuth? | [Proof checks](../e2e/test/mcp-dpop.test.ts) |
+| [D271–D277](adr/0132-mcp-oauth-hosts.md) | How does a host register, sign in, renew and disconnect? | [SDK and desktop sign-in](../e2e/test/mcp-oauth-client.test.ts) |
+| [D278–D282](adr/0133-mcp-key-comparison.md) | When can Accounts combine a live check and the audit write? | [Key histories](../apps/accounts/test/mcp-key-recheck.test.ts) |
+| [D283–D290](adr/0134-mcp-product-audience.md) | Which operations can each verified role discover and use? | [Signed product discovery](../e2e/test/mcp-discovery.test.ts) |
+| [D291–D296](adr/0135-mcp-product-guides.md) | How does a host load just the guides its operator reviewed? | [Client guide checks](../packages/sdk/test/mcp-client.test.ts) |
+| [D297–D300](adr/0136-mcp-proposal-check.md) | How can CI reproduce a reviewed addition or upgrade? | [Promotion check](../packages/conformance/test/mcp-stage.test.ts) |
+| [D301–D304](adr/0137-mcp-scope-coverage.md) | What else could the combined scopes cover? | [Coverage checks](../integrations/mcp/test/coverage.test.mjs) |
+| [D305–D310](adr/0138-mcp-public-key.md) | How does Accounts confirm an issuer key on a warm request? | [Private Worker comparison](../e2e/test/mcp-public-load.test.ts) |
+| [D311–D316](adr/0139-mcp-command-stores.md) | How do products protect writes on D1, PostgreSQL and Convex? | [Storage checks](testing/mcp-evidence.md#product-command-stores) |
+| [D317–D322](adr/0140-mcp-python-products.md) | How can a Python service offer a reviewed read? | [Signed ASGI test](../e2e/test/mcp-python.test.ts) |
+| [D323–D326](adr/0141-mcp-key-redaction.md) | How do product output and diagnostics handle personal keys? | [Redaction tests](../packages/contracts/test/scrub.test.ts) |
+| [D327–D332](adr/0142-mcp-list-selection.md) | How does the product enforce an exact name selection when scopes overlap? | [Selection tests](../packages/contracts/test/mcp-list-selection.test.ts) and [product evidence](testing/mcp-evidence.md#signed-product-list-selection) |
+| [D333–D337](adr/0143-mcp-discovery-work.md) | How can Accounts authorize six products without repeating signing lookups or audit statements? | [Issuer counts](testing/mcp-evidence.md#grouped-discovery-at-the-issuer) and [storage](../apps/accounts/src/audit.ts) |
+| [D338–D347](adr/0144-mcp-guide-releases.md) | How can teams package a new guide and verify that it matches the release? | [Product workflow](specs/mcp-product-guide.md#optional-product-instructions) and [guide evidence](testing/mcp-evidence.md#product-guide-reproduction) |
+
+## Limits that affect a rollout
+
+- A globally reachable Worker still depends on the location and availability of the issuer, Durable Objects, D1, Govern and the product. The measurements in this repository are local. Establish production objectives on a controlled deployment.
+- The platform rechecks access before signing an operation. A signed in-flight action can finish after revocation. Cancel or contain it at the product or provider when required.
+- Preventing a second dispatch under a key does not prove that a provider committed the first. User-visible reconciliation is part of the protocol.
+- Dynamic metadata can be temporarily stale. A live product check is required at execution. Ordinary search ranks one directory window at a time. [SDK search](specs/mcp-gateway.md#ranked-search-across-windows) merges the observed windows under a request budget. Both can encounter a changing catalog.
+- The graph has its own workspace-wide visibility. Disable it when a connection must see only selected product records.
+- Public DNS validation and network connection are separate. Prefer service bindings. Enforce external destination policy at the network boundary before admitting public routes.

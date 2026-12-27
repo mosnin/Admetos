@@ -1,3 +1,4 @@
+import { pruneMcpCommands } from "@admetos/sdk/mcp";
 import { ADMETOS_ISSUER, CONNECTIONS_APP, CONNECTIONS_AUDIENCE } from "@admetos/contracts";
 import { admetosVerifier, appAudience, verifyAgentToken } from "@admetos/sdk/auth";
 import { flushSpans, tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans";
@@ -129,14 +130,25 @@ async function directFor(env: Env): Promise<DirectDeps> {
   return { connectors, sealer: seal };
 }
 
+// Keep short-lived schema caches scoped to the provider configuration.
+const providers = new WeakMap<Env, ReturnType<typeof composioProvider>>();
+function providerFor(env: Env) {
+  if (!env.COMPOSIO_API_KEY) return null;
+  let provider = providers.get(env);
+  if (!provider) {
+    provider = composioProvider({ apiKey: env.COMPOSIO_API_KEY, ...(env.COMPOSIO_BASE_URL ? { baseUrl: env.COMPOSIO_BASE_URL } : {}),
+      authConfigs: authConfigs(env.COMPOSIO_AUTH_CONFIGS), fetch: outbound });
+    providers.set(env, provider);
+  }
+  return provider;
+}
+
 function coreFor(env: Env, direct?: DirectDeps): Core {
   const issuer = env.ISSUER || ADMETOS_ISSUER;
   const client = env.CONNECTIONS_CLIENT_ID && env.CONNECTIONS_CLIENT_SECRET ? { clientId: env.CONNECTIONS_CLIENT_ID, clientSecret: env.CONNECTIONS_CLIENT_SECRET } : null;
   return {
     db: env.DB,
-    provider: env.COMPOSIO_API_KEY
-      ? composioProvider({ apiKey: env.COMPOSIO_API_KEY, ...(env.COMPOSIO_BASE_URL ? { baseUrl: env.COMPOSIO_BASE_URL } : {}), authConfigs: authConfigs(env.COMPOSIO_AUTH_CONFIGS), fetch: outbound })
-      : null,
+    provider: providerFor(env),
     wallet: client && env.BILLING_URL ? httpWallet({ issuer, ...client, billingUrl: env.BILLING_URL, fetch: outbound }) : null,
     ...(direct ? { direct } : {}),
     // What no tool answer may carry (ADR 0075): the service's own keys and app secrets.
@@ -175,8 +187,8 @@ const handle = withTrace("connections", async (request: Request, env: Env, ctx: 
   const app = createApp({
     core: coreFor(env, await directFor(env)),
     verify: (t) => v.service.verifyAccessToken(t),
-    verifyPerson: (t) => v.person.verifyAccessToken(t),
-    verifyAgent: (t) => verifyAgentToken(t, { issuer: v.issuer, audience: appAudience(CONNECTIONS_APP) }),
+    verifyPerson: (t, mcpRequest) => v.person.verifyAccessToken(t, [], mcpRequest),
+    verifyAgent: (t, mcpRequest) => verifyAgentToken(t, { mcpRequest, issuer: v.issuer, audience: appAudience(CONNECTIONS_APP) }),
     manifest: connectionsManifest(env.PUBLIC_URL),
     publicUrl: env.PUBLIC_URL,
     limiter: limiterFor(env),
@@ -194,6 +206,8 @@ function scheduled(env: Env): Promise<void> {
   return inTrace(
     "connections",
     async () => {
+      // One indexed batch. Maintenance failure must not block domain work.
+      await pruneMcpCommands(env.DB).catch(() => log.warn("MCP command cleanup failed", { event: "mcp.retention_failed" }));
       const core = coreFor(env, await directFor(env));
       const expired = await expirePending(core);
       const removed = await removeRevoked(core);

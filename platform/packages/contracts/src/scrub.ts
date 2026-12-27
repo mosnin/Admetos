@@ -1,4 +1,4 @@
-import { CREDENTIAL_PREFIXES } from "./tokens.js";
+import { CREDENTIAL_PREFIXES, MCP_ACCESS_KEY_PREFIX, MCP_ACCESS_KEY_LENGTH } from "./tokens.js";
 
 /**
  * Scrubbing what leaves through an agent's output (ADR 0075). One pure
@@ -176,6 +176,23 @@ export function knownSecrets(values: Iterable<string | null | undefined>): Known
 
 /** Escape a literal for a RegExp. */
 const literal = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// The actual personal key format does not require digits. Even a tool
+// that issues its own product credentials must not return a gateway key.
+const PERSONAL_KEY = literal(MCP_ACCESS_KEY_PREFIX) + "[a-z0-9]{" + MCP_ACCESS_KEY_LENGTH + "}";
+const ANY_PERSONAL_KEY = new RegExp(PERSONAL_KEY, "i");
+const ALL_PERSONAL_KEYS = new RegExp(PERSONAL_KEY, "gi");
+
+export function containsMcpAccessKey(text: string): boolean {
+  return text.length >= MCP_ACCESS_KEY_PREFIX.length + MCP_ACCESS_KEY_LENGTH && ANY_PERSONAL_KEY.test(text);
+}
+
+export function scrubMcpAccessKeys(text: string): Scrubbed<string> {
+  if (!containsMcpAccessKey(text)) return { value: text, count: 0 };
+  let count = 0;
+  const value = text.replace(ALL_PERSONAL_KEYS, () => { count++; return SCRUBBED; });
+  return { value, count };
+}
+
 // A credential prefix at the start of a token, then at least 16 token characters. The body must hold a digit
 // (checked in the replacer): random credentials do, and identifiers such as `ds_config_value` do not.
 const PREFIXED = new RegExp(
@@ -267,7 +284,7 @@ export interface Scrubbed<T> {
 const TOKEN_CHAR = /[A-Za-z0-9._~+/=-]/;
 
 /** Scrub at most `limit` characters of `text`. `cut` says whether anything past the limit was dropped. */
-function scrubWithin(text: string, secrets: KnownSecrets, limit: number): { text: string; count: number; cut: boolean } {
+function scrubWithin(text: string, secrets: KnownSecrets, limit: number, allowMinted = false): { text: string; count: number; cut: boolean } {
   const cut = text.length > limit;
   const a = cut ? known(text.slice(0, limit + secrets.reach), secrets, limit) : known(text, secrets);
   let head = a.text;
@@ -278,8 +295,10 @@ function scrubWithin(text: string, secrets: KnownSecrets, limit: number): { text
     while (end > 0 && TOKEN_CHAR.test(head[end - 1]!)) end--;
     head = head.slice(0, end);
   }
-  const b = shapes(head);
-  return { text: b.text, count: a.count + b.count, cut };
+  const keys = scrubMcpAccessKeys(head);
+  if (allowMinted) return { text: keys.value, count: a.count + keys.count, cut };
+  const b = shapes(keys.value);
+  return { text: b.text, count: a.count + keys.count + b.count, cut };
 }
 
 /** Scrub one string: known values first (so their encoded forms are found whole), then credential shapes. */
@@ -295,6 +314,17 @@ export function scrubText(text: string, secrets: KnownSecrets = NONE): Scrubbed<
  * itself when nothing changed.
  */
 export function scrubJson<T>(value: T, secrets: KnownSecrets = NONE): Scrubbed<T> {
+  return scrubTree(value, secrets, false, false);
+}
+
+/** Tool output may contain user-controlled object keys. Drop fields whose
+ * key contains a secret. An explicitly approved credential issuer may
+ * return new credentials, never the credentials used to invoke it. */
+export function scrubToolOutput<T>(value: T, secrets: KnownSecrets, allowMinted = false): Scrubbed<T> {
+  return scrubTree(value, secrets, true, allowMinted);
+}
+
+function scrubTree<T>(value: T, secrets: KnownSecrets, keys: boolean, allowMinted: boolean): Scrubbed<T> {
   let budget = SCRUB_MAX_INPUT;
   let count = 0;
   const walk = (v: unknown, depth: number): unknown => {
@@ -303,7 +333,7 @@ export function scrubJson<T>(value: T, secrets: KnownSecrets = NONE): Scrubbed<T
         count++;
         return SCRUB_TRUNCATED;
       }
-      const r = scrubWithin(v, secrets, budget);
+      const r = scrubWithin(v, secrets, budget, allowMinted);
       budget -= Math.min(v.length, budget);
       count += r.count + (r.cut ? 1 : 0);
       if (r.cut) return r.text + SCRUB_TRUNCATED;
@@ -326,6 +356,15 @@ export function scrubJson<T>(value: T, secrets: KnownSecrets = NONE): Scrubbed<T
     let changed = false;
     const out: Record<string, unknown> = {};
     for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+      if (keys) {
+        const key = scrubWithin(k, secrets, budget);
+        budget -= Math.min(budget, k.length);
+        if (key.count || key.cut) {
+          count += key.count + (key.cut ? 1 : 0);
+          changed = true;
+          continue;
+        }
+      }
       const y = walk(x, depth + 1);
       if (y !== x) changed = true;
       // An own `__proto__` key (JSON.parse makes one) stays an own property: assignment would call the setter.

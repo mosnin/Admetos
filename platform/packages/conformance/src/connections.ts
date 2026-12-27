@@ -47,6 +47,9 @@ export interface FakeConnectionsProvider extends ConnectionsProvider {
 const KNOWN_ARGUMENTS: Record<string, string[]> = {
   GMAIL_MOVE_TO_TRASH: ["message_id"],
   GMAIL_UNTRASH_MESSAGE: ["message_id"],
+  LINEAR_CREATE_LINEAR_ISSUE: ["title"],
+  EXA_SEARCH: ["query"],
+  GITHUB_LIST_REPOSITORY_ISSUES: ["owner", "repo"],
 };
 
 function schemaFor(slug: string): Record<string, unknown> {

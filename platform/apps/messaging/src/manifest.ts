@@ -37,7 +37,7 @@ export function messagingManifest(publicUrl: string): Record<string, unknown> {
       // What the install grants. The service reads them through a pull consumer, so the endpoint never receives a push.
       subscribes: [{ filter: GOVERN_APPROVAL_FILTER, endpoint: `${base}/v1/events` }],
     },
-    mcp: { url: `${base}/mcp`, tools: messagingToolDeclarations() },
+    mcp: { protocolVersion: "2026-07-28", url: `${base}/mcp`, tools: messagingToolDeclarations() },
     categories: ["communication"],
   };
 }

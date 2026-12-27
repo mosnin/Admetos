@@ -1,30 +1,147 @@
 # MCP gateway
 
-One MCP address per org: `https://mcp.admetos.org/<org slug>`. Every app installed in the org that declares `mcp.url` contributes its tools; people and agents sign in once, at Accounts. Decision and reasons: ADR 0012. Code: `apps/mcp` (the gateway), `apps/accounts/src/mcp.ts` (registration, catalog, token exchange). Constants: `@admetos/contracts` `mcp.ts`.
+The default address is `https://mcp.admetos.org/<org slug>`. People and agents sign in at Accounts. A product needs an active, reviewed installation and an enabled route. Every list and action is scoped to a workspace. See the [architecture and decision index](../mcp.md), [permissions](mcp-permissions.md), [product inventory](mcp-products.md) and [operator runbook](../runbooks/mcp.md).
+
+This document describes the enterprise Worker in `apps/mcp`. The Accounts implementation is in `apps/accounts/src/mcp.ts`. Public types live in `@admetos/contracts`. The explicit development profile exists for local compatibility testing. Covering the enterprise requirements on an old gateway requires migration.
+
+## A shared hostname
+
+A deployment can keep a dedicated host or publish the gateway under a fixed path. Set Accounts’ `MCP_ORIGIN` and the gateway’s `PUBLIC_ORIGIN` to the same absolute HTTPS base. Accounts’ `ISSUER` remains unchanged. Use the base in setup, in any copied server URL, and for authorization and refresh. The routes below assume the dedicated host.
+
+For example, to use `https://admetos.si/mcp/workspaces`, preserve both prefixes when routing to the MCP Worker.
+
+| Route | Purpose |
+|---|---|
+| `/mcp/workspaces/*` | Organization calls, `/all` and approval lookups |
+| `/.well-known/oauth-protected-resource/mcp/workspaces/*` | OAuth discovery on the origin, with the full path |
+
+Leave `/mcp`, `/mcp/apps`, `/mcp/apps/poggle` and Accounts routes on their current owners. Routing the entire `/mcp/*` prefix would intercept the app catalog. A workspace address ends in one slug and optionally `/all`. The path of a sibling product grants no gateway audience. On the shared host, the bare base does not select a workspace.
+
+Before cutting over, register the gateway client, configure its confidential exchange, verify its bindings to Accounts, Govern, meters and Events, then check the discovery response and the unauthenticated challenge for both addresses. The resource must include the exact base, slug and mode. Check a scoped sign-in, refresh, catalog, held call and its approval link in one test workspace. Recheck personal MCP and the catalog independently. To roll back, restore both base values together with the two previous route assignments.
 
 ## Address and discovery
 
 | Request | Answer |
 |---|---|
-| `POST /<slug>` | Streamable HTTP MCP, JSON-RPC 2.0, answered with `application/json`. Lists the nine core tools (see Tools) |
+| `POST /<slug>` | Streamable HTTP MCP, JSON-RPC 2.0, answered with `application/json`. Lists the ten core tools (see Tools) |
 | `POST /<slug>/all` | The same, listing every federated tool as well, paginated (see Tools) |
 | `GET /<slug>` | 405 (no server-initiated stream in v1) |
 | `GET /.well-known/oauth-protected-resource/<slug>[/all]` | RFC 9728 metadata: `resource` = the address, `authorization_servers` = [Accounts' issuer], `scopes_supported` = `MCP_CLIENT_SCOPES`, `bearer_methods_supported` = `["header"]` |
-| `OPTIONS` any of the above | `204`, a CORS preflight answer for the asking origin (ADR 0058) |
+| `OPTIONS` for those routes | `204` for admitted origins. A disallowed origin gets `403` in enterprise mode. |
 
 Without a bearer token the gateway answers `401` with `WWW-Authenticate: Bearer resource_metadata="https://mcp.admetos.org/.well-known/oauth-protected-resource/<slug>", scope="…"`. A token that fails verification gets `401` with `error="invalid_token"`; a valid token for another org gets `403`.
 
-Methods: `initialize`, `ping`, `tools/list`, `tools/call`. Notifications get `202`. Batches are refused (`-32600`), anything else is `-32601`. The gateway keeps no session.
+The gateway accepts a single JSON-RPC 2.0 message, a JSON content type and bearer authentication. Replies are JSON. Valid notifications receive `202`. Batches are refused. The gateway retains no client session.
 
-**Browsers and clients (ADR 0058).** A request with an `Origin` header that is not an http or https origin (`null`, a path, another scheme; `acceptableOrigin`) is refused with `403` before the token is read. Any web origin may call: every answer to one carries `Access-Control-Allow-Origin` with that origin, `Vary: Origin` and `Access-Control-Expose-Headers: www-authenticate, mcp-session-id, mcp-protocol-version`, and never `Access-Control-Allow-Credentials`, because a call is authorized by its bearer token alone and the gateway reads no cookie. `initialize` speaks `MCP_PROTOCOL_VERSIONS` (2025-11-25, 2025-06-18, 2025-03-26) and answers the version asked for when it is one of them. A request whose `MCP-Protocol-Version` header names any other version gets `400` with `-32600` and a message naming the versions and `initialize`: deliberately not the handshake-free revision's `-32022`, so a client of that revision falls back to `initialize`. Accounts answers CORS the same way (any web origin, no credentials) on its two discovery documents, `/.well-known/jwks.json`, `/oauth2/register`, `/oauth2/token` and `/oauth2/revoke`, and on nothing that reads a cookie. Which clients this has been checked against, and how: `CLIENT_PROFILES` in the conformance kit and `e2e/test/mcp-clients.test.ts`.
+| Wire revision | Request and result |
+| --- | --- |
+| `2026-07-28` | Send `MCP-Protocol-Version`, `Mcp-Method` and, for a tool call, `Mcp-Name`. Repeat the version in `params._meta["io.modelcontextprotocol/protocolVersion"]` and include the object `io.modelcontextprotocol/clientCapabilities`. Use `server/discover`, `tools/list` or `tools/call` directly. Complete responses include server info and `resultType: "complete"`. Discovery and listing advertise `ttlMs: 0` and `cacheScope: "private"`. |
+| `2025-11-25`, `2025-06-18`, `2025-03-26` | Use `initialize`, initialized notification, `ping`, `tools/list` and `tools/call`. Omitting the protocol header and version metadata selects this compatibility path. |
+
+Routing/body disagreement returns `-32020`. Unsupported explicit protocol versions return `-32022` with supported versions. Unknown methods return `-32601` and modern requests get HTTP 404. Use `@admetos/sdk/mcp-client` to build the modern envelope. Never switch transports to retry a mutation. The server offers tools only. There is no general endpoint for arbitrary URLs, shell commands, prompts or code execution.
+
+Example body for a read-only modern request with `Mcp-Method: tools/call` and `Mcp-Name: admetos_search`
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "admetos_search",
+    "arguments": { "app": "drive", "query": "list files", "effect": "read", "limit": 5 },
+    "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {},
+      "com.admetos/accept-credential": false
+    }
+  }
+}
+```
+
+**Browser requests.** The enterprise default accepts server-side requests without `Origin`. Direct browsers require an exact origin from `MCP_BROWSER_ORIGINS`, a JSON array of at most 128 canonical HTTPS origins. An empty array disables direct browser access. A nonmatching origin, `null` or malformed origin receives 403 before bearer authentication. The development profile retains the ADR 0058 behavior for valid HTTP(S) origins unless a list is configured. For an accepted browser origin the gateway varies by `Origin` and exposes the challenge, session, version and receipt headers. It never enables credentialed cookies. Origin validation is separate from OAuth client and callback admission. Accounts uses its own CORS rules for public discovery, keys and OAuth endpoints. See [client verification](../testing/mcp.md).
+
+## Agent guides and prompts
+
+Both workspace addresses advertise tools, resources and prompts. These extra methods contain only [reviewed static guidance](../adr/0124-mcp-agent-resources.md). The five shared guides, eight optional product guides and three prompts are available to authenticated callers regardless of product visibility. Reading them does not grant access. A host can continue using the ten core tools alone.
+
+| Method | Caller supplies | Response |
+| --- | --- | --- |
+| `resources/list` | No cursor | Five names, titles, MIME types, descriptions, UTF-8 sizes and exact URIs |
+| `resources/read` | One listed `uri` or an exact reviewed product-guide URI | One `text/markdown` document with the corresponding agent skill |
+| `resources/templates/list` | No cursor | One template for approved product instructions, `admetos://products/admetos-app-{app}/SKILL.md` |
+| `prompts/list` | No cursor | `admetos-inventory`, `admetos-plan` and `admetos-reconcile` |
+| `prompts/get` | One listed `name`, no arguments or an empty object | One fixed user-role text message for the host to present |
+
+A modern request uses the same version and capability metadata as a tool request. Set `Mcp-Method` to the method and `Mcp-Name` to the exact URI for `resources/read` or the prompt name for `prompts/get`. An example URI is `admetos://skills/admetos-discover/SKILL.md`. No URI is dereferenced. Current clients receive `-32602` for unknown resources or invalid parameters, while initialize-era clients receive `-32002` for an absent resource. Mismatched routing fields receive `-32020`. Resource reads and list responses carry `cacheScope: "private"` and `ttlMs: 0` on the modern protocol.
+
+The gateway does not subscribe to changes or expose product records through resources. A user may choose a prompt explicitly. Fetching a prompt neither executes it nor substitutes for user authorization. Check later tool requests independently.
+
+### Skills over MCP
+
+Both stateless addresses advertise `capabilities.extensions["io.modelcontextprotocol/skills"]` in `server/discover`. The [published Beta specification](https://github.com/modelcontextprotocol/ext-skills/blob/1556add740cef9fb4322ee084f6ecaa4574fdece/specification/beta/skills.mdx) applies to `2026-07-28`. These calls require authentication and the same request metadata as other methods.
+
+| Method | Parameters in addition to `_meta` | What the host receives |
+| --- | --- | --- |
+| `skills/list` | None | One page with five entries. Each has `uri`, `frontmatter` (name and description), and one file in `resources`. |
+| `skills/get` | An exact shared skill `uri` from the listing | The same entry in `skill`. No file content. |
+| `resources/read` | The entry's exact `uri` | The UTF-8 text, including its front matter. |
+
+Supply `Mcp-Method` on each request. Only the file read uses `Mcp-Name` in this sequence. The two skill metadata responses are complete, private and have `ttlMs: 0`. A new cursor, an unknown URI or an extra parameter is invalid. The server offers no directory reads, dynamic skills or engineering instructions through this interface. Older protocol versions still have the Markdown resources above. See [0126](../adr/0126-mcp-skill-extension.md).
+
+**Host responsibilities**
+
+1. Show the originating server, workspace and skill before loading it. Hold the entry the user approved, bound to the server and exact URI. Avoid loading both plugin and server copies of the same guide.
+2. Fetch the Markdown only when needed. Verify the raw UTF-8 byte count and `sha256:<64 lowercase hexadecimal digits>` against the held file. Check the parsed YAML against the entry’s front matter. The [TypeScript client tests](../../e2e/test/mcp-sdk.test.ts) exercise the official `SkillsClient` over HTTP and stdio.
+3. Keep the entry while the skill is in context. Reject mismatches and unlisted files. If the file changed, refresh its metadata, show the change and obtain fresh approval. Never silently accept a different digest after a failed verification.
+4. A skill remains lower priority than the user's policy. Reading it alone does not activate it. Neither the digest nor activation grants tool or filesystem access. A trusted server, reviewed release, limited account and ordinary approvals are still required.
+
+### Optional search view
+
+In a host that renders [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview), `admetos_search` can open a directory. A person can filter the current results by text and effect, compare the exact names and open a row to inspect inputs. With `includeSchemas: true`, the view can also show required scopes and handling instructions for some sensitive operations. These are the same data available to the host. **Previous** and **Next** move within that response. Ask the agent to follow `nextCursor` for a further search. No control in the directory runs a tool.
+
+`MCP_SEARCH_VIEW` controls the gateway's display policy.
+
+| Setting | When the gateway offers the view |
+| --- | --- |
+| `off` | Never. The UI resource is unavailable. Text and structured data remain available. |
+| `supported` | Only stateless clients declaring `extensions["io.modelcontextprotocol/ui"].mimeTypes` with `text/html;profile=mcp-app` in their request capabilities. Default when omitted. |
+| `compatible` | As above, plus a static hint for older protocol requests. Selected in Wrangler. An older host can ignore this optional metadata. |
+| `chatgpt` | As for `compatible`, with `_meta.ui.domain` set to the configured HTTPS gateway origin, excluding the path. Use a dedicated deployment on an origin registered for this purpose. |
+
+On `tools/list`, a compatible host reads `_meta.ui.resourceUri` from `admetos_search`. It must fetch that exact `ui://admetos/search-….html` URI through `resources/read` on the same server. The authenticated resource is omitted from `resources/list`. The full tool listing uses model-only visibility while offering the view. No product can add its own template or create a new UI resource. Rendering is optional. UI visibility is not an authorization mechanism.
+
+The host must isolate the resource in a sandbox and respect the empty connection, frame and resource allowlists. The view requests no host tools, account data, links, clipboard, filesystem, device permissions or storage. Expired permissions always require a fresh check at use, even if the conversation still contains an older result. See [0127](../adr/0127-mcp-search-view.md) for the protocol boundaries and rollout checks.
+
+### Approved product guides
+
+The template exposes [eight fixed product guides](../../integrations/mcp/README.md#product-guides). Replace `{app}` with one listed product ID, for example `admetos://products/admetos-app-drive/SKILL.md`. The final directory must match the file's skill name. Resolve a product guide with `resources/read`. It is intentionally absent from `skills/list`, `skills/get` and `resources/list`. A resource reader gets documentation without a grant. The template never queries installation state.
+
+Hosts can authorize a file from the complete kit's `http/guides.json` after reviewing that release, its source and the workspace server. The index has `version: 1`, `server` and `skills`. Each entry uses the one-file skill manifest. Keep a protected copy of only the approved entries. Do not trust a release digest obtained from the document being checked. The [decision](../adr/0135-mcp-product-guides.md) records the limits.
+
+```ts
+import { createGatewayClient, type GatewayGuide } from "@admetos/sdk/mcp-client";
+
+// The host chooses the configured workspace independently of the release.
+export async function readApprovedGuide(
+  url: string, approved: GatewayGuide, token: string, signal: AbortSignal
+) {
+  const gateway = createGatewayClient({ url, client: { name: "workspace-desk", version: "1" } });
+  return gateway.readGuide({ token, signal, approved });
+}
+```
+
+Pass `{server: reviewedIndex.server, skill: selectedEntry}` as `approved`. The OAuth connection offers the same method with only `approved` and `signal`. The SDK compares the complete workspace URL including `/all`, reads exactly one file, verifies URI, name, description, size and digest and returns just `uri`, `name`, `digest` and `text`. It executes no content. A changed file needs an independent review. Hosts using the official `SkillsClient` can verify a held one-file entry with `skills.read(selectedEntry)` after checking the server separately.
 
 ## Gateway tokens
 
-`aud` = `urn:admetos:mcp` (`MCP_AUDIENCE`). Never an app's audience; no app accepts one (conformance check `mcp.gateway-token-refused`).
+Require `urn:admetos:mcp` (`MCP_AUDIENCE`). An OpenID token may also name the exact issuer + `/oauth2/userinfo` endpoint. Reject every other audience combination. Products refuse gateway tokens (`mcp.gateway-token-refused`).
 
-**People.** The MCP client registers at `POST /oauth2/register` (RFC 7591, advertised as `registration_endpoint`). Accounts keeps only `client_name` (default "MCP client", at most 100 characters) and `redirect_uris` (1 to 10) and forces the rest: public client (`token_endpoint_auth_method: none`), `authorization_code` and `refresh_token` grants, linked to `MCP_AUDIENCE` alone, scopes `MCP_CLIENT_SCOPES`, never first party. At most 20 registrations an hour per IP. The client then runs the code flow with PKCE S256 and `resource=https://mcp.admetos.org/<slug>`: Accounts maps the resource to `MCP_AUDIENCE` and the slug to `org_hint`. The consent page names the client and the host it returns to. A self-registered client is never drawn as an app on Admetos, and a name that reads as Admetos, an app on Admetos or a registered first-party client (compared case-, width- and punctuation-blind) is shown as "MCP client". A refresh keeps the gateway audience; an MCP client can ask for no other.
+**People.** The MCP client registers at `POST /oauth2/register` (RFC 7591, advertised as `registration_endpoint`). Accounts keeps `client_name` (default "MCP client", at most 100 characters), `redirect_uris` (1 to 10) and the optional boolean `dpop_bound_access_tokens`. The registration is a public client (`token_endpoint_auth_method: none`), `authorization_code` and `refresh_token` grants, linked to `MCP_AUDIENCE` alone, scopes `MCP_CLIENT_SCOPES`, never first party. At most 20 registrations an hour per IP. The client then runs the code flow with PKCE S256 and `resource=https://mcp.admetos.org/<slug>`: Accounts maps the resource to `MCP_AUDIENCE` and the slug to `org_hint`. The consent page names the client and the host it returns to. A self-registered client is never drawn as an app on Admetos, and a name that reads as Admetos, an app on Admetos or a registered first-party client (compared case-, width- and punctuation-blind) is shown as "MCP client". A refresh keeps the gateway audience; an MCP client can ask for no other.
 
-**People, by a metadata document (ADR 0058).** A client may instead use an https URL with a path as its `client_id` (advertised as `client_id_metadata_document_supported`). Accounts fetches it through the guarded fetch (https, public addresses, no redirects), within 5 seconds and 5 KB, caches it by ETag for its `max-age` (5 minutes to a day, an hour without one) and revalidates with `If-None-Match`. The document's `client_id` must equal its URL; it may not ask for a secret; Accounts keeps `client_name` and 1 to 10 `redirect_uris` and forces the rest as for a registered client. A known client survives an unreadable document for a day after its last good read; a new one is `invalid_client`. Accounts advertises `authorization_response_iss_parameter_supported: true` and puts `iss` on every authorization response (RFC 9207), which is what gives ChatGPT its stable callback.
+[Scope selection](mcp-permissions.md#choose-oauth-permissions) is per person, public client and workspace. Each new public authorization carries an opaque `mcpGrant` in the gateway access token. Accounts checks it during directory reads and exchanges. A removal closes renewal of the earlier authorization, retires its refresh grants and permanently limits that authorization to continuously permitted scopes. The grant reference is never forwarded as product authority. Existing grants and the coordinated upgrade are covered by [ADR 0130](../adr/0130-mcp-consent.md).
+
+**People, by a metadata document (ADR 0058).** A client may instead use an https URL with a path as its `client_id` (advertised as `client_id_metadata_document_supported`). Accounts fetches it through the guarded fetch (https, public addresses, no redirects), within 5 seconds and 5 KB, caches it by ETag for its `max-age` (5 minutes to a day, an hour without one) and revalidates with `If-None-Match`. The document's `client_id` must equal its URL; it may not ask for a secret; Accounts keeps `client_name`, 1 to 10 `redirect_uris` and the optional sender-proof requirement. It applies the other registration rules above. A known client survives an unreadable document for a day after its last good read; a new one is `invalid_client`. Accounts advertises `authorization_response_iss_parameter_supported: true` and puts `iss` on every authorization response (RFC 9207), which is what gives ChatGPT its stable callback.
 
 **People, by an access key (ADR 0059).** For a client that takes only a pasted Authorization header (Grok). A person mints a key at `/mcp-keys` for one workspace, with scopes from `MCP_ACCESS_KEY_SCOPES` and an expiry of at most 90 days; the key (`amk_` and 40 base62 characters, `isMcpAccessKey`) is shown once and stored as its SHA-256. The gateway trades a bearer of that shape on every request at `/oauth2/token` with `grant_type=urn:admetos:params:oauth:grant-type:mcp-access-key&access_key=<key>`, authenticated as its own client, for a gateway token with `client_id` `admetos-access-key`, `key` the key's id, the key's scopes and at most five minutes, never past the key, and uses only that token from there. A key is refused once revoked, expired, when the person is no longer a member, or when the membership's version differs from the one it was minted at; the catalog and the exchange check the key again for such a token. Every trade is audited (`mcp_key.used`, `mcp_key.refused`).
 
@@ -32,9 +149,47 @@ Methods: `initialize`, `ping`, `tools/list`, `tools/call`. Notifications get `20
 
 **Agents.** Govern uses the agent grant (`specs/tokens.md`, "Agent tokens") with `resource=urn:admetos:mcp`. Every ADR 0011 check applies. Scopes: the union, over the org's installed apps, of each app's `auth.agents.scopes` ∩ its installation, narrowed by `scope`; nothing left is `invalid_scope`.
 
+**Scheduled access.** The [permission editor](mcp-permissions.md#set-an-end-time) can set an exclusive Unix second `expiresAt` on inherited or custom access. For a person take the minimum of workspace, person and identified client or key, for an agent the minimum of workspace and agent. Missing times impose no additional deadline. Reaching the deadline denies new catalog entries, product and graph grants. Accounts clips every signed grant to the minimum of this deadline, the subject expiry and the grant lifetime. Enforce strict expiry when accepting a product permit or graph grant. A clock crossing cannot cancel work already accepted. See [0085](../adr/0085-mcp-expiry.md).
+
+### OAuth sender proofs
+
+The enterprise profile advertises `dpop_signing_alg_values_supported: ["ES256"]` in protected resource and issuer metadata. A host using [RFC 9449](https://www.rfc-editor.org/rfc/rfc9449.html) should keep one P-256 signing key per connection.
+
+1. Register with `dpop_bound_access_tokens: true` via DCR or a client ID metadata document. Use S256, an unpredictable state and `dpop_jkt` equal to the public JWK thumbprint. Verify issuer, state and destination on return. A document cannot remove its proof requirement on rediscovery.
+2. POST the code and verifier to `/oauth2/token`. Add a new `DPoP` proof header signed with this key, with `typ=dpop+jwt`, `alg=ES256` and the public JWK. Set `htu` to the exact endpoint without query or fragment, `htm=POST`, `iat` to the current UTC second and `jti` to a fresh unpredictable ID. Use new proofs on refresh. Require token type `DPoP` and the same confirmation thumbprint.
+3. At the gateway send `Authorization: DPoP <access_token>` and a new `DPoP` header on every request. Bind `htu` to the public URL including its mount and exact path. Use `POST` for JSON-RPC or `GET` for the approval status address. Include `ath`, the unpadded base64url SHA-256 digest of the ASCII access token. Use the [SDK helper](../../packages/sdk/README.md#proof-bound-oauth) if the host controls transport. Preserve the public URL through the router.
+4. Reject proof ages over 60 seconds or clocks more than five seconds ahead. The gateway caps the proof at 8,192 characters. An invalid or reused proof gets 401. An unavailable replay store gets 503 subject to the outer rate limit. Never retry using Bearer. For any uncertain write, reconcile with the existing operation key before considering another attempt.
+
+A workspace can [require proof-bound registrations](mcp-permissions.md#require-oauth-sender-proofs). A proof sent voluntarily by a bearer-capable client cannot satisfy this policy. A proof on a Bearer request or a confirmation-bound token used as Bearer is refused. Agents, access keys and Admetos specialists have separate admission rules.
+
+The gateway alone uses the private `McpIssuer` entrypoint for the issuer JWKS, directory and token exchange. It passes `Admetos-Subject` on the private directory path and uses authenticated subject-token exchange for products and graph. Accounts checks the subject again. Neither public HTTP nor request headers enable this context. Never attach another client to this binding. [Decision, limitations and replay argument](../adr/0131-mcp-sender-proofs.md).
+
 ## Catalog
 
-`GET /mcp/apps` at Accounts, `Authorization: Bearer <gateway token>`. Answers `{ org: { id, slug, name }, apps: [{ id, name, mcp, scopes, tools }] }`: the org's active installations whose manifest declares `mcp.url`, with the scopes the caller's downstream token would carry (apps where that is nothing are left out, so an agent sees only apps that accept agents). `401 invalid_token` for anything but a live gateway token of a current member or active agent.
+The deployed enterprise gateway also requires [operator-reviewed tool definitions](../adr/0097-mcp-definitions.md) per active route. The cold listing path compares every received tool before caching or presentation. A mismatch rejects the entire product traversal. Each explicitly variable provider input must still pass the closed, bounded schema filter. All other fields remain pinned. A hit repeats current authority checks, using previously reviewed metadata for its cache lifetime. Product ACLs and endpoint checks continue on calls.
+
+The [scope prefilter](../adr/0107-mcp-sparse.md) skips impossible rows before decoding full policies. Only eligible apps can determine a public cursor.
+
+Accounts serves `GET /mcp/apps?access=1&page=1` with a gateway bearer. A response contains `org`, `accessVersion: 1`, `page: 1`, `apps` and an optional `next` slug. Supply it as `after`. The page flag selects a cursor protocol. It stays at 1 on every page. A page carries at most 24 eligible apps and 3 MiB of entries. For one app, use `/mcp/apps?access=1&app=drive` without the page flag. Each app has an id, display name, endpoint, effective scopes, optional protocol version and visible installed declarations. The catalog is private. An inactive subject gets `401 invalid_token`.
+
+Accounts filters current membership, OAuth consent or key state, agent grants, the installation and the [applicable permission levels](mcp-permissions.md). A compatibility reader omitting `access=1` cannot see restricted or typed products. An enterprise gateway refuses a missing or unexpected access version. Catalog visibility does not prove that a product currently accepts a record or even a particular tool.
+
+On a named lookup, Accounts reads the caller, every applicable limit, the installation and its registered client in [one snapshot](../adr/0116-mcp-exchange-snapshot.md). The broader paged directory is a discovery aid. Its pages can represent different moments. Only validated [declarations](../adr/0115-mcp-declarations.md) with matching current inputs are reusable. No account, workspace approval or grant is inferred from a cache hit.
+
+The enterprise gateway [checks both the organization ID and slug](../adr/0122-mcp-directory-workspace.md) from the authenticated principal against every directory envelope, including empty results and compact views. A missing or mismatched workspace ends the request with a generic `503`. The bearer alone selects the workspace. Request and response carry `Cache-Control: no-store`.
+
+On the private binding, Accounts can [confirm the public signing key](../adr/0138-mcp-public-key.md) in the primary statement that reads the principal. It still checks every signature. An unconfirmed key takes the current issuer path, including the issuer's rotation and immediate retirement rules. The public endpoint continues to read the live issuer publication.
+
+### Directory views
+
+An enterprise gateway with a reviewed route table may send `view=browse` or an exact effect (`read`, `write`, `destructive`, `external`) with `access=1&page=1`. This private issuer option selects a representation of the same authorized page. Unknown or repeated view values are rejected on this endpoint.
+
+- The projected response replaces `apps` with `projection: 1`, the requested `view` and ordered `entries`. All other paging rules apply. A single-field `{"id":"<app>"}` preserves an already-visible position that cannot contribute a result. Even a page of positions alone can have a valid `next`. No new unauthorized app IDs are included.
+- Browse rows contain only `id`, `name`, `mcp` and `protocolVersion` for current products with explicit tool access. The gateway still checks its own routing table and returns only `id` and `name`. Browse rows cannot be consumed by token exchange, tool discovery or execution.
+- A potential effect match returns the entire authorized catalog entry, including its other permitted tools. Token binding, cache isolation, validation of the live tool list and individual effect checks still apply. An outage at a product with no possible match does not make this search partial.
+- An older Accounts instance can ignore `view` and send a full page. A dense effect page also uses the original schema. The gateway handles both formats without retry. A projection with the wrong view, missing version, invalid entry, invalid order or wrong final cursor fails. Named lookups and native tool lists use the original representation.
+
+See [0121](../adr/0121-mcp-directory-views.md) for the rule and measured savings.
 
 ## Token exchange
 
@@ -43,9 +198,12 @@ POST /oauth2/token            (HTTP Basic: the gateway's web client id and secre
 grant_type=urn:ietf:params:oauth:grant-type:token-exchange
 &subject_token=<gateway token>&subject_token_type=urn:ietf:params:oauth:token-type:access_token
 &resource=urn:admetos:app:<id>[&scope=…]
+&admetos_mcp=<form-encoded JSON McpPermit>
 ```
 
-`resource=urn:admetos:events` instead asks for the gateway's graph token: the same client and subject checks, then `events:read` only, and only when the subject holds it (`invalid_scope` otherwise, or when `scope` asks for anything else). The token is `sub`, `client_id` and `app` `mcp`, `org` the subject's org with role `app`, `exp` no later than the subject's and at most 300 s.
+When a workspace, applicable [team](mcp-permissions.md#teams) or personal boundary requires an individual selection, Accounts returns no products and refuses product and graph delegation until the specific client, key or agent has a saved custom boundary. This includes already signed gateway tokens. Applying a stricter selection to an OAuth client covers all its sessions for that person and workspace. See the [enrollment rules](mcp-permissions.md#require-individual-selections).
+
+Graph reads request `resource=urn:admetos:mcp:graph` and a compact `admetos_mcp` JSON descriptor of at most 512 characters in field order `v` (1), `purpose` (`graph`), `tool` and `request`. Generate it with `JSON.stringify(await mcpGraphPermit(read))`. The last field hashes the canonical JSON array `["admetos.graph/v1",tool,"GET",paths]`. Accounts checks the gateway, live subject, separate graph limits and `events:read`. It records an exchange decision for that audience and issues a grant only for that identity and plan. [ADR 0128](../adr/0128-mcp-graph-bindings.md) describes the contract, privacy and replay bounds.
 
 | refusal | when |
 |---|---|
@@ -53,47 +211,120 @@ grant_type=urn:ietf:params:oauth:grant-type:token-exchange
 | `unauthorized_client` | any client but the first-party `mcp` web client |
 | `invalid_request` | no subject token, another subject token type, an `actor_token`, or a `requested_token_type` other than an access token |
 | `invalid_grant` | subject token invalid, expired, not `MCP_AUDIENCE`, or its person is no longer a verified member (its agent no longer active, bound to the org, or Govern no longer installed with `agents:act`; from the agent layer, its dock session ended or carries more than `context:read`) |
-| `invalid_target` | `resource` neither one app audience nor `urn:admetos:events`, the app not installed in the org, or (agents) the app declares no `auth.agents` |
-| `invalid_scope` | `scope` asks for more than is left, or nothing is left |
+| `invalid_target` | `resource` outside the selected grant type, the app not installed in the org, or (agents) the app declares no `auth.agents` |
+| `invalid_scope` | no scope survives the intersection, or a required tool scope is missing |
 
-The answer: `access_token`, `issued_token_type` (access token), `token_type: Bearer`, `expires_in`, `scope`. The token has the one app audience, `exp` no later than the subject's and at most 300 s, no `sid`, no refresh token. Scopes: the subject's ∩ the installation's grant (∩ the app's agent scopes for an agent).
+The token response contains `access_token`, `issued_token_type`, `token_type`, `expires_in` and `scope`. Enterprise product exchanges require a private `admetos_mcp` parameter and the corresponding signed claim. See [ADR 0080](../adr/0080-mcp-authority.md). Accounts recomputes the exact destination, active authority and effective scope. List permits last at most 300 seconds. Call permits last at most 60 seconds and pin the local name, effect, canonicalized parameters and receipt id. Both are bounded by subject expiry. The product verifies the signed token against the requested URL, method and payload. Every permit authorizes a single audience.
 
-- A person's token: `sub` the user, `client_id` the MCP client, `org` the current membership and role, `app` the app.
-- An agent's token: exactly the ADR 0011 agent token (`sub` `agent:<id>`, `client_id` and `app` Govern's, `org.role` `agent`, `agent` `{ id, name }`).
+- A person's token carries `sub` for the user, `client_id` for the connection, `org` for the current membership and role and `aud` for the destination app.
+- An agent's token follows ADR 0011 (`sub` `agent:<id>`, `client_id` and `app` Govern's, `org.role` `agent`, `agent` `{ id, name }`).
 
-SDK: `exchangeToken()` in `@admetos/sdk/auth`.
+Use `exchangeToken` from `@admetos/sdk/auth` only in the confidential gateway. Other callers use their workspace connection.
+
+### Signed product list selection
+
+On `2026-07-28` product lists with explicit access declarations, Accounts adds a separate private JWT claim `admetos_mcp_selection`. This is an issuer output. Do not send a bitmap to the token endpoint. A name can be in the grant only if it survived the live directory intersection. The same derivation runs independently for each product in a batch. Calls, status and graph permits exclude this claim.
+
+| Field | Exact encoding |
+| --- | --- |
+| `v` | Integer 1. The object has exactly the four fields in this table. |
+| `count` | Number of names in the full registered application, 1 to 500, before installation, principal or permission filtering. |
+| `catalog` | `sha256:` followed by 64 lowercase hexadecimal digits. Compute SHA-256 over the UTF-8 canonical JSON array `["admetos.mcp-list/v1",app,sortedLocalNames]`. Names are unique, case sensitive, unqualified ASCII, sorted by code point. Keep dots. |
+| `bits` | Exactly `ceil(count/8)` bytes as canonical unpadded Base64url. Name at index `i` is selected when byte `floor(i/8)` has bit `i mod 8` set, starting with the least significant bit. Unused high bits are zero. At least one bit is set. |
+
+For `["note.get","owner_view"]`, `AQ` selects the first name, `Ag` the second and `Aw` both. A signed grant for that catalog cannot be interpreted against another product or a changed set of names. Use the [schema](../../schemas/mcp-list-selection.schema.json) for structure and [the codec](../../packages/contracts/src/mcp-list-selection.ts) for the exact semantic checks. Verify signature, product audience, destination, principal, scope, lifetime and list purpose before using it. Never log or forward the claim. It can disclose permissions to a party with the catalog.
+
+Updated product handlers refuse missing, malformed or mismatched selections. Intersect with role, scopes, record visibility and product policy on each page. Apply the additional gateway checks before returning metadata to any host. Only the gateway sees an external MCP request. A marketplace or client needs no change. See the [upgrade order](../runbooks/mcp.md#signed-product-list-selection).
+
+### Optional grouped discovery
+
+This private exchange travels only over the authenticated gateway-to-Accounts channel. It uses the same grant, subject token and confidential client as above. Only these fields change.
+
+| Field | Value |
+| --- | --- |
+| `resource` | `urn:admetos:mcp:discovery` |
+| `requested_token_type` | `urn:admetos:params:oauth:token-type:mcp-discovery-set` |
+| `admetos_mcp` | Form-encoded JSON array of two to six distinct `{app, permit}` objects following `McpDiscoveryRequest`. A permit must have `purpose: "list"`. The decoded string is capped at 4096 code units. |
+
+Leave out `actor_token`, `audience` and `scope`. An invalid batch gets no grants. In a valid batch, a revoked app or changed binding drops out of the result. Accounts rechecks the subject once, reads current boundaries and products in bulk, and independently binds each grant. [The issuer](../adr/0143-mcp-discovery-work.md) resolves its current key once per group with approvals, signs each allowed JWT separately and commits one audit row per target in a single bounded statement. Infrastructure failures and expiry during issuance abort the exchange. Never print the envelope or use it as a bearer.
+
+The reply sets `issued_token_type` to the requested type, `token_type` to `N_A` ([RFC 8693 section 2.2.1](https://www.rfc-editor.org/rfc/rfc8693#section-2.2.1)), and `expires_in` to the common lifetime. The `access_token` field contains the base64url encoding of UTF-8 JSON `{v:1,entries:[{app,access_token,scope}]}`. Only an individual entry's token can go to its one product. The gateway checks all entries, including the caller, destination, exact grant and lifetime, before handing out any. A malformed row invalidates the set. Missing rows mark just the affected apps unavailable. No automatic downgrade or retry is allowed.
+
+A single miss uses ordinary list exchange. A metadata hit needs no product exchange but still requires a new directory read. A key must always be redeemed again. [0087](../adr/0087-mcp-key-metadata.md) defines how verified key identity, the exact current grant and `MCP_METADATA_CACHE` control reuse. No stateless product JWT is retained in the session cache. A wave never combines different requests or subjects. Calls, graph tokens and access-key grants have independent paths. Set `MCP_BATCH_DISCOVERY=off` to select individual bound list exchanges for a mixed-version rollout. See [decisions D30–D36](../adr/0082-mcp-federation.md).
 
 ## Tools
 
-Every installed product together offers hundreds of tools, more than any model chooses well from in one list. So one connection gets nine tools that work with every product, whatever is installed:
+The default listing returns ten core tools without contacting any product. The visible product set and permissions are resolved when each tool is used.
 
 | tool | what |
 |---|---|
-| `admetos_search` `{query?, app?, limit?}` | Tools of every installed app ranked by the intent in `query` (words matched against name, title, description, argument names and app, with stemming and a few verb synonyms), up to `limit` (1 to 25, default 8): `{tools: [{name, app, title?, description, arguments, readOnly?}], matches, unavailable?}`. `arguments` lists argument names, `?` marking optional ones. `app` alone lists that app's tools; neither lists the installed apps. |
-| `admetos_describe` `{name}` | One tool's full definition (description, `inputSchema`, annotations) under its federated name. |
-| `admetos_call` `{name, arguments}` | Calls `<app>_<tool>` exactly as a direct `tools/call` does (same permitted-list check, exchange and app), and returns that tool's result. Refusals and an app's JSON-RPC errors come back as `isError` results. Annotated `destructiveHint: true` and `openWorldHint: true`: it can run any tool, so a client asks before it. |
+| `admetos_search` `{query?, app?, effect?, cursor?, limit?, includeSchemas?}` | With no filters, list eligible apps without product RPCs. Otherwise return matching names, summaries and argument names. Limit 1 to 25, default 8. With schemas the limit is 1 to 3, default 3. Queries allow 500 UTF-16 code units and 32 distinct terms. Use `nextCursor` with the same filters until absent, even after empty pages. Ranking is exact per window. Inspect `unavailable` before claiming completeness. |
+| `admetos_describe` `{name, idempotencyKey?, checkProduct?}` | Return the live schema and installed effect, areas, output, credential flag, required scopes and principals when available. For mutations include the original key to look up `operation.state` without running anything. Request `checkProduct: true` to compare the product record as well. |
+| `admetos_read` `{name, arguments?, untrustedInput?}` | Run one declared [product read](../adr/0104-mcp-reads.md) on a current, scoped enterprise connection. Never enter a core wrapper, send an operation key, create a hold or issue a credential. Read results may be sensitive or untrusted. |
+| `admetos_call` `{name, arguments?, idempotencyKey?, mandate?, untrustedInput?}` | Run one eligible tool with the same controls as a direct call. Enterprise requires a stable operation key for each non-read. Product refusals and RPC errors may arrive as `isError`. This tool can cause irreversible effects. |
 | `admetos_object` `{urn}` | The record's card from the shared graph: `{urn, app, kind, card, url, updated}`, `url` = `<issuer>/l/<urn>`. |
 | `admetos_related` `{urn, direction?, limit?, cursor?}` | The record's outgoing and incoming links, each `{rel, urn, card or is/title, url}`, with `next` cursors (`o.…`, `i.…`) that continue one direction. |
 | `admetos_brief` `{urn}` | Everything the workspace knows about a record (ADR 0067), from the Graph: `{urn, id, url, card, alsoKnownAs, neighbours: [{urn, depth, card, url}], links: [[from, rel, to]], recent: [{type, time, actor}], openClaims: [{urn, title, due?}], truncated?}`. `id` is the record's node: the canonical URN of the records joined by `same_as`. Neighbours go two links out, at most 60. The answer is held under 16,000 characters of JSON by dropping the farthest neighbours first, then the oldest events; the record, its other names and its open claims always stay, and `truncated` says something was left out. Annotated read-only. |
 | `admetos_fitness` `{urn?, days?, limit?}` | An agent's track record from the fitness ledger (ADR 0068). With `urn` (any record of the agent): the bus's `AgentFitness` entry plus `url`; not an agent answers so. Without: `{days, agents: [{id, title, url, score, state, graded, calibration, claims, verification, spend, costPerHeld}], truncated?}`, ranked, `limit` 1 to 50 (default 10). `days` 1 to 365 (default 30). Annotated read-only. |
-| `admetos_approval` `{id}` | A call held for approval (see "Approvals"), followed by its handle: where it stands, and once it is approved, its one run and result. |
+| `admetos_approval` `{id, mode?}` | Specify `status` for inspection or `execute` to resume a previously authorized action after approval. A held inverse requires `admetos_undo`. The tool cannot cast votes. |
 | `admetos_undo` `{call}` | Takes back a call by the journal id its result named (see "Journal and undo"): the caller's own, or an agent's for an org owner or admin or the agent's owner. Reads the record back first and refuses if it changed; otherwise runs the inverse once, through policy and approval, or says why a person must. |
 
-Results carry `structuredContent` and the same JSON as text. `initialize` returns `instructions` saying how the nine fit together. A client that wants everything connects to `/<slug>/all`: its `tools/list` is the nine core tools then every federated tool, 100 per page with `nextCursor` (MCP pagination). At either address `tools/call` takes a core tool or any `<app>_<tool>`. The same token works at both: Accounts maps any resource on the gateway's origin to `MCP_AUDIENCE` and the first path segment to the org.
+A direct client can use `/<slug>/all`. Each page has at most 100 tools including the core entries on the first page. Resume with `params.cursor` set to `nextCursor`. Keep reading through empty pages. Changes can invalidate a position. Both endpoints route eligible direct names and the ten core tools through the same authority. The OAuth audience is `MCP_AUDIENCE` and the resource must match the configured host and workspace path. The expanded URL is a presentation choice.
 
-**The graph.** `admetos_object`, `admetos_related`, `admetos_brief` and `admetos_fitness` read the event bus's shared graph (`specs/events.md`, "Shared graph"), configured by `EVENTS_URL`. For each call the gateway exchanges the caller's token at Accounts with `resource=urn:admetos:events` (see Token exchange) for a 5-minute token that speaks for the gateway (`sub` and `app` `mcp`, `org.role` `app`) with `events:read` alone, issued only when the caller's own token holds `events:read`. A person's MCP client normally does; an agent does when an installed app grants agents `events:read`. Without it the tools answer that the connection may not read the graph. The caller's token still goes only to Accounts.
+Native lists use [ordered, bounded scheduling](../adr/0118-mcp-native-pages.md). Each request gets a fresh Accounts window. The gateway sorts each product by its native names. A position identifies a finished product and, if necessary, a name within the next product. Clients must treat it as opaque. The gateway stops scheduling when the page fills. A wave can still contain up to five additional products. A shortened wave can add one round to a sparse window. Check `_meta["com.admetos/unavailable"]`, follow the cursor, and start over for an updated inventory after changes. Ranked search must still consider its full admitted window.
+
+**The graph.** `admetos_object`, `admetos_related`, `admetos_brief` and `admetos_fitness` read the [shared graph](events.md#shared-graph) at the service configured by `EVENTS_URL`. For each invocation the gateway exchanges its caller's token only at Accounts. It checks that the response matches the issuer, workspace, expiry ceiling and requested operation. Events verifies the signature and exact GET before accepting the credential. Its audience is `urn:admetos:mcp:graph`, its principal the gateway (`sub`, `client_id` and `app` all `mcp`, `org.role` `app`), its only scope `events:read` and its lifetime at most 30 seconds. An agent also needs an installed app still granting agents `events:read`. Accounts checks the [exact graph tool](mcp-permissions.md#shared-workspace-data) and for agents a live source of the scope at exchange. A brief requires two GETs, a node and a fixed neighbourhood for one root. No other request can use that grant. Product allowlists cannot isolate records in this graph. Turn off graph access if that isolation is required.
+
+### Inspect the best matches
+
+Call `admetos_search` with `{"app":"drive","query":"file","includeSchemas":true}` to compare one to three candidates. A query, app or effect filter is required. With `includeSchemas` true, `limit` must be an integer from 1 to 3 and defaults to 3. Ordinary searches remain unchanged. A compact hit still has `name`, `app`, `effect` and argument names. Each projected hit adds either
+
+- `details` with `inputSchema`, optional `outputSchema`, `areas`, `output`, `returnsCredential`, any declared `requiredScopes` and `principals`, and `requiresIdempotencyKey` when required, or
+- `schemaOmitted: "size"` when the complete details exceed 8,192 UTF-8 bytes. In that case call `admetos_describe` for the exact name.
+
+The schemas apply to canonical `admetos_call` arguments. A native `/all` call uses its advertised input and may require a separate gateway operation key. Use the returned hints for selection only. Recheck before consequential actions. No business operation, status lookup or permission change occurs during search. See [the request count and payload bound](../adr/0098-mcp-search-details.md).
+
+### Check an uncertain write
+
+A read-only check needs the original key. Use the same workspace, tool and principal. The default checks only the gateway registry. Request the additional observation explicitly in the arguments of `admetos_describe`.
+
+```json
+{"name":"drive_create_folder","idempotencyKey":"original-intent-42","checkProduct":true}
+```
+
+Accounts checks live authority and signs a separate, short-lived `status` permit for the stateless product extension `org.admetos/commands/status`. The request carries an opaque scoped reference. It can read only the calling principal's command marker. A list or call permit cannot be used. The gateway compares the private records and returns `operation` with `state`, `productState`, `assessment`, `retentionDays` for the gateway, `guidance` and `retrySafe: false`. The [decision table](../adr/0086-mcp-reconciliation.md#interpretation) covers all outcomes. Verify business delivery independently.
+
+A typed client can call `await client.inspectOperation({token, signal, name, idempotencyKey})`. An unavailable product check is explicit. Loss of visibility or an invalid reply rejects the lookup. Never infer that the original action failed from an exception or an absent record.
+
+### Ranked search across windows
+
+`admetos_search` keeps its ordinary `nextCursor`. Use that cursor to see every matching result in a window before proceeding. A host seeking the best `k` across a large directory may instead opt into a separate continuation in MCP metadata. Set `params._meta["com.admetos/search-windows"]` to the number `1` on a search with a query. Start without a cursor. The first slice of every window returns the following fields in `result._meta["com.admetos/search-windows"]`.
+
+| Field | Contract |
+| --- | --- |
+| `version` | Number `1` |
+| `scores` | Positive scores in descending order aligned with `result.structuredContent.tools`. Larger is stronger. Scores are comparable only for this query. |
+| `next` | The ordinary opaque cursor for the start of the next distinct window, or explicit `null` at the end. A window may contain more matches than the requested `k`. |
+
+Pass `next` as `arguments.cursor` with the same query, filters, `limit` and metadata. Keep only the first `k` across the two sorted lists at each step. On equal scores, keep earlier windows first and preserve order within a window. Continue even if there are no hits. The [first-party SDK](../../packages/sdk/README.md) implements the [bounded merge](../adr/0084-mcp-directory.md#why-the-merge-is-exact). Its `complete` field is false when a product was reported unavailable. A failed page, repeated position, incompatible reply, expired deadline or exceeded budget rejects the search. Check availability separately from relevance.
+
+This extension changes neither authority nor the ordinary tool schema. Clients without it continue to use `nextCursor`. A client expecting it rejects an older server's incomplete reply. Never send host scores to policy as a reason to allow an operation.
 
 ## Federation
 
-For a listing (`tools/list` at `/<slug>/all`, `admetos_search`, `admetos_describe`) the gateway reads the catalog, then for each app exchanges the caller's token, initializes an MCP session at `mcp.url` with the exchanged token, and lists its tools (at most 10 pages). Tool names become `<app>_<tool>`; a tool whose name does not fit `[A-Za-z0-9_-]` is dropped. A federated name longer than 64 characters, or with any character outside that set, is left off `tools/list` at `/<slug>/all` (`CLIENT_TOOL_NAME`, logged as `mcp.tool_name_unlisted`), because Claude and ChatGPT refuse a whole list over one such name; `admetos_search` still finds it and `admetos_call` still runs it. A tool that names required scopes in `_meta["com.admetos/scopes"]` is kept only if the downstream token carries all of them. Lists are cached 30 s per org, caller, app and scopes.
+For expanded lists and broad searches, request one directory window, then discover up to six eligible products at once within an 8 second deadline. For a description, app-filtered search or invocation, look up only the named app. Limit a product traversal to 4 MiB of actual response body bytes. The [shared loader](../adr/0094-mcp-discovery-memory.md) caps active listing charges at 16 MiB per gateway cache and 64 loads. Pressure can produce a partial search result. Reuse authorization-specific discovery metadata for up to 30 seconds. Reapply current Accounts eligibility on every hit. A dynamic product grant can change during that interval. The product enforces its own permissions at invocation. See [the resource budgets and ordering rules](../adr/0079-global-mcp.md).
 
-For a call (`tools/call` with `<app>_<tool>`, or `admetos_call`) the gateway splits the name at the first `_`, checks the tool is in the caller's permitted list, exchanges a fresh token and calls the app. An app's JSON-RPC error is passed through; an app that cannot be reached answers a tool result with `isError: true`. Results are never cached.
+Deployed enterprise routes require `2026-07-28` and explicit per-tool access. The Worker skips a registration with missing declarations before any exchange. The product receives one stateless POST per RPC or page. Development integrations can exercise initialize-era product endpoints. Older clients still negotiate independently with the gateway. Only discovery may reuse a list permit. Every typed declaration must match the scope set in `_meta["com.admetos/scopes"]`.
 
-**What an app answers is scrubbed before the caller sees it (ADR 0075).** A tool result or JSON-RPC error, and a held call's result before it is kept, loses the downstream token the gateway called the app with and the caller's own token (as they are, base64 and URL-encoded), and every credential shape (`scrubJson` in `@admetos/contracts`), each replaced with `[redacted]`. A tool whose installed declaration says `credential: true` is passed on as it came. A scrub that changed something sets `admetos.scrubbed` on the span and logs `mcp.result_scrubbed` with org, app, tool, principal kind and the count, never the value. Every line the gateway logs is scrubbed of credential shapes.
+The canonical name is `<app>_<tool>`. Direct names fit `[A-Za-z0-9_-]` and 64 characters. Dotted tools can have a [reversible transport spelling](../adr/0083-mcp-adoption.md) such as `D_stored_memory_save`. The gateway sets `_meta["com.admetos/canonical-name"]` on that native listing. Search and describe return the canonical `name` plus `nativeName` when an alias exists. Use the canonical spelling inside `admetos_call`. Longer legacy names remain accessible through search and the wrapper when allowed. An alias is resolved before any product lookup. Operation ids, receipts, grants and product RPCs always identify the original tool.
 
-**A call that left and got no answer is indeterminate, not unavailable (ADR 0038).** When the token exchange, the session or the listing fails, or the app turns the call away (a redirect, or a 4xx other than 408), the tool result is "`<App>` is unavailable right now. Nothing was run." When the `tools/call` was sent and no usable answer came back (the deadline passed, the connection dropped, a 5xx or 408, an unreadable reply), a read stays "`<App>` is unavailable right now." and any other effect (from the installed declaration; an undeclared tool counts as destructive) answers `isError: true`, `structuredContent` `IndeterminateCall` `{status: "indeterminate", tool, effect, argumentsHash, traceId}` and `_meta["com.admetos/indeterminate"]: true`, with one sentence telling the caller not to repeat the call until a read shows whether it took effect. The gateway never retries it. Logged as `mcp.call_indeterminate` with org, app, tool, effect, principal kind, arguments hash and trace id. Clients recognise it with `isIndeterminate` from `@admetos/contracts`.
+In the canonical spelling the first underscore separates product and local tool. The gateway checks the live permitted list, validates execution controls, obtains a policy decision and requests a fresh call permit from Accounts. It reserves each enterprise mutation before dispatch. A host can use `args.idempotencyKey` on `admetos_call`, the announced native key input, or `params._meta["com.admetos/idempotency-key"]`. The expanded surface adds `admetosOperationKey` where a non-read has no native key. All copies must agree. See [the reservation and recovery protocol](../adr/0081-mcp-execution.md).
 
-Rules: the inbound token goes only to Accounts. Redirects from apps and the bus are never followed. Every request to an app's `mcp.url` resolves its host again first and is refused (the app is unavailable) if any address is private, loopback, link-local or a metadata address (`guardedFetch` in `@admetos/sdk/ssrf`, ADR 0028). Deadlines: 5 s for Accounts, 8 s per app listing, 30 s per call, 5 s per graph read. A failed graph read is logged as `mcp.graph_unavailable`. Bodies over 4 MB are refused. An app that fails is logged (`mcp.app_unavailable`, with org, app and reason) and left out; the rest are listed.
+**Result handling.** The gateway strips reserved product-supplied control metadata and scrubs known gateway and product token values in results and RPC errors. Ordinary tools get credential pattern scrubbing too. Declared credential issuers may intentionally return new secrets once. Enterprise requires the host to opt in with `params._meta["com.admetos/accept-credential"]: true` on the initial call and any approval execution. Leave this off in conversational or persistent clients. The SDK client and stdio bridge default to false. Such results cannot be journaled or replayed. Logs report counts, scrubbed reasons and operational references. Never rely on pattern matching as an information barrier.
+
+**Uncertain outcomes.** A pre-dispatch failure can return an unavailable result. A non-read sent without a confirmed response can return `isError: true`, `structuredContent` with `status: "indeterminate"`, tool, effect, arguments hash and trace, and `_meta["com.admetos/indeterminate"]: true`. Use `isIndeterminate` from `@admetos/contracts`. Inspect the operation state, journal, product record and provider evidence before any further change. Even a product refusal can leave a submitted reservation. A fresh key would describe a new action. Reconcile the old one first.
+
+The original token travels only to Accounts. Enterprise routing loads id, destination and transport from the [deployment registry](../adr/0105-mcp-registry.md). The setting `MCP_ROUTES = "reviewed"` activates all its service and public entries. An explicit subset can only narrow it. Private bindings serve all checked-in products. A reviewed `transport: "public"` entry uses `guardedFetch` to refuse nonpublic DNS answers before connecting. Public DNS lookup and connection are separate operations. Use network-enforced egress controls for high-assurance public routes. Redirects are disabled. See [deployment and rollback](../runbooks/mcp.md).
 
 ## Rate limits
 
@@ -113,11 +344,11 @@ A refusal is `429` with `Retry-After` (seconds until the request would fit) and 
 { "jsonrpc": "2.0", "id": 7, "error": { "code": -32029, "message": "Too many requests. Retry after 20 seconds.", "data": { "retryAfter": 20 } } }
 ```
 
-`id` is the request's, or null when it has none (unauthenticated). Each refusal logs `mcp.rate_limited` with the trace id, class, limit (`principal`, `org`, `address`), org and, for an agent, its id; never a token, arguments, an address or a person's id. When the limiter cannot answer within 1 s, an unauthenticated request gets `503` with `Retry-After: 5` (fails closed); a verified caller's request goes on, logged as `mcp.ratelimit_unavailable` (fails open).
+The response id is the request id or null. Logs include `mcp.rate_limited` or `mcp.ratelimit_unavailable` and operational identifiers. A missing decision from the limiter fails closed with `503` in enterprise. Only the development profile can continue an authenticated request on a limiter error.
 
 ## Policy
 
-Decision and reasons: ADR 0025. Before a federated call (`tools/call` with `<app>_<tool>`, or `admetos_call`) is forwarded, after the permitted-list check and before any token exchange, the gateway asks the policy decision point and runs the call only on `allow`. The core tools are not asked about.
+After checking the permitted list and before exchanging a call token, the gateway asks Govern about every federated call. Both direct and indirect invocations reach this point. Graph reads have their separate exchange controls. Discovery needs a list permit before the policy decision. A held action and an inverse are checked again before execution.
 
 The request is `PolicyRequest` (`@admetos/contracts`): the principal from the verified token (a person's `sub` or the agent's id, org, role, sorted scopes, and the delegation chain: for a person the MCP client then each `act` hop), the action from the tool's declaration as the org's installation pinned it (`specs/app-manifest.md`, `mcp.tools`; ADR 0026): for each pinned tool the stricter of the pin and the app's current declaration, and a tool the pin does not hold (added since install, or installed before pins) is undeclared, and the trace id. The arguments are sent as `argumentsHash`, `sha256:` of their canonical JSON, plus what the declaration lets the decision point read (ADR 0031 decision 2): `facts`, an array of `{name, type, value}`: each declared fact read from its top-level argument and kept only when it holds one value of the fact's type (`urn`, `id`, `domain` (also the domain of an email address), a declared `enum` value; `count` and `amount` a non-negative integer; at most 256 bytes); an argument holding a list gives a fact only when every item gives the same value, and `cardinality` `{records?, recipients?}`, read from the declared cardinality (a tool that changes something and declares no records changes 1; never on a read). A value that is missing, ill-typed or over its `max` is left out, never guessed; a policy that needs it fails closed. Facts go to the decision point and the org's own receipts and audit only, never onto an event (`callFacts`, `callCardinality`). A tool the manifest does not declare is `destructive`, irreversible, `declared: false`. An environment taken from an argument that is missing or unknown is `production`; a target that is not a URN of this app is dropped.
 
@@ -134,9 +365,9 @@ Floor rules, applied by the decision point whatever the org's policies say: an a
 { "jsonrpc": "2.0", "id": 9, "error": { "code": -32030, "message": "Refused by policy (floor.agent_production_write). Nothing was run.", "data": { "decision": "deny", "reasons": [{ "code": "floor.agent_production_write" }], "receipt": { "id": "pdr_...", "at": "2026-12-07T10:00:00.000Z" }, "traceId": "4bf92f3577b34da6a3ce929d0e0e4736" } } }
 ```
 
-On a call it lets through (an `allow`, or a held call run after its re-check), the gateway sends the app the receipt id of the decision that allowed it, in the `admetos-receipt-id` header (`RECEIPT_ID_HEADER`) of that `tools/call` request only, never on the session's `initialize` or `tools/list`. Only an id of the `ReceiptId` shape (`[A-Za-z0-9._~:-]`, 1 to 100) is sent. It lets the app name the receipt on what it records about the call (a claim's `receiptId`, ADR 0030). It is a reference, not a credential: the app checks its shape, may record it, and never authorizes anything on it, since anyone who can call the app directly can set it.
+An allowed call carries the policy decision's `admetos-receipt-id` header. The product validates it against the signed request. The gateway can return that reference as a response header and `_meta["com.admetos/receipt-id"]` for an enterprise call. It grants no authority by itself. It proves neither successful delivery nor a committed side effect.
 
-Decisions are reused for an identical request (principal, scopes, chain, tool, facts and arguments hash, the mandate named, and whether a taint label is present) for at most the decision's `maxAgeSeconds` and at most 10 s for `allow`, 5 s for `deny`, never for `require_approval`. Each answer logs `mcp.policy_decision` (org, app, tool, principal kind, agent id, decision, reason codes, receipt, whether cached); each failure logs `mcp.policy_unavailable` with `failed: "closed"`.
+Enterprise obtains a live decision for every action. The local compatibility cache is limited to identical requests, at most ten seconds for an allow and five seconds for a denial, bounded by the decision TTL. Approval decisions are never cached. Logs include `mcp.policy_decision` with reason codes, receipt and cache status, or `mcp.policy_unavailable`.
 
 ### Taint labels and mandates
 
@@ -154,15 +385,15 @@ The service token (ADR 0026; `specs/tokens.md`, "Policy service token") is a cli
 
 ## Approvals
 
-Decision and reasons: ADR 0026. A `require_approval` answer holds the call; it never runs before it is approved, and runs at most once after.
+The following is the integration contract with Govern and Operate. Those services have independent release and verification requirements. ADRs 0026 and [0081](../adr/0081-mcp-execution.md) describe the state machine.
 
 1. **Hold.** The gateway stores the call (caller, app, tool, the exact arguments, `argumentsHash`, obligations, receipt, trace id) in the `HELD_CALLS` Durable Object under a new handle, `apr_` and 26 characters, and opens the approval at Govern: `POST <POLICY_URL>/api/v2/approvals` `{handle, request, obligations, receipt, expiresAt}`, with the service token. The hold lapses after 24 hours. Arguments over 64 KiB, or Govern not taking it within 3 s, end the call with `-32031` and `approval.unavailable`. The client gets the `PendingApproval` above, with `approval.url` = `<origin>/<slug>/approvals/<handle>`.
 2. **Ask.** Govern publishes `com.admetos.govern.call_approval.requested`: a `work` card "Approve `<tool>` in `<app>`", due at the expiry, with `approvalsRequired`, the requester and the arguments hash, never the arguments. Operate turns it into a task in the workspace's Inbox that waits on that many different people's approval.
 3. **Answer.** Govern counts Operate's `task.approved` (a yes) and `task.completed` (`done` a yes, `canceled` a no) from a person on a task linked `from` the call approval. The requester and its delegation chain never count, an agent never stands in for a person, an admin obligation needs an admin or owner, one refusal ends it. Govern publishes `call_approval.decided` (`approved`, `denied`, `expired`).
-4. **Run.** The caller follows the handle with `admetos_approval {id}` (or reads `GET /<slug>/approvals/<handle>`, which never runs anything). Only the principal that made the call can follow it. When Govern says `approved`, the gateway checks the stored arguments still hash to what was approved, that the app is still installed, and asks the decision point again without the cache, with `context.approval` = the handle. `allow` runs it; `require_approval` runs it only if the votes Govern recorded meet the new obligations; anything else ends it (`policy_denied`, `policy_changed`). The run is claimed atomically, so concurrent polls run it once; a run that does not report back within the call timeout and 5 s is `interrupted` and is not run again. A call ends only from the state its follower read (a refusal from held, a run or an `interrupted` from the run it saw), and only the follower whose end was recorded reports to Govern, so Govern hears one outcome per call (`specs/tla/HeldCall.tla`).
-5. **Report.** Every later poll returns the same result (kept up to 256 KiB, its hash always). The gateway reports the outcome to Govern (`POST /api/v2/approvals/<handle>/outcome` `{outcome, reason?, resultHash?, traceId}`), which publishes `call_approval.executed`; a caller may wait for that event instead of polling.
+4. **Resume.** Check status via `GET /<slug>/approvals/<handle>` or `admetos_approval` with `{"id":"<handle>","mode":"status"}`. Neither runs an action. Always specify mode. Omission defaults to status in enterprise and can trigger execution on a legacy deployment. Use `mode: "execute"` only when authorized to run this exact action. The originating connection must still have access. The gateway verifies the binding, arguments hash, expiry, approval and fresh policy with `context.approval`. It checks any new obligations against the votes, claims the waitpoint atomically and obtains a bound permit. A held inverse resumes only via `admetos_undo` to recheck the record.
+5. **Report.** Terminal outcomes go to Govern at `POST /api/v2/approvals/<handle>/outcome` with outcome, optional reason, optional result hash and trace. A retained result is limited to 256 KiB and excludes issued credentials. A claimed execution that times out is interrupted. For concurrent calls see `specs/tla/HeldCall.tla` and `specs/tla/McpOperation.tla`.
 
-Until it runs, `admetos_approval` answers `structuredContent` `{id, status, tool, argumentsHash, expiresAt, traceId, approvals?: {needed, given}}` and one sentence; once it has run, the app's own result, every time.
+Status responses expose lifecycle information only, with fields such as `id`, `status`, `tool`, `argumentsHash`, `expiresAt`, `traceId` and approval counts. Explicit execution can return a product result if it is still available and authorized.
 
 | status | meaning |
 |---|---|
@@ -170,15 +401,15 @@ Until it runs, `admetos_approval` answers `structuredContent` `{id, status, tool
 | `approved`, `running` | approved and not run yet, or running now |
 | `denied`, `expired` | refused or lapsed; nothing ran (`isError`) |
 | `policy_denied`, `policy_changed`, `mismatch`, `app_unavailable`, `unknown` | not run: the policy now refuses it or asks for approvals not given, the arguments no longer match, the app is gone, or Govern has no record (`isError`) |
-| `interrupted` | the run started and never reported back; it is not run again (`isError`). A run that left and got no usable answer is recorded the same way, reported to Govern as `failed` with reason `interrupted`, and every later follow answers the `IndeterminateCall` result (ADR 0038). A run the app turned away (a redirect, or a 4xx other than 408) is released instead and stays `approved`, so the next follow may run it |
+| `interrupted` | Execution began and lost confirmation. Reconcile the product and operation record. Never resubmit on timeout alone. A pre-dispatch failure can release a waitpoint only when delivery is ruled out. |
 
-The three events carry ADR 0024 lineage: `correlationid` the requested event's id, `causationid` the event that led to each, `hopcount` 0, 1, 2, `idempotencykey`, and the call's trace in `traceparent`. Gateway log lines: `mcp.call_held`, `mcp.held_call_ran`, `mcp.held_call_ended`, and `mcp.hold_unavailable`, `mcp.waitpoint_unavailable`, `mcp.approvals_unavailable` for failures, each with the org, handle or receipt and trace id; never arguments.
+The three events carry ADR 0024 lineage: `correlationid` the requested event's id, `causationid` the event that led to each, `hopcount` 0, 1, 2, `idempotencykey`, and the call's trace in `traceparent`. Gateway log lines: `mcp.call_held`, `mcp.held_call_ran`, `mcp.held_call_ended`, and `mcp.hold_unavailable`, `mcp.waitpoint_unavailable`, `mcp.approvals_unavailable` for failures. The [enterprise operational stream](../runbooks/mcp-health.md) keeps trace context and reviewed categories. Look up organization, handle and receipt only in the protected decision and approval stores.
 
 ## Journal and undo
 
-Decision: ADR 0032. When an app answers a call whose tool declares a `compensation` (and the call is not an error), the gateway builds the inverse from the call's arguments and its `structuredContent` and puts it on the result under `_meta["com.admetos/compensation"]`. It is `"manual"` when the tool says so, when a pointer names nothing (`mcp.compensation_unresolved` logs the pointer), when the app's `tools/list` does not serve the inverse to this caller (it runs as the caller and no one else), or when it is over 16 KiB. When the tool also declares `observe`, the observing call is built the same way, with each field the call wrote (the declared `fields`, or else each argument under its own name) kept as the SHA-256 of its canonical JSON, never the value; an observe pointer that names nothing makes the entry `manual` (`unresolved`). The call is then journaled in the `JOURNAL` Durable Object (`JournalEntryStore`, one object per entry, deleted 30 days after the call): caller, app, tool, trace id, receipt id, the built inverse or why there is none, and the observe with its field hashes. Its id, `jrn_` and 26 characters, goes on the result under `_meta["com.admetos/journal"]`. A journal that cannot be written loses only the way back; the call's answer stands and `mcp.journal_unavailable` names the trace. Both keys are the gateway's; an app's own are removed.
+Decision: ADR 0032. When an app answers a call whose tool declares a `compensation` (and the call is not an error), the gateway builds the inverse from the call's arguments and its `structuredContent` and puts it on the result under `_meta["com.admetos/compensation"]`. It is `"manual"` when the tool says so, when a pointer names nothing (`mcp.compensation_unresolved` signals the issue without logging the pointer), when the app's `tools/list` does not serve the inverse to this caller (it runs as the caller and no one else), or when it is over 16 KiB. When the tool also declares `observe`, the observing call is built the same way, with each field the call wrote (the declared `fields`, or else each argument under its own name) kept as the SHA-256 of its canonical JSON, never the value; an observe pointer that names nothing makes the entry `manual` (`unresolved`). The call is then journaled in the `JOURNAL` Durable Object (`JournalEntryStore`, one object per entry, deleted 30 days after the call): caller, app, tool, trace id, receipt id, the built inverse or why there is none, and the observe with its field hashes. Its id, `jrn_` and 26 characters, goes on the result under `_meta["com.admetos/journal"]`. A journal that cannot be written loses only the way back; the call's answer stands and `mcp.journal_unavailable` names the trace. Both keys are the gateway's; an app's own are removed.
 
-`admetos_undo {call}` takes one entry back. The principal that made the call can. So can a person who is an org owner or admin, or who owns the agent, for an agent's call: the request carries `context.compensates` `{call, principal}` naming the entry and who made it, and the floor's `floor.undo_for_another` (`floorRules` in `@admetos/contracts`, evaluated by Govern in Cedar with its agent registry for ownership) denies anyone else, a person's call to anyone but that person, and any agent taking back another's. Another agent is told no such call exists. The inverse always runs as whoever asks, with their own token and reach; it is never run as the principal that made the call. A `manual` entry is refused with its reason (`declared_manual`, `not_served`, `unresolved`, `too_large`, `unchecked`) and status `cannot_be_taken_back`. Before the inverse is asked for (and before a held one is followed), the record is read back with the entry's observing call, as the asker, put to the decision point as a read (anything but `allow` refuses the undo, and nothing is held), and never shown to them, so it labels no one (ADR 0040). If any field the call wrote no longer hashes to what the call left, or the read is an error (the record is gone), undo answers `status: "changed_since"` with `fields`, the pointers that moved (never their values), logs `mcp.compensation_conflict`, and runs nothing; the entry stays as it was, so undo can be asked again once the record is put back. An app that cannot be reached for the read is "try again". When the tool's `observe` declares `precondition: "etag"`, the read's `com.admetos/etag` (a strong entity tag) is sent with the inverse as `_meta["com.admetos/if-match"]`; an app that finds the record moved runs nothing and answers `precondition_failed`, and undo answers `changed_since` with empty `fields`, the entry released as it was. Connections passes the tag to its direct connectors as `If-Match` on a write and maps HTTP 412. A tool with an inverse but no `observe` is journaled `manual` (`unchecked`) and refused, since nothing could see later work. A declared field the call's own result does not hold is journaled `manual` (`unresolved`, naming the pointer), so the check never compares less than its declaration. Otherwise the inverse goes to the decision point like any call (`admetos_undo` adds no authority): a denial changes nothing and undo may be asked again; `require_approval` holds the inverse as any call is held (see "Approvals"), the entry records the handle, and a later `admetos_undo` follows that approval, so asking again never opens a second one; `allow` claims the entry (`recorded` to `compensating`, once) and runs the inverse with the journal id as its idempotency key. An inverse that never reached the app is released for another try; one the app refused, or one that left with no usable answer, is `failed` and is not tried again; one that ran is `compensated`. Every later `admetos_undo` answers `structuredContent` `{call, status, tool, inverse?, manual?, approval?, reason?, by?, traceId, at}`, `by` naming who ran the inverse. The entry records it (`undoneBy`), the decision point's receipt names the request with `compensates`, and `mcp.call_compensated` logs `by` and `of`.
+`admetos_undo {call}` takes one entry back. The principal that made the call can. So can a person who is an org owner or admin, or who owns the agent, for an agent's call: the request carries `context.compensates` `{call, principal}` naming the entry and who made it, and the floor's `floor.undo_for_another` (`floorRules` in `@admetos/contracts`, evaluated by Govern in Cedar with its agent registry for ownership) denies anyone else, a person's call to anyone but that person, and any agent taking back another's. Another agent is told no such call exists. The inverse always runs as whoever asks, with their own token and reach; it is never run as the principal that made the call. A `manual` entry is refused with its reason (`declared_manual`, `not_served`, `unresolved`, `too_large`, `unchecked`) and status `cannot_be_taken_back`. Before the inverse is asked for (and before a held one is followed), the record is read back with the entry's observing call, as the asker, put to the decision point as a read (anything but `allow` refuses the undo, and nothing is held), and never shown to them, so it labels no one (ADR 0040). If any field the call wrote no longer hashes to what the call left, or the read is an error (the record is gone), undo answers `status: "changed_since"` with `fields`, the pointers that moved (never their values), logs `mcp.compensation_conflict`, and runs nothing; the entry stays as it was, so undo can be asked again once the record is put back. An app that cannot be reached for the read is "try again". When the tool's `observe` declares `precondition: "etag"`, the read's `com.admetos/etag` (a strong entity tag) is sent with the inverse as `_meta["com.admetos/if-match"]`; an app that finds the record moved runs nothing and answers `precondition_failed`, and undo answers `changed_since` with empty `fields`, the entry released as it was. Connections passes the tag to its direct connectors as `If-Match` on a write and maps HTTP 412. A tool with an inverse but no `observe` is journaled `manual` (`unchecked`) and refused, since nothing could see later work. A declared field the call's own result does not hold is journaled `manual` (`unresolved`, naming the pointer), so the check never compares less than its declaration. Otherwise the inverse goes to the decision point like any call (`admetos_undo` adds no authority): a denial changes nothing and undo may be asked again; `require_approval` holds the inverse as any call is held (see "Approvals"), the entry records the handle, and a later `admetos_undo` follows that approval, so asking again never opens a second one; `allow` claims the entry (`recorded` to `compensating`, once) and runs the inverse with the journal id as its idempotency key. An inverse that never reached the app is released for another try; one the app refused, or one that left with no usable answer, is `failed` and is not tried again; one that ran is `compensated`. Every later `admetos_undo` answers `structuredContent` `{call, status, tool, inverse?, manual?, approval?, reason?, by?, traceId, at}`, `by` naming who ran the inverse. The entry records it (`undoneBy`), the decision point's receipt names the request with `compensates`, and `mcp.call_compensated` records the outcome in the operational stream.
 
 **`call.compensated`.** When an inverse has run (compensated or failed), the gateway publishes `com.admetos.mcp.call.compensated` on the bus as a platform publisher (source `adm://mcp`, `actortype: system`, `actorid: mcp`; its first-party client's machine token, `events:publish`, `EVENTS_URL`), subject `urn:admetos:mcp:call:<jrn>`, data `CallCompensatedData`: `org, call, app, tool, inverse, outcome, reason?, of, by, receipt?`, ids only. The event id is derived from the journal id and the idempotency key is the journal id, so a resend is the same event. A bus that cannot take it leaves the entry `eventPending`, logged `mcp.event_unpublished`. The entry's own Durable Object then retries from its alarm, 30 s after the inverse ended and doubling to at most an hour, up to 10 tries (about four and a half hours) and never past the entry's expiry; it logs `mcp.event_abandoned` when it stops, and the next `admetos_undo` of that entry still tries once more. Both senders build the same event, so the bus keeps one.
 
@@ -202,7 +433,7 @@ Only calls by agents are counted. For each federated call put to the policy deci
 
 Per agent per day: calls, and for changes that go through (allowed, or held and then run) the records touched (the declared `cardinality.records`: a number, or an argument's array length or integer value, at most its `max` and 100,000; else one per call), sends (an external call's `cardinality.recipients`, else one) and deletes (destructive calls). A declaration this build cannot read counts one, never zero.
 
-**Shadow budgets.** Default per-agent, per-day budgets of 500 records, 200 sends and 50 deletes (`DEFAULT_SHADOW_BUDGET`, frontier F5's starting values). A call that would pass one is logged as `mcp.budget_shadow` `{org, agent, app, tool, budgets, used, call, limit, enforced: false}`, counted as a shadow hold for the org and the agent, and runs as it would have anyway. The total an isolate checks against is the fleet's as of its last flush plus its own since, so it can lag by one flush.
+**Shadow budgets.** Default per-agent, per-day budgets of 500 records, 200 sends and 50 deletes (`DEFAULT_SHADOW_BUDGET`, frontier F5's starting values). A call that would pass one is logged as `mcp.budget_shadow` with `enforced: false`, counted as a shadow hold for the org and the agent, and runs as it would have anyway. The total an isolate checks against is the fleet's as of its last flush plus its own since, so it can lag by one flush.
 
 **Storage.** D1 (`METERS`, database `admetos-mcp`, `apps/mcp/migrations/`): `autonomy_daily` per org and day, `autonomy_agent_daily` per org, day and agent, every column a count. Counts accumulate in memory per isolate; after a response, when 10 s have passed since the last flush (or 500 calls are waiting, at most once a second), one D1 batch upserts the deltas: one row per org and day and one per agent and day touched, at most 100 rows a flush, the rest in the next. A failed flush keeps its deltas for the next one and logs `mcp.meters_unavailable`; past 10,000 keys waiting, new keys are dropped and `mcp.meters_dropped` says how many. An isolate evicted before it flushes loses at most that window, so the numbers are a floor. Rows older than 400 days are deleted 200 at a time, at most once an hour per isolate.
 
@@ -226,6 +457,20 @@ The gateway is an app with id `mcp`, first party, whose web client gets the toke
 
 Its client id and secret go to the Worker as `MCP_CLIENT_ID` and the `MCP_CLIENT_SECRET` secret.
 
+## Interactive OAuth hosts
+
+Hosts with a trusted callback can use [the SDK session](../../packages/sdk/README.md#interactive-oauth). Desktop agents with stdio can use a separately reviewed [Node host](../../integrations/mcp/README.md#desktop-oauth-over-stdio). Both pin the gateway base, including any mount, and the issuer independently. A server URL in a tool result cannot enroll a new client. This public registration is distinct from the gateway's confidential exchange credential.
+
+| Stage | Accepted input and result |
+| --- | --- |
+| Discovery | The protected resource is the exact workspace URL including `/all` when selected. There must be one expected issuer. Both documents offer ES256. The authorization server offers S256 and the issuer response parameter. Its authorization, registration, token, key and revocation endpoints must match the reviewed origins and paths. |
+| Registration | A host can reuse a public client ID or register with `token_endpoint_auth_method: none`, a single fixed redirect URI and required DPoP. Reject secret-bearing replies. Scope selection happens at sign-in. |
+| Sign-in | Ask only for `openid` and explicit optional scopes. Bind a unique state, nonce, code challenge and key thumbprint to a single sign-in. Accept one matching callback with an issuer and code. Require the ID token and signed access token to identify the same person. Check the selected workspace, client, key, grant, audiences, validity, role and scope subset. |
+| Session | Keep credentials in memory. Every request gets a new proof. A refresh can narrow authority. A change of subject, organization, role, membership version or grant ends the session. Any uncertain rotation is terminal. A denied request cannot cause an automatic re-login. |
+| Shutdown | Close to new work, cancel in-flight requests and attempt to revoke the last refresh token, including a replacement already being issued. An interrupted process may lose that opportunity. The user can still revoke access in Accounts. |
+
+A stdio process locally answers only protocol discovery and handles local framing, errors and cancellation. Version discovery advertises the installed adapter's protocol and supported methods. It exposes no workspace information. A direct HTTP `server/discover` still needs authorization. The first request that needs the gateway opens the browser. Eight concurrent frames share one pending connection. Neither stdio transport accepts one-time product credentials. See [decision 0132](../adr/0132-mcp-oauth-hosts.md).
+
 ## For apps
 
-Declare `"mcp": { "url": "https://<app>/mcp" }` and verify the bearer token on that endpoint as on any API: `admetosVerifier({ audience: "urn:admetos:app:<id>" })` for people, `verifyAgentToken()` where agents may call. Refuse `urn:admetos:mcp`. Put `_meta: { "com.admetos/scopes": [...] }` on a tool that needs more than the endpoint does.
+Follow the [product onboarding contract](mcp-product-guide.md). Register the exact URL, revision, scopes, principals and installed tool declarations. Verify a product-audience bearer, purpose and request binding, enforce live domain permissions and require a durable command guard for non-reads. Use the SDK and [conformance checks](../testing/mcp.md) before enabling any route.

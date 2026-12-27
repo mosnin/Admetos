@@ -1,0 +1,263 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "format": {
+      "type": "string",
+      "const": "admetos.mcp-plan/v1"
+    },
+    "app": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 40,
+      "pattern": "^[a-z][a-z0-9-]*[a-z0-9]$"
+    },
+    "source": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "currentProtocol": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "2026-07-28"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "targetProtocol": {
+      "type": "string",
+      "const": "2026-07-28"
+    },
+    "installationScopes": {
+      "minItems": 1,
+      "maxItems": 26,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "openid",
+          "profile",
+          "email",
+          "offline_access",
+          "org:read",
+          "org:admin",
+          "events:publish",
+          "events:subscribe",
+          "events:read",
+          "collab:read",
+          "collab:inbox",
+          "context:read",
+          "context:write",
+          "agents:read",
+          "agents:act",
+          "wallet:read",
+          "billing:summary",
+          "wallet:charge",
+          "wallet:govern",
+          "cards:pay",
+          "drive:read",
+          "drive:write",
+          "drive:app",
+          "realtime:subscribe",
+          "connections:read",
+          "connections:use",
+          "research:read",
+          "research:run",
+          "catalog:call",
+          "messaging:read",
+          "messaging:send"
+        ]
+      }
+    },
+    "agentScopes": {
+      "maxItems": 26,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "openid",
+          "profile",
+          "email",
+          "offline_access",
+          "org:read",
+          "org:admin",
+          "events:publish",
+          "events:subscribe",
+          "events:read",
+          "collab:read",
+          "collab:inbox",
+          "context:read",
+          "context:write",
+          "agents:read",
+          "agents:act",
+          "wallet:read",
+          "billing:summary",
+          "wallet:charge",
+          "wallet:govern",
+          "cards:pay",
+          "drive:read",
+          "drive:write",
+          "drive:app",
+          "realtime:subscribe",
+          "connections:read",
+          "connections:use",
+          "research:read",
+          "research:run",
+          "catalog:call",
+          "messaging:read",
+          "messaging:send"
+        ]
+      }
+    },
+    "tools": {
+      "minItems": 1,
+      "maxItems": 500,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "tool": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 169
+          },
+          "nativeName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "effect": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write",
+              "destructive",
+              "external"
+            ]
+          },
+          "issuesCredential": {
+            "type": "boolean"
+          },
+          "needsOperationKey": {
+            "type": "boolean"
+          },
+          "access": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "scopes": {
+                    "minItems": 1,
+                    "maxItems": 31,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "openid",
+                        "profile",
+                        "email",
+                        "offline_access",
+                        "org:read",
+                        "org:admin",
+                        "events:publish",
+                        "events:subscribe",
+                        "events:read",
+                        "collab:read",
+                        "collab:inbox",
+                        "context:read",
+                        "context:write",
+                        "agents:read",
+                        "agents:act",
+                        "wallet:read",
+                        "billing:summary",
+                        "wallet:charge",
+                        "wallet:govern",
+                        "cards:pay",
+                        "drive:read",
+                        "drive:write",
+                        "drive:app",
+                        "realtime:subscribe",
+                        "connections:read",
+                        "connections:use",
+                        "research:read",
+                        "research:run",
+                        "catalog:call",
+                        "messaging:read",
+                        "messaging:send"
+                      ]
+                    }
+                  },
+                  "principals": {
+                    "maxItems": 2,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "person",
+                        "agent"
+                      ]
+                    }
+                  },
+                  "personRoles": {
+                    "minItems": 1,
+                    "maxItems": 3,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "owner",
+                        "admin",
+                        "member"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "scopes",
+                  "principals"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "tool",
+          "name",
+          "nativeName",
+          "effect",
+          "issuesCredential",
+          "needsOperationKey",
+          "access"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "format",
+    "app",
+    "source",
+    "currentProtocol",
+    "targetProtocol",
+    "installationScopes",
+    "agentScopes",
+    "tools"
+  ],
+  "additionalProperties": false
+}

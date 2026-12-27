@@ -1,0 +1,488 @@
+import { Client as Modern, StreamableHTTPClientTransport as Http } from "@modelcontextprotocol/client";
+import { StdioClientTransport as Process } from "@modelcontextprotocol/client/stdio";
+import { StdioClientTransport as LegacyProcess } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { execFile, execFileSync } from "node:child_process";
+import { createServer } from "node:http";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { once } from "node:events";
+import { promisify } from "node:util";
+import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
+import { Client as Legacy } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport as LegacyHttp } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { createLocalJWKSet, decodeJwt, type JSONWebKeySet } from "jose";
+import { describe, expect, it, vi } from "vitest";
+import { MCP_ORIGIN } from "@admetos/contracts";
+import { connectGatewayOAuth, type GatewayOAuthOptions } from "@admetos/sdk/mcp-oauth";
+import { ISSUER, consent, follow, manifest, org, queryOf, register, setup } from "@admetos/accounts/test/helpers.js";
+import { gatewayRequest } from "@admetos/accounts/src/mcp-gateway-binding.js";
+import { httpAccounts } from "@admetos/mcp/src/accounts.js";
+import { createGateway, gatewayTokenVerifier } from "@admetos/mcp/src/gateway.js";
+
+const redirectUri = "http://127.0.0.1:61231/oauth/callback";
+const url = MCP_ORIGIN + "/acme";
+const signal = () => AbortSignal.timeout(15_000);
+
+async function world() {
+  const env = await setup({ publicRecheck: "compare" });
+  const { owner } = await org(env, "acme");
+  const service = await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
+  const jwks = createLocalJWKSet(await env.auth.api.getJwks() as unknown as JSONWebKeySet);
+  const store = new Set<string>();
+  const gateway = createGateway({
+    origin: MCP_ORIGIN, issuer: ISSUER, verify: gatewayTokenVerifier({ issuer: ISSUER, jwks }),
+    proofs: { reserve({ key }) { if (store.has(key)) return false; store.add(key); return true; } },
+    accounts: httpAccounts({
+      issuer: ISSUER, clientId: service.clientId, clientSecret: service.clientSecret!,
+      privateSubjects: true, requireAccessVersion: true,
+      fetch: async (input, init) => {
+        const req = new Request(input, init);
+        return gatewayRequest(req, ISSUER, () => Promise.resolve(env.app.request(req)));
+      },
+    }),
+    resolve: async () => [], log: () => {},
+    fetch: async () => { throw new Error("Unexpected outbound request"); },
+  });
+  const paths: string[] = [];
+  const rejected = new Set<string>();
+  const network: typeof fetch = async (input, init) => {
+    const req = new Request(input, init);
+    const address = new URL(req.url);
+    paths.push(address.pathname);
+    if (req.redirect !== "manual" || req.credentials !== "omit" || req.headers.has("cookie")) {
+      rejected.add(address.pathname);
+      throw new Error("Unsafe transport");
+    }
+    if (address.origin === MCP_ORIGIN) return gateway.fetch(req);
+    if (address.origin === ISSUER) return env.app.request(req);
+    throw new Error("Unexpected destination");
+  };
+  const approve: GatewayOAuthOptions["authorize"] = async ({ url: auth }) => {
+    const page = await follow(owner.browser, auth);
+    expect(new URL(page.url).pathname).toBe("/consent");
+    return consent(owner.browser, page.url);
+  };
+  const options: GatewayOAuthOptions = {
+    issuer: ISSUER, gatewayBase: MCP_ORIGIN, workspace: "acme", redirectUri,
+    client: { name: "Local reader", version: "1" }, signal: signal(),
+    scopes: ["drive:read", "offline_access"], authorize: approve, fetch: network,
+  };
+  const login = (overrides?: Partial<GatewayOAuthOptions>) => connectGatewayOAuth({ ...options, ...overrides });
+  return { env, owner, network, approve, login, paths, store, rejected };
+}
+
+describe("a proof-bound Admetos OAuth client", () => {
+  it("discovers, registers, approves, lists, rotates once for a burst and disconnects", async () => {
+    const w = await world();
+    const client = await w.login();
+    expect(client.url).toBe(url);
+    expect(client.info()).toMatchObject({ workspace: "acme", refreshable: true });
+    expect(client.info().scopes.sort()).toEqual(["drive:read", "offline_access", "openid"]);
+    expect(w.paths.slice(0, 2).sort()).toEqual([
+      "/.well-known/oauth-authorization-server", "/.well-known/oauth-protected-resource/acme",
+    ]);
+    expect(w.rejected.size).toBe(0);
+    expect(w.paths.filter(path => path.endsWith("jwks.json"))).toHaveLength(1);
+    expect(Object.isFrozen(client)).toBe(true);
+    expect(Object.keys(JSON.parse(JSON.stringify(client))).sort()).toEqual(["clientId", "url"]);
+    const list = () => client.request({ signal: signal(), id: 1, method: "tools/list" });
+    expect((await list()).status).toBe(200);
+    expect((await client.search({ signal: signal(), query: "notes" })).hits).toEqual([]);
+    const pages = [];
+    for await (const page of client.pages(signal())) pages.push(page);
+    expect(pages.map(p => p.tools.length)).toEqual([10]);
+    const group = await Promise.all(Array.from({ length: 12 }, () => client.refresh(signal())));
+    expect(group.every(g => g.refreshable)).toBe(true);
+    expect(w.paths.filter(path => path === "/oauth2/token")).toHaveLength(2);
+    expect((await list()).status).toBe(200);
+    expect(w.store.size).toBe(4);
+    await client.disconnect(signal());
+    expect(w.paths.at(-1)).toBe("/oauth2/revoke");
+    await expect(list()).rejects.toMatchObject({ stage: "closed" });
+  });
+
+  it("respects a partial grant and reuses one reviewed public registration on either surface", async () => {
+    const w = await world();
+    const initial = await w.login({
+      surface: "all", scopes: ["drive:read", "drive:write", "offline_access"],
+      authorize: async ({ url }) => {
+        const page = await follow(w.owner.browser, url);
+        const html = await page.res.text();
+        const stamp = /name="mcp_review" value="([^"]+)"/.exec(html)![1]!;
+        const fields = new URLSearchParams({
+          mcp_review: stamp, accept: "true", oauth_query: queryOf(page.url), permission: "drive:read",
+        });
+        const response = await w.owner.browser.fetch("/consent", {
+          method: "POST", headers: { origin: ISSUER, "content-type": "application/x-www-form-urlencoded" },
+          body: fields.toString(),
+        });
+        return response.headers.get("location")!;
+      },
+    });
+    expect(initial.url).toBe(url + "/all");
+    expect(initial.info().scopes.sort()).toEqual(["drive:read", "openid"]);
+    expect(initial.info().refreshable).toBe(false);
+    await expect(initial.refresh(signal())).rejects.toMatchObject({ stage: "not_refreshable" });
+    const reply = await initial.request({ signal: signal(), id: 1, method: "tools/list" });
+    expect(reply.status).toBe(200);
+    await initial.disconnect(signal());
+    expect(w.paths).not.toContain("/oauth2/revoke");
+    const next = await w.login({ clientId: initial.clientId, scopes: [] });
+    expect(next.info().scopes).toEqual(["openid"]);
+    expect(w.paths.filter(path => path === "/oauth2/register")).toHaveLength(1);
+    expect(next.clientId).toBe(initial.clientId);
+    next.close();
+  });
+
+  it("carries current and initialize-era official clients without sharing tokens with either SDK", async () => {
+    const w = await world();
+    const session = await w.login();
+    const transport = { fetch: session.fetch };
+    const legacy = new Legacy({ name: "proof-host", version: "1" });
+    const modern = new Modern({ name: "proof-host", version: "2" }, {
+      versionNegotiation: { mode: "auto" }, enforceStrictCapabilities: true,
+    });
+    try {
+      await legacy.connect(new LegacyHttp(new URL(session.url), transport));
+      expect((await legacy.listTools()).tools).toHaveLength(10);
+      await modern.connect(new Http(new URL(session.url), transport));
+      expect(modern.getNegotiatedProtocolVersion()).toBe("2026-07-28");
+      const skills = new SkillsClient(modern);
+      expect((await skills.list()).skills).toHaveLength(5);
+      expect((await modern.listTools()).tools).toHaveLength(10);
+      expect(w.store.size).toBeGreaterThanOrEqual(6);
+    } finally {
+      await legacy.close();
+      await modern.close();
+      await session.disconnect(signal());
+    }
+  });
+
+  it("limits a host transport to this workspace and forwards only MCP headers", async () => {
+    const w = await world();
+    const forwarded: { method: string; custom: boolean; bound: boolean }[] = [];
+    const client = await w.login({ fetch: async (input, init) => {
+      const req = new Request(input, init);
+      if (req.url.startsWith(url)) {
+        const token = req.headers.get("authorization")?.split(" ")[1];
+        const confirmation = token && decodeJwt(token).cnf;
+        forwarded.push({ method: req.method, custom: req.headers.has("x-custom"),
+          bound: !!confirmation && !!req.headers.get("dpop") && req.headers.get("authorization")?.startsWith("DPoP ") === true });
+      }
+      return w.network(input, init);
+    } });
+    const options = {
+      method: "POST", headers: { "content-type": "application/json", "x-custom": "omit" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    };
+    for (const address of [url + "/all", url + "?query=1", url.replace("acme", "other"), ISSUER]) {
+      await expect(client.fetch(address, options)).rejects.toThrow();
+    }
+    for (const key of ["authorization", "cookie", "dpop"]) {
+      await expect(client.fetch(url, { ...options, headers: { ...options.headers, [key]: "custom" } })).rejects.toThrow();
+    }
+    await expect(client.fetch(url)).rejects.toThrow();
+    await expect(client.fetch(url, { ...options, body: "x".repeat(1024 * 1024 + 1) })).rejects.toThrow();
+    for (const body of ["[]", "null", "invalid", new Uint8Array([0xff]), JSON.stringify({
+      jsonrpc: "2.0", id: 2, method: "tools/call", params: { _meta: { "com.admetos/accept-credential": true } },
+    })]) await expect(client.fetch(url, { ...options, body })).rejects.toThrow();
+    expect(forwarded).toEqual([]);
+    const reply = await client.fetch(new Request(url, options));
+    expect(reply.status).toBe(200);
+    const status = await client.approval("apr_" + "q".repeat(26), signal());
+    expect(status.status).toBe(404);
+    expect(forwarded).toEqual([
+      { method: "POST", custom: false, bound: true },
+      { method: "GET", custom: false, bound: true },
+    ]);
+    client.close();
+  });
+
+  it("keeps one in-flight renewal usable for other callers after cancellation", async () => {
+    const w = await world();
+    let release!: () => void;
+    let started!: () => void;
+    const barrier = new Promise<void>(done => { release = done; });
+    const wait = new Promise<void>(done => { started = done; });
+    let rotations = 0;
+    const client = await w.login({ fetch: async (input, init) => {
+      const req = new Request(input, init);
+      if (req.url.endsWith("/oauth2/token") && (await req.clone().text()).includes("grant_type=refresh_token")) {
+        rotations++;
+        started();
+        await barrier;
+      }
+      return w.network(input, init);
+    } });
+    const a = new AbortController();
+    const one = client.refresh(a.signal);
+    await wait;
+    const two = client.refresh(signal());
+    const list = client.request({ id: 2, method: "tools/list", signal: signal() });
+    a.abort();
+    await expect(one).rejects.toMatchObject({ stage: "cancelled" });
+    expect(w.paths).not.toContain("/acme");
+    release();
+    expect((await two).refreshable).toBe(true);
+    expect((await list).status).toBe(200);
+    expect(rotations).toBe(1);
+    await client.disconnect(signal());
+  });
+
+  it("renews before expiry only with consent, and never implicitly signs in again", async () => {
+    const w = await world();
+    const renewing = await w.login();
+    const foreground = await w.login({ scopes: ["drive:read"] });
+    const before = renewing.info().expiresAt;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime((before - 31) * 1000);
+      const list = () => renewing.request({ signal: signal(), id: 1, method: "tools/list" });
+      expect((await list()).status).toBe(200);
+      expect(w.paths.filter(path => path === "/oauth2/token")).toHaveLength(2);
+      vi.setSystemTime((before - 30) * 1000);
+      const burst = await Promise.all(Array.from({ length: 4 }, list));
+      expect(burst.map(reply => reply.status)).toEqual([200, 200, 200, 200]);
+      expect(renewing.info().expiresAt).toBeGreaterThan(before);
+      expect(w.paths.filter(path => path === "/oauth2/token")).toHaveLength(3);
+      vi.setSystemTime((foreground.info().expiresAt + 1) * 1000);
+      const calls = w.paths.length;
+      await expect(foreground.request({ signal: signal(), id: 2, method: "tools/list" }))
+        .rejects.toMatchObject({ stage: "expired" });
+      expect(w.paths).toHaveLength(calls);
+      await renewing.disconnect(signal());
+    } finally {
+      renewing.close();
+      foreground.close();
+      vi.useRealTimers();
+    }
+  });
+
+  it("never repeats an uncertain rotation or a refused or unconfirmed RPC", async () => {
+    const w = await world();
+    let lose = false;
+    let sent = 0;
+    const client = await w.login({ fetch: async (input, init) => {
+      const address = String(input);
+      if (address === url) {
+        if (++sent === 1) return Response.json({ error: "test" }, { status: 401 });
+        throw new Error("private transport error");
+      }
+      const res = await w.network(input, init);
+      if (address.endsWith("/oauth2/token") && lose) {
+        await res.body?.cancel();
+        throw new Error("private token error");
+      }
+      return res;
+    } });
+    const call = () => client.request({ signal: signal(), id: 1, method: "tools/list" });
+    expect(await call()).toEqual({ status: 401 });
+    await expect(call()).rejects.toThrow("Gateway outcome unconfirmed");
+    expect(sent).toBe(2);
+    lose = true;
+    await expect(client.refresh(signal())).rejects.toMatchObject({ stage: "refresh" });
+    await expect(client.refresh(signal())).rejects.toMatchObject({ stage: "closed" });
+    await expect(call()).rejects.toMatchObject({ stage: "closed" });
+    expect(w.paths.filter(path => path === "/oauth2/token")).toHaveLength(2);
+    expect(sent).toBe(2);
+  });
+});
+describe("authorization boundaries", () => {
+  it("pins metadata, endpoints, registration, callback and identity without leaking a cause", async () => {
+    const w = await world();
+    const initial = await w.login({ scopes: [] });
+    const clientId = initial.clientId;
+    initial.close();
+    const change = (path: string, fields: Record<string, unknown>): typeof fetch => async (input, init) => {
+      const res = await w.network(input, init);
+      if (new URL(String(input)).pathname !== path) return res;
+      const data = await res.json() as Record<string, unknown>;
+      return Response.json({ ...data, ...fields });
+    };
+    const origin = "https://other.example";
+    for (const [path, extra] of [
+      ["/.well-known/oauth-protected-resource/acme", { authorization_servers: [origin] }],
+      ["/.well-known/oauth-protected-resource/acme", { resource: url + "/all" }],
+      ["/.well-known/oauth-protected-resource/acme", { dpop_signing_alg_values_supported: [] }],
+      ["/.well-known/oauth-authorization-server", { jwks_uri: origin + "/.well-known/jwks.json" }],
+      ["/.well-known/oauth-authorization-server", { token_endpoint: origin + "/token" }],
+      ["/.well-known/oauth-authorization-server", { code_challenge_methods_supported: ["plain"] }],
+    ] as const) {
+      await expect(w.login({ clientId, fetch: change(path, extra) })).rejects.toMatchObject({ stage: "discovery" });
+    }
+    await expect(w.login({ fetch: change("/oauth2/register", { dpop_bound_access_tokens: false }) }))
+      .rejects.toMatchObject({ stage: "registration" });
+    for (const field of ["uri", "state", "iss", "duplicate", "fragment", "error"]) {
+      await expect(w.login({ clientId, authorize: async input => {
+        const callback = new URL(redirectUri);
+        callback.searchParams.set("code", "private-code");
+        callback.searchParams.set("iss", ISSUER);
+        callback.searchParams.set("state", new URL(input.url).searchParams.get("state")!);
+        if (field === "uri") callback.pathname = "/other";
+        if (field === "state") callback.searchParams.set("state", "different");
+        if (field === "iss") callback.searchParams.delete("iss");
+        if (field === "duplicate") callback.searchParams.append("code", "private-code");
+        if (field === "fragment") callback.hash = "#unexpected";
+        if (field === "error") callback.searchParams.append("error", "access_denied");
+        return callback.href;
+      } })).rejects.toMatchObject({ stage: "callback" });
+    }
+    expect(w.paths.filter(path => path === "/oauth2/token")).toHaveLength(1);
+    for (const login of [
+      () => w.login({ clientId, scopes: [], expected: { organizationId: "other", subject: w.owner.id } }),
+      () => w.login({ clientId, scopes: [], fetch: change("/oauth2/token", { token_type: "bearer" }) }),
+      () => w.login({ clientId, scopes: [], fetch: change("/oauth2/token", { scope: "openid drive:write" }) }),
+    ]) {
+      const failure = await login().catch(e => e as Error);
+      expect(failure).toMatchObject({ stage: "token", name: "GatewayOAuthError" });
+      expect(failure).not.toHaveProperty("cause");
+      expect(String(failure)).toBe("GatewayOAuthError: Admetos OAuth could not continue (token)");
+    }
+  }, 30_000);
+
+  it("closes during a rotation, stops queued RPCs and revokes the newly issued refresh grant", async () => {
+    const w = await world();
+    let entered!: () => void;
+    let unlock!: () => void;
+    const started = new Promise<void>(done => { entered = done; });
+    const proceed = new Promise<void>(done => { unlock = done; });
+    let delay = false;
+    const client = await w.login({ fetch: async (input, init) => {
+      const result = await w.network(input, init);
+      if (delay && String(input).endsWith("/oauth2/token")) { entered(); await proceed; }
+      return result;
+    } });
+    delay = true;
+    const rotating = client.refresh(signal());
+    await started;
+    const queued = client.request({ signal: signal(), id: 1, method: "tools/list" });
+    const ended = client.disconnect(signal());
+    const again = client.disconnect(signal());
+    unlock();
+    const outcomes = await Promise.allSettled([rotating, queued, ended, again]);
+    expect(outcomes.map(o => o.status)).toEqual(["rejected", "rejected", "fulfilled", "fulfilled"]);
+    expect(w.paths.filter(path => path === "/oauth2/revoke")).toHaveLength(1);
+    expect(w.store.size).toBe(0);
+    expect(w.paths.at(-1)).toBe("/oauth2/revoke");
+    const live = w.env.sqlite.prepare("select id from oauthRefreshToken where clientId=? and revoked is null").all(client.clientId);
+    expect(live).toEqual([]);
+  });
+});
+describe("distributed OAuth stdio host", () => {
+  it("enrolls once, opens a one-shot loopback callback and carries both official SDKs", async () => {
+    const w = await world();
+    const root = await mkdtemp(join(tmpdir(), "admetos-oauth-"));
+    const install = join(root, "standalone");
+    const profile = join(root, "profile");
+    const bundle = join(install, "admetos-stdio.mjs");
+    const file = join(profile, "profile.json");
+    const fixture = fileURLToPath(new URL("../workerd/stdio-fixture.mjs", import.meta.url));
+    const callbacks: number[] = [];
+    const states = new Set<string>();
+    const keys = new Set<string>();
+    const faults: string[] = [];
+    let allow = true;
+    let loopback = "";
+    const server = createServer(async (req, res) => {
+      try {
+        if (req.method !== "POST") throw Error();
+        let body = "";
+        for await (const chunk of req) body += chunk;
+        const input = JSON.parse(body);
+        if (req.url === "/consent") {
+          const link = new URL(input.url);
+          if (link.origin !== ISSUER || link.pathname !== "/oauth2/authorize" ||
+              link.searchParams.get("redirect_uri") !== loopback) throw Error();
+          states.add(link.searchParams.get("state")!);
+          keys.add(link.searchParams.get("dpop_jkt")!);
+          const page = await follow(w.owner.browser, link.href);
+          if (new URL(page.url).pathname !== "/consent") throw Error();
+          const callback = await consent(w.owner.browser, page.url, allow);
+          if (!callback.startsWith(loopback + "?")) throw Error();
+          const result = await fetch(callback, { redirect: "manual", signal: signal() });
+          callbacks.push(result.status);
+          const content = await result.text();
+          if (result.headers.get("cache-control") !== "no-store" || content.includes(link.searchParams.get("state")!)) throw Error();
+          res.writeHead(204).end();
+          return;
+        }
+        if (req.url !== "/request") throw Error();
+        const { method, headers, redirect, credentials } = input;
+        const reply = await w.network(input.url, {
+          method, headers, redirect, credentials, ...(method === "POST" && { body: input.body }),
+        });
+        res.writeHead(reply.status, Object.fromEntries(reply.headers.entries()));
+        res.end(await reply.text());
+      } catch {
+        faults.push(req.url === "/request" ? "request" : "consent");
+        res.writeHead(500).end();
+      }
+    });
+    try {
+      const builder = fileURLToPath(new URL("../../integrations/mcp/stdio/build.mjs", import.meta.url));
+      execFileSync(process.execPath, [builder, "--out", install, "--base", MCP_ORIGIN, "--issuer", ISSUER]);
+      server.listen(0, "127.0.0.1");
+      await once(server, "listening");
+      const address = server.address();
+      if (!address || typeof address === "string") throw Error("Missing loopback address");
+      const args = [fixture, bundle, "http://127.0.0.1:" + address.port];
+      const invoke = (...argv: string[]) => promisify(execFile)(process.execPath, [...args, ...argv], { timeout: 10_000 });
+      const registration = await invoke("register", "--workspace", "acme", "--out", profile,
+        "--scope", "drive:read", "--scope", "offline_access");
+      expect(registration).toMatchObject({ stdout: "", stderr: "" });
+      expect(w.paths).not.toContain("/oauth2/token");
+      const saved = await readFile(file, "utf8");
+      const settings = JSON.parse(saved);
+      expect(Object.keys(settings).sort()).toEqual([
+        "clientId", "format", "gatewayBase", "issuer", "redirectUri", "scopes", "surface", "workspace",
+      ]);
+      expect(settings.redirectUri).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/oauth\/callback$/);
+      loopback = settings.redirectUri;
+      const command = JSON.parse(await readFile(join(profile, "mcp.json"), "utf8")).mcpServers.admetos;
+      expect(command).toEqual({ command: process.execPath, args: [bundle, "serve", "--profile", file, "--browser"] });
+      const serve = command.args.slice(1);
+      const cmd = { command: process.execPath, args: [...args, ...serve] };
+      const legacy = new Legacy({ name: "stdio-reader", version: "1" });
+      try {
+        await legacy.connect(new LegacyProcess(cmd));
+        expect((await legacy.listTools()).tools).toHaveLength(10);
+        await expect(fetch(loopback, { signal: signal() })).rejects.toThrow();
+      } finally { await legacy.close(); }
+      const modern = new Modern({ name: "stdio-reader", version: "2" }, { versionNegotiation: { mode: "auto" } });
+      try {
+        await modern.connect(new Process(cmd));
+        expect(modern.getNegotiatedProtocolVersion()).toBe("2026-07-28");
+        expect((await new SkillsClient(modern).list()).skills).toHaveLength(5);
+        expect((await modern.listTools()).tools).toHaveLength(10);
+      } finally { await modern.close(); }
+      allow = false;
+      const denied = new Promise<{ stdout: string; stderr: string; refused: boolean }>(done => {
+        const proc = execFile(process.execPath, [...args, ...serve], { timeout: 10_000 }, (error, stdout, stderr) => {
+          done({ stdout, stderr, refused: !!error });
+        });
+        proc.stdin!.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) + "\n");
+      });
+      const refusal = await denied;
+      expect(refusal).toMatchObject({ refused: true, stderr: "Local stdio fixture stopped during callback\n" });
+      expect(JSON.parse(refusal.stdout)).toMatchObject({ id: 1, error: { code: -32001 } });
+      expect(faults).toEqual([]);
+      expect(callbacks).toEqual([200, 200, 200]);
+      expect(states.size).toBe(3);
+      expect(keys.size).toBe(3);
+      expect(w.paths.filter(path => path === "/oauth2/register")).toHaveLength(1);
+      expect(w.paths.filter(path => path === "/oauth2/token")).toHaveLength(2);
+      expect(w.paths.filter(path => path === "/oauth2/revoke")).toHaveLength(2);
+      expect(w.rejected.size).toBe(0);
+      expect(await readFile(file, "utf8")).toBe(saved);
+      expect((await readdir(profile)).sort()).toEqual(["mcp.json", "profile.json"]);
+      expect(w.env.sqlite.prepare("select id from oauthRefreshToken where clientId=? and revoked is null")
+        .all(settings.clientId)).toEqual([]);
+    } finally {
+      server.close();
+      server.closeAllConnections();
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 45_000);
+});

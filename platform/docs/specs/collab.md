@@ -2,6 +2,12 @@
 
 Package: `@admetos/collab` (`packages/collab`). Decision: ADR 0064.
 
+## Global MCP
+
+The [MCP product](../../apps/collab/src/mcp.ts) uses a reviewed client, `urn:admetos:app:collab` and a signed product permit on `POST /mcp`. The dashboard RPC entrypoint and REST audience remain separate. [Three tools](mcp-products.md#collab) are available for people and explicitly admitted agents. `collab:read` covers current room threads and comments. `collab:inbox` independently covers the caller's recent discussion notifications. Recheck the enclosing room or Drive file for each read. Treat discussion content as untrusted. A list must never create a room, advance a read marker, mint a realtime token or expose a document snapshot.
+
+Apply [migration 0002](../../packages/collab/migrations/0002_mcp_discussions.sql) and the [Worker migrations](../../apps/collab/wrangler.toml) before enabling the route. Review [connection permissions](mcp-permissions.md) and test access loss with Drive reachable and unavailable.
+
 ## Pieces
 
 | Piece | Where |
@@ -100,4 +106,4 @@ Liveblocks' site could not be fetched from the build session, so this list is fr
 
 ## Operations
 
-The deployable Worker is `apps/collab`: the public REST routes for person and agent tokens (audience `urn:admetos:collab`) and the `CollabService` entrypoint for bound Workers. D1 schema: `migrations/0001_collab.sql`. Durable Object class `CollabRoom`. Env: `COLLAB_DB`, `COLLAB_ROOM`, optional `ABLY_API_KEY`, `EVENTS_URL`, `EVENTS_TOKEN`, and the `DRIVE` service binding for file rooms. Without Ably the room still works by request; clients poll `sync`.
+The deployable Worker is `apps/collab`: the public REST routes for person and agent tokens (audience `urn:admetos:collab`) and the `CollabService` entrypoint for bound Workers. Apply all SQL in `packages/collab/migrations`. Durable Object class `CollabRoom`. Env: `COLLAB_DB`, `COLLAB_ROOM`, optional `ABLY_API_KEY`, `EVENTS_URL`, `EVENTS_TOKEN`, and the `DRIVE` service binding for file rooms. Without Ably the room still works by request; clients poll `sync`.

@@ -14,8 +14,13 @@ describe("the manifest", () => {
     if (!m.ok) return;
     expect(m.manifest.mcp?.tools).toEqual(CARD_TOOLS);
     const w = await world();
-    const listed = await w.mcp(await w.agentToken(), "tools/list");
-    expect((listed.json.result as { tools: { name: string }[] }).tools.map((t) => t.name)).toEqual(CARD_TOOLS.map((t) => t.name));
+    const names = async (token: string) => {
+      const listed = await w.mcp(token, "tools/list");
+      return (listed.json.result as { tools: { name: string }[] }).tools.map(t => t.name);
+    };
+    expect(await names(await w.agentToken())).toEqual(CARD_TOOLS.map(t => t.name));
+    expect(await names(await w.personToken(ADA, "admin"))).toEqual(["list_cards", "get_payment", "cancel_payment"]);
+    expect(await names(await w.personToken("usr_member01", "member"))).toEqual(["list_cards"]);
   });
 
   it("declares pay external, in billing, with no environment, and cancel_payment as its compensation", () => {

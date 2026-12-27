@@ -1,0 +1,63 @@
+import { APP_ROLE, EXCHANGED_TOKEN_TTL_SECONDS, McpListSelection, MCP_COMMAND_STATUS, MCP_STATELESS_VERSION, McpStatusParams, mcpStatusDigest, MCP_CALL_TTL_SECONDS, Slug, type AccessTokenClaims, type AgentTokenClaims, McpPermit, RECEIPT_ID_HEADER, mcpCallDigest, mcpDigest } from "@admetos/contracts";
+import { rememberPermit } from "./mcp-context.js";
+import { MAX_REQUEST_BYTES, readJson, record } from "./mcp-wire.js";
+
+/**
+ * Check ONLY after signature, token type, issuer and audience verification.
+ * No ambient request means no acceptance of a purpose-bound JWT (e.g. REST).
+ * Application code must authorize the workspace, subject and resource too.
+ */
+export async function checkMcpPermit(claim: unknown, request?: Request): Promise<McpPermit | undefined> {
+  if (claim === undefined) return undefined; // ordinary access token
+  const denied = () => new Error("MCP token does not cover this request");
+  const permit = McpPermit.safeParse(claim);
+  if (!permit.success || !request || request.method !== "POST" || request.bodyUsed) throw denied();
+  const cap = permit.data;
+  if (await mcpDigest(new URL(request.url).href) !== cap.destination) throw denied();
+  const body = await readJson(request.clone(), MAX_REQUEST_BYTES, request.signal);
+  if (!record(body) || body.jsonrpc !== "2.0") throw denied();
+  if (cap.purpose === "status") {
+    const params = McpStatusParams.safeParse(body.params);
+    if (body.method !== MCP_COMMAND_STATUS || request.headers.get("mcp-protocol-version") !== MCP_STATELESS_VERSION ||
+        request.headers.has(RECEIPT_ID_HEADER) || !params.success || params.data.name !== cap.tool ||
+        await mcpStatusDigest(body.params) !== cap.request) throw denied();
+    return cap;
+  }
+  switch (body.method) {
+    case "initialize":
+    case "notifications/initialized":
+    case "ping":
+    case "server/discover":
+      return cap;
+    case "tools/list":
+      if (cap.purpose === "list") return cap;
+      break;
+    case "tools/call":
+      if (cap.purpose === "call" && record(body.params) && body.params.name === cap.tool &&
+        await mcpCallDigest(body.params, request.headers.get(RECEIPT_ID_HEADER)) === cap.request) return cap;
+      break;
+  }
+  throw denied();
+}
+/** Called only with the claims from the signature-checked JWT. A narrower
+ * lifetime applies to this credential class, including on old handlers. */
+export async function authorizeMcpRequest(
+  raw: unknown, request: Request | undefined, claims: AccessTokenClaims | AgentTokenClaims, list?: unknown,
+) {
+  const permit = await checkMcpPermit(raw, request);
+  const now = Math.floor(Date.now() / 1000);
+  const prefix = "urn:admetos:app:";
+  const app = typeof claims.aud === "string" && claims.aud.startsWith(prefix) ? claims.aud.slice(prefix.length) : "";
+  if (!request || !permit || !Slug.safeParse(app).success || claims.act || claims.org.role === APP_ROLE ||
+      claims.exp <= now || claims.iat > now + 5 || claims.exp <= claims.iat ||
+      claims.exp - claims.iat > (permit.purpose === "list" ? EXCHANGED_TOKEN_TTL_SECONDS : MCP_CALL_TTL_SECONDS)) {
+    throw new Error("Invalid MCP delegation");
+  }
+  const selection = list === undefined ? undefined : McpListSelection.parse(list);
+  if (selection && permit.purpose !== "list") throw Error("Unexpected product list selection");
+  rememberPermit(request, {
+    permit, selection, app, org: claims.org.id, role: claims.org.role, expires: claims.exp,
+    actor: "agent" in claims ? { kind: "agent", id: claims.agent.id } : { kind: "person", id: claims.sub },
+    scopes: claims.scope.split(/\s+/).filter(Boolean),
+  });
+}

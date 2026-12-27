@@ -46,25 +46,25 @@ function checkedPage(title: string, body: string, status: number, check: HumanCh
  */
 export const CONSOLE_ASSET_SOURCES = "style-src 'self'; font-src 'self'; img-src 'self' data:";
 const CONSOLE_CSP = `default-src 'none'; ${CONSOLE_ASSET_SOURCES}; script-src 'self'; base-uri 'none'; frame-ancestors 'none'`;
-const SQUIRCLES = `<script src="/assets/squircles.js" defer></script>`;
+const SQUIRCLES = `<script src="/assets/squircles.js" referrerpolicy="no-referrer" defer></script>`;
 /** Loaded only on pages that draw a tab row (ui.ts `tabs`). */
-const TABS_SCRIPT = `<script src="/assets/tabs.js" defer></script>`;
+const TABS_SCRIPT = `<script src="/assets/tabs.js" referrerpolicy="no-referrer" defer></script>`;
 
 /** `auth`: sign-in and every step around it. `console`: the signed-in pages. */
 export type Layout = "auth" | "console";
 
-const STYLES = `<link rel="stylesheet" href="/assets/base.css"><link rel="stylesheet" href="/assets/skin/accounts.css"><link rel="stylesheet" href="/assets/console.css">`;
+const STYLES = `<link rel="stylesheet" href="/assets/base.css" referrerpolicy="no-referrer"><link rel="stylesheet" href="/assets/skin/accounts.css" referrerpolicy="no-referrer"><link rel="stylesheet" href="/assets/console.css" referrerpolicy="no-referrer">`;
 /**
  * The sign-in pages draw in Admetos's own public styles (auth.css, after Podium's sign-in), not the console's
  * licensed skin. Two same-origin scripts, both optional: auth.js runs the shader light, the step direction and
  * focus; squircles.js draws the corners. With scripts off every step still works and reads the same.
  */
-const AUTH_STYLES = `<link rel="stylesheet" href="/assets/base.css"><link rel="stylesheet" href="/assets/console.css"><link rel="stylesheet" href="/assets/auth.css">`;
-const AUTH_SCRIPTS = `<script src="/assets/auth.js"></script>${SQUIRCLES}`;
+const AUTH_STYLES = `<link rel="stylesheet" href="/assets/base.css" referrerpolicy="no-referrer"><link rel="stylesheet" href="/assets/console.css" referrerpolicy="no-referrer"><link rel="stylesheet" href="/assets/auth.css" referrerpolicy="no-referrer">`;
+const AUTH_SCRIPTS = `<script src="/assets/auth.js" referrerpolicy="no-referrer"></script>${SQUIRCLES}`;
 /** Styles, fonts and images from this origin (images also as data:, for the squircle paint path). */
 const AUTH_ASSET_SOURCES = CONSOLE_ASSET_SOURCES;
 const AUTH_CSP = `default-src 'none'; ${AUTH_ASSET_SOURCES}; script-src 'self'; base-uri 'none'; frame-ancestors 'none'`;
-const BRAND = `<a class="ac-brand" href="/"><img src="/brand-mark-96.png" width="28" height="28" alt="">Admetos</a>`;
+const BRAND = `<a class="ac-brand" href="/"><img src="/brand-mark-96.png" referrerpolicy="no-referrer" width="28" height="28" alt="">Admetos</a>`;
 
 /** Where a sign-in step sits: its place in the flow, the step before it, and the app being signed in to. */
 export interface AuthFrame {
@@ -108,28 +108,33 @@ function stepBar(step: { at: number; of: number } | undefined): string {
   ).join("")}</div>`;
 }
 
-function securityHeaders(csp = CSP) {
+// With "no-referrer" browsers can send Origin: null on a normal form POST.
+// Require the exact issuer on the server. Preserve Origin on same-origin
+// submits and keep every referrer off cross-origin requests. Static assets
+// have their own no-referrer policy so they never receive OAuth query data.
+function securityHeaders(csp = CSP, posts = false) {
   return {
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-store",
     "content-security-policy": csp,
     "x-content-type-options": "nosniff",
-    "referrer-policy": "no-referrer",
+    "referrer-policy": posts ? "same-origin" : "no-referrer",
   };
 }
 
 export function page(title: string, body: string, status = 200, opts: { csp?: string; head?: string; layout?: Layout } & AuthFrame = {}): Response {
   const layout = opts.layout ?? "auth";
+  const posts = body.includes('method="post"');
   const meta = `<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>`;
   if (layout === "auth") {
     const at = opts.step ? ` data-step="${Math.min(Math.max(opts.step.at, 0), opts.step.of - 1)}"` : "";
     const back = opts.back ? `<a class="ac-back" href="${esc(opts.back)}">Back</a>` : "";
     const html = `<!doctype html><html lang="en"><head>${meta}<meta name="color-scheme" content="light dark">${AUTH_STYLES}${AUTH_SCRIPTS}${opts.head ?? ""}</head><body class="ac" data-layout="auth"${at}><div class="ac-shell">${art(opts.app)}<div class="ac-main rounded-sheet"><div class="ac-col"><header class="ac-top">${BRAND}${back}</header>${stepBar(opts.step)}<main>${body}</main></div></div></div></body></html>`;
-    return new Response(html, { status, headers: securityHeaders(opts.csp ?? AUTH_CSP) });
+    return new Response(html, { status, headers: securityHeaders(opts.csp ?? AUTH_CSP, posts) });
   }
   const head = `${SQUIRCLES}${body.includes('class="ui-tabs"') ? TABS_SCRIPT : ""}${opts.head ?? ""}`;
   const html = `<!doctype html><html lang="en"><head>${meta}${STYLES}${head}</head><body class="ac" data-layout="${layout}"><div class="ac-shell"><div class="ac-main"><header class="ac-top">${BRAND}</header><main>${body}</main></div></div></body></html>`;
-  return new Response(html, { status, headers: securityHeaders(opts.csp ?? CONSOLE_CSP) });
+  return new Response(html, { status, headers: securityHeaders(opts.csp ?? CONSOLE_CSP, posts) });
 }
 
 export function hidden(name: string, value: string | undefined): string {
@@ -463,6 +468,7 @@ ${password}
 ${twoFactor}
 ${opts.messaging ? `<h2>Messaging</h2>\n<p><a href="/messaging">Text your agents</a></p>` : ""}
 <h2>AI clients</h2>
+<p><a href="/mcp-permissions">MCP permissions</a></p>
 <p><a href="/mcp-keys">Access keys</a></p>
 <h2>Sessions</h2>
 <ul>${sessions}</ul>
@@ -629,7 +635,7 @@ export function orgPage(
     members: { id: string; userId: string; name: string; email: string; role: RoleName; editable: boolean; twoFactor?: boolean; lastActive?: Date }[];
     invitations: { id: string; email: string; role: RoleName }[];
     /** `pending` is shown to owners and admins: tool declaration changes waiting for their approval (ADR 0026). */
-    apps: { appId: string; name: string; pending?: { digest: string; changes: { tool: string; kind: string; from?: string; to?: string }[] } }[];
+    apps: { appId: string; name: string; pending?: { digest: string; review: string; changes: { tool: string; kind: string; from?: string; to?: string }[] } }[];
     /** Agents bound to the org; the section is left out until there is one. */
     agents: { name: string; revoked: boolean }[];
     /** Teams (ADR 0042), by name. Never in a personal workspace; left out until there is one, unless the viewer may make one. */
@@ -678,7 +684,7 @@ export function orgPage(
       const removeApp = manager ? `<form method="post" action="${base}/apps/remove">${hidden("app", a.appId)}${button("Remove", `data-destructive aria-label="Remove ${esc(a.name)}"`)}</form>` : "";
       return row({
         title: a.name,
-        ...(changes.length ? { metaHtml: [`Tool changes waiting: ${changes.join(", ")}`] } : {}),
+        ...(changes.length ? { metaHtml: [`Tool changes waiting: ${changes.join(", ")}<details><summary>Review all proposed tools</summary><pre>${esc(a.pending!.review)}</pre></details>`] } : {}),
         ...(approve || removeApp ? { actionsHtml: `${approve}${removeApp}` } : {}),
       });
     })
@@ -710,7 +716,10 @@ export function orgPage(
         : "";
       const del = `<form method="post" action="${base}/teams/delete">${hidden("team", t.id)}${button("Delete team", `data-destructive aria-label="Delete team ${esc(t.name)}"`)}</form>`;
       const tools = `<li class="ui-row ui-row-form"><span class="ui-row-main">${add}</span><span class="ui-row-act">${del}</span></li>`;
-      return group({ label: t.name, count: t.members.length, rowsHtml: `${people || empty}${tools}` });
+      const limits = `<li class="ui-row"><span class="ui-row-main">
+        <a href="/mcp-permissions?org=${esc(opts.org.slug)}&amp;target=team:${esc(t.id)}">Review MCP limits for ${esc(t.name)}</a>
+        <span class="ui-row-meta">Removing a member or deleting a team can restore inherited MCP access.</span></span></li>`;
+      return group({ label: t.name, count: t.members.length, rowsHtml: `${limits}${people || empty}${tools}` });
     })
     .join("");
   const newTeam = opts.canManageTeams
@@ -765,7 +774,7 @@ export function orgPage(
     opts.org.name,
     view({ title: opts.org.name, ...(opts.org.personal ? { answer: "Personal workspace" } : {}), toolsHtml: nav, bodyHtml: body, stack: true }),
     status,
-    manager ? { layout: "console", head: `<script src="/assets/members.js" defer></script>` } : { layout: "console" },
+    manager ? { layout: "console", head: `<script src="/assets/members.js" referrerpolicy="no-referrer" defer></script>` } : { layout: "console" },
   );
 }
 
@@ -1146,8 +1155,11 @@ export function installPage(
     scopes: readonly string[];
     /** The event types the workspace grants it, as its manifest declares them. */
     events?: readonly string[];
-    /** Its tools that change something, with what they do, as its manifest declares them (ADR 0026). */
-    tools?: readonly { name: string; effect: string }[];
+    mcpUrl?: string;
+    mcpProtocolVersion?: string;
+    agents?: readonly string[];
+    digest?: string;
+    tools?: readonly { name: string; effect: string; detail?: string }[];
     orgs: { id: string; name: string; personal?: boolean }[];
     error?: string;
   },
@@ -1169,9 +1181,10 @@ ${error(opts.error)}
 ${scopeList(opts.scopes.join(" "))}
 ${opts.events?.length ? `<h2>Events it receives</h2>
 <ul>${opts.events.map((e) => `<li><span><code>${esc(e)}</code></span></li>`).join("")}</ul>` : ""}
-${opts.tools?.length ? `<h2>Tools that change things</h2>
-<ul>${opts.tools.map((t) => `<li><span><code>${esc(t.name)}</code> ${esc(t.effect)}</span></li>`).join("")}</ul>` : ""}
-<form method="post" action="/install">${app}
+${opts.mcpUrl ? `<h2>Delegated access</h2><p>Workspace tokens for this app go to <code>${esc(opts.mcpUrl)}</code>.</p><p>Protocol · ${esc(opts.mcpProtocolVersion ?? "Initialize")}</p><p>Agent scopes · ${esc(opts.agents?.join(", ") || "None")}</p>` : ""}
+${opts.tools?.length ? `<h2>Tools and effects</h2>
+<ul>${opts.tools.map((t) => `<li><span><code>${esc(t.name)}</code> ${esc(t.effect)}</span>${t.detail ? `<details><summary>Policy</summary><code>${esc(t.detail)}</code></details>` : ""}</li>`).join("")}</ul>` : ""}
+<form method="post" action="/install">${app}${opts.digest ? hidden("digest", opts.digest) : ""}
 ${orgChoice}
 <button type="submit">Install</button>
 </form>`,
@@ -1241,7 +1254,7 @@ ${opts.unavailable ? `<p role="alert" id="activity-error">Activity is unavailabl
 <p id="activity-empty"${opts.rows.length || opts.unavailable ? " hidden" : ""}>Nothing yet</p>
 <ol id="activity" role="log" aria-label="Activity" data-feed="${base}/activity/feed" data-max="${opts.max}" data-poll="${opts.pollMs}"${live}>${activityRows(opts.rows)}</ol>`,
     200,
-    { csp, head: `<script src="/assets/activity.js" defer></script>`, layout: "console" },
+    { csp, head: `<script src="/assets/activity.js" referrerpolicy="no-referrer" defer></script>`, layout: "console" },
   );
 }
 
@@ -1275,6 +1288,11 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   "mcp_key.used": "MCP access key used",
   "mcp_key.refused": "MCP access key refused",
   "mcp_key.revoked": "MCP access key revoked",
+  "mcp_permissions.changed": "MCP permissions changed",
+  "mcp_consent.granted": "MCP client authorized",
+  "mcp_consent.changed": "MCP consent changed",
+  "mcp_receipt.exported": "MCP receipt exported",
+  "mcp_clients.changed": "MCP client rules changed",
   "token.exchange_refused": "Gateway token refused",
   "agent.created": "Agent made",
   "agent.revoked": "Agent revoked",
@@ -1299,11 +1317,47 @@ export const AUDIT_KINDS = [
   { id: "people", label: "People", prefixes: ["member", "organization", "team", "workspace"] },
   { id: "apps", label: "Apps", prefixes: ["installation", "consent", "operator", "token"] },
   { id: "agents", label: "Agents", prefixes: ["agent"] },
-  { id: "keys", label: "Keys and data", prefixes: ["signing_key", "account"] },
+  { id: "mcp", label: "MCP settings", prefixes: ["mcp_permissions", "mcp_clients", "mcp_consent"] },
+  { id: "keys", label: "Keys and data", prefixes: ["signing_key", "account", "mcp_receipt", "mcp_key"] },
 ] as const;
 export type AuditKind = (typeof AUDIT_KINDS)[number]["id"];
 export const auditKind = (raw: string | undefined): AuditKind | undefined => AUDIT_KINDS.find((k) => k.id === raw)?.id;
 const kindOf = (action: string) => AUDIT_KINDS.find((k) => (k.prefixes as readonly string[]).includes(action.split(".")[0]!))?.id;
+
+/** Only project the allowed MCP settings fields. Selections and opaque
+ * identifiers never appear on this page. Ignore malformed old details. */
+function mcpSettingsMeta(e: AuditEntry, showFiles: boolean): string[] {
+  const d = e.detail;
+  if (d && (e.action === "mcp_consent.granted" || e.action === "mcp_consent.changed")) {
+    if (typeof d.optional !== "number" || !Number.isSafeInteger(d.optional) || d.optional < 0 || d.optional > 100 ||
+        (d.offline !== 0 && d.offline !== 1) || (d.graph !== 0 && d.graph !== 1)) return [];
+    return [d.optional + " optional scopes", d.offline ? "Refresh allowed" : "No refresh", d.graph ? "Graph scope allowed" : "No graph scope"];
+  }
+  if (!d || (e.action !== "mcp_permissions.changed" && e.action !== "mcp_clients.changed") ||
+      !Number.isSafeInteger(d.revision)) return [];
+  const parts = ["Revision " + d.revision];
+  if (e.action === "mcp_clients.changed") {
+    if (d.dpop === 1) parts.push("DPoP required for OAuth");
+    if (d.dpop === 0) parts.push("DPoP optional for OAuth");
+    if (d.oauth === "all") parts.push("All OAuth registrations");
+    if (d.oauth === "approved" && Number.isSafeInteger(d.approved)) parts.push(d.approved + " reviewed registrations");
+    return parts;
+  }
+  const mode = (s: unknown) => s === "inherit" ? "Inherit" : s === "off" ? "Off" : s === "custom" ? "Selected tools" : "";
+  if (mode(d.mode)) parts.push((mode(d.previous) ? mode(d.previous) + " → " : "") + mode(d.mode));
+  if (d.requireSelection === 1) parts.push("Individual selections required");
+  if (typeof d.expiresAt === "number" && Number.isSafeInteger(d.expiresAt) && d.expiresAt > 0 && d.expiresAt <= 253402300799)
+    parts.push("Ends " + new Date(d.expiresAt * 1000).toISOString().slice(0, 19).replace("T", " ") + " UTC");
+  if (showFiles) {
+    const hash = (value: unknown) => typeof value === "string" && /^sha256:[a-f0-9]{64}$/.test(value)
+      ? `<code class="ui-fingerprint">${esc(value)}</code>` : "";
+    const current = hash(d.receipt);
+    const previous = hash(d.previousReceipt);
+    parts.push(current ? "Receipt " + current : "No receipt recorded");
+    if (previous) parts.push("Previous " + previous);
+  }
+  return parts;
+}
 
 /**
  * A workspace's audit log, newest first, for its owners and admins: grouped
@@ -1329,11 +1383,15 @@ export function auditPage(opts: { org: { slug: string; name: string }; entries: 
         count: es.length,
         rowsHtml: es
           .map((e) => {
-            const about = e.userId && e.userId !== e.actorId ? who(e.userId) : e.target && e.target !== e.userId && !internal.test(e.target) ? `<code>${esc(e.target)}</code>` : "";
+            const setting = e.action.startsWith("mcp_consent.") || e.action === "mcp_permissions.changed" || e.action === "mcp_clients.changed" || e.action === "mcp_receipt.exported";
+            const about = setting ? ({
+              workspace: "· Workspace", team: "· Team", person: "· Personal", agent: "· Agent", key: "· Access key", client: "· AI connection",
+            } as Record<string, string>)[e.target ?? ""] ?? "" :
+              e.userId && e.userId !== e.actorId ? who(e.userId) : e.target && e.target !== e.userId && !internal.test(e.target) ? `<code>${esc(e.target)}</code>` : "";
             return row({
               title: "",
               titleHtml: `${esc(AUDIT_LABEL[e.action] ?? e.action)}${about ? ` ${about}` : ""}`,
-              metaHtml: [by(e), when(new Date(e.at))],
+              metaHtml: [by(e), when(new Date(e.at)), ...mcpSettingsMeta(e, opts.kind === "mcp")],
               ...(e.outcome === "failure" ? { valueHtml: stateWord("Refused", "bad") } : {}),
             });
           })

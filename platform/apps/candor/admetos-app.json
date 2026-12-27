@@ -62,12 +62,14 @@
     ]
   },
   "mcp": {
+    "protocolVersion": "2026-07-28",
     "url": "https://candor.sh/mcp",
     "tools": [
-      { "name": "evidence_list", "effect": "read", "output": "trusted" },
-      { "name": "evidence_get", "effect": "read", "output": "trusted" },
+      { "name": "evidence_list", "access": { "scopes": ["drive:app"], "principals": ["agent", "person"] }, "effect": "read", "output": "trusted" },
+      { "name": "evidence_get", "access": { "scopes": ["drive:app"], "principals": ["agent", "person"] }, "effect": "read", "output": "trusted" },
       {
         "name": "evidence_set_tier",
+        "access": { "scopes": ["drive:app"], "principals": ["person"], "personRoles": ["admin", "owner"] },
         "effect": "external",
         "target": { "argument": "evidence" },
         "cardinality": { "records": 1 },
@@ -78,6 +80,7 @@
       },
       {
         "name": "evidence_restrict_tier",
+        "access": { "scopes": ["drive:app"], "principals": ["agent", "person"], "personRoles": ["admin", "owner"] },
         "effect": "write",
         "target": { "argument": "evidence" },
         "cardinality": { "records": 1 },
@@ -85,10 +88,11 @@
         "compensation": "manual",
         "output": "trusted"
       },
-      { "name": "review_list", "effect": "read", "output": "untrusted" },
-      { "name": "review_get", "effect": "read", "output": "untrusted" },
+      { "name": "review_list", "access": { "scopes": ["drive:app"], "principals": ["agent", "person"] }, "effect": "read", "output": "untrusted" },
+      { "name": "review_get", "access": { "scopes": ["drive:app"], "principals": ["agent", "person"] }, "effect": "read", "output": "untrusted" },
       {
         "name": "review_import",
+        "access": { "scopes": ["drive:app"], "principals": ["person"], "personRoles": ["admin", "owner"] },
         "effect": "external",
         "areas": ["billing"],
         "cardinality": { "records": 1 },
@@ -96,12 +100,13 @@
         "observe": { "tool": "review_get", "arguments": { "review": "/result/review/urn" }, "fields": { "/result/review/state": "/result/review/state" } },
         "output": "trusted"
       },
-      { "name": "review_archive", "effect": "write", "target": { "argument": "review" }, "cardinality": { "records": 1 }, "compensation": "manual", "output": "trusted" },
-      { "name": "review_draft", "effect": "external", "areas": ["billing"], "target": { "argument": "review" }, "cardinality": { "records": 1 }, "compensation": "manual", "output": "untrusted" },
-      { "name": "answers_search", "effect": "read", "output": "untrusted" },
-      { "name": "answer_propose", "effect": "write", "compensation": "manual", "output": "untrusted" },
+      { "name": "review_archive", "access": { "scopes": ["drive:app"], "principals": ["agent", "person"], "personRoles": ["admin", "owner"] }, "effect": "write", "target": { "argument": "review" }, "cardinality": { "records": 1 }, "compensation": "manual", "output": "trusted" },
+      { "name": "review_draft", "access": { "scopes": ["drive:app"], "principals": ["person"] }, "effect": "external", "areas": ["billing"], "target": { "argument": "review" }, "cardinality": { "records": 1 }, "compensation": "manual", "output": "untrusted" },
+      { "name": "answers_search", "access": { "scopes": ["drive:app"], "principals": ["agent", "person"] }, "effect": "read", "output": "untrusted" },
+      { "name": "answer_propose", "access": { "scopes": ["drive:app"], "principals": ["agent", "person"] }, "effect": "write", "compensation": "manual", "output": "untrusted" },
       {
         "name": "review_submit",
+        "access": { "scopes": ["drive:app"], "principals": ["person"], "personRoles": ["admin", "owner"] },
         "effect": "external",
         "irreversible": true,
         "target": { "argument": "review" },
@@ -110,12 +115,12 @@
         "compensation": "none",
         "output": "trusted"
       },
-      { "name": "access_requests_list", "effect": "read", "output": "untrusted" },
-      { "name": "access_revoke", "effect": "write", "target": { "argument": "accessRequest" }, "cardinality": { "records": 1 }, "compensation": "manual", "output": "trusted" },
-      { "name": "disclosures_list", "effect": "read", "output": "trusted" },
-      { "name": "trust_page_propose", "effect": "write", "cardinality": { "records": 1 }, "compensation": "manual", "output": "trusted" },
-      { "name": "trust_page_rollback", "effect": "external", "environment": "production", "cardinality": { "records": 1 }, "compensation": "manual", "output": "trusted" },
-      { "name": "disclosure_log_verify", "effect": "read", "output": "trusted" }
+      { "name": "access_requests_list", "access": { "scopes": ["drive:app"], "principals": ["agent", "person"] }, "effect": "read", "output": "untrusted" },
+      { "name": "access_revoke", "access": { "scopes": ["drive:app"], "principals": ["agent", "person"], "personRoles": ["admin", "owner"] }, "effect": "write", "target": { "argument": "accessRequest" }, "cardinality": { "records": 1 }, "compensation": "manual", "output": "trusted" },
+      { "name": "disclosures_list", "access": { "scopes": ["drive:app"], "principals": ["agent", "person"] }, "effect": "read", "output": "trusted" },
+      { "name": "trust_page_propose", "access": { "scopes": ["drive:app"], "principals": ["agent", "person"] }, "effect": "write", "cardinality": { "records": 1 }, "compensation": "manual", "output": "trusted" },
+      { "name": "trust_page_rollback", "access": { "scopes": ["drive:app"], "principals": ["person"], "personRoles": ["admin", "owner"] }, "effect": "external", "environment": "production", "cardinality": { "records": 1 }, "compensation": "manual", "output": "trusted" },
+      { "name": "disclosure_log_verify", "access": { "scopes": ["drive:app"], "principals": ["agent", "person"] }, "effect": "read", "output": "trusted" }
     ]
   },
   "objects": [

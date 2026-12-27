@@ -15,7 +15,7 @@ export interface KeyWorkspace {
   personal: boolean;
 }
 
-const EXPIRY_DAYS = [7, 30, 60, MCP_ACCESS_KEY_MAX_DAYS] as const;
+const EXPIRY_DAYS = [1, 7, 30, 60, MCP_ACCESS_KEY_MAX_DAYS] as const;
 const DEFAULT_DAYS = 30;
 
 function workspaceLabel(w: KeyWorkspace | undefined): string {
@@ -23,9 +23,15 @@ function workspaceLabel(w: KeyWorkspace | undefined): string {
   return w.personal ? "Personal" : w.name;
 }
 
+function permissionLink(slug: string, id: string, text: string, label: string) {
+  const query = new URLSearchParams({ org: slug, target: "key:" + id });
+  return `<a class="ui-btn rounded-control" href="/mcp-permissions?${esc(query.toString())}" aria-label="${esc(text + " for " + label)}">${esc(text)}</a>`;
+}
+
 function keyRow(k: AccessKey, workspaces: Map<string, KeyWorkspace>, now: number): string {
   const state = keyState(k, now);
   const live = state === "live";
+  const workspace = workspaces.get(k.organizationId);
   const action = live
     ? `<form method="post" action="/mcp-keys/revoke">${hidden("key", k.id)}${button("Revoke", `data-destructive aria-label="Revoke ${esc(k.name)}"`)}</form>`
     : `<form method="post" action="/mcp-keys/delete">${hidden("key", k.id)}${button("Delete", `aria-label="Delete ${esc(k.name)}"`)}</form>`;
@@ -35,20 +41,22 @@ function keyRow(k: AccessKey, workspaces: Map<string, KeyWorkspace>, now: number
       esc(workspaceLabel(workspaces.get(k.organizationId))),
       `<code>…${esc(k.hint)}</code>`,
       `${k.scopes.length} ${k.scopes.length === 1 ? "permission" : "permissions"}`,
+      k.requiresSelection ? "Individual selection required" : "Inheritance allowed by key",
       live ? `Expires ${at(k.expiresAt)}` : "",
       k.lastUsedAt ? `Used ${at(k.lastUsedAt)}` : "Never used",
     ],
     valueHtml: stateWord(live ? "Live" : state === "expired" ? "Expired" : "Revoked", live ? "good" : "neutral"),
-    actionsHtml: action,
+    actionsHtml: (live && workspace ? permissionLink(workspace.slug, k.id, "Permissions", k.name) : "") + action,
   });
 }
 
 export function accessKeysPage(
   opts: {
     keys: AccessKey[];
+    mcpOrigin?: string;
     workspaces: KeyWorkspace[];
     /** The key just minted, shown this once, and where it reaches. */
-    minted?: { key: string; name: string; slug: string };
+    minted?: { key: string; name: string; slug: string; id: string; requiresSelection: boolean };
     error?: string;
     now?: number;
   },
@@ -64,7 +72,9 @@ export function accessKeysPage(
         label: opts.minted.name,
         bodyHtml: `${callout("Copy this key now. It is not shown again.", "warn")}
 <div class="ui-pad">${copyField("minted-key", "Key", opts.minted.key)}
-${copyField("minted-url", "Server URL", mcpAddress(opts.minted.slug))}</div>`,
+${copyField("minted-url", "Server URL", mcpAddress(opts.minted.slug, opts.mcpOrigin))}</div>
+${opts.minted.requiresSelection ? callout("Product tools and workspace graph reads start off. Copy the key to secure storage first, then choose what it can use.") : ""}`,
+        footHtml: permissionLink(opts.minted.slug, opts.minted.id, "Choose access", opts.minted.name),
       })
     : "";
 
@@ -76,11 +86,11 @@ ${copyField("minted-url", "Server URL", mcpAddress(opts.minted.slug))}</div>`,
   });
 
   const workspaceOptions = opts.workspaces.map((w, i) => `<option value="${esc(w.slug)}"${i === 0 ? " selected" : ""}>${esc(workspaceLabel(w))}</option>`).join("");
-  const expiryOptions = EXPIRY_DAYS.map((d) => `<option value="${d}"${d === DEFAULT_DAYS ? " selected" : ""}>${d} days</option>`).join("");
+  const expiryOptions = EXPIRY_DAYS.map((d) => `<option value="${d}"${d === DEFAULT_DAYS ? " selected" : ""}>${d} ${d === 1 ? "day" : "days"}</option>`).join("");
   const preset = (value: string, title: string, meta: string, checked = false) =>
     `<li><label class="ui-choice ui-consent rounded-control" data-control for="preset-${value}"><input type="radio" id="preset-${value}" name="preset" value="${value}"${checked ? " checked" : ""}><span class="ui-row-main"><span class="ui-row-title">${esc(title)}</span><span class="ui-row-meta">${esc(meta)}</span></span></label></li>`;
   const presets = [
-    preset("read", "Read", `${ACCESS_KEY_PRESETS.read.length} permissions. Nothing that writes or spends.`, true),
+    preset("read", "Read", `${ACCESS_KEY_PRESETS.read.length} permissions. Read scopes without paid permissions.`, true),
     preset("readwrite", "Read and write", "Also writes context and files, publishes events and sends texts."),
     preset("custom", "Custom", "Choose each permission."),
   ].join("");
@@ -98,6 +108,11 @@ ${copyField("minted-url", "Server URL", mcpAddress(opts.minted.slug))}</div>`,
 <div class="ui-pad ui-form-row">${input({ id: "key-name", label: "Name", attrs: `name="name" maxlength="${ACCESS_KEY_NAME_MAX}" required autocomplete="off" placeholder="Grok"` })}
 ${select({ id: "key-org", label: "Workspace", attrs: `name="org" required`, optionsHtml: workspaceOptions })}
 ${select({ id: "key-days", label: "Expires after", attrs: `name="days"`, optionsHtml: expiryOptions })}</div>
+<fieldset class="ui-sec"><legend class="ui-sec-h">How this key gets access</legend>
+<ul class="ui-choices" data-cols role="list">
+<li><label class="ui-choice ui-consent rounded-control" data-control><input type="radio" name="selection" value="required" checked><span class="ui-row-main"><span class="ui-row-title">Choose tools after creation</span><span class="ui-row-meta">Start with product tools and graph reads off. This key will always need its own selection.</span></span></label></li>
+<li><label class="ui-choice ui-consent rounded-control" data-control><input type="radio" name="selection" value="inherit"><span class="ui-row-main"><span class="ui-row-title">Allow inheritance</span><span class="ui-row-meta">This key can use allowed tools immediately, including future tools within its scopes. Stricter settings still apply.</span></span></label></li>
+</ul></fieldset>
 <fieldset class="ui-sec"><legend class="ui-sec-h">Permissions</legend><ul class="ui-choices" data-cols data-presets role="list">${presets}</ul></fieldset>
 <fieldset class="ui-sec ui-custom" id="custom-scopes" aria-label="Each permission"><ul class="ui-choices" data-cols role="list">${scopes}</ul></fieldset>
 <div class="ui-foot">${button("Create key", "data-primary")}</div>
@@ -108,13 +123,14 @@ ${select({ id: "key-days", label: "Expires after", attrs: `name="days"`, options
     "Access keys",
     view({
       title: "Access keys",
+      actionHtml: '<a class="ui-btn rounded-control" href="/mcp-permissions">MCP permissions</a>',
       answer: live ? `${live} live` : "For AI clients that take a pasted key",
       back: { href: "/", label: "Your account" },
       stack: true,
       bodyHtml: `${opts.error ? callout(esc(opts.error), "bad") : ""}${minted}${list}${form}`,
     }),
     status,
-    { layout: "console", head: `<script src="/assets/access-keys.js" defer></script>` },
+    { layout: "console", head: `<script src="/assets/access-keys.js" referrerpolicy="no-referrer" defer></script>` },
   );
 }
 

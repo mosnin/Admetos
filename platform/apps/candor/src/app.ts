@@ -1,3 +1,5 @@
+import { toolDeclarations } from "./tools.js";
+import { productAdapter, productRpc } from "@admetos/sdk/mcp-wire";
 import { EventEnvelope, hasScope, RECEIPT_ID_HEADER } from "@admetos/contracts";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { addressBucket, memoryLimiter, rateLimitedResponse, tierFor, type RateDecision, type RateLimiter } from "@admetos/sdk/ratelimit";
@@ -26,6 +28,9 @@ import { companyOsStatements, COMPANY_OS_SUBSCRIBED_TYPES, createReviews } from 
 import { createSignIn, type SignInConfig } from "./signin.js";
 import { createMemberPages, objectPage } from "./memberpages.js";
 import { htmlPage, seeOther } from "./shell.js";
+
+const mcpAdapter = productAdapter("candor", toolDeclarations());
+
 
 const log = createLogger("candor");
 
@@ -162,7 +167,7 @@ export function createApp(deps: Deps) {
     if (!token) return (await byAddress(c, "unauthenticated")) ?? refuse(c, "unauthorized", "a bearer token is required");
     let verified: Principal;
     try {
-      verified = await deps.verifier.verify(token);
+      verified = await deps.verifier.verify(token, c.req.path === "/mcp" ? c.req.raw : undefined);
     } catch {
       return (await byAddress(c, "unauthenticated")) ?? refuse(c, "unauthorized", "the token is not valid here");
     }
@@ -411,8 +416,7 @@ export function createApp(deps: Deps) {
     const limited = await byPrincipal(p, "mcp", { id: typeof rpcId === "string" || typeof rpcId === "number" ? rpcId : null });
     if (limited) return limited;
     if (typeof body === "symbol" || !body || typeof body !== "object" || Array.isArray(body)) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }, 400);
-    const out = await handleMcp({ evidence, reviews, grants, trustPages, log: disclosureLog }, { caller: p, receipt: receiptOf(c.req.header(RECEIPT_ID_HEADER)) }, body as Record<string, unknown>);
-    return out ? c.json(out) : c.body(null, 202);
+    return productRpc(c.req.raw, body, mcpAdapter, deps.db, () => handleMcp({ evidence, reviews, grants, trustPages, log: disclosureLog }, { caller: p, receipt: receiptOf(c.req.header(RECEIPT_ID_HEADER)) }, body as Record<string, unknown>));
   });
   app.get("/mcp", (c) => refuse(c, "method_not_allowed", "POST JSON-RPC to this endpoint"));
   app.delete("/mcp", (c) => refuse(c, "method_not_allowed", "POST JSON-RPC to this endpoint"));

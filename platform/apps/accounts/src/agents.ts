@@ -22,7 +22,7 @@ import {
 import type { Sql } from "./limits.js";
 import { appAudience, clientAppMetadata } from "./apps.js";
 import type { Security } from "./security.js";
-import { activeInstallation, findApp, findOrg, listInstallations } from "./installations.js";
+import { activeInstallation, findApp, findOrg, installationEntries, installedAgentScopes } from "./installations.js";
 
 /**
  * Agent tokens (ADR 0011): Govern, the one agent authority, asks for a
@@ -221,7 +221,7 @@ export function agentTokenGrant(jwtOptions: JwtOptions): OAuthExtensionGrantHand
       if (!target?.agentScopes?.length) throw grantError("invalid_target", "that app accepts no agent tokens");
       const installed = await activeInstallation(db, org.id, target.appId);
       if (!installed) throw grantError("invalid_target", "that app is not installed in the organization");
-      allowed = target.agentScopes.filter((s) => (installed.scopes as string[]).includes(s));
+      allowed = installedAgentScopes(installed, target);
     }
     const asked = "scope" in body ? parseScopes(str("scope")) : allowed;
     const scopes = asked.filter((s) => allowed.includes(s));
@@ -263,9 +263,9 @@ export function agentTokenGrant(jwtOptions: JwtOptions): OAuthExtensionGrantHand
 /** The union, over the org's installed apps, of each app's agent scopes ∩ what its installation granted. */
 async function agentScopesInOrg(db: Pick<DBAdapter, "findOne" | "findMany">, orgId: string): Promise<Scope[]> {
   const out = new Set<Scope>();
-  for (const installation of await listInstallations(db, orgId)) {
-    const app = await findApp(db, installation.appId);
-    for (const s of app?.agentScopes ?? []) if ((installation.scopes as string[]).includes(s)) out.add(s);
+  for await (const { installation, app } of installationEntries(db, orgId)) {
+    if (!app) continue;
+    for (const s of installedAgentScopes(installation, app)) out.add(s);
   }
   return [...out];
 }

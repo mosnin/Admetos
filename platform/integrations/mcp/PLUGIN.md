@@ -1,0 +1,11 @@
+# Admetos
+
+Release `{{version}}` · Client profile `{{client}}` · Tool surface `{{surface}}` · Workspace `{{workspace}}`
+
+Use this plugin to find the workspace apps you can reach, inspect a tool before running it, and follow relationships between records. An approved action can change data, spend money or contact someone. Keep confirmations enabled.
+
+The configured MCP server is `{{url}}`. Verify that URL and sign in with OAuth at `{{issuer}}`. Review **MCP permissions** in Accounts and start with read access. Ask the agent to list the products it can see. It should call `admetos_search` with an empty object. Check the workspace before requesting changes.
+
+Read the packaged skills for setup, discovery, context, operations and recovery.{{products}} Each guide describes a release. Check current access and the live schema every time. Never paste credentials into conversations. For a lost response, check the product's current state before repeating an action. Remove the plugin and revoke its connection in Accounts to disconnect it.
+
+[Admetos](https://admetos.si) · [Privacy](https://admetos.si/legal/privacy) · [Terms](https://admetos.si/legal/terms)

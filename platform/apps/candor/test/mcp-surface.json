@@ -104,7 +104,7 @@
         }
       }
     },
-    "protocolVersion": "2025-06-18",
+    "protocolVersion": "2026-07-28",
     "serverCapabilities": {
       "tools": {}
     },
@@ -114,7 +114,10 @@
     },
     "transport": "streamable-http"
   },
-  "instructions": null,
+  "instructions": {
+    "length": 64,
+    "sha256": "769efd807b780bae3587cc142fef9b8355c90d80c8b2c59d5a29d073a9b72bfd"
+  },
   "kind": "server-snapshot",
   "prompts": [],
   "resourceTemplates": [],

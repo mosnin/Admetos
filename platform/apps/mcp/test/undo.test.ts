@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { productExchange } from "./exchange.js";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair, jwtVerify } from "jose";
 import {
   ACCESS_TOKEN_TYPE,
@@ -45,8 +46,8 @@ const keys = await generateKeyPair("ES256");
 const jwks = createLocalJWKSet({ keys: [{ ...(await exportJWK(keys.publicKey)), kid: "k1", alg: "ES256", use: "sig" }] });
 const sign = (claims: Record<string, unknown>, aud: string, sub: string) =>
   new SignJWT({ jti: crypto.randomUUID(), ...claims }).setProtectedHeader({ alg: "ES256", kid: "k1", typ: "at+jwt" }).setIssuer(ISSUER).setAudience(aud).setSubject(sub).setIssuedAt().setExpirationTime("5m").sign(keys.privateKey);
-const agentToken = (agent = AGENT) => sign({ client_id: "cl_govern", app: "govern", scope: "org:read context:read", org: { ...ACME, role: AGENT_ROLE }, agent }, MCP_AUDIENCE, agentSubject(agent.id));
-const personToken = (role: OrgClaim["role"] = "owner", sub = "usr_ada00001") => sign({ client_id: "cl_claude", scope: "openid org:read context:read context:write", org: { ...ACME, role } }, MCP_AUDIENCE, sub);
+const agentToken = (agent = AGENT) => sign({ client_id: "cl_govern", app: "govern", scope: "org:read context:read connections:use", org: { ...ACME, role: AGENT_ROLE }, agent }, MCP_AUDIENCE, agentSubject(agent.id));
+const personToken = (role: OrgClaim["role"] = "owner", sub = "usr_ada00001") => sign({ client_id: "cl_claude", scope: "openid org:read context:read context:write connections:use", org: { ...ACME, role } }, MCP_AUDIENCE, sub);
 
 const GITHUB_TOOLS = ["github_create_pull_request", "github_get_pull_request", "github_close_pull_request", "github_create_an_issue"];
 const PR = { owner: "acme-inc", repo: "site", title: "Fix the build", head: "feature", base: "main" };
@@ -69,7 +70,7 @@ function world(opts: { noObserve?: boolean; conditional?: boolean } = {}) {
     if (msg.id === undefined) return new Response(null, { status: 202 });
     const reply = (result: unknown, headers: Record<string, string> = {}) => Response.json({ jsonrpc: "2.0", id: msg.id, result }, { headers });
     if (msg.method === "initialize") return reply({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "connections", version: "1" } }, { "mcp-session-id": "sess-connections" });
-    if (msg.method === "tools/list") return reply({ tools: GITHUB_TOOLS.filter((t) => served.close || t !== "github_close_pull_request").map((name) => ({ name, inputSchema: { type: "object" } })) });
+    if (msg.method === "tools/list") return reply({ tools: GITHUB_TOOLS.filter((t) => served.close || t !== "github_close_pull_request").map((name) => ({ name, inputSchema: { type: "object" }, _meta: { "com.admetos/scopes": ["connections:use"] } })) });
     const name = msg.params?.name ?? "";
     const args = msg.params?.arguments ?? {};
     const ifMatch = msg.params?._meta?.[IF_MATCH_META];
@@ -117,9 +118,7 @@ function world(opts: { noObserve?: boolean; conditional?: boolean } = {}) {
       if (form.get("grant_type") !== TOKEN_EXCHANGE_GRANT || form.get("subject_token_type") !== ACCESS_TOKEN_TYPE) return Response.json({ error: "invalid_request" }, { status: 400 });
       const subject = await verify(form.get("subject_token") ?? "").catch(() => undefined);
       if (!subject) return Response.json({ error: "invalid_grant" }, { status: 400 });
-      const { aud: _a, iat: _i, exp: _e, jti: _j, iss: _s, ...rest } = subject;
-      const token = await sign({ ...rest, scope: "connections:use" }, appAudience("connections"), String(subject.sub));
-      return Response.json({ access_token: token, issued_token_type: ACCESS_TOKEN_TYPE, token_type: "Bearer", expires_in: 300, scope: "connections:use" });
+      return productExchange(form, subject, catalog[0]!, keys.privateKey);
     }
     return new Response("not found", { status: 404 });
   }
@@ -218,7 +217,10 @@ describe("taking a call back (ADR 0032)", () => {
     expect(JSON.stringify(w.journal.entries.get(journal))).not.toContain("Fix the build");
 
     const undone = await w.tool(agent, "admetos_undo", { call: journal });
-    expect(undone.isError).toBeUndefined();
+    // Keep stage and result codes for diagnosing a failed in-process
+    // round trip, without including any caller, receipt or argument values.
+    const stages = w.logs.map(({ event, op, code, outcome, reason }) => ({ event, op, code, outcome, reason }));
+    expect(undone.isError, JSON.stringify(stages)).toBeUndefined();
     expect(undone.structuredContent).toMatchObject({ call: journal, status: "compensated", tool: "connections_github_create_pull_request", inverse: "connections_github_close_pull_request" });
     expect(w.pulls.get(17)!.state).toBe("closed");
     // It ran as the agent that opened it, through the decision point, with the journal id as its idempotency key.
@@ -403,6 +405,8 @@ describe("reading the record back first (ADR 0032 decision 5)", () => {
     const approval = PendingApproval.parse((await w.tool(agent, "admetos_undo", { call: journal })).structuredContent).approval!.id;
     w.approvals.vote(approval, { principal: { kind: "person", id: "usr_admin0001", role: "admin" }, decision: "approve", at: new Date(1_800_000_000_000).toISOString() });
     w.pulls.get(17)!.head = "other";
+    expect(await w.tool(agent, "admetos_approval", { id: approval })).toMatchObject({ isError: true });
+    expect(w.calls.filter((c) => c.name === "github_close_pull_request")).toEqual([]);
     expect((await w.tool(agent, "admetos_undo", { call: journal })).structuredContent).toMatchObject({ status: "changed_since", fields: ["/result/data/head/ref"] });
     expect(w.calls.filter((c) => c.name === "github_close_pull_request")).toEqual([]);
   });
@@ -556,6 +560,31 @@ describe("the journal's storage", () => {
     // The next alarm is the expiry, and nothing is sent twice.
     expect(alarms.at(-1)).toBe(Date.parse(entry().expiresAt));
     expect(logged.map((l) => l.event)).toEqual(["mcp.event_unpublished", "mcp.event_unpublished", "mcp.event_unpublished", "mcp.event_published"]);
+  });
+
+  it("projects a final alarm failure without the workspace, entry or bus error", async () => {
+    const { JournalEntryStore, EVENT_MAX_ATTEMPTS } = await import("../src/journal.js");
+    const data = new Map<string, unknown>([["entry", {
+      ...entry(), status: "compensated", eventPending: true, eventAttempts: EVENT_MAX_ATTEMPTS - 1,
+    }]]);
+    const events = memoryCallEvents();
+    events.failNext = 1;
+    const store = new JournalEntryStore({ storage: {
+      get: async <T>(k: string) => structuredClone(data.get(k)) as T | undefined,
+      put: async (k: string, v: unknown) => void data.set(k, structuredClone(v)),
+      setAlarm: async () => undefined, deleteAll: async () => data.clear(),
+    } }, undefined, { events, now: () => Date.parse("2027-01-20T00:00:00.000Z") });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await store.alarm();
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(String(log.mock.calls[0]![0]))).toEqual({
+        time: expect.any(String), msg: "journal", level: "info", service: "mcp",
+        schema: "admetos.mcp.telemetry/v1", event: "mcp.event_abandoned", attempts: EVENT_MAX_ATTEMPTS, cause: "other",
+      });
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it("gives up after a bounded number of tries and never retries past the entry's expiry", async () => {

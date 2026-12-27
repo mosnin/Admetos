@@ -175,11 +175,16 @@ describe("the gateway adapter", () => {
       const body = JSON.parse(String(init.body));
       calls.push({ url, auth: new Headers(init.headers).get("authorization"), body });
       const structured = { drafts: [{ itemId: "rvi_1", text: "Yes.", citations: [POLICY, "javascript:alert(1)"] }, { itemId: "rvi_unknown", text: "x", citations: [POLICY] }] };
-      return new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { structuredContent: structured } }), { status: 200, headers: { "content-type": "application/json", "admetos-receipt-id": "rcp_0123456789" } });
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { resultType: "complete", structuredContent: structured } }), { status: 200, headers: { "content-type": "application/json", "admetos-receipt-id": "rcp_0123456789" } });
     }) as unknown as typeof fetch;
     const g = gatewayDrafter({ endpoint: () => "https://gateway.test/mcp", tool: "draft_answers", agentToken: async () => "agent-token", fetch: fetcher });
     const out = await g.draft({ org: ORG_A, reviewId: "rev_1", questions: [{ itemId: "rvi_1", section: "", text: "Encrypted?", answerType: "yes_no" }], library: [] });
     expect(calls[0]).toMatchObject({ url: "https://gateway.test/mcp", auth: "Bearer agent-token", body: { method: "tools/call", params: { name: "draft_answers" } } });
+    expect(calls[0]!.body.params._meta).toMatchObject({
+      "com.admetos/accept-credential": false,
+      "com.admetos/idempotency-key": expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
+      "com.admetos/untrusted-input": { app: "candor", tool: "review_get" },
+    });
     expect(out).toEqual({ ok: true, drafts: [{ itemId: "rvi_1", text: "Yes.", citations: [POLICY] }], receipt: "rcp_0123456789" });
   });
 

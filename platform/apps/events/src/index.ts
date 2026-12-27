@@ -1,4 +1,4 @@
-import { EVENTS_AUDIENCE, type CallApprovalReactor } from "@admetos/contracts";
+import { EVENTS_AUDIENCE, MCP_GRAPH_AUDIENCE, type CallApprovalReactor } from "@admetos/contracts";
 import { admetosVerifier, issuerKeys, verifyAgentToken, type IssuerKeys } from "@admetos/sdk/auth";
 import { ablyProvider, type RealtimeProvider } from "@admetos/sdk/realtime";
 import { createApp, type QueueMessage } from "./app.js";
@@ -84,7 +84,7 @@ function verifierFor(env: Env) {
   if (!env.ISSUER) throw new Error("ISSUER is not configured");
   if (verifier?.issuer !== env.ISSUER) {
     const jwks = issuerKeys(env.ISSUER);
-    verifier = { issuer: env.ISSUER, jwks, v: admetosVerifier({ issuer: env.ISSUER, audience: EVENTS_AUDIENCE, jwks }) };
+    verifier = { issuer: env.ISSUER, jwks, v: admetosVerifier({ issuer: env.ISSUER, audience: [EVENTS_AUDIENCE, MCP_GRAPH_AUDIENCE], jwks }) };
   }
   return verifier;
 }
@@ -154,7 +154,7 @@ const handle = withTrace("events", (request: Request, env: Env, ctx: ExecutionCo
     db: env.DB,
     queue: env.EVENTS_QUEUE,
     realtime: realtimeFor(env),
-    verify: (token) => verifierFor(env).v.verifyAccessToken(token),
+    verify: (token, request) => verifierFor(env).v.verifyAccessToken(token, [], request),
     verifyAgentToken: (token, audience) => {
       const { issuer, jwks } = verifierFor(env);
       return verifyAgentToken(token, { issuer, audience, jwks });

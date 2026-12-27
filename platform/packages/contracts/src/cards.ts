@@ -220,10 +220,11 @@ export type PayArguments = z.infer<typeof PayArguments>;
  * that a refund is the merchant's and a dispute the card holder's bank's.
  */
 export const CARD_TOOLS: readonly ToolPolicyDeclaration[] = [
-  { name: "list_cards", effect: "read" },
-  { name: "get_payment", effect: "read" },
+  { name: "list_cards", access: { scopes: [CARDS_PAY_SCOPE], principals: ["agent", "person"] }, effect: "read" },
+  { name: "get_payment", access: { scopes: [CARDS_PAY_SCOPE], principals: ["agent", "person"], personRoles: ["admin", "owner"] }, effect: "read" },
   {
     name: "pay",
+    access: { scopes: [CARDS_PAY_SCOPE], principals: ["agent"] },
     effect: "external",
     areas: ["billing"],
     // Its answer carries the checkout token minted for the paying agent: passed on unscrubbed (ADR 0075).
@@ -244,7 +245,7 @@ export const CARD_TOOLS: readonly ToolPolicyDeclaration[] = [
     },
   },
   // Stops a payment before the card is used. It can only keep money from moving, so it touches no sensitive area.
-  { name: "cancel_payment", effect: "write", compensation: "none" },
+  { name: "cancel_payment", access: { scopes: [CARDS_PAY_SCOPE], principals: ["agent", "person"], personRoles: ["admin", "owner"] }, effect: "write", compensation: "none" },
 ];
 
 // ---- events ----------------------------------------------------------------

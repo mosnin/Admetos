@@ -1,3 +1,17 @@
+export { verifyMcpCommandOrder, type McpCommandSample } from "./mcp-command-order.js";
+export { verifyMcpCommands, type McpCommandFixture } from "./mcp-commands.js";
+export { compareMcpReceipts, MCP_RECEIPT_BYTES, type McpReceiptFile } from "./mcp-receipts.js";
+export {
+  verifyMcpPilotReads, type McpPilotReadFixture, type McpPilotReadCase, type McpPilotSubject,
+} from "./mcp-reads.js";
+export { prepareMcpGuide, verifyMcpGuide } from "./mcp-guide.js";
+export { buildMcpPilotListing } from "./mcp-pilot.js";
+export { planMcpAdoption, resumeMcpAdoption, prepareMcpAdoption, prepareMcpPilot } from "./mcp-adoption.js";
+export { verifyMcpDiscovery, type McpDiscoveryFixture, type McpDiscoveryCase } from "./mcp-discovery.js";
+export { recordMcpRelease, upgradeMcpProduct } from "./mcp-release.js";
+export { verifyMcpProposal, type McpProposalCheck } from "./mcp-proposal.js";
+export { stageMcpProduct } from "./mcp-stage.js";
+export { reviewMcpProduct } from "./mcp-review.js";
 import {
   ACCOUNTS_EVENT_TYPES,
   EventEnvelope,

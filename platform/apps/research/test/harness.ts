@@ -30,7 +30,7 @@ export const ENTRIES: CatalogEntry[] = [
   { id: "video.render-slow", title: "Render a video", description: "slow job", kind: "utility", ownAccount: false, method: "POST", costMicros: 10_000, async: true },
 ];
 
-export function harness(opts: { balance?: number; limiter?: RateLimiter; limits?: ResearchLimits; noProvider?: boolean; noMeter?: boolean } = {}) {
+export function harness(opts: { verify?: (token: string, mcpRequest?: Request) => Promise<Principal>; balance?: number; limiter?: RateLimiter; limits?: ResearchLimits; noProvider?: boolean; noMeter?: boolean } = {}) {
   const { d1, raw } = testD1();
   const state = { clock: Date.UTC(2026, 11, 8, 12, 0, 0) };
   const provider = fakeResearch();
@@ -44,11 +44,11 @@ export function harness(opts: { balance?: number; limiter?: RateLimiter; limits?
     prices: researchPrices(),
     webhookUrl: "https://research.admetos.org/v1/webhooks/parallel",
     webhookSecret: WEBHOOK_SECRET,
-    verify: async (t) => {
+    verify: opts.verify ?? (async (t) => {
       const p = PRINCIPALS[t];
       if (!p) throw new Error("bad token");
       return p;
-    },
+    }),
     limiter: opts.limiter ?? memoryLimiter({ now: () => state.clock }),
     ...(opts.limits ? { limits: opts.limits } : {}),
     now: () => state.clock,

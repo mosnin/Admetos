@@ -15,8 +15,8 @@ export interface GatewayLimits extends LimitPolicy<GatewayLimitClass> {
 }
 
 /**
- * Per minute. `call` is `tools/call` (every core tool included: one search
- * fans out to every app). `list` is everything else a token sends:
+ * Per minute. `call` is `tools/call` (every core tool included: a search can
+ * fan out across a window of products). `list` is everything else a token sends:
  * `initialize`, `tools/list`, `ping`, notifications, unknown methods. An org
  * cap is five principals' worth, so one runaway agent cannot use up its
  * org's room alone.

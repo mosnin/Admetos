@@ -1,0 +1,108 @@
+import { mcpGraphSelection, type McpBoundary, type McpClientRules } from "./mcp-access.js";
+
+export const MCP_SELECTION_FORMAT = "admetos.mcp.selection/v1";
+export type McpSelectionKind = "workspace" | "team" | "person" | "client" | "key" | "agent";
+
+export function mcpBoundaryBytes(kind: McpSelectionKind) {
+  return (kind === "team" ? 64 : 512) * 1024;
+}
+
+export function mcpParentSelection(kind: McpSelectionKind) {
+  return kind === "workspace" || kind === "team" || kind === "person";
+}
+
+export function mcpBoundaryApplies(kind: McpSelectionKind, boundary: McpBoundary) {
+  return (!boundary.clients || kind === "workspace") &&
+    (!boundary.requireSelection || mcpParentSelection(kind));
+}
+
+/** Reasons only. Reporting identifiers, scope or tool names from a saved
+ * record could reveal something no longer visible to the editor. */
+export const MCP_SELECTION_REASONS = {
+  access: "product or graph access",
+  enrollment: "connections without a selection",
+  selected: "connections that require a selection",
+  time: "time allowed",
+  keys: "access keys",
+  agents: "agents",
+  specialists: "specialists",
+  oauth: "OAuth registrations, callbacks or sender proofs",
+  unknown: "requests without a connection type",
+  graph: "workspace graph",
+  catalog: "inherited and future apps",
+  apps: "selected apps",
+  bindings: "app versions or installation grants",
+  tools: "selected tools",
+  scopes: "app scopes",
+} as const;
+export type McpSelectionReason = keyof typeof MCP_SELECTION_REASONS;
+
+const empty = (b: McpBoundary) => b.mode === "off" ||
+  (b.mode === "custom" && !b.graph && !b.apps.length) ||
+  (!!b.clients && b.clients.oauth === "approved" && !b.clients.approved.length &&
+    !b.clients.keys && !b.clients.agents && !b.clients.specialists);
+
+function compareClients(a: McpClientRules | undefined, b: McpClientRules | undefined, more: Set<McpSelectionReason>) {
+  if (!a) return;
+  if (!b) more.add("unknown");
+  for (const key of ["keys", "agents", "specialists"] as const) {
+    if (!a[key] && (!b || b[key])) more.add(key);
+  }
+  if (a.requireDpop && !b?.requireDpop && (b?.oauth !== "approved" || b.approved.length)) more.add("oauth");
+  if (a.oauth === "approved") {
+    const pins = new Map(a.approved.map(p => [p.id, p.binding]));
+    if (!b || b.oauth === "all" || b.approved.some(p => pins.get(p.id) !== p.binding)) more.add("oauth");
+  }
+}
+
+function containsAll(allowed: readonly string[], selected: readonly string[]) {
+  const names = new Set(allowed);
+  return selected.every(name => names.has(name));
+}
+
+/** Find axes where b may admit more than a. Interpret each setting across
+ * all times and other valid limits, not just today's visible installation.
+ * A custom individual selection also satisfies a mandatory enrollment gate.
+ * Product grants are rectangles of names × scopes at one exact binding.
+ * Never expand those rectangles, enumerate clients or materialize a catalog. */
+function additions(parent: boolean, a: McpBoundary, b: McpBoundary): McpSelectionReason[] {
+  if (b.mode === "off" || empty(b)) return [];
+  if (a.mode === "off" || empty(a)) return ["access"];
+  const more = new Set<McpSelectionReason>();
+  if (parent && a.requireSelection && !b.requireSelection) more.add("enrollment");
+  if (!parent && a.mode === "inherit" && b.mode === "custom") more.add("selected");
+  if ((b.expiresAt ?? Infinity) > (a.expiresAt ?? Infinity)) more.add("time");
+  compareClients(a.clients, b.clients, more);
+  if (a.mode === "custom") {
+    if (!containsAll(mcpGraphSelection(a), mcpGraphSelection(b))) more.add("graph");
+    if (b.mode === "inherit") more.add("catalog");
+    else {
+      const old = new Map(a.apps.map(app => [app.app, app]));
+      for (const app of b.apps) {
+        const prior = old.get(app.app);
+        if (!prior) more.add("apps");
+        else {
+          if (prior.binding !== app.binding) more.add("bindings");
+          if (!containsAll(prior.tools, app.tools)) more.add("tools");
+          if (!containsAll(prior.scopes, app.scopes)) more.add("scopes");
+        }
+      }
+    }
+  }
+  return [...more].sort();
+}
+
+/** Partial order on abstract product and graph ceilings only. Inputs must
+ * be validated boundaries for the same target. No result grants access. */
+export function compareMcpBoundaries(kind: McpSelectionKind, before: McpBoundary, after: McpBoundary) {
+  if (!mcpBoundaryApplies(kind, before) || !mcpBoundaryApplies(kind, after)) {
+    throw new TypeError("Invalid selection for this target");
+  }
+  const parent = mcpParentSelection(kind);
+  const mayExpand = additions(parent, before, after);
+  const mayReduce = additions(parent, after, before);
+  const relation = mayExpand.length ? mayReduce.length ? "mixed" : "broader" :
+    mayReduce.length ? "narrower" : "equivalent";
+  return { relation, mayExpand, mayReduce } as const;
+}
+export type McpSelectionComparison = ReturnType<typeof compareMcpBoundaries>;

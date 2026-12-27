@@ -66,6 +66,20 @@ afterEach(() => {
 });
 
 describe("spans", () => {
+  it("uses a fixed private route label for both the server span and the request log", async () => {
+    const c = collector();
+    installRecorder(spanRecorder({ endpoint: COLLECTOR, fetch: c.fetch }));
+    const logged = vi.spyOn(console, "log").mockImplementation(() => {});
+    const handler = withTrace("mcp", async (_req: Request, _ctx: unknown) => new Response("ok"), { pathLabel: "/:workspace" });
+    const ctx = context();
+    const req = new Request("https://gateway.example.org/tenant-xyz/approvals/private-handle", { headers: { traceparent: SAMPLED } });
+    await handler(req, ctx);
+    await ctx.settle();
+    expect(attr(c.spans()[0]!, "url.path")).toBe("/:workspace");
+    expect(JSON.stringify(logged.mock.calls)).toContain("/:workspace");
+    expect(JSON.stringify([logged.mock.calls, c.spans()])).not.toMatch(/tenant-xyz|private-handle/);
+  });
+
   it("records a server span and its outbound call when the caller sampled, and sends them through waitUntil", async () => {
     const c = collector();
     installRecorder(spanRecorder({ endpoint: COLLECTOR, headers: { "x-api-key": "k" }, fetch: c.fetch }));
@@ -185,10 +199,19 @@ describe("spans", () => {
     expect(attr(span!, "error.type")).toBe("TypeError");
     expect(span!.status.code).toBe(2);
 
+    expect(redactPath("/api/v2/approvals/handle-123?workspace=secret")).toBe("/api/v2/approvals/:redacted");
+    expect(redactPath("/acme/%61pprovals/abc")).toBe("/acme/%61pprovals/:redacted");
     expect(redactPath("/v1/subscriptions/sub_0123456789?x=1")).toBe("/v1/subscriptions/sub_0123456789");
     expect(sanitizeAttributes({ "http.response.status_code": Number.NaN, "admetos.delivery.attempt": 2, "url.path": "/a?b" })).toEqual({ "admetos.delivery.attempt": 2, "url.path": "/a" });
   });
 
+  it("redacts MCP keys inside span values and URL components", () => {
+    const secret = "amk_" + "Z".repeat(40);
+    expect(redactValue("trace " + secret)).toBe("[redacted]");
+    expect(redactPath(`/entry/ref-${secret}/view`)).toBe("/entry/:redacted/view");
+    expect(sanitizeAttributes({ "admetos.event.id": "ref-" + secret })).toEqual({ "admetos.event.id": "[redacted]" });
+    expect(redactPath("/entry/amk%5F" + "a".repeat(40))).toBe("/entry/:redacted");
+  });
   it("redacts every credential prefix, as a value and as a path segment, and keeps ids that grant nothing", () => {
     expect(CREDENTIAL_PREFIXES.length).toBeGreaterThan(0);
     for (const prefix of CREDENTIAL_PREFIXES) {
@@ -373,5 +396,52 @@ describe("spans", () => {
     });
     // An end before its start is clamped, never negative.
     expect(mcp!.scopeSpans[0]!.spans[0]).toMatchObject({ parentSpanId: "00f067aa0ba902b7", kind: 2, startTimeUnixNano: "5000000", endTimeUnixNano: "5000000", status: { code: 1 } });
+  });
+});
+describe("minimal request projection", () => {
+  it("keeps reviewed counters without recording service locations, raw errors or custom dimensions", async () => {
+    const c = collector();
+    installRecorder(spanRecorder({ endpoint: COLLECTOR, fetch: c.fetch }));
+    const logs: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((v: string) => void logs.push(v));
+    vi.spyOn(console, "error").mockImplementation((v: string) => void logs.push(v));
+    const fault = Object.assign(Error("private response detail"), { name: "PrivateRecord" });
+    const outbound = tracedFetch(async () => { throw fault; });
+    const handle = withTrace("mcp", async (req: Request, _ctx: unknown) => {
+      setSpanAttributes({ "admetos.org": "tenant-secret", "admetos.catalog.hits": 3 });
+      setLogFields({ key: "secret-id", payload: "private input" });
+      if (req.method !== "POST") await outbound("https://private-upstream.test/key");
+      return new Response(null, { status: 202 });
+    }, { pathLabel: "/:workspace", project: v => ({ "admetos.catalog.hits": Number(v["admetos.catalog.hits"]) }) });
+    const ctx = context();
+    const run = (method: string, traceparent: string) => handle(new Request("https://host.test/private-workspace",
+      { method, headers: { traceparent } }), ctx);
+    expect((await run("POST", NOT_SAMPLED)).status).toBe(202);
+    expect(ctx.waits).toHaveLength(0);
+    await expect(run("PRIVATE", SAMPLED)).rejects.toBe(fault);
+    await ctx.settle();
+    expect(c.spans()).toHaveLength(2);
+    for (const span of c.spans()) {
+      expect(attr(span, "error.type")).toBe("Error");
+      expect(attr(span, "server.address")).toBeUndefined();
+    }
+    expect(attr(c.spans().find(s => s.kind === 2)!, "admetos.catalog.hits")).toBe("3");
+    expect(logs.map(v => JSON.parse(v))).toMatchObject([
+      { msg: "request", path: "/:workspace", status: 202, "admetos.catalog.hits": 3 },
+      { msg: "request failed", path: "/:workspace", method: "HTTP", "admetos.catalog.hits": 3 },
+    ]);
+    expect(JSON.stringify({ logs, spans: c.spans() })).not.toMatch(/private|secret/i);
+  });
+
+  it("drops the extra fields if the projection fails and preserves responses", async () => {
+    const logs: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((v: string) => void logs.push(v));
+    const handle = withTrace("mcp", async () => {
+      setLogFields({ key: "should-never-appear" });
+      return new Response("answer");
+    }, { pathLabel: "/:workspace", project: () => { throw Error("failed projection"); } });
+    expect(await (await handle(new Request("https://host.test/tenant"))).text()).toBe("answer");
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).not.toMatch(/should-never|projection|tenant/);
   });
 });

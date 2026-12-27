@@ -1,0 +1,32 @@
+{
+  "manifestVersion": 1,
+  "id": "billing",
+  "name": "Billing",
+  "description": "Read the workspace balance and workspace-wide budget totals as an owner or admin.",
+  "homepage": "https://billing.admetos.org",
+  "publisher": { "name": "Admetos", "url": "https://admetos.org", "firstParty": true },
+  "auth": {
+    "redirectUris": ["https://billing.admetos.org/callback"],
+    "scopes": ["openid", "events:publish", "billing:summary"]
+  },
+  "mcp": {
+    "url": "https://billing.admetos.org/mcp",
+    "protocolVersion": "2026-07-28",
+    "tools": [
+      {
+        "name": "org_budgets",
+        "effect": "read",
+        "areas": ["billing"],
+        "output": "trusted",
+        "access": { "scopes": ["billing:summary"], "principals": ["person"], "personRoles": ["admin", "owner"] }
+      },
+      {
+        "name": "wallet_summary",
+        "effect": "read",
+        "areas": ["billing"],
+        "output": "trusted",
+        "access": { "scopes": ["billing:summary"], "principals": ["person"], "personRoles": ["admin", "owner"] }
+      }
+    ]
+  }
+}

@@ -1,0 +1,729 @@
+# Evidence for the global MCP candidate
+
+**Local engineering evidence, 27 December 2026.** These checks exercise the Admetos code and controlled dependencies. They do not attest to any live tenant, production geography, marketplace review, regulatory certification or universal optimality. For acceptance criteria see [verification](mcp.md) and the [operator runbook](../runbooks/mcp.md).
+
+## The release boundary
+
+| Claim | Evidence | Remaining work |
+| --- | --- | --- |
+| The configuration covers the product services in this checkout | [Generated inventory](../specs/mcp-products.md), [manifest review](../../packages/conformance/src/mcp-review.ts), real listing adapters and [HTTP integration](../../e2e/test/mcp-products.test.ts) | Install, review and test each requested product for the deployment. Independently hosted applications require their own evidence. |
+| The global address works with both protocol generations | Gateway snapshots and MCPJam, eleven client profiles, actual Accounts consent and token exchange, [official MCP SDK](../../e2e/test/mcp-sdk.test.ts) 1.32.2 and 2.6.0 over Streamable HTTP and a generated stdio child process. The 2.6.0 client negotiates automatically and verifies the five skills | Test the target host versions, callback, refresh, consent UI and administrator settings on the final domain. |
+| An embedded directory can display the same authorized results | [Gateway and Chromium tests](../../e2e/test/mcp-app.test.ts) with official AppBridge 1.7.5, client 2.6.0, Drive metadata and 24 synthetic apps | Validate sandbox isolation and rendering in each intended host. Operator can disable all UI hints. |
+| An existing token respects a new personal restriction | [Chromium](../../e2e/test/mcp-permissions-browser.test.ts) 156.0.8078.79 and Playwright 1.66.1. Consent and PKCE, 375 and 1,280 px layouts, scripts off, public CSS, preview, save, same-token directory read, stale tab rejected with 409 | Test the production skin, other browser engines and the organization's accessibility requirements. |
+| The [offline toolkit](../../integrations/mcp/console/build.mjs) generates matching client files | [Checks](../../integrations/mcp/test/console.test.mjs) compare extracted files and exact ZIP bytes across both builders for all eight downloads on both surfaces. The [offline verifier](../../integrations/mcp/verify.py) rejects a different workspace, host, surface, issuer, gateway or changed byte. Downloaded ChatGPT ZIPs in Chromium at 390 and 1,440 pixels, light and dark. No live requests. | The test provides the HTML in memory. The test environment blocks local file navigation. Verify browser policy on the target device or use the CLI. |
+| Product admission is reproducible | Three matching npm tarballs in an empty project, public type imports, CLI positive and negative cases, generated starter tests, exported review and the [Notes example](../../packages/sdk/examples/notes.ts) | Implement real owner ACLs and transactions before mounting any new app. No registry publication is implied. |
+| Worker state and schema changes have executable checks | Eleven local Wrangler D1 migration runs and Worker dry-run bundles. [SQLite upgrade tests](../../e2e/test/mcp-migrations.test.ts), existing grants, duplicate reservation and command retention tests | Test a backup and restore under the target D1 and Durable Object namespaces. A dry run cannot verify secret provisioning or deployed identities. |
+| The checked-in configuration fails closed | Nine [offline configuration tests](../../integrations/mcp/test/preflight_test.py) and negative startup cases. Source mode reports a blank client id and eleven D1 placeholders. Release mode rejects them. | Run preflight on a reviewed rendered target, check all secrets in the deployment system and test actual bindings and network policy. |
+
+[Scheduled access](../adr/0085-mcp-expiry.md) has a separate 125-case clock grid for the three levels. Additional checks cross the exact cutoff during a binding computation, verify the signed deadline on actions, individual and grouped listings and graph access, and exercise the graph verifier within the ordinary service clock tolerance.
+
+### Runtime and search coverage
+
+The [key rule tests](../../apps/accounts/test/access-keys.test.ts) exercise the mandatory selection on a new key, missing permission rows, graph-only grants, stale edits and revocation. A [768-case check](../../packages/contracts/test/mcp-access.test.ts) covers independent selection requirements for workspaces, teams, users and keys. The mobile browser test also mints a one-day key. The same token sees no products before or during preview, only `drive_list_files` after saving, then no products after the key type is blocked.
+
+The [bundled rehearsal](../../e2e/test/mcp-workers.test.ts) runs two instances of the gateway from the same bundle, with separate in-memory caches and shared Durable Objects. It uses eleven dry-run bundles, local D1, an isolated issuer, a fake Cards provider, a single connector schema and the policy floor standing in for Govern. The person and the agent each saw 65 tools including the ten core tools, with different membership. The agent saw Messaging and its separately granted connector. The owner's key saw the two Billing reads. A read-only key lost all write tools.
+
+Eight competing requests split between a legacy core call and a stateless native tool call produced one Drive folder and one completed product command. The other seven responses reported a submitted or completed operation. A subsequent duplicate did not create another folder. A policy outage produced a refusal and an audit row. The test checks that the row excludes raw fixture arguments, operation key and access key. A change to personal permissions stopped reads with the existing key and preserved the separate agent’s access. All four `admetos_read` outcomes matched the expected split. Only the authorized lookup before revocation ran. Every gateway dispatch from the fixture produced a request record accepted by the health reader.
+
+The [SDK comparison](../../packages/sdk/test/mcp-search.test.ts) checks the ordered top k against exhaustive sorting on 200 generated catalogs, including ties and empty windows. The [gateway case](../../apps/mcp/test/directory.test.ts) uses three searches for 55 apps with seven tools each. A higher-scoring match in the last window displaces a lower earlier hit. The tests also exercise budget exhaustion, a partial response, a missing app and a revoked grant. See the [order proof](../adr/0084-mcp-directory.md#why-the-merge-is-exact).
+
+### Discovery record
+
+All eight [built-in HTTP handlers](../../e2e/test/mcp-discovery.test.ts) answered 35 signed listing cases. They covered all 234 declared principal and tool pairs for the 125 definitions. The Billing member view was empty while both owner and admin saw two reads. Connections used synthetic grants and a controlled provider schema. The [source record](../../integrations/mcp/discovery.lock.json) also covers the application registration and exact tool definitions. Review identified four changed product fingerprints and no wire definition changes for [the role upgrade](../adr/0134-mcp-product-audience.md). The runner never invokes a domain action. Independently test actual permissions and tool calls for each deployed release.
+
+The [deployed metadata policy](../adr/0097-mcp-definitions.md) covers all 125 definitions. An independent Python comparison using the static fixture objects matched all 87 complete and 38 provider-input digests. [Failure cases](../../apps/mcp/test/definitions.test.ts) exercise closed schema requirements and a changed description on the second page. The gateway discarded the entire product, kept a healthy peer, attempted no action exchange and accepted the restored definition on the next fresh listing.
+
+### Person roles
+
+`pnpm mcp:rehearse` on the eight local products returned 110 canonical names across six products for a member, 121 across seven for an admin or owner, and 113 across seven for an agent. The signed fixture independently exercised three role-specific products. Billing returned 0, 2 and 2 names for a member, admin and owner. Candor returned 11, 18 and 18. Cards returned 1, 3 and 3. An agent saw 13 Candor names, four Cards names and 19 Drive names. These are controlled discovery results with the relevant scopes. Live data and connection restrictions may narrow them.
+
+The [two-scope test](../../packages/contracts/test/mcp-roles.test.ts) encodes 15 nonempty caller sets and three nonempty scope requirements. Six more cases use the older unrestricted spelling on the person branch. The 51 × 51 ordered declaration pairs each check all four callers with four scope holdings, or **41,616 admission decisions**. All were equal to intersection. All 2,601 structural tightening decisions matched set inclusion with the remaining policy fixed.
+
+Use `MCP_EVIDENCE=1 pnpm --filter @admetos/contracts exec vitest run test/mcp-roles.test.ts --silent=false --reporter=verbose`. The `MCP_ROLES` record contains the caller mask (member, admin, owner, agent), required scope mask (`context:read`, `org:read`) and implicit-role flag for each axis entry. The low 16 bits of each row index caller within held scopes and bit 16 records tightening. The SHA-256 of the parsed record after Python `json.dumps(record, sort_keys=True).encode()` was `f8ec474cbb941c73477be603a55ff8409a1b9070cc717670c13e611a46532036`.
+
+An independent set evaluator checked that record with Pro's discovery and authority routines. Admission yielded all 16 combinations of installed caller, current caller, installed scopes held and current scopes held. Tightening yielded 45 realizable combinations of the four caller and two scope inclusions. A nonempty pair cannot violate every caller inclusion or both scope inclusions. The complete-grid selector ran on the whole admission table and two complete faces of the tightening table, fixing other inclusions true. Removing each of the ten conditions produced an actual pair with the same remaining inputs and different decisions. These finite checks cover the tested vocabulary and model.
+
+### Connection management
+
+The [Accounts fixture](../../apps/accounts/test/mcp.test.ts) enumerates 273 extra workspaces and pages through 273 OAuth connections, 273 keys and 273 agents without duplicates. The account download crosses the 256-row page boundary. A [separate test](../../apps/accounts/test/rights.test.ts) covers 301 members, a late co-owner and a sign-in flag without private credentials. It covers other owners, a membership version change, a retired agent, a disabled client, duplicate consent, an expired setting, a demoted administrator and a 1,001-agent overflow. The [browser fixture](../../e2e/test/mcp-permissions-browser.test.ts) navigates to a later page and finds one of 25 active agents from a phone. The aggregate preview is advisory and returns no other member's identity or selected tools.
+
+A separate [revision receipt fixture](../../apps/accounts/test/mcp-receipts.test.ts) verifies 256 saved apps across all pages using the downloaded bytes. SQLite selected the partial audit index and returned both changes even with 225 newer key events. The [upgrade test](../../apps/accounts/test/migration.test.ts) starts from a database at 0024 with a blocked key and an existing workspace setting. Wrangler also applied all 25 migrations to a local D1 fixture from scratch and from a local database at 0022. The second pass reported no pending migrations on either fixture.
+
+### Database readiness
+
+[The metadata check](../runbooks/mcp.md#database-comparison) matched **78 migrations and 417 explicit schema objects across 11 freshly migrated databases** on local D1. The largest generated statement was 52,903 bytes for Accounts. A separate Accounts database upgraded from migration 0022 also matched the 25-file order and 100 objects of the fresh one. The source contract for these measurements was `sha256:0439b16c3fef36a2961c54015b0b08aa2e60efed29bbde8abe05d7b94e47b2e8`. Source replay produced the same contract on SQLite 3.46.1 and 3.53.1.
+
+The [test cases](../../integrations/mcp/test/schema_test.py) use SQLite's read authorizer to constrain the observed tables to metadata. They cover a replacement trigger under the same name, a missing index, unexpected objects, changed ledger order, reused plans, swapped service results, reported writes and invalid files. The [migration fixtures](../../e2e/test/mcp-migrations.test.ts) replay the full release suffix and roll it back before applying it to populated and empty installations. These are local checks. No deployment or customer data was verified.
+
+## What the formal checks establish
+
+1. [Permission intersection](../../packages/contracts/test/mcp-access.test.ts) enumerates `22³ = 10,648` triples for a two-scope, two-tool product with graph access independent. Four combinations of the workspace and personal selection requirement bring the count to **42,592**. A bit-mask oracle checks the set implementation. Other cases cover reordering, duplication, live narrowing and changed bindings.
+2. [Decision tables](../../apps/mcp/test/decision-grid.test.ts) cover 224 observations. The first covers all 128 combinations of workspace, personal, client, scope, principal, destination and advertised scope checks. The second covers 64 combinations of workspace and personal permission, each parent's individual selection requirement, connection mode and selection. Six rows allow both channels in this fixture. The third covers all 32 combinations of call purpose, tool, arguments, receipt and destination **after signature and audience verification**. The first and third tables admit only their respective all-true vector.
+3. The Pro reference system was run separately. Its portable verification passed 305 tests and reproduced four reference reports. Its independent decision and observation checks found a pair of rows with opposite outcomes when each individual condition was hidden. The retained observations are necessary **for these tables**. Its outcome model agreed on starting from a pristine registry, reconciling an unresolved submission and recognizing completion. The optional native-engine replay requires source archives outside this checkout and was not run. Neither the private source nor a production input is required for the public tests.
+4. The [TLA+ model](../../specs/tla/McpOperation.tla) reached 151 distinct states in its bounded baseline. It checks single ownership, currency at exchange, approval binding, quarantine and completion for two contenders on one key. Three weakened configurations must violate their target invariant. Three witnesses must reach completion, an uncertain outcome that blocks a retry, and dispatch after revocation of an already issued permit. The [model suite](../../specs/tla/README.md) explains all 29 expected outcomes across the platform.
+5. The [workerd test](../../apps/mcp/test/local/check.mjs) races 32 reservations against a real local Durable Object. One starts, 31 see a submitted operation, a changed argument digest conflicts and an acknowledged operation becomes complete. The HTTP integration tests exercise product-side ownership independently.
+6. [Ranking tests](../../apps/mcp/test/search.test.ts) include 500 seeded page traversals against a complete sort, 2,000 tokenizer cases, all pairs in the synonym dictionary and 1,500 scored examples against a separate reference. Every eligible hit must preserve its score and order on a fixed catalog. This is a statement about the specified lexical scoring rule. It cannot measure a person's intent.
+
+Reproduce the public decision data without logging any signed token or content.
+
+```sh
+MCP_EVIDENCE=1 pnpm --filter @admetos/mcp exec vitest run test/decision-grid.test.ts --silent=false --reporter=verbose
+bash specs/tla/run.sh McpOperation
+bash specs/tla/run.sh McpObservation
+bash specs/tla/run.sh McpAuthority
+node apps/mcp/test/local/check.mjs
+```
+
+The three `GRID` arrays and `OUTCOMES` array have a combined SHA-256 of `b66f07dd9d43a88291dde9db70d3040b7b46eaa32e5f999d8f023975285db192` in the reviewed run. Hash UTF-8 Python `json.dumps([grids, outcomes], sort_keys=True)` with default separators, preserving row order. To reproduce the information test, drop one column, group equal remaining bit vectors, and look for a group with both outcomes. In the first and third tables, compare the all-true row with each one-bit neighbor. For an enrollment requirement in the second table, start with both parents permitting inheritance, an inherited connection and no other requirement. Changing just that parent to require an individual selection flips the result. In custom mode, changing the selection can flip the result even when both parents permit the operation. The digest identifies the observations. It offers no independent assertion about their correctness.
+
+### Independent recovery check
+
+The [two-store TLA+ model](../../specs/tla/McpObservation.tla) reached 402 distinct states. The baseline adds no side effects on read. Removing the digest check permits an incorrect acknowledgement. Repeating an intent after two empty reads permits a duplicate effect. Three witness checks reach lost replies, two missing records after an effect and observations separated by a write. The bounded model assumes correct identity and one domain effect. See [model limits](../../specs/tla/README.md#mcpobservation).
+
+[Command comparisons](../../packages/contracts/test/mcp-reconciliation.test.ts) cover 12 state pairs including a missing response, nine wrong-operation answers and four input disagreements. In [the product exercise](../../e2e/test/mcp-products.test.ts), an agent lost the provider response with both stores submitted. A separate call completed at the product but lost the reply to the gateway. The comparison distinguished them without a repeated business action. The [compiled Workers](../../e2e/test/mcp-workers.test.ts) exercise matching states with a real D1 command and a gateway Durable Object.
+
+```sh
+MCP_EVIDENCE=1 pnpm --filter @admetos/contracts exec vitest run test/mcp-reconciliation.test.ts --silent=false --reporter=verbose
+```
+
+The `OBSERVATIONS` array has SHA-256 `8d76df94b4be8560083060c283fdf622bfc57d8f8531023f1013dd1e258802d2` under the same JSON serialization. Pro's consumer decision was run independently for the 25 rows with each possible prior permission indication. A matching pair needs both records present, same identity and same input. The product completion is the signal. A read-only observer has no exclusive ability to commit. With current permission the rule acknowledged four comparisons, held four and declined 42 with insufficient or contradictory matching evidence. With permission withdrawn, it declined all 50. There was no submit. This evaluates the interpretation of observations under stated assumptions, independently of the live access tests. A completed product row can still precede a third-party delivery.
+
+### Independent connection selection check
+
+[The SQL and policy comparison](../../apps/connections/test/mcp-visibility.test.ts) covers 3,072 combinations of four statuses, three owners, two routes, 16 grant subsets and eight principals. The directory, preferred link and independent `mayUse` predicate agreed. To emit the 384 active, delegated-route observations, run the following command.
+
+```sh
+MCP_EVIDENCE=1 pnpm --filter @admetos/connections exec vitest run test/mcp-visibility.test.ts --silent=false --reporter=verbose
+```
+
+Pro's discovery selection routines evaluated 24 owner and principal groups. Across 384 observations, 124 allowed selection. For 13 groups the decision was constant over grant subsets. Ten groups required one particular grant bit each. The remaining group needed two, because a person could use a workspace connection through an explicit person grant or a members grant. Every one of the 12 required single observations ceased to distinguish the outcomes when withheld until after the decision. Reversing enumeration order preserved the minimal sets.
+
+For reproducibility, group by owner in order `org`, `self`, `peer`, then by ascending subject index. Number the grant bits from zero in the order members, person, agent, app. Each summary contains `owner`, `subject`, `required` (sorted bit indices) and `allow` (number allowed). The array, with recursively sorted JSON keys and no whitespace, has SHA-256 `a72126eefd51e211549454c1649875e56aebae434fe754652777237557554b4f`. This establishes distinguishability for the fixture only. Ownership, status, current identity, workspace, provider availability and all higher permissions remain independent inputs. Private Pro dependencies stay outside the product and release artifacts.
+
+### Independent client admission check
+
+The [workspace admission test](../../packages/contracts/test/mcp-access.test.ts) evaluates five connection classes for all 256 combinations of eight Boolean inputs. Individual selection is required. The workspace and product otherwise permit this tool and graph access. The implementation and a separate formula agreed in all 1,280 cases. The two paths either both allowed or both denied in this particular fixture.
+
+| Class | Allowed cases | Inputs needed to reproduce that class's decisions on this grid |
+| --- | ---: | --- |
+| OAuth | 72 | Require reviews, pin present, same id, same registration, individual selection |
+| Key | 64 | Key switch, individual selection |
+| Specialist | 64 | Specialist switch, individual selection |
+| Agent | 64 | Agent switch, individual selection |
+| Missing | 0 | None, always closed under managed rules |
+
+With `MCP_EVIDENCE=1` the test emits `MCP_CLIENTS` rows in the table order. Each string indexes masks from 0 through 255, least significant bit first in the emitted field order. The SHA-256 of the array of five parsed objects serialized as compact sorted-key JSON was `8dd173ae496847bee3be86a187328c0c0bf8021731de55bc052ec6f648e8f058`. Pro's discovery selection and decision routines independently found the same unique minimum subsets. In a separate information check, delaying one required observation until after commitment made each of the 11 affected tests infeasible. These finite results assume correct identification of each connection. The [issuer tests](../../apps/accounts/test/mcp.test.ts) check separate client ids with the same name and callbacks, a change of callback and a return to the previous URL.
+
+### Independent product reads
+
+The [gateway test](../../apps/mcp/test/guarded-reads.test.ts) enumerates all 512 combinations of nine Boolean conditions. The test varies current protocol, explicit grant, correct principal, scope, read effect, reversibility, absence of credentials, absence of secret areas and policy allowance. It measures actual dispatch to an isolated product handler. Exactly one row dispatched. The rest did not. Separate fixtures exercise a request for approval, wrapper rejection, operation controls, provenance, receipt checks and authority changes.
+
+```sh
+MCP_EVIDENCE=1 pnpm --filter @admetos/mcp exec vitest run test/guarded-reads.test.ts --reporter=verbose --silent=false
+```
+
+The JSON array of `GRID` records, encoded using Python `json.dumps(groups, sort_keys=True)` with default separators, has SHA-256 `e15ac48f1d9c6889ccc526bdca5c9ce3b80762f7cbe4f50b9d89477a686f58ae`. The independent Pro information model reproduced a feasible decision with all nine observations and detected infeasibility with any one of them delayed past the decision. Reversing record order did not change those judgments. Its separate decision engine accepts eight axes, so the check used two complete partitions. It fixed protocol in one and policy in the other. A false fixed value yielded a constant refusal. With the fixed condition true, each of the other eight was necessary.
+
+The [scheduler test](../../packages/sdk/test/mcp-reads.test.ts) enumerates all permutations of five completions. For concurrency `w`, a one-based request id at zero-based completion position `i` is eligible only when `id ≤ i + w`. This gives 1, 16 and 54 feasible orders at widths one through three. Testing a quota response at each position and a run without one yields 426 cases. In each, only the expected prefix of requests left the client and results retained their original indices. These finite checks do not establish every network ordering or the semantics of a third-party product implementation.
+
+### Independent read-list minimum
+
+The [read-list tests](../../packages/contracts/test/mcp-read-list.test.ts) check 512 policy conditions for each of two caller types. They then assign each of three reads a nonempty subset of three scopes. For each of the 343 assignments, the compiled minimum is checked against all eight possible proposed sets. Emit the 2,744 decisions with the following command.
+
+```sh
+MCP_EVIDENCE=1 pnpm --filter @admetos/contracts exec vitest run test/mcp-read-list.test.ts --reporter=verbose --silent=false
+```
+
+The `MCP_READ_LIST` record has SHA-256 `6be1971d71183d27f2c26b2d06c0e71d1baff4849d053fd3ccbb8e47bcec6ec3` after `json.dumps(record, sort_keys=True)` with default separators. The results array lists the three nonempty masks from 1 through 7 in nested order, last mask changing fastest. Each eight-character entry gives feasibility for candidate masks 0 through 7. The first scope is the low bit.
+
+The independent Pro information and decision models reconstructed the same unique minimum from the actual answer vectors. Three assignments required one scope, 75 required two and 265 required all three. With the rows reversed, delaying each necessary scope observation past the decision made all 948 such cases infeasible. The independent models use dot-separated axis names and are not runtime dependencies. The [proof for arbitrary conjunctive requirements](../adr/0109-mcp-read-list.md#what-is-minimal) does not depend on that finite example.
+
+### Other tools covered by the same scopes
+
+The [offline planner tests](../../integrations/mcp/test/coverage.test.mjs) compare the [compiled audiences](../../integrations/mcp/inventory.json) with all 35 signed product observations, including the digest of each sorted set of names. With the 125 built-in tools, the 47 member, 49 admin, 49 owner and 48 agent read choices produce 32, 64, 64 and 64 different scope unions respectively. For each union the test takes one generating selection and then all eligible reads it covers. It checks the exact additional names and action count. These are 448 evaluations, including the empty sets. They cover every attainable scope union here. They do not enumerate every selection of individual tool names.
+
+```sh
+MCP_EVIDENCE=1 node --test --test-reporter=spec integrations/mcp/test/coverage.test.mjs
+```
+
+An independent Python calculation derived the closure of the sets of required scopes, compared every one of the 56,000 tool decisions and checked monotonicity before removing selected names. A finite decision analysis found a witness for each omitted input on the supported combinations of audience, required scopes and already selected status. The `MCP_SCOPE_COVERAGE` record has digest `8c4a8926808fde1590cbc523760713f0597ec1813df375379099e2f93140b08c` under SHA-256 of `json.dumps(record, sort_keys=True)`. These are observations on this release. The [browser tests](../../integrations/mcp/test/console.test.mjs) exercise all caller choices and confirm that the exported file omits other matching tools.
+
+### Independent product authorization
+
+The [Accounts fixture](../../apps/accounts/test/mcp.test.ts) obtains an agent token, verifies it and compares access to one named read under all 256 combinations of eight independent inputs. They are the workspace rule, active installation, enabled web registration, installed and registered scopes, saved agent ceiling, approved declaration and current declaration. It changes the SQLite rows, resolves the actual caller and product together and compares every result with the independent directory path. Only the all-enabled case includes the selected read.
+
+```sh
+MCP_EVIDENCE=1 pnpm --filter @admetos/accounts exec vitest run test/mcp.test.ts \
+  -t 'agrees on eight independent' --reporter=verbose --silent=false
+bash specs/tla/run.sh McpAuthority
+```
+
+The independent Pro decision exercise used the Boolean `MCP_SNAPSHOT` observation table with actions `run` and `wait`. In forward and reverse order it found one minimum set containing all eight inputs. Delaying any single input until after commitment lost the distinction. An independent witness for each input is the all-enabled row paired with that one input turned off. SHA-256 of the parsed fixture object, serialized with Python `json.dumps(data, sort_keys=True)` in UTF-8, was `4e0bd6736d73a3d820cfd1f276cc8a8a0bfd041771d5b8a7e1a04c7b31e78d3a`.
+
+The [authority model](../../specs/tla/McpAuthority.tla) reached 4,800 distinct states and passed the snapshot, declaration, deadline and exact-result invariants. Four negative controls separately allowed a split read, omitted the installation pin check, omitted the current registration check or omitted the earlier deadline. Each produced its expected invariant failure. Four reachability checks exercised warm and cold success, a later revocation and deadline refusal. The model represents one capability, one intervening transaction and two deadline lengths plus expiry. It assumes a consistent primary read. It provides no guarantee about signing or delivery after the read.
+
+### Comparing saved rules
+
+The [comparison cases](../../packages/contracts/test/mcp-comparison.test.ts) independently construct a finite set of possible requests for each saved setting. The set includes an unknown connection, an unreviewed client, a change to a client callback, two possible product versions, another app, a future app, two tools, two scopes, three instants, both enrollment states and the graph. Set subtraction agrees with both reported directions for **520,000** ordered pairs, from 720 workspace settings and 40 individual settings. The same test checks the individual enrollment case against `mcpAccess`.
+
+```sh
+MCP_EVIDENCE=1 pnpm --filter @admetos/contracts exec vitest run test/mcp-comparison.test.ts --reporter=verbose --silent=false
+```
+
+The separate `MCP_COMPARISON` vector gives the possible expansion bit for each mask from 0 to 2,047. Its 11 fields start with enrollment at the low bit and end with specialists at the high bit. Its SHA-256 after `json.dumps(record, sort_keys=True).encode()` was `8cee128bcb864c241aeebab10b24dafa062ff3d00f5c7a8459fe94b5e7ba852f`. All changes in this fixture add at least one possibility, even if the new choice replaces an old one.
+
+Pro independently fitted the observations in both orders. Each of the 11 single-field omissions merged requests with different answers, which also rules out any smaller subset. The decision and information models separately enumerated the 256 cases on the first eight axes and 64 on the enrollment, time and four client axes with other values fixed. Each required the whole corresponding input set. Delaying any of those inputs until after commitment failed the same check. These finite exercises check the model in [0119](../adr/0119-mcp-permission-comparison.md). They do not predict the outcome of any particular application call.
+
+## Measurements
+
+The tables use a Linux container with four CPU cores of quota, 16 GiB of memory and Node.js 24.22.3. Timings are elapsed milliseconds, p50 and p95 by nearest rank. They include runtime variability such as garbage collection. Network latency between regions, real DNS, production D1 capacity, Cloudflare admission, external policy latency and model reasoning are absent. Re-run on representative hardware and workloads before assigning an objective.
+
+### Selecting the runtime for a warm request
+
+Run `pnpm mcp:bench:deployment`. The [in-process benchmark](../../apps/mcp/test/deployment.test.ts) measures the time to read the tracing configuration and select the existing runtime when the environment object and service references remain unchanged. It builds once per size and discards five warm-up batches. Columns show nearest-rank percentiles of 20 batch means, in **microseconds per selection**. They exclude cold startup, identity verification, transport and execution.
+
+| Bound services | Selections per batch | p50 µs | p95 µs |
+| --- | ---: | ---: | ---: |
+| 8 | 20,000 | 0.59 | 0.82 |
+| 128 | 4,000 | 5.59 | 7.79 |
+| 2,048 | 400 | 39.85 | 60.51 |
+
+The last two sizes exercise in-memory routing overhead. Verify the provider's actual limits before adding bindings. Selection checks each active binding by identity. It performs no per-tool work. The [decision](../adr/0110-mcp-runtime.md) covers invalidation and deployments that replace the environment on each request.
+
+### Repeated declaration parsing
+
+Run `pnpm mcp:bench:declarations`. The [registration fixture](../../e2e/test/mcp-products.test.ts) uses the exact stored JSON from all eight built-in products. It compares the [declaration reader](../adr/0115-mcp-declarations.md) with reuse disabled and enabled on the same serialized inputs. Each measurement averages 20 passes. Alternate the order for 45 pairs, discard five warm-ups and report the nearest ranks for 40 pairs. Times are microseconds per pass.
+
+| Registration group | Rebuild p50 / p95 µs | Reuse p50 / p95 µs | Paired saving p50 µs | Pairs faster with reuse |
+| --- | ---: | ---: | ---: | ---: |
+| All eight | 2,259.02 / 3,100.02 | 203.79 / 333.56 | 2,040.64 | 40 of 40 |
+| Connections | 1,318.06 / 1,897.39 | 1.19 / 6.41 | 1,317.06 | 40 of 40 |
+| Drive | 607.77 / 923.58 | 0.53 / 0.79 | 607.24 | 40 of 40 |
+
+Both paths reproduced the 125 declarations. Only Candor, Connections, Drive and Research met the admission criteria. This isolates repeated parsing after one SQLite read. Fresh SQL results, access checks, allocations, signing and network costs remain outside these timings. Sub-microsecond measurements are sensitive to the engine and the averaging loop. Use the request and Worker benchmarks to assess the full path.
+
+### Directory views
+
+Run `pnpm mcp:bench:views` and `pnpm mcp:bench:effects`. The [HTTP integration](../../e2e/test/mcp-products.test.ts) compares the same live agent across seven eligible built-in products. The measurements are uncompressed UTF-8 bytes from Accounts to the gateway. The complete response is 25,984 bytes.
+
+| Requested view | Products that could contribute | Bytes | Reduction |
+| --- | ---: | ---: | ---: |
+| App names | 7 | 880 | 96.6% |
+| Read | 7 | 25,984 | 0.0% |
+| External | 6 | 25,487 | 1.9% |
+| Write | 5 | 24,037 | 7.5% |
+| Destructive | 1 | 12,959 | 50.1% |
+
+The [cold search fixture](../../apps/mcp/test/directory.test.ts) visits all three directory windows for 55 synthetic products with 40 tools each. An eligible product declares one external tool. Before filtering, each run needed 55 listings and ten token exchanges. The same SDK search for the eight best matches now needs the following work.
+
+| Products with a possible match | Product listings | Token exchanges | Directory reads |
+| ---: | ---: | ---: | ---: |
+| 0 | 0 | 0 | 3 |
+| 3 | 3 | 3 | 3 |
+| 11 | 11 | 3 | 3 |
+| 55 | 55 | 10 | 3 |
+
+[Decoder tests](../../apps/mcp/test/issuer-directory.test.ts) compare 1,280 projected and full pages. The [search tests](../../apps/mcp/test/directory.test.ts) cover a skipped middle window, a missing anchor, changes to grants, mixed tools, relevant outages and cache reuse. The savings depend on effect distribution. [0121](../adr/0121-mcp-directory-views.md) leaves live authorization and the issuer's full page scan in place.
+
+### Native tool pages
+
+Run `pnpm mcp:bench:native`. The [HTTP fixture](../../apps/mcp/test/directory.test.ts) counts each product listing and each exchange through an entire `/all` traversal starting cold. It compares the same names in order against an independent full list. These measurements use synthetic products and an in-process issuer. The earlier gateway enumerated a full directory window on each page. The [current scheduler](../adr/0118-mcp-native-pages.md) stops when the response fills. An exchange can cover up to six listings.
+
+| Products × declared / live | Tools including core | Host pages before → now | Listings without reuse before → now | Exchanges without reuse before → now | Listings / exchanges with reuse, both versions |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 55 × 7 / 7 | 395 | 5 → 4 | 103 → 58 | 18 → 12 | 55 / 10 |
+| 24 × 40 / 40 | 970 | 10 → 10 | 240 → 33 | 40 → 10 | 24 / 4 |
+| 8 × 125 / 125 | 1,010 | 11 → 11 | 88 → 18 | 22 → 11 | 8 / 2 |
+| 24 × 120 / 3 | 82 | 1 → 1 | 24 → 24 | 4 → 5 | 24 / 4 |
+
+For the 970-tool scenario the first response used three product requests without reuse and six with reuse, down from 24 in both cases. Reuse assumes an unchanged token, the same running instance, sufficient cache space and no expiration. With a sparse listing, a narrow initial batch can require one extra exchange. Treat the figures as work counts. The tests do not estimate network latency.
+
+The [finite comparison](../../apps/mcp/test/native-page.test.ts) covers 3,072 traversals and 4,096 hit patterns on a 12-product window. It also checks the byte boundary inside and between products. The gateway fixture exercises older cursors, removed products, native aliases and lookups spanning multiple directory windows.
+
+### Three independent product reads
+
+Run `pnpm mcp:bench:reads`. The [client experiment](../../e2e/test/mcp-products.test.ts) compares one at a time with up to three in flight for Drive `list_files`, Candor `evidence_list` and Messaging `peek`. Each sample measures the total time to obtain all three results. Four fresh agent fixtures per delay each warm up for two pairs and run ten measured pairs. The order of sequential and concurrent execution alternates. Every measured sample required three independent directory reads, token exchanges, policy checks and product calls. Results had to agree in caller order.
+
+| Added delay per request | Sequential p50 / p95 ms | Concurrent p50 / p95 ms | Median paired saving, ms | Pairs faster concurrently |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 ms | 63.23 / 103.54 | 51.49 / 100.27 | 9.67 | 29 of 40 |
+| 25 ms | 149.97 / 187.81 | 75.03 / 117.82 | 71.13 | 39 of 40 |
+
+The delay is a local timer in the HTTP client before each dispatch. It shows what can overlap on independent calls, without modelling a specific network. Faster completion in a group does not reduce authorization or load. Use a smaller width for constrained workspaces or products. The saving is the median of the paired differences.
+
+### Authorized request path
+
+[Harness](../../e2e/test/mcp-products.test.ts) with real request parsing, signed identities, Accounts handler, local SQLite and product Workers called through their HTTP handlers. Policy, durable gateway ports and vendor responses are controlled locally. One agent in one workspace reaches seven eligible products. Billing is restricted to eligible people. The complete first page contains 66 tools including the ten core tools. Result size counts UTF-8 JSON result bytes before transport framing and compression.
+
+```sh
+pnpm mcp:bench:path
+```
+
+| Operation | Directory / exchange / product / policy requests | Bytes | p50 ms | p95 ms |
+| --- | --- | ---: | ---: | ---: |
+| Core tools | 0 / 0 / 0 / 0 | 9,360 | 2.36 | 4.07 |
+| Directory only | 1 / 0 / 0 / 0 | 842 | 13.41 | 25.85 |
+| All, individual cold exchanges | 1 / 7 / 7 / 0 | 58,098 | 120.01 | 185.22 |
+| All, grouped cold exchanges | 1 / 2 / 7 / 0 | 58,098 | 55.63 | 99.36 |
+| All, warm metadata | 1 / 0 / 0 / 0 | 58,098 | 13.68 | 19.53 |
+| Search, warm metadata | 1 / 0 / 0 / 0 | 3,192 | 9.60 | 13.97 |
+| Drive list files | 1 / 1 / 1 / 1 | 382 | 13.97 | 24.71 |
+| Key list, exact token | 1 / 2 / 1 / 0 | 13,060 | 23.73 | 33.92 |
+| Key list, same verified key | 1 / 1 / 0 / 0 | 13,060 | 14.97 | 28.28 |
+
+Each row has five warm-up iterations followed by 40 samples. The last two rows list 16 tools for a separate read-only key. Their exchange count includes key redemption. Exact-token partitioning also needs a list grant on each request. With [credential metadata reuse](../adr/0087-mcp-key-metadata.md), the directory check and key redemption remain live even on a hit. Cold recreates the gateway per request and retains the issuer and product fixture. An empty search requests the directory. Core discovery does no downstream enumeration. Grouping saves five out of seven issuer exchanges in this case, preserving seven independently scoped product requests. A warm lookup must still re-evaluate the directory. A direct read still needs a separate decision and token.
+
+The burst test starts eight simultaneous requests with a shared token on a fresh gateway. After two warm-ups the elapsed time to complete **all eight** was 123.17 ms at p50 and 198.75 ms at p95 across 20 bursts. Each required eight live directory lookups, two exchanges and seven product fetches. The fixture verifies identical names for all eight clients. This is a single-isolate coalescing test. Different tokens, scopes or destinations cannot rely on that reuse.
+
+### Installation count
+
+[Accounts fixture](../../apps/accounts/test/mcp-scale.test.ts) with 1,000 installations, 999 enabled. Five warm-up iterations and 40 samples per path. The full and targeted rows measure loading installations and clients. The page also filters with a previously resolved subject and permission evaluator. Identity resolution, editor rendering, approval and downstream HTTP are outside the timer.
+
+```sh
+MCP_BENCH=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-scale.test.ts --silent=false --reporter=verbose
+```
+
+| Path | Rows returned | Database queries | p50 ms | p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Full directory | 999 | 13 | 18.15 | 45.87 |
+| First authorized page | 24 | 1 | 0.59 | 1.49 |
+| One known app | 1 | 1 | 0.14 | 0.34 |
+
+The query counts are properties of this fixture. The first page also computes the subject grant intersection. Full and targeted reads measure installation and registration lookup. Principal resolution and approval execution are outside all three timings. A selective grant may need several blocks to fill a page. The test also follows all pages, narrows a live connection to its last app, turns it off with no catalog queries and checks that editor changes preserve exact selections outside the visible page.
+
+### Sparse authorization
+
+A second fixture in the same command checks [early scope selection](../adr/0107-mcp-sparse.md) on 1,000 active installations. Only the final 34 have the second scope and a saved agent grant. One registration there is disabled. Two others narrowed their user or agent permissions after installation. The control omits the SQL scope filter but uses the same joins, decoder and authorization functions. The two variants alternate first position. Each has five warm-ups and 40 samples per case. Results and continuation cursors must match exactly.
+
+| Subject and grant | Results | Queries before / after | Control p50 / p95 ms | Filtered p50 / p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Member with a common scope | 24 | 1 / 1 | 0.86 / 2.46 | 0.82 / 1.88 |
+| Member with only the second scope | 24 | 40 / 2 | 24.86 / 42.06 | 1.58 / 3.70 |
+| Agent with both scopes | 24 | 40 / 2 | 24.62 / 40.61 | 1.92 / 4.29 |
+| Agent with no matching scope | 0 | 41 / 1 | 19.20 / 32.10 | 0.78 / 2.93 |
+
+Counts are database statements. A statement can still inspect many installations. The time includes row conversion and application checks on a single local database. Scanning a dense page can incur extra predicate cost. Late exclusions such as changed registrations, expired selections and missing tool approvals can require more blocks.
+
+### Identity and issuer work
+
+Run `pnpm mcp:bench:authority` to repeat the count. The same [test](../../apps/accounts/test/mcp.test.ts) observed the following SQL preparations before and after [combining live identity reads](../adr/0089-mcp-identities.md), [pairing registrations](../adr/0099-mcp-registration-read.md), [recording key use](../adr/0108-mcp-key-activity.md), [reading limits with the principal](../adr/0111-mcp-authority-snapshot.md) and [including named installations](../adr/0116-mcp-exchange-snapshot.md). Each cell is one fixture request. The current standalone read includes all applicable limits. That work is already included in the catalog and exchange paths. The issuer has local signing keys, two reachable apps for the person and one for the agent. These counts include framework activity. They measure statements prepared, not rows scanned or network latency.
+
+| Request | OAuth before → now | Key before → now | Agent before → now |
+| --- | ---: | ---: | ---: |
+| Redeem key | — | 12 → 4 cold, 3 on match | — |
+| Resolve identity, now with limits | 8 → 1 | 8 → 1 | 3 → 1 |
+| Read catalog | 12 → 3 cold, 2 on match | 12 → 3 cold, 2 on match | 7 → 3 cold, 2 on match |
+| Exchange for a product | 17 → 5 cold, 4 on match | 17 → 5 cold, 4 on match | 10 → 5 cold, 4 on match |
+
+Combining key activity with the audit write reduced five statements to four. [Comparing the live row](#key-comparison) can save another statement on a repeated request. The combined identity and limit query then changed the catalog from four statements to three, and exchange from seven to six, for each caller. A named catalog lookup takes two statements with a separate JWKS read. An exchange takes five. [Confirming the live public key](#public-issuer-key-comparison) in the private issuer's principal statement reduces those to one and four on a match. The test verifies the primary-key index and checks the absence of private signing material in that statement. Resolving six named products with the caller takes one statement. The test checks the actual SQLite plan for indexed permission, installation and registration lookups. The [specialist fixture](../../apps/accounts/test/agent-layer-gateway.test.ts) checks session and refresh grant expiry in the same snapshot and verifies the lifetime of the delegated token. Tests cover matching and conflicting consent rows, an unverified member, narrower key scopes, earlier key expiry, live teams at both issuances, and a version change after removal from a team.
+
+### Scheduled local requests
+
+Run `pnpm mcp:bench:workers`. The [compiled workload](../../e2e/test/mcp-load.test.ts) uses the stateless HTTP client, real key redemption and audit, local D1, service bindings, Durable Objects and Drive. Govern is a local policy floor that verifies the caller. Each of four members has a read-only key in a shared workspace and another for a separate workspace. They make four requests together every 500 ms, alternating a targeted read-only search with a folder listing. Each layout receives the same workload twice, in the order shown. The later build includes the [single-statement identity check](../adr/0089-mcp-identities.md), team authorization, immutable schema reuse and shared response limits.
+
+One search and one read per key warm each run of the command before the four phases start. Each phase schedules 128 requests. Latency runs from scheduled arrival to validated reply, including delays in the driver. The driver stops admitting work at 16 outstanding requests and counts each missed arrival as a failure. All 512 scheduled requests in each run passed and the issuer recorded all 512 uses. Every read had to return only its own workspace marker and every search had to contain the intended tool with only permitted read results. The product stored no mutation claims.
+
+| Workspace layout | Earlier p50 ms | Earlier p95 ms | Current p50 ms | Current p95 ms | Current p99 ms | Peak in flight now |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| One, first pass | 192.33 | 436.05 | 58.43 | 138.95 | 170.33 | 4 |
+| Four, first pass | 198.54 | 355.30 | 53.51 | 100.69 | 131.70 | 4 |
+| Four, second pass | 197.23 | 365.18 | 44.41 | 68.12 | 70.80 | 4 |
+| One, second pass | 216.86 | 365.87 | 47.52 | 74.63 | 106.71 | 4 |
+
+Offered load was eight requests per second. The longest driver lag in the current run was 26.39 ms. Before and after runs were sequential and share no state. Different scheduling, database and runtime conditions affect the distributions. A p99 here is just the second slowest of 128. No capacity limit, causal estimate or production latency guarantee follows from this experiment.
+
+#### Gateway summaries
+
+The [rehearsal](../../e2e/workerd/observations.mjs) collects the gateway console from both replicas. The [health report](../runbooks/mcp-health.md) counted 528 requests including the 16 warm-ups, all with validated results. It found 264 policy allows, no partial directory pages and no invalid records. Search reused metadata on 252 of 264 attempts. There were no submitted business writes. The operation `admetos_call` below invokes the Drive folder read.
+
+| Operation | Requests | p50 ms | p95 ms | p99 ms |
+| --- | ---: | ---: | ---: | ---: |
+| `all` | 528 | 33 | 64 | 75 |
+| `admetos_search` | 264 | 18 | 34 | 41 |
+| `admetos_call` | 264 | 46 | 68 | 76 |
+
+These measurements use server-side integer durations for all requests, including warm-ups, aggregated across phases. The driver table measures from scheduled arrival, including time outside the gateway. Use the same clock and population when comparing revisions.
+
+### Stepped arrival rates
+
+Run `pnpm mcp:bench:capacity` on an idle machine. This [second plan](../../e2e/test/mcp-load.test.ts) uses the same 11 Worker bundles. Four people each have one key in a shared workspace and one in a separate workspace. The test warms up with one search and one read per key. It then schedules 80 arrivals per phase, one at a time at fixed intervals. Each key alternates search and read. Starting positions rotate each round. The driver drains in-flight requests at the end of each phase. It rejects new arrivals at 16 outstanding requests. Drops stay in the denominator and do not reach the gateway.
+
+| Offered per second | Valid of 80 | Dropped | Completed per second | Peak in flight | p50 / p95 ms | Drain ms |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 | 80 | 0 | 8.00 | 1 | 23.98 / 38.01 | 0.00 |
+| 16 | 80 | 0 | 16.00 | 3 | 25.37 / 53.17 | 0.00 |
+| 24 | 80 | 0 | 24.00 | 3 | 25.00 / 47.74 | 0.00 |
+| 32 | 80 | 0 | 31.86 | 4 | 33.13 / 89.39 | 10.82 |
+| 48 | 80 | 0 | 46.18 | 6 | 37.14 / 153.94 | 65.77 |
+| 64 | 70 | 10 | 50.41 | 16 | 143.86 / 443.47 | 138.71 |
+| 48 | 80 | 0 | 45.81 | 8 | 66.19 / 190.78 | 79.55 |
+| 32 | 80 | 0 | 31.94 | 2 | 21.99 / 37.63 | 4.67 |
+| 24 | 80 | 0 | 24.00 | 2 | 23.94 / 40.85 | 0.37 |
+| 16 | 80 | 0 | 16.00 | 1 | 20.29 / 37.46 | 0.00 |
+| 8 | 80 | 0 | 8.00 | 1 | 19.13 / 34.24 | 0.00 |
+
+Of 880 scheduled arrivals, 870 reached the gateway and passed. The driver dropped 10. Each dispatch produced one request record and one committed key use. For every key, the displayed last-used timestamp matched its latest successful use. The longest driver lag was 20.00 ms. Durations start at scheduled arrival and include only completed requests. Completed rate includes drain time beyond the nominal schedule. Other overhead between phases is excluded.
+
+An earlier run before the key activity change validated 797 and dropped 83. Two further repeats validated 880 and 880 of 880. The test runs all replicas, storage and the driver on one computer. Do not attribute timing differences to one code change. These short bursts demonstrate queue pressure and correctness during the exercised schedule. They do not establish sustained throughput, a maximum safe arrival rate, tenant fairness or regional performance.
+
+### Team permission cost
+
+See the [algorithm and bounds](../adr/0090-mcp-teams.md). The [direct oracle](../../packages/contracts/test/mcp-access.test.ts) covers 1,584 application decisions across 33 team counts and repeats each decision with reversed and duplicated parent levels.
+
+`pnpm mcp:bench:permissions` builds the contract and [compiles already validated rules](../../packages/contracts/bench/mcp-access.mjs). One broad rule is 39,898 UTF-8 bytes, 16 apps and 2,560 names. One command runs 120 timed compilations after 20 warm-ups and checks the exact result. Run in a quiet environment. Each reported cell is the median of four runs of its version in order ABBA ABBA. A is the earlier implementation that built a set at each level. B is the checked-in implementation. All tests ran in separate processes on the same host. Approximate retained heap is the median change over five sets of eight compilations with explicit GC, divided by eight. It excludes input documents and transient allocations. Sub-millisecond results and small heap deltas are sensitive to runtime noise.
+
+| Rules | Earlier p50 ms | Current p50 ms | Earlier p95 ms | Current p95 ms | Earlier KiB | Current KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| One broad | 0.122 | 0.100 | 1.319 | 0.305 | 87.3 | 87.1 |
+| 35 identical | 5.574 | 0.853 | 27.039 | 1.668 | 3,011.8 | 87.1 |
+| 34 remove a different name per app, one broad | 3.818 | 2.277 | 22.018 | 5.899 | 3,011.7 | 47.1 |
+| 34 broad, last allows four names | 4.578 | 0.051 | 24.206 | 0.158 | 2,926.4 | 1.7 |
+| 34 broad, last off | 3.834 | 0.003 | 16.070 | 0.008 | 2,925.7 | 0.9 |
+
+`pnpm mcp:bench:teams` includes [reading the stored documents](../../apps/accounts/test/mcp-team-scale.test.ts), strict decoding, compilation and one live product binding comparison. Each case uses five warm-ups and 40 samples on local SQLite. Before and after the change to decode identical strings once per query, 35 identical rows totaling 1,396,430 bytes took 25.87 → 3.30 ms at p50 and 37.84 → 16.84 ms at p95. The all-distinct case (1,388,540 bytes, 125 surviving names in the checked app) took 27.17 → 28.76 ms at p50 and 37.83 → 41.99 ms at p95. This second case had no repeated input to save. The extra map lookup and ordinary run-to-run variability remain. Neither experiment includes a production D1 network hop.
+
+### Eligible connection queries
+
+`pnpm mcp:bench:links` creates 10,002 active connections for one toolkit. The [test](../../apps/connections/test/mcp-visibility.test.ts) checks the visibility predicate, permitted provider and preferred link before timing. Four warm-ups precede 30 samples per method with the order reversed every round. The comparison loads full records and grant batches through the management API, then applies the policy in JavaScript. The production discovery query returns toolkit availability and the instant setting. Dispatch selects one eligible account with the basis for its use. Both use a single database statement.
+
+| Visible links | Operation | Full records p50 ms | Full records p95 ms | Projected p50 ms | Projected p95 ms |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 2 | Discover | 85.85 | 112.17 | 0.55 | 0.81 |
+| 2 | Select for execution | 92.50 | 133.03 | 0.52 | 1.39 |
+| 10,002 | Discover | 87.84 | 118.31 | 10.23 | 20.33 |
+| 10,002 | Select for execution | 89.75 | 168.17 | 9.37 | 11.82 |
+
+Both plans used `connections_owner` and `grants_grantee` plus connection primary-key lookups. SQLite used temporary trees for grouping or ordering. The dense case shows that the database still processes many matching rows even though the number of returned rows is bounded. The comparison excludes any provider work, credential use, network transfer or policy evaluation by Govern.
+
+### Product membership reads
+
+`pnpm mcp:bench:product` compares two authorization callbacks on the [same SDK handler](../../e2e/test/mcp-access-load.test.ts). It traverses a complete catalog with a signed discovery credential, checks every candidate, and reads the responses over the in-process Fetch API. The test alternates order for 40 timed pairs after five warm-up pairs. A prepared lookup in a 10,001-row in-memory SQLite table returns the caller’s membership. Each method must return identical serialized pages, then an empty listing after removal.
+
+| Tools | Pages | JSON bytes | Lookups per tool / per page strategies | Per-tool p50 / p95 ms | Per-page p50 / p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 202 | 3 | 118,562 | 208 / 3 | 6.167 / 17.056 | 5.651 / 17.804 |
+| 500 | 5 | 293,006 | 516 / 5 | 10.423 / 24.092 | 9.149 / 21.812 |
+
+The gain is a deterministic reduction in repeated queries. The 202-tool p95 went **up** in this sample. Each page still includes verification, encoding, parsing and per-tool decisions. The number of checks can exceed the number of unique tools because the product examines eight candidates at once and looks ahead before sending a cursor. There is no simulated network delay. The [decision](../adr/0101-mcp-request-access.md) describes when a fresh loader is appropriate.
+
+### Immutable input schemas
+
+`pnpm mcp:bench:static` renders and JSON-serializes the [actual listings](../../e2e/test/mcp-static.test.ts) with either a fresh draft 2020-12 input projection or reuse of frozen, already validated projections. It checks exact byte equality, fresh list and tool objects, and the identity of each reused input. Methods alternate order. The percentiles below describe 40 batch averages of 50 calls, after four warm-up batches per method.
+
+| App | Definitions | Bytes | Rebuilt p50 ms | Rebuilt p95 ms | Reused p50 ms | Reused p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Drive | 21 | 13,109 | 0.620 | 0.935 | 0.031 | 0.076 |
+| Cards | 4 | 2,202 | 0.099 | 0.127 | 0.007 | 0.014 |
+
+A separate comparison with the preceding implementation's `listTools` produced the same bytes. The SHA-256 of the compact serialized listing in product order was `dedec14149339a39e0a21b345e9bd72dddb2a787ecf260653e632622fb909879` for Drive and `d48f11f58311988cf03ce11ea5844783c93087a39578a6d51a16285b0db08318` for Cards. The release record uses a different representation, canonical JSON in local-name order. These measurements exclude HTTP handling and the initial projection. Each product still filters by its own authority.
+
+### Inspecting three Drive schemas
+
+Run `pnpm mcp:bench:details`. The [comparison](../../e2e/test/mcp-products.test.ts) uses two independent local workspaces with their normal limits. In each, the same actor searches for `file` within Drive. Compare a search and three parallel descriptions with a single search using `includeSchemas: true`. For each round the test compares names, effects, inputs, outputs, scopes, principals, output labels and operation requirements. Three warm-up rounds precede 20 paired measurements per workspace. The order alternates. Each workspace receives 115 calls, including warm-ups, within the ordinary 120-call allowance.
+
+| Successful inspection | Client requests | Live directory checks | Result bytes | p50 ms | p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Search and three descriptions | 4 | 4 | 8,036 | 22.56 | 34.73 |
+| Search including schemas | 1 | 1 | 5,334 | 7.19 | 11.57 |
+
+Sizes sum compact JSON of the response results including compatibility text. Both methods use already admitted metadata. Neither made product, exchange or policy requests during the timed samples. The numbers describe a small specific comparison. An ordinary search alone sends less data than a detailed one, and large definitions can still need separate description calls.
+
+### Database access paths
+
+[Isolated SQL comparison](../../apps/accounts/bench/directory.mjs) on SQLite 3.54.1 with `pnpm mcp:bench:directory`. This in-memory fixture uses 100,000 client records, including 99,000 unrelated native clients. A separate 100,000 installation rows include 50,000 active and 1,000 with reviews. It executes the same prepared statements before and after [migration 0020](../../apps/accounts/migrations/0020_mcp_directory.sql). All results must have the expected ids. Each pair is p50 / p95 in milliseconds across 40 samples after five warm-ups.
+
+| Query | Before | After |
+| --- | ---: | ---: |
+| One software id | 9.138 / 17.966 | 0.002 / 0.003 |
+| 25 software ids | 4.288 / 5.311 | 0.030 / 0.090 |
+| Next 25 active installations with reviews | 0.225 / 0.363 | 0.041 / 0.092 |
+
+The software id plans changed from full scans to indexed searches. The installation query already used an organization key. It now walks a partial index in app id order, skipping rows without reviews. The two indexes added 73,728 allocated bytes in this synthetic distribution and took 18.07 ms to construct. Index size and build time depend on key length, review density, storage and existing free pages. There is no D1 network, replication or concurrent write load in these timings.
+
+### Lexical search
+
+[Benchmark](../../apps/mcp/bench/search.mjs) compares the exhaustive baseline with bounded selection at `k = 8`. Eight queries include synonyms, multiple terms, argument names and a miss. Each is repeated ten times. New tool identities force cold indexing outside fixture creation. The warm run reuses the immutable metadata. A separate unique-description corpus reduces repetition and increases text length.
+
+```sh
+pnpm mcp:bench
+pnpm mcp:bench --diverse
+# When the trusted source revision is available locally
+base="$(mktemp -d)"
+git show 7b600ce:platform/apps/mcp/src/search.ts > "$base/search.ts"
+node --expose-gc apps/mcp/bench/search.mjs --baseline "$base/search.ts"
+node --expose-gc apps/mcp/bench/search.mjs --baseline "$base/search.ts" --diverse
+```
+
+Each pair is p50 / p95 in milliseconds. The prior column uses the exhaustive ranking at `7b600ce`. The cold column includes the new index cost. Warm columns use the same index.
+
+| Corpus | Tools | Prior full sort | Cold top 8 | Warm full sort | Warm top 8 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Templated | 100 | 0.883 / 2.024 | 0.763 / 3.658 | 0.038 / 0.096 | 0.013 / 0.038 |
+| Templated | 1,000 | 7.232 / 10.407 | 3.222 / 14.507 | 0.538 / 1.416 | 0.105 / 0.234 |
+| Templated | 10,000 | 73.198 / 99.821 | 36.718 / 84.750 | 10.517 / 24.686 | 5.610 / 8.843 |
+| Unique | 100 | 1.949 / 9.213 | 0.777 / 5.656 | 0.029 / 0.133 | 0.021 / 0.035 |
+| Unique | 1,000 | 9.220 / 18.619 | 6.680 / 22.260 | 0.481 / 1.019 | 0.177 / 0.303 |
+| Unique | 10,000 | 107.790 / 256.469 | 90.472 / 140.868 | 9.126 / 19.600 | 3.853 / 5.781 |
+
+Cold p95 was slower than the prior implementation in 3 of six cases. Sampling noise and allocation costs matter on first use. A warm speedup depends on repeated queries within the metadata lifetime.
+
+Timing the full sort and bounded selector separately avoids attributing tokenization improvements to the heap algorithm. The [order and cost argument](../adr/0079-global-mcp.md#cost-and-order) specifies exactness **within a window**. Ten thousand synthetic entries are a CPU workload. Availability, installation and wire limits can produce smaller windows.
+
+### Retained search index
+
+Use a new process per measurement. The commands materialize 10,000 rows through JSON, warm the tokenizer, let the stack unwind, force collection and measure the change in V8 heap usage with the rows kept alive. The repeat column is the cumulative delta after all eight queries. Numbers are medians of three runs in MiB. They exclude the original fixtures, do not measure peak RSS and do not establish a Worker memory limit.
+
+```sh
+pnpm mcp:bench --heap
+pnpm mcp:bench --heap --diverse
+```
+
+| Corpus | After first query | After repeats |
+| --- | ---: | ---: |
+| Templated | 3.95 | 3.96 |
+| Unique | 8.58 | 8.58 |
+
+In the implementation comparison, the earlier per-document argument copies and unshared words added approximately 5.7 MiB and 15.7 MiB respectively on the templated and unique corpora. The final design shares repeated schema fields and short words in long descriptions. These figures compare development variants within this branch. The upstream exhaustive scorer did not retain this index.
+
+## Client evidence
+
+The [client package matrix](../../integrations/mcp/README.md) links the host references and release procedure. A generated non-routable workspace was used for structural validation. No account was connected.
+
+| Target | Observed check | Outstanding |
+| --- | --- | --- |
+| ChatGPT | Agent Plugins 1.0 standard fields and separate checks for the OpenAI OAuth extension, server URL and generated skills. The generic schema alone cannot validate the vendor extension. | OpenAI review, actual installation, production OAuth and policy UX |
+| Claude Code and Grok CLI | Claude Code 2.1.358 strict directory validation on the compatible format. The CLI advises adding a marketplace installation line when published. | Claude and Grok end-user pilots, marketplace admission |
+| Cursor and Grok Build | Official Cursor template validation of both layouts. Optional hook warning is expected. No hooks are shipped. | Actual editor, web agent and account connection |
+| Gemini CLI | Extension validated with Gemini CLI 0.74.1 | Installation on the organization's supported CLI and OAuth flow |
+| Portable, HTTP, stdio and xAI | Standard manifest fields, package integrity, transport tests, real MCP SDK HTTP and stdio, constrained remote-tool object | Host-specific sign-in, safe secret storage and provider behavior |
+
+The [product guide](../adr/0135-mcp-product-guides.md) build carried five shared and eight optional skills across the seven profiles. The full non-routable fixture validated 138 source checksums and seven ZIP checksums and compared every archived file to its source. Claude Code checked both compatible directory formats and found all 13 names. The Cursor validator checked both editor layouts. Gemini validated the CLI extension. An independent schema run checked the standard and ChatGPT manifests. None of these tools published a package.
+
+Both generations of official MCP client read the selected Drive document over HTTP and stdio. The modern Skills client also verified a release-pinned product entry over stdio. The SDK checks each selected kit entry against the actual file over a controlled HTTP transport. The offline console generated and verified an explicitly selected Drive and Research package at 390 and 1,440 CSS pixels in both themes.
+
+Generated package checksums detect content drift. Authenticity requires a trusted release channel and independently obtained or signed digests. Rebuild the packages for the exact workspace and domain under operator control.
+
+## Graph permissions
+
+[Graph operation tests](../../packages/contracts/test/mcp-graph-limits.test.ts) fix the v1 order as cards, links, briefs, fitness. The low four bits of each input describe the first parent, then four for a second limit and four for a connection. A hexadecimal output digit records the actual evaluator result for that input. Compare also with a repeated and permuted chain. Run the evidence case with
+
+```sh
+MCP_EVIDENCE=1 pnpm --filter @admetos/contracts exec vitest run test/mcp-graph-limits.test.ts --reporter=verbose --silent=false
+```
+
+The `MCP_GRAPH_LIMITS` record has SHA-256 `353441693682964d5f485bc7fec627b85f9133d82a9e4612b67fa50d736e7694` using `json.dumps(record, sort_keys=True).encode()`. Pro checked the 4,096 operation sets as 16,384 individual decisions. Each read was enabled in 512 inputs and denied in 3,584. Its three corresponding bits determine all outcomes. Dropping any of those bits while retaining the other 11 merged inputs with different outcomes, giving 12 independent omission checks. This concerns the graph choices with other gates held open. Separate tests cover client denial, expiration, enrollment and the installed agent grant.
+
+Each ordered pair of the 16 graph sets was compared at all six target kinds with and without a product grant, for 3,072 checks. The test oracle uses the two bitwise differences. Ordering claims here concern permission sets. The data returned by different graph tools can overlap. [ADR 0129](../adr/0129-mcp-graph-permissions.md) describes this limit.
+## OAuth consent histories
+
+[The Accounts test](../../apps/accounts/test/mcp-consent.test.ts) starts with each of the eight choices of `context:read`, `context:write` and `offline_access`, plus sign-in. It obtains a real gateway token for each initial choice. In a rolled-back database fixture it then applies every three-step sequence of choices, including repetitions. Each observation reads the actual issuer authority and the query that determines whether the earlier grant can still issue a token. The provider separately consumes each authorization code once.
+
+| Observation | Allowed | Denied | Reference |
+| --- | ---: | ---: | --- |
+| Read survives | 256 | 3,840 | Present in all four sets |
+| Write survives | 256 | 3,840 | Present in all four sets |
+| Refresh scope survives on the old access token | 256 | 3,840 | Present in all four sets |
+| Earlier authorization remains eligible for issuance | 125 | 3,971 | No permission was removed in any transition |
+
+The final row describes whether the grant stayed open. Actually refreshing also requires a valid, unspent refresh token, `offline_access` and all other provider checks. A still-present scope on a previously issued access token does not allow issuing a replacement.
+
+```sh
+MCP_EVIDENCE=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-consent.test.ts -t '4,096' --reporter=verbose --silent=false
+```
+
+The resulting `MCP_CONSENT_HISTORIES` record contains only choice names and 4,096 hexadecimal digits. The index packs four three-bit inputs, earliest in the low bits. The low three output bits represent the surviving permissions. The high bit indicates that the grant remains open. An independent local check with the private `/pro` selection and challenge routines agreed on all 16,384 outcomes. For each permission, its four time coordinates suffice and removing any one loses information. Closing eligibility after any removal depends on all twelve coordinates. All 24 omission checks found a distinguishing pair. The expected counts follow directly. Each permission fixes four of twelve bits. Each of the three choices has five nondecreasing four-step sequences.
+
+Separate tests cover revoking and reconnecting, the return to an earlier selection in another tab, changing a registration between review and write, a pending code, an old refresh after reapproval, a late refresh insert and failure of the audit write. The finite sweep is specific to the stated choices and path length. It does not cover arbitrary provider or host implementations, all schedules or production data sizes. See [the recurrence and assumptions](../adr/0130-mcp-consent.md).
+## Sender proof checks
+
+The [bundled deployment](../../e2e/test/mcp-workers.test.ts) registered an ES256 client, selected scopes through the real Accounts consent page, rotated refresh tokens and made an authorized Drive read. Two gateway instances received the same proof through their shared Durable Object namespace. The responses were 200 and 401. The client could not present that token as Bearer. These are local Workers and a synthetic account. Geography, storage durability during an outage and host support require separate staging evidence.
+
+- [Accounts](../../apps/accounts/test/cimd.test.ts) served issuer metadata and verified request proofs before issuing and refreshing tokens. Missing proofs, another key and repeated proofs were refused. A refreshed metadata document could add the proof requirement and could not remove it.
+- [Gateway storage](../../apps/mcp/test/proofs.test.ts) admitted a single claim out of 32 contenders and kept it reserved across object reconstruction. The signing-time checks covered −61, −60, 0, +5 and +6 seconds. Storage checks cover a stalled shard, a wrong reply, a 512-row sweep, a backlog and the boundary of the 90-second reservation.
+- [End-to-end](../../e2e/test/mcp-dpop.test.ts) checks cover HTTP method, mount, origin, trailing slash, wrong access token, public versus private issuer routes, concurrent requests, workspace enforcement, stale client-count previews and an established connection whose registration changed. The browser test toggles the requirement without client-side script.
+- [Policy comparison](../../packages/contracts/test/mcp-client-proof.test.ts) evaluates 128 client settings on 12 routes including missing context, unresolved pins, a stale callback and the same fingerprint under a different row. Including the unconfigured default gives 129² = 16,641 ordered transitions. Each transition agrees with explicit set differences. With `MCP_EVIDENCE=1` the test emits the 128 decision masks. The independent local analysis used `discovery.selection` and `authority.probes` on 1,536 observations, including 20 checks where dropping a necessary guard merges two distinct results. This result covers the stated finite model.
+- The [SDK](../../packages/sdk/test/mcp-proof.test.ts) restored a protected pair, rejected mismatched keys and destinations, and made 24 concurrent requests with 24 distinct proofs and no Bearer fallback.
+- The local D1 comparison through Accounts 0027 matched 80 migrations and 430 schema objects across 11 databases. The combined contract digest for this run was `sha256:2117fc240b87a62a5b6c8c45178737f33599d6c050ddfbdb4e937ba15fdfbfb8`. Regenerate for each release.
+
+### Registration review cost
+
+Run `pnpm mcp:bench:registrations`. The [fixture](../../apps/accounts/test/mcp-registration-scale.test.ts) installs the actual Accounts migrations in SQLite, inserts synthetic member × client consents, compares identical returned rows and checks the covering index plan. After four warm-ups it alternates the order of the prepared statements for 40 pairs. Reported milliseconds are p50 / p95 on local Node 24.22.3. Review fetches 12 registrations and one lookahead. Impact fetches at most 256 public proof-mode bits and one lookahead. The baseline uses `DISTINCT`, and the new query seeks the next client ID after each distinct registration. No extra index or summary table is needed.
+
+| Members × registrations | MCP fraction | Review baseline | Review seek | Impact baseline | Impact seek |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 10,000 × 10 | 100% | 20.705 / 25.218 | 0.122 / 1.558 | 8.371 / 11.402 | 0.088 / 0.157 |
+| 500 × 200 | 10% | 11.193 / 15.633 | 0.365 / 0.591 | 7.332 / 8.882 | 0.529 / 0.670 |
+| 1 × 4,000 | 100% | 0.985 / 3.945 | 0.037 / 0.102 | 2.826 / 4.972 | 0.492 / 0.837 |
+| 1 × 4,000 | 10% | 0.532 / 1.969 | 0.105 / 0.890 | 2.419 / 4.799 | 2.452 / 5.183 |
+
+The shared cases benefit most. The sparse impact case has a small regression. A workspace with many unrelated clients still pays a seek for each distinct client up to the last match. The result count is bounded independently of that work. Both statements are administrative reads. The grant path pays neither cost. Measure remote D1 queries, read charges and end-to-end page latency separately.
+## Interactive host checks
+
+The [SDK tests](../../packages/sdk/test/mcp-oauth.test.ts) cover a mounted URL, fixed metadata endpoints, proof-bound registration, fresh state, nonce, PKCE and keys, wrong destinations, invalid responses, the 128 KiB limit and cancellation of unresponsive injected dependencies. The [consumer smoke test](../../../.github/scripts/consumer-smoke.sh) installs packed artifacts into a fresh project and exercises the published signer and interactive entry points.
+
+The [integration test](../../e2e/test/mcp-oauth-client.test.ts) uses real local Accounts handlers, OAuth provider, SQLite, signed tokens and gateway checks. The clock advances in one test. Four simultaneous lists 30 seconds before expiry share one refresh. A session without refresh consent sends nothing after expiry. A separate twelve-caller explicit renewal burst also performs one exchange. Closing during a rotation stops pending calls and revokes the new credential. The test checks for a remaining live row. A lost rotation response ends the session.
+
+Both official TypeScript MCP clients use the in-memory HTTP transport and the separately compiled Node program. The latter runs in child processes with a synthetic local network and consent fixture. The initial 2.6.0 auto-negotiation trial made an extra sign-in for its disposable discovery process. After moving static negotiation into the local host, the two accepted processes and one refusal produce one registration, three browser callbacks, two exchanges and two revocations. The three sign-ins use distinct states and key thumbprints. The profile remains unchanged. A local discovery probe makes zero network and browser calls.
+
+Run `pnpm mcp:clients:test` for the [standalone checks](../../integrations/mcp/test/stdio.test.mjs) and `pnpm --filter @admetos/e2e exec vitest run test/mcp-oauth-client.test.ts` for the integration. A localhost test does not establish OS launcher compatibility, approval by a hosted client, production routing, issuer registration eligibility or a guarantee of revocation on forced process exit.
+## Key comparison
+
+The [history test](../../apps/accounts/test/mcp-key-recheck.test.ts) compares actual SQLite claims and audit rows for two redemptions starting with the same key, membership and successful use. Its ten independently varied conditions cover disappearance of the key, an ambiguous membership, revocation, expiry, version change, unverified account, scope narrowing, role, organization name and team. Across 1,024 cases, 16 succeeded, 240 wrote a known-key refusal and 768 had no unique identity to attribute. Only the unchanged case used the direct comparison. Every claim and audit outcome agreed with a fresh read. The [issuer tests](../../apps/accounts/test/access-keys.test.ts) separately exercise prefix collisions, changed fields, concurrent uses and loss of the write acknowledgement.
+
+An independent local checker compared the seven outcomes in each history with a second specification. It checked all 7,168 decisions and identified a pair of rows with conflicting outcomes for each of 46 omitted required inputs. The audit observation used two inputs, acceptance six, a successful comparison ten and the four changed-claim observations seven each. The decision analyzer accepts up to eight axes. For comparison success it checked two complementary slices, with excluded bits held at zero. Full-table consistency and omission checks used all ten axes. These observations concern this finite grid. Other mutations or interleavings need their own evidence.
+
+Run `pnpm mcp:bench:keys` for the [compiled comparison](../../e2e/test/mcp-key-load.test.ts). Two local Accounts Workers share a D1 database. Their only configuration difference is the key setting. Eight warm-up pairs precede 160 pairs with stable membership. In a further 64 pairs a workspace name changes before every pair, outside both timers. Issuer order alternates. The clock measures the token request and response. Signature verification, ID uniqueness and claim comparisons follow outside the timer. Each successful run requires 464 unique tokens, 464 matching audit entries and two refusals after revocation.
+
+### Paired key timings
+
+| Pass | Record | Ordinary p50 / p95 ms | Compare p50 / p95 ms | Median paired saving, ms | Faster pairs |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | Stable | 7.938 / 12.389 | 7.271 / 11.468 | 0.689 | 124 of 160 |
+| 1 | Changed | 7.895 / 14.015 | 8.756 / 14.460 | -0.646 | 17 of 64 |
+| 2 | Stable | 8.300 / 11.650 | 7.575 / 10.136 | 0.565 | 110 of 160 |
+| 2 | Changed | 7.274 / 11.622 | 8.255 / 11.683 | -0.887 | 14 of 64 |
+| 3 | Stable | 8.632 / 13.545 | 7.796 / 12.289 | 0.748 | 124 of 160 |
+| 3 | Changed | 7.951 / 11.999 | 9.344 / 14.495 | -1.201 | 9 of 64 |
+
+The [statement count](../adr/0133-mcp-key-comparison.md#why-a-match-is-sufficient) goes from four to three on a hit and to five on a stale comparison followed by success. The changed phase deliberately forces the second case. A negative paired saving means that the ordinary mode was faster. Reproduce the actual mix on the target system before selecting a policy. These are isolated issuer requests. They exclude gateway, policy and product calls.
+
+## Public issuer key comparison
+
+The [guard test](../../apps/accounts/test/mcp-public-key.test.ts) exercises the real primary SQL statement on a disposable issuer. It checks every combination of principal, key id, active status, algorithm, stored curve, public key type, public curve, x, y and field set. Exactly one of 1,024 combinations confirms the proposed public key. Confirmation alone supplies no authority.
+
+```sh
+MCP_EVIDENCE=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-public-key.test.ts --silent=false --reporter=verbose
+pnpm mcp:bench:authority
+pnpm mcp:bench:issuer
+```
+
+An independent finite table analysis found a counterexample for each omitted condition. The `MCP_ISSUER_GUARD` record has SHA-256 `453c6129802a8311a8f4cb9b71a3ba5ddbf79e5520fe2e87d233a1470c52fc46` under `json.dumps(record, sort_keys=True)`. The [authority tests](../../apps/accounts/test/mcp.test.ts) cover ordinary rotation, immediate retirement, live consent, membership change and concurrent subjects against the same instance. Both read and compare modes run the rotation test.
+
+The [paired Worker test](../../e2e/test/mcp-public-load.test.ts) compares two instances against the same local D1 data, each reached through `McpIssuer`. A disposable member has `drive:read` through a key. The test creates the issuer key inside workerd, checks identical authorized names, verifies each signed product grant independently and checks the 336 exchange records. Each case alternates first position, uses eight warmup pairs and records 160 further pairs. A normal rotation permits the previous key. After early retirement both exchanges and both catalog reads refuse it.
+
+### Paired issuer timings
+
+| Pass | Operation | Separate JWKS p50 / p95 ms | Live comparison p50 / p95 ms | Median paired saving, ms | Faster pairs |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | One app | 4.583 / 7.166 | 3.636 / 5.219 | 0.926 | 150 of 160 |
+| 1 | Catalog | 4.549 / 7.787 | 3.706 / 5.791 | 0.825 | 145 of 160 |
+| 1 | Exchange | 9.258 / 13.721 | 8.281 / 11.970 | 0.889 | 124 of 160 |
+| 2 | One app | 5.910 / 8.978 | 4.702 / 6.796 | 1.115 | 146 of 160 |
+| 2 | Catalog | 5.540 / 9.092 | 4.663 / 7.108 | 0.859 | 144 of 160 |
+| 2 | Exchange | 10.707 / 16.520 | 10.221 / 17.166 | 0.597 | 103 of 160 |
+| 3 | One app | 5.914 / 9.453 | 4.938 / 8.721 | 1.008 | 139 of 160 |
+| 3 | Catalog | 5.794 / 9.205 | 5.008 / 8.760 | 0.836 | 128 of 160 |
+| 3 | Exchange | 10.218 / 16.356 | 9.395 / 14.571 | 0.717 | 121 of 160 |
+
+Each saving is the median of within-pair differences. A difference between two percentile columns estimates a separate quantity. These timings include the local test binding and driver, with one installed Drive product. They exclude product execution, and a real region's database distance can change both the cost and the variance. Keep the [rollout switch](../runbooks/mcp.md#issuer-verification-rollout) available.
+
+## Product command stores
+
+[ADR 0139](../adr/0139-mcp-command-stores.md) defines the common register. [Reproduction steps](mcp.md#product-command-stores) distinguish the local engines, the test library and the optional native binaries. No production store, account or business effect was involved.
+
+| Store | Observed locally | Remaining qualification |
+| --- | --- | --- |
+| [D1](../../e2e/test/mcp-workers.test.ts) | The Drive D1 binding in workerd and the [separate SQLite harness](../../e2e/test/mcp-products.test.ts) passed both checks. | Test regional failover, a restored primary and sustained contention in the assigned account. |
+| [PostgreSQL](../../packages/conformance/test/mcp-postgres.test.ts) | Engines 16.16, 17.12 and 18.7 with node-postgres 8.23.1 passed both checks. Restricted roles could not reopen completed records, backdate a completion, change a digest or delete a pending or recent command. The maintenance job removed 1,001 old completions in batches of 1,000 and 1. | Verify the selected product driver, pool mode, role inheritance, TLS, statement timeouts and failover durability. |
+| [Convex](../../packages/conformance/test/mcp-convex-backend.test.ts) | The official 21 December 2026 local backend, CLI 1.52.0 and a generated internal action passed both checks. The [library test](../../packages/conformance/test/mcp-convex.test.ts) separately checked duplicate documents and retirement of a completed row with unresolved rows present. The packed template also compiled and ran against a fresh local deployment. | Confirm index rollout, transaction limits, internal access and provider retry settings on the product deployment. |
+
+`verifyMcpCommands` observed one winner in an eight-way reservation race, a single accepted completion, conflicting inputs, tenant isolation, a second mixed-input race and a fresh reader. Eleven observations agreed. The [SDK driver tests](../../packages/sdk/test/mcp-commands.test.ts) also exercised malformed receipts and lost replies before and after commit. A successful return from the storage driver must mean durable acceptance.
+
+`verifyMcpCommandOrder` ran a separate 14-call sequence overlapping claims for two inputs, completions and reads. An independent replay counted compatible serial orders for each sampled history. In one run it found 72,576 for local D1, 22,248 for SQLite, 5,952 for PostgreSQL, 3,960 for native Convex and 46,656 for the library fixture. The count varies with timing. Only the existence of a legal order matters. These are counts of explanations for observed replies, not extra transactions or evidence of throughput.
+
+[The finite oracle](../../packages/conformance/test/mcp-command-order.test.ts) enumerates all 15 interval shapes for three calls in invocation order and 17 action/reply pairs at each position. The optimized search and a separate brute-force replay agreed on all `15 × 17³ = 73,695` histories. They accepted 3,787. The packed acceptance vector's SHA-256 is `fb13f4d20b16fe394b4dd0df574d2e143d57e9aa2188e21f0b5cc22ca7fdfba6`. A separate Python enumerator generated legal replies from forward executions, recovering exactly this vector. Pro's selection and authority checks found witnesses for each of the three precedence facts, the three input slots and the three responses. With any one of those facts omitted, two observed histories could require different verdicts. The exhaustive analysis covers this three-call domain. The larger live histories are samples.
+
+## Python product reads
+
+[ADR 0140](../adr/0140-mcp-python-products.md) adds a product-side ASGI read profile. The same wheel passed 14 [Python tests](../../integrations/mcp/python/tests/test_product.py) under CPython 3.11.18, 3.12.14 and 3.13.5. Sixteen concurrent test principals used one public-key load and kept independent decisions. A changed grant between list pages took effect without a process restart. The tests cover expiry, key invalidation mid-refresh, header and method checks, cancellation, bounds, strict projections and the example.
+
+The [gateway test](../../e2e/test/mcp-python.test.ts) staged the exported catalog, registered and installed it in local Accounts and issued distinct person and agent grants. On each interpreter there were eight live product permission lookups, two authorized executions, two record denials, one subsequent revocation and two rejections before any product ACL lookup for changed parameters or receipt. The product returned two raw definitions for the owner and one for the agent. After an exact selection was applied to the same owner key the raw listing contained only the dotted name `note.get`. Both declarations used `context:read`. Sixty-four input vectors matched TypeScript's call digest on each interpreter, including UTF-16 key ordering, composed and decomposed strings, exponent formatting, the interoperable integer boundary and receipt presence.
+
+These are synthetic ASGI and gateway observations. They exclude deployed TLS, production key publication, a real product repository and provider access. The Python profile carries no approval, mutation or spend capability. [Reproduce the check](mcp.md#python-product-reads).
+
+The [personal credential tests](../adr/0141-mcp-key-redaction.md) cover all-letter key bodies as well as the shared prefix list. Application fields, unknown credentials and transformations outside the tested forms still need a product data review.
+## Signed product list selection
+
+[ADR 0142](../adr/0142-mcp-list-selection.md) adds a second name check at the product. The [Accounts test](../../apps/accounts/test/mcp.test.ts) compares the verified single and grouped tokens for a person and an agent. The [TypeScript tests](../../packages/sdk/test/mcp.test.ts) exercise typed handlers and an existing provider. The [Python gateway fixture](../../e2e/test/mcp-python.test.ts) records the reply before gateway filtering.
+
+| Product | Original scope and role cases | Complementary lists | Required refusals | HTTP requests |
+| --- | ---: | ---: | ---: | ---: |
+| Billing | 3 | 4 | 4 | 11 |
+| Candor | 4 | 8 | 8 | 20 |
+| Cards | 4 | 6 | 8 | 18 |
+| Collab | 6 | 8 | 12 | 26 |
+| Connections | 2 | 4 | 4 | 10 |
+| Drive | 6 | 12 | 12 | 30 |
+| Messaging | 3 | 4 | 6 | 13 |
+| Research | 7 | 10 | 14 | 31 |
+| **Total** | **35** | **56** | **68** | **159** |
+
+Every complementary view fit on one page here. The [discovery checker](../../packages/conformance/src/mcp-discovery.ts) repeats both partitions for each case with at least two visible names. For every nonempty case it challenges missing and mismatched catalog claims. No tool action runs. The [negative fixtures](../../packages/conformance/test/mcp-discovery.test.ts) also reject stale data, a list returned on an authentication refusal and unrelated errors.
+
+```sh
+MCP_EVIDENCE=1 pnpm --filter @admetos/contracts exec vitest run test/mcp-list-selection.test.ts --reporter=verbose --silent=false
+MCP_EVIDENCE=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-discovery.test.ts --reporter=verbose --silent=false
+```
+
+The [codec tests](../../packages/contracts/test/mcp-list-selection.test.ts) check each allowed catalog length from 1 through 500, including the final bit. For sizes 1 through 12 they encode and recover all 8,178 nonempty subsets with reversed registration and selection order. A separate Python implementation took the emitted `MCP_SELECTION_GRID`, represented every nonzero mask as a little-endian unsigned integer in `ceil(n/8)` bytes and compared the unpadded Base64url string at each position. The SHA-256 digest of `json.dumps(series, sort_keys=True)` in UTF-8 was `a33cd6119fb778c9de6760590faa185976383a5e6275a114570e8fff28cd2aa9`.
+
+Pro's selection and authority checks confirmed 77 witnesses, one for each position at sizes 2 to 12. The full set and the set missing just that position require different results but become indistinguishable if the position is dropped. For size one only one nonempty set is possible. This finite check addresses name encoding. It cannot establish live user eligibility, prevent catalog drift or prove an implementation correct at every input.
+
+## Grouped discovery at the issuer
+
+The [group tests](../../apps/accounts/test/mcp.test.ts) exercise the production token endpoint, ES256 signatures, a live SQLite authority query and the authenticated private binding context. One agent and one person requested distinct name selections under the same scope. Each JWT was verified against its target audience. The size of the envelope containing the signed tokens was unchanged for matching fixture cases.
+
+| Products requested and approved | Previous prepared statements | Current prepared statements | Signing key reads now | Audit inserts now | Distinct audit events |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 6 | 4 | 1 | 1 | 2 |
+| 3 | 8 | 4 | 1 | 1 | 3 |
+| 4 | 10 | 4 | 1 | 1 | 4 |
+| 5 | 12 | 4 | 1 | 1 | 5 |
+| 6 | 14 | 4 | 1 | 1 | 6 |
+
+This is a warm caller comparison with a pre-existing signing key and no provider rotation during a group. The six-product change eliminates ten of fourteen statements, 71.4%. It keeps all signatures and audit events. The [decision](../adr/0143-mcp-discovery-work.md) explains work that still grows with product count. The statement reduction cannot be read as a latency improvement of the same percentage.
+
+```sh
+pnpm mcp:bench:batch
+MCP_EVIDENCE=1 pnpm --filter @admetos/accounts exec vitest run test/mcp.test.ts \
+  -t 'keeps every current subset' --reporter=verbose --silent=false
+```
+
+Across all 64 current subsets of the same six requests, each row of `MCP_BATCH_SUBSETS` contains the issued mask, the successful audit mask and the prepared statement count. In order, both masks equal the row index. The empty wave takes three statements and each other wave takes four. Pro's decision check found all six inputs necessary for deciding whether to sign any JWT. A single allowed application and the empty mask witness each difference. The SHA-256 of `json.dumps(rows, sort_keys=True)` encoded as UTF-8 was `fa195c0a6995bfa1ae4dcb2cf9fd427f1cf95bc938235ad3296ca146821ce52d`.
+
+The tests also rotate the active signing key between exchanges, distinguish a failure before subject verification from a failure during signing, abort the middle audit row, detect a missing insertion and expire a reply while waiting on storage. These use injected local failures. Rehearse real D1 and provider conditions in [staging](../runbooks/mcp.md#grouped-discovery-at-the-issuer).
+
+### Group timing by number of products
+
+On Node 24.22.3, eight isolated runs alternated the earlier path (A) and current issuer (B) in the order A B B A B A A B. Each process exercised the same authorized local fixture. It made a checked request, then three warmups and 32 timed requests at each group size per actor. These are nearest-rank percentiles of the pooled 128 observations per version and cell. Each timer covers the private token request through receipt of the envelope. Signature verification by the test, product calls and network transit are outside the interval.
+
+| Subject | Products | Previous p50 / p95 ms | Current p50 / p95 ms | Lower current median in paired runs |
+| --- | ---: | ---: | ---: | ---: |
+| Person | 2 | 4.718 / 7.698 | 4.083 / 8.818 | 3 of 4 |
+| Person | 3 | 5.257 / 11.903 | 4.649 / 11.112 | 4 of 4 |
+| Person | 4 | 6.069 / 12.174 | 4.743 / 7.530 | 4 of 4 |
+| Person | 5 | 6.603 / 11.987 | 4.708 / 6.350 | 4 of 4 |
+| Person | 6 | 7.181 / 12.842 | 5.136 / 7.818 | 4 of 4 |
+| Agent | 2 | 6.239 / 11.750 | 5.973 / 10.117 | 2 of 4 |
+| Agent | 3 | 6.562 / 15.775 | 6.638 / 11.939 | 2 of 4 |
+| Agent | 4 | 6.543 / 11.507 | 4.818 / 6.524 | 4 of 4 |
+| Agent | 5 | 7.271 / 12.210 | 4.834 / 6.906 | 4 of 4 |
+| Agent | 6 | 6.845 / 13.958 | 4.755 / 9.242 | 4 of 4 |
+
+Pair each run with its neighbor, reversing the version order in the middle two pairs. Run `pnpm mcp:bench:batch` to repeat the current path. The earlier implementation performed a separate library key lookup and SQL audit write per product. Small wall-time differences are sensitive to runtime warmup, CPU sharing and process variation. The SQL counts above are the regression budget. This experiment gives no bound on remote D1 latency.
+
+## Product guide reproduction
+
+The [compiler tests](../../packages/conformance/test/mcp-guide.test.ts) use one reviewed read policy and a human workflow including multibyte text. Each synthetic tool has a distinct name. The last case uses long names. From `platform` run `MCP_EVIDENCE=1 pnpm --filter @admetos/conformance exec vitest run test/mcp-guide.test.ts --silent=false` and inspect the `MCP_GUIDE` lines.
+
+| Declarations | Layout | Total UTF-8 bytes | What is preserved |
+| --- | --- | --- | --- |
+| 1 | Table | 636 | Complete policy row |
+| 202 | Grouped | 4,015 | Every name and shared displayed columns |
+| 500 | Summary | 655 | Counts and directions to check live definitions |
+
+The 16,384-byte boundary uses encoded bytes. A different human workflow or number of distinct policy columns changes where each layout fits. Reversing the input and listing order preserved these outputs. A description-only change preserved file bytes and changed the review ID. Two tools with different person roles stayed in different groups.
+
+The new compiler reconstructed all eight checked-in product files without changing a byte. Together with five common guides the Worker has 51,168 bytes of raw Markdown. The files are read on demand. The [client checks](../../integrations/mcp/test/guide-registry.test.mjs) reject an unlisted app, an edited file of the same size, stale authority, a changed listing and an unrecognized layout. The [package check](../../../.github/scripts/consumer-smoke.sh) installs the tarballs in an empty project, prepares and reproduces a Notes guide through the CLI and independently checks the file digest.
+
+The [offline browser test](../../integrations/mcp/test/console.test.mjs) exercised the complete candidate and a one-read pilot in 390 px and 1,440 px Chromium windows in both color schemes. The pilot guide omitted the deferred write. The downloaded file and independent review record matched. A wrong review ID and an edited final byte each failed comparison. Editing the tool selection cleared the prior review. With a local template the test also checked invalid text, oversize, unknown tool, file reset and exclusion of a private extension and a provider description. The builder included all eight review IDs and omitted all 125 definition digests. These checks do not verify the accuracy of human-written instructions. Follow [the release procedure](../specs/mcp-product-guide.md#reproduce-and-publish-instructions).

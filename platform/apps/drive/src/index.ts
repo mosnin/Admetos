@@ -1,3 +1,4 @@
+import { pruneMcpCommands } from "@admetos/sdk/mcp";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { ADMETOS_ISSUER, DRIVE_AUDIENCE, type DriveCaller, type DriveRequestAt, type DriveRequestInput, type DriveRoomCaller, type DriveGrantee, type DriveRole, type DriveSpace } from "@admetos/contracts";
 import { admetosVerifier, verifyAgentToken } from "@admetos/sdk/auth";
@@ -93,8 +94,8 @@ const handle = withTrace("drive", (request: Request, env: Env, ctx: ExecutionCon
   if (!drive) return Response.json({ error: "unavailable", message: "Drive is not configured" }, { status: 503 });
   const app = createApp({
     drive,
-    verifyAgent: (token) => verifyAgentToken(token, { issuer: env.ISSUER, audience: DRIVE_AUDIENCE }),
-    verifyAccess: (token) => accessVerifier(env).verifyAccessToken(token),
+    verifyAgent: (token, mcpRequest) => verifyAgentToken(token, { mcpRequest, issuer: env.ISSUER, audience: DRIVE_AUDIENCE }),
+    verifyAccess: (token, mcpRequest) => accessVerifier(env).verifyAccessToken(token, [], mcpRequest),
     limiter: limiterFor(env),
   });
   return app.fetch(request, env, ctx);
@@ -105,6 +106,8 @@ function scheduled(env: Env): Promise<void> {
   return inTrace(
     "drive",
     async () => {
+      // One indexed batch. Maintenance failure must not block domain work.
+      await pruneMcpCommands(env.DB).catch(() => log.warn("MCP command cleanup failed", { event: "mcp.retention_failed" }));
       const drive = driveFor(env);
       if (drive) {
         const swept = await sweep(drive);

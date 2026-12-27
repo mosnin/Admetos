@@ -12,12 +12,18 @@ import {
   MCP_ACCESS_KEY_TOKEN_TTL_SECONDS,
   MCP_AUDIENCE,
   MCP_GATEWAY_APP,
+  MCP_SPEND_SCOPES,
   isMcpAccessKey,
+  type OrgClaim,
 } from "@admetos/contracts";
 import { clientAppMetadata } from "./apps.js";
 import type { AuditLog } from "./audit.js";
 import { findOrgClaim, type Db } from "./org.js";
 import type { Sql } from "./limits.js";
+import { keyComparisons } from "./mcp-key-recheck.js";
+import type { SigningKeyCheck } from "./mcp-public-key.js";
+import { appendKeyUse, credentialState, keyPrincipalState, liveMembership } from "./mcp-identity.js";
+import type { LimitSnapshot } from "./mcp-boundaries.js";
 import { currentMembershipVersion } from "./security.js";
 
 /**
@@ -41,6 +47,7 @@ export interface AccessKey {
   organizationId: string;
   name: string;
   scopes: string[];
+  requiresSelection: boolean;
   hint: string;
   createdAt: number;
   expiresAt: number;
@@ -54,6 +61,7 @@ interface KeyRow {
   organizationId: string;
   name: string;
   scopes: string;
+  requiresSelection: number;
   keyHash: string;
   hint: string;
   membershipVersion: number | null;
@@ -71,7 +79,7 @@ export const ACCESS_KEY_NAME_MAX = 60;
 export const ACCESS_KEYS_PER_PERSON = 25;
 
 /** Scopes whose use is paid from the workspace wallet: only ever chosen one by one, under Custom, and never preset. */
-export const ACCESS_KEY_SPEND_SCOPES: readonly string[] = ["wallet:charge", "cards:pay", "research:read", "research:run", "catalog:call"];
+export const ACCESS_KEY_SPEND_SCOPES = MCP_SPEND_SCOPES;
 
 const READ_SCOPES = MCP_ACCESS_KEY_SCOPES.filter((s) => s.endsWith(":read") && !ACCESS_KEY_SPEND_SCOPES.includes(s));
 
@@ -100,6 +108,7 @@ function toKey(r: KeyRow): AccessKey {
     organizationId: r.organizationId,
     name: r.name,
     scopes: JSON.parse(r.scopes) as string[],
+    requiresSelection: r.requiresSelection === 1,
     hint: r.hint,
     createdAt: Number(r.createdAt),
     expiresAt: Number(r.expiresAt),
@@ -122,9 +131,10 @@ export async function mintAccessKey(
   db: Sql,
   adapter: Db,
   audit: AuditLog,
-  input: { userId: string; organizationId: string; name: string; scopes: string[]; days: number; ip?: string | null },
+  input: { userId: string; organizationId: string; name: string; scopes: string[]; days: number; requiresSelection: boolean; ip?: string | null },
   now = Date.now(),
 ): Promise<{ key: string; record: AccessKey }> {
+  if (typeof input.requiresSelection !== "boolean") throw new AccessKeyRefused("Choose how this key gets access.");
   const name = input.name.trim().replace(/\s+/g, " ");
   if (!name) throw new AccessKeyRefused("Give the key a name.");
   if (name.length > ACCESS_KEY_NAME_MAX) throw new AccessKeyRefused(`Keep the name to ${ACCESS_KEY_NAME_MAX} characters.`);
@@ -146,6 +156,7 @@ export async function mintAccessKey(
     organizationId: input.organizationId,
     name,
     scopes: JSON.stringify(scopes),
+    requiresSelection: input.requiresSelection ? 1 : 0,
     keyHash: await sha256Hex(key),
     hint: key.slice(-4),
     membershipVersion: version ?? null,
@@ -155,8 +166,8 @@ export async function mintAccessKey(
     lastUsedAt: null,
   };
   await sql`
-    insert into "mcpAccessKey" ("id", "userId", "organizationId", "name", "scopes", "keyHash", "hint", "membershipVersion", "createdAt", "expiresAt", "revokedAt", "lastUsedAt")
-    values (${row.id}, ${row.userId}, ${row.organizationId}, ${row.name}, ${row.scopes}, ${row.keyHash}, ${row.hint}, ${row.membershipVersion}, ${row.createdAt}, ${row.expiresAt}, ${null}, ${null})`.execute(db);
+    insert into "mcpAccessKey" ("id", "userId", "organizationId", "name", "scopes", "keyHash", "hint", "membershipVersion", "createdAt", "expiresAt", "revokedAt", "lastUsedAt", "requiresSelection")
+    values (${row.id}, ${row.userId}, ${row.organizationId}, ${row.name}, ${row.scopes}, ${row.keyHash}, ${row.hint}, ${row.membershipVersion}, ${row.createdAt}, ${row.expiresAt}, ${null}, ${null}, ${row.requiresSelection})`.execute(db);
   await audit.record({
     action: "mcp_key.created",
     actorType: "user",
@@ -165,7 +176,7 @@ export async function mintAccessKey(
     userId: input.userId,
     target: row.id,
     ip: input.ip ?? null,
-    detail: { scopes: scopes.join(" "), days: input.days },
+    detail: { scopes: scopes.join(" "), days: input.days, requiresSelection: input.requiresSelection },
   });
   return { key, record: toKey(row) };
 }
@@ -194,39 +205,86 @@ export async function deleteAccessKey(db: Sql, audit: AuditLog, userId: string, 
   return true;
 }
 
-/**
- * Why a key cannot be used now, or undefined: revoked, expired, the person no
- * longer a member, or the membership changed since it was minted.
- */
-async function unusable(db: Sql, adapter: Db, row: KeyRow, now: number): Promise<string | undefined> {
+type LiveKey = { org: OrgClaim; scopes: string[]; expiresAt: number; requiresSelection: boolean };
+type KeyState = NonNullable<Awaited<ReturnType<typeof credentialState>>>;
+
+/** Both redemption and exchange check the same live state. A malformed
+ * stored scope list can never acquire a permission by falling back. */
+function usable(row: KeyState, now: number): LiveKey | string {
   if (row.revokedAt !== null) return "the key was revoked";
-  if (Number(row.expiresAt) <= now) return "the key has expired";
-  if (!(await findOrgClaim(adapter, row.organizationId, row.userId))) return "the person is no longer a member of the workspace";
-  const version = await currentMembershipVersion(db, row.organizationId, row.userId);
-  if ((version ?? null) !== (row.membershipVersion === null ? null : Number(row.membershipVersion))) return "the membership changed since the key was minted";
-  const user = await adapter.findOne<{ emailVerified?: boolean | number | null }>({ model: "user", where: [{ field: "id", value: row.userId }] });
-  if (!user || !user.emailVerified) return "unknown user or unverified email address";
-  return undefined;
+  if (row.expiresAt <= now) return "the key has expired";
+  if (!row.role) return "the person is no longer a member of the workspace";
+  if (row.version !== row.membershipVersion) return "the membership changed since the key was minted";
+  if (row.verified !== 1) return "unknown user or unverified email address";
+  const org = liveMembership(row.organizationId, row);
+  if (!org) return "the membership changed";
+  const scopes: unknown = JSON.parse(row.scopes);
+  if (!Array.isArray(scopes) || !scopes.length || scopes.some(s => !MCP_ACCESS_KEY_SCOPES.includes(s))) return "invalid key scopes";
+  if (row.requiresSelection !== 0 && row.requiresSelection !== 1) return "invalid key selection rule";
+  return { org, scopes, expiresAt: row.expiresAt, requiresSelection: row.requiresSelection === 1 };
 }
 
-/**
- * Whether a gateway token traded for a key still stands: the key it names is
- * usable now, for the same person and workspace. `resolveSubject` asks this, so
- * revoking a key stops a token already traded at its next exchange.
- */
-export type AccessKeyCheck = (keyId: string, userId: string, orgId: string) => Promise<string | undefined>;
+/** An already traded token must still have a live key for exactly this
+ * member and workspace. Every call hits Accounts' database. */
+export type AccessKeyCheck = (keyId: string, userId: string, orgId: string, apps?: readonly string[], signingKey?: SigningKeyCheck) => Promise<(LiveKey & { limits: LimitSnapshot }) | string>;
 
-export function accessKeyCheck(db: Sql, adapter: () => Promise<Db>, now: () => number = Date.now): AccessKeyCheck {
-  return async (keyId, userId, orgId) => {
-    const { rows } = await sql<KeyRow>`select * from "mcpAccessKey" where "id" = ${keyId}`.execute(db);
-    const row = rows[0];
-    if (!row || row.userId !== userId || row.organizationId !== orgId) return "unknown access key";
-    return unusable(db, await adapter(), row, now());
+export function accessKeyCheck(db: Sql, now: () => number = Date.now): AccessKeyCheck {
+  return async (keyId, userId, orgId, apps, signingKey) => {
+    const state = await keyPrincipalState(db, keyId, userId, orgId, apps, signingKey);
+    if (!state) return "unknown access key";
+    const live = usable(state.identity, now());
+    return typeof live === "string" ? live : { ...live, limits: state.limits };
   };
 }
 
 function grantError(error: string, description: string): APIError {
   return new APIError("BAD_REQUEST", { error, error_description: description });
+}
+
+/** The conditional write and the cold read use one validator. Compare
+ * only verified snapshots and never reuse the outcome of a prior check. */
+function checkedUse(row: KeyState, at: number) {
+  const state = usable(row, at);
+  if (typeof state === "string") return state;
+  const iat = Math.floor(at / 1000);
+  const exp = Math.min(iat + MCP_ACCESS_KEY_TOKEN_TTL_SECONDS, Math.floor(Number(row.expiresAt) / 1000));
+  if (exp <= iat) return "the key has expired";
+  return { userId: row.userId, keyId: row.id, org: state.org, scopes: state.scopes, iat, exp };
+}
+
+/** Issuer-side key use. Even a match must commit a fresh successful-use
+ * audit row at the primary database before returning a claim. */
+export function accessKeyUse(db: Sql, audit: AuditLog, now: () => number, compare: boolean) {
+  const previous = compare ? keyComparisons() : undefined;
+  return async (key: string, ip: string | null) => {
+    if (!isMcpAccessKey(key)) throw grantError("invalid_grant", "not an access key");
+    const digest = await sha256Hex(key);
+    if (previous) {
+      const at = now();
+      const match = previous.lookup(digest, at);
+      if (match) {
+        const value = checkedUse(match, at);
+        // Only a definite zero-row result can fall back after this write.
+        // Never catch an error and re-submit an uncertain audit operation.
+        if (typeof value !== "string" && await appendKeyUse(db, match, digest, ip, at)) return value;
+        previous.forget(digest, match);
+      }
+    }
+    const row = await credentialState(db, { hash: digest });
+    if (!row) throw grantError("invalid_grant", "unknown access key");
+    const at = now();
+    const value = checkedUse(row, at);
+    if (typeof value === "string") {
+      await audit.record({ action: "mcp_key.refused", actorType: "user", actorId: row.userId,
+        organizationId: row.organizationId, userId: row.userId, target: row.id, outcome: "failure", ip, detail: { reason: value } });
+      throw grantError("invalid_grant", value);
+    }
+    if (!(await appendKeyUse(db, row, digest, ip, at))) {
+      throw grantError("invalid_grant", "the access key or membership changed");
+    }
+    previous?.remember(digest, row, at);
+    return value;
+  };
 }
 
 /**
@@ -239,7 +297,10 @@ function grantError(error: string, description: string): APIError {
  * `MCP_ACCESS_KEY_CLIENT` and the key's id in `key`, the key's scopes, and
  * five minutes at most, never past the key.
  */
-export function accessKeyGrant(jwtOptions: JwtOptions, db: Sql, audit: AuditLog, now: () => number = Date.now): OAuthExtensionGrantHandler {
+export function accessKeyGrant(
+  jwtOptions: JwtOptions, db: Sql, audit: AuditLog, now: () => number = Date.now, compare = false,
+): OAuthExtensionGrantHandler {
+  const use = accessKeyUse(db, audit, now, compare);
   return async ({ ctx, provider }) => {
     const { client } = await provider.authenticateClient();
     const meta = clientAppMetadata(client.metadata);
@@ -248,33 +309,14 @@ export function accessKeyGrant(jwtOptions: JwtOptions, db: Sql, audit: AuditLog,
     }
     const body = (ctx.body ?? {}) as Record<string, unknown>;
     const key = typeof body.access_key === "string" ? body.access_key : "";
-    if (!isMcpAccessKey(key)) throw grantError("invalid_grant", "not an access key");
-    const { rows } = await sql<KeyRow>`select * from "mcpAccessKey" where "keyHash" = ${await sha256Hex(key)}`.execute(db);
-    const row = rows[0];
-    if (!row) throw grantError("invalid_grant", "unknown access key");
-    const t = now();
-    const adapter = ctx.context.adapter as unknown as Db;
-    const why = await unusable(db, adapter, row, t);
-    const ip = ctx.request?.headers.get("cf-connecting-ip") ?? null;
-    if (why) {
-      await audit.record({ action: "mcp_key.refused", actorType: "user", actorId: row.userId, organizationId: row.organizationId, userId: row.userId, target: row.id, outcome: "failure", ip, detail: { reason: why } });
-      throw grantError("invalid_grant", why);
-    }
-    const org = (await findOrgClaim(adapter, row.organizationId, row.userId))!;
-    const scopes = JSON.parse(row.scopes) as string[];
-    await sql`update "mcpAccessKey" set "lastUsedAt" = ${t} where "id" = ${row.id}`.execute(db);
-    await audit.record({ action: "mcp_key.used", actorType: "user", actorId: row.userId, organizationId: row.organizationId, userId: row.userId, target: row.id, ip, detail: { via: MCP_GATEWAY_APP } });
-
-    const iat = Math.floor(t / 1000);
-    const exp = Math.min(iat + MCP_ACCESS_KEY_TOKEN_TTL_SECONDS, Math.floor(Number(row.expiresAt) / 1000));
-    if (exp <= iat) throw grantError("invalid_grant", "the key has expired");
+    const { userId, keyId, org, scopes, iat, exp } = await use(key, ctx.request?.headers.get("cf-connecting-ip") ?? null);
     const issuer = jwtOptions.jwt?.issuer ?? "";
     const payload = {
       iss: issuer,
       aud: MCP_AUDIENCE,
-      sub: row.userId,
+      sub: userId,
       client_id: MCP_ACCESS_KEY_CLIENT,
-      key: row.id,
+      key: keyId,
       org,
       scope: scopes.join(" "),
       iat,

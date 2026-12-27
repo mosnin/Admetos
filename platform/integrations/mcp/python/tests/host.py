@@ -1,0 +1,125 @@
+"""Private stdin fixture for the TypeScript test. No sockets or production keys."""
+
+import asyncio
+import json
+import sys
+from urllib.parse import urlsplit
+
+from pydantic import Field
+
+from admetos_mcp import (
+    PROTOCOL,
+    READ_SCOPES,
+    Access,
+    Catalog,
+    Principal,
+    Product,
+    PublicKeys,
+    Read,
+    Record,
+)
+from admetos_mcp._codec import CREDENTIAL_PREFIXES, digest
+
+
+class Lookup(Record):
+    record: str = Field(min_length=1, max_length=80)
+    hint: float | None = None
+
+
+class Label(Record):
+    title: str = Field(max_length=200)
+    kind: str = Field(max_length=12)
+
+
+async def run(data):
+    if "vectors" in data:
+        return [digest({"method": "tools/call", **vector}) for vector in data["vectors"]]
+    counts = {"lookups": 0, "reads": 0}
+
+    def current(actor: Principal) -> bool:
+        return (
+            data["current"]
+            and actor.workspace == data["workspace"]
+            and actor.id == data["subjects"].get(actor.kind)
+        )
+
+    async def authorize(actor: Principal, access: Access) -> frozenset[str]:
+        counts["lookups"] += 1
+        if not current(actor) or (access.purpose == "call" and access.arguments.record != "visible"):
+            return frozenset()
+        return frozenset(access.names)
+
+    async def lookup(actor: Principal, args: Lookup) -> Label:
+        counts["reads"] += 1
+        if not current(actor) or args.record != "visible":
+            raise PermissionError()
+        return Label(title="Sample · 旅行", kind=actor.kind)
+
+    catalog = Catalog(
+        "notes",
+        "https://notes.example.com/mcp",
+        [
+            Read(
+                name=name,
+                description="Read a visible note title.",
+                arguments=Lookup,
+                result=Label,
+                scopes=("context:read",),
+                principals=principals,
+                person_roles=roles,
+                execute=lookup,
+            )
+            for name, principals, roles in (
+                ("note.get", ("person", "agent"), None),
+                ("owner_view", ("person",), ("owner",)),
+            )
+        ],
+    )
+    if "request" not in data:
+        return {
+            "listing": catalog.listing,
+            "mcp": catalog.mcp,
+            "auth": catalog.auth,
+            "scopes": READ_SCOPES,
+            "protocol": PROTOCOL,
+            "prefixes": CREDENTIAL_PREFIXES,
+        }
+
+    snapshot = PublicKeys(data["jwks"])
+
+    async def keys():
+        return snapshot
+
+    app = Product(catalog, version="1.0.0", issuer=data["issuer"], keys=keys, authorize=authorize)
+    request = data["request"]
+    url = urlsplit(request["url"])
+    scope = {
+        "type": "http",
+        "method": request["method"],
+        "scheme": url.scheme,
+        "path": url.path,
+        "raw_path": url.path.encode(),
+        "query_string": url.query.encode(),
+        "headers": [(k.encode(), v.encode()) for k, v in request["headers"].items()]
+        + [(b"host", url.netloc.encode())],
+    }
+    queue = asyncio.Queue()
+    body = request["body"].encode()
+    queue.put_nowait({"type": "http.request", "body": body[:37], "more_body": True})
+    queue.put_nowait({"type": "http.request", "body": body[37:]})
+    sent = []
+
+    async def send(event):
+        sent.append(event)
+
+    await app(scope, queue.get, send)
+    return {
+        "status": sent[0]["status"],
+        "body": sent[1]["body"].decode(),
+        "headers": {k.decode(): v.decode() for k, v in sent[0]["headers"]},
+        **counts,
+    }
+
+
+if __name__ == "__main__":
+    print(json.dumps(asyncio.run(run(json.loads(sys.stdin.buffer.read(4 * 1024 * 1024))))))

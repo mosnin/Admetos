@@ -415,10 +415,11 @@ describe("the gateway", () => {
   it("lists tools to agents by scope and none to people", async () => {
     const h = harness();
     const all = await h.rpc(agentToken(), "tools/list");
-    expect(all.json.result.tools.map((t: { name: string }) => t.name).sort()).toEqual(["inbox", "send"]);
+    expect(all.json.result.tools.map((t: { name: string }) => t.name).sort()).toEqual(["inbox", "peek", "send"]);
     expect(all.json.result.tools.find((t: { name: string }) => t.name === "send").annotations).toMatchObject({ openWorldHint: true, readOnlyHint: false });
     const readOnly = await h.rpc(agentToken({ scope: "messaging:read" }), "tools/list");
-    expect(readOnly.json.result.tools.map((t: { name: string }) => t.name)).toEqual(["inbox"]);
+    expect(readOnly.json.result.tools.map((t: { name: string }) => t.name)).toEqual(["peek", "inbox"]);
+    expect(readOnly.json.result.tools.map((t: { annotations: { readOnlyHint: boolean } }) => t.annotations.readOnlyHint)).toEqual([true, false]);
     const person = await h.rpc(gatewayPersonToken(), "tools/list");
     expect(person.json.result.tools).toEqual([]);
     expect((await h.call("POST", "/mcp", null, {})).status).toBe(401);

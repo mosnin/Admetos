@@ -22,12 +22,14 @@
     ]
   },
   "mcp": {
+    "protocolVersion": "2026-07-28",
     "url": "https://cards.admetos.org/mcp",
     "tools": [
-      { "name": "list_cards", "effect": "read" },
-      { "name": "get_payment", "effect": "read" },
+      { "name": "list_cards", "access": { "scopes": ["cards:pay"], "principals": ["agent", "person"] }, "effect": "read" },
+      { "name": "get_payment", "access": { "scopes": ["cards:pay"], "principals": ["agent", "person"], "personRoles": ["admin", "owner"] }, "effect": "read" },
       {
         "name": "pay",
+        "access": { "scopes": ["cards:pay"], "principals": ["agent"] },
         "effect": "external",
         "areas": ["billing"],
         "credential": true,
@@ -45,7 +47,7 @@
           "fields": { "/result/grantId": "/arguments/grantId", "/result/merchant": "/arguments/merchantDomain", "/result/amount": "/arguments/amount", "/result/currency": "/arguments/currency" }
         }
       },
-      { "name": "cancel_payment", "effect": "write", "compensation": "none" }
+      { "name": "cancel_payment", "access": { "scopes": ["cards:pay"], "principals": ["agent", "person"], "personRoles": ["admin", "owner"] }, "effect": "write", "compensation": "none" }
     ]
   },
   "objects": [],

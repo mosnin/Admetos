@@ -109,3 +109,30 @@ describe("0014_mcp_access", () => {
     expect(plan(`select "etag" from "clientMetadataCache" where "clientId" = 'https://client.example.test/meta.json'`)).toMatch(/USING INDEX/);
   });
 });
+describe("0025_mcp_revision_receipts", () => {
+  it("keeps legacy edits intact, including keys blocked by the previous trigger", () => {
+    const db = new Database(":memory:");
+    db.pragma("foreign_keys = ON");
+    for (const sql of MIGRATIONS.slice(0, 24)) db.exec(sql);
+    db.exec(`insert into organization(id,name,slug,createdAt) values ('o','Acme','acme',1000);
+      insert into user(id,name,email,emailVerified,createdAt,updatedAt) values ('u','Ada','ada@example.test',1,1000,1000);
+      insert into mcpBoundary (organizationId,selector,kind,revision,boundary,updatedAt,updatedBy)
+        values ('o','["workspace"]','workspace',8,'{"version":1,"mode":"off"}',1000,'u');
+      insert into mcpAccessKey (id,userId,organizationId,name,scopes,keyHash,hint,membershipVersion,createdAt,expiresAt,requiresSelection)
+        values ('k','u','o','Test','context:read','h','abcd',1,1000,2000,1);`);
+    const before = db.prepare("select * from auditLog order by seq").all();
+    expect(before).toHaveLength(2);
+    db.exec(MIGRATIONS[24]!);
+    expect(db.prepare("select * from auditLog order by seq").all()).toEqual(before);
+    expect(db.prepare("select kind,revision,receipt,json_extract(boundary,'$.mode') as mode from mcpBoundary order by kind").all()).toEqual([
+      { kind: "key", revision: 1, receipt: null, mode: "off" }, { kind: "workspace", revision: 8, receipt: null, mode: "off" },
+    ]);
+    db.exec("update mcpBoundary set revision=9 where kind='workspace'");
+    const { detail } = db.prepare("select detail from auditLog order by seq desc limit 1").get() as { detail: string };
+    expect(JSON.parse(detail)).toEqual({ revision: 9, mode: "off", previous: "off", requireSelection: 0, previousRequireSelection: 0 });
+    expect(() => db.exec(`update mcpBoundary set receipt='{"revision":9,"digest":"private-data"}' where kind='workspace'`)).toThrow();
+    expect(() => db.exec(`update mcpBoundary set boundary='{"version":1,"mode":"inherit"}' where kind='key'`)).toThrow();
+    expect(db.pragma("foreign_key_check")).toEqual([]);
+    db.close();
+  });
+});

@@ -57,7 +57,7 @@ describe("the Messaging page", () => {
     expect(html).toContain("<strong>K7Q2XMPA</strong> to <strong>+15550100901</strong>");
     expect(html).toContain('<option value="agt_live_ledger001">Ledger bot</option>');
     // No script of its own: the only one is the squircle engine every signed-in page loads.
-    expect(html.match(/<script[^>]*>/g)).toEqual(['<script src="/assets/squircles.js" defer>']);
+    expect(html.match(/<script[^>]*>/g)).toEqual(['<script src="/assets/squircles.js" referrerpolicy="no-referrer" defer>']);
     // The manage token: Accounts' own, at the messaging audience, naming the person in a workspace they belong to.
     const claims = s.calls[0]!.claims;
     expect(claims).toMatchObject({ aud: MESSAGING_AUDIENCE, app: "accounts", scope: "messaging:manage", sub: acme.member.id });

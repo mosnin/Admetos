@@ -5,9 +5,9 @@ import { setup } from "./helpers.js";
 
 const BASE = SECURITY_HEADERS;
 
-function expectBaseline(res: Response, label: string) {
+function expectBaseline(res: Response, label: string, referrer = BASE["referrer-policy"]) {
   for (const name of ["strict-transport-security", "x-content-type-options", "x-frame-options", "permissions-policy", "referrer-policy"]) {
-    expect(res.headers.get(name), `${label}: ${name}`).toBe(BASE[name]);
+    expect(res.headers.get(name), `${label}: ${name}`).toBe(name === "referrer-policy" ? referrer : BASE[name]);
   }
   const csp = res.headers.get("content-security-policy") ?? "";
   expect(csp, `${label}: csp`).toContain("frame-ancestors 'none'");
@@ -20,7 +20,7 @@ describe("security headers on every Accounts answer", () => {
     const res = await env.app.request("/login");
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toMatch(/^text\/html/);
-    expectBaseline(res, "GET /login");
+    expectBaseline(res, "GET /login", "same-origin");
     // The page's own policy (same-origin styles), not the API default.
     expect(res.headers.get("content-security-policy")).toContain("style-src 'self'");
     expect(res.headers.get("content-security-policy")).not.toBe(DEFAULT_CSP);

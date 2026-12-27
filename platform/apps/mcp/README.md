@@ -1,35 +1,55 @@
-# apps/mcp
+# Global MCP Worker
 
-The MCP gateway: one address per org, `https://mcp.admetos.org/<org slug>`, serving the tools of every installed app that declares `mcp.url`. A Cloudflare Worker whose only state is its rate limit counters and the calls it holds for approval, each in a Durable Object, and its autonomy meters in D1. ADR 0012; spec `docs/specs/mcp-gateway.md`.
+A workspace connects once at `https://mcp.admetos.org/<slug>`. The default address lists ten tools for search, schema inspection, execution, context, approvals and undo. `/<slug>/all` adds eligible named tools in pages of up to 100. Both endpoints authorize against the same workspace and apply the same policy. An app needs a reviewed installation, an allowed route, a live grant and a valid listing before it can participate.
 
-Two addresses, one token: `/<slug>` lists nine tools that work with every product (`admetos_search`, `admetos_describe`, `admetos_call`, `admetos_object`, `admetos_related`, `admetos_brief`, `admetos_fitness`, `admetos_approval`, `admetos_undo`); `/<slug>/all` also lists every federated tool, 100 per page. Both call any `<app>_<tool>`.
+Start with the [system overview and decision map](../../docs/mcp.md), [wire contract](../../docs/specs/mcp-gateway.md) and [operator runbook](../../docs/runbooks/mcp.md). To connect an agent, use the [client packages](../../integrations/mcp/README.md). To build a product, follow the [onboarding guide](../../docs/specs/mcp-product-guide.md).
 
-- `src/gateway.ts`: protected resource metadata, auth, JSON-RPC, federation, the core tools.
-- `src/search.ts`: ranking tools by intent.
-- `src/graph.ts`: the shared graph at the event bus (cards and links).
-- `src/downstream.ts`: a minimal MCP client for the apps (JSON or SSE replies, no redirects, size cap).
-- `src/accounts.ts`: the catalog and the token exchanges (per app, and the graph token) at Accounts.
-- `src/limits.ts`: the rate limit defaults and per-org overrides (ADR 0023).
-- `src/policy.ts`, `src/govern.ts`: the policy decision point, the approvals at Govern and the service token (ADR 0025, 0026).
-- `src/waitpoint.ts`: calls held for approval, run at most once (ADR 0026).
-- `src/autonomy.ts`: the autonomy meters: agents' calls, the decisions they got and what they reached, counted in memory, flushed to D1 in batches, and the report the console reads (`AutonomyReports` in `src/index.ts`). They observe and never enforce; `mcp.budget_shadow` logs a call a default budget would have held.
-- `src/policy.ts`: the policy decision point port, its Govern adapter and an in-memory one for tests, what a call does from the manifest, and the decision cache (ADR 0025).
-- `src/index.ts`: composition root.
+For [proof-bound OAuth](../../docs/specs/mcp-gateway.md#oauth-sender-proofs), `proofs.ts` verifies each presentation and reserves it once across replicas. Preserve `MCP_PROOFS` and the private `McpIssuer` service binding. Follow the [coordinated rollout](../../docs/runbooks/mcp.md#sender-proof-rollout).
+
+## Where to make a change
+
+| Concern | Source |
+| --- | --- |
+| Composition, startup checks, private destinations and origins | [index](src/index.ts), [deployment](src/deployment.ts), [routes](src/routes.ts) |
+| Protected resource discovery, RPC, filtering, paging, dispatch | [gateway](src/gateway.ts), [shared wire functions](../../packages/sdk/src/mcp-wire.ts) |
+| Agent guides and parameterless prompts | [Read-only resources](src/guidance.ts), [build from plugin skills](../../integrations/mcp/guides.mjs) |
+| Exact authorized listings, coalescing and ranking | [catalog](src/catalog.ts), [search](src/search.ts) |
+| Directory, scoped exchanges, product protocol | [accounts](src/accounts.ts), [downstream](src/downstream.ts) |
+| Authorization source and permission editor | [Accounts](../accounts/src/mcp.ts), [editor](../accounts/src/mcp-permissions.ts), [permission contract](../../packages/contracts/src/mcp-access.ts) |
+| Effects, source labels, policy and approvals | [policy](src/policy.ts), [taint](src/taint.ts), [Govern](src/govern.ts), [held requests](src/waitpoint.ts) |
+| Dispatch reservation, reconciliation and undo | [operations](src/operations.ts), [journal](src/journal.ts), [product command claim](../../packages/sdk/src/mcp-commands.ts) |
+| Events and workspace context | [bus](src/bus.ts), [graph](src/graph.ts), [brief](src/brief.ts), [fitness](src/fitness.ts) |
+| Rate limits, usage and decision reporting | [limits](src/limits.ts), [autonomy](src/autonomy.ts), [decisions](src/decisions.ts) |
 
 ## Configuration
 
-| Name | Kind | What |
-| --- | --- | --- |
-| `ISSUER` | var | Accounts' issuer |
-| `PUBLIC_ORIGIN` | var | Defaults to `https://mcp.admetos.org` |
-| `MCP_CLIENT_ID` | var | The gateway's web client at Accounts (manifest id `mcp`, first party) |
-| `MCP_CLIENT_SECRET` | secret | Its secret |
-| `EVENTS_URL` | var | The event bus, for `admetos_object`, `admetos_related`, `admetos_brief` and `admetos_fitness`. Unset: they answer that the graph is unavailable |
-| `RATE_LIMITER` | Durable Object | `RateLimitCounter`, the rate limit counters (one object per org and per unauthenticated address). Unset: each isolate counts alone |
-| `RATE_LIMITS` | var | Optional per-org caps, JSON: `{"<org id>": {"call": {"principal": 300, "org": 2000}}}`. Defaults and refusals: `docs/specs/mcp-gateway.md`, "Rate limits" |
-| `POLICY_URL` | var | Govern, the policy decision point every tool call is put to (ADR 0025). Unset: every call is refused |
-| `HELD_CALLS` | Durable Object | `HeldCallStore`, one object per call held for approval (ADR 0026). Unset: a call that needs approval is refused |
-| `METERS` | D1 | The autonomy meters, database `admetos-mcp` (`migrations/`; `wrangler d1 migrations apply admetos-mcp`). Unset: nothing is counted and the console's Autonomy report says the meters are not connected |
-| `POLICY_SECRET` | secret | Development only: a fixed credential at Govern (at least 32 characters) in place of the service token, which the gateway otherwise mints with `MCP_CLIENT_ID` and `MCP_CLIENT_SECRET`. Govern refuses it in production |
+Use [wrangler.toml](wrangler.toml) as the binding inventory. Render the split deployment and fill in the client id and D1 ids before release. An incomplete enterprise configuration fails at startup or at its first required service operation. Development requires an explicit `MCP_PROFILE = "development"` on an isolated local stack with its own identities and data.
 
-`pnpm test` runs offline against a fake Accounts and fake apps. `pnpm mcp:check` runs MCPJam's checks against the gateway in process and compares its tools with `test/mcp-surface*.json` (`docs/testing/mcp.md`); the OAuth flow with the real Accounts is `e2e/test/mcp-oauth.test.ts`. To look by hand: `pnpm dev`, then `npx @mcpjam/inspector@latest` against `http://localhost:8787/<slug>`.
+| Setting or binding | Enterprise requirement |
+| --- | --- |
+| `MCP_PROFILE` | `enterprise`. Omitting the variable also selects strict checks. |
+| `PUBLIC_ORIGIN`, `ISSUER`, `EVENTS_URL`, `POLICY_URL` | Canonical HTTPS bases. Accounts, Accounts clients, products and issued tokens must agree on their identities. |
+| `MCP_CLIENT_ID` and `MCP_CLIENT_SECRET` | Register the first-party gateway at Accounts. Store the secret with the Worker secret manager. The service credential for Govern comes from Accounts. `POLICY_SECRET` is prohibited in enterprise mode. |
+| `MCP_ACCOUNTS`, `MCP_EVENTS` and `MCP_PRODUCT_*` | Private services. Use `MCP_ROUTES = "reviewed"` with the [bundled registry](definitions.json). An independent public service requires explicit review and `transport: "public"`. |
+| `MCP_BROWSER_ORIGINS` | JSON list of exact HTTPS origins. Default `[]` permits server clients without an Origin header and denies direct browser origins. |
+| `definitions.json` | The reviewed [metadata policy](../../docs/adr/0097-mcp-definitions.md) is compiled with the enterprise Worker. Include an entry for each enabled route and review provider-input exceptions individually. |
+| `MCP_METADATA_CACHE` | `credential` reuses descriptions on repeated redemptions of the same key and unchanged claims and grants. `token` (also used if omitted) partitions by exact JWT. `off` disables reuse and coalescing across requests. Key redemption, catalog checks and per-action decisions stay live. |
+| `MCP_BATCH_DISCOVERY` | `on` to batch list grants in groups of up to six. Use `off` for an issuer rollout requiring individual bound exchanges. |
+| `RATE_LIMITER` and optional `RATE_LIMITS` | Durable counters. Override limits per organization with JSON such as `{"org_sample123":{"call":{"principal":90,"org":450}}}`. See [rate limits](../../docs/specs/mcp-gateway.md#rate-limits). |
+| `HELD_CALLS`, `TAINT`, `JOURNAL`, `OPERATIONS` | Separate Durable Objects for held arguments, source labels, call history and operation claims. Preserve their migrations and namespaces. |
+| `METERS` | D1 for autonomy and decision reporting. The `AutonomyReports` service entrypoint is for Accounts. Metering is observational. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_TRACES_SAMPLER_ARG` | Optional restricted HTTPS trace collector, secret authentication headers and sampling fraction. Apply the organization's retention and redaction policies. |
+
+## Work locally
+
+Run from `platform` on Node 24 with the pinned pnpm. See [verification](../../docs/testing/mcp.md) for the complete checks and [evidence](../../docs/testing/mcp-evidence.md) for measured limits.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm --filter @admetos/mcp test
+pnpm mcp:check
+pnpm mcp:preflight --source
+node apps/mcp/test/local/check.mjs
+```
+
+Unit tests use controlled clocks and service ports. End-to-end tests use the real Accounts and product handlers with local storage and controlled provider boundaries. The workerd check exercises durable state independently. A correct local run needs no production identity, model key or live product data.

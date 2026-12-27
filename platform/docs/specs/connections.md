@@ -97,6 +97,8 @@ const r = await connections.execute({ tool: "GMAIL_SEND_EMAIL", arguments: { to,
 
 ## Using: agents and people through the gateway
 
+The [tool inventory](mcp-products.md#connections) is a union. For each caller, the [schema adapter](../../apps/connections/src/mcp-schemas.ts) narrows provider shapes into portable closed schemas. A provider tool missing a usable shape stays out of discovery. Permissions, the current link and allowed parameters are checked again at execution. A grant to a toolkit does not permit arbitrary provider requests. Delegated mutations use the [operation protocol](../adr/0081-mcp-execution.md).
+
 The service is an app with an MCP endpoint (`/mcp`, Streamable HTTP, JSON answers). Install Connections in a workspace and the org's gateway federates its tools as `connections_<tool>` (specs/mcp-gateway.md). `tools/list` holds only the declared catalog tools of toolkits the caller may use now; `tools/call` runs one, answering the result with `_meta["com.admetos/receipt"]` and, for Instant, `_meta["com.admetos/credits"]`.
 
 Every catalog tool is declared in the service's manifest (`mcp.tools`, from `connectionsToolDeclarations()`) with its effect, output trust and compensation (ADR 0025, 0026, 0030, 0032), so Govern's policy and held calls apply as to any app. A tool whose declaration changes waits for the org's admin like any other.

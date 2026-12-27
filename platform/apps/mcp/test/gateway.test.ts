@@ -1,3 +1,5 @@
+import { productExchange } from "./exchange.js";
+import { memoryOperations, type Operations } from "../src/operations.js";
 import { beforeEach, describe, expect, it } from "vitest";
 import { SECURITY_HEADERS } from "@admetos/sdk/headers";
 import { SignJWT, createLocalJWKSet, decodeJwt, exportJWK, generateKeyPair, jwtVerify } from "jose";
@@ -8,9 +10,11 @@ import {
   COMPENSATION_META,
   AGENT_ROLE,
   INDETERMINATE_META,
+  IDEMPOTENCY_META,
+  UNTRUSTED_INPUT_META,
   IndeterminateCall,
   isIndeterminate,
-  EVENTS_AUDIENCE,
+  MCP_GRAPH_AUDIENCE, McpGraphPermit,
   MCP_AUDIENCE,
   MCP_TOOL_SCOPES_META,
   PENDING_APPROVAL_META,
@@ -78,6 +82,14 @@ type Mode = "ok" | "down" | "500" | "slow" | "sse" | "redirect" | "metadata" | "
 /** Faults on `tools/call` only, after the session opened: the call has left the gateway (ADR 0038). */
 type CallFault = "call-hang" | "call-500" | "call-400" | "call-garbled" | "call-leak";
 
+// Fetch also rejects when its request has already expired while the exchange was running.
+function waitForAbort(signal: AbortSignal): Promise<Response> {
+  return new Promise((_, reject) => {
+    signal.throwIfAborted();
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+}
+
 /** A fake MCP server for one app: verifies the downstream token is for it, then serves tools. */
 function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mode, gate: { call?: Promise<void>; forgetSession?: boolean; errorData?: unknown } = {}) {
   return async (req: Request): Promise<Response> => {
@@ -86,7 +98,7 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
     if (m === "500") return new Response("boom", { status: 500 });
     if (m === "redirect") return new Response(null, { status: 307, headers: { location: "https://elsewhere.test/mcp" } });
     if (m === "metadata") return new Response(null, { status: 302, headers: { location: "http://169.254.169.254/latest/meta-data/" } });
-    if (m === "slow") return new Promise<Response>((_, reject) => req.signal.addEventListener("abort", () => reject(req.signal.reason)));
+    if (m === "slow") return waitForAbort(req.signal);
     const bearer = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1];
     const claims = await jwtVerify(bearer ?? "", jwks, { issuer: ISSUER, audience: appAudience(appId) }).then(
       (r) => r.payload,
@@ -101,7 +113,7 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
     else if (msg.method === "initialize") body = { jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: appId, version: "1" } } };
     else if (msg.method === "tools/list") body = { jsonrpc: "2.0", id: msg.id, result: { tools } };
     else if (msg.method === "tools/call") {
-      if (m === "call-hang") return new Promise<Response>((_, reject) => req.signal.addEventListener("abort", () => reject(req.signal.reason)));
+      if (m === "call-hang") return waitForAbort(req.signal);
       if (m === "call-500") return new Response("boom", { status: 500 });
       if (m === "call-400") return new Response("bad session", { status: 400 });
       if (m === "call-garbled") return new Response("<html>gateway error</html>", { headers: { "content-type": "application/json" } });
@@ -135,10 +147,12 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
   };
 }
 
-function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint?: TaintLabels; decisions?: boolean } = {}) {
+function world(opts: { enterprise?: boolean; operations?: Operations; sessionCacheMs?: number; publicBase?: string; catalogStatus?: number; hold?: boolean; meters?: { budget?: ShadowBudget }; taint?: TaintLabels; decisions?: boolean } = {}) {
   const seen: Seen[] = [];
   const logs: Record<string, unknown>[] = [];
-  const modes: Record<string, Mode> = { operate: "ok", stored: "sse", down: "down", slow: "slow" };
+  // Exercise a genuinely blocked transport only in the timeout test. A
+  // 200 ms wall-clock deadline on every unrelated test races a busy CI host.
+  const modes: Record<string, Mode> = { operate: "ok", stored: "sse", down: "down", slow: "down" };
   const catalog: CatalogApp[] = [
     { id: "operate", name: "Operate", mcp: "https://operate.test/api/mcp", scopes: ["org:read", "context:read"], tools: [
         { name: "create_task", effect: "write" },
@@ -202,6 +216,7 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
     const verifyGatewayToken = async (token: string) =>
       (await jwtVerify(token, jwks, { issuer: ISSUER, audience: MCP_AUDIENCE, typ: "at+jwt" })).payload;
     if (url.pathname === "/mcp/apps") {
+      if (opts.catalogStatus) return Response.json({ error: "private upstream details" }, { status: opts.catalogStatus });
       const bearer = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1] ?? "";
       const ok = await verifyGatewayToken(bearer).catch(() => undefined);
       if (!ok) return Response.json({ error: "invalid_token" }, { status: 401 });
@@ -221,20 +236,20 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
       if (form.get("grant_type") !== TOKEN_EXCHANGE_GRANT || form.get("subject_token_type") !== ACCESS_TOKEN_TYPE) return Response.json({ error: "invalid_request" }, { status: 400 });
       const subject = await verifyGatewayToken(form.get("subject_token") ?? "").catch(() => undefined);
       if (!subject) return Response.json({ error: "invalid_grant" }, { status: 400 });
-      if (form.get("resource") === EVENTS_AUDIENCE) {
+      if (form.get("resource") === MCP_GRAPH_AUDIENCE) {
         if (!String(subject.scope).split(" ").includes("events:read")) return Response.json({ error: "invalid_scope" }, { status: 400 });
         const org = subject.org as OrgClaim;
         graphTokens.push(form.get("subject_token")!);
-        const token = await sign({ client_id: "mcp", app: "mcp", scope: "events:read", org: { ...org, role: "app" } }, EVENTS_AUDIENCE, "mcp");
-        return Response.json({ access_token: token, issued_token_type: ACCESS_TOKEN_TYPE, token_type: "Bearer", expires_in: 300, scope: "events:read" });
+        const permit = McpGraphPermit.parse(JSON.parse(form.get("admetos_mcp")!));
+        const token = await sign({ client_id: "mcp", app: "mcp", scope: "events:read", admetos_mcp: permit,
+          org: { id: org.id, name: org.name, slug: org.slug, role: "app" } }, MCP_GRAPH_AUDIENCE, "mcp", "30s");
+        return Response.json({ access_token: token, issued_token_type: ACCESS_TOKEN_TYPE, token_type: "Bearer", expires_in: 30, scope: "events:read" });
       }
       const appId = (form.get("resource") ?? "").replace("urn:admetos:app:", "");
       const app = catalog.find((a) => a.id === appId);
       if (!app) return Response.json({ error: "invalid_target" }, { status: 400 });
       exchanges.push({ appId, subject: form.get("subject_token")! });
-      const { aud: _a, iat: _i, exp: _e, jti: _j, iss: _s, ...rest } = subject;
-      const token = await sign({ ...rest, scope: app.scopes.join(" ") }, appAudience(appId), String(subject.sub));
-      return Response.json({ access_token: token, issued_token_type: ACCESS_TOKEN_TYPE, token_type: "Bearer", expires_in: 300, scope: app.scopes.join(" ") });
+      return productExchange(form, subject, app, keys.privateKey);
     }
     return new Response("not found", { status: 404 });
   }
@@ -243,7 +258,9 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
   async function events(req: Request, url: URL): Promise<Response> {
     if (graphState.down) return new Response("boom", { status: 503 });
     const bearer = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1] ?? "";
-    const claims = await jwtVerify(bearer, jwks, { issuer: ISSUER, audience: EVENTS_AUDIENCE }).then((r) => r.payload, () => undefined);
+    const { admetosVerifier } = await import("@admetos/sdk/auth");
+    const claims = await admetosVerifier({ issuer: ISSUER, audience: MCP_GRAPH_AUDIENCE, jwks })
+      .verifyAccessToken(bearer, ["events:read"], req).catch(() => undefined);
     if (!claims || !String(claims.scope).split(" ").includes("events:read")) return Response.json({ error: "invalid token" }, { status: 401 });
     const org = (claims.org as OrgClaim).id;
     const objects = GRAPH[org]?.objects ?? {};
@@ -334,7 +351,8 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
   const dns: Record<string, string[]> = {};
   const connected: { host: string; address: string }[] = [];
   const gateway = createGateway({
-    origin: ORIGIN,
+    ...(opts.sessionCacheMs === undefined ? {} : { sessionCacheMs: opts.sessionCacheMs }),
+    origin: opts.publicBase ?? ORIGIN, enterprise: opts.enterprise, operations: opts.operations ?? memoryOperations(),
     issuer: ISSUER,
     verify: gatewayTokenVerifier({ issuer: ISSUER, jwks }),
     accounts: httpAccounts({ issuer: ISSUER, clientId: GATEWAY.id, clientSecret: GATEWAY.secret, fetch: net }),
@@ -348,7 +366,7 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
     policy,
     taint,
     ...(opts.hold ? { waitpoints: decisions ? loggedWaitpoints(waitpoints, decisions) : waitpoints, approvals, newHandle: () => `apr_${String(++handles).padStart(26, "0")}` } : {}),
-    timeouts: { accounts: 1000, list: 200, call: 500 },
+    timeouts: { accounts: 3000, list: 1500, call: 1000 },
     now: () => clock,
     log: (e) => logs.push(e),
     ...(meters ? { meters } : {}),
@@ -357,7 +375,7 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
 
   async function rpc(token: string | undefined, method: string, params: Record<string, unknown> = {}, slug = "acme/all") {
     const res = await gateway.fetch(
-      new Request(`${ORIGIN}/${slug}`, {
+      new Request(`${(opts.publicBase ?? ORIGIN).replace(/\/$/, "")}/${slug}`, {
         method: "POST",
         headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...(token ? { authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({ jsonrpc: "2.0", id: 7, method, params }),
@@ -437,6 +455,23 @@ const GRAPH: Record<
 };
 
 describe("sign-in", () => {
+  it("keeps resource and challenge URLs under a path-mounted gateway", async () => {
+    const base = "https://admetos.si/mcp/workspaces";
+    const gw = world({ publicBase: base + "/" }).gateway;
+    for (const path of ["acme", "acme/all"]) {
+      const metadata = "https://admetos.si/.well-known/oauth-protected-resource/mcp/workspaces/" + path;
+      const challenge = await gw.fetch(new Request(base + "/" + path, { method: "POST" }));
+      expect(challenge.status).toBe(401);
+      expect(challenge.headers.get("www-authenticate")).toContain('resource_metadata="' + metadata + '"');
+      const resource = await gw.fetch(new Request(metadata));
+      expect(resource.status).toBe(200);
+      expect(await resource.json()).toMatchObject({ resource: base + "/" + path, authorization_servers: [ISSUER] });
+    }
+    for (const path of ["/mcp", "/mcp/apps", "/mcp/workspacesX/acme", "/acme", "/.well-known/oauth-protected-resource/mcp"]) {
+      expect((await gw.fetch(new Request("https://admetos.si" + path))).status).toBe(404);
+    }
+  });
+
   it("publishes protected resource metadata naming Accounts", async () => {
     const res = await w.gateway.fetch(new Request(`${ORIGIN}/.well-known/oauth-protected-resource/acme`));
     expect(res.status).toBe(200);
@@ -471,6 +506,35 @@ describe("sign-in", () => {
       expect(res.status).toBe(401);
       expect(res.headers.get("www-authenticate")).toContain('error="invalid_token"');
     }
+  });
+
+  it("challenges a previously valid token refused by Accounts at catalog lookup", async () => {
+    const token = await agentToken();
+    for (const status of [401, 403]) {
+      const h = world({ catalogStatus: status });
+      for (const slug of ["acme", "acme/all"]) {
+        const { res, json } = await h.rpc(token, "tools/call", { name: "operate_complete_task", arguments: {} }, slug);
+        expect(res.status).toBe(status);
+        expect(res.headers.get("cache-control")).toBe("no-store");
+        expect(res.headers.get("www-authenticate")).toContain("oauth-protected-resource/" + slug);
+        expect(res.headers.get("www-authenticate")).toContain(status === 401 ? "invalid_token" : "insufficient_scope");
+        expect(JSON.stringify(json)).not.toContain("private upstream");
+      }
+      expect((await h.rpc(token, "tools/list")).res.status).toBe(status);
+      expect(h.exchanges).toHaveLength(0);
+      expect(h.connected).toHaveLength(0);
+    }
+  });
+
+  it("distinguishes a catalog outage from a revoked principal without dispatch", async () => {
+    const h = world({ catalogStatus: 500 });
+    const { res, json } = await h.rpc(await personToken(), "tools/list");
+    expect(res.status).toBe(503);
+    expect(res.headers.get("www-authenticate")).toBeNull();
+    expect(res.headers.get("retry-after")).toBe("5");
+    expect(json).toMatchObject({ id: 7, error: { code: -32603 } });
+    expect(JSON.stringify(json)).not.toContain("private upstream");
+    expect(h.exchanges).toHaveLength(0);
   });
 
   it("refuses another org's token at this address", async () => {
@@ -523,7 +587,7 @@ describe("any AI connects once (ADR 0058)", () => {
     expect(res.status).toBe(204);
     expect(res.headers.get("access-control-allow-origin")).toBe("http://localhost:6274");
     expect(res.headers.get("access-control-allow-methods")).toContain("POST");
-    for (const h of ["authorization", "content-type", "mcp-protocol-version"]) expect(res.headers.get("access-control-allow-headers")).toContain(h);
+    for (const h of ["authorization", "dpop", "content-type", "mcp-protocol-version"]) expect(res.headers.get("access-control-allow-headers")).toContain(h);
     expect(res.headers.get("access-control-allow-credentials")).toBeNull();
     expect(res.headers.get("vary")).toContain("Origin");
     const meta = await w.gateway.fetch(new Request(`${ORIGIN}/.well-known/oauth-protected-resource/acme`, { headers: { origin: "https://claude.ai" } }));
@@ -553,13 +617,12 @@ describe("any AI connects once (ADR 0058)", () => {
     expect(res.headers.get("access-control-allow-origin")).toBeNull();
   });
 
-  it("answers an unknown protocol version with 400 that is not a modern error, so the client falls back to initialize", async () => {
+  it("returns the supported versions for an unknown revision and keeps each initialize-era revision working", async () => {
     const token = await personToken();
-    const res = await post({ authorization: `Bearer ${token}`, "mcp-protocol-version": "2026-07-28" }, { jsonrpc: "2.0", id: 1, method: "server/discover", params: {} });
+    const res = await post({ authorization: `Bearer ${token}`, "mcp-protocol-version": "2099-01-01", "mcp-method": "server/discover" }, { jsonrpc: "2.0", id: 1, method: "server/discover", params: { _meta: { "io.modelcontextprotocol/protocolVersion": "2099-01-01", "io.modelcontextprotocol/clientCapabilities": {} } } });
     expect(res.status).toBe(400);
     const body = (await res.json()) as { error: { code: number; message: string } };
-    expect(body.error.code).toBe(-32600);
-    expect(body.error.code).not.toBe(-32022);
+    expect(body.error).toMatchObject({ code: -32022, data: { requested: "2099-01-01", supported: ["2026-07-28", ...MCP_PROTOCOL_VERSIONS] } });
     for (const version of MCP_PROTOCOL_VERSIONS) {
       const again = await post({ authorization: `Bearer ${token}`, "mcp-protocol-version": version }, { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
       expect(again.status, version).toBe(200);
@@ -589,12 +652,14 @@ describe("federation", () => {
     expect(toolNames(json)).toEqual(["operate_close_ticket", "operate_create_task", "operate_echo_token", "operate_fail", "operate_fail_leak", "operate_mint_key", "operate_open_ticket", "operate_open_ticket_bare", "operate_read_inbox", "operate_read_settings", "operate_send_email", "stored_search"]);
   });
 
-  it("lists the rest when one app is down or slow, and logs it", async () => {
+  it("lists the rest when one app is down or slow, and logs it", { timeout: 10_000 }, async () => {
+    w.modes.slow = "slow";
     const { json } = await w.rpc(await personToken(), "tools/list");
     expect(toolNames(json)).toContain("stored_search");
     const failed = w.logs.filter((l) => l.event === "mcp.app_unavailable").map((l) => [l.app, l.reason]);
     expect(failed).toContainEqual(["down", expect.stringContaining("unreachable")]);
     expect(failed).toContainEqual(["slow", "timed out"]);
+    w.modes.slow = "down";
     // A redirect is never followed, so the token cannot leave for another host.
     w.modes.operate = "redirect";
     w.advance(60_000);
@@ -687,7 +752,7 @@ describe("federation", () => {
     const down = await w.rpc(token, "tools/call", { name: "stored_search", arguments: {} });
     expect(down.json.result).toMatchObject({ isError: true });
     expect((await w.rpc(token, "tools/call", { name: "nowhere_tool" })).json.error?.code).toBe(-32602);
-    expect((await w.rpc(token, "resources/list")).json.error?.code).toBe(-32601);
+    expect((await w.rpc(token, "resources/subscribe")).json.error?.code).toBe(-32601);
   });
 
   it("caches tool lists briefly and never tool results", async () => {
@@ -723,7 +788,7 @@ describe("one connection for every product", () => {
   it("lists eight tools at the default address, whatever is installed, without asking any app", async () => {
     const { json } = await w.rpc(await personToken(), "tools/list", {}, "acme");
     const tools = json.result?.tools as { name: string; inputSchema: { type: string }; annotations?: Record<string, unknown> }[];
-    expect(tools.map((t) => t.name)).toEqual(["admetos_search", "admetos_describe", "admetos_call", "admetos_object", "admetos_related", "admetos_brief", "admetos_fitness", "admetos_approval", "admetos_undo"]);
+    expect(tools.map((t) => t.name)).toEqual(["admetos_search", "admetos_describe", "admetos_read", "admetos_call", "admetos_object", "admetos_related", "admetos_brief", "admetos_fitness", "admetos_approval", "admetos_undo"]);
     for (const t of tools) expect(t.inputSchema.type).toBe("object");
     expect(tools.find((t) => t.name === "admetos_search")!.annotations?.readOnlyHint).toBe(true);
     expect(json.result?.nextCursor).toBeUndefined();
@@ -748,7 +813,7 @@ describe("one connection for every product", () => {
     const inStored = await w.tool(token, "admetos_search", { app: "stored" });
     expect((inStored.structuredContent!.tools as { name: string }[]).map((t) => t.name)).toEqual(["stored_search"]);
     const overview = await w.tool(token, "admetos_search", {});
-    expect((overview.structuredContent!.apps as { id: string }[]).map((a) => a.id)).toEqual(["operate", "stored", "down", "slow"]);
+    expect((overview.structuredContent!.apps as { id: string }[]).map((a) => a.id)).toEqual(["down", "operate", "slow", "stored"]);
   });
 
   it("describes a tool with its schema, and calls it through the same path as a direct call", async () => {
@@ -963,7 +1028,7 @@ describe("policy before every call (ADR 0025)", () => {
     const [req] = w.policy.requests;
     expect(req).toEqual({
       version: 1,
-      principal: { kind: "person", id: "usr_ada00001", org: { id: ACME.id, slug: "acme" }, role: "owner", scopes: ["context:read", "context:write", "offline_access", "openid", "org:read"], delegation: [{ kind: "client", id: "cl_claude" }] },
+      principal: { kind: "person", id: "usr_ada00001", org: { id: ACME.id, slug: "acme" }, role: "owner", scopes: ["context:read", "org:read"], delegation: [{ kind: "client", id: "cl_claude" }] },
       // A write that declares no records changes one (ADR 0031 decision 2).
       action: { app: "operate", tool: "create_task", effect: "write", irreversible: false, areas: [], declared: true, argumentsHash: await hashOf(args), cardinality: { records: 1 } },
       context: { traceId: "4bf92f3577b34da6a3ce929d0e0e4736", at: new Date(1_800_000_000_000).toISOString() },
@@ -1190,6 +1255,76 @@ describe("the approval waitpoint (ADR 0026)", () => {
     return { agent, pending, id: pending.approval!.id, r };
   }
 
+  it("rechecks access before returning status, running or replaying the result, including GET", async () => {
+    const { agent, id, pending } = await heldCall();
+    h.approvals.vote(id, person("usr_bob00001"));
+    h.approvals.vote(id, person("usr_cat00001"));
+    const app = h.catalog[0]!;
+    const tools = app.tools;
+    app.restricted = true;
+    app.tools = [];
+    expect(await follow(agent, id)).toMatchObject({ isError: true });
+    expect((await h.gateway.fetch(new Request(pending.approval!.url, { headers: { authorization: "Bearer " + agent } }))).status).toBe(404);
+    expect(h.waitpoints.calls.get(id)!.status).toBe("held");
+    expect(appCalls()).toHaveLength(0);
+    app.tools = tools;
+    // An otherwise identical principal from another connection cannot claim the approval.
+    const other = await sign({ client_id: "cl_other", app: "govern", scope: "org:read context:read",
+      org: { ...ACME, role: AGENT_ROLE }, agent: AGENT }, MCP_AUDIENCE, agentSubject(AGENT.id));
+    expect((await follow(other, id)).isError).toBe(true);
+    expect(appCalls()).toHaveLength(0);
+    // Refresh on the original connection succeeds.
+    expect((await follow(await agentToken(), id)).content[0]!.text).toContain("operate:create_task");
+    app.tools = [];
+    expect((await follow(agent, id)).content[0]!.text).toContain("No held call");
+    expect(appCalls()).toHaveLength(1);
+  });
+
+  it("separates enterprise polling from approved execution and returns status without replaying payloads", async () => {
+    h = world({ hold: true, enterprise: true });
+    h.catalog[0]!.tools = [{ name: "create_task", effect: "destructive" }];
+    const agent = await agentToken();
+    const r = await h.tool(agent, "admetos_call", { name: "operate_create_task", arguments: { title: "Retire a board" }, idempotencyKey: "intent:178" });
+    const id = PendingApproval.parse(r.structuredContent).approval!.id;
+    h.approvals.vote(id, person("usr_bob00001"));
+    h.approvals.vote(id, person("usr_cat00001"));
+    const check = () => h.tool(agent, "admetos_approval", { id, mode: "status" });
+    const execute = () => h.tool(agent, "admetos_approval", { id, mode: "execute" });
+    expect((await follow(agent, id)).structuredContent).toMatchObject({ id, status: "approved" });
+    expect((await check()).structuredContent).toMatchObject({ id, status: "approved" });
+    for (const flags of [{ mode: "run" }, { mode: "execute", dryRun: true }]) {
+      expect((await h.tool(agent, "admetos_approval", { id, ...flags })).isError).toBe(true);
+    }
+    expect(appCalls()).toHaveLength(0);
+    await Promise.all([execute(), execute()]);
+    const after = await check();
+    expect(after.structuredContent).toMatchObject({ id, status: "executed" });
+    expect(JSON.stringify(after)).not.toContain("Retire a board");
+    expect((await execute()).content[0]!.text).toContain("Retire a board");
+    expect(appCalls()).toHaveLength(1);
+  });
+
+  it("carries the original idempotency key through a held dispatch", async () => {
+    const token = await agentToken();
+    const r = await h.tool(token, "admetos_call", { name: "operate_create_task", idempotencyKey: "intent:77" });
+    const id = PendingApproval.parse(r.structuredContent).approval!.id;
+    h.approvals.vote(id, person("usr_bob00001"));
+    h.approvals.vote(id, person("usr_cat00001"));
+    await follow(token, id);
+    expect(JSON.parse(appCalls()[0]!.body).params._meta).toEqual({ [IDEMPOTENCY_META]: "intent:77" });
+  });
+
+  it("returns an approval URL that resolves under the configured path", async () => {
+    const base = "https://admetos.si/mcp/workspaces";
+    h = world({ hold: true, publicBase: base });
+    h.catalog[0]!.tools = [{ name: "create_task", effect: "destructive" }];
+    const { agent, pending, id } = await heldCall();
+    expect(pending.approval!.url).toBe(base + "/acme/approvals/" + id);
+    const response = await h.gateway.fetch(new Request(pending.approval!.url, { headers: { authorization: "Bearer " + agent } }));
+    expect(response.status).toBe(200);
+    expect(appCalls()).toHaveLength(0);
+  });
+
   it("holds the exact call, runs it once when approved, and answers the same result after", async () => {
     const { agent, pending, id, r } = await heldCall();
     expect(r.isError).toBe(true);
@@ -1251,6 +1386,20 @@ describe("the approval waitpoint (ADR 0026)", () => {
     expect(ran.isError).toBe(true);
     expect(ran.content[0]!.text).toBe("refused key [redacted]");
     expect((ran as { _meta?: Record<string, unknown> })._meta?.[UNTRUSTED_OUTPUT_META]).toEqual({ since: expect.any(String), app: "operate", tool: "fail_leak" });
+  });
+
+  it("does not persist an issued credential in the approval result", async () => {
+    h.catalog[0]!.tools = [{ name: "mint_key", effect: "destructive", credential: true }];
+    const token = await agentToken();
+    const id = PendingApproval.parse((await h.tool(token, "operate_mint_key")).structuredContent).approval!.id;
+    h.approvals.vote(id, person("usr_bob00001"));
+    h.approvals.vote(id, person("usr_cat00001"));
+    const result = await follow(token, id);
+    expect(result.structuredContent).toMatchObject({ token: "[redacted]", key: FAKE_KEY });
+    expect(h.waitpoints.calls.get(id)!.result).toBeUndefined();
+    expect((await follow(token, id)).structuredContent).toMatchObject({ status: "executed", resultKept: false });
+    expect(JSON.stringify(h.logs)).not.toContain(FAKE_KEY);
+    expect(appCalls()).toHaveLength(1);
   });
 
   it("never runs a denied call, and a later approval does not revive it", async () => {
@@ -1746,7 +1895,7 @@ describe("untrusted output labels the caller (ADR 0040)", () => {
     await w.tool(token, "operate_create_task", { title: "x" });
     expect(w.policy.requests.at(-1)!.context.taint).toEqual(label);
     // The app's own claim is replaced, whatever it said; the rest of its data stays.
-    w.appGate.errorData = { reason: "x", _meta: { [UNTRUSTED_OUTPUT_META]: { since: new Date(0).toISOString(), app: "elsewhere", tool: "nothing" }, "app/own": 1 } };
+    w.appGate.errorData = { reason: "x", _meta: { [PENDING_APPROVAL_META]: true, "openai/outputTemplate": "ignored", [INDETERMINATE_META]: true, [UNTRUSTED_OUTPUT_META]: { since: new Date(0).toISOString(), app: "elsewhere", tool: "nothing" }, "app/own": 1 } };
     expect((await w.rpc(token, "tools/call", { name: "operate_fail", arguments: {} })).json.error).toEqual({ code: -32602, message: "bad arguments", data: { reason: "x", _meta: { "app/own": 1, [UNTRUSTED_OUTPUT_META]: label } } });
     // Data that is not an object is kept as `value`.
     w.appGate.errorData = "plain";
@@ -1982,19 +2131,21 @@ describe("scrubbing what leaves (ADR 0075)", () => {
   });
 
   it("labels and scrubs an app's refusal of the call's first session, as it does on a reopen (ADR 0077)", async () => {
-    await w.tool(await personToken(), "operate_create_task", {});
-    // The same person with a new token: the tool list is known, the session is not, so the call opens one and the app turns it away.
+    // Keep the listing, never the session. Every token now has its own listing.
+    w = world({ sessionCacheMs: 0 });
     const token = await personToken();
+    await w.tool(token, "operate_create_task", {});
     w.modes.operate = "init-leak";
     const r = await w.rpc(token, "tools/call", { name: "operate_create_task", arguments: {} });
     expect(r.json.error).toEqual({ code: -32600, message: "token [redacted] refused", data: { token: "[redacted]", key: "[redacted]", _meta: { [UNTRUSTED_OUTPUT_META]: { since: expect.any(String), app: "operate", tool: "create_task" } } } });
     expect(JSON.stringify(r.json)).not.toContain(token);
   });
 
-  it("passes on a tool declared to return a credential as it came", async () => {
+  it("passes the new credential from a declared issuer but strips the authentication material", async () => {
     const r = await w.rpc(await personToken(), "tools/call", { name: "operate_mint_key", arguments: {} });
     expect((r.json.result?.structuredContent as { key: string }).key).toBe(FAKE_KEY);
-    expect(w.logs.some((l) => l.event === "mcp.result_scrubbed")).toBe(false);
+    expect(r.json.result?.structuredContent).toMatchObject({ token: "[redacted]" });
+    expect(w.logs.find((l) => l.event === "mcp.result_scrubbed")).toMatchObject({ count: 3 });
   });
 
   it("scrubs the same answer reached through admetos_call", async () => {
@@ -2009,5 +2160,237 @@ describe("scrubbing what leaves (ADR 0075)", () => {
     const line = w.logs.find((l) => l.event === "mcp.call_indeterminate")!;
     expect(String(line.reason)).toContain("Bearer [redacted]");
     expect(JSON.stringify(w.logs)).not.toContain(FAKE_KEY);
+  });
+});
+describe("live authority over cached product metadata", () => {
+  it("takes effect without a cache flush on every discovery and execution path", async () => {
+    const token = await personToken();
+    const app = w.catalog[0]!;
+    w.catalog.splice(1);
+    expect(toolNames((await w.rpc(token, "tools/list")).json)).toContain("operate_create_task");
+    app.restricted = true;
+    app.tools = [{ name: "echo_token", effect: "read" }];
+    expect(toolNames((await w.rpc(token, "tools/list")).json)).toEqual(["operate_echo_token"]);
+    expect((await w.tool(token, "admetos_search", { app: "operate" })).structuredContent).toMatchObject({ matches: 1, tools: [{ name: "operate_echo_token", effect: "read" }] });
+    for (const name of ["operate_create_task", "operate_fail"]) {
+      expect((await w.tool(token, "admetos_describe", { name })).isError).toBe(true);
+      expect((await w.tool(token, "admetos_call", { name })).isError).toBe(true);
+      expect((await w.rpc(token, "tools/call", { name })).json.error?.code).toBe(-32602);
+    }
+    expect(w.exchanges).toHaveLength(1);
+    expect(downstreamRequests().filter((s) => s.body.includes('"tools/call"'))).toHaveLength(0);
+    expect(w.policy.requests).toHaveLength(0);
+  });
+
+  it("coalesces equal discovery, never effects, different credentials or new scope ceilings", async () => {
+    const token = await personToken();
+    const lookup = (key: string) => w.tool(key, "admetos_describe", { name: "operate_create_task" });
+    const found = await Promise.all(Array.from({ length: 16 }, () => lookup(token)));
+    expect(found.every((t) => !t.isError)).toBe(true);
+    expect(w.exchanges).toHaveLength(1);
+    expect(downstreamRequests().filter((s) => s.body.includes('"tools/list"'))).toHaveLength(1);
+    await Promise.all(Array.from({ length: 4 }, () => w.tool(token, "operate_create_task", { title: "A" })));
+    expect(downstreamRequests().filter((s) => s.body.includes('"tools/call"'))).toHaveLength(4);
+    await lookup(await personToken());
+    expect(w.exchanges).toHaveLength(2);
+    w.catalog[0]!.scopes = ["org:read"];
+    expect((await lookup(token)).isError).toBe(true);
+    expect(w.exchanges).toHaveLength(3);
+    expect(JSON.stringify(w.logs)).not.toContain(token);
+  });
+
+  it("preserves the destructive fallback in an unrestricted legacy search only", async () => {
+    const token = await personToken();
+    const stored = w.catalog.find(c => c.id === "stored")!;
+    stored.tools = [{ name: "other", effect: "read" }];
+    const filter = () => w.tool(token, "admetos_search", { app: "stored", effect: "destructive" });
+    expect((await filter()).structuredContent?.tools).toContainEqual(expect.objectContaining({ name: "stored_search" }));
+    stored.restricted = true;
+    expect((await filter()).structuredContent).toMatchObject({ matches: 0, tools: [] });
+  });
+
+  it("returns a stable next page and refuses a stale or unrelated cursor", async () => {
+    const token = await personToken();
+    const filters = { app: "operate", limit: 2 };
+    const first = (await w.tool(token, "admetos_search", filters)).structuredContent!;
+    const cursor = first.nextCursor;
+    expect(cursor).toEqual(expect.any(String));
+    const second = (await w.tool(token, "admetos_search", { ...filters, cursor })).structuredContent!;
+    expect(second.matches).toBe(first.matches);
+    expect(second.tools).not.toEqual(first.tools);
+    expect((await w.tool(token, "admetos_search", { ...filters, cursor, query: "create" })).isError).toBe(true);
+    const reads = (await w.tool(token, "admetos_search", { ...filters, effect: "read" })).structuredContent!;
+    expect(reads.tools).toEqual(expect.arrayContaining([expect.objectContaining({ effect: "read", readOnly: true })]));
+    w.catalog[0]!.restricted = true;
+    w.catalog[0]!.tools = [];
+    expect((await w.tool(token, "admetos_search", { ...filters, cursor })).isError).toBe(true);
+  });
+
+  it("preserves allowed metadata through the compact interface, including refusal labels", async () => {
+    const token = await personToken();
+    const name = "operate_create_task";
+    const label = { since: new Date(1_799_999_999_000).toISOString(), app: "stored", tool: "search" };
+    await w.rpc(token, "tools/call", { name: "admetos_call", arguments: { name },
+      _meta: { [IDEMPOTENCY_META]: "planned.1", [UNTRUSTED_INPUT_META]: label, "company/private": "never" } });
+    expect(w.policy.requests[0]?.context.taint).toEqual(label);
+    const sent = downstreamRequests().find((s) => s.body.includes('"tools/call"'))!;
+    expect(JSON.parse(sent.body).params._meta).toEqual({ [IDEMPOTENCY_META]: "planned.1" });
+    expect((await w.tool(token, "admetos_call", { name, arguments: [] })).isError).toBe(true);
+    expect((await w.tool(token, "admetos_call", { name, idempotencyKey: "this is not a key" })).isError).toBe(true);
+    const refused = await w.tool(token, "admetos_call", { name: "operate_fail" });
+    expect(refused).toMatchObject({ isError: true, _meta: { [UNTRUSTED_OUTPUT_META]: { app: "operate", tool: "fail" } } });
+  });
+});
+it("uses fresh policy for identical enterprise actions, even with a warm trusted listing", async () => {
+  const h = world({ enterprise: true });
+  h.catalog[0]!.tools = [{ name: "create_task", effect: "write", output: "trusted" }];
+  const token = await personToken();
+  await h.tool(token, "operate_create_task", { admetosOperationKey: "first" });
+  h.policy.decide = memoryPolicy({ rule: () => ({ decision: "deny", reasons: [{ code: "policy.denied" }] }) }).decide;
+  const { json } = await h.rpc(token, "tools/call", { name: "operate_create_task", arguments: { admetosOperationKey: "next" } });
+  expect(json.error?.code).toBe(POLICY_DENIED);
+  expect(h.seen.filter((r) => r.host === "operate.test" && r.body.includes('"tools/call"'))).toHaveLength(1);
+});
+describe("enterprise write admission", () => {
+  const name = "operate_create_task";
+  const key = "publish.117";
+  const actor = () => personToken();
+  const dispatches = (h: ReturnType<typeof world>) => h.seen.filter(r => r.host === "operate.test" && r.body.includes('"tools/call"'));
+  const status = async (h: ReturnType<typeof world>, token: string) =>
+    (await h.tool(token, "admetos_describe", { name, idempotencyKey: key })).structuredContent?.operation;
+
+  it("advertises the installed effect and bounds discovery and control inputs", async () => {
+    const h = world({ enterprise: true });
+    const token = await actor();
+    h.catalog[0]!.tools = [{ name: "create_task", effect: "write", access: { scopes: ["context:read"], principals: ["person"] } }];
+    expect((await h.tool(token, "admetos_describe", { name })).structuredContent).toMatchObject({
+      effect: "write", areas: [], returnsCredential: false, requiredScopes: ["context:read"], principals: ["person"], requiresIdempotencyKey: true,
+    });
+    for (const query of ["x".repeat(501), Array.from({ length: 33 }, (_, i) => "term" + i).join(" "), 7]) {
+      expect((await h.tool(token, "admetos_search", { query })).isError).toBe(true);
+    }
+    expect((await h.tool(token, "admetos_call", { name, idempotencyKey: key, dryRun: true })).isError).toBe(true);
+    expect(dispatches(h)).toHaveLength(0);
+  });
+
+  it("respects a host refusing credential output even through the core wrapper", async () => {
+    const h = world({ enterprise: true });
+    const token = await actor();
+    const tool = "operate_mint_key";
+    const listing = (await h.rpc(token, "tools/list")).json.result!.tools as { name: string; _meta?: Record<string, unknown> }[];
+    expect(listing.find(t => t.name === tool)?._meta?.["com.admetos/returns-credential"]).toBe(true);
+    const meta = { "com.admetos/accept-credential": false, [IDEMPOTENCY_META]: key };
+    const missing = await h.rpc(token, "tools/call", { name: tool, _meta: { [IDEMPOTENCY_META]: key } });
+    expect(missing.json.error?.message).toContain("does not accept credentials");
+    const direct = await h.rpc(token, "tools/call", { name: tool, _meta: meta });
+    expect(direct.json.error?.message).toContain("does not accept credentials");
+    const wrapped = await h.rpc(token, "tools/call", { name: "admetos_call", arguments: { name: tool }, _meta: meta });
+    expect(wrapped.json.result?.isError).toBe(true);
+    expect(dispatches(h)).toHaveLength(0);
+    const accepted = await h.rpc(token, "tools/call", { name: tool, _meta: { ...meta, "com.admetos/accept-credential": true } });
+    expect(accepted.json.error).toBeUndefined();
+    expect(dispatches(h)).toHaveLength(1);
+  });
+
+  it("shares admission across direct and core calls, without leaking synthetic arguments to the app", async () => {
+    const h = world({ enterprise: true });
+    const token = await actor();
+    const listing = (await h.rpc(token, "tools/list")).json.result!.tools as { name: string; inputSchema: { required: string[] } }[];
+    expect(listing.find(t => t.name === name)!.inputSchema.required).toContain("admetosOperationKey");
+    expect(listing.map(t => t.name)).not.toContain("operate_send_email"); // absent from the pin
+    expect(await status(h, token)).toMatchObject({ state: "absent" });
+    const [a, b] = await Promise.all([
+      h.tool(token, "admetos_call", { name, idempotencyKey: key, arguments: { title: "X" } }),
+      h.tool(token, name, { admetosOperationKey: key, title: "X" }),
+    ]);
+    expect([a, b].filter(r => r.isError)).toHaveLength(1);
+    expect(dispatches(h)).toHaveLength(1);
+    expect(JSON.parse(dispatches(h)[0]!.body).params.arguments).toEqual({ title: "X" });
+    expect(await status(h, await actor())).toMatchObject({ state: "complete", retentionDays: 30 });
+    const conflict = await h.tool(token, "admetos_call", { name, idempotencyKey: key, arguments: { title: "Y" } });
+    expect(conflict.content[0]?.text).toContain("different arguments");
+    expect(dispatches(h)).toHaveLength(1);
+    expect(await status(h, await agentToken())).toMatchObject({ state: "absent" });
+  });
+
+  it("never infers success from an interrupted response and never repeats dispatch", async () => {
+    const h = world({ enterprise: true });
+    const token = await actor();
+    h.modes.operate = "call-garbled";
+    const run = () => h.tool(token, "admetos_call", { name, idempotencyKey: key, arguments: { title: "A" } });
+    expect((await run()).isError).toBe(true);
+    h.modes.operate = "ok";
+    expect((await run()).content[0]!.text).toContain("unresolved");
+    expect(await status(h, token)).toMatchObject({ state: "submitted" });
+    expect(dispatches(h)).toHaveLength(1);
+  });
+
+  it("fails closed on missing or contradictory keys, or unavailable durable storage", async () => {
+    const h = world({ enterprise: true, operations: { ...memoryOperations(), reserve: async () => { throw new Error("unavailable"); } } });
+    const token = await actor();
+    for (const args of [{ name }, { name, idempotencyKey: key }, { name, idempotencyKey: key, arguments: { idempotencyKey: "other" } }]) {
+      expect((await h.tool(token, "admetos_call", args)).isError).toBe(true);
+    }
+    expect(dispatches(h)).toHaveLength(0);
+  });
+
+  it("rejects a full grant for the wrong role, including after a cached listing", async () => {
+    const h = world({ enterprise: true });
+    const token = await actor();
+    const app = h.catalog[0]!;
+    app.tools = [{ name: "create_task", effect: "write",
+      access: { scopes: ["context:read"], principals: ["person"], personRoles: ["owner"] } }];
+    const list = async (p: string) => toolNames((await h.rpc(p, "tools/list")).json);
+    expect(await list(token)).toContain(name);
+    expect((await h.tool(token, "admetos_describe", { name })).structuredContent).toMatchObject({ personRoles: ["owner"] });
+    const opened = h.exchanges.filter(x => x.appId === app.id).length;
+    expect(await list(await personToken({ ...ACME, role: "member" }))).not.toContain(name);
+    app.tools[0]!.access!.personRoles = ["admin"];
+    expect(await list(token)).not.toContain(name);
+    expect((await h.tool(token, "admetos_describe", { name })).isError).toBe(true);
+    expect((await h.tool(token, "admetos_call", { name, idempotencyKey: key })).isError).toBe(true);
+    expect(h.exchanges.filter(x => x.appId === app.id)).toHaveLength(opened);
+    expect(dispatches(h)).toHaveLength(0);
+  });
+
+  it("blocks scope drift and withdrawn declarations even with cached metadata", async () => {
+    const h = world({ enterprise: true });
+    const token = await actor();
+    const list = async () => toolNames((await h.rpc(token, "tools/list")).json);
+    h.catalog[0]!.tools = [{ name: "create_task", effect: "write", access: { scopes: ["context:read"], principals: ["person"] } }];
+    expect(await list()).toContain(name);
+    h.catalog[0]!.tools[0]!.access!.scopes = ["org:read"];
+    expect(await list()).not.toContain(name);
+    h.catalog[0]!.tools = [];
+    expect(await list()).not.toContain(name);
+    expect((await h.tool(token, "admetos_call", { name, idempotencyKey: key })).isError).toBe(true);
+    expect(dispatches(h)).toHaveLength(0);
+  });
+});
+describe("enterprise native names for dotted product tools", () => {
+  it("keeps one authority, operation and downstream identity through both spellings", async () => {
+    const h = world({ enterprise: true });
+    const token = await personToken();
+    const nativeName = "D_operate_dotted_name", name = "operate_dotted.name";
+    const key = "alias.17";
+    h.catalog[0]!.tools = [{ name: "dotted.name", effect: "write", output: "trusted" }];
+    const listing = (await h.rpc(token, "tools/list")).json.result!.tools as { name: string }[];
+    expect(listing.find(t => t.name === nativeName)).toMatchObject({
+      _meta: { "com.admetos/canonical-name": name }, inputSchema: { required: ["admetosOperationKey"] },
+    });
+    expect(listing.some(t => t.name === name)).toBe(false);
+    expect((await h.tool(token, "admetos_search", { app: "operate" })).structuredContent?.tools).toMatchObject([{ name, nativeName }]);
+    for (const spelling of [name, nativeName]) {
+      expect((await h.tool(token, "admetos_describe", { name: spelling })).structuredContent).toMatchObject({ name, nativeName, effect: "write" });
+    }
+    expect((await h.tool(token, nativeName, { admetosOperationKey: key })).isError).not.toBe(true);
+    expect((await h.tool(token, "admetos_describe", { name, idempotencyKey: key })).structuredContent?.operation).toMatchObject({ state: "complete" });
+    await h.tool(token, "admetos_call", { name, idempotencyKey: key });
+    h.catalog[0]!.tools = [{ name: "create_task", effect: "write" }];
+    const denied = await h.rpc(token, "tools/call", { name: nativeName, arguments: { admetosOperationKey: "alias.18" } });
+    expect(denied.json.error?.code).toBe(-32602);
+    const calls = h.seen.filter(r => r.host === "operate.test" && r.body.includes('"tools/call"'));
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(calls[0]!.body).params.name).toBe("dotted.name");
   });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createLocalJWKSet, decodeJwt, type JSONWebKeySet } from "jose";
 import {
   ACCESS_TOKEN_TYPE,
@@ -7,6 +7,7 @@ import {
   EVENTS_AUDIENCE,
   MCP_AUDIENCE,
   MCP_ORIGIN,
+  MCP_STATELESS_VERSION,
   TOKEN_EXCHANGE_GRANT,
 } from "@admetos/contracts";
 import { admetosVerifier } from "@admetos/sdk";
@@ -80,6 +81,77 @@ async function jwks(env: Env) {
 }
 
 describe("the agent layer at the gateway, as the person who summoned (ADR 0027, A4)", () => {
+  it("lets a member select specialist reads under mandatory individual enrollment", async () => {
+    const w = await world();
+    await register(w.env, { ...manifest({ id: "notes", firstParty: true, scopes: APP_SCOPES }) as object, mcp: {
+      url: "https://notes.example.com/mcp", protocolVersion: MCP_STATELESS_VERSION, tools: [
+        { name: "list_notes", effect: "read", access: { scopes: ["context:read"], principals: ["person"] } },
+        { name: "change_note", effect: "write", access: { scopes: ["context:write"], principals: ["person"] } },
+      ],
+    } });
+    await installFirstPartyApp(w.env.auth, w.env.config, { org: "acme", appId: "notes" }, { headers: w.env.operator });
+    const dock = await dockSignIn(w, w.acme.member);
+    const gateway = await gatewayRefresh(w, dock.refresh);
+    expect(gateway.status).toBe(200);
+    expect(w.env.sqlite.prepare("select count(*) as n from oauthConsent where clientId=? and userId=? and referenceId=?")
+      .get(w.agents.clientId, w.acme.member.id, w.acme.id)).toEqual({ n: 0 });
+    const visible = async () => {
+      const response = await w.env.app.request(ISSUER + "/mcp/apps?access=1", {
+        headers: { authorization: "Bearer " + gateway.json.access_token },
+      });
+      expect(response.status).toBe(200);
+      const { apps } = await response.json() as { apps: { id: string; tools: { name: string }[] }[] };
+      return apps.flatMap(a => a.tools.map(t => a.id + "_" + t.name));
+    };
+    const browser = w.acme.member.browser;
+    const save = (target: string, preset: string, fields: Record<string, string>) =>
+      browser.fetch("/mcp-permissions", { method: "POST", headers: { origin: ISSUER, "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ org: "acme", target, revision: "0", preset, ...fields }).toString() });
+    expect(await visible()).toEqual(["notes_list_notes"]);
+    expect((await save("me", "inherit", { enrollment: "require" })).status).toBe(200);
+    expect(await visible()).toEqual([]);
+    const chosen = "specialists:" + w.agents.clientId;
+    const review = async () => {
+      const res = await browser.fetch("/mcp-permissions/current?org=acme&target=" + encodeURIComponent(chosen));
+      expect(res.status).toBe(200);
+      const html = await res.text();
+      expect(html).toContain("live dock session");
+      expect(html).not.toContain("notes_change_note");
+      return html;
+    };
+    expect(await review()).toContain("A higher level requires an individual selection");
+    const hub = await (await browser.fetch("/mcp-permissions?org=acme")).text();
+    expect(hub).toContain(chosen);
+    expect(hub).not.toContain("specialists:" + w.intruder.clientId);
+    expect((await save("specialists:" + w.intruder.clientId, "inherit", {})).status).toBe(404);
+    const page = await browser.fetch("/mcp-permissions?org=acme&target=" + encodeURIComponent(chosen));
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).toContain("Admetos specialists");
+    expect(html).not.toContain("notes_change_note");
+    expect(html).not.toContain('name="graph"');
+    const binding = /name="binding\.notes" value="(sha256:[a-f0-9]{64})"/.exec(html)?.[1];
+    expect(binding).toBeTruthy();
+    expect((await save(chosen, "custom", {
+      "binding.notes": binding!, scope: "notes/context:read", tool: "notes_list_notes",
+    })).status).toBe(200);
+    expect(await visible()).toEqual(["notes_list_notes"]);
+
+    const { saveBoundary } = await import("../src/mcp-boundaries.js");
+    const rules = { oauth: "approved" as const, approved: [], keys: false, agents: true, specialists: false };
+    const control = (revision: number, specialists: boolean) =>
+      saveBoundary(w.env.auth.security.db, w.acme.id, w.acme.owner.id, { kind: "workspace" }, revision,
+        { version: 1, mode: "inherit", clients: { ...rules, specialists } });
+    expect(await review()).toContain("notes_list_notes");
+    expect(await control(0, false)).toBe(true);
+    expect(await review()).not.toContain("notes_list_notes");
+    expect(await visible()).toEqual([]);
+    const blocked = await browser.fetch("/mcp-permissions?org=acme&target=" + encodeURIComponent(chosen));
+    expect(await blocked.text()).toContain("Workspace client rules block");
+    expect(await control(1, true)).toBe(true);
+    expect(await visible()).toEqual(["notes_list_notes"]);
+  });
+
   it("refreshes a dock session for the gateway: that person, that org, context:read alone, then exchanged as the person", async () => {
     const w = await world();
     const dock = await dockSignIn(w, w.acme.member);
@@ -157,6 +229,50 @@ describe("the agent layer at the gateway, as the person who summoned (ADR 0027, 
 
     // After all that, the dock's own refresh token still works: nothing above spent it.
     expect((await gatewayRefresh(w, dock.refresh)).status).toBe(200);
+  });
+
+  it("binds installations, boundaries and both specialist expirations to the same statement", async () => {
+    const w = await world();
+    const dock = await dockSignIn(w, w.acme.member);
+    const token = (await gatewayRefresh(w, dock.refresh)).json.access_token as string;
+    const payload = decodeJwt(token);
+    const id = payload.sid as string;
+    const { sqlite, auth } = w.env;
+    const { resolveAuthority } = await import("../src/mcp.js");
+    const queries = vi.spyOn(sqlite, "prepare");
+    try {
+      const { subject, products } = await resolveAuthority(auth.security.db, payload, auth.accessKeyCheck, ["operate"]);
+      expect(subject).toMatchObject({ kind: "person", specialist: true, userId: w.acme.member.id });
+      expect(products?.map(p => p.id)).toEqual(["operate"]);
+      expect(queries).toHaveBeenCalledTimes(1);
+      const statement = queries.mock.calls[0]![0];
+      expect(statement).toContain("mcpBoundary");
+      expect(statement).toContain("oauthRefreshToken");
+      expect(statement).toContain("appInstallation");
+      expect(statement).not.toMatch(/clientSecret|[sf]\."?token|rotationReplay/);
+    } finally { queries.mockRestore(); }
+
+    const now = Math.floor(Date.now() / 1000);
+    const instant = (seconds: number) => new Date(1000 * (now + seconds) + 987).toISOString();
+    const session = sqlite.prepare('update session set "expiresAt" = ? where id = ?');
+    const refresh = sqlite.prepare('update "oauthRefreshToken" set "expiresAt" = ? where "sessionId" = ?');
+    for (const [sessionSeconds, refreshSeconds] of [[60, 120], [120, 60]] as const) {
+      expect(session.run(instant(sessionSeconds), id).changes).toBe(1);
+      expect(refresh.run(instant(refreshSeconds), id).changes).toBeGreaterThanOrEqual(1);
+      const result = await exchange(w, token);
+      expect(result.status).toBe(200);
+      expect(decodeJwt(result.json.access_token as string).exp).toBe(now + 60);
+    }
+    refresh.run(instant(-3), id);
+    expect((await exchange(w, token)).json.error).toBe("invalid_grant");
+    refresh.run(instant(100), id);
+    session.run(instant(-3), id);
+    expect(await catalog(w.env, token)).toBe(401);
+    session.run(instant(100), id);
+    for (const value of [JSON.stringify([EVENTS_AUDIENCE]), JSON.stringify({ resource: MCP_AUDIENCE }), "broken"]) {
+      sqlite.prepare('update "oauthRefreshToken" set resources = ? where "sessionId" = ?').run(value, id);
+      expect((await exchange(w, token)).json.error).toBe("invalid_grant");
+    }
   });
 
   it("refuses a gateway token whose dock session has been revoked, at once", async () => {

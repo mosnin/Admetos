@@ -1,0 +1,129 @@
+import {
+  AGENT_LAYER_APP, AGENTS_GATEWAY_SCOPE, MCP_ACCESS_KEY_CLIENT, MCP_AUDIENCE,
+  MCP_READ_LIST_APPS, MCP_SCOPES, Slug, currentMcpProduct, mcpClientAllowed, mcpGraphSelection,
+} from "@admetos/contracts";
+import { AGENT_AUTHORITY_SCOPE, AGENT_STATUS } from "./agents.js";
+import { accessKeyCheck } from "./access-keys.js";
+import { clientAppMetadata } from "./apps.js";
+import { list } from "./installations.js";
+import type { Sql } from "./limits.js";
+import { consentScopes, GATEWAY_GRAPH_SCOPE } from "./mcp.js";
+import { inspectLimits, targetsFor, type LimitIdentity, type LimitSnapshot } from "./mcp-boundaries.js";
+import { permissionTeams } from "./mcp-connections.js";
+import { catalogWindow, permitted } from "./mcp-directory.js";
+import { agentState, consentState, liveMembership } from "./mcp-identity.js";
+import { permissionContext } from "./mcp-permissions.js";
+import { registration } from "./mcp-registration.js";
+import type { Db } from "./org.js";
+
+type Context = NonNullable<Awaited<ReturnType<typeof permissionContext>>>;
+type Ceiling = {
+  identity: LimitIdentity;
+  limits: LimitSnapshot;
+  scopes: string[];
+  keyEnd?: number;
+  needsGovern?: boolean;
+};
+
+/** The session chooser establishes the viewer and target. Then load the
+ * same live principal and rule snapshot used on the exchange path. No token
+ * is issued, assumed, accepted or redeemed by this page. */
+async function ceiling(store: Sql, context: Context, viewer: string): Promise<Ceiling | null> {
+  const { org: { id, slug }, directory: { option } } = context;
+  const { target } = option;
+  if (target.kind === "agent" && context.admin) {
+    const state = await agentState(store, id, target.agentId, { viewer });
+    if (!state || state.identity.status !== AGENT_STATUS.active || state.identity.slug !== slug) return null;
+    return {
+      identity: { kind: "agent", agentId: target.agentId, org: { id } },
+      limits: state.limits, scopes: state.graphScope ? MCP_SCOPES : MCP_SCOPES.filter(scope => scope !== GATEWAY_GRAPH_SCOPE),
+      needsGovern: !list(state.identity.scopes).includes(AGENT_AUTHORITY_SCOPE),
+    };
+  }
+  if (target.kind === "key") {
+    const { keyId, userId } = target;
+    const live = await accessKeyCheck(store)(keyId, userId, id);
+    if (typeof live === "string" || live.org.slug !== slug) return null;
+    return {
+      identity: { kind: "person", userId, org: live.org, keyId, keyRequiresSelection: live.requiresSelection, clientId: MCP_ACCESS_KEY_CLIENT },
+      limits: live.limits, scopes: live.scopes, keyEnd: Math.floor(live.expiresAt / 1000),
+    };
+  }
+  if (target.kind !== "client") return null;
+  const { userId, clientId } = target;
+  const state = await consentState(store, id, userId, clientId);
+  const org = state && liveMembership(id, state.identity);
+  if (!state || !org || org.slug !== slug || state.identity.clientId !== clientId) return null;
+  const row = state.identity;
+  const app = clientAppMetadata(row.metadata);
+  if (option.via?.kind === "specialist") {
+    if (!app?.firstParty || app.appId !== AGENT_LAYER_APP) return null;
+    return { identity: { kind: "person", userId, org, clientId, specialist: true },
+      limits: state.limits, scopes: [AGENTS_GATEWAY_SCOPE] };
+  }
+  if (app || row.audience !== MCP_AUDIENCE || row.scopes === null || option.via?.kind !== "oauth") return null;
+  return {
+    identity: { kind: "person", userId, org, clientId, dpop: row.dpop === 1, registration: (await registration(row))?.pin },
+    limits: state.limits, scopes: consentScopes(row.scopes),
+  };
+}
+
+/** A read-only ceiling for one real connection. Keep only the current
+ * projection and non-sensitive layer summaries. Never serialize the full
+ * policy, hidden product selections, other actors or callback allowlists. */
+export async function connectionLimits(
+  db: Db, store: Sql, viewer: string, slug: string, target: string, after?: string,
+) {
+  if (!Slug.safeParse(slug).success || !target || after !== undefined && !Slug.safeParse(after).success) return null;
+  const context = await permissionContext(db, store, viewer, slug, target);
+  if (!context || !context.directory.option.via) return null;
+  const live = await ceiling(store, context, viewer);
+  if (!live) return null;
+  const { identity, limits, scopes, keyEnd, needsGovern } = live;
+  const { access, layers, via } = inspectLimits(identity, limits);
+  const targets = targetsFor(identity);
+  const connection = layers.at(-1)!.boundary;
+  const keySelection = via.kind === "key" && via.requiresSelection === true;
+  const needsSelection = keySelection || layers.slice(0, -1).some(r => r.boundary.requireSelection);
+  const missingSelection = needsSelection && connection.mode !== "custom";
+  const clients = layers[0]!.boundary.clients;
+  const clientBlocked = !!clients && !mcpClientAllowed(clients, via);
+  const personTeams = identity.kind === "person" && identity.org.teams?.length
+    ? await permissionTeams(store, identity.org.id, viewer) : [];
+  const teamNames = new Map(personTeams.map(t => [t.id, t.name]));
+  const summaries = layers.map(({ boundary, revision }, i) => {
+    const level = targets[i]!;
+    const label = level.kind === "workspace" ? "Workspace" : level.kind === "person" ? "Personal limits"
+      : level.kind === "team" ? "Team · " + (teamNames.get(level.teamId) ?? "Membership changed") : "This connection";
+    return {
+      label, mode: boundary.mode, revision,
+      end: boundary.mode !== "off" ? boundary.expiresAt : undefined,
+      individual: !!boundary.requireSelection,
+      graphTools: mcpGraphSelection(boundary),
+    };
+  });
+  const productWindow = needsGovern ? { apps: [], next: undefined } : await catalogWindow(
+    store, identity.org.id, access.candidates, after, MCP_READ_LIST_APPS,
+    async products => (await permitted(products, { kind: identity.kind, scopes, ...(identity.kind === "person" ? { org: identity.org } : {}) }, access)).filter(currentMcpProduct),
+    { maxTools: 1_000, reach: { scopes, agent: identity.kind === "agent" } },
+  );
+  const now = Math.floor(Date.now() / 1000);
+  if (keyEnd !== undefined && keyEnd <= now) return null;
+  const expired = access.expired;
+  const graphScope = scopes.includes(GATEWAY_GRAPH_SCOPE);
+  const graphTools = !needsGovern && graphScope ? access.graphTools : [];
+  const { value, label } = context.directory.option;
+  return {
+    org: { slug, name: context.org.name }, target: value, label, kind: via.kind, summaries,
+    keyEnd, keySelection, missingSelection, clientBlocked, needsGovern, expired, now,
+    graphScope, graph: graphTools.length > 0, graphTools,
+    end: access.expiresAt, after,
+    next: expired ? undefined : productWindow.next,
+    apps: (expired ? [] : productWindow.apps).map(({ id, name, tools }) => ({
+      id, name, tools: tools.map(({ name, effect, access, credential, areas, irreversible }) => ({
+        name, effect, scopes: access!.scopes, credential, areas, irreversible,
+      })),
+    })),
+  };
+}
+export type ConnectionLimits = NonNullable<Awaited<ReturnType<typeof connectionLimits>>>;

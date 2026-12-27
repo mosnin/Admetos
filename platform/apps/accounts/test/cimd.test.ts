@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { MCP_CLIENT_SCOPES, MCP_ORIGIN } from "@admetos/contracts";
 import { pkcePair } from "@admetos/sdk";
+import { createGatewayProofs } from "@admetos/sdk/mcp-client";
+import { decodeJwt } from "jose";
 import { CIMD_MAX_BYTES, isMetadataClientId, metadataFromDocument } from "../src/cimd.js";
 import { ISSUER, consent, follow, manifest, org, register, setup, type Env } from "./helpers.js";
 
@@ -55,7 +57,7 @@ async function world(answer: Host["answer"], addresses = [PUBLIC]) {
 }
 
 /** Start the code flow as the metadata document's client; where it lands. */
-async function authorize(w: Awaited<ReturnType<typeof world>>, clientId = CLIENT_ID) {
+async function authorize(w: Awaited<ReturnType<typeof world>>, clientId = CLIENT_ID, thumbprint?: string) {
   const { verifier, challenge } = await pkcePair();
   const url = new URL(`${ISSUER}/oauth2/authorize`);
   url.search = new URLSearchParams({
@@ -64,6 +66,7 @@ async function authorize(w: Awaited<ReturnType<typeof world>>, clientId = CLIENT
     redirect_uri: REDIRECT,
     scope: MCP_CLIENT_SCOPES.join(" "),
     state: "s1",
+    ...(thumbprint && { dpop_jkt: thumbprint }),
     code_challenge: challenge,
     code_challenge_method: "S256",
     resource: `${MCP_ORIGIN}/acme`,
@@ -110,6 +113,7 @@ describe("client ID metadata documents", () => {
     const { env } = await world(undefined);
     for (const path of ["/.well-known/oauth-authorization-server", "/.well-known/openid-configuration"]) {
       const meta = (await (await env.app.request(`${ISSUER}${path}`)).json()) as Record<string, unknown>;
+      expect(meta.dpop_signing_alg_values_supported, path).toEqual(["ES256"]);
       expect(meta.client_id_metadata_document_supported, path).toBe(true);
       expect(meta.authorization_response_iss_parameter_supported, path).toBe(true);
     }
@@ -130,6 +134,69 @@ describe("client ID metadata documents", () => {
     expect(out.status, JSON.stringify(out.json)).toBe(200);
     expect(typeof out.json.access_token).toBe("string");
     expect(w.net.fetched.every((f) => f.url === CLIENT_ID)).toBe(true);
+  });
+
+  it("checks the proof on code redemption and refresh against the same key", async () => {
+    const w = await world(() => json(doc({ dpop_bound_access_tokens: true })));
+    const resource = MCP_ORIGIN + "/acme";
+    const preflight = await w.env.app.request(ISSUER + "/oauth2/token", {
+      method: "OPTIONS", headers: { origin: "https://host.example", "access-control-request-method": "POST",
+        "access-control-request-headers": "content-type, dpop" },
+    });
+    expect(preflight.headers.get("access-control-allow-headers")).toContain("dpop");
+    const key = () => createGatewayProofs({ url: resource, issuer: ISSUER });
+    const first = await key();
+    const other = await key();
+    const { step, verifier } = await authorize(w, CLIENT_ID, first.thumbprint);
+    const callback = new URL(await consent(w.acme.owner.browser, step.url));
+    const code = {
+      grant_type: "authorization_code", code: callback.searchParams.get("code")!,
+      redirect_uri: REDIRECT, code_verifier: verifier,
+    };
+    const submit = async (body: Record<string, string>, proof?: string) => {
+      const res = await w.env.app.request(ISSUER + "/oauth2/token", {
+        method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", ...(proof && { dpop: proof }) },
+        body: new URLSearchParams({ client_id: CLIENT_ID, resource, ...body }).toString(),
+      });
+      return { status: res.status, ...await res.json() as {
+        token_type?: string; refresh_token?: string; access_token?: string; error?: string;
+      } };
+    };
+    for (const proof of [undefined, await other.tokenProof()]) {
+      expect(await submit(code, proof)).toMatchObject({ status: 400, error: "invalid_dpop_proof" });
+    }
+    const firstProof = await first.tokenProof();
+    const result = await submit(code, firstProof);
+    expect(result.status, result.error).toBe(200);
+    expect(result.token_type?.toLowerCase()).toBe("dpop");
+    expect(decodeJwt(result.access_token!).cnf).toEqual({ jkt: first.thumbprint });
+    const refresh = { grant_type: "refresh_token", refresh_token: result.refresh_token! };
+    for (const proof of [undefined, await other.tokenProof()]) {
+      expect(await submit(refresh, proof)).toMatchObject({ status: 400, error: "invalid_dpop_proof" });
+    }
+    const renewed = await submit(refresh, await first.tokenProof());
+    expect(renewed.status, renewed.error).toBe(200);
+    expect(decodeJwt(renewed.access_token!).cnf).toEqual({ jkt: first.thumbprint });
+    const spent = { ...refresh, refresh_token: renewed.refresh_token! };
+    expect(await submit(spent, firstProof)).toMatchObject({ status: 400, error: "invalid_dpop_proof" });
+  });
+
+  it("lets a public registration require DPoP, and keeps the requirement through later discovery", async () => {
+    let dpop = false;
+    const w = await world(() => json(doc({ dpop_bound_access_tokens: dpop })));
+    const facts = () => w.env.sqlite.prepare("select mcpRevision, dpopBoundAccessTokens from oauthClient where clientId=?").get(CLIENT_ID);
+    const expire = () => w.env.sqlite.exec("update clientMetadataCache set freshUntil=0");
+    expect(await (await authorize(w)).step.res.text()).toContain("This registration can use bearer tokens");
+    expect(facts()).toMatchObject({ mcpRevision: 0 });
+    dpop = true;
+    expire();
+    expect(await (await authorize(w)).step.res.text()).toContain("private key with every MCP request");
+    expect(facts()).toMatchObject({ mcpRevision: 1, dpopBoundAccessTokens: 1 });
+    dpop = false;
+    expire();
+    expect(await refusedWith(w)).toContain("invalid_client");
+    expect(facts()).toMatchObject({ mcpRevision: 1, dpopBoundAccessTokens: 1 });
+    for (const value of [null, "true", 1]) expect(metadataFromDocument(doc({ dpop_bound_access_tokens: value }), CLIENT_ID)).toBeTypeOf("string");
   });
 
   it("are refused when the document names another client", async () => {

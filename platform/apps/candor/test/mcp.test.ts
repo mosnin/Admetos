@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { orgClaim } from "@admetos/conformance";
 import { AppManifest, compensationFor, MCP_TOOL_SCOPES_META, RECEIPT_ID_HEADER, UNTRUSTED_OUTPUT_META } from "@admetos/contracts";
+import { localFloor } from "../src/mcp.js";
 import { CANDOR_AUDIENCE } from "../src/ids.js";
 import { TOOLS, toolDeclarations } from "../src/tools.js";
 import { ADA, AGENT, BOB, ORG_A, ORG_B, manifest, world, type World } from "./harness.js";
@@ -25,9 +26,25 @@ async function seed(w: World, tier = "nda", org = ORG_A) {
 }
 
 describe("one registry", () => {
+  it("limits the list to the agent floor and the person's role", async () => {
+    const w = await world();
+    const names = async (token: string) => (await rpc(w, token, "tools/list")).body.result.tools.map((t: { name: string }) => t.name);
+    const token = await w.agentToken();
+    const caller = await w.verifier.verify(token);
+    const accepted: string[] = [];
+    for (const t of TOOLS) if ((await localFloor(caller, t, {})).decision === "allow") accepted.push(t.name);
+    expect(accepted).toHaveLength(13);
+    expect(await names(token)).toEqual(accepted);
+    expect(toolDeclarations().filter(t => t.access?.principals.includes("agent")).map(t => t.name)).toEqual(accepted);
+    expect(await names(await w.personToken(BOB, "member"))).toEqual(TOOLS.map(t => t.name).filter(n => ![
+      "evidence_set_tier", "evidence_restrict_tier", "review_import", "review_submit",
+      "review_archive", "access_revoke", "trust_page_rollback",
+    ].includes(n)));
+  });
+
   it("tools/list, the manifest's mcp.tools and the registry name the same tools in the same order", async () => {
     const w = await world();
-    const listed = (await rpc(w, await w.agentToken(), "tools/list")).body.result.tools as { name: string; inputSchema: Record<string, unknown>; annotations: Record<string, unknown>; _meta: Record<string, unknown> }[];
+    const listed = (await rpc(w, await w.personToken(ADA, "admin"), "tools/list")).body.result.tools as { name: string; inputSchema: Record<string, unknown>; annotations: Record<string, unknown>; _meta: Record<string, unknown> }[];
     const m = AppManifest.parse(manifest);
     expect(listed.map((t) => t.name)).toEqual(TOOLS.map((t) => t.name));
     expect(m.mcp!.tools).toEqual(toolDeclarations());

@@ -1,0 +1,498 @@
+"""Disposable application, signer and ASGI connection. No network or cloud credentials."""
+
+import asyncio
+import json
+import time
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+import jwt
+from cryptography.hazmat.primitives.asymmetric import ec
+from pydantic import Field
+
+from admetos_mcp import (
+    PROTOCOL,
+    Access,
+    Catalog,
+    IssuerKeys,
+    Principal,
+    Product,
+    PublicKeys,
+    Read,
+    Record,
+)
+from admetos_mcp._codec import PREFIX, REQUEST, digest, dumps, loads, safe_output
+
+ISSUER = "https://accounts.example.org"
+APP = "notes"
+HOST = "notes.example.org"
+URL = f"https://{HOST}/mcp"
+SCOPE = "context:read"
+ORG = {"name": "Example", "id": "org_example", "slug": "example", "role": "member", "membershipVersion": 2}
+META = {PREFIX + "protocolVersion": PROTOCOL, PREFIX + "clientCapabilities": {}}
+SIGNER = ec.generate_private_key(ec.SECP256R1())
+PUBLIC = {
+    **json.loads(jwt.algorithms.ECAlgorithm.to_jwk(SIGNER.public_key())),
+    "kid": "local_test",
+    "alg": "ES256",
+    "use": "sig",
+}
+JWKS = {"keys": [PUBLIC]}
+
+
+class Args(Record):
+    record: str = Field(min_length=1, max_length=40)
+
+
+class Label(Record):
+    title: str = Field(min_length=1, max_length=200)
+
+
+def message(method="tools/call", *, args=None, tool="get", meta=None, cursor=None, seq=1):
+    params = {"_meta": meta if meta is not None else META}
+    if method == "tools/call":
+        params.update(name=tool, arguments={"record": "visible"} if args is None else args)
+    if cursor is not None:
+        params["cursor"] = cursor
+    return {"jsonrpc": "2.0", "method": method, "id": seq, "params": params}
+
+
+def sign(msg, *, receipt=None, claims=None, permit=None, header=None):
+    now = int(time.time())
+    params = msg["params"]
+    cap = {"purpose": "list", "v": 1, "authority": digest("fixture"), "destination": digest(URL)}
+    if msg["method"] == "tools/call":
+        cap.update(
+            purpose="call",
+            effect="read",
+            tool=params["name"],
+            request=digest(
+                {
+                    "method": "tools/call",
+                    "params": params,
+                    "receipt": receipt,
+                }
+            ),
+        )
+    cap.update(permit or {})
+    body = {
+        "iss": ISSUER,
+        "sub": "user_local",
+        "client_id": "local",
+        "org": ORG,
+        "jti": str(uuid4()),
+        "aud": "urn:admetos:app:notes",
+        "iat": now,
+        "exp": now + 60,
+        "scope": SCOPE,
+        "admetos_mcp": cap,
+    }
+    body.update(claims or {})
+    return jwt.encode(
+        body, SIGNER, algorithm="ES256", headers={"typ": "at+jwt", "kid": "local_test", **(header or {})}
+    )
+
+
+async def request(service, msg, *, signed=None, body=None, extra=None, route=None, stream=None, drop=None):
+    headers = {
+        "authorization": "Bearer " + (signed or sign(msg)),
+        "content-type": "application/json",
+        "mcp-method": msg["method"],
+        "mcp-protocol-version": PROTOCOL,
+        "host": HOST,
+    }
+    if msg["method"] == "tools/call":
+        headers["mcp-name"] = msg["params"]["name"]
+    headers.update(extra or {})
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/mcp",
+        "scheme": "https",
+        "headers": [(k.encode(), v.encode()) for k, v in headers.items()],
+        **(route or {}),
+    }
+    calls = asyncio.Queue()
+    data = dumps(msg) if body is None else body
+    calls.put_nowait({"type": "http.request", "body": data, "more_body": stream is not None})
+    if stream is not None:
+        calls.put_nowait({"type": "http.request", "body": stream})
+    events = []
+
+    async def receive():
+        if drop is not None and calls.empty():
+            await drop.wait()
+            return {"type": "http.disconnect"}
+        return await calls.get()
+
+    async def send(event):
+        events.append(event)
+
+    await service(scope, receive, send)
+    if not events:
+        return None, None
+    start, response = events
+    assert dict(start["headers"])[b"cache-control"] == b"no-store"
+    return start["status"], json.loads(response["body"]) if response["body"] else None
+
+
+class ProductTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.acl = True
+        self.calls = []
+        self.lookups = []
+        self.key_reads = 0
+        self.output = {"title": "approved record"}
+        self.started = asyncio.Event()
+        self.stopped = asyncio.Event()
+        self.slow = False
+        self.keys = IssuerKeys(self.load)
+        self.read = self.define()
+        self.catalog = Catalog(APP, URL, [self.read])
+        self.app = self.serve(self.catalog)
+
+    async def load(self):
+        self.key_reads += 1
+        await asyncio.sleep(0)
+        return JWKS
+
+    def define(self, **overrides):
+        props = {
+            "name": "get",
+            "description": "Read a title.",
+            "principals": ("person", "agent"),
+            "scopes": (SCOPE,),
+            "execute": self.execute,
+            "arguments": Args,
+            "result": Label,
+        }
+        return Read(**{**props, **overrides})
+
+    def serve(self, catalog, **options):
+        return Product(
+            catalog, version="1", issuer=ISSUER, keys=self.keys, authorize=self.authorize, **options
+        )
+
+    async def authorize(self, actor: Principal, access: Access):
+        self.lookups.append((actor, access))
+        if (
+            self.acl
+            and actor.workspace == ORG["id"]
+            and (access.purpose == "list" or access.arguments.record == "visible")
+        ):
+            return frozenset(access.names)
+        return frozenset()
+
+    async def execute(self, actor, args):
+        self.calls.append((actor, args))
+        self.started.set()
+        try:
+            if self.slow:
+                await asyncio.sleep(10)
+            return self.output
+        finally:
+            self.stopped.set()
+
+    async def test_eligible_reads_and_revocation(self):
+        msg = message()
+        signed = sign(msg, receipt="decision-1")
+        opts = {"signed": signed, "extra": {"admetos-receipt-id": "decision-1"}}
+        status, data = await request(self.app, msg, **opts)
+        self.assertEqual(status, 200)
+        self.assertEqual(data["result"]["structuredContent"], self.output)
+        self.assertEqual(self.calls[0][0].membership_version, 2)
+        self.acl = False
+        _, data = await request(self.app, msg, **opts)
+        self.assertTrue(data["result"]["isError"])
+        self.assertEqual((len(self.lookups), len(self.calls), self.key_reads), (2, 1, 1))
+
+    async def test_identity_scope_lifetime_and_purpose(self):
+        msg = message()
+        for wrong in [
+            {"iss": "https://other.example.org"},
+            {"aud": "urn:admetos:mcp"},
+            {"aud": ["urn:admetos:app:notes"]},
+            {"aud": "urn:admetos:app:another"},
+            {"org": {**ORG, "role": "app"}},
+            {"act": {"sub": "other"}},
+            {"cnf": {}},
+            {"agent": {}},
+            {"admetos_mcp": None},
+            {"exp": int(time.time()) + 100},
+            {"iat": int(time.time()) + 30},
+            {"iat": True},
+            {"jti": "123"},
+            {"exp": 1},
+            {"sub": "agent:agt_12345678"},
+            {"org": {**ORG, "teams": ["invalid"]}},
+        ]:
+            with self.subTest(keys=sorted(wrong)):
+                self.assertEqual((await request(self.app, msg, signed=sign(msg, claims=wrong)))[0], 401)
+        for permit in [
+            {"destination": digest(URL + "/other")},
+            {"v": True},
+            {"authority": "unknown"},
+            {"tool": "x"},
+            {"purpose": "status"},
+            {"purpose": "list"},
+            {"effect": "write"},
+            {"unknown": True},
+        ]:
+            self.assertEqual((await request(self.app, msg, signed=sign(msg, permit=permit)))[0], 401)
+        for header in [{"typ": "JWT"}, {"kid": "other"}]:
+            self.assertEqual((await request(self.app, msg, signed=sign(msg, header=header)))[0], 401)
+        token = sign(msg, claims={"scope": "org:read"})
+        self.assertEqual((await request(self.app, msg, signed=token))[0], 400)
+        self.assertFalse(self.lookups or self.calls)
+
+    async def test_exact_params_and_method(self):
+        msg = message()
+        token = sign(msg)
+        for other in [
+            message(args={"record": "other"}),
+            message(meta={**META, "data": 1}),
+            message(tool="changed"),
+            message("tools/list"),
+        ]:
+            self.assertEqual((await request(self.app, other, signed=token))[0], 401)
+        self.assertEqual((await request(self.app, msg, signed=sign(message("tools/list"))))[0], 401)
+        self.assertEqual((await request(self.app, msg, extra={"mcp-name": "different"}))[0], 400)
+        self.assertEqual((await request(self.app, msg, extra={"mcp-method": "tools/list"}))[0], 400)
+        self.assertEqual((await request(self.app, msg, extra={"mcp-protocol-version": "old"}))[0], 400)
+        self.assertEqual(
+            (await request(self.app, msg, signed=token, extra={"admetos-receipt-id": "x"}))[0], 401
+        )
+        self.assertFalse(self.lookups or self.calls)
+        # The response id has no authority. The complete parameter object does.
+        self.assertEqual((await request(self.app, message(seq="next"), signed=token))[1]["id"], "next")
+
+    async def test_input_output_and_record_checks(self):
+        for args in [{"record": 1}, {}, {"record": "visible", "other": 1}, {"record": "x" * 41}]:
+            self.assertTrue((await request(self.app, message(args=args)))[1]["result"]["isError"])
+        self.assertFalse(self.lookups)
+        self.assertTrue(
+            (await request(self.app, message(args={"record": "private"})))[1]["result"]["isError"]
+        )
+        self.assertFalse(self.calls)
+        for bad in [{"title": "allowed", "extra": "private"}, {"title": 12}, {"title": "adm_" + "x" * 32}]:
+            self.output = bad
+            _, data = await request(self.app, message())
+            self.assertTrue(data["result"]["isError"])
+            self.assertNotIn("private", str(data))
+
+    async def test_strict_request_transport(self):
+        msg = message()
+        for extra, status in [
+            ({"origin": "https://example.org"}, 403),
+            ({"host": "other.example.org"}, 404),
+            ({"content-type": "text/plain"}, 415),
+            ({"content-encoding": "gzip"}, 415),
+            ({"content-length": "10000000"}, 413),
+            ({"authorization": "missing"}, 401),
+            ({"Host": HOST}, 400),
+        ]:
+            self.assertEqual((await request(self.app, msg, extra=extra))[0], status)
+        for route in [
+            {"path": "/else"},
+            {"raw_path": b"/%6dcp"},
+            {"query_string": b"x=1"},
+            {"scheme": "http"},
+        ]:
+            self.assertEqual((await request(self.app, msg, route=route))[0], 404)
+        self.assertEqual((await request(self.app, msg, route={"method": "GET"}))[0], 405)
+        self.assertEqual((await request(self.app, msg, body=b"{" * REQUEST, stream=b"}"))[0], 413)
+        for bad in [b'{"x":1,"x":2}', b'"\xff"', b"NaN", b"[" * 65 + b"]" * 65, b"12345678901234567890"]:
+            self.assertEqual((await request(self.app, msg, body=bad))[0], 400)
+        self.assertFalse(self.lookups or self.calls)
+
+    async def test_restricted_person_and_agent(self):
+        app = self.serve(Catalog(APP, URL, [self.define(person_roles=("owner",))]))
+        msg = message()
+        self.assertEqual((await request(app, msg))[0], 400)
+        self.assertFalse(self.lookups)
+        agent = {
+            "sub": "agent:agt_12345678",
+            "app": "govern",
+            "agent": {"id": "agt_12345678", "name": "Survey"},
+            "org": {"id": ORG["id"], "name": "Example", "slug": "example", "role": "agent"},
+        }
+        self.assertEqual((await request(app, msg, signed=sign(msg, claims=agent)))[0], 200)
+        self.assertEqual(self.calls[-1][0].kind, "agent")
+        self.assertEqual(self.calls[-1][0].id, "agt_12345678")
+        self.assertEqual((await request(app, msg, signed=sign(msg, claims={**agent, "sid": "test"})))[0], 401)
+
+    async def test_name_ceiling_precedes_product_acl(self):
+        catalog = Catalog(APP, URL, [self.define(name="get.v2"), self.read])
+        app = self.serve(catalog)
+        msg = message("tools/list")
+        selection = {
+            "v": 1,
+            "count": 2,
+            "catalog": digest(["admetos.mcp-list/v1", APP, ["get", "get.v2"]]),
+            "bits": "Ag",
+        }
+
+        async def fetch(data, view):
+            token = sign(data, claims={"admetos_mcp_selection": view})
+            return await request(app, data, signed=token)
+
+        self.assertEqual((await request(app, msg))[0], 401)
+        self.assertFalse(self.lookups)
+        page = (await fetch(msg, selection))[1]["result"]
+        self.assertEqual([t["name"] for t in page["tools"]], ["get.v2"])
+        self.assertEqual(tuple(self.lookups[0][1].names), ("get.v2",))
+        self.acl = False
+        self.assertEqual((await fetch(msg, selection))[1]["result"]["tools"], [])
+        self.acl = True
+        self.lookups.clear()
+        for view in [
+            None,
+            {**selection, "v": True},
+            {**selection, "count": 3},
+            {**selection, "bits": "AA"},
+            {**selection, "bits": "BA"},
+            {**selection, "bits": "Ag=="},
+            {**selection, "bits": "Ah"},
+            {**selection, "catalog": digest(["admetos.mcp-list/v1", "wiki", ["get", "get.v2"]])},
+            {**selection, "catalog": digest(["admetos.mcp-list/v1", APP, ["get", "get.v3"]])},
+            {**selection, "extra": 0},
+        ]:
+            self.assertEqual((await fetch(msg, view))[0], 401)
+        self.assertEqual((await fetch(message(), selection))[0], 401)
+        self.assertFalse(self.lookups)
+        self.assertFalse(self.calls)
+
+    async def test_paging_applies_fresh_permissions(self):
+        app = self.serve(Catalog(APP, URL, [self.define(name=f"label_{i:03}") for i in range(103)]))
+        msg = message("tools/list")
+        signed = sign(
+            msg,
+            claims={
+                "admetos_mcp_selection": {
+                    "v": 1,
+                    "count": 103,
+                    "catalog": app.catalog.namespace,
+                    "bits": "________________fw",
+                }
+            },
+        )
+        page = (await request(app, msg, signed=signed))[1]["result"]
+        self.assertEqual(len(page["tools"]), 100)
+        self.assertEqual(page["cacheScope"], "private")
+        self.assertEqual(page["ttlMs"], 0)
+        self.assertEqual(page["nextCursor"], "label_099")
+        more = message("tools/list", cursor=page["nextCursor"])
+        last = (await request(app, more, signed=signed))[1]["result"]
+        self.assertEqual(len(last["tools"]), 3)
+        self.assertNotIn("nextCursor", last)
+        self.acl = False
+        self.assertEqual((await request(app, more, signed=signed))[1]["result"]["tools"], [])
+        self.assertEqual(len(self.lookups), 3)
+        self.assertFalse(self.calls)
+
+    async def test_no_ambient_key_fetch_and_fresh_principals(self):
+        msg = message()
+        tokens = [sign(msg, claims={"sub": f"subject-{i}"}) for i in range(16)]
+        results = await asyncio.gather(*(request(self.app, msg, signed=t) for t in tokens))
+        self.assertTrue(all(r[0] == 200 for r in results))
+        self.assertEqual({p.id for p, _ in self.calls}, {f"subject-{i}" for i in range(16)})
+        self.assertEqual(self.key_reads, 1)
+        self.keys.invalidate()
+        await request(self.app, msg)
+        self.assertEqual(self.key_reads, 2)
+
+    async def test_key_rotation_during_load_and_outage(self):
+        async def changed():
+            changed_keys.invalidate()
+            return JWKS
+
+        changed_keys = IssuerKeys(changed)
+        with self.assertRaises(RuntimeError):
+            await changed_keys()
+        snapshot = PublicKeys(JWKS)
+        with patch("admetos_mcp.identity.time.monotonic", return_value=10**12), self.assertRaises(ValueError):
+            snapshot.decode(sign(message()), ISSUER, APP)
+        calls = []
+
+        async def down():
+            calls.append(1)
+            raise RuntimeError("private")
+
+        missing = IssuerKeys(down)
+        for _ in range(2):
+            with self.assertRaises(RuntimeError):
+                await missing()
+        self.assertEqual(len(calls), 1)
+
+    async def test_cancel_and_timeout_no_result(self):
+        self.slow = True
+        self.assertEqual(await request(self.app, message(), drop=self.started), (None, None))
+        self.assertTrue(self.stopped.is_set())
+        status, result = await request(self.serve(self.catalog, timeout=0.05), message())
+        self.assertEqual((status, result), (503, None))
+
+    def test_bad_declarations_and_isolated_exports(self):
+        for override in [
+            {"name": "spaces here"},
+            {"scopes": ()},
+            {"principals": ()},
+            {"scopes": ("wallet:charge",)},
+            {"person_roles": ()},
+            {"principals": ("agent",), "person_roles": ("owner",)},
+        ]:
+            with self.assertRaises(ValueError):
+                self.define(**override)
+        for invalid in [
+            "http://example.org/mcp",
+            URL + "?test",
+            URL + "/..",
+            "https://acct@notes.example/mcp",
+        ]:
+            with self.assertRaises(ValueError):
+                Catalog(APP, invalid, [self.read])
+        with self.assertRaises(ValueError):
+            Catalog(APP, URL, [self.read, self.read])
+        self.catalog.listing["tools"][0]["name"] = "other"
+        self.assertEqual(self.catalog.listing["tools"][0]["name"], "get")
+        self.assertEqual(self.catalog.mcp["tools"][0]["effect"], "read")
+        self.assertEqual(self.catalog.auth["agents"]["scopes"], [SCOPE])
+
+    async def test_example_title_lookup(self):
+        from importlib.util import module_from_spec, spec_from_file_location
+        from pathlib import Path
+
+        path = Path(__file__).resolve().parents[1] / "examples" / "notes.py"
+        spec = spec_from_file_location("notes", path)
+        example = module_from_spec(spec)
+        spec.loader.exec_module(example)
+
+        class Reader:
+            async def can_list(self, workspace, person):
+                return (workspace, person) == ("org_example", "user_local")
+
+            async def can_read(self, workspace, person, note):
+                return await self.can_list(workspace, person) and note == "visible"
+
+            async def visible_title(self, workspace, person, note):
+                return "Example" if await self.can_read(workspace, person, note) else None
+
+        app = example.build(Reader(), self.load)
+        for record in ["visible", "hidden"]:
+            msg = message(tool="get_note", args={"note_id": record})
+            status, reply = await request(app, msg)
+            self.assertEqual(status, 200)
+            if record == "visible":
+                self.assertEqual(reply["result"]["structuredContent"], {"title": "Example"})
+            else:
+                self.assertTrue(reply["result"]["isError"])
+        self.assertEqual(self.key_reads, 1)
+
+    def test_keys_and_json_limits(self):
+        self.assertFalse(safe_output(dumps({"key": "amk_" + "Q" * 40})))
+        for keys in [[], [PUBLIC, PUBLIC], [{**PUBLIC, "alg": "none"}], [{**PUBLIC, "d": "not_public"}]]:
+            with self.assertRaises(ValueError):
+                PublicKeys({"keys": keys})
+        self.assertFalse(safe_output(dumps({"message": "Bearer fixture_value"})))
+        with self.assertRaises(ValueError):
+            loads(b'{"value":1e400}')

@@ -47,7 +47,7 @@ async function world() {
   const audit = (action: string) =>
     env.sqlite.prepare(`select "detail", "organizationId" from "auditLog" where "action" = ? order by "seq"`).all(action) as { detail: string; organizationId: string }[];
   const orgPage = async () => (await acme.owner.browser.fetch("/orgs/acme")).text();
-  return { env, gateway, acme, tools, reregister, audit, orgPage };
+  return { env, gateway, acme, tools, reregister, audit, orgPage, operator, token };
 }
 
 describe("tool declarations are pinned to the installation (ADR 0026)", () => {
@@ -102,12 +102,47 @@ describe("tool declarations are pinned to the installation (ADR 0026)", () => {
     expect(page).toContain("list_tables");
   });
 
-  it("a dropped tool applies at once, read as undeclared, and waits for nobody", async () => {
+  it("a dropped tool leaves the directory immediately, with no new grant", async () => {
     const w = await world();
     await w.reregister([INSTALLED[0]!]);
-    expect((await w.tools()).find((t) => t.name === "drop_table")).toEqual({ name: "drop_table", effect: "destructive", environment: { argument: "env" } });
+    expect((await w.tools()).find((t) => t.name === "drop_table")).toBeUndefined();
     expect(JSON.parse(w.audit("installation.tools_changed")[0]!.detail)).toMatchObject({ removed: "drop_table", pending: 0 });
     expect(await w.orgPage()).not.toContain("Approve changes");
+  });
+
+  it("requires an exact destination review for legacy or moved endpoints, and expires old reviews", async () => {
+    const w = await world();
+    const browser = w.acme.owner.browser;
+    const available = async () => {
+      const res = await w.env.app.request(ISSUER + "/mcp/apps?access=1", { headers: { authorization: "Bearer " + w.token } });
+      return (await res.json() as { apps: { mcp: string }[] }).apps.map(a => a.mcp);
+    };
+    const digest = (page: string) => /name="digest" value="([^"]+)"/.exec(page)![1]!;
+    const approve = (value: string) => browser.post("/orgs/acme/apps/approve-tools", { app: "warehouse", digest: value });
+    const url = "https://warehouse.example.com/mcp";
+    expect(await available()).toEqual([url]);
+    w.env.sqlite.prepare('update "appInstallation" set "mcpGrant" = null where "appId" = ?').run("warehouse");
+    expect(await available()).toEqual([]);
+    const previous = await w.orgPage();
+    expect(previous).toContain(url);
+    expect(previous).toContain("context:write");
+    const install = await (await browser.fetch("/install?app=warehouse")).text();
+    expect(install).toContain(url);
+    const moved = dbManifest(INSTALLED);
+    moved.mcp.url = "https://second.example.com/mcp";
+    await registerThroughPage(w.env, moved, { browser: w.operator });
+    expect((await approve(digest(previous))).status).toBe(409);
+    expect((await browser.post("/install", { app: "warehouse", organizationId: w.acme.id, digest: digest(install) })).status).toBe(409);
+    expect(await available()).toEqual([]);
+    const page = await w.orgPage();
+    expect(page).toContain(moved.mcp.url);
+    expect((await approve(digest(page))).status).toBe(303);
+    expect(await available()).toEqual([moved.mcp.url]);
+    expect((await approve(digest(page))).status).toBe(409);
+    await w.reregister(INSTALLED);
+    expect(await available()).toEqual([]);
+    const changed = JSON.parse(w.audit("installation.tools_approved")[0]!.detail);
+    expect(changed.routeChanged).toBe(true);
   });
 
   it("installing again pins what the app declares then", async () => {

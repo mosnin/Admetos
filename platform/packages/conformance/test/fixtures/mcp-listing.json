@@ -1,0 +1,14 @@
+{
+  "tools": [{
+    "name": "get_note",
+    "description": "Read the title of one workspace note.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "id": { "type": "string", "maxLength": 64 } },
+      "required": ["id"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": true },
+    "_meta": { "com.admetos/scopes": ["context:read"] }
+  }]
+}

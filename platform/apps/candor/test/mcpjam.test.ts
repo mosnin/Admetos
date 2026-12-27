@@ -20,7 +20,7 @@ describe("Candor under MCPJam", () => {
     const handler = ((input: RequestInfo | URL, init?: RequestInit) => w.app.request(new Request(input, init))) as typeof fetch;
     const report = await runMcpCheck({
       name: "candor",
-      target: { url: "https://candor.sh/mcp", fetch: handler, token: await w.agentToken() },
+      target: { url: "https://candor.sh/mcp", fetch: handler, token: await w.personToken(ADA, "admin") },
       readTools: readToolsFromManifest(manifest as Parameters<typeof readToolsFromManifest>[0]),
       fixtures: {
         evidence_get: { evidence: ev.urn },

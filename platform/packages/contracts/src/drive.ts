@@ -268,12 +268,13 @@ export type DriveShare = z.infer<typeof DriveShare>;
  * so a share someone ended since reads as changed and is left alone.
  */
 export const DRIVE_TOOLS: readonly ToolPolicyDeclaration[] = [
-  { name: "list_files", effect: "read", output: "untrusted" },
-  { name: "search_files", effect: "read", output: "untrusted" },
-  { name: "read_file", effect: "read", output: "untrusted", target: { argument: "file" } },
-  { name: "get_file", effect: "read", output: "untrusted", target: { argument: "file" } },
+  { name: "list_files", access: { scopes: [DRIVE_READ_SCOPE], principals: ["agent", "person"] }, effect: "read", output: "untrusted" },
+  { name: "search_files", access: { scopes: [DRIVE_READ_SCOPE], principals: ["agent", "person"] }, effect: "read", output: "untrusted" },
+  { name: "read_file", access: { scopes: [DRIVE_READ_SCOPE], principals: ["agent", "person"] }, effect: "read", output: "untrusted", target: { argument: "file" } },
+  { name: "get_file", access: { scopes: [DRIVE_READ_SCOPE], principals: ["agent", "person"] }, effect: "read", output: "untrusted", target: { argument: "file" } },
   {
     name: "create_folder",
+    access: { scopes: [DRIVE_WRITE_SCOPE], principals: ["agent", "person"] },
     effect: "write",
     cardinality: { records: 1 },
     compensation: { tool: "trash_file", arguments: { file: "/result/urn" } },
@@ -281,6 +282,7 @@ export const DRIVE_TOOLS: readonly ToolPolicyDeclaration[] = [
   },
   {
     name: "create_file",
+    access: { scopes: [DRIVE_WRITE_SCOPE], principals: ["agent", "person"] },
     effect: "write",
     cardinality: { records: 1 },
     compensation: { tool: "trash_file", arguments: { file: "/result/urn" } },
@@ -288,16 +290,18 @@ export const DRIVE_TOOLS: readonly ToolPolicyDeclaration[] = [
   },
   {
     name: "update_file",
+    access: { scopes: [DRIVE_WRITE_SCOPE], principals: ["agent", "person"] },
     effect: "write",
     target: { argument: "file" },
     cardinality: { records: 1 },
     compensation: { tool: "restore_version", arguments: { file: "/arguments/file", version: "/result/previousVersion" } },
     observe: { tool: "get_file", arguments: { file: "/arguments/file" }, fields: { "/result/versionId": "/result/versionId" } },
   },
-  { name: "restore_version", effect: "write", target: { argument: "file" }, cardinality: { records: 1 }, compensation: "manual" },
-  { name: "move_file", effect: "write", target: { argument: "file" }, cardinality: { records: 1 }, compensation: "manual" },
+  { name: "restore_version", access: { scopes: [DRIVE_WRITE_SCOPE], principals: ["agent", "person"] }, effect: "write", target: { argument: "file" }, cardinality: { records: 1 }, compensation: "manual" },
+  { name: "move_file", access: { scopes: [DRIVE_WRITE_SCOPE], principals: ["agent", "person"] }, effect: "write", target: { argument: "file" }, cardinality: { records: 1 }, compensation: "manual" },
   {
     name: "trash_file",
+    access: { scopes: [DRIVE_WRITE_SCOPE], principals: ["agent", "person"] },
     effect: "write",
     target: { argument: "file" },
     cardinality: { records: 1 },
@@ -306,6 +310,7 @@ export const DRIVE_TOOLS: readonly ToolPolicyDeclaration[] = [
   },
   {
     name: "restore_file",
+    access: { scopes: [DRIVE_WRITE_SCOPE], principals: ["agent", "person"] },
     effect: "write",
     target: { argument: "file" },
     cardinality: { records: 1 },
@@ -314,16 +319,18 @@ export const DRIVE_TOOLS: readonly ToolPolicyDeclaration[] = [
   },
   {
     name: "share_file",
+    access: { scopes: [DRIVE_WRITE_SCOPE], principals: ["agent", "person"] },
     effect: "external",
     target: { argument: "file" },
     cardinality: { records: 1, recipients: 1 },
     compensation: { tool: "unshare_file", arguments: { share: "/result/shareId" } },
     observe: { tool: "get_file", arguments: { file: "/arguments/file", share: "/result/shareId" }, fields: { "/result/share/role": "/arguments/role" } },
   },
-  { name: "unshare_file", effect: "write", cardinality: { records: 1 }, compensation: "manual" },
+  { name: "unshare_file", access: { scopes: [DRIVE_WRITE_SCOPE], principals: ["agent", "person"] }, effect: "write", cardinality: { records: 1 }, compensation: "manual" },
   // A copy is a new file reading the same stored bytes (ADR 0053 decision 20): taken back by trashing it.
   {
     name: "copy_file",
+    access: { scopes: [DRIVE_WRITE_SCOPE], principals: ["agent", "person"] },
     effect: "write",
     target: { argument: "file" },
     cardinality: { records: 1 },
@@ -335,13 +342,14 @@ export const DRIVE_TOOLS: readonly ToolPolicyDeclaration[] = [
   // it is taken back by applying the plan its answer names, which puts each file it changed back.
   // Before an undo, the gateway reads the applied plan back (`get_bulk_plan`); the plan that puts files back
   // then checks each file itself and skips any changed since, so an undo never overwrites later work.
-  { name: "plan_bulk", effect: "read", output: "untrusted" },
+  { name: "plan_bulk", access: { scopes: [DRIVE_WRITE_SCOPE], principals: ["agent", "person"] }, effect: "write", compensation: "none", output: "untrusted" },
   // What happened to a file or a folder, from the audit log (decision 23): ids, actions and times, never content.
-  { name: "list_activity", effect: "read", output: "untrusted", target: { argument: "file" } },
-  { name: "get_bulk_plan", effect: "read", output: "untrusted" },
+  { name: "list_activity", access: { scopes: [DRIVE_READ_SCOPE], principals: ["agent", "person"] }, effect: "read", output: "untrusted", target: { argument: "file" } },
+  { name: "get_bulk_plan", access: { scopes: [DRIVE_READ_SCOPE], principals: ["agent", "person"] }, effect: "read", output: "untrusted" },
   // Remembering a folder tells Stored its files' ids (decision 26): another app, so external. Forgetting takes it back.
   {
     name: "remember_folder",
+    access: { scopes: [DRIVE_WRITE_SCOPE], principals: ["person"] },
     effect: "external",
     target: { argument: "folder" },
     cardinality: { records: 1, recipients: 1 },
@@ -349,11 +357,12 @@ export const DRIVE_TOOLS: readonly ToolPolicyDeclaration[] = [
     observe: { tool: "get_file", arguments: { file: "/arguments/folder" }, fields: { "/result/remembered": "/result/remembered" } },
   },
   // Remembering again tells another app, so it is never done automatically to take a forget back.
-  { name: "forget_folder", effect: "write", target: { argument: "folder" }, cardinality: { records: 1 }, compensation: "manual" },
-  // Copying a folder is a plan too: `plan_copy` changes nothing, `apply_bulk_plan` makes the copies, and its undo trashes the folder it made.
-  { name: "plan_copy", effect: "read", output: "untrusted" },
+  { name: "forget_folder", access: { scopes: [DRIVE_WRITE_SCOPE], principals: ["person"] }, effect: "write", target: { argument: "folder" }, cardinality: { records: 1 }, compensation: "manual" },
+  // Copying a folder is a plan too: `plan_copy` stores only an expiring plan, `apply_bulk_plan` makes the copies, and its undo trashes the folder it made.
+  { name: "plan_copy", access: { scopes: [DRIVE_WRITE_SCOPE], principals: ["agent", "person"] }, effect: "write", compensation: "none", output: "untrusted" },
   {
     name: "apply_bulk_plan",
+    access: { scopes: [DRIVE_WRITE_SCOPE], principals: ["agent", "person"] },
     effect: "write",
     cardinality: { records: { argument: "count", max: DRIVE_BULK_MAX_ITEMS } },
     compensation: { tool: "apply_bulk_plan", arguments: { plan: "/result/undo/plan", digest: "/result/undo/digest", count: "/result/undo/count" } },

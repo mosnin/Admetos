@@ -1,0 +1,303 @@
+import "./no-jit.mjs";
+import { startReceiptReview } from "./receipts.mjs";
+import { startReadBuilder } from "./read-list.mjs";
+import { startHealth } from "./health.mjs";
+import { startReview } from "./review.mjs";
+import { startSquircles } from "../../../apps/web/src/lib/squircles.ts";
+import { products, target } from "../render.mjs";
+import { artifact, clients } from "./archive.mjs";
+
+const byId = id => document.getElementById(id);
+const data = JSON.parse(byId("source").textContent);
+const element = (tag, text, cls) => {
+  const e = document.createElement(tag);
+  if (text) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+};
+// Let long canonical names wrap at separators. Copy and selection keep
+// the exact identifier without extra spaces or invisible characters.
+function toolName(tag, name) {
+  const label = element(tag);
+  for (const segment of name.split(/(?<=[._-])/)) {
+    if (label.hasChildNodes()) label.append(element("wbr"));
+    label.append(segment);
+  }
+  return label;
+}
+const capitalize = s => s[0].toUpperCase() + s.slice(1);
+const selected = id => byId(id).value;
+const fill = (id, text) => { byId(id).textContent = text; };
+const searchable = (row, q) => Object.values(row).join(" ").toLowerCase().includes(selected(q).trim().toLowerCase());
+const options = (id, records) => {
+  for (const [value, label] of records) byId(id).add(new Option(label, value));
+};
+byId("logo").src = "data:image/png;base64," + data.assets["./assets/icon.png"];
+const links = [...document.querySelectorAll("nav a")];
+function navigate(focus) {
+  const route = links.find(link => link.hash === location.hash) ?? links[0];
+  for (const link of links) {
+    if (link === route) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+    byId(link.hash.slice(1)).hidden = link !== route;
+  }
+  if (focus) {
+    byId(route.hash.slice(1)).querySelector("h1").focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
+}
+window.addEventListener("hashchange", () => navigate(true));
+
+options("client", [...clients].map(([id, [label]]) => [id, label]));
+const slug = byId("workspace");
+const button = byId("download");
+const guideInputs = products.map(id => {
+  const tools = data.tools.filter(t => t.name.startsWith(id + "_"));
+  const label = element("label", "", "radio rounded-control");
+  const input = element("input");
+  input.type = "checkbox";
+  input.value = id;
+  const copy = element("span");
+  copy.append(element("strong", tools[0].app), element("span", tools.length + (tools.length === 1 ? " tool" : " tools")));
+  label.append(input, copy);
+  byId("guide-choices").append(label);
+  return input;
+});
+byId("guide-reset").addEventListener("click", () => {
+  if (pending) return;
+  guideInputs.forEach(node => { node.checked = false; });
+  refresh();
+  guideInputs[0].focus();
+});
+const settings = () => ({
+  ...data.settings, workspace: slug.value,
+  product: guideInputs.filter(node => node.checked).map(node => node.value),
+  surface: document.querySelector('input[name="surface"]:checked').value,
+});
+const verifyButton = byId("package-verify");
+const packageInput = byId("package-input");
+let pending = "";
+function refresh() {
+  const [client, note] = clients.get(selected("client"));
+  const { workspace, issuer, product } = settings();
+  fill("guide-total", product.length ? "· " + product.length + " selected" : "· Optional");
+  byId("guide-reset").disabled = !!pending || !product.length;
+  fill("issuer", issuer);
+  fill("client-name", client);
+  fill("installation", note);
+  fill("receipt", "");
+  fill("package-match", "");
+  delete byId("package-match").dataset.result;
+  let address;
+  if (workspace) {
+    try { address = target(settings()); } catch { /* explain below */ }
+  }
+  slug.setAttribute("aria-invalid", String(!!workspace && !address));
+  fill("slug-help", workspace && !address
+    ? "Use 2 to 40 lowercase letters, digits or hyphens. Start with a letter and end with a letter or digit."
+    : "Use the slug from your workspace address. Never enter a token or key.");
+  const empty = "Enter a valid workspace slug";
+  fill("endpoint", address?.url ?? data.settings.base + "/{workspace}" + (settings().surface === "all" ? "/all" : ""));
+  fill("permission-url", address ? issuer + "/mcp-permissions?org=" + workspace : empty);
+  fill("metadata-url", address?.metadata ?? empty);
+  button.disabled = verifyButton.disabled = !!pending || !address;
+  verifyButton.textContent = pending === "compare" ? "Comparing ZIP" : "Choose ZIP to verify";
+  button.textContent = pending === "build" ? "Preparing ZIP" : "Download " + (selected("client") === "kit" ? "complete kit" : client) + " ZIP";
+}
+byId("packages").addEventListener("input", refresh);
+button.addEventListener("click", () => buildPackage());
+verifyButton.addEventListener("click", () => {
+  fill("package-match", "");
+  packageInput.click();
+});
+packageInput.addEventListener("change", () => {
+  const file = packageInput.files?.[0];
+  packageInput.value = "";
+  if (file) buildPackage(file);
+});
+async function buildPackage(file) {
+  if (pending || button.disabled) return;
+  const inputs = [...document.querySelectorAll("#packages input, #packages select")];
+  pending = file ? "compare" : "build";
+  refresh();
+  inputs.forEach(node => { node.disabled = true; });
+  let status;
+  let matches = false;
+  try {
+    const zip = await artifact(globalThis.JSZip, data.assets, settings(), selected("client"));
+    if (file) {
+      // Never parse an input archive or let it specify its own settings.
+      if (file.size === zip.bytes.length) {
+        const received = new Uint8Array(await file.arrayBuffer());
+        matches = received.length === zip.bytes.length && zip.bytes.every((b, i) => b === received[i]);
+      }
+      status = matches ? "Matches this build and the selected settings. SHA-256 " + zip.digest :
+        "Does not match. Do not install this file. Check the release and settings with the administrator.";
+      return;
+    }
+    const link = element("a");
+    link.href = URL.createObjectURL(new Blob([zip.bytes], { type: "application/zip" }));
+    link.download = zip.filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+    status = "Prepared " + zip.filename + ". SHA-256 " + zip.digest;
+  } catch {
+    status = file ? "Could not verify this file. Use a trusted copy or the command line." :
+      "This browser could not build the ZIP. Open the trusted file in an up-to-date browser or use the command line.";
+  } finally {
+    inputs.forEach(node => { node.disabled = false; });
+    pending = "";
+    refresh();
+    if (file) byId("package-match").dataset.result = matches ? "matched" : "failed";
+    fill(file ? "package-match" : "receipt", status);
+    if (!byId("packages").hidden) (file ? verifyButton : button).focus({ preventScroll: true });
+  }
+}
+
+startReadBuilder({ byId, element, fill, toolName, tools: data.tools });
+startReceiptReview({ byId, element, fill });
+const distinct = key => [...new Set(data.tools.map(t => t[key]))].sort().map(v => [v, capitalize(v)]);
+options("app", distinct("app"));
+options("effect", distinct("effect"));
+const audienceNames = new Intl.ListFormat("en");
+function inventory() {
+  const rows = data.tools.filter(t => searchable(t, "term") &&
+    (!selected("app") || t.app === selected("app")) &&
+    (!selected("effect") || t.effect === selected("effect")) && (!selected("actor") || t.audiences.includes(selected("actor"))));
+  fill("matches", rows.length + " of " + data.tools.length + " product tools");
+  const results = rows.map(t => {
+    const details = element("details");
+    const summary = element("summary");
+    const content = element("span", "", "tool-row");
+    const identity = element("span");
+    identity.append(toolName("code", t.name), element("span", t.scopes.join(" + "), "small"));
+    content.append(identity, element("span", capitalize(t.effect), "effect " + t.effect));
+    summary.append(content);
+    const meta = element("div", "", "description");
+    meta.append(element("p", "Eligible callers include " + audienceNames.format(t.audiences.map(a => a + "s")) + "."));
+    meta.append(element("p", "Output is " + t.output + "." + (t.extra ? " Special handling includes " + t.extra + "." : "")));
+    details.append(summary, meta);
+    return details;
+  });
+  byId("inventory").replaceChildren(...(results.length ? results : [element("p", "No tools match these filters.", "empty")]));
+}
+const areas = new Map([
+  ["0079", "Transport and discovery"], ["0080", "Authorization"], ["0081", "Execution and recovery"],
+  ["0082", "Scaling discovery"], ["0083", "Existing products"], ["0084", "Directory and runtime"], ["0085", "Scheduled access"], ["0086", "Lost replies"], ["0087", "Metadata reuse"],
+  ["0088", "Managing connections"], ["0089", "Current identity"], ["0090", "Team limits"], ["0091", "Product review"],
+  ["0092", "Product discovery"], ["0093", "Connection selection"], ["0094", "Discovery memory"],
+  ["0095", "Account downloads"], ["0096", "Product changes"], ["0097", "Live definitions"],
+  ["0098", "Inspect search results"],
+  ["0099", "Installation lookups"],
+  ["0100", "Workspace clients"],
+  ["0101", "Product permissions"],
+  ["0102", "Read-only pilot"],
+  ["0103", "Operational privacy"],
+  ["0104", "Product reads"],
+  ["0105", "Deployment registry"],
+  ["0106", "Personal key enrollment"],
+  ["0107", "Narrow directory reads"],
+  ["0108", "Key use under load"],
+  ["0109", "Read lists"],
+  ["0110", "Runtime bindings"],
+  ["0111", "Current authorization"],
+  ["0112", "Package verification"],
+  ["0113", "Read handlers"],
+  ["0114", "Product upgrades"],
+  ["0115", "Tool declarations"],
+  ["0116", "Exchange snapshot"],
+  ["0117", "Permission receipts"],
+  ["0118", "Native tool pages"],
+  ["0119", "Compare permission changes"],
+  ["0120", "Database readiness"],
+  ["0121", "Directory views"],
+  ["0122", "Directory workspace"],
+  ["0123", "Signed pilot reads"],
+  ["0124", "Agent guides and prompts"],
+  ["0125", "Current connection access"],
+  ["0126", "Skills over MCP"],
+  ["0127", "Search display"],
+  ["0128", "Graph request binding"],
+  ["0129", "Graph permissions"],
+  ["0130", "OAuth scope selection"],
+  ["0131", "Sender proofs"],
+  ["0132", "OAuth hosts"],
+  ["0133", "Key redemption"],
+  ["0134", "Product access"],
+  ["0135", "Product guides"],
+  ["0136", "Verify product changes"],
+  ["0137", "Read scope coverage"],
+  ["0138", "Live issuer keys"],
+  ["0139", "Product command stores"],
+  ["0140", "Python products"],
+  ["0141", "Access key redaction"],
+  ["0142", "Signed tool selections"],
+  ["0143", "Grouped issuer work"],
+  ["0144", "Guide release checks"],
+]);
+options("area", areas);
+function decisions() {
+  const area = selected("area");
+  const id = /^d([0-9]+)$/i.exec(selected("query").trim());
+  const match = id ? d => Number(d.id.slice(1)) === Number(id[1]) : d => searchable(d, "query");
+  const rows = data.decisions.filter(d => (!area || area === d.adr) && match(d));
+  fill("records", rows.length + " of " + data.decisions.length + " decisions");
+  const results = rows.map(d => {
+    const item = element("details");
+    const summary = element("summary");
+    const content = element("span", "", "decision-row");
+    content.append(element("code", d.id), element("span", d.choice));
+    summary.append(content);
+    const reason = element("div", "", "description");
+    reason.append(element("p", d.reason), element("p", "ADR " + d.adr + " / " + areas.get(d.adr), "small"));
+    item.append(summary, reason);
+    return item;
+  });
+  byId("choices").replaceChildren(...(results.length ? results : [element("p", "No decisions match these filters.", "empty")]));
+}
+for (const [page, clear, render] of [["tools", "clear", inventory], ["decisions", "clear-decisions", decisions]]) {
+  const section = byId(page);
+  section.querySelector(".filters").addEventListener("input", render);
+  byId(clear).addEventListener("click", () => {
+    for (const node of section.querySelectorAll(".filters input, .filters select")) node.value = "";
+    render();
+    section.querySelector(".filters input").focus();
+  });
+  render();
+}
+
+const checks = [
+  ["Confirm deployment ownership", "Verify the tenant, host, issuer, policy service, callback registrations and every approved product destination."],
+  ["Review the rendered configuration", "Replace placeholders. Check secret bindings in the deployment system, browser origins, service routes and the complete preflight result."],
+  ["Test state and recovery", "Back up the target stores. Rehearse migrations and compare actual ledgers and definitions. Verify command retention, approvals and duplicate handling with test data."],
+  ["Review each installation", "Compare the manifest, combined listing, scopes, principals and effects. Require the current protocol and a verified product handler."],
+  ["Verify authorization", "Use a test workspace and a dedicated connection. Choose one read at sign-in, verify isolation, then withdraw that scope. Reapprove it on a new grant. Verify the old token cannot regain it."],
+  ["Check each host", "Verify the package checksum, OAuth flow, refresh and tool confirmations in the target client. Keep credentials in the host secret store."],
+  ["Control production rollout", "Approve one canary, observe request latency and errors, verify audit records and document who can suspend routes or revoke access."],
+];
+for (const [title, description] of checks) {
+  const row = element("label", "", "check");
+  const box = element("input");
+  box.type = "checkbox";
+  box.autocomplete = "off";
+  const words = element("span");
+  words.append(element("strong", title), element("span", description));
+  row.append(box, words);
+  byId("checks").append(row);
+}
+const progress = () => fill("progress", document.querySelectorAll("#checks :checked").length + " of " + checks.length + " checks reviewed");
+byId("checks").addEventListener("change", progress);
+for (const t of data.measurements) {
+  const row = element("tr");
+  row.append(element("td", t.name), element("td", t.p50), element("td", t.p95));
+  byId("timings").append(row);
+}
+fill("notices", data.notices);
+progress();
+refresh();
+navigate(false);
+startReview({ byId, element, fill });
+startHealth({ byId, element, fill });
+startSquircles();

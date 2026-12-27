@@ -1,0 +1,181 @@
+import { spawnSync } from "node:child_process";
+import { isAbsolute } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createLocalJWKSet, decodeJwt, type JSONWebKeySet } from "jose";
+import { expect, it } from "vitest";
+import {
+  CREDENTIAL_PREFIXES, MCP_AUDIENCE, MCP_ORIGIN, MCP_PILOT_READ_SCOPES, MCP_REVIEWED_ROUTES,
+  MCP_STATELESS_VERSION, mcpCallDigest, nativeMcpName,
+} from "@admetos/contracts";
+import { stageMcpProduct } from "@admetos/conformance";
+import { mintAgentToken } from "@admetos/sdk/auth";
+import { ISSUER, manifest, org, register, setup } from "@admetos/accounts/test/helpers.js";
+import { installFirstPartyApp } from "@admetos/accounts/src/clients.js";
+import { httpAccounts } from "@admetos/mcp/src/accounts.js";
+import { createGateway, gatewayTokenVerifier } from "@admetos/mcp/src/gateway.js";
+import { memoryOperations } from "@admetos/mcp/src/operations.js";
+import { memoryPolicy } from "@admetos/mcp/src/policy.js";
+import { productRoutes } from "@admetos/mcp/src/routes.js";
+
+const python = process.env.MCP_PYTHON;
+const host = fileURLToPath(new URL("../../integrations/mcp/python/tests/host.py", import.meta.url));
+const agent = { id: "agt_python001", name: "Example" };
+type Json = Record<string, unknown>;
+
+// The subprocess is just the test transport. ASGI sees an ordinary HTTPS
+// request. Only ephemeral, synthetic credentials cross the private pipe.
+function asgi(data: Json) {
+  if (!isAbsolute(python!)) throw Error("Supply the absolute test interpreter");
+  const proc = spawnSync(python!, ["-I", "-B", host], {
+    env: {}, encoding: "utf8", input: JSON.stringify(data), timeout: 5000, maxBuffer: 5 * 1024 * 1024,
+  });
+  if (proc.status !== 0) throw Error("Python fixture failed");
+  return JSON.parse(proc.stdout);
+}
+
+it.skipIf(!python)("stages a Python ASGI product and executes signed person and agent reads", async () => {
+  const { auth, mcp, listing, scopes, protocol, prefixes } = asgi({});
+  // Keep the signed parameter form identical across runtimes. Unicode
+  // keys include a pair whose ordering differs in UTF-16 and UTF-8.
+  const vectors = [null, true, false, "旅行", "é", "e\u0301", "a\nb", 0, -0, 1e-7, 1e-6, -1.25,
+    Number.MAX_SAFE_INTEGER, Number.MIN_SAFE_INTEGER, Math.PI, [null, { "😀": 1, "\ue000": 2 }]].flatMap(item =>
+    [null, "receipt-1"].flatMap(receipt => [true, false].map(reverse => ({
+      params: { name: "note.get", arguments: reverse ? { value: item, id: 1 } : { id: 1, value: item } }, receipt,
+    }))));
+  const reference = await Promise.all(vectors.map(v => mcpCallDigest(v.params, v.receipt)));
+  expect(asgi({ vectors })).toEqual(reference);
+  expect(scopes).toEqual(MCP_PILOT_READ_SCOPES);
+  expect(protocol).toBe(MCP_STATELESS_VERSION);
+  expect(prefixes).toEqual(CREDENTIAL_PREFIXES);
+  const product = {
+    ...manifest({ id: "notes", firstParty: true, scopes: auth.scopes, agentScopes: auth.agents.scopes }) as object, mcp,
+  };
+  const staged = await stageMcpProduct(product, {
+    listing, transport: "service", registry: { format: "admetos.mcp-definitions/v2", products: [] },
+  });
+  if (!staged.ok) throw Error(JSON.stringify(staged.problems));
+  expect(staged.report.approved).toBe(false);
+  const env = await setup();
+  try {
+    const acme = await org(env, "acme");
+    const jwks = await (await env.app.request(ISSUER + "/.well-known/jwks.json")).json() as JSONWebKeySet;
+    const client = await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
+    const govern = await register(env, manifest({ id: "govern", firstParty: true,
+      scopes: ["openid", "org:read", "agents:read", "agents:act"] }));
+    await register(env, product);
+    for (const appId of ["govern", "notes"]) {
+      await installFirstPartyApp(env.auth, env.config, { org: "acme", appId }, { headers: env.operator });
+    }
+    const local: typeof fetch = (url, init) => Promise.resolve(env.app.request(String(url), init));
+    const subjects = { person: acme.owner.id, agent: agent.id };
+    const fixture = { issuer: ISSUER, jwks, subjects, current: true, workspace: acme.id };
+    let reads = 0, lookups = 0, denials = 0;
+    const exposed: { bits: string; names: string[] }[] = [];
+    const service = { async fetch(request: Request) {
+      const data = {
+        method: request.method, url: request.url, headers: Object.fromEntries(request.headers), body: await request.text(),
+      };
+      const response = asgi({ ...fixture, request: data });
+      expect(response.status).toBe(200);
+      expect(response.headers["cache-control"]).toBe("no-store");
+      const jwt = decodeJwt(data.headers.authorization!.slice(7));
+      if (data.headers["mcp-method"] === "tools/list") {
+        const view = jwt.admetos_mcp_selection as { bits: string };
+        expect(view).toMatchObject({ v: 1, count: 2, catalog: expect.stringMatching(/^sha256:[a-f0-9]{64}$/) });
+        const names = JSON.parse(response.body).result.tools.map((t: { name: string }) => t.name);
+        exposed.push({ bits: view.bits, names });
+      } else expect(jwt.admetos_mcp_selection).toBeUndefined();
+      if (!denials && data.headers["mcp-method"] === "tools/call") {
+        const message = JSON.parse(data.body);
+        for (const copy of [
+          { ...data, body: JSON.stringify({ ...message, params: { ...message.params, arguments: { record: "other" } } }) },
+          { ...data, headers: { ...data.headers, "admetos-receipt-id": "changed" } },
+        ]) {
+          const rejected = asgi({ ...fixture, request: copy });
+          expect({ status: rejected.status, lookups: rejected.lookups, reads: rejected.reads })
+            .toEqual({ status: 401, lookups: 0, reads: 0 });
+          denials++;
+        }
+      }
+      reads += response.reads;
+      lookups += response.lookups;
+      return new Response(response.body, { status: response.status, headers: response.headers });
+    } };
+    const gateway = createGateway({
+      origin: MCP_ORIGIN, issuer: ISSUER, verify: gatewayTokenVerifier({ issuer: ISSUER, jwks: createLocalJWKSet(jwks) }),
+      accounts: httpAccounts({ issuer: ISSUER, clientId: client.clientId, clientSecret: client.clientSecret!,
+        fetch: local, requireAccessVersion: true }),
+      routes: productRoutes(MCP_REVIEWED_ROUTES, { MCP_PRODUCT_NOTES: service }, staged.candidate),
+      metadataCache: "credential", enterprise: true, policy: memoryPolicy(), operations: memoryOperations(),
+      resolve: async () => { throw Error("No public resolution in the cross-language test"); },
+      fetch: async () => { throw Error("No network in the cross-language test"); }, log: () => {},
+    });
+    const machine = (await mintAgentToken({
+      issuer: ISSUER, clientId: govern.clientId, clientSecret: govern.clientSecret!,
+      org: "acme", agent, resource: MCP_AUDIENCE, fetch: local,
+    })).access_token;
+    const form = new URLSearchParams({ name: "Read one note", org: "acme", days: "1", selection: "inherit", scope: "context:read" });
+    const minted = await acme.owner.browser.fetch("/mcp-keys", {
+      method: "POST", headers: { origin: ISSUER, "content-type": "application/x-www-form-urlencoded" }, body: form.toString(),
+    });
+    const html = await minted.text();
+    const person = /value="(amk_[A-Za-z0-9]+)"/.exec(html)?.[1];
+    const keyId = /target=key%3A([A-Za-z0-9_-]+)/.exec(html)?.[1];
+    if (!person || !keyId) throw Error("Missing local key");
+    async function rpc(token: string, method: string, params: Json) {
+      const response = await gateway.fetch(new Request(MCP_ORIGIN + "/acme/all", {
+        method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      }));
+      expect(response.status).toBe(200);
+      const msg = await response.json() as { result: { tools: { name: string }[]; isError?: boolean; structuredContent?: Json }; error?: unknown };
+      expect(msg.error).toBeUndefined();
+      return msg.result;
+    }
+    const name = nativeMcpName("notes", "note.get")!;
+    const read = (token: string, record: string) =>
+      rpc(token, "tools/call", { name, arguments: { record, hint: 0.00125 } });
+    for (const [token, kind] of [[person, "person"], [machine, "agent"]] as const) {
+      const names = (await rpc(token, "tools/list", {})).tools.map(t => t.name);
+      expect(names).toContain(name);
+      expect(names.includes("notes_owner_view")).toBe(kind === "person");
+      const result = await read(token, "visible");
+      expect(result.isError).not.toBe(true);
+      expect(JSON.stringify(result)).toContain("Sample · 旅行");
+      expect(JSON.stringify(result)).toContain(kind);
+      expect((await read(token, "denied")).isError).toBe(true);
+    }
+    // Both declarations use context:read. Restrict the same live owner
+    // key further, without changing roles, scope or agent eligibility.
+    const target = "key:" + keyId;
+    const path = "/mcp-permissions?org=acme&target=" + encodeURIComponent(target);
+    const page = await (await acme.owner.browser.fetch(path)).text();
+    const binding = /name="binding\.notes" value="(sha256:[a-f0-9]{64})"/.exec(page)?.[1];
+    if (!binding) throw Error("Missing permission binding");
+    const saved = await acme.owner.browser.fetch("/mcp-permissions", {
+      method: "POST", headers: { origin: ISSUER, "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ org: "acme", target, preset: "custom", revision: "0",
+        "binding.notes": binding, tool: "notes_note.get", scope: "notes/context:read" }).toString(),
+    });
+    expect(saved.status).toBe(200);
+    const revised = (await rpc(person, "tools/list", {})).tools.map(t => t.name);
+    expect(revised).toContain(name);
+    expect(revised).not.toContain("notes_owner_view");
+    // Inspect the product reply before gateway filtering.
+    expect(exposed).toEqual([
+      { bits: "Aw", names: ["note.get", "owner_view"] },
+      { bits: "AQ", names: ["note.get"] },
+      { bits: "AQ", names: ["note.get"] },
+    ]);
+    fixture.current = false;
+    expect((await read(person, "visible")).isError).toBe(true);
+    expect(reads).toBe(2);
+    expect(denials).toBe(2);
+    expect(lookups).toBeGreaterThanOrEqual(7);
+    if (process.env.MCP_EVIDENCE === "1") console.log("MCP_PYTHON " + JSON.stringify({
+      reads, lookups, signedLists: exposed.length, vectors: vectors.length, bindingDenials: denials, recordDenials: 2, revocations: 1, protocol, approved: false,
+    }));
+  } finally {
+    env.sqlite.close();
+  }
+}, 60_000);

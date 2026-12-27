@@ -4,17 +4,20 @@ import { deleteSessionCookie, setSessionCookie } from "better-auth/cookies";
 import { revokeUnprovenAccountAccess } from "better-auth/db";
 import type { GenericEndpointContext } from "better-auth";
 import { generateRandomString } from "better-auth/crypto";
+import { mcpConsentGrant, reviewedConsentAdapter, sameConsentWorkspace } from "./mcp-consent.js";
 import { clientAppMetadata } from "./apps.js";
 import { emailOTP, haveIBeenPwned, jwt, organization, signJWT, twoFactor, type JwtOptions } from "better-auth/plugins";
 import { z } from "zod";
 import { oauthProvider, type OAuthClaimExtensionInput } from "@better-auth/oauth-provider";
 import type { Dialect } from "kysely";
-import { createLocalJWKSet, type JSONWebKeySet, type JWTVerifyGetKey } from "jose";
+import type { JSONWebKeySet } from "jose";
 import {
   AGENT_LAYER_APP,
   AGENT_TOKEN_GRANT,
   MCP_AUDIENCE,
   MCP_CLIENT_SCOPES,
+  MCP_DPOP_AGE_SECONDS,
+  MCP_DPOP_ALGORITHMS,
   MCP_GATEWAY_APP,
   POLICY_SCOPE,
   SCOPES,
@@ -27,7 +30,7 @@ import {
 import { consoleBusClaims } from "./activity.js";
 import { messagingLifecycleClaims, messagingManageClaims } from "./messaging.js";
 import { agentTokenGrant } from "./agents.js";
-import { tokenExchangeGrant } from "./mcp.js";
+import { mcpSubjectResolver, tokenExchangeGrant } from "./mcp.js";
 import { accessKeyCheck, accessKeyGrant } from "./access-keys.js";
 import { clientMetadataDiscovery, defaultClientMetadataFetcher, type ClientMetadataFetcher } from "./cimd.js";
 import { deliverBackchannelLogout, deliverBackchannelLogouts, recordSessionClient, type LogoutDelivery, defaultLogoutDelivery } from "./backchannel.js";
@@ -47,6 +50,9 @@ import { deleteOrgTeams, teamsOfMember } from "./teams.js";
 import { bumpMembershipVersion, createSecurity, currentMembershipVersion, memberRoleOf, recordMemberGone, recordRoleChanged, type Security } from "./security.js";
 
 export interface AuthEnv {
+  MCP_KEY_RECHECK?: "compare" | "read";
+  /** Recompare one public key inside the live MCP subject read. */
+  MCP_PUBLIC_RECHECK?: "compare" | "read";
   /** Public issuer URL, e.g. https://accounts.admetos.org. Also the base URL. */
   ISSUER: string;
   /** Cookie/state signing and key encryption secret. Secret binding, never a var. */
@@ -165,7 +171,7 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
   const security: Security = createSecurity(dialect);
   // The provider's options, read back by its own client discovery when it registers a client (cimd.ts).
   let providerOptions!: Parameters<typeof oauthProvider>[0];
-  const keyCheck = accessKeyCheck(security.db, async () => (await auth.$context).adapter as unknown as Db);
+  const keyCheck = accessKeyCheck(security.db);
   // A role change's previous role, from the plugin's hook to the after hook that knows who changed it.
   const previousRoles = new Map<string, string>();
   // A deleted workspace, from the plugin's hook (which still sees it) to the after hook.
@@ -181,7 +187,8 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
   // Hooks need the auth context, which only exists once betterAuth() returns.
   const adapter = async (): Promise<Db> => (await auth.$context).adapter;
   // This issuer's own keys, for checking a token presented back to it (the MCP gateway's exchange, mcp.ts).
-  const localJwks = async (): Promise<JWTVerifyGetKey> => createLocalJWKSet((await auth.api.getJwks()) as unknown as JSONWebKeySet);
+  const localJwks = async (): Promise<JSONWebKeySet> => (await auth.api.getJwks()) as unknown as JSONWebKeySet;
+  const presentMcp = mcpSubjectResolver(env.ISSUER, localJwks, security.db, keyCheck, env.MCP_PUBLIC_RECHECK === "compare");
 
   /** org claim for the token's consent reference (the org chosen at authorize). */
   async function orgClaimFor(input: OAuthClaimExtensionInput) {
@@ -209,6 +216,13 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
     id: "admetos",
     hooks: {
       before: [
+        {
+          matcher: (ctx) => ctx.path === "/oauth2/consent",
+          handler: createAuthMiddleware(async (ctx) => {
+            const adapter = reviewedConsentAdapter(security.db, ctx.context.adapter);
+            if (adapter) return { context: { context: { adapter } } };
+          }),
+        },
         {
           // Revoking a consent over JSON: remember which grant it was, for the after hook.
           matcher: (ctx) => ctx.path === "/oauth2/delete-consent",
@@ -477,6 +491,7 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
           subscribes: { type: "string[]", required: false },
           // The manifest's tool declarations granted at install, as JSON (ADR 0026); null on rows from before pins were recorded.
           tools: { type: "string", required: false },
+          mcpGrant: { type: "string", required: false },
         },
         indexes: [{ fields: ["organizationId", "appId"], unique: true }],
       },
@@ -650,6 +665,9 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
           shouldRedirect: ({ user }) => (!user.emailVerified ? PAGES.verify : !user.name?.trim() ? PAGES.name : false),
         },
         storeTokens: { hash: (token) => storedTokenHash(token) },
+        // The provider exposes one proof profile for the whole issuer.
+        // Ordinary Bearer clients do not send proof headers.
+        dpop: { signingAlgorithms: [...MCP_DPOP_ALGORITHMS], proofMaxAgeSeconds: MCP_DPOP_AGE_SECONDS },
         codeExpiresIn: 300,
         accessTokenExpiresIn: 900,
         // The longest-lived signed token; a rotated-out key stays published this long (keys.ts).
@@ -659,8 +677,8 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
         // refresh would issue no new one) plus the scopes an installation can grant; never profile,
         // email or org:admin. The exchange narrows to one app's grant (mcp.ts).
         resources: [{ identifier: MCP_AUDIENCE, name: "Admetos MCP", allowedScopes: [...MCP_CLIENT_SCOPES] }],
-        // MCP clients register themselves (RFC 7591), through app.ts, which keeps only a name and
-        // redirect URIs. Whatever they ask, such a client is public, holds MCP_CLIENT_SCOPES, and is
+        // MCP clients register themselves (RFC 7591), through app.ts, which keeps the name,
+        // redirect URIs and optional sender-proof requirement. Whatever they ask, such a client is public, holds MCP_CLIENT_SCOPES, and is
         // linked to the gateway's audience alone; it is never first party, so consent is always shown.
         allowDynamicClientRegistration: true,
         allowUnauthenticatedClientRegistration: true,
@@ -688,6 +706,9 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
           consentReferenceId: async ({ user, session }) => {
             const orgId = await chosenOrg(await adapter(), session, user.id);
             if (!orgId) throw new APIError("BAD_REQUEST", { error: "invalid_request", error_description: "no organization selected" });
+            if (!sameConsentWorkspace(user.id, session.id, orgId)) {
+              throw new APIError("BAD_REQUEST", { error: "invalid_request", error_description: "The active workspace changed. Start again." });
+            }
             return orgId;
           },
         },
@@ -699,13 +720,9 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
             grants: {
               [AGENT_TOKEN_GRANT]: agentTokenGrant(jwtOptions),
               // The MCP gateway trades a gateway token for one app's (mcp.ts, ADR 0012).
-              [TOKEN_EXCHANGE_GRANT]: tokenExchangeGrant(jwtOptions, localJwks, security.audit, async (orgId, userId) => {
-                const membershipVersion = await currentMembershipVersion(security.db, orgId, userId);
-                const teams = await teamsOfMember(security.db, orgId, userId);
-                return { ...(membershipVersion === undefined ? {} : { membershipVersion }), teams };
-              }, keyCheck),
+              [TOKEN_EXCHANGE_GRANT]: tokenExchangeGrant(jwtOptions, presentMcp, security.audit),
               // ...and trades a person's MCP access key for a gateway token (access-keys.ts, ADR 0059).
-              [MCP_ACCESS_KEY_GRANT]: accessKeyGrant(jwtOptions, security.db, security.audit),
+              [MCP_ACCESS_KEY_GRANT]: accessKeyGrant(jwtOptions, security.db, security.audit, Date.now, env.MCP_KEY_RECHECK === "compare"),
             },
             claims: {
               accessToken: async (input) => {
@@ -721,6 +738,19 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
                   if (app === AGENT_LAYER_APP && input.scopes.length === 1 && input.scopes[0] === SPECIALISTS_SCOPE) return { app };
                   const org = await machineOrgClaim(input.ctx.context.adapter, input.ctx.body, input.client, input.scopes);
                   return { org, app };
+                }
+                if (!app && input.resources?.includes(MCP_AUDIENCE)) {
+                  const refreshing = input.grantType === "refresh_token";
+                  const credential = refreshing ? input.ctx.body?.refresh_token : input.ctx.body?.code;
+                  const grant = input.user && input.referenceId && typeof credential === "string" && credential &&
+                    (refreshing || input.grantType === "authorization_code") && await mcpConsentGrant(
+                      security.db, input.user.id, input.referenceId, input.client.clientId, input.scopes, refreshing,
+                      await storedTokenHash(credential),
+                    );
+                  if (!grant) {
+                    throw new APIError("BAD_REQUEST", { error: "invalid_grant", error_description: "MCP consent changed. Authorize again." });
+                  }
+                  return { ...(await orgClaimFor(input)), ...grant };
                 }
                 return { ...(await orgClaimFor(input)), ...(app ? { app } : {}) };
               },
@@ -830,7 +860,7 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
     await deliverBackchannelLogouts({ context } as unknown as GenericEndpointContext, jwtOptions, sessions, deliver);
   }
 
-  return Object.assign(auth, { security, endSessions, accessKeyCheck: keyCheck });
+  return Object.assign(auth, { security, endSessions, accessKeyCheck: keyCheck, presentMcp });
 }
 
 export type Auth = ReturnType<typeof createAuth>;
@@ -852,7 +882,7 @@ async function startTwoFactorChallenge(ctx: GenericEndpointContext, userId: stri
 }
 
 /** The org a token is for: the session's active org if the user is still in it, else their only org. */
-async function chosenOrg(db: Db, session: Record<string, unknown>, userId: string): Promise<string | undefined> {
+export async function chosenOrg(db: Db, session: Record<string, unknown>, userId: string): Promise<string | undefined> {
   const orgId = activeOrgId(session);
   if (orgId && (await findOrgClaim(db, orgId, userId))) return orgId;
   return soleOrgId(db, userId);

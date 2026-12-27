@@ -1,0 +1,23 @@
+[build-system]
+requires = ["flit_core>=3.12,<4"]
+build-backend = "flit_core.buildapi"
+
+[project]
+name = "admetos-mcp"
+version = "0.9.0rc1"
+description = "Admetos stateless MCP product adapter for reviewed Python reads"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+dependencies = [
+  "PyJWT[crypto]>=2.13,<3",
+  "cryptography>=46,<51",
+  "pydantic>=2.12,<3",
+  "rfc8785>=0.1.4,<0.2",
+]
+
+[project.urls]
+Source = "https://github.com/mosnin/Admetos/tree/main/platform/integrations/mcp/python"
+
+[tool.flit.module]
+name = "admetos_mcp"

@@ -2,6 +2,8 @@ node_modules/
 .wrangler/
 .dev.vars
 dist/
+integrations/mcp/discovery.candidate.json
+apps/mcp/definitions.candidate.json
 
 # Accounts skin: built from a licensed theme in a private repository, copied in at deploy.
 apps/accounts/public/assets/skin/

@@ -1,4 +1,6 @@
-import { RECEIPT_ID_HEADER, ReceiptId } from "@admetos/contracts";
+import { createGatewayClient } from "@admetos/sdk/mcp-client";
+import { record } from "@admetos/sdk/mcp-wire";
+import { IDEMPOTENCY_META, UNTRUSTED_INPUT_META, mcpDigest } from "@admetos/contracts";
 import type { AnswerType } from "./core/questionnaire.js";
 
 /**
@@ -92,28 +94,28 @@ export function sanitizeDrafts(raw: unknown, itemIds: ReadonlySet<string>): Draf
 export function gatewayDrafter(opts: { endpoint(org: string): string; tool: string; agentToken(org: string): Promise<string>; fetch: typeof fetch }): Drafter {
   return {
     async draft(req) {
-      let res: Response;
+      let reply;
       try {
-        res = await opts.fetch(opts.endpoint(req.org), {
-          method: "POST",
-          headers: { authorization: `Bearer ${await opts.agentToken(req.org)}`, "content-type": "application/json", accept: "application/json" },
-          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: opts.tool, arguments: { reviewId: req.reviewId, questions: req.questions, library: req.library } } }),
-          redirect: "manual",
-          signal: AbortSignal.timeout(60_000),
+        const client = createGatewayClient({ url: opts.endpoint(req.org), fetch: opts.fetch, client: { name: "admetos-candor", version: "1" } });
+        const args = { reviewId: req.reviewId, questions: req.questions, library: req.library };
+        reply = await client.request({
+          token: await opts.agentToken(req.org), signal: AbortSignal.timeout(60_000), id: 1, method: "tools/call",
+          params: { name: opts.tool, arguments: args, _meta: {
+            // One intent per review input. A retry must not bill twice.
+            [IDEMPOTENCY_META]: await mcpDigest(["candor.draft/v1", req.org, opts.tool, args]),
+            [UNTRUSTED_INPUT_META]: { since: new Date().toISOString(), app: "candor", tool: "review_get" },
+          } },
         });
       } catch {
         return { ok: false, code: "unavailable", message: "the drafting agent did not answer" };
       }
-      if (res.status === 401 || res.status === 403) return { ok: false, code: "refused", message: "the gateway refused the drafting agent" };
-      if (!res.ok) return { ok: false, code: "unavailable", message: `the gateway answered ${res.status}` };
-      const body = (await res.json().catch(() => null)) as { result?: { isError?: boolean; structuredContent?: { drafts?: unknown; status?: string } } } | null;
-      const result = body?.result;
+      if (reply.status === 401 || reply.status === 403 || reply.error) return { ok: false, code: "refused", message: "the gateway refused the drafting agent" };
+      const result = reply.result;
       if (!result) return { ok: false, code: "unavailable", message: "the gateway's answer was not a tool result" };
-      // Govern held or refused the call: nothing was drafted.
-      if (result.isError || result.structuredContent?.status === "pending_approval") return { ok: false, code: "refused", message: "the workspace's policy did not let the drafting agent run" };
-      const receipt = res.headers.get(RECEIPT_ID_HEADER);
+      const content = record(result.structuredContent) ? result.structuredContent : undefined;
+      if (result.isError || content?.status === "pending_approval") return { ok: false, code: "refused", message: "the workspace's policy did not let the drafting agent run" };
       const ids = new Set(req.questions.map((q) => q.itemId));
-      return { ok: true, drafts: sanitizeDrafts(result.structuredContent?.drafts, ids), receipt: receipt && ReceiptId.safeParse(receipt).success ? receipt : null };
+      return { ok: true, drafts: sanitizeDrafts(content?.drafts, ids), receipt: reply.receipt ?? null };
     },
   };
 }

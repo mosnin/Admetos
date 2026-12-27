@@ -1,5 +1,5 @@
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair, type JWK, type JWTVerifyGetKey } from "jose";
-import { ADMETOS_ISSUER, AGENT_ROLE, agentSubject, type OrgClaim } from "@admetos/contracts";
+import { ADMETOS_ISSUER, AGENT_ROLE, agentSubject, type OrgClaim, type McpListSelection, type McpPermit } from "@admetos/contracts";
 
 /**
  * A local stand-in for Admetos Accounts. Apps use it in their own tests so
@@ -29,10 +29,19 @@ export interface MockIssuer {
    * An agent token (ADR 0011) as Accounts mints one when Govern asks: `sub` = `agent:<id>`, `org.role` = `agent`.
    * `org` is the workspace, as `TEST_ORG` with that id (default `TEST_ORG`).
    */
-  agentToken(opts: { audience: string; scope?: string; agent?: { id: string; name: string }; org?: string; expiresIn?: string | number }): Promise<string>;
+  agentToken(opts: { audience: string; listing?: ListPermit; selection?: McpListSelection; scope?: string; agent?: { id: string; name: string }; org?: string; expiresIn?: string | number }): Promise<string>;
+}
+
+type ListPermit = Extract<McpPermit, { purpose: "list" }>;
+function listingClaims(permit: ListPermit | undefined, selection?: McpListSelection) {
+  if (!permit) return {};
+  if (permit.purpose !== "list") throw new TypeError("Discovery grants only");
+  return { admetos_mcp: permit, ...(selection ? { admetos_mcp_selection: selection } : {}) };
 }
 
 export interface AccessTokenOptions {
+  listing?: ListPermit;
+  selection?: McpListSelection;
   audience: string;
   clientId?: string;
   sub?: string;
@@ -79,6 +88,7 @@ export async function mockIssuer(issuer = ADMETOS_ISSUER): Promise<MockIssuer> {
       const retire = o.kid === RETIRING_KID;
       if (o.kid !== undefined && o.kid !== "conformance" && !retire) throw new Error(`the mock issuer has no key ${o.kid}`);
       const payload: Record<string, unknown> = {
+        ...listingClaims(o.listing, o.selection),
         client_id: o.clientId ?? o.audience,
         scope: o.scope ?? "openid profile email",
       };
@@ -97,7 +107,7 @@ export async function mockIssuer(issuer = ADMETOS_ISSUER): Promise<MockIssuer> {
     async agentToken(o) {
       const agent = o.agent ?? TEST_AGENT;
       const org = o.org === undefined || o.org === TEST_ORG.id ? { ...TEST_ORG, role: AGENT_ROLE } : orgClaim(o.org, AGENT_ROLE);
-      return new SignJWT({ client_id: "govern", app: "govern", scope: o.scope ?? "org:read", org, agent })
+      return new SignJWT({ ...listingClaims(o.listing, o.selection), client_id: "govern", app: "govern", scope: o.scope ?? "org:read", org, agent })
         .setProtectedHeader({ alg: "ES256", kid: "conformance", typ: "at+jwt" })
         .setIssuer(issuer)
         .setSubject(agentSubject(agent.id))

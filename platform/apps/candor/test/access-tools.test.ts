@@ -50,9 +50,9 @@ describe("the registry", () => {
     const by = new Map(toolDeclarations().map((d) => [d.name, d]));
     const has = (t: string) => by.has(t);
     // The reviewer's reason is outside text.
-    expect(by.get("access_requests_list")).toEqual({ name: "access_requests_list", effect: "read", output: "untrusted" });
-    expect(by.get("disclosures_list")).toEqual({ name: "disclosures_list", effect: "read", output: "trusted" });
-    expect(by.get("disclosure_log_verify")).toEqual({ name: "disclosure_log_verify", effect: "read", output: "trusted" });
+    expect(by.get("access_requests_list")).toEqual({ name: "access_requests_list", access: { scopes: ["drive:app"], principals: ["agent", "person"] }, effect: "read", output: "untrusted" });
+    expect(by.get("disclosures_list")).toEqual({ name: "disclosures_list", access: { scopes: ["drive:app"], principals: ["agent", "person"] }, effect: "read", output: "trusted" });
+    expect(by.get("disclosure_log_verify")).toEqual({ name: "disclosure_log_verify", access: { scopes: ["drive:app"], principals: ["agent", "person"] }, effect: "read", output: "trusted" });
     // Revoking narrows: a write the floor lets through; access again is a person's grant, so the undo is manual.
     expect(by.get("access_revoke")).toMatchObject({ effect: "write", target: { argument: "accessRequest" }, compensation: "manual" });
     expect(by.get("access_revoke")!.irreversible).toBeUndefined();

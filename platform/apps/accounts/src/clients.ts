@@ -145,7 +145,7 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
       firstParty: manifest.publisher.firstParty,
       ...(bcl ? { backchannelLogoutUri: bcl } : {}),
       ...(agentScopes?.length ? { agentScopes } : {}),
-      ...(manifest.mcp ? { mcpUrl: manifest.mcp.url } : {}),
+      ...(manifest.mcp ? { mcpUrl: manifest.mcp.url, mcpProtocolVersion: manifest.mcp.protocolVersion } : {}),
       ...(manifest.mcp?.tools.length ? { mcpTools: manifest.mcp.tools } : {}),
       ...(manifest.objects.length ? { objects: manifest.objects } : {}),
       ...(manifest.opens.length ? { opens: manifest.opens } : {}),
@@ -446,5 +446,5 @@ export async function installFirstPartyApp(
   if (!app.firstParty) throw new InstallRefused("only first-party apps are installed by an operator; an org admin installs the rest");
   const org = await findOrg(db, input.org);
   if (!org) throw new InstallRefused(`unknown organization ${input.org}`);
-  return install(db, { orgId: org.id, appId: app.appId, declared: app.scopes, subscribes: app.subscribes, tools: app.mcpTools ?? [], by: session!.user.id });
+  return install(db, { orgId: org.id, appId: app.appId, declared: app.scopes, subscribes: app.subscribes, tools: app.mcpTools ?? [], mcpUrl: app.mcpUrl, mcpProtocolVersion: app.mcpProtocolVersion, agentScopes: app.agentScopes, by: session!.user.id });
 }

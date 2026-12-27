@@ -107,6 +107,9 @@ export function metadataFromDocument(raw: unknown, clientId: string): Record<str
   for (const field of Object.keys(doc)) if (isForbiddenCimdClientMetadataField(field)) return `the client metadata document may not set ${field}`;
   const method = doc.token_endpoint_auth_method;
   if (method !== undefined && method !== "none") return "a client metadata document's client is public: token_endpoint_auth_method must be none";
+  if ("dpop_bound_access_tokens" in doc && typeof doc.dpop_bound_access_tokens !== "boolean") {
+    return "dpop_bound_access_tokens must be a boolean";
+  }
   const uris = doc.redirect_uris;
   if (!Array.isArray(uris) || !uris.length || uris.length > 10 || !uris.every((u) => typeof u === "string" && u.length <= 2048)) {
     return "redirect_uris must list 1 to 10 URIs";
@@ -115,6 +118,7 @@ export function metadataFromDocument(raw: unknown, clientId: string): Record<str
   return {
     client_id: clientId,
     client_name: name || new URL(clientId).hostname,
+    ...(doc.dpop_bound_access_tokens === true ? { dpop_bound_access_tokens: true } : {}),
     redirect_uris: uris,
     token_endpoint_auth_method: "none",
     grant_types: ["authorization_code", "refresh_token"],
@@ -176,6 +180,9 @@ export function clientMetadataDiscovery(db: Sql, fetcher: ClientMetadataFetcher,
       }
       const metadata = metadataFromDocument(parsed, clientId);
       if (typeof metadata === "string") throw refused(metadata);
+      if (existing?.dpopBoundAccessTokens && metadata.dpop_bound_access_tokens !== true) {
+        throw refused("a metadata document cannot remove required sender proofs");
+      }
       const result = await registerClientMetadataDocument(ctx, options(), {
         metadata: metadata as unknown as Parameters<typeof registerClientMetadataDocument>[2]["metadata"],
         clientId,

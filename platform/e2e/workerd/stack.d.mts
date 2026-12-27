@@ -1,0 +1,30 @@
+import type { PolicyDecision, PolicyRequest } from "@admetos/contracts";
+import type { setup } from "@admetos/accounts/test/helpers.js";
+
+export declare const apps: readonly string[];
+export declare function start(input: {
+  bundles: string;
+  compare?: "keys" | "public";
+  sqlite: Awaited<ReturnType<typeof setup>>["sqlite"];
+  issuer: { BETTER_AUTH_SECRET: string };
+  gateway: { MCP_CLIENT_ID: string; MCP_CLIENT_SECRET: string };
+  decide(token: string, request: PolicyRequest): Promise<PolicyDecision | undefined>;
+}): Promise<{
+  db(name: string): Promise<D1Database>;
+  send(name: string, url: string, options?: RequestInit): Promise<Response>;
+  keyIssuer(mode: "read" | "compare"): Promise<typeof fetch>;
+  privateIssuer(mode: "read" | "compare"): Promise<typeof fetch>;
+  replica: typeof fetch;
+  unexpected: string[];
+  health(): Promise<{
+    clean: boolean;
+    quality: { records: number; requestRecords: number; eventRecords: number };
+    operations: Array<{
+      operation: string; requests: number; serverFailures: number; clientErrors: number;
+      toolErrors: number; rpcErrors: number; directoryPages: number; partialPages: number;
+      outcomes: Record<string, number>; principals: Record<string, number>;
+    }>;
+    events: Record<string, number>;
+  }>;
+  dispose(): Promise<void>;
+}>;

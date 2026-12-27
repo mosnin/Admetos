@@ -41,6 +41,8 @@ jobs:
         run: |
           npm install --global playwright@1.63.0
           npx --yes playwright@1.63.0 install --with-deps chromium
+      - name: Verify OAuth consent, permissions and offline plugin downloads in Chromium
+        run: pnpm mcp:check:browser
       - name: Start Drive's fixture preview
         run: |
           (cd apps/web && pnpm icons && nohup npx vite --port 5173 --strictPort > "$RUNNER_TEMP/vite.log" 2>&1 &)

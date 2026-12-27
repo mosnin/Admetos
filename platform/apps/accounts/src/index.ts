@@ -1,3 +1,4 @@
+import { gatewayRequest } from "./mcp-gateway-binding.js";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { D1Dialect } from "kysely-d1";
 import { DRIVE_CONSUMED_EVENTS, type CallApprovalReactor, type CardsVaultService, type DriveService, type InstallationGrant, type RemovedInstallationGrant } from "@admetos/contracts";
@@ -40,6 +41,9 @@ export interface Env extends TracingEnv {
   MAIL_FROM?: string;
   /** The MCP gateway's public origin; defaults to https://mcp.admetos.org. */
   MCP_ORIGIN?: string;
+  MCP_KEY_RECHECK?: "compare" | "read";
+  /** Recompare one public key inside the live MCP subject read. */
+  MCP_PUBLIC_RECHECK?: "compare" | "read";
   /** The event bus's origin; with it the console's activity page reads the org's events. */
   EVENTS_URL?: string;
   /** How browsers listen for live activity: "ably", or empty to poll. Match the bus's realtime provider. */
@@ -113,7 +117,7 @@ function busFor(env: Env, auth: Auth): BusPublisher | undefined {
   });
 }
 
-let cached: { db: D1Database; app: Hono; auth: Auth; bus: BusPublisher | undefined } | undefined;
+let cached: { db: D1Database; recheck?: Env["MCP_KEY_RECHECK"]; publicRecheck?: Env["MCP_PUBLIC_RECHECK"]; app: Hono; auth: Auth; bus: BusPublisher | undefined } | undefined;
 
 /** One auth instance per isolate and database binding. */
 function appFor(env: Env): Hono {
@@ -121,7 +125,7 @@ function appFor(env: Env): Hono {
 }
 
 function instanceFor(env: Env): { app: Hono; auth: Auth; bus: BusPublisher | undefined } {
-  if (cached?.db !== env.DB) {
+  if (cached?.db !== env.DB || cached.recheck !== env.MCP_KEY_RECHECK || cached.publicRecheck !== env.MCP_PUBLIC_RECHECK) {
     const mailer = mailerFromEnv(env);
     const activity = activityFor(env);
     const auth = createAuth(env, { dialect: new D1Dialect({ database: env.DB }), mailer });
@@ -132,6 +136,8 @@ function instanceFor(env: Env): { app: Hono; auth: Auth; bus: BusPublisher | und
     if (!human && (env.TURNSTILE_SITE_KEY?.trim() || env.TURNSTILE_SECRET_KEY?.trim())) log.warn("turnstile is off: set both TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY");
     cached = {
       db: env.DB,
+      recheck: env.MCP_KEY_RECHECK,
+      publicRecheck: env.MCP_PUBLIC_RECHECK,
       auth,
       bus,
       app: createApp(auth, env.ISSUER, {
@@ -210,6 +216,17 @@ export class ApprovalNotices extends WorkerEntrypoint<Env> implements CallApprov
 }
 
 const handle = withTrace("accounts", (request: Request, env: Env, ctx: ExecutionContext) => appFor(env).fetch(request, env, ctx));
+
+/** Private to the global MCP Worker. Never attach a public route.
+ * This entrypoint accepts only issuer keys, exchanges and delegated
+ * directory lookups. The public listener accepts no delegated assertion. */
+export class McpIssuer extends WorkerEntrypoint<Env> {
+  async fetch(request: Request) {
+    tracingFromEnv(this.env);
+    return gatewayRequest(request, this.env.ISSUER, () =>
+      withQueryMeter(() => handle(request, this.env, this.ctx)));
+  }
+}
 
 export default {
   // Each request is also a span when OTEL_EXPORTER_OTLP_ENDPOINT is set (ADR 0029); withTrace sends

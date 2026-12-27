@@ -33,12 +33,12 @@ const SMALL: GatewayLimits = {
   unauthenticated: 2,
 };
 
-function world(opts: { limits?: GatewayLimits; limiter?: RateLimiter } = {}) {
+function world(opts: { enterprise?: boolean; limits?: GatewayLimits; limiter?: RateLimiter } = {}) {
   let clock = 1_800_000_000_000;
   const logs: Record<string, unknown>[] = [];
   const lines: string[] = [];
   const gateway = createGateway({
-    origin: ORIGIN,
+    origin: ORIGIN, enterprise: opts.enterprise,
     issuer: "https://accounts.admetos.org",
     verify: async (token) => {
       const c = CALLERS[token];
@@ -215,6 +215,16 @@ describe("when the limiter fails", () => {
     expect(r.retryAfter).toBe("5");
     expect(r.json).toMatchObject({ jsonrpc: "2.0", id: null, error: { code: -32603 } });
     expect(w.logs.at(-1)).toEqual({ event: "mcp.ratelimit_unavailable", class: "unauthenticated", failed: "closed", reason: "rate limiter timed out" });
+  });
+
+  it("refuses verified calls and discovery in enterprise mode during an outage", async () => {
+    const w = world({ limiter: broken, enterprise: true });
+    for (const method of ["initialize", "tools/list", "tools/call"]) {
+      const r = await w.send("tok-ada", method, { name: "admetos_search" });
+      expect(r.status).toBe(503);
+      expect(r.retryAfter).toBe("5");
+      expect(w.logs.at(-1)).toMatchObject({ event: "mcp.ratelimit_unavailable", failed: "closed" });
+    }
   });
 
   it("fails open for verified callers, with one log line", async () => {

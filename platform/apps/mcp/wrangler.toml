@@ -8,6 +8,23 @@ compatibility_flags = ["nodejs_compat", "fetch_redirect_error"]
 # custom domain mcp.admetos.org when cutting over; it is not a brand apex, so
 # the edge router does not front it.
 [vars]
+# Development requires an explicit local override. Production requires all durable bindings.
+MCP_PROFILE = "enterprise"
+# Set off during mixed-version rollouts to keep individually bound exchanges.
+MCP_BATCH_DISCOVERY = "on"
+# Same verified key and reviewed grant can reuse descriptions for up to
+# 30 seconds. Use "token" for exact JWT partitioning or "off" for no reuse.
+MCP_METADATA_CACHE = "credential"
+# Static, network-free MCP App for search. "compatible" also hints on
+# initialize-era clients. Use "supported" for explicit negotiation only,
+# "chatgpt" on a dedicated ChatGPT origin or "off" to omit the view.
+MCP_SEARCH_VIEW = "compatible"
+# Server-to-server by default. Add reviewed direct browser clients only,
+# e.g. '["https://console.example.org"]'. No paths, wildcards or cookies.
+MCP_BROWSER_ORIGINS = '[]'
+# Use the approved transport and URL in definitions.json. An explicit
+# subset may suspend products, never change destination or transport.
+MCP_ROUTES = "reviewed"
 ISSUER = "https://accounts.admetos.org"
 PUBLIC_ORIGIN = "https://mcp.admetos.org"
 # The event bus: admetos_object and admetos_related read the workspace graph there.
@@ -21,8 +38,7 @@ POLICY_URL = "https://govern.sh"
 
 # Secrets (set with `wrangler secret put`, never in this file):
 #   MCP_CLIENT_SECRET   the gateway's web client secret at Accounts, shown once
-#                       at registration. Without it every tools/list is empty
-#                       and every tools/call fails.
+#                       at registration. The worker rejects an incomplete configuration.
 #   POLICY_SECRET       development only (ADR 0026): a fixed bearer Govern
 #                       accepts outside production. Leave it unset in
 #                       production: the gateway then presents a service token
@@ -33,6 +49,48 @@ POLICY_URL = "https://govern.sh"
 #                        no spans are recorded or sent.
 #   OTEL_EXPORTER_OTLP_HEADERS   optional; the collector's auth, `name=value,...`
 # Var (optional): OTEL_TRACES_SAMPLER_ARG, the share of new traces recorded, 0 to 1 (default 1).
+
+# Private service bindings. Deploy the products before the gateway.
+[[services]]
+binding = "MCP_ACCOUNTS"
+service = "admetos-accounts"
+entrypoint = "McpIssuer"
+
+[[services]]
+binding = "MCP_EVENTS"
+service = "admetos-events"
+
+[[services]]
+binding = "MCP_PRODUCT_BILLING"
+service = "admetos-billing"
+
+[[services]]
+binding = "MCP_PRODUCT_CARDS"
+service = "admetos-cards"
+
+[[services]]
+binding = "MCP_PRODUCT_CANDOR"
+service = "admetos-candor"
+
+[[services]]
+binding = "MCP_PRODUCT_COLLAB"
+service = "admetos-collab"
+
+[[services]]
+binding = "MCP_PRODUCT_CONNECTIONS"
+service = "admetos-connections"
+
+[[services]]
+binding = "MCP_PRODUCT_DRIVE"
+service = "admetos-drive"
+
+[[services]]
+binding = "MCP_PRODUCT_MESSAGING"
+service = "admetos-messaging"
+
+[[services]]
+binding = "MCP_PRODUCT_RESEARCH"
+service = "admetos-research"
 
 # Rate limits (ADR 0023): the counters live in a Durable Object per org (and per
 # unauthenticated address), so every isolate shares them. RATE_LIMITS, a var,
@@ -62,6 +120,17 @@ class_name = "TaintLabelStore"
 name = "JOURNAL"
 class_name = "JournalEntryStore"
 
+# A command guard per workspace, principal, product, tool and operation key.
+[[durable_objects.bindings]]
+name = "OPERATIONS"
+class_name = "OperationStore"
+
+# Replay reservations for DPoP-bound requests. Share this namespace
+# between every gateway instance that serves this public origin.
+[[durable_objects.bindings]]
+name = "MCP_PROOFS"
+class_name = "McpProofStore"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RateLimitCounter"]
@@ -77,6 +146,14 @@ new_sqlite_classes = ["TaintLabelStore"]
 [[migrations]]
 tag = "v4"
 new_sqlite_classes = ["JournalEntryStore"]
+
+[[migrations]]
+tag = "v5"
+new_sqlite_classes = ["OperationStore"]
+
+[[migrations]]
+tag = "v6"
+new_sqlite_classes = ["McpProofStore"]
 
 # The autonomy meters (src/autonomy.ts, specs/mcp-gateway.md "Autonomy meters"):
 # agents' calls, the decisions they got and what they reached, per org per day.

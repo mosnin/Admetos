@@ -1,3 +1,5 @@
+import { MCP_GRAPH_BRIEF } from "@admetos/contracts";
+
 /**
  * `admetos_brief` (ADR 0067): everything the workspace knows about one record,
  * in one answer small enough to put in front of a model. Pure: the gateway
@@ -45,8 +47,8 @@ export interface Brief {
 /** The brief's ceiling in JSON characters: about four thousand tokens. */
 export const MAX_BRIEF_CHARS = 16_000;
 /** Depth of the neighbourhood a brief reads, and the most nodes it asks for. */
-export const BRIEF_DEPTH = 2;
-export const BRIEF_NODES = 60;
+export const BRIEF_DEPTH = MCP_GRAPH_BRIEF.depth;
+export const BRIEF_NODES = MCP_GRAPH_BRIEF.limit;
 
 /**
  * Shape a node and its neighbourhood into a brief no longer than `max`

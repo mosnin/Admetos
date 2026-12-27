@@ -1,7 +1,7 @@
 {
   "annotations": {
     "admetos_approval": {
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": true,
       "openWorldHint": true,
       "readOnlyHint": false,
@@ -42,6 +42,13 @@
       "readOnlyHint": true,
       "title": "Open a record"
     },
+    "admetos_read": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": true,
+      "title": "Read from a product"
+    },
     "admetos_related": {
       "destructiveHint": false,
       "idempotentHint": true,
@@ -63,13 +70,26 @@
       "readOnlyHint": false,
       "title": "Take a call back"
     },
-    "operate_create_task": null,
-    "operate_list_tasks": null
+    "operate_create_task": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false
+    },
+    "operate_list_tasks": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": true
+    }
   },
   "capabilities": {
-    "tools": {
-      "listChanged": false
-    }
+    "extensions": {
+      "io.modelcontextprotocol/skills": {}
+    },
+    "prompts": {},
+    "resources": {},
+    "tools": {}
   },
   "initInfo": {
     "clientCapabilities": {
@@ -81,38 +101,103 @@
         }
       }
     },
-    "protocolVersion": "2025-11-25",
+    "protocolVersion": "2026-07-28",
     "serverCapabilities": {
-      "tools": {
-        "listChanged": false
-      }
+      "extensions": {
+        "io.modelcontextprotocol/skills": {}
+      },
+      "prompts": {},
+      "resources": {},
+      "tools": {}
     },
     "serverVersion": {
       "name": "admetos",
       "title": "Admetos",
-      "version": "0.1.0"
+      "version": "0.2.0"
     },
     "transport": "streamable-http"
   },
   "instructions": {
-    "length": 781,
-    "sha256": "1f67ec406db66818be6e023435b2e7fa6b155e2bebbc77349b9275979b48fc0b"
+    "length": 930,
+    "sha256": "9dca057751742438c1af69adfb231604671e931c101b8fa3813b74efde7565b6"
   },
   "kind": "server-snapshot",
-  "prompts": [],
-  "resourceTemplates": [],
+  "prompts": [
+    {
+      "arguments": [],
+      "description": "Show the products visible to this connection without opening any records.",
+      "name": "admetos-inventory"
+    },
+    {
+      "arguments": [],
+      "description": "Find suitable tools and check permissions, dependencies and costs before acting.",
+      "name": "admetos-plan"
+    },
+    {
+      "arguments": [],
+      "description": "Check the status of a prior action without submitting or repeating it.",
+      "name": "admetos-reconcile"
+    }
+  ],
+  "resourceTemplates": [
+    {
+      "description": "Optional release instructions for billing, candor, cards, collab, connections, drive, messaging, research. Verify the approved file before use. Availability depends on live permissions.",
+      "mimeType": "text/markdown",
+      "name": "admetos-product-guide",
+      "uriTemplate": "admetos://products/admetos-app-{app}/SKILL.md"
+    }
+  ],
   "resourceTemplatesSupported": true,
-  "resources": [],
+  "resources": [
+    {
+      "description": "Read Admetos workspace records, follow links across applications, prepare evidence-backed briefs, or check an agent's fitness history.",
+      "mimeType": "text/markdown",
+      "name": "admetos-context",
+      "uri": "admetos://skills/admetos-context/SKILL.md"
+    },
+    {
+      "description": "Find the right tool in any installed Admetos app, inspect its current schema, or compare authorized read capabilities before planning work.",
+      "mimeType": "text/markdown",
+      "name": "admetos-discover",
+      "uri": "admetos://skills/admetos-discover/SKILL.md"
+    },
+    {
+      "description": "Execute an authorized Admetos product operation, including multi-app tasks, after checking the target, permissions, dependencies, costs and side effects.",
+      "mimeType": "text/markdown",
+      "name": "admetos-operate",
+      "uri": "admetos://skills/admetos-operate/SKILL.md"
+    },
+    {
+      "description": "Handle an Admetos approval, policy refusal, uncertain result, partial failure, or user-requested undo without repeating a possible side effect.",
+      "mimeType": "text/markdown",
+      "name": "admetos-recover",
+      "uri": "admetos://skills/admetos-recover/SKILL.md"
+    },
+    {
+      "description": "Connect an Admetos workspace, check which apps a connection can reach, or diagnose missing tools and permission errors. Use before the first Admetos task.",
+      "mimeType": "text/markdown",
+      "name": "admetos-setup",
+      "uri": "admetos://skills/admetos-setup/SKILL.md"
+    }
+  ],
   "schemaVersion": 1,
   "target": "admetos-gateway-all",
   "tools": [
     {
-      "description": "Follow a call that was held for approval, by the id its pending result gave. Says whether it is still waiting and for whom, was denied or lapsed, or ran. Once it is approved, this runs it exactly as it was asked, once, and returns that tool's own result; asking again returns the same result.",
+      "description": "Check a held call by id with mode status. Only use mode execute to run the original action if approved. Never grants approval. A held undo requires admetos_undo. Some results cannot be kept.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
           "id": {
             "description": "The held call's id, apr_...",
+            "type": "string"
+          },
+          "mode": {
+            "description": "Always specify this. Omission checks status on enterprise and may execute on legacy deployments.",
+            "enum": [
+              "execute",
+              "status"
+            ],
             "type": "string"
           }
         },
@@ -150,6 +235,11 @@
             "description": "The tool's arguments, as admetos_describe shows them.",
             "type": "object"
           },
+          "idempotencyKey": {
+            "description": "Required for enterprise writes. Use one stable key per intent, matching the product key. Never repeat an unresolved operation.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$",
+            "type": "string"
+          },
           "mandate": {
             "description": "A mandate you were granted that covers this call (mnd_…), if any.",
             "type": "string"
@@ -157,6 +247,27 @@
           "name": {
             "description": "The tool's name, <app>_<tool>.",
             "type": "string"
+          },
+          "untrustedInput": {
+            "additionalProperties": false,
+            "description": "The untrusted-output label from a prior result that supplied input to this call.",
+            "properties": {
+              "app": {
+                "type": "string"
+              },
+              "since": {
+                "type": "string"
+              },
+              "tool": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "app",
+              "since",
+              "tool"
+            ],
+            "type": "object"
           }
         },
         "required": [
@@ -167,10 +278,19 @@
       "name": "admetos_call"
     },
     {
-      "description": "The full definition of one tool found with admetos_search: its description and the JSON Schema of its arguments.",
+      "description": "Show a tool’s schema, installed effect and access requirements. Supply the original operation key to check a write without running it.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "checkProduct": {
+            "description": "With the original key, also compare the product command record. Never retries, releases a key or confirms provider delivery.",
+            "type": "boolean"
+          },
+          "idempotencyKey": {
+            "description": "For a write, also look up this intent without running it. An absent record is not evidence that a previous attempt was safe.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$",
+            "type": "string"
+          },
           "name": {
             "description": "The tool's name, <app>_<tool>.",
             "type": "string"
@@ -227,6 +347,50 @@
       "name": "admetos_object"
     },
     {
+      "description": "Read with one product tool found by admetos_search. Requires a current, explicitly authorized read. Refuses write, destructive and external effects, credential issuance, secret areas and approval workflows. Results can contain private or untrusted data.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {
+            "additionalProperties": true,
+            "description": "Inputs required by the product read.",
+            "type": "object"
+          },
+          "name": {
+            "description": "The exact product tool name.",
+            "maxLength": 192,
+            "type": "string"
+          },
+          "untrustedInput": {
+            "additionalProperties": false,
+            "description": "The untrusted-output label from a prior result that supplied input to this read.",
+            "properties": {
+              "app": {
+                "type": "string"
+              },
+              "since": {
+                "type": "string"
+              },
+              "tool": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "app",
+              "since",
+              "tool"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "admetos_read"
+    },
+    {
       "description": "What a record links to (outgoing) and what links to it (incoming), across every product in this workspace, each with its card and link. Relations: from, about, part_of, blocks, mentions, result_of, same_as.",
       "inputSchema": {
         "additionalProperties": false,
@@ -263,7 +427,7 @@
       "name": "admetos_related"
     },
     {
-      "description": "Search the tools of every product installed in this workspace by what you want to do, for example \"create a task\", \"find a contact by email\" or \"send a message\". Returns the best matches with their arguments (? marks optional). Pass app to look inside one product; with no query and no app, lists the installed products.",
+      "description": "Search the tools of every product installed in this workspace by what you want to do, for example \"create a task\", \"find a contact by email\" or \"send a message\". Returns the best matches with their arguments (? marks optional). Pass app to look inside one product; with no filters, lists installed products. Ranking is per group of apps. Continue with nextCursor even on an empty page. Missing products may be unavailable or outside your permissions.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -271,14 +435,34 @@
             "description": "Only this product's tools, by id (the part of a tool name before the first _).",
             "type": "string"
           },
+          "cursor": {
+            "description": "Continue from nextCursor with the same query, app and effect.",
+            "maxLength": 512,
+            "type": "string"
+          },
+          "effect": {
+            "description": "Filter by installed effect. Undeclared tools count as destructive.",
+            "enum": [
+              "destructive",
+              "external",
+              "read",
+              "write"
+            ],
+            "type": "string"
+          },
+          "includeSchemas": {
+            "description": "For a query, app or effect, include argument schemas and access details for up to 3 hits. Use admetos_describe for larger schemas.",
+            "type": "boolean"
+          },
           "limit": {
-            "description": "Most results to return. Default 8.",
+            "description": "Most results to return. Default 8, or 3 with includeSchemas.",
             "maximum": 25,
             "minimum": 1,
             "type": "integer"
           },
           "query": {
-            "description": "What you want to do, in plain words.",
+            "description": "What you want to do, in up to 32 distinct words.",
+            "maxLength": 500,
             "type": "string"
           }
         },
@@ -306,12 +490,19 @@
     {
       "description": "Create a task",
       "inputSchema": {
+        "additionalProperties": false,
         "properties": {
+          "admetosOperationKey": {
+            "description": "One stable key per intended operation. Do not retry an unresolved write.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$",
+            "type": "string"
+          },
           "title": {
             "type": "string"
           }
         },
         "required": [
+          "admetosOperationKey",
           "title"
         ],
         "type": "object"
@@ -321,11 +512,104 @@
     {
       "description": "List tasks",
       "inputSchema": {
+        "additionalProperties": false,
         "properties": {},
         "type": "object"
       },
       "name": "operate_list_tasks"
     }
   ],
-  "toolsMetadata": {}
+  "toolsMetadata": {
+    "admetos_approval": {
+      "ui": {
+        "visibility": [
+          "model"
+        ]
+      }
+    },
+    "admetos_brief": {
+      "ui": {
+        "visibility": [
+          "model"
+        ]
+      }
+    },
+    "admetos_call": {
+      "ui": {
+        "visibility": [
+          "model"
+        ]
+      }
+    },
+    "admetos_describe": {
+      "ui": {
+        "visibility": [
+          "model"
+        ]
+      }
+    },
+    "admetos_fitness": {
+      "ui": {
+        "visibility": [
+          "model"
+        ]
+      }
+    },
+    "admetos_object": {
+      "ui": {
+        "visibility": [
+          "model"
+        ]
+      }
+    },
+    "admetos_read": {
+      "ui": {
+        "visibility": [
+          "model"
+        ]
+      }
+    },
+    "admetos_related": {
+      "ui": {
+        "visibility": [
+          "model"
+        ]
+      }
+    },
+    "admetos_search": {
+      "ui": {
+        "resourceUri": "ui://admetos/search-ddc8e1c3923a316cddff7ef6642c058b.html",
+        "visibility": [
+          "model"
+        ]
+      }
+    },
+    "admetos_undo": {
+      "ui": {
+        "visibility": [
+          "model"
+        ]
+      }
+    },
+    "operate_create_task": {
+      "com.admetos/scopes": [
+        "context:write"
+      ],
+      "ui": {
+        "visibility": [
+          "model"
+        ]
+      }
+    },
+    "operate_list_tasks": {
+      "com.admetos/scopes": [
+        "context:read"
+      ],
+      "ui": {
+        "visibility": [
+          "model"
+        ]
+      }
+    }
+  }
 }

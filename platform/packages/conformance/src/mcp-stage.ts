@@ -1,0 +1,49 @@
+import {
+  McpDefinitionPolicy, McpDeploymentProduct, mcpDigest, mcpServiceRoute,
+} from "@admetos/contracts";
+import { reviewMcpProduct } from "./mcp-review.js";
+import { MCP_REGISTRY_BYTES, releaseRecord, withProposalId } from "./mcp-release.js";
+
+const reject = (reason: string) => ({ ok: false as const, problems: [reason] });
+
+/** Offline, add-only deployment proposal. Transport is a separate input
+ * from the person preparing the deployment, never a field the app chooses.
+ * Do not replace an existing record or infer any provider exceptions. */
+export async function stageMcpProduct(manifest: unknown, options: {
+  listing: unknown; registry: unknown; transport: unknown;
+}) {
+  const transport = McpDeploymentProduct.shape.transport.safeParse(options.transport);
+  if (!transport.success) return reject("Choose service, public or disabled explicitly.");
+  const current = McpDefinitionPolicy.safeParse(options.registry);
+  if (!current.success) return reject("Supply the complete current version 2 definition registry.");
+  const review = await reviewMcpProduct(manifest, { listing: options.listing });
+  if (!review.ok || !review.listingChecked || !review.definitions) {
+    return reject("Check the manifest and complete listing with --mcp before proposing a route.");
+  }
+  const entry = { ...review.definitions, transport: transport.data };
+  const { app, url } = entry;
+  if (current.data.products.some(p => p.app === app || p.url === url)) {
+    return reject("This product id or destination is already reserved. Review an upgrade separately.");
+  }
+  const products = [...current.data.products];
+  // A stable insertion keeps every existing row in its original position
+  // relative to each other, including independently staged records.
+  const after = products.findIndex(p => p.app > app);
+  products.splice(after === -1 ? products.length : after, 0, entry);
+  const next = McpDefinitionPolicy.safeParse({ ...current.data, products });
+  if (!next.success || new TextEncoder().encode(JSON.stringify(next.data, null, 2) + "\n").byteLength > MCP_REGISTRY_BYTES) {
+    return reject("The candidate exceeds the registry contract or byte limit.");
+  }
+  const [baseDigest, candidateDigest, release] = await Promise.all([
+    mcpDigest(current.data), mcpDigest(next.data), releaseRecord(manifest, options.listing, entry, review.registeredBinding),
+  ]);
+  return {
+    ok: true as const, candidate: next.data,
+    report: await withProposalId({
+      format: "admetos.mcp-stage/v1" as const, app, url, transport: entry.transport,
+      ...(entry.transport === "service" ? { binding: mcpServiceRoute(app, url).binding } : {}),
+      toolCount: entry.tools.length, registeredBinding: review.registeredBinding,
+      baseDigest, candidateDigest, entryDigest: release.entryDigest, release, listingChecked: true, runtimeChecked: false, approved: false, applied: false,
+    }),
+  };
+}

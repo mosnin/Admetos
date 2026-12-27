@@ -1,0 +1,260 @@
+import { graphLabels, graphNames, graphStatus } from "./mcp-graph-labels.js";
+import { limitsUrl } from "./mcp-effective-page.js";
+import { comparisonNote, receiptForm } from "./mcp-receipt-page.js";
+import { readListPrincipal, savedReadList } from "./mcp-read-list.js";
+import { MCP_MIXED_READ_SCOPES, MCP_READ_LIST, MCP_READ_LIST_BYTES, MCP_READ_LIST_LIMIT, mcpAddress, mcpGraphSelection, SCOPES } from "@admetos/contracts";
+import { ACCESS_KEY_SPEND_SCOPES } from "./access-keys.js";
+import type { PermissionEditor, PermissionPreview } from "./mcp-permissions.js";
+import { esc, hidden, notice, page } from "./pages.js";
+import { button, callout, emptyState, input, panel, select, stateWord, view } from "./ui.js";
+
+/** Works with scripts off. All labels, including app and client names, are text. */
+const option = (value: string, text: string, selected: boolean) => `<option value="${esc(value)}"${selected ? " selected" : ""}>${esc(text)}</option>`;
+function choice(name: string, value: string, title: string, detail: string, checked: boolean, warning = "") {
+  return `<li><label class="ui-choice ui-consent rounded-control" data-control>
+    <input type="${name === "preset" || name === "enrollment" ? "radio" : "checkbox"}" name="${esc(name)}" value="${esc(value)}"${checked ? " checked" : ""}>
+    <span class="ui-row-main"><span class="ui-row-title">${esc(title)}${warning ? " " + stateWord(warning, "warn") : ""}</span>
+    <span class="ui-row-meta">${esc(detail)}</span></span></label></li>`;
+}
+const choices = (label: string, body: string) => `<fieldset class="ui-sec"><legend class="ui-sec-h">${esc(label)}</legend><ul class="ui-choices" role="list" data-cols>${body}</ul></fieldset>`;
+
+const utc = (epoch: number) => new Date(epoch * 1000).toISOString().slice(0, 19).replace("T", " ") + " UTC";
+const end = (epoch?: number) => epoch === undefined ? "No scheduled end" : utc(epoch);
+
+function deadline(e: PermissionEditor, selected?: number) {
+  const original = e.selected.boundary.mode === "off" ? undefined : e.selected.boundary.expiresAt;
+  const now = Math.floor(Date.now() / 1000);
+  const choices = new Map<number, string>();
+  if (original !== undefined) choices.set(original, original <= now ? "Expired" : "Keep");
+  if (selected !== undefined && !choices.has(selected)) choices.set(selected, "Proposed");
+  for (const [duration, label] of [[3600, "1 hour"], [28800, "8 hours"], [86400, "1 day"], [604800, "7 days"], [2592000, "30 days"]] as const) {
+    if (!choices.has(now + duration)) choices.set(now + duration, label);
+  }
+  // These are absolute deadlines even on a script-free preview. A late
+  // submit never moves a proposed deadline into the future.
+  const field = select({
+    id: "expiresAt", label: "End product and graph access", attrs: 'name="expiresAt" aria-describedby="expiry-help"',
+    optionsHtml: option("none", end(), selected === undefined) +
+      [...choices].map(([epoch, text]) => option(String(epoch), text + " · " + utc(epoch), epoch === selected)).join(""),
+  });
+  const cap = e.parentExpiresAt;
+  return `<div class="ui-sec ui-pad">${field}
+    <p id="expiry-help">Times start when this page loads. The end applies to every page. Access stays blocked until you change the end time. Turn off takes effect immediately and never reopens on a timer.</p>
+    ${selected !== undefined ? `<p>Selected end · ${utc(selected)}</p>` : ""}
+    ${original !== undefined && original <= now ? callout("This selection has expired. Extending or removing the end time can restore saved access on other pages.", "warn") : ""}
+    ${cap !== undefined ? callout("A higher level " + (cap <= now ? "ended access at " : "ends access by ") + utc(cap) + ". This selection cannot extend it.", "warn") : ""}
+  </div>`;
+}
+
+function readListForm(e: PermissionEditor) {
+  const principal = readListPrincipal(e);
+  if (!principal || !e.apps.length) return "";
+  const saved = savedReadList(e);
+  const sample = MCP_READ_LIST + " " + principal + "\ndrive_list_files drive:read";
+  const area = (label: string, id: string, content?: string) => `<span class="ui-field">
+    <label class="ui-label" for="${id}">${label}</label>
+    <textarea id="${id}" class="ui-input rounded-control" spellcheck="false" autocapitalize="off" autocomplete="off"
+      ${content ? "readonly" : `name="readList" required maxlength="${MCP_READ_LIST_BYTES}" placeholder="${esc(sample)}"`}>${esc(content ?? "")}</textarea></span>`;
+  return `<details class="ui-sec"><summary class="ui-pad">Use a read list</summary>
+    <div class="ui-pad">
+      <p>Choose up to ${MCP_READ_LIST_LIMIT} product reads on this page. Paste a list from the offline toolkit or another connection for the same type of caller. Never paste a key or token.</p>
+      <p>Saving replaces the selection on every page, turns graph access off and keeps any scheduled end. Review the tools and scopes before saving.</p>
+      ${saved ? area("Saved list to copy", "savedReads", saved) : ""}
+    </div>
+    <form method="post" action="/mcp-permissions" aria-label="Review a read list">
+      ${hidden("org", e.org.slug)}${hidden("target", e.option.value)}${hidden("revision", String(e.selected.revision))}
+      ${e.after ? hidden("after", e.after) : ""}${e.only ? hidden("app", e.only) : ""}
+      ${e.apps.map(a => hidden("seen." + a.id, a.binding)).join("")}
+      <div class="ui-pad">${area(principal === "person" ? "Read list for a person" : "Read list for an agent", "readList")}</div>
+      <div class="ui-foot">${button("Preview read list", 'name="intent" value="read-list"')}</div>
+    </form></details>`;
+}
+
+function previewPanel(preview: PermissionPreview): string {
+  const { changes, boundary, graphBefore, graphAfter, forgotten } = preview;
+  const added = changes.flatMap(c => c.added);
+  const removed = changes.flatMap(c => c.removed);
+  const total = changes.reduce((sum, c) => sum + c.count, 0);
+  const details = changes.map(c => {
+    const line = (label: string, items: string[]) => items.length
+      ? `<p>${label} <code>${items.map(esc).join(", ")}</code></p>` : "";
+    const tools = (list: typeof added) => list.map(t => c.id + "_" + t.name + " (" + t.effect + (t.credential ? ", credential" : "") + ")");
+    const diff = line("Allow", tools(c.added)) + line("Remove", tools(c.removed)) +
+      line("Add scopes", c.scopesAdded) + line("Remove scopes", c.scopesRemoved);
+    return diff ? `<details class="ui-sec" open><summary class="ui-pad">${esc(c.id)} · ${c.count} eligible</summary><div class="ui-pad">${diff}</div></details>` : "";
+  }).join("");
+  const warn = added.some(t => t.effect !== "read" || t.credential || t.areas?.includes("secrets"))
+    || changes.some(c => c.scopesAdded.some(s => ACCESS_KEY_SPEND_SCOPES.includes(s)));
+  return panel({
+    id: "preview", label: "Preview changes", note: "Not saved",
+    bodyHtml: `<div class="ui-pad" role="status">${comparisonNote(preview.comparison)}<p>On this page · ${total} eligible tools · ${added.length} added · ${removed.length} removed</p>
+      ${preview.readList && boundary.mode === "custom" ? `${callout("Review this new list. Saving replaces the entire selection and turns graph access off. A read can reveal private data. Check the scopes even if the names look familiar.", "warn")}
+        ${boundary.apps.some(a => a.scopes.some(s => MCP_MIXED_READ_SCOPES.includes(s)))
+          ? callout("Some required scopes can also cover actions. Keep the exact tool selection. Check each app’s own access rules.", "warn") : ""}
+        ${boundary.apps.map(a => `<p><strong>${esc(a.app)}</strong> · <code>${a.tools.map(esc).join(", ")}</code> · ${a.scopes.map(esc).join(" + ")}</p>`).join("")}` : ""}
+      <p>End time · ${end(preview.endBefore)} → ${end(preview.endAfter)}</p>
+      ${boundary.mode !== "off" && preview.endBefore !== undefined && (preview.endAfter ?? Infinity) > preview.endBefore
+        ? callout("This extends access across all pages. Check other saved selections before saving." +
+          (preview.keptElsewhere ? " Saved elsewhere · " + preview.keptElsewhere + " apps." : ""), "warn") : ""}
+      <p>Workspace graph · ${graphStatus(graphBefore)} → ${graphStatus(graphAfter)}</p>
+      ${graphBefore.length ? `<p>Graph before · ${esc(graphNames(graphBefore))}</p>` : ""}
+      ${graphAfter.length ? `<p>Graph after · ${esc(graphNames(graphAfter))}</p>` : ""}
+      ${graphAfter.some(tool => !graphBefore.includes(tool)) ? callout("Graph access includes data across apps, even unchecked ones. A brief can include record and link details even when their separate tools are off.", "warn") : ""}
+      ${warn ? callout("Review new actions, paid access and sensitive data before saving.", "warn") : ""}
+      ${preview.requiresBefore !== preview.requiresAfter ? callout(preview.requiresAfter
+        ? "Existing and future connections without their own selection will lose product and graph access."
+        : "Connections without their own selection can inherit access immediately. Check all linked clients before saving.", "warn") : ""}
+      ${preview.requiresAfter && !preview.individualBlocked ? "<p>Each connection needs its own selection. The counts above show the maximum allowed by this level.</p>" : ""}
+      ${preview.coverage.length ? `<h3>Current connection settings</h3>
+        ${preview.coverage.map(row => `<p><strong>${esc(row.label)}</strong> · ${row.more ? "First " + row.total + " only" : row.total + " total"}
+          · ${row.inheriting} inherit · ${row.custom} custom · ${row.blocked} off or expired</p>`).join("")}
+        <p>A selection requirement blocks connections set to inherit. Other limits can still apply. These counts exclude Admetos specialist sessions.</p>` : ""}
+      ${preview.individualBlocked ? callout("Inherit is blocked here. Select specific tools or start with read access.", "warn")
+        : boundary.mode === "inherit" ? callout("Inherit removes this restriction on tools and graph reads across all pages, including future tools.", "warn") : ""}
+      ${boundary.mode === "off" ? callout("Turn off blocks all product tools and graph reads on every page.", "warn") : ""}
+      ${forgotten.length ? `<p>Forget saved selections on other pages · ${forgotten.map(esc).join(", ")}</p>` : ""}
+      </div>${details}`,
+    footHtml: "This shows the Accounts limit for the selected target. Other connections, product roles, record permissions, policy and budgets can narrow it further. No product was contacted.",
+  });
+}
+
+export function permissionsPage(e: PermissionEditor, base: string, saved: boolean, problem?: string, status = 200, preview?: PermissionPreview): Response {
+  const { revision } = e.selected;
+  const boundary = preview?.boundary ?? e.selected.boundary;
+  const custom = boundary.mode === "custom" ? boundary : undefined;
+  const blocked = e.parentRequiresSelection && !e.managesEnrollment;
+  const enrollment = e.managesEnrollment ? choices("Individual connections", [
+    choice("enrollment", "allow", "Allow inheritance", "Connections without their own selection follow these limits. Stricter workspace and team rules still apply.", !boundary.requireSelection),
+    choice("enrollment", "require", "Require individual selections",
+      "Block product and graph access until each OAuth client and key has its own saved selection." +
+      (e.option.target.kind === "workspace" ? " Agents also need an admin to select their tools." : "") +
+      " This includes existing connections.", !!boundary.requireSelection),
+  ].join("")) : "";
+  const modes = choices("Access", [
+    e.keyRequiresSelection ? "" : choice("preset", "inherit", "Inherit", blocked ? "No product or graph access until you choose a selection for this connection."
+      : "Remove this tool and graph restriction. Other permission levels still apply.", boundary.mode === "inherit"),
+    choice("preset", "read", "Start with read access", "Replace the entire selection with the read tools on this page and non-spending read scopes. Excludes credentials, secrets and the graph.", false),
+    choice("preset", "custom", "Only selected tools", "Edit this page and keep selections on other pages. Future tools start off. Up to 256 apps.", !!custom),
+    choice("preset", "off", "Turn off", "Block all product tools and workspace graph reads for this selection.", boundary.mode === "off" || (e.keyRequiresSelection && boundary.mode === "inherit")),
+  ].join(""));
+  const { next: positions, q, paged } = e.connections;
+  const browseConnections = (more: string) => "/mcp-permissions?" + esc(new URLSearchParams({
+    org: e.org.slug, ...(more ? { more, q } : {}),
+  }).toString());
+  const lookup = !positions.length && !q && !paged ? "" : `<div class="ui-pad">
+    <form class="ui-form-row" action="/mcp-permissions" method="get">
+      ${hidden("org", e.org.slug)}
+      ${input({ id: "q", label: "Connection name or displayed suffix", attrs: `name="q" maxlength="80" autocomplete="off" value="${esc(q)}"` })}
+      ${button("Find connection")}
+      ${q || paged ? `<a class="ui-btn rounded-control" href="${browseConnections("")}">Reset list</a>` : ""}
+    </form>
+    <p>Never enter a token or key. Save changes before switching connections. Search and paging reset the selection to your personal limits.</p>
+    ${positions.map(p => `<a class="ui-btn rounded-control" href="${browseConnections(p.value)}">${esc(p.label)}</a>`).join(" ")}
+    ${q && !e.options.some(o => /^(client|key|agent|team):/.test(o.value)) ? emptyState("No matching connections.") : ""}
+    </div>`;
+  const pin = e.option.via?.kind === "oauth" ? e.option.via.registration : undefined;
+  const registry = e.admin ? `<p><a href="/mcp-clients?org=${esc(e.org.slug)}">Manage workspace clients</a></p>` : "";
+  const profile = !e.clientRules ? "" : `<p>Workspace clients · ${e.clientRules.oauth === "all" ? "All OAuth registrations" : "Reviewed OAuth registrations only"}
+    · DPoP ${e.clientRules.requireDpop ? "required" : "optional"} · Keys ${e.clientRules.keys ? "on" : "off"} · Specialists ${e.clientRules.specialists ? "on" : "off"}
+    · Agents ${e.clientRules.agents ? "on" : "off"}</p>`;
+  const identity = pin ? `<details><summary>Registration for workspace review</summary>
+    <p>${e.option.via?.kind === "oauth" && e.option.via.dpop ? "DPoP required" : "Bearer tokens allowed"}</p>
+    <p>Compare this fingerprint with the registration your administrator is reviewing.</p>
+    <p><code>${esc(pin.binding)}</code></p></details>` : "";
+  const controls = panel({
+    id: "connection", label: "Connection",
+    bodyHtml: `<form class="ui-pad ui-form-row" action="/mcp-permissions" method="get">${select({
+      id: "workspace", label: "Workspace", attrs: 'name="org"',
+      optionsHtml: e.workspaces.map((w) => option(w.slug, w.name, w.id === e.org.id)).join(""),
+    })}${button("Open workspace")}</form>${lookup}
+    <form class="ui-pad ui-form-row" action="/mcp-permissions" method="get">
+    ${hidden("org", e.org.slug)}${select({
+      id: "target", label: "Edit permissions for", attrs: 'name="target"',
+      optionsHtml: e.options.map((o) => option(o.value, o.label, o.value === e.option.value)).join(""),
+    })}${button("Review access")}</form>
+    <div class="ui-pad"><span class="ui-label">Server URL</span> <code>${esc(mcpAddress(e.org.slug, base))}</code>
+      ${e.option.via ? `<p><a class="ui-btn rounded-control" href="${esc(limitsUrl(e.org.slug, e.option.value))}">View current access</a></p>` : ""}
+      ${profile}${registry}${identity}
+      ${e.deniedClient ? callout("Workspace client rules block this connection. You can prepare selections and preview what they would allow if the connection is admitted. Product and graph access stay off until then.", "warn") : ""}
+    </div>`,
+  });
+  const grant = new Map(custom?.apps.map((a) => [a.app, a]));
+  const available = new Map(e.apps.map((a) => [a.id, a.binding]));
+  const changed = [...grant].filter(([id, g]) => available.has(id) && available.get(id) !== g.binding);
+  // Compile a previewed read preset to explicit checkboxes. Retain previous
+  // off-page removals as checked fields so a subsequent save agrees.
+  const elsewhere = (e.selected.boundary.mode === "custom" ? e.selected.boundary.apps : []).filter(g => !available.has(g.app));
+  const removed = new Set(preview?.forgotten);
+  const offPage = !elsewhere.length ? "" : `<details class="ui-sec">
+    <summary class="ui-pad">Saved elsewhere · ${elsewhere.length} apps</summary>
+    <p>These selections may include inactive apps. To forget a saved selection, check it here and save with “Only selected tools”.</p>
+    ${choices("Remove saved selections", elsewhere.map(g => choice("remove", g.app, g.app, g.tools.length + " tools", removed.has(g.app))).join(""))}
+  </details>`;
+  const nav = (pos: string) => "/mcp-permissions?" + esc(new URLSearchParams({
+    org: e.org.slug, target: e.option.value, ...(pos ? { after: pos } : {}),
+  }).toString());
+  const browse = panel({
+    id: "browse", label: "Find an app", note: grant.size + " saved",
+    bodyHtml: `<form class="ui-pad ui-form-row" method="get" action="/mcp-permissions">
+      ${hidden("org", e.org.slug)}${hidden("target", e.option.value)}
+      ${input({ id: "app", label: "App ID", attrs: `name="app" maxlength="40" autocomplete="off" placeholder="drive" value="${esc(e.only ?? "")}"` })}
+      ${button("Find app")}
+      ${e.after || e.only ? `<a class="ui-btn rounded-control" href="${nav("")}">First apps</a>` : ""}
+      ${e.next ? `<a class="ui-btn rounded-control" href="${nav(e.next)}">Next apps</a>` : ""}
+    </form>`,
+    footHtml: e.next || e.after || e.only ? "Save changes before switching pages. Access mode and graph settings apply to the whole connection." : "",
+  });
+  const products = e.apps.map((app) => {
+    const old = grant.get(app.id);
+    const active = old?.binding === app.binding ? old : undefined;
+    const tools = app.tools.map((t) => {
+      const detail = [t.effect, ...(t.areas ?? []), ...(t.access ? ["Requires " + t.access.scopes.join(" + "), t.access.principals.map(p => p === "person" && t.access?.personRoles ? t.access.personRoles.join(" or ") : p).join(" or ")] : []), t.credential ? "Returns a credential" : ""].filter(Boolean).join(" · ");
+      const irreversible = t.irreversible || t.effect === "destructive" || t.effect === "external";
+      return choice("tool", app.id + "_" + t.name, t.name, detail, active?.tools.includes(t.name) ?? false, irreversible ? "Irreversible" : "");
+    });
+    const scopes = app.scopes.map((s) => choice("scope", app.id + "/" + s, s, SCOPES[s], active?.scopes.includes(s) ?? false,
+      ACCESS_KEY_SPEND_SCOPES.includes(s) ? "Can spend" : MCP_MIXED_READ_SCOPES.includes(s) ? "Also covers actions" : ""));
+    return `<details class="ui-sec"${active ? " open" : ""}>
+      <summary class="ui-pad">${esc(app.name)} · ${active?.tools.length ?? 0} of ${app.tools.length} tools</summary>
+      ${hidden("binding." + app.id, app.binding)}
+      ${tools.length ? choices("Tools", tools.join("")) + choices("Scopes", scopes.join("")) : emptyState("No pinned tools. Ask a workspace admin to review this app.")}
+    </details>`;
+  });
+  const who = e.option.target.kind;
+  const warning = who === "workspace" ? callout("This change applies to every person, agent and key in this workspace.", "warn") :
+    who === "team" ? callout("These limits apply to current and future team members, including their keys and specialist sessions. All team limits apply together. Leaving or deleting a team can restore access. Keep this selection under 64 KiB.", "warn") :
+    who === "agent" ? callout("This change applies to the selected agent across its MCP connections.", "warn") : "";
+  const checked = custom ? mcpGraphSelection(custom) : [];
+  const graph = (checked.some(tool => !e.graphTools.includes(tool))
+    ? callout("Some saved graph reads are no longer available. Saving custom access removes those choices.", "warn") : "") +
+    (e.graphTools.length ? callout("Graph reads can include data from apps left unchecked. Each tool works independently. Leave all graph tools off to limit access to selected apps. Requires events:read.", "warn") +
+      choices("Shared workspace data", e.graphTools.map(tool =>
+        choice("graph", tool, graphLabels[tool].title, graphLabels[tool].detail + " " + tool, checked.includes(tool))
+      ).join("")) : "");
+  const edit = panel({
+    id: "permissions", label: e.option.label, note: "Revision " + revision,
+    bodyHtml: `${warning}${e.inherited ? callout("Some choices are limited by a higher level. Your settings can only narrow access.") : ""}
+      ${e.teamLimits.length ? callout("Your team limits also apply · " + e.teamLimits.map(t => esc(t.name)).join(", ")) : ""}
+      ${e.option.value.startsWith("specialists:") ? callout("These limits apply to specialists you summon from your Admetos dock in this workspace. They can only read context while your dock session and grant are active.") : ""}
+      ${changed.length ? callout("A saved app changed or is unavailable. Its old selection is inactive. Review it before saving again.", "warn") : ""}
+      ${preview ? "" : receiptForm(e.org.slug, e.option.value, e.selected, e.admin) + readListForm(e)}
+      <form method="post" action="/mcp-permissions" aria-label="Set MCP permissions">
+        ${hidden("org", e.org.slug)}${hidden("target", e.option.value)}${hidden("revision", String(revision))}
+        ${e.after ? hidden("after", e.after) : ""}${e.only ? hidden("app", e.only) : ""}
+        ${e.keyRequiresSelection ? callout("This key always needs its own selection. Keep access off or choose tools within the scopes it was created with.") : ""}
+        ${e.parentRequiresSelection ? callout("A higher level requires a separate selection for each connection. Inheriting alone gives a connection no product or graph access.", "warn") : ""}
+        ${enrollment}${modes}${deadline(e, boundary.mode === "off" ? undefined : boundary.expiresAt)}
+        <fieldset class="ui-sec ui-custom"><legend class="ui-sec-h">Custom access</legend>
+          <p>For each app, choose at least one tool and one scope. Only tools whose required scopes are granted can run. Existing approvals and budgets still apply.</p>
+          ${graph}${products.join("") || emptyState("No eligible apps in this view.")}${offPage}
+        </fieldset>
+        <div class="ui-foot">${button("Preview changes", 'name="intent" value="preview"')}${button("Save permissions", 'name="intent" value="save" data-primary')}</div>
+      </form>`,
+  });
+  return page("MCP permissions", view({
+    title: "MCP permissions", answer: e.org.name, stack: true,
+    actionHtml: '<a class="ui-btn rounded-control" href="/mcp-keys">Access keys</a>',
+    back: { href: "/", label: "Your account" },
+    bodyHtml: (problem ? callout(esc(problem), "bad") : saved ? notice("Permissions saved. Changes apply to the next request.") : "") + controls + (preview ? previewPanel(preview) : "") + browse + edit,
+  }), status, { layout: "console" });
+}

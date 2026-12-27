@@ -175,7 +175,7 @@ async function isAgentLayerClient(auth: Auth, clientId: string): Promise<boolean
  * Whatever ends the dock session ends this too: its revocation, the person
  * leaving the org (`revokeOrgAccess`), erasure, and a retired signing key all
  * revoke the refresh token, and the gateway re-checks a live one at every
- * exchange (mcp.ts `resolveSubject`). As for the bus, the rotated refresh
+ * exchange (mcp.ts `resolveAuthority`). As for the bus, the rotated refresh
  * token gets back the scopes the narrowed one replaced.
  */
 async function agentsGatewayRefresh(auth: Auth, req: Request, params: URLSearchParams, clientId: string, resources: string[]): Promise<Response> {

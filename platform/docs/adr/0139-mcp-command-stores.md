@@ -1,0 +1,26 @@
+# 0139 Let each product guard commands on its primary
+
+Branch decision, 27 December 2026. Extends [product execution](0081-mcp-execution.md) and [reconciliation](0086-mcp-reconciliation.md). See the [store guide](../specs/mcp-product-guide.md#choose-a-command-store).
+
+The gateway can lose a response after a product starts. A gateway reservation cannot tell which product transaction committed. Products with different primary databases need a common admission rule, reproducible templates and a check against the driver they actually use.
+
+## Decisions
+
+| ID | Decision | Reason and cost |
+| --- | --- | --- |
+| D311 | Keep the store inside the product. Key a command by the exact workspace and the operation derived from verified workspace, actor, app, tool and intent. Require an immutable input digest. Accept at most 512 UTF-8 bytes for workspaces and reject encoding substitutions. | Every gateway and replica sees the same owner through the product. No shared credentials or business arguments in the store. Changing identity formats requires a coordinated migration. |
+| D312 | Ship a storage-only SDK subpath, D1 and PostgreSQL SQL and Convex internal function sources. Generate a new private directory with explicit ownership and cleanup instructions. Add no product database client to the SDK runtime. | Product owners can use their existing driver and review the exact migration. The CLI cannot migrate, connect or approve. A custom store must meet the same semantics. |
+| D313 | Use a conditional insert and compare-and-set completion on the SQL primary. A losing insert reads the winner in a fresh statement. PostgreSQL uses exact collation, a private schema, row policies and separate migration, service and cleanup roles. | Two SQL round trips on a duplicate are preferable to relying on snapshot visibility of a concurrent insert. A missing winner never authorizes a new effect. Roles that own the table or bypass policies require separate controls. |
+| D314 | In Convex, read the full indexed operation range and insert in the same internal mutation. Fail on duplicates. Place external effects in the calling action after a confirmed start. | Overlapping transactions contend on the range. The database can re-execute a mutation before commit. Retried database code cannot safely send mail, pay or change a separate system. |
+| D315 | Only one acknowledged reservation can enter the handler. Keep unresolved rows without a time-based release. Prune at most 1,000 completions older than 35 days per batch. Quiesce on possible rollback of committed rows. | The product covers the 30-day gateway window with a margin. Operators must reconcile missing acknowledgements. Deduplication after retention expires and exactly-once delivery to a separate provider are outside this guarantee. |
+| D316 | Test the production adapter on disposable storage with eight competing claims, two tenants, competing inputs, independent completion, primary reads and a 14-event mixed history. Check real-time order exactly for that bounded trace. | Database semantics and adapter mapping both matter. A finite observation can disprove an implementation. Passing it gives no universal proof or production approval. |
+
+## Invariant and limits
+
+For one retained key the legal states are absent, pending with digest `d`, and completed with digest `d`. Only the transition from absent to pending can return `start`. A different digest always conflicts with an existing record. Only the original digest can advance pending to completed. Retrieval never changes a row. Assuming a durable primary with the specified transaction semantics and no other writers, induction on committed operations gives at most one start before retention removes that row. An acknowledgement lost after the initial commit can leave **zero** business attempts. Availability is deliberately secondary to avoiding repeated effects.
+
+The [order checker](../../packages/conformance/src/mcp-command-order.ts) records invocation and response positions. For calls `i` and `j`, require `i` to precede `j` if `end(i) < begin(j)`. Search only subsets whose predecessors are present and whose replies match the state machine. Future eligibility depends just on the subset and the register state. Memoizing rejected pairs therefore preserves the verdict. With two possible inputs there are five states. For `n ≤ 14` the search considers at most `5 × 2ⁿ` pairs and `n` next calls per pair. An inconclusive or malformed result fails the check.
+
+The guarantee depends on one logical primary, acknowledged durability, the absence of unauthorized mutations and recovery that never discards retained commands. Provider idempotency, domain ACLs, conditional updates and the outbox remain product responsibilities. Keep raw inputs, results, intent keys and credentials out of observations. Treat workspace identifiers and digests as sensitive metadata.
+
+See [D1 and PostgreSQL](../../packages/sdk/src/mcp-commands.ts), [PostgreSQL policies](../../packages/sdk/src/mcp-postgres.ts), [Convex functions](../../packages/conformance/templates/convex/mcpCommands.ts), [native test instructions](../testing/mcp.md#product-command-stores) and [evidence](../testing/mcp-evidence.md#product-command-stores).

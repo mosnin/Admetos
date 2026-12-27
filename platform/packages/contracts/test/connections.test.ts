@@ -84,7 +84,8 @@ describe("connections: the catalog", () => {
         expect(toolkitOf(providerToolSlug(t.name))?.slug).toBe(k.slug);
         expect(catalogTool(t.name)?.tool).toBe(t);
         if (k.kind === "instant") {
-          expect(t.effect, t.name).toBe("read");
+          expect(t.effect, t.name).toBe("external");
+          expect(t.areas).toContain("billing");
           expect(t.maxCredits, t.name).toBeGreaterThan(0);
         } else expect(t.maxCredits).toBeUndefined();
       }

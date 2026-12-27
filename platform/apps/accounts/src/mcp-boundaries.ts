@@ -1,0 +1,312 @@
+import type { SigningKeyCheck } from "./mcp-public-key.js";
+import { sql, type RawBuilder } from "kysely";
+import { MAX_TEAMS_PER_MEMBER, MCP_AUDIENCE, MCP_INHERIT, MCP_SELECTION_FORMAT, McpBoundary, mcpBoundaryApplies, mcpBoundaryBytes, canonicalJson, mcpAccess, mcpDigest, type McpAccess, type McpConnection } from "@admetos/contracts";
+import { currentTrace } from "@admetos/sdk/trace";
+import { AGENT_STATUS } from "./agents.js";
+import type { Sql } from "./limits.js";
+import { productSlots, type ProductSlot } from "./mcp-product-slots.js";
+import type { Subject } from "./mcp.js";
+
+/** Keep the same live membership predicate for writes and cross-member counts.
+ * The caller's id and role come from Accounts, never from an editor field. */
+export function canManage(org: string, actor: string, admin: boolean) {
+  return sql`exists (
+    select 1 from "member" where "organizationId" = ${org} and "userId" = ${actor}
+      and (${admin ? 1 : 0} = 0 or instr(',' || replace("role",' ','') || ',', ',admin,') > 0
+        or instr(',' || replace("role",' ','') || ',', ',owner,') > 0)
+  )`;
+}
+
+/** The selector is never accepted from an MCP request. OAuth client ids
+ * can be URLs, so a tuple with unambiguous encoding is important. */
+export type BoundaryTarget =
+  | { kind: "workspace" }
+  | { kind: "team"; teamId: string }
+  | { kind: "agent"; agentId: string }
+  | { kind: "person"; userId: string }
+  | { kind: "client"; userId: string; clientId: string }
+  | { kind: "key"; userId: string; keyId: string };
+
+function selector(t: BoundaryTarget): string {
+  switch (t.kind) {
+    case "workspace": return JSON.stringify([t.kind]);
+    case "person": return JSON.stringify([t.kind, t.userId]);
+    case "team": return JSON.stringify([t.kind, t.teamId]);
+    case "agent": return JSON.stringify([t.kind, t.agentId]);
+    case "client": return JSON.stringify([t.kind, t.userId, t.clientId]);
+    case "key": return JSON.stringify([t.kind, t.userId, t.keyId]);
+  }
+}
+
+export function teamTargets(teams: readonly string[] = []): BoundaryTarget[] {
+  return teams.map(teamId => ({ kind: "team", teamId }));
+}
+
+/** Fields needed to locate and intersect settings. An Accounts owner
+ * review is never a token, subject for exchange or grant of authority. */
+export type LimitIdentity =
+  | Pick<Extract<Subject, { kind: "person" }>, "kind" | "userId" | "org" | "clientId" |
+    "keyId" | "keyRequiresSelection" | "specialist" | "registration" | "dpop">
+  | { kind: "agent"; agentId: string; org: { id: string } };
+
+export function targetsFor(subject: LimitIdentity): BoundaryTarget[] {
+  const workspace: BoundaryTarget = { kind: "workspace" };
+  if (subject.kind === "agent") return [workspace, { kind: "agent", agentId: subject.agentId }];
+  const userId = subject.userId;
+  return [workspace, ...teamTargets(subject.org.teams), { kind: "person", userId }, subject.keyId
+    ? { kind: "key", userId, keyId: subject.keyId }
+    : { kind: "client", userId, clientId: subject.clientId }];
+}
+
+type Row = { selector: string; revision: number; boundary: string; digest?: string | null };
+export interface SavedBoundary { revision: number; boundary: McpBoundary; digest?: string }
+
+/** A failed read, unknown version or malformed entry aborts authorization.
+ * Only the absence of a row has the compatibility default. */
+export async function readBoundaries(db: Sql, orgId: string, targets: BoundaryTarget[]): Promise<SavedBoundary[]> {
+  if (!targets.length) return [];
+  const ids = targets.map(selector);
+  const { rows } = await sql<Row>`
+    select "selector", "revision", "boundary",
+      case when json_extract("receipt",'$.revision') = "revision" then json_extract("receipt",'$.digest') end as digest
+    from "mcpBoundary"
+    where "organizationId" = ${orgId} and "selector" in (${sql.join(ids)})`.execute(db);
+  return decodeSelections(targets, ids, rows);
+}
+
+function decodeSelections(targets: BoundaryTarget[], ids: string[], rows: Row[]): SavedBoundary[] {
+  // Several teams may have adopted the same selection. Decode identical
+  // JSON once per statement. Revisions remain per target and no result
+  // survives into another request. All readers treat selections as immutable.
+  const parsed = rows.length > 3 ? new Map<string, McpBoundary>() : undefined;
+  const found = new Map<string, SavedBoundary>();
+  for (const row of rows) {
+    let boundary = parsed?.get(row.boundary);
+    if (!boundary) {
+      boundary = McpBoundary.parse(JSON.parse(row.boundary));
+      parsed?.set(row.boundary, boundary);
+    }
+    found.set(row.selector, { revision: row.revision, boundary, ...(row.digest ? { digest: row.digest } : {}) });
+  }
+  return ids.map((id, index) => {
+    const row = found.get(id) ?? { revision: 0, boundary: MCP_INHERIT };
+    if (row.boundary.clients && targets[index]!.kind !== "workspace") throw new Error("Misplaced MCP client rules");
+    return row;
+  });
+}
+
+type Connection = Extract<BoundaryTarget, { kind: "client" | "key" | "agent" }>;
+type LimitRow = { target: string | null; selector: string | null; ruleRevision: number | null; boundary: string | null };
+export type LimitSnapshot = { org: string; selections: LimitRow[]; products?: ProductSlot[] };
+
+/** Read the current identity and every applicable limit at one SQLite
+ * snapshot. The NULL slot carries the identity once. The other slots
+ * carry one document each (or an explicit miss). This avoids aggregating
+ * up to 3.5 MiB of rules into a single D1 field, and avoids replicating
+ * client registration metadata on every row. The supplied identity query
+ * must return at most two rows and include live teams for a member. */
+export async function readPrincipalState<T extends object>(
+  db: Sql, query: RawBuilder<T>, org: string, connection: Connection, apps?: readonly string[], signingKey?: SigningKeyCheck,
+): Promise<{ identity: T; limits: LimitSnapshot } | undefined> {
+  const products = productSlots(org, apps);
+  const targets: BoundaryTarget[] = [{ kind: "workspace" }, connection];
+  if (connection.kind !== "agent") targets.push({ kind: "person", userId: connection.userId });
+  const teams = connection.kind === "agent" ? sql`` : sql`
+    union all select json_array('team', t.value), null from principal, json_each(principal.teams) t
+    where t.key < ${MAX_TEAMS_PER_MEMBER + 1}`;
+  // D1 counts individual VALUES rows as compound terms when followed
+  // by UNION ALL. Expand the fixed selectors and the null identity slot
+  // from one bound array so even a person with teams and a batch uses
+  // just three SELECT terms. No identifier is interpolated into the SQL.
+  const fixed = JSON.stringify([null, ...targets.map(selector)]);
+  // The verification hint can save the issuer's separate JWKS read.
+  // Only the identity slot gets the public projection. A rotated key
+  // needs the full issuer's publication and retention checks instead.
+  const witness = signingKey ? sql`, case when w.target is null and w.app is null then
+    (select j."publicKey" from jwks j where j.id = ${signingKey.kid}
+      and j."expiresAt" is null and j.alg = 'ES256' and j.crv = 'P-256'
+      and length(j."publicKey") <= 512) end as "mcpPublicKey"` : sql``;
+  const { rows } = await sql<T & LimitRow & ProductSlot & { mcpPublicKey?: string | null }>`
+    with principal as materialized (${query}),
+    wanted(target, app) as (
+      select value, null from json_each(${fixed})
+      ${teams}
+      ${products.wanted}
+    )
+    select p.*, w.target, b.selector, b.revision as "ruleRevision", b.boundary,
+      w.app as "requestedApp" ${products.fields} ${witness}
+    from wanted w
+    left join principal p on w.target is null and w.app is null
+    left join "mcpBoundary" b on b."organizationId" = ${org} and b.selector = w.target
+    ${products.join}
+    where (select count(*) from principal) = 1`.execute(db);
+  if (!rows.length) return;
+  const who = rows.filter(r => r.target === null && r.requestedApp === null);
+  if (who.length !== 1 || rows.some(r => r.target !== null && r.requestedApp !== null)) {
+    throw new Error("Inconsistent MCP principal");
+  }
+  if (signingKey) {
+    signingKey.check(who[0]!.mcpPublicKey);
+    delete who[0]!.mcpPublicKey;
+  }
+  return { identity: who[0]!, limits: { org, selections: rows.filter(r => r.target !== null),
+    ...(apps ? { products: rows.filter(r => r.requestedApp !== null) } : {}),
+  } };
+}
+
+/** Independently reconstruct all expected selectors from the verified
+ * subject. A missing or repeated result slot, malformed stored rule or
+ * inconsistent identity is fatal. Only an explicit miss means inherit. */
+function snapshotSelections(subject: LimitIdentity, snapshot: LimitSnapshot) {
+  const targets = targetsFor(subject);
+  const ids = targets.map(selector);
+  const expected = new Set(ids);
+  const invalid = () => new Error("Inconsistent MCP permission snapshot");
+  if (snapshot.org !== subject.org.id || expected.size !== ids.length || snapshot.selections.length !== ids.length) throw invalid();
+  const saved: Row[] = [];
+  for (const row of snapshot.selections) {
+    if (!row.target || !expected.delete(row.target)) throw invalid();
+    if (row.selector === null && row.ruleRevision === null && row.boundary === null) continue;
+    if (row.selector !== row.target || typeof row.boundary !== "string" || typeof row.ruleRevision !== "number" || !Number.isSafeInteger(row.ruleRevision) || row.ruleRevision < 1) throw invalid();
+    saved.push({ selector: row.selector, revision: row.ruleRevision, boundary: row.boundary });
+  }
+  return decodeSelections(targets, ids, saved);
+}
+
+export function resolveLimits(subject: Subject, snapshot: LimitSnapshot): McpAccess {
+  return evaluateSelection(subject, snapshotSelections(subject, snapshot));
+}
+
+/** An explanation may inspect the layers. Run the exact runtime evaluator
+ * on a shallow copy so its last-item extraction leaves all layers visible. */
+export function inspectLimits(identity: LimitIdentity, snapshot: LimitSnapshot) {
+  const layers = snapshotSelections(identity, snapshot);
+  return { layers, via: connectionFor(identity), access: evaluateSelection(identity, layers.slice()) };
+}
+
+export async function subjectAccess(db: Sql, subject: Subject): Promise<McpAccess> {
+  return evaluateSelection(subject, await readBoundaries(db, subject.org.id, targetsFor(subject)));
+}
+
+function evaluateSelection(subject: LimitIdentity, rows: SavedBoundary[]): McpAccess {
+  // targetsFor always ends in exactly one verified client, key or agent.
+  const connection = rows.pop()!.boundary;
+  return mcpAccess(rows.map((r) => r.boundary), connection, connectionFor(subject));
+}
+
+function connectionFor(subject: LimitIdentity): McpConnection {
+  return subject.kind === "agent" ? { kind: "agent" }
+    : subject.keyId ? { kind: "key", requiresSelection: subject.keyRequiresSelection }
+    : subject.specialist ? { kind: "specialist" }
+    : { kind: "oauth", registration: subject.registration, dpop: subject.dpop };
+}
+
+/** Up to 32 team limits may apply to a person. Bound their combined
+ * wire size to 2 MiB. The database enforces the same per-row limits. */
+export function fitsBoundary(target: BoundaryTarget, value: string) {
+  return new TextEncoder().encode(value).length <= mcpBoundaryBytes(target.kind);
+}
+
+/** Recheck the workspace, owner and immutable key rule at the instant
+ * of the edit. A new restriction or expired key cannot race a stale form. */
+function liveTarget(org: string, target: BoundaryTarget, mode: McpBoundary["mode"]) {
+  if (target.kind === "key") return sql`exists (select 1 from "mcpAccessKey" k
+    left join "membershipVersion" v on v."organizationId" = k."organizationId" and v."userId" = k."userId"
+    where k.id = ${target.keyId} and k."organizationId" = ${org} and k."userId" = ${target.userId}
+      and k."revokedAt" is null and k."expiresAt" > ${Date.now()} and k."membershipVersion" is v.version
+      and (k."requiresSelection" = 0 or ${mode} <> 'inherit'))`;
+  if (target.kind === "team") return sql`exists (select 1 from "orgTeam"
+    where "organizationId" = ${org} and id = ${target.teamId})`;
+  if (target.kind === "agent") return sql`exists (select 1 from "agentPrincipal"
+    where "organizationId" = ${org} and "agentId" = ${target.agentId} and status = ${AGENT_STATUS.active})`;
+  return sql`1`;
+}
+
+/** Only the owner of a personal selection or a current manager of a
+ * shared selection can retrieve its exact contents across all pages. */
+function isShared(target: BoundaryTarget) {
+  return target.kind === "workspace" || target.kind === "agent" || target.kind === "team";
+}
+
+// A fresh nonce keeps the audit digest from disclosing a low-entropy
+// selection. Hash the same canonical UTF-8 bytes the editor downloads.
+function receipt(org: string, id: string, revision: number, at: number, nonce: string, boundary: McpBoundary) {
+  return {
+    format: MCP_SELECTION_FORMAT, organizationId: org, target: JSON.parse(id) as string[],
+    revision, updatedAt: at, nonce, boundary,
+  };
+}
+
+/** Re-resolve the connection in Accounts first. Recheck role, ownership,
+ * liveness and revision in the statement returning the private record.
+ * Never reconstruct old revisions or return bytes for a mismatched digest. */
+export async function selectionReceipt(
+  db: Sql, org: string, actor: string, target: BoundaryTarget, revision: number, digest: string, choice: string,
+): Promise<string | undefined> {
+  const admin = isShared(target);
+  if ("userId" in target && actor !== target.userId) return;
+  const id = selector(target);
+  const specialist = target.kind === "client" && choice === "specialists:" + target.clientId;
+  if (target.kind === "client" && !specialist && !choice.startsWith("client:")) return;
+  const client = target.kind === "client" && !specialist ? sql`exists (
+    select 1 from "oauthConsent" a join "oauthClient" c on c."clientId" = a."clientId"
+    join "oauthClientResource" r on r."clientId" = c."clientId" and r."resourceId" = ${MCP_AUDIENCE}
+    where a.id = ${choice.slice("client:".length)} and a."clientId" = ${target.clientId} and a."userId" = ${actor}
+      and a."referenceId" = ${org} and coalesce(c.disabled,0) = 0
+  )` : sql`1`;
+  const { rows } = await sql<{ boundary: string; updatedAt: number; nonce: string }>`
+    select "boundary", "updatedAt", json_extract("receipt",'$.nonce') as nonce from "mcpBoundary"
+    where "organizationId" = ${org} and "selector" = ${id} and "revision" = ${revision}
+      and json_extract("receipt",'$.revision') = "revision" and json_extract("receipt",'$.digest') = ${digest}
+      and ${canManage(org, actor, admin)} and ${liveTarget(org, target, "custom")} and ${client}`.execute(db);
+  if (rows.length !== 1) return;
+  const row = rows[0]!;
+  const file = receipt(org, id, revision, row.updatedAt, row.nonce, McpBoundary.parse(JSON.parse(row.boundary)));
+  if (await mcpDigest(file) === digest) return canonicalJson(file);
+}
+
+/** Exactly one editor can save the revision on the page. Recheck membership
+ * and role in the same write as the CAS. The audit trigger runs atomically.
+ * Writing "inherit" keeps a revision so a stale first edit stays stale. */
+export async function saveBoundary(
+  db: Sql,
+  orgId: string,
+  actor: string,
+  target: BoundaryTarget,
+  revision: number,
+  boundary: McpBoundary,
+): Promise<boolean> {
+  const admin = isShared(target);
+  const owner = "userId" in target ? target.userId : null;
+  if ((!admin && actor !== owner) || !Number.isSafeInteger(revision) || revision < 0) return false;
+  if (!mcpBoundaryApplies(target.kind, boundary)) return false;
+  const parsed = McpBoundary.parse(boundary);
+  const value = JSON.stringify(parsed);
+  if (!fitsBoundary(target, value)) return false;
+  const team = target.kind === "team" ? target.teamId : null;
+  const key = target.kind === "key" ? target.keyId : null;
+  const id = selector(target);
+  const at = Date.now();
+  const nonce = crypto.randomUUID();
+  const digest = await mcpDigest(receipt(orgId, id, revision + 1, at, nonce, parsed));
+  const marker = JSON.stringify({ revision: revision + 1, nonce, digest });
+  const { rows } = await sql<{ revision: number }>`
+    insert into "mcpBoundary" ("organizationId","selector","kind","userId","keyId","teamId","revision","boundary","updatedAt","updatedBy","traceId","receipt")
+    select ${orgId}, ${id}, ${target.kind}, ${owner}, ${key}, ${team}, ${revision + 1}, ${value}, ${at}, ${actor}, ${currentTrace()?.traceId ?? null}, ${marker}
+    where ${canManage(orgId, actor, admin)} and ${liveTarget(orgId, target, boundary.mode)} and (${revision} = 0 or exists (
+      select 1 from "mcpBoundary" where "organizationId" = ${orgId} and "selector" = ${id} and "revision" = ${revision}
+    ))
+    on conflict ("organizationId","selector") do update set
+      "revision" = excluded."revision", "boundary" = excluded."boundary", "updatedAt" = excluded."updatedAt",
+      "updatedBy" = excluded."updatedBy", "traceId" = excluded."traceId", "receipt" = excluded."receipt"
+    where "mcpBoundary"."revision" = ${revision}
+    returning "revision"`.execute(db);
+  return rows.length === 1;
+}
+
+export async function exportBoundaries(db: Sql, userId: string) {
+  const { rows } = await sql<Row & { organizationId: string; updatedAt: number }>`
+    select "organizationId", "selector", "revision", "boundary", "updatedAt" from "mcpBoundary"
+    where "userId" = ${userId} order by "organizationId", "selector"`.execute(db);
+  return rows.map(({ selector: id, boundary, ...r }) => ({ ...r, target: JSON.parse(id) as string[], boundary: McpBoundary.parse(JSON.parse(boundary)) }));
+}

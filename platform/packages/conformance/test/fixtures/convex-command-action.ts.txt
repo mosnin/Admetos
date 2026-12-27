@@ -1,0 +1,17 @@
+import { internalAction } from "./_generated/server";
+import { internal } from "./_generated/api";
+import { v } from "convex/values";
+import { convexMcpCommands } from "./mcpAdapter.js";
+import type { Admission } from "@admetos/sdk/mcp-commands";
+import type { McpCommandEvidence } from "@admetos/contracts";
+export const exercise = internalAction({
+  args: { step: v.union(v.literal("observe"), v.literal("reserve"), v.literal("complete")), operation: v.string(), digest: v.optional(v.string()), orgId: v.string() },
+  handler: async (ctx, { step, operation, digest, orgId }): Promise<Admission | McpCommandEvidence | null> => {
+    const store = convexMcpCommands(ctx, internal.mcpCommands);
+    if (step === "observe") return store.observe(operation, orgId);
+    if (!digest) throw Error("Missing input");
+    if (step === "reserve") return store.reserve(operation, digest, orgId);
+    await store.complete(operation, digest, orgId);
+    return null;
+  },
+});

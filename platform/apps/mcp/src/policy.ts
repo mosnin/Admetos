@@ -1,3 +1,4 @@
+import { readJson } from "@admetos/sdk/mcp-wire";
 import {
   ObjectUrn,
   POLICY_CACHE_CEILING_SECONDS,
@@ -63,7 +64,7 @@ export function httpPolicy(opts: { url: string; credential: ServiceCredential; f
         await res.body?.cancel().catch(() => undefined);
         throw new PolicyUnavailable(`answered ${res.status}`);
       }
-      const parsed = PolicyDecision.safeParse(await res.json().catch(() => null));
+      const parsed = PolicyDecision.safeParse(await readJson(res, 256 * 1024, signal).catch(() => null));
       if (!parsed.success) throw new PolicyUnavailable("answered something that is not a decision");
       if (parsed.data.traceId !== request.context.traceId) throw new PolicyUnavailable("answered for another request");
       return parsed.data;
@@ -167,7 +168,7 @@ export async function toolAction(app: string, tool: string, declared: ToolPolicy
 export function decisionCache(opts: { now: () => number; max?: number }) {
   const max = opts.max ?? 1000;
   const entries = new Map<string, { expires: number; decision: PolicyDecision }>();
-  const keyOf = (r: PolicyRequest) => canonicalJson([r.principal, r.action, r.context.mandate ?? null, Boolean(r.context.taint), r.context.compensates ?? null]);
+  const keyOf = (r: PolicyRequest) => canonicalJson([r.principal, r.action, r.context.mandate ?? null, r.context.taint ?? null, r.context.compensates ?? null]);
   return {
     get(r: PolicyRequest): PolicyDecision | undefined {
       const key = keyOf(r);

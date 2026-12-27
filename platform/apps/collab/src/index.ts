@@ -4,7 +4,10 @@
 // person as a principal, the way it calls Drive (ADR 0053). Nothing here names a vendor but the realtime
 // key, which is optional: without it rooms work by request and clients refetch.
 import { WorkerEntrypoint } from "cloudflare:workers";
-import type { Principal } from "@admetos/collab";
+import { driveFileRooms, type Principal } from "@admetos/collab";
+import { durableObjectLimiter } from "@admetos/sdk/ratelimit";
+import { collabProduct } from "./mcp.js";
+export { RateLimitCounter } from "@admetos/sdk/ratelimit";
 import { type CollabEnv, collabServerFor, collabWorker, forwardToRoom } from "@admetos/collab/cloudflare";
 import { principalVerifier } from "./verify.js";
 
@@ -12,6 +15,8 @@ export { CollabRoom } from "@admetos/collab/cloudflare";
 
 export interface Env extends CollabEnv {
   ISSUER: string;
+  PUBLIC_URL: string;
+  RATE_LIMITER: DurableObjectNamespace;
 }
 
 let verifier: { issuer: string; v: ReturnType<typeof principalVerifier> } | undefined;
@@ -53,4 +58,24 @@ export class CollabService extends WorkerEntrypoint<Env> {
   }
 }
 
-export default collabWorker({ verify: (req, env) => verify(req, env as Env) });
+const rest = collabWorker({ verify: (req, env) => verify(req, env as Env) });
+const servers = new WeakMap<Env, ReturnType<typeof collabProduct>>();
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const { pathname } = new URL(req.url);
+    if (pathname !== "/mcp" && pathname !== "/.well-known/admetos-app.json") return rest.fetch(req, env);
+    if (!env.PUBLIC_URL || !env.ISSUER || !env.RATE_LIMITER || !env.COLLAB_DB) return new Response(null, { status: 503 });
+    let product = servers.get(env);
+    if (!product) {
+      product = collabProduct({
+        issuer: env.ISSUER, base: env.PUBLIC_URL, db: env.COLLAB_DB, limiter: durableObjectLimiter(env.RATE_LIMITER),
+        files: env.DRIVE ? driveFileRooms(env.DRIVE) : undefined,
+      });
+      servers.set(env, product);
+    }
+    if (pathname === "/.well-known/admetos-app.json") {
+      return req.method === "GET" ? Response.json(product.manifest) : new Response(null, { status: 405, headers: { allow: "GET" } });
+    }
+    return product.fetch(req);
+  },
+};

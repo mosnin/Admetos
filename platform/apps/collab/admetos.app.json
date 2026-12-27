@@ -1,0 +1,38 @@
+{
+  "$schema": "https://admetos.org/schemas/admetos.app.schema.json",
+  "manifestVersion": 1,
+  "id": "collab",
+  "name": "Collab",
+  "description": "Read discussions in rooms you can access, including Drive file discussions, and check your own thread notifications.",
+  "homepage": "https://collab.admetos.org",
+  "publisher": { "name": "Admetos", "url": "https://admetos.org", "firstParty": true },
+  "auth": {
+    "redirectUris": ["https://collab.admetos.org/callback"],
+    "scopes": ["openid", "collab:read", "collab:inbox"],
+    "agents": { "scopes": ["collab:read", "collab:inbox"] }
+  },
+  "mcp": {
+    "url": "https://collab.admetos.org/mcp",
+    "protocolVersion": "2026-07-28",
+    "tools": [
+      {
+        "name": "list_comments",
+        "effect": "read",
+        "output": "untrusted",
+        "access": { "scopes": ["collab:read"], "principals": ["person", "agent"] }
+      },
+      {
+        "name": "list_threads",
+        "effect": "read",
+        "output": "untrusted",
+        "access": { "scopes": ["collab:read"], "principals": ["person", "agent"] }
+      },
+      {
+        "name": "recent_notifications",
+        "effect": "read",
+        "output": "untrusted",
+        "access": { "scopes": ["collab:inbox"], "principals": ["person", "agent"] }
+      }
+    ]
+  }
+}

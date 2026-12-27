@@ -32,9 +32,12 @@ import { createLogger, errorFields, setSpanAttributes } from "@admetos/sdk/trace
 import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { addressBucket, memoryLimiter, tierFor, type Limit, type RateDecision, type RateLimiter } from "@admetos/sdk/ratelimit";
 
+import type { billingProduct } from "./mcp.js";
+
 const log = createLogger("billing");
 
 export interface Deps {
+  mcp?: ReturnType<typeof billingProduct>;
   db: D1Database;
   /** Verifies an access token at `BILLING_AUDIENCE` (signature, issuer, audience). Throws if invalid. */
   verify(token: string): Promise<AccessTokenClaims>;
@@ -203,6 +206,16 @@ export function createApp(deps: Deps) {
   app.get("/health", (c) => c.json({ ok: true }));
   // Any other path is answered without a token: counted by address like every unauthenticated request.
   app.notFound((c) => byAddress(c, "unauthenticated", () => c.json({ error: "not_found" }, 404)));
+
+  if (deps.mcp) {
+    const mcp = deps.mcp;
+    app.get("/.well-known/admetos-app.json", (c) => c.json(mcp.manifest));
+    app.post("/mcp", async (c) => {
+      const response = await mcp.fetch(c.req.raw);
+      if (response.status === 401 || response.status === 403) return byAddress(c, "unauthenticated", () => response);
+      return response;
+    });
+  }
 
   // ---- read ----------------------------------------------------------------
 

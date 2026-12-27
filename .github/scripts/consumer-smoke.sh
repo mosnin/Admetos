@@ -13,15 +13,115 @@ npm init -y >/dev/null
 npm pkg set type=module
 npm install --no-audit --no-fund --ignore-scripts \
   "$tarballs"/admetos-contracts-*.tgz "$tarballs"/admetos-sdk-*.tgz "$tarballs"/admetos-conformance-*.tgz \
-  typescript@5 >/dev/null
+  typescript@5 zod@4 >/dev/null
 
 cat > index.ts <<'TS'
-import { AppManifest } from "@admetos/contracts";
+import { AppManifest, MCP_STATELESS_VERSION, McpBoundary, mcpAccess, compareMcpBoundaries, nativeMcpName, resolveMcpName } from "@admetos/contracts";
 import { checkManifest } from "@admetos/sdk";
 import { admetosVerifier } from "@admetos/sdk/auth";
 import { createEvent } from "@admetos/sdk/events";
+import { createMcpProduct, defineMcpTool, defineMcpCatalog, defineMcpRead, bindMcpReadCatalog, MCP_COMMANDS_SQL } from "@admetos/sdk/mcp";
+import { d1McpCommands, postgresMcpCommands, prunePostgresMcpCommands, MCP_POSTGRES_COMMANDS_SQL } from "@admetos/sdk/mcp-commands";
+import { scaffoldMcpStore } from "@admetos/conformance/mcp-store";
+import { protocol } from "@admetos/sdk/mcp-wire";
+import { createGatewayClient, createGatewayProofs, type GatewayGuide } from "@admetos/sdk/mcp-client";
+import { connectGatewayOAuth, GatewayOAuthError, registerGatewayOAuth } from "@admetos/sdk/mcp-oauth";
+import { z } from "zod";
 import { verifyWebhook } from "@admetos/sdk/webhooks";
-import { mockIssuer, runConformance } from "@admetos/conformance";
+import {
+  mockIssuer, runConformance, planMcpAdoption, prepareMcpAdoption, prepareMcpPilot, buildMcpPilotListing, verifyMcpPilotReads, prepareMcpGuide, verifyMcpGuide,
+  stageMcpProduct, recordMcpRelease, upgradeMcpProduct, compareMcpReceipts,
+  verifyMcpProposal, verifyMcpCommands, verifyMcpCommandOrder,
+} from "@admetos/conformance";
+if (typeof verifyMcpProposal !== "function" || typeof scaffoldMcpStore !== "function" || typeof verifyMcpCommandOrder !== "function" ||
+    typeof d1McpCommands !== "function" || typeof prunePostgresMcpCommands !== "function" ||
+    !MCP_POSTGRES_COMMANDS_SQL.includes("admetos_mcp.commands") ||
+    (await verifyMcpCommands({ open: () => postgresMcpCommands(async () => []) })).ok) {
+  throw Error("Packed command store or proposal exports failed their offline check");
+}
+const sample = defineMcpCatalog("notes", "https://notes.example.org/mcp", [defineMcpTool({
+  policy: { name: "read_note", effect: "read", output: "untrusted", access: { principals: ["person"], scopes: ["context:read"] } },
+  description: "Get one workspace note.",
+  input: z.strictObject({ id: z.string() }),
+  output: z.strictObject({ id: z.string() }),
+  execute: async (_, args) => ({ id: args.id }),
+})]);
+const server = createMcpProduct({ catalog: sample, version: "1", authorize: async () => false });
+const consumer = createGatewayClient({ client: { name: "consumer", version: "1" }, url: "https://gateway.example.org/acme" });
+const guide: GatewayGuide = { server: "https://gateway.example.org/other", skill: {
+  uri: "admetos://products/admetos-app-drive/SKILL.md",
+  frontmatter: { name: "admetos-app-drive", description: "Read a file." }, resources: [],
+} };
+const refusedGuide = await consumer.readGuide({ approved: guide, token: "local", signal: AbortSignal.abort() })
+  .then(() => false, error => error instanceof TypeError && error.message === "Invalid Admetos guide approval");
+if (!refusedGuide) throw Error("Unapproved guide was accepted");
+if (typeof planMcpAdoption !== "function" || typeof prepareMcpAdoption !== "function" || typeof prepareMcpGuide !== "function" ||
+    typeof verifyMcpGuide !== "function" ||
+    resolveMcpName(nativeMcpName("notes", "get.note")!)?.tool !== "get.note") {
+  throw Error("Packed MCP adoption exports failed their offline check");
+}
+// Compile and run the same public read implementation through the
+// worksheet, listing and approved-subset binding across package boundaries.
+const notes = {
+  manifestVersion: 1, id: "notes", name: "Notes", description: "Workspace notes.",
+  homepage: "https://notes.example.org", publisher: { name: "Example", url: "https://example.org" },
+  auth: { redirectUris: ["https://notes.example.org/callback"], backchannelLogoutUri: "https://notes.example.org/logout",
+    scopes: ["openid", "context:read"] },
+  mcp: { url: sample.mcp.url, tools: [
+    { name: "read_note", effect: "read", output: "untrusted" },
+    { name: "find_notes", effect: "read", output: "untrusted" },
+  ] },
+};
+const handlers = { read_note: defineMcpRead({
+  description: "Read one note by id.",
+  input: z.strictObject({ id: z.string().max(64) }),
+  output: z.strictObject({ id: z.string().max(64) }),
+  execute: async (_, args) => ({ id: args.id }),
+}) };
+const worksheet = await planMcpAdoption(notes);
+if (!worksheet.ok) throw Error(worksheet.problems.join(", "));
+worksheet.plan.tools[0]!.access = { principals: ["person"], scopes: ["context:read"] };
+const pilot = await buildMcpPilotListing(notes, worksheet.plan, handlers);
+if (!pilot.ok) throw Error(pilot.problems.join(", "));
+const prepared = await prepareMcpPilot(notes, worksheet.plan, pilot.listing, ["read_note"]);
+if (!prepared.ok) throw Error(prepared.problems.join(", "));
+const bound = bindMcpReadCatalog(prepared.candidate, handlers);
+if (bound.tools[0]?.wire.name !== "read_note" || typeof consumer.readMany !== "function" ||
+    typeof stageMcpProduct !== "function" || typeof recordMcpRelease !== "function" || typeof upgradeMcpProduct !== "function") {
+  throw Error("Packed read or release exports failed their offline check");
+}
+const proof = await verifyMcpPilotReads({
+  manifest: prepared.candidate, listing: pilot.listing,
+  cases: [{ tool: "read_note", principal: "person", role: "member",
+    arguments: { id: "visible" }, expected: { id: "visible" }, deniedArguments: { id: "other" } }],
+  create() {
+    let allowed = true;
+    return { catalog: bound, authorize: (p, action) => p.kind === "person" && allowed && action.args?.id === "visible",
+      revoke() { allowed = false; } };
+  },
+});
+if (!proof.ok || proof.executions !== 1 || proof.denials !== 2 || proof.listingDigest !== pilot.report.listingDigest) {
+  throw Error("The packed read pilot did not enforce record and revocation checks");
+}
+if (typeof compareMcpReceipts !== "function" ||
+    compareMcpBoundaries("person", { version: 1, mode: "inherit" }, { version: 1, mode: "off" }).relation !== "narrower") {
+  throw Error("Packed MCP comparison exports failed their offline check");
+}
+if (typeof consumer.pages !== "function" || sample.mcp.protocolVersion !== MCP_STATELESS_VERSION || typeof protocol !== "function" ||
+    !MCP_COMMANDS_SQL.includes("org_id") || !mcpAccess([McpBoundary.parse({ version: 1, mode: "off" })]).restricted ||
+    (await server.fetch(new Request(sample.mcp.url, { method: "POST" }))).status !== 401) {
+  throw Error("Packed MCP adapter failed its offline check");
+}
+const issuer = "https://accounts.example.invalid";
+const gatewayBase = "https://gateway.example.invalid";
+const proofs = await createGatewayProofs({ issuer, url: gatewayBase + "/acme" });
+const stopped = await registerGatewayOAuth({
+  issuer, gatewayBase, redirectUri: "http://127.0.0.1:52123/callback", client: { name: "Demo", version: "1" },
+  workspace: "acme", scopes: ["drive:read"], signal: AbortSignal.abort(), fetch: async () => { throw Error(); },
+}).catch(error => error instanceof GatewayOAuthError && error.stage === "cancelled");
+if (typeof connectGatewayOAuth !== "function" || stopped !== true || (await proofs.tokenProof()).split(".").length !== 3) {
+  throw Error("Packed MCP authorization failed its offline check");
+}
 const iss = await mockIssuer();
 const v = admetosVerifier({ audience: "demo", jwks: iss.jwks });
 console.log(typeof AppManifest.parse, typeof checkManifest, typeof v.verifyAccessToken, typeof createEvent, typeof verifyWebhook, typeof runConformance);
@@ -32,7 +132,105 @@ JSON
 npx --no-install tsc -p .
 node --experimental-strip-types index.ts
 
+for engine in d1 postgres convex; do
+  npx --no-install admetos-conformance --init-mcp-store "$engine" --out "$engine"
+  test -s "$engine/README.md"
+done
+test -s postgres/commands.sql
+test -s d1/commands.sql
+for file in schema mcpAdapter mcpCommands; do test -s "convex/$file.ts"; done
+npx --no-install admetos-conformance --init-mcp notebooks --origin https://notebooks.example.org --out starter
+node --test starter/product.test.mjs
+node starter/export.mjs starter/review-1
+npx --no-install admetos-conformance --mcp starter/review-1/admetos.app.json --listing starter/review-1/tools-list.json
+# An empty synthetic registry is only for this isolated package test.
+printf '%s\n' '{"format":"admetos.mcp-definitions/v2","products":[]}' > empty.json
+first=starter/review-1
+npx --no-install admetos-conformance --stage-mcp "$first/admetos.app.json" --listing "$first/tools-list.json" \
+  --registry empty.json --transport service --out staged.json > addition.json
+npx --no-install admetos-conformance --record-mcp "$first/admetos.app.json" --listing "$first/tools-list.json" \
+  --registry staged.json > release.json
+node --input-type=commonjs <<'JS'
+const fs = require("node:fs");
+const record = require("./release.json");
+const addition = require("./addition.json");
+if (!record.releaseId || record.releaseId !== addition.release.releaseId) throw Error("Mismatched release records");
+const tools = require("./starter/review-1/tools-list.json");
+tools.tools[0].description += " Read only.";
+fs.writeFileSync("next-listing.json", JSON.stringify(tools));
+JS
+prior="$(node --input-type=commonjs -p "require('./release.json').releaseId")"
+npx --no-install admetos-conformance --upgrade-mcp "$first/admetos.app.json" --listing next-listing.json \
+  --registry staged.json --previous "$first/admetos.app.json" --previous-listing "$first/tools-list.json" \
+  --from "$prior" --out upgraded.json > upgrade.json
+node --input-type=commonjs <<'JS'
+const upgrade = require("./upgrade.json");
+if (upgrade.from !== require("./release.json").releaseId || upgrade.from === upgrade.release.releaseId ||
+    upgrade.registryChanged !== true || upgrade.applied !== false || upgrade.approved !== false) throw Error("Invalid upgrade report");
+JS
+# A real promotion controller reads the ids from its independent change record.
+for mode in stage upgrade; do
+  if [ "$mode" = stage ]; then
+    args=(--stage-mcp "$first/admetos.app.json" --listing "$first/tools-list.json" --registry empty.json --transport service --check staged.json)
+    reviewed="$(node --input-type=commonjs -p "require('./addition.json').proposalId")"
+  else
+    args=(--upgrade-mcp "$first/admetos.app.json" --listing next-listing.json --registry staged.json --previous "$first/admetos.app.json" --previous-listing "$first/tools-list.json" --from "$prior" --check upgraded.json)
+    reviewed="$(node --input-type=commonjs -p "require('./upgrade.json').proposalId")"
+  fi
+  npx --no-install admetos-conformance "${args[@]}" --expect "$reviewed"
+  if npx --no-install admetos-conformance "${args[@]}" --expect "$prior"; then
+    echo "Accepted an unrelated id" >&2
+    exit 1
+  fi
+done
 npx --no-install admetos-conformance "$fixtures/admetos-app.json"
+npx --no-install admetos-conformance --mcp "$fixtures/mcp-app.json" --listing "$fixtures/mcp-listing.json" --previous "$fixtures/mcp-app.json"
+cat > workflow.md <<'GUIDE'
+---
+name: admetos-app-notes
+description: Read a note by id.
+---
+
+# Read a note
+
+Verify the active workspace and the exact note before reading.
+GUIDE
+guide=(--guide-mcp "$fixtures/mcp-app.json" --listing "$fixtures/mcp-listing.json" --instructions workflow.md)
+npx --no-install admetos-conformance "${guide[@]}" --out SKILL.md > guide.json
+guide_id="$(node --input-type=commonjs -p "require('./guide.json').reviewId")"
+npx --no-install admetos-conformance "${guide[@]}" --check SKILL.md --expect "$guide_id" > verified.json
+node --input-type=commonjs <<'JS'
+const fs = require("node:fs");
+const reviewed = require("./guide.json");
+const verified = require("./verified.json");
+const bytes = fs.readFileSync("SKILL.md");
+const digest = "sha256:" + require("node:crypto").createHash("sha256").update(bytes).digest("hex");
+if (!reviewed.ok || reviewed.approved !== false || reviewed.reproduced !== false || !verified.reproduced ||
+    reviewed.reviewId !== verified.reviewId || verified.entry.digest !== digest || reviewed.entry.size !== bytes.length ||
+    verified.entry.app !== "notes" || verified.entry.mode !== "table" || !bytes.includes("notes_get_note") ||
+    "text" in reviewed || "text" in verified) throw Error("Packaged guide reproduction failed");
+JS
+npx --no-install admetos-conformance --plan-mcp "$fixtures/mcp-app.json" > plan.json
+npx --no-install admetos-conformance --prepare-mcp "$fixtures/mcp-app.json" --plan plan.json \
+  --listing "$fixtures/mcp-listing.json" --out candidate.json
+npx --no-install admetos-conformance --mcp candidate.json --listing "$fixtures/mcp-listing.json"
+# The pilot is a strict subset of a legacy manifest. The full versioned
+# fixture above is deliberately ineligible for that command.
+node --input-type=module - "$fixtures/mcp-app.json" <<'JS'
+import { readFile, writeFile } from "node:fs/promises";
+import { planMcpAdoption } from "@admetos/conformance";
+const legacy = JSON.parse(await readFile(process.argv[2], "utf8"));
+const { access, ...first } = legacy.mcp.tools[0];
+legacy.mcp = { url: legacy.mcp.url, tools: [first, { ...first, name: "deferred_read" }] };
+const worksheet = await planMcpAdoption(legacy);
+if (!worksheet.ok) throw Error("Invalid legacy fixture");
+worksheet.plan.tools[0].access = access;
+await writeFile("legacy.json", JSON.stringify(legacy));
+await writeFile("pilot-plan.json", JSON.stringify(worksheet.plan));
+JS
+npx --no-install admetos-conformance --pilot-mcp legacy.json --plan pilot-plan.json \
+  --only get_note --listing "$fixtures/mcp-listing.json" --out pilot.json
+npx --no-install admetos-conformance --mcp pilot.json --listing "$fixtures/mcp-listing.json"
 if npx --no-install admetos-conformance "$fixtures/invalid-app.json"; then
   echo "an invalid manifest passed the CLI" >&2
   exit 1

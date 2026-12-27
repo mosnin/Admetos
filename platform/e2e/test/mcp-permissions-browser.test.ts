@@ -1,0 +1,351 @@
+import { decodeJwt } from "jose";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { expect, it } from "vitest";
+import { MCP_ACCESS_KEY_GRANT, MCP_CLIENT_SCOPES, MCP_ORIGIN } from "@admetos/contracts";
+import { pkcePair } from "@admetos/sdk";
+import { ISSUER, follow, manifest, org, register, setup, tokenRequest } from "@admetos/accounts/test/helpers.js";
+import { installFirstPartyApp } from "@admetos/accounts/src/clients.js";
+import { launch, type PW } from "../../packages/benchmark/src/browser/playwright.js";
+import drive from "../../apps/drive/admetos.app.json";
+import cards from "../../apps/cards/admetos.app.json";
+
+// Use the benchmark runner's optional browser. Intercept *all* traffic and
+// serve only the synthetic Accounts session and the public fallback CSS.
+// No server socket, live identity, licensed skin or third-party site.
+it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scripts disabled, including a stale tab", { timeout: 90_000 }, async () => {
+  const env = await setup();
+  const gateway = await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
+  const { owner, id: orgId } = await org(env, "acme");
+  const team = "tem_" + "a".repeat(26);
+  env.sqlite.prepare("insert into orgTeam values (?,?,?,?,?)").run(team, orgId, "Field Operations", Date.now(), Date.now());
+  const agent = env.sqlite.prepare("insert into agentPrincipal values (?,?,?,?,'active','govern',?,?)");
+  for (let i = 1; i <= 25; i++) {
+    const id = "agt_" + String(i).padStart(8, "0");
+    agent.run("r" + i, id, orgId, "Research " + i, Date.now(), Date.now());
+  }
+  for (const app of [drive, cards]) {
+    await register(env, app);
+    await installFirstPartyApp(env.auth, env.config, { org: "acme", appId: app.id }, { headers: env.operator });
+  }
+  const redirect = "http://127.0.0.1:6274/oauth/callback";
+  const resource = MCP_ORIGIN + "/acme";
+  const registration = await env.app.request(ISSUER + "/oauth2/register", {
+    method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.11" },
+    body: JSON.stringify({ client_name: "Browser fixture", redirect_uris: [redirect] }),
+  });
+  expect(registration.ok).toBe(true);
+  const { client_id } = await registration.json() as { client_id: string };
+  const { verifier, challenge } = await pkcePair();
+  const start = new URL(ISSUER + "/oauth2/authorize");
+  start.search = new URLSearchParams({
+    response_type: "code", client_id, redirect_uri: redirect, resource, scope: MCP_CLIENT_SCOPES.join(" "),
+    code_challenge: challenge, code_challenge_method: "S256", state: "browser-check",
+  }).toString();
+  const consent = await follow(owner.browser, start.toString());
+  expect(new URL(consent.url).pathname).toBe("/consent");
+
+  const engine = await launch();
+  if (!engine) throw new Error("The permission editor check requires Playwright and Chromium.");
+  try {
+    const context = await engine.newContext({ javaScriptEnabled: false, serviceWorkers: "block", viewport: { width: 1280, height: 900 } });
+    let callback = "";
+    const external: string[] = [];
+    const origins: string[] = [];
+    const assetReferrers: string[] = [];
+    await context.route("**/*", async (route: PW) => {
+      const req = route.request();
+      const url = new URL(req.url());
+      if (url.origin !== ISSUER) {
+        external.push(url.origin);
+        return route.abort();
+      }
+      if (url.pathname === "/brand-mark-96.png") {
+        return route.fulfill({ path: decodeURIComponent(new URL("../../apps/accounts/public/brand-mark-96.png", import.meta.url).pathname) });
+      }
+      if (url.pathname.startsWith("/assets/") && (await req.allHeaders()).referer) assetReferrers.push(url.pathname);
+      if (["/assets/base.css", "/assets/console.css"].includes(url.pathname)) {
+        const css = readFileSync(new URL("../../apps/accounts/public" + url.pathname, import.meta.url), "utf8");
+        return route.fulfill({ contentType: "text/css", body: css });
+      }
+      if (!["/mcp-permissions", "/mcp-permissions/current", "/mcp-permissions/receipt", "/orgs/acme/audit", "/mcp-clients", "/mcp-keys", "/consent"].includes(url.pathname)) return route.fulfill({ status: 404 });
+      const source = await req.allHeaders();
+      if (req.method() === "POST") origins.push(source.origin);
+      const response = await owner.browser.fetch(url.toString(), {
+        method: req.method(), headers: source, body: req.postData() ?? undefined,
+      });
+      // Consume the redirect here. No network listener receives a test code.
+      if (url.pathname === "/consent" && req.method() === "POST" && response.status === 303) {
+        callback = response.headers.get("location") ?? "";
+        return route.fulfill({ status: 200, contentType: "text/plain", body: "Authorized" });
+      }
+      const headers = Object.fromEntries(response.headers);
+      delete headers["set-cookie"];
+      return route.fulfill({ status: response.status, headers, body: await response.text() });
+    });
+    const address = ISSUER + "/mcp-permissions?org=acme&target=me";
+    const open = async (width: number) => {
+      const tab = await context.newPage();
+      tab.setDefaultTimeout(6500);
+      await tab.setViewportSize({ width, height: 840 });
+      expect((await tab.goto(address)).status()).toBe(200);
+      return tab;
+    };
+    const fits = async (tab: PW) => {
+      expect(await tab.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+    };
+    const reviewCurrent = async (tab: PW, expected: string[], warning?: RegExp) => {
+      const [res] = await Promise.all([tab.waitForNavigation(), tab.getByRole("link", { name: "View current access" }).click()]);
+      expect(res?.status()).toBe(200);
+      expect(res?.headers()["cache-control"]).toContain("no-store");
+      expect(await tab.locator("h1").innerText()).toContain("Current MCP access");
+      expect(await tab.locator("form").count()).toBe(0);
+      if (warning) expect(await tab.getByText(warning).first().isVisible()).toBe(true);
+      const tools = tab.locator("#tools");
+      for (const el of await tools.locator("summary").all()) await el.click();
+      expect(await tools.locator(".ui-row-title").allTextContents()).toEqual(expected);
+      await fits(tab);
+      await Promise.all([tab.waitForNavigation(), tab.getByRole("link", { name: "Edit limits" }).click()]);
+      await fits(tab);
+    };
+    const selected = (tab: PW, value: string) => tab.locator(`input[value="${value}"]`);
+    const submit = async (tab: PW, action: string, status: number) => {
+      const [response] = await Promise.all([
+        tab.waitForNavigation(), tab.getByRole("button", { name: action, exact: true }).click(),
+      ]);
+      expect(response?.status(), action).toBe(status);
+      await fits(tab);
+    };
+
+    const login = await context.newPage();
+    login.setDefaultTimeout(6500);
+    expect((await login.goto(consent.url)).status()).toBe(200);
+    expect(await login.locator('input[name="permission"]:checked').count()).toBe(0);
+    expect(await login.locator('input[name="permission"]').count()).toBe(MCP_CLIENT_SCOPES.length - 1);
+    await fits(login);
+    await login.setViewportSize({ width: 375, height: 812 });
+    await fits(login);
+    await selected(login, "drive:read").check();
+    await selected(login, "drive:write").check();
+    expect(await selected(login, "events:read").isChecked()).toBe(false);
+    expect(await selected(login, "wallet:charge").isChecked()).toBe(false);
+    await submit(login, "Allow selected", 200);
+    const answer = new URL(callback);
+    expect(answer.origin + answer.pathname).toBe(redirect);
+    expect(answer.searchParams.get("state")).toBe("browser-check");
+    const tokenResponse = await env.app.request(ISSUER + "/oauth2/token", {
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code", code: answer.searchParams.get("code")!, redirect_uri: redirect,
+        code_verifier: verifier, client_id, resource,
+      }).toString(),
+    });
+    expect(tokenResponse.status).toBe(200);
+    const { access_token, refresh_token } = await tokenResponse.json() as { access_token: string; refresh_token?: string };
+    expect(refresh_token).toBeUndefined();
+    expect(String(decodeJwt(access_token).scope).split(" ").sort()).toEqual(["drive:read", "drive:write", "openid"]);
+    const visible = async (token = access_token) => {
+      const res = await env.app.request(ISSUER + "/mcp/apps?access=1", {
+        headers: { authorization: "Bearer " + token },
+      });
+      expect(res.status).toBe(200);
+      const { apps } = await res.json() as { apps: { id: string; tools: { name: string }[] }[] };
+      return apps.flatMap(app => app.tools.map(t => app.id + "_" + t.name));
+    };
+    const before = await visible();
+    expect(before).toContain("drive_create_folder");
+    // Follow the secure default from mint through first selection in a
+    // browser with scripts disabled. The URL contains only a record id.
+    const keyTab = await open(375);
+    expect((await keyTab.goto(ISSUER + "/mcp-keys")).status()).toBe(200);
+    await fits(keyTab);
+    await keyTab.locator("#key-name").fill("Folder reader");
+    await keyTab.locator("#key-org").selectOption("acme");
+    await keyTab.locator("#key-days").selectOption("1");
+    expect(await selected(keyTab, "required").isChecked()).toBe(true);
+    await submit(keyTab, "Create key", 200);
+    const key = await keyTab.locator("#minted-key").inputValue();
+    const redeemed = await tokenRequest(env, gateway, new URLSearchParams({ grant_type: MCP_ACCESS_KEY_GRANT, access_key: key }));
+    expect(redeemed.status).toBe(200);
+    const keyToken = String(redeemed.json.access_token);
+    expect(await visible(keyToken)).toEqual([]);
+    await Promise.all([keyTab.waitForNavigation(), keyTab.getByRole("link", { name: "Choose access for Folder reader" }).click()]);
+    expect(keyTab.url().includes(key)).toBe(false);
+    expect(await keyTab.locator("#target").inputValue()).toMatch(/^key:mak_/);
+    expect(await selected(keyTab, "inherit").count()).toBe(0);
+    expect(await selected(keyTab, "off").isChecked()).toBe(true);
+    await reviewCurrent(keyTab, [], /This key is off until you choose its access/);
+    expect(await keyTab.locator("h1").innerText()).toContain("MCP permissions");
+    const listText = "admetos.read-list/v1 person\ndrive_list_files drive:read\n";
+    const expandList = () => keyTab.locator("summary").filter({ hasText: "Use a read list" }).click();
+    await expandList();
+    await keyTab.locator("#readList").fill(listText);
+    await fits(keyTab);
+    await submit(keyTab, "Preview read list", 200);
+    expect(await selected(keyTab, "custom").isChecked()).toBe(true);
+    expect(await selected(keyTab, "drive_list_files").isChecked()).toBe(true);
+    expect(await selected(keyTab, "drive/drive:read").isChecked()).toBe(true);
+    expect(await keyTab.locator("#preview").textContent()).toContain("Saving replaces the entire selection");
+    expect(await keyTab.locator("#readList").count()).toBe(0);
+    await fits(keyTab);
+    expect(await visible(keyToken)).toEqual([]);
+    await submit(keyTab, "Save permissions", 200);
+    expect(await visible(keyToken)).toEqual(["drive_list_files"]);
+    await reviewCurrent(keyTab, ["drive_list_files"]);
+    await expandList();
+    expect(await keyTab.locator("#savedReads").inputValue()).toBe(listText);
+    await fits(keyTab);
+    await keyTab.close();
+    expect(await visible()).toEqual(before);
+    const mobile = await open(375);
+    const desktop = await open(1280);
+    await fits(mobile);
+    await fits(desktop);
+    await Promise.all([mobile.waitForNavigation(), mobile.getByRole("link", { name: "More agents" }).click()]);
+    await fits(mobile);
+    expect(await mobile.locator('option[value="agent:agt_00000013"]').count()).toBe(1);
+    await mobile.locator("#q").fill("Research 25");
+    await submit(mobile, "Find connection", 200);
+    await mobile.locator("#target").selectOption("agent:agt_00000025");
+    await submit(mobile, "Review access", 200);
+    expect(await mobile.locator("#target").inputValue()).toBe("agent:agt_00000025");
+    await mobile.goto(address);
+    await mobile.locator("#target").selectOption("team:" + team);
+    await submit(mobile, "Review access", 200);
+    expect(await mobile.getByText(/Leaving or deleting a team can restore access/).isVisible()).toBe(true);
+    await selected(mobile, "off").check();
+    await submit(mobile, "Preview changes", 200);
+    expect(await mobile.getByText(/OAuth clients · 0 total/).isVisible()).toBe(true);
+    await fits(mobile);
+    await mobile.goto(address);
+    expect(await selected(mobile, "inherit").isChecked()).toBe(true);
+    expect(await selected(mobile, "drive_list_files").isVisible()).toBe(false);
+    await selected(mobile, "custom").check();
+    expect(await mobile.locator('input[name="graph"]').count()).toBe(4);
+    expect(await mobile.locator('input[name="graph"]:checked').count()).toBe(0);
+    await selected(mobile, "admetos_fitness").check();
+    await selected(mobile, "admetos_object").check();
+    await submit(mobile, "Preview changes", 200);
+    expect(await mobile.getByText("Workspace graph · On → 2 of 4").isVisible()).toBe(true);
+    expect(await mobile.getByText("Graph after · Record cards, Agent fitness").isVisible()).toBe(true);
+    expect(await mobile.locator('input[name="graph"]:checked').count()).toBe(2);
+    await fits(mobile);
+    // Nothing was committed. Start the product-only review from saved state.
+    await mobile.goto(address);
+    await selected(mobile, "custom").check();
+    const [deadline] = await mobile.getByLabel("End product and graph access").selectOption({ index: 2 });
+    expect(Number(deadline)).toBeGreaterThan(Math.floor(Date.now() / 1000) + 7 * 3600);
+    await mobile.locator("summary").filter({ hasText: /^Drive/ }).first().click();
+    await selected(mobile, "drive_list_files").check();
+    await selected(mobile, "drive/drive:read").check();
+    await fits(mobile);
+    await submit(mobile, "Preview changes", 200);
+    expect(await mobile.locator("#expiresAt").inputValue()).toBe(deadline);
+    expect(await mobile.getByText(/End time · No scheduled end → .+UTC/).isVisible()).toBe(true);
+    expect(await mobile.getByText("Not saved", { exact: true }).isVisible()).toBe(true);
+    expect(await mobile.getByRole("heading", { name: "Current connection settings" }).isVisible()).toBe(true);
+    await fits(mobile);
+    expect(await selected(mobile, "drive_list_files").isChecked()).toBe(true);
+    expect(await selected(mobile, "drive_create_folder").isChecked()).toBe(false);
+    expect(await visible()).toEqual(before);
+    await desktop.reload();
+    expect(await selected(desktop, "inherit").isChecked()).toBe(true);
+    await submit(mobile, "Save permissions", 200);
+    expect(await mobile.getByText(/Permissions saved/).isVisible()).toBe(true);
+    await mobile.locator("summary").filter({ hasText: /Download receipt/ }).click();
+    await fits(mobile);
+    // Editing a checkbox cannot alter a download from the saved revision.
+    await selected(mobile, "off").check();
+    const [download] = await Promise.all([
+      mobile.waitForEvent("download", { timeout: 6500 }),
+      mobile.getByRole("button", { name: "Download revision 1" }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe("admetos-mcp-selection-1.json");
+    const file = readFileSync(await download.path(), "utf8");
+    const digest = "sha256:" + createHash("sha256").update(file).digest("hex");
+    expect(JSON.parse(file)).toMatchObject({
+      revision: 1, boundary: { mode: "custom", graph: false, apps: [{ app: "drive", tools: ["list_files"] }] },
+    });
+    expect(await mobile.getByText(digest, { exact: true }).isVisible()).toBe(true);
+    const audit = await context.newPage();
+    await audit.setViewportSize({ width: 375, height: 840 });
+    const link = await mobile.getByRole("link", { name: "Audit log · MCP settings" }).getAttribute("href");
+    expect(link).toBe("/orgs/acme/audit?kind=mcp");
+    expect((await audit.goto(ISSUER + link)).status()).toBe(200);
+    expect(await audit.getByText(digest, { exact: true }).isVisible()).toBe(true);
+    await fits(audit);
+    await audit.close();
+
+    expect(await visible()).toEqual(["drive_list_files"]);
+    await selected(desktop, "off").check();
+    await submit(desktop, "Save permissions", 409);
+    expect(await desktop.getByText(/Another edit changed/).isVisible()).toBe(true);
+    await desktop.goto(address);
+    expect(await selected(desktop, "custom").isChecked()).toBe(true);
+    expect(await desktop.locator("#expiresAt").inputValue()).toBe(deadline);
+    expect(await selected(desktop, "drive_list_files").isChecked()).toBe(true);
+    expect(await desktop.locator('input[name="tool"]:checked').count()).toBe(1);
+    expect(await desktop.locator('input[name="scope"]:checked').count()).toBe(1);
+    expect(await desktop.locator('input[name="graph"]:checked').count()).toBe(0);
+    await fits(desktop);
+    expect(await visible()).toEqual(["drive_list_files"]);
+    // Require a per-client choice while retaining the personal ceiling.
+    await selected(desktop, "require").check();
+    await submit(desktop, "Save permissions", 200);
+    expect(await visible()).toEqual([]);
+    const clientOption = await desktop.locator('select[name="target"] option[value^="client:"]').first().getAttribute("value");
+    expect(clientOption).toBeTruthy();
+    await desktop.locator('select[name="target"]').selectOption(clientOption);
+    await submit(desktop, "Review access", 200);
+    expect(await desktop.getByText(/A higher level ends access by/).isVisible()).toBe(true);
+    expect(await desktop.getByText(/A higher level requires/).isVisible()).toBe(true);
+    expect(await selected(desktop, "require").count()).toBe(0);
+    await selected(desktop, "custom").check();
+    await desktop.locator("summary").filter({ hasText: /^Drive/ }).first().click();
+    await selected(desktop, "drive_list_files").check();
+    expect(await selected(desktop, "drive_create_folder").count()).toBe(0);
+    await selected(desktop, "drive/drive:read").check();
+    await submit(desktop, "Save permissions", 200);
+    expect(await visible()).toEqual(["drive_list_files"]);
+    await reviewCurrent(desktop, ["drive_list_files"]);
+    // The member already allowed one read. Workspace review must be
+    // independent of both that selection and the OAuth consent.
+    await Promise.all([mobile.waitForNavigation(), mobile.getByRole("link", { name: "Manage workspace clients" }).click()]);
+    await fits(mobile);
+    await mobile.getByLabel("OAuth sender proof").selectOption("on");
+    await submit(mobile, "Preview client rules", 200);
+    expect(await mobile.getByText(/1 of 1 connected public OAuth registrations/).isVisible()).toBe(true);
+    await fits(mobile);
+    await submit(mobile, "Save client rules", 200);
+    expect(await visible()).toEqual([]);
+    expect(await mobile.getByLabel("OAuth sender proof").inputValue()).toBe("on");
+    await mobile.getByLabel("OAuth sender proof").selectOption("off");
+    await mobile.locator("#oauth").selectOption("approved");
+    await mobile.locator("#keys").selectOption("off");
+    await submit(mobile, "Preview client rules", 200);
+    expect(await visible()).toEqual([]);
+    await submit(mobile, "Save client rules", 200);
+    expect(await visible(keyToken)).toEqual([]);
+    expect(await visible()).toEqual([]);
+    expect((await desktop.goto(ISSUER + "/mcp-permissions?org=acme&target=" + encodeURIComponent(clientOption))).status()).toBe(200);
+    expect(await desktop.getByText(/Workspace client rules block/).isVisible()).toBe(true);
+    await reviewCurrent(desktop, [], /Workspace client rules block/);
+    await desktop.getByText("Registration for workspace review").click();
+    const pin = await desktop.locator("code").filter({ hasText: /^sha256:/ }).first().innerText();
+    await submit(mobile, "Review registration", 200);
+    expect(await mobile.getByText(pin, { exact: true }).isVisible()).toBe(true);
+    expect(await visible()).toEqual([]);
+    await submit(mobile, "Approve registration", 200);
+    expect(await visible()).toEqual(["drive_list_files"]);
+    await Promise.all([mobile.waitForNavigation(), mobile.getByRole("link", { name: "Saved reviews (1)" }).click()]);
+    await fits(mobile);
+    await submit(mobile, "Review removal", 200);
+    await submit(mobile, "Remove review", 200);
+    expect(await visible()).toEqual([]);
+    expect(external).toEqual([]);
+    expect(origins).toEqual(Array(20).fill(ISSUER));
+    expect(assetReferrers).toEqual([]);
+  } finally {
+    await engine.close();
+  }
+});

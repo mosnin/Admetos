@@ -1,3 +1,4 @@
+import { readJson } from "@admetos/sdk/mcp-wire";
 import {
   ApprovalState,
   POLICY_AUDIENCE,
@@ -42,7 +43,7 @@ export function accountsServiceToken(opts: { issuer: string; clientId: string; c
       redirect: "manual",
       signal,
     });
-    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const json = (await readJson(res, 64 * 1024, signal).catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok || typeof json.access_token !== "string") throw new Error(`Accounts refused the service token: ${typeof json.error === "string" ? json.error : res.status}`);
     const ttl = typeof json.expires_in === "number" && json.expires_in > 0 ? json.expires_in * 1000 : 60_000;
     held = { token: json.access_token, expires: now() + ttl };
@@ -103,8 +104,8 @@ export function httpApprovals(opts: { url: string; credential: ServiceCredential
     }
     return res;
   }
-  const parsed = async (res: Response): Promise<ApprovalState> => {
-    const p = ApprovalState.safeParse(await res.json().catch(() => null));
+  const parsed = async (res: Response, signal: AbortSignal): Promise<ApprovalState> => {
+    const p = ApprovalState.safeParse(await readJson(res, 1024 * 1024, signal).catch(() => null));
     if (!p.success) throw new ApprovalsUnavailable("answered something that is not an approval");
     return p.data;
   };
@@ -112,7 +113,7 @@ export function httpApprovals(opts: { url: string; credential: ServiceCredential
     async open(input, signal) {
       const res = await call("POST", "", signal, input, input.request.context.traceId);
       if (res.status !== 201 && res.status !== 200) throw new ApprovalsUnavailable(`answered ${res.status}`);
-      const state = await parsed(res);
+      const state = await parsed(res, signal);
       if (state.handle !== input.handle || state.orgId !== input.request.principal.org.id) throw new ApprovalsUnavailable("answered for another approval");
       return state;
     },
@@ -120,7 +121,7 @@ export function httpApprovals(opts: { url: string; credential: ServiceCredential
       const res = await call("GET", `/${encodeURIComponent(handle)}?org=${encodeURIComponent(orgId)}`, signal);
       if (res.status === 404) return null;
       if (res.status !== 200) throw new ApprovalsUnavailable(`answered ${res.status}`);
-      const state = await parsed(res);
+      const state = await parsed(res, signal);
       if (state.handle !== handle || state.orgId !== orgId) throw new ApprovalsUnavailable("answered for another approval");
       return state;
     },

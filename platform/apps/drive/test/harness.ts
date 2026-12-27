@@ -48,13 +48,13 @@ export function world(opts: { semantic?: boolean } = {}) {
 export type World = ReturnType<typeof world>;
 
 /** The HTTP app over a world, with tokens from the mock issuer. */
-export async function http(w: World) {
+export async function http(w: World, mcpIssuer?: Pick<import("@admetos/sdk/auth").AdmetosAuthOptions, "issuer" | "jwks">) {
   const iss: MockIssuer = await mockIssuer();
-  const access = admetosVerifier({ issuer: iss.issuer, audience: DRIVE_AUDIENCE, jwks: iss.jwks });
+  const access = admetosVerifier({ issuer: iss.issuer, audience: DRIVE_AUDIENCE, jwks: iss.jwks, ...mcpIssuer });
   const app = createApp({
     drive: w.drive,
-    verifyAgent: (t) => verifyAgentToken(t, { issuer: iss.issuer, audience: DRIVE_AUDIENCE, jwks: iss.jwks }),
-    verifyAccess: (t) => access.verifyAccessToken(t),
+    verifyAgent: (t, mcpRequest) => verifyAgentToken(t, { mcpRequest, issuer: iss.issuer, audience: DRIVE_AUDIENCE, jwks: iss.jwks, ...mcpIssuer }),
+    verifyAccess: (t, mcpRequest) => access.verifyAccessToken(t, [], mcpRequest),
     limiter: memoryLimiter({ now: () => w.clock.t }),
   });
   let rpc = 0;

@@ -1,3 +1,5 @@
+import { MCP_GRAPH_FITNESS_MAX } from "@admetos/contracts";
+
 /**
  * `admetos_fitness` (ADR 0068): an agent's track record from the fitness
  * ledger at the event bus, or the workspace's agents ranked by it. Pure: the
@@ -20,7 +22,7 @@ export interface FitnessEntryView {
 }
 
 /** Most agents the tool lists, and the default. */
-export const FITNESS_LIST_MAX = 50;
+export const FITNESS_LIST_MAX = MCP_GRAPH_FITNESS_MAX;
 export const FITNESS_LIST_DEFAULT = 10;
 
 /** One line of the ranked list: enough to pick an agent, never its niches or names. */

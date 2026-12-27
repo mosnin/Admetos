@@ -1,0 +1,238 @@
+# Choose what each AI connection can do
+
+Use **Accounts → MCP permissions** in a verified browser session. The address is `<Accounts issuer>/mcp-permissions?org=<workspace slug>`. Confirm the displayed workspace, connection and server URL. The same settings apply to the short tool list, `/all`, direct tool calls and the gateway's search and execution tools.
+
+## A safe first connection
+
+1. Confirm the workspace. Before linking a new host, decide if you need the [individual selection requirement](#require-individual-selections). It can block existing clients that currently inherit access. Use a test workspace or review those clients first.
+2. In **All my AI connections**, choose **Require individual selections** if that is the intended rule. Preview and save. A workspace admin can make it mandatory for every member and agent.
+3. Connect the host by OAuth. For the Drive example [select only `drive:read`](#choose-oauth-permissions). For a key-only host, mint a dedicated short-lived key at `/mcp-keys`. Keep credentials in the host's secret store. A client may report an empty product catalog at this point.
+4. Return to **Edit permissions for**. Select the OAuth client or key by name and id suffix, then choose **Review access**. Find app id `drive` before editing. Select **Only selected tools** and check `list_files` and `search_files` plus `drive:read`. Leave graph access unchecked. This example allows discovery of permitted file names and metadata.
+5. Choose **Preview changes**. Check the additions, removals and scopes on this page, any selections to be forgotten elsewhere, and the graph transition. Choose **Save permissions**. Verify the saved revision.
+6. Run `admetos_search` with `{"app":"drive","effect":"read"}` and `admetos_describe` with `{"name":"drive_list_files"}`. Confirm the offered tools and any limitations. No data read or write is needed just to test setup.
+
+## Workspace roles
+
+A product can limit a tool to specific workspace roles. An owner or admin can set a workspace ceiling that includes those tools. A team's choices cover people across eligible roles. Your own connections can select only tools allowed for your current role. A separate agent grant never receives a person's role. For example, a member can list their own cards. A workspace payment lookup requires an owner or admin, or an eligible agent checking its own payment.
+
+Check **Current MCP access** again after a role or installation change. If a custom selection for a changed app stopped working, review the parent policies and the current app binding before saving a new selection. A role change can also require a new sign-in. See [how the checks combine](../adr/0134-mcp-product-audience.md).
+
+## Choose OAuth permissions
+
+On **Connect an MCP client**, check the workspace name and slug, the issuer address in your browser and the return destination. The client supplied its own name. If anything is unexpected, choose **Deny**. Denying this request leaves any older approval in place. To end it, revoke the connection in Accounts.
+
+Select only the requested permissions you need. For a one-time Drive lookup choose `drive:read`. Leave **Stay connected**, **Shared workspace data**, paid operations and all write permissions unchecked. Choosing **Allow selected** with no optional permissions gives sign-in only when the host requests `openid`. The host may still show gateway controls and general guides. It has no product or graph permissions from sign-in alone. A host that cannot use a smaller grant may ask again or report a connection failure. Check compatibility before granting anything more.
+
+**Stay connected** permits refresh without another sign-in. **Shared workspace data** permits `events:read` across apps, subject to the [graph choices](#shared-workspace-data). Both are independent of product tools. **Paid operations** can incur charges. Scope approval is a ceiling. Current workspace, team, person, installation, tool selection, policy and record access can reduce it further.
+
+When a host asks again, previously approved scopes in that request start checked. **Allow selected** replaces the whole previous consent for this user, client id and workspace, including scopes the host left out this time. Removing a permission retires existing refresh grants and pending authorizations. Other sessions using the same registration here may need to reconnect. Existing access tokens keep at most the permissions continuously allowed until they expire. Reapproving later cannot give those old credentials a withdrawn scope back. Revoking the connection stops those tokens altogether at the next live check.
+
+A review in another tab may be stale. Restart from the host and inspect the current choices. For an unattended connection use the appropriate key or agent limits. Never provide a session cookie or token to an agent to complete a review.
+
+## Check current access
+
+In **MCP permissions**, choose a specific OAuth client, access key, specialist setting or active workspace agent. Select **Review access**, then **View current access**. The link appears on individual connections. A personal, team or workspace rule defines only one part of the answer.
+
+**Current MCP access** uses the saved settings even if an unsaved change is open in another tab. It does not use the key, refresh a session or call a product. It shows how workspace, team, personal and connection limits combine. Check each level for **Off**, an expired deadline or an individual selection requirement. An administrator can also block a whole client class or require an approved OAuth registration.
+
+The first two counts cover the current page. Open an app to see eligible tool names, effects, required scopes and warnings. Use **Next apps** for larger workspaces. Tools from incompatible or unreviewed installations are omitted. The **Graph** count and **Graph reads** list apply across all pages. They show the result of the [individual graph choices](#shared-workspace-data). A changed policy or membership can narrow the next page immediately. **Edit limits** returns to the saved selection.
+
+The [report](../adr/0125-mcp-current-access.md) shows the maximum permitted by current Accounts settings, assuming a live session and token. An actual token may have fewer scopes or expire sooner. An app may be disabled at the gateway. The product still checks the caller, link, record and transaction. Use `admetos_search` and `admetos_describe` through the intended connection to check what the gateway actually offers.
+
+## Prepare a read list
+
+For a connection that only needs a few reads, use a short text list to propose the selection. Use this on a specific OAuth client, key or agent. It cannot manage a workspace, team, personal default or specialist session.
+
+1. Open the [offline toolkit](../../integrations/mcp/README.md#build-an-offline-toolkit), choose **Product tools → Prepare a read list** and select the caller. For a personal key or an OAuth client acting for a person, choose **Member**, **Admin** or **Owner**. A verified agent uses **Agent**. Each choice keeps a separate draft for this tab. The role only filters the offline choices. The list itself cannot change a role.
+2. Pick individual tools. Switch applications to combine them. Review **Minimum scopes**. Expand **other tools** when shown. This compares the caller and all selected scopes with each built-in product. For example, selecting the Connections Cloudflare account list also shows DNS record changes that share its scope. The extra tools stay outside the prepared list. The [comparison](../adr/0137-mcp-scope-coverage.md) cannot predict live access or include other apps beyond this build. Grant the narrowest upstream scopes the client supports and keep the tool selection in Accounts. **Select text** highlights the whole list. Copy it, or download the text file. Never put credentials in this file.
+3. In Accounts, open **MCP permissions**, confirm the workspace and select the connection. Choose **Review access → Use a read list**. Paste into the field and choose **Preview read list**. Only select tools visible on the current page. A single app can be found by ID. If the tools span pages, use manual selections on each page instead.
+4. Review the exact tools and scopes, additions and removals, other pages, end time and graph setting. A read can expose names, messages or documents. A list from a colleague or an agent is an untrusted proposal. A familiar name may have different behavior in another environment. Check the app owner and the live description independently.
+5. **Save permissions** applies the checked boxes. The prepared choice replaces the entire connection selection, including other pages. It switches graph access off and retains any end time. An expired selection stays expired. Leave the page without saving to cancel. Edits to the checkboxes change the proposal. Preview them again before saving.
+6. Refresh discovery on the connection. Check one intended name and at least one excluded name without performing a write. For a saved selection that exactly matches this format, **Saved list to copy** is available under **Use a read list**. This never copies the old authorization, binding, graph setting, subject or timer.
+
+Example for a person with access to both Collab and Drive
+
+```text
+admetos.read-list/v1 person
+collab_list_threads collab:read
+drive_list_files drive:read
+```
+
+Each row is a canonical product name followed by all of its required scopes, separated by single spaces. Use dotted product names as declared, never host aliases. The first line must end in `person` or `agent`. The bound is 64 distinct tools from up to 12 apps, 24 KiB of printable ASCII with LF or CRLF line endings. A trailing newline is optional. Comments, duplicate scopes within a row, extra arguments and URLs are invalid. Treat the file as internal because it reveals product and tool names.
+
+A list grants no access. Accounts checks the current installation, parent limits, caller, tool, scopes and the version of each app displayed when the page loaded. Only the stateless protocol and explicit read declarations without credentials, secrets, irreversible effects or known spending scopes qualify. New scopes need explicit review. The [scope list](../../packages/contracts/src/mcp-read-list.ts) makes two exceptions for mixed capabilities on installed products, `connections:use` for provider operations and `drive:app` for attachment access. Both trigger a reminder. These scopes alone cannot enforce a read-only connection. Keep the exact tool selection, confirm the product’s record rules and avoid granting the same scope to another interface by mistake. Neither scope is available in a new product’s read-only pilot.
+
+The list does not attest to an earlier version of a tool. If any check fails, reload the editor and review the whole list against the current choices. A missing upstream scope, a blocked client or a policy restriction must be resolved separately. See [the format and proof](../adr/0109-mcp-read-list.md).
+
+## Give one key its own selection
+
+For a host that only takes a key, open **Accounts → Access keys**. Pick the workspace and a short expiry, such as one day for a trial. Keep **Choose tools after creation** selected. Choose the narrowest scopes that cover the task. For example, use **Custom** with only `drive:read` for a file listing. These scopes limit what you can select later.
+
+1. Choose **Create key** and copy the one-time value to the host’s protected secret storage. Never put it in a chat, setup command or URL.
+2. Follow **Choose access** on the confirmation or **Permissions** beside the key. It can authenticate but starts with no product or graph access.
+3. Select the tools, scopes and optional end time. Preview and save. Test discovery. **Turn off** suspends access. To end use of the credential, revoke it separately.
+
+A key created this way always needs its own saved selection, even when higher levels let other clients inherit. This does not change other connections. Existing keys keep their settings. **Allow inheritance** at creation permits a key to follow existing limits immediately and potentially reach new tools as they are added. Workspace, team and personal rules can still require a selection. Revoke and replace a key to change this permanent choice.
+
+## Review which clients can connect
+
+A workspace owner or admin can use **Manage workspace clients** from MCP permissions. This page controls whether a client can receive product or graph grants. Actual access still depends on the member, agent, selected tools and product permissions.
+
+1. Choose the correct workspace. Open **Manage workspace clients**. For a new workspace, choose **Reviewed registrations only** under **OAuth clients** and block unused connection types. With no approved registrations, product tools and graph access start off for OAuth clients. **Preview client rules** and **Save client rules**. In an existing workspace review the clients that must keep working *before* enforcing the list.
+2. A member can still sign in to a trusted host and consent. In their own MCP permissions, they select that OAuth connection, choose **Review access** and open **Registration for workspace review**. Compare the fingerprint through a trusted channel. Never send a key or authorization code for review.
+3. In **Connected OAuth clients**, compare the registration fingerprint and every callback origin with the expected client configuration. The display name comes from the client. Check the exact registered callbacks with the deployment owner. Native and loopback redirects also require trusted software on the device. Do not approve a registration on the strength of its name or a matching domain.
+4. Choose **Review registration** and then **Approve registration**. In **All registrations** mode the saved list is a preparation step. Enforce it with **Reviewed registrations only**. Check the member's client selection, especially if individual selections are required. Verify discovery with a read-only app filter.
+5. Use **Saved reviews** to remove old entries, including ones whose last consent was revoked. **Review removal** and **Remove review** block future grants for the registration when the list is enforced. A callback change invalidates its old review even if the original URL is restored. Reconnect or revoke credentials separately.
+
+Every dynamic registration needs its own approval, including another installation of the same client. A stable shared registration can serve more than one member. Pages show up to 12 entries. You can retain up to 256 reviewed registrations within the workspace's 512 KiB policy. The client and tool editors share a revision. If another edit wins, reload both pages and check your change again.
+
+**Keys, specialists and agents** have separate switches. An access key can be used in any client that holds it. Block keys when the workspace requires identified OAuth registrations. The specialist switch covers the first-party dock acting for a member. The agent switch covers independent agent principals. Blocking a type leaves its saved tool limits intact. Re-enabling it can restore those limits immediately.
+
+The default allows all eligible OAuth registrations and all three other connection types. A block applies to new product and graph grants for existing sessions too. It does not cancel an operation in progress, disconnect a host, erase previous results or prevent an account from signing in. The host might still see the gateway's general tools. See [client admission](../adr/0100-mcp-client-admission.md) for the exact rules.
+
+### Require OAuth sender proofs
+
+In **Manage workspace clients**, set **OAuth sender proof → Require DPoP**. An OAuth client must register for sender proofs and sign each HTTP request with the key associated with the access token. A copied access token alone cannot exercise the grant. DPoP does not protect against someone who controls the client or signing key.
+
+1. Confirm host support for the [proof profile](mcp-gateway.md#oauth-sender-proofs) with a separate test connection. Check **DPoP required** on both the registration and consent review. A plugin installation alone cannot enable this.
+2. Choose **Preview client rules**. The count shows how many connected public registrations allow bearer tokens, including registrations already blocked for other reasons. It covers at most the first 256 eligible registrations. If the screen reports more, review the remaining pages. A changed count during review requires a fresh preview.
+3. Save and test a narrow read through each required host. Existing bearer registrations lose new tool and graph grants. To admit a client that changes its proof requirement, recheck its callback origins and registration fingerprint and review it again if using the reviewed list.
+4. For a proof-only workspace, also block **Access keys**, **Admetos specialists** and **Agents**. Those three switches are independent. Never switch to a key to work around a proof requirement.
+
+Switching to **Allow bearer tokens** can restore eligibility for existing connections. Other limits still apply. Revoke unwanted consents before relaxing the requirement. This is a workspace rule. Personal and team settings can only narrow the resulting access.
+
+## Require individual selections
+
+The **Individual connections** section appears on **Everyone in this workspace**, team limits and **All my AI connections**. It works independently of the tool limit below it.
+
+| Rule | Consequence |
+| --- | --- |
+| **Allow inheritance** | A connection can use inherited permissions unless a higher level requires its own selection. This is the compatibility default. |
+| **Require individual selections** | An OAuth client, key or covered agent needs a saved custom selection at its own level. Until then, both app tools and graph reads are off. A workspace rule covers agents. A team rule covers member connections. A personal rule covers only that member's clients and keys. |
+
+A custom selection can come from the read preset, a [read list](#prepare-a-read-list) or a manual choice. An empty custom selection enables nothing. Individual **Inherit** is blocked while the requirement applies. Saving only a workspace or personal list does not satisfy it. Each level can still remove access. Owners and admins configure agents. A member configures their own clients within the workspace limits. Client registration review remains a separate operator responsibility.
+
+**Rollout affects existing connections.** Before making this mandatory, save intended choices at each active connection or plan for service interruption. Turning the requirement back off may restore inherited access immediately. Review the change and saved selections first.
+
+Choose **Preview changes** at the workspace, team or personal level. Under **Current connection settings**, check how many connections still inherit. Each will need its own custom selection to use product tools or graph reads under this rule. Counts cover up to 1,000 entries per kind. A partial result says **First 1000 only**. Counts omit specialist sessions. A custom selection can still have no access because of other limits or missing grants. Use these numbers to [plan the rollout](../adr/0088-mcp-connections.md), without assuming that every connection is in use.
+
+Use **Find connection** to search by name, client record suffix, team id, agent id or the last four characters of a key. Never enter a secret. The search appears in the page URL. Each group shows up to 12 results at a time plus the current selection if needed. A page or search can change the list. Choose **Review access** to confirm the selection before editing.
+
+A shared OAuth client id in the same workspace represents one choice for that person, including all its sessions. Two keys can have distinct limits even if they have identical scopes. A new key is a new choice. The profile for a product owner working through an AI client can differ from their normal product sign-in.
+
+## Who can change which level
+
+| Selection | Who can edit it | Applies to |
+| --- | --- | --- |
+| Everyone in this workspace | Owner or admin | Every supported MCP subject, including agents and keys |
+| Team | Owner or admin | Current and future members of that team, including keys and specialists |
+| All my AI connections | That member | Their MCP user sessions and keys for this workspace |
+| OAuth client | Its consenting member | One client id for that user and workspace |
+| Admetos specialists | That member | The registered dock client acting in their live session, limited to `context:read` |
+| Access key | Its owner | One live key in this workspace |
+| Agent | Owner or admin | One active agent across connections |
+
+The editor derives choices from current membership, teams, consents, keys and the agent registry. An MCP bearer cannot call the management form. Server-side checks repeat on submit. Only the selected target changes. An agent operates under its own identity and the workspace limits. A specialist using a person's dock session remains subject to that person's restrictions.
+
+## Teams
+
+Open **Teams** in the workspace and choose **Review MCP limits** for the team, or select **Team** in the connection menu. Review the tools, graph and any requirement for individual selections. Choose **Preview changes**, review the affected connections, then save. Only owners and admins can change a team rule.
+
+All applicable rules must allow a request. Suppose Design allows Drive and Research while Finance allows Drive and Billing. A member of both can use only the common Drive tools and scopes. A team can require each member to select tools separately for each OAuth client or key. Independent workspace agents keep their own settings.
+
+**Before removing a member or deleting a team**, check what access will remain. Removing a restrictive rule can restore inherited permissions. Apply any replacement restriction first. A team membership change invalidates earlier versioned gateway tokens and keys. Sign in again or mint a replacement key with the minimum required scopes. A newly created team needs its own review, even if it reuses a familiar name. See the [team decision record](../adr/0090-mcp-teams.md).
+
+## What the choices mean
+
+| Choice | Result |
+| --- | --- |
+| **Inherit** | No additional tool or graph filter at this level. The selected end time still applies. A missing setting also inherits. An individual choice may still be required by a parent. |
+| **Start with read access** | Replace the **whole selection** with the eligible, non-spending read tools and read scopes on the **current page**. Excludes irreversible tools, declared secrets and credential issuers. Graph access turns off. Preview compiles this to explicit checkboxes. |
+| **Only selected tools** | Allow only checked tools for each checked scope set. Keep other saved pages except explicitly removed entries. Future products and tools need review. An empty product selection allows no product tools. |
+| **Turn off** | Block product tools and workspace graph reads for this target. The host can still authenticate and display the ten static controls. Revoke credentials separately to disconnect. |
+
+For a custom selection, check every required scope beside the tool. The user interface also shows effects, principal types and sensitive capabilities. A read may reveal sensitive data. Some information services bill the wallet and have an external effect. A connector scope can reach many third-party operations. Restrict the actual tools and enforce account, folder, record and provider grants inside the product.
+
+### Shared workspace data
+
+**Graph access is independent.** The shared graph can include data from apps you did not select. Keep every graph box unchecked for a connection that should use only selected apps.
+
+Choose **Only selected tools** and use **Shared workspace data** to enable just the necessary reads. Each needs `events:read` and the same graph choice at every applicable level. If a parent blocks an operation, the editor omits it. Check **Preview changes** for the names before and after. These choices apply across pages.
+
+| Choice | Tool | What it can reveal |
+| --- | --- | --- |
+| Record cards | `admetos_object` | One shared record by ID |
+| Linked records | `admetos_related` | Incoming or outgoing links and details about the records at the other end |
+| Briefs | `admetos_brief` | A record and its neighbourhood up to two steps away, including card and link details |
+| Agent fitness | `admetos_fitness` | Performance history for one agent or a comparison across the workspace |
+
+The controls authorize operations. Turning off **Record cards** still allows card details in a brief or linked records if either is enabled. The graph service checks visibility as the gateway app. The gateway has no access to a person's restricted card solely because that person has access. A missing card may be private.
+
+A saved all-or-none setting continues to cover the same four reads. An agent's token needs the scope and an active installation still granting it to agents. After a change the next exchange checks the new selection. An earlier signed graph grant can repeat its exact read for up to 30 seconds from issue. See [the graph decisions](../adr/0129-mcp-graph-permissions.md).
+
+### Set an end time
+
+Use **End product and graph access** on any level. Leave **No scheduled end** for ongoing access or choose 1 hour, 8 hours, 1 day, 7 days or 30 days. Confirm the displayed UTC time before saving. The choices are calculated on page load. Preview and unrelated edits preserve the absolute time. Refresh for a new choice if a proposed time passes before you save.
+
+The **earliest** end at any applicable level wins. For example, with a workspace end at 17:00 UTC, a personal end at 15:00 UTC and a client end at 16:00 UTC on the same day, that client stops getting new product and graph grants at 15:00 UTC. A fresh token cannot extend a saved limit.
+
+Expired selections stay blocked. To renew, review **Saved elsewhere**, every tool and the graph setting. Extending or removing an end can restore access across all pages. For a deliberately narrow restart you can first choose **Turn off**, save and then create a new selection. Turn off does not reopen automatically. Disconnect a host or revoke its credentials separately. A call already admitted may complete. See [the precise cutoff](../adr/0085-mcp-expiry.md).
+
+### Three example profiles
+
+| Use | Minimum example settings | Additional checks |
+| --- | --- | --- |
+| File indexer | `drive_list_files` and `drive_search_files` with `drive:read`, graph off | Confirm file names and metadata are allowed in the chosen host. |
+| Finance check | `billing_wallet_summary` or `billing_org_budgets` with `billing:summary`, graph off | Human owner or admin only. Choose the separate scope explicitly for keys. No transaction list, funding, charging, transfers or per-agent budgets. |
+| Agent that can inspect incoming messages | `messaging_peek` with `messaging:read` on the agent, graph off | Requires an active agent, reviewed installation, agent scope, product ACL and policy. A person's key cannot act as an agent. |
+
+Use the [generated inventory](mcp-products.md) for exact names. The editor displays local names within the app. The gateway prefixes each with `<app>_`.
+
+## How the limit is enforced
+
+For a person intersect the workspace, every team they belong to, their personal limits and the connection settings. For an agent intersect workspace and agent settings. A checked tool must also survive the current installation, registration, subject kind, live token scopes, product listing and deployment route. Calls require the product's own authorization and the relevant policy and approval checks. Visibility in a client is never proof that a particular action is allowed.
+
+Workspace client rules apply before a connection can exercise these permissions. A saved app binds its approved URL, wire revision, installation scopes, agent ceiling and reviewed tool declarations. A changed binding makes the selection inactive. Reopen it and review the change. A scope or tool selected here cannot create a missing grant. The [authority decision](../adr/0080-mcp-authority.md) defines the intersection and [schema](../../schemas/mcp-boundary.schema.json) defines the stored record.
+
+## Scale, audit and recovery
+
+- Use **Find app**, **First apps** or **Next apps**. The editor shows at most 12 apps at a time, with a soft limit of 1,000 tool entries. Save before navigating. **Saved elsewhere** can include inactive products. Explicitly forget an old selection to avoid it becoming effective again if its previous registration returns.
+- A custom selection supports 256 distinct apps, subject to a 512 KiB form limit. Stored team selections have a 64 KiB limit. Other stored settings have a 512 KiB limit. A stale revision receives HTTP 409. Reload, compare and reapply the intended change. A validation error saves nothing.
+- A successful edit and `mcp_permissions.changed` audit entry commit together. A change to workspace clients also records `mcp_clients.changed` with the revision, settings and saved count. Workspace administrators can review activity under `/orgs/<slug>/audit`. Entries include any previous and new end times in Unix seconds, the individual selection requirement and identify the actor, target kind, revision, mode and trace where present. They omit the exact selection and product data. Keep the [receipt](#verify-a-saved-revision) before the next change if you need the details later.
+- For a new install or changed destination, an owner or admin reviews the pending change on `/orgs/<slug>`. Review the URL, protocol, agent grant and tool policies before choosing **Approve changes**. Expanding installation scopes may require updating the installation as well.
+- To suspend an integration, choose **Turn off**, save, then revoke its OAuth access or key. Every later catalog read and call permit rechecks Accounts. An issued permit can still arrive, a provider job can continue and a client may retain earlier data. Revoke independent product credentials and stop provider jobs separately when needed.
+- After a timeout, use the original operation key with `admetos_describe`. After a hold use `admetos_approval` with `mode: "status"`. Do not create a new key to repeat uncertain work. Follow the [recovery procedure](../runbooks/mcp.md).
+
+See also [client installation](../../integrations/mcp/README.md) and the [gateway wire contract](mcp-gateway.md).
+
+## Verify a saved revision
+
+Use this when a reviewer needs to compare a request with exactly what was saved. The receipt covers one level of permissions across **every page**, including inactive settings. It will not tell you what live credentials, parent rules or record permissions allow.
+
+1. Save the change and reopen the target in **MCP permissions**. Expand **Saved revision** and choose **Download revision**. A workspace receipt is also available from **Workspace clients**. Unsaved edits and previews stay out of the file.
+2. Store the original file privately before the next edit. It contains IDs and exact settings, which can include a client URL, product names, tool names and approval fingerprints. Keep it out of chat, shared logs and public tickets. It contains no bearer token or key material.
+3. Ask a current workspace owner or admin to open **Audit log → MCP settings** at `/orgs/<slug>/audit?kind=mcp`. Identify the correct actor, target kind and revision. Check the full receipt fingerprint. The next edit can also show this fingerprint as **Previous**. Export events appear under **Keys and data**.
+4. Compute SHA-256 on the original bytes. For example, run `sha256sum admetos-mcp-selection-1.json` on Linux or `shasum -a 256 admetos-mcp-selection-1.json` on macOS. In PowerShell use `Get-FileHash -Algorithm SHA256 .\admetos-mcp-selection-1.json`. Compare all 64 digits after `sha256:`, ignoring case. Reformatting the JSON or adding a final newline changes the result.
+5. Inspect the organization, target, revision, date and full selection against the approved request. On a mismatch, stop and obtain the audit entry independently. Never accept a fingerprint supplied only alongside the file.
+
+Only the current revision saved by a receipt-aware editor can be downloaded. Earlier versions, initial key blocks and unsaved defaults have no receipt. A stale request fails. A matching receipt documents a saved configuration. It carries no permission grant or digital signature. See [decision 0117](../adr/0117-mcp-revision-receipts.md) for the trust assumptions.
+
+## Compare two saved revisions
+
+The **All saved pages** section in **Preview changes** and **Workspace clients** compares the whole draft with the saved rule. Read the potential increases first, then review the specific tools on the visible page. The summary includes other pages, access deadlines, bindings, client rules and enrollment. A section marked **Same limits** can still have different inactive choices. A change can both add and remove access.
+
+For a separate review after saving, keep both original private files and obtain both fingerprints independently as described above.
+
+1. Open a trusted copy of the [offline toolkit](../../integrations/mcp/README.md#build-an-offline-toolkit). Select **Product tools → Compare two saved revisions**.
+2. Choose the unmodified files and paste each matching `sha256:` value from the audit log. Use the same workspace and target. Verify the target in your private files before comparing. Never send either file to an assistant.
+3. Select **Verify and compare**. Check any skipped revisions with the administrator. The result covers only the two endpoints. **Clear files** or close the section when done.
+4. Review the change against the original approval. Inherit permits future apps. A custom setting on an individual connection can enable it for the first time under a mandatory selection rule. Replacing a pinned app version or callback counts in both directions, even if all counts are unchanged.
+5. Check live access in Accounts and with an authorized test principal. A saved restriction can be dormant because of other rules. Equivalence says nothing about changes to team membership, credentials or record permissions.
+
+The [command-line comparison](../../packages/conformance/README.md#compare-private-permission-receipts) uses the same [comparison rules](../adr/0119-mcp-permission-comparison.md) and can reject all increases and skipped revisions.
+
+## Your account download
+
+Use **Download your data** in Accounts for a private inventory. `mcpKeys` lists your key identifiers, names, workspaces, scopes, individual selection requirements and dates. It omits key material, hashes and display hints. `mcpPermissions` contains your saved personal, client and key limits with targets and revisions. `connectedApps` groups OAuth consents and active refresh grants by client and workspace. Settings you administer for a team, workspace or agent are outside your personal download.
+
+Store the file privately. It contains personal information, activity and security metadata. The download cannot reconnect an app, recreate a key or prove current access. Check the live permission page for changes and revocations. See [the data rules](../adr/0095-mcp-portability.md).

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { activeLogSink, axiomIngestUrl, axiomSink, consoleSink, flushLogs, installLogSink, logsFromEnv, memorySink, sanitizeRecord, type LogRecord } from "../src/logs.js";
-import { createLogger, inTrace } from "../src/trace.js";
+import { createLogger, inTrace, logLine } from "../src/trace.js";
 import { activeRecorder, installRecorder, tracingFromEnv } from "../src/spans.js";
 
 const rec = (over: Partial<LogRecord> = {}): LogRecord => ({ _time: "2026-12-11T00:00:00.000Z", level: "info", service: "test", msg: "hello", ...over });
@@ -20,6 +20,18 @@ afterEach(() => {
 });
 
 describe("sanitizeRecord", () => {
+  it("removes embedded MCP keys before the console and sink, including keys crossing a length cap", () => {
+    const secret = "amk_" + "Q".repeat(40);
+    const row = { msg: "ref " + secret, note: { title: "z".repeat(1000) + secret }, [secret]: "private" };
+    const safe = sanitizeRecord(rec(row));
+    expect(safe).toMatchObject({ msg: "[redacted]", note: "[redacted]" });
+    expect(JSON.stringify(safe)).not.toContain("amk_");
+    expect(JSON.stringify(safe)).not.toContain("private");
+    const line = logLine("info", "fixture", "ref " + secret, row);
+    expect(line).not.toContain("amk_");
+    expect(line).not.toContain("private");
+    expect(JSON.parse(line).msg).toBe("ref [redacted]");
+  });
   it("redacts credentials, emails and secret-named fields, and flattens objects", () => {
     const out = sanitizeRecord(rec({ email: "ada@example.com", auth: "Bearer abc", jwt: "eyJhbGciOi.eyJzdWIiOi.sig", apiKey: "x", refresh_token: "y", nested: { a: 1 }, n: Number.NaN, u: undefined, error: "rate_limited" }));
     expect(out).toMatchObject({ email: "[redacted]", auth: "[redacted]", jwt: "[redacted]", apiKey: "[redacted]", refresh_token: "[redacted]", nested: '{"a":1}', n: "NaN", error: "rate_limited" });
@@ -77,6 +89,36 @@ describe("the installed sink", () => {
     expect(activeLogSink()).toBeDefined();
     expect(activeRecorder()).toBeDefined();
     expect(logsFromEnv({ AXIOM_TOKEN: "xaat-1" })).toBeUndefined();
+  });
+
+  it("keeps unchanged queues and rotates only the exporters affected by a binding change", () => {
+    const env = { AXIOM_TOKEN: "fixture", AXIOM_DATASET: "logs", AXIOM_TRACES_DATASET: "traces" };
+    const first = tracingFromEnv(env);
+    const logs = activeLogSink();
+    expect(first).toBeDefined();
+    expect(logs).toBeDefined();
+    expect(tracingFromEnv({ ...env })).toBe(first);
+    expect(activeLogSink()).toBe(logs);
+    env.AXIOM_TRACES_DATASET = "new-traces";
+    const second = tracingFromEnv(env);
+    expect(second).not.toBe(first);
+    expect(activeLogSink()).toBe(logs);
+    env.AXIOM_TOKEN = "rotated";
+    expect(tracingFromEnv(env)).not.toBe(second);
+    expect(activeLogSink()).not.toBe(logs);
+    const explicit = { ...env, OTEL_EXPORTER_OTLP_ENDPOINT: "https://collector.invalid" };
+    const recorder = tracingFromEnv(explicit);
+    const sink = activeLogSink();
+    explicit.AXIOM_TOKEN = "new-logs-only";
+    expect(tracingFromEnv(explicit)).toBe(recorder);
+    expect(activeLogSink()).not.toBe(sink);
+    const headers = { ...explicit, OTEL_EXPORTER_OTLP_HEADERS: "x-site=test" };
+    const changed = tracingFromEnv(headers);
+    expect(changed).not.toBe(recorder);
+    headers.OTEL_EXPORTER_OTLP_HEADERS = "x-site=staging";
+    expect(tracingFromEnv(headers)).not.toBe(changed);
+    expect(tracingFromEnv({})).toBeUndefined();
+    expect(activeLogSink()).toBeUndefined();
   });
 
   it("prints through the console sink without throwing on bad input", () => {

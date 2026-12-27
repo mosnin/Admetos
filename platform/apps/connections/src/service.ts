@@ -41,6 +41,7 @@ import {
   insertConnection,
   instantEnabled,
   listConnections,
+  preferredConnection,
   newId,
   providerUserId,
   putGrantStatement,
@@ -57,6 +58,8 @@ import {
 import { eventStatement, type PendingEvent } from "./outbox.js";
 import type { Wallet } from "./wallet.js";
 import { connectorFor, isDirectConnection, linkDirect, linkOf, startDirect, storeRenewed, type DirectDeps, type LinkAnswer } from "./direct.js";
+import { argumentNamesMatch } from "@admetos/sdk/mcp-wire";
+import { providerShapes } from "./mcp-schemas.js";
 import { argumentsMatch } from "./schema.js";
 
 const log = createLogger("connections");
@@ -218,6 +221,16 @@ export async function executeTool(core: Core, ctx: CallContext, req: { tool: str
   if (history && !history.success) return fail("invalid_arguments", "the arguments do not match the tool's schema");
   const args: Record<string, unknown> = history?.success ? history.data : req.arguments;
 
+  // Provider-specific schemas apply only to the curated MCP API. Recheck
+  // the field names before reaching a provider or reserving money. Direct
+  // connectors and Slack history use their stronger pinned validators.
+  const checkFields = async () => {
+    if (!ctx.catalogOnly || history) return;
+    const schema = (await providerShapes(core, toolkit)).get(slug);
+    if (!schema) return fail("provider_unavailable", "the advertised argument schema is not available");
+    if (!argumentNamesMatch(schema, args)) return fail("invalid_arguments", "check required and unknown arguments");
+  };
+
   if (toolkit.kind === "connect") {
     // Nothing could run it: no provider, and no direct connector for this toolkit.
     if (!core.provider && !connectorFor(core.direct, toolkit.slug)) return fail("provider_unavailable", "no provider is configured");
@@ -233,11 +246,9 @@ export async function executeTool(core: Core, ctx: CallContext, req: { tool: str
       if (directOnly && !isDirectConnection(c)) return needsDirect();
       chosen = c;
     } else {
-      const candidates = usable(await listConnections(db, ctx.orgId, toolkit.slug), ctx.principal);
-      // Stable: within direct and within provider connections, the usual order (own, then the org's, then granted).
-      const ordered = isDirectToolkit(toolkit.slug) ? [...candidates.filter(isDirectConnection), ...candidates.filter((c) => !isDirectConnection(c))] : candidates;
-      chosen = directOnly ? ordered.find(isDirectConnection) : ordered[0];
-      if (!chosen) return candidates.length > 0 ? needsDirect() : fail("not_connected", `${toolkit.name} is not connected for the caller`);
+      chosen = await preferredConnection(db, ctx.orgId, toolkit.slug, ctx.principal);
+      if (!chosen) return fail("not_connected", `${toolkit.name} is not connected for the caller`);
+      if (directOnly && !isDirectConnection(chosen)) return needsDirect();
     }
     source = "connection";
     connectionId = chosen.id;
@@ -269,6 +280,8 @@ export async function executeTool(core: Core, ctx: CallContext, req: { tool: str
       return r.ok ? finish({ ok: true, data: r.data ?? null, ...(r.etag ? { etag: r.etag } : {}) }) : providerError(r.error ?? "provider_error");
     }
     if (!core.provider) return fail("provider_unavailable", "no provider is configured");
+    const rejected = await checkFields();
+    if (rejected) return rejected;
     const r = await core.provider.execute({ tool: slug, arguments: args, userId: chosen.providerUserId, account: { kind: "connected", id: chosen.providerAccountId } });
     if (!r.ok) return providerError(r.error ?? "provider_error");
     if (history) {
@@ -284,6 +297,8 @@ export async function executeTool(core: Core, ctx: CallContext, req: { tool: str
   if (!bound) return fail("unknown_tool", `no Instant tool ${name} in the catalog`);
   if (!(await instantEnabled(db, ctx.orgId))) return fail("instant_off", "Instant tools are off for this workspace");
   if (!core.wallet) return fail("wallet_unavailable", "the wallet is not reachable");
+  const rejected = await checkFields();
+  if (rejected) return rejected;
   source = "instant";
   const hold = await core.wallet.hold(ctx.orgId, { key: receiptId, credits: bound, ...(agentId ? { agentId } : {}), description: `Instant ${name}` });
   if (!hold.ok) return fail(hold.code, hold.code === "payment_required" ? "the wallet cannot cover this call" : "the wallet is not reachable");

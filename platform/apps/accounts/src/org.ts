@@ -55,12 +55,26 @@ export async function resolveOrgHint(db: Db, hint: string, userId: string): Prom
 
 /** The user's orgs: their personal space first, then teams by name. */
 export async function listUserOrgs(db: Db, userId: string): Promise<(OrgRow & { personal: boolean })[]> {
-  const members = await db.findMany<{ organizationId: string }>({ model: "member", where: [{ field: "userId", value: userId }] });
-  if (!members.length) return [];
-  const orgs = await db.findMany<OrgRow>({
-    model: "organization",
-    where: [{ field: "id", operator: "in", value: members.map((m) => m.organizationId) }],
-  });
+  // The adapter defaults to 100 rows and D1 to 100 SQL parameters.
+  // Page by workspace id so consent and editing agree beyond that limit.
+  const orgs: OrgRow[] = [];
+  const limit = 80;
+  let after = "";
+  for (;;) {
+    const members = await db.findMany<{ organizationId: string }>({
+      model: "member", select: ["organizationId"], limit,
+      where: [{ field: "userId", value: userId }, { field: "organizationId", operator: "gt", value: after }],
+      sortBy: { field: "organizationId", direction: "asc" },
+    });
+    if (!members.length) break;
+    const ids = [...new Set(members.map(m => m.organizationId))];
+    orgs.push(...await db.findMany<OrgRow>({
+      model: "organization", select: ["id", "slug", "name", "metadata"], limit,
+      where: [{ field: "id", operator: "in", value: ids }],
+    }));
+    if (members.length < limit) break;
+    after = members.at(-1)!.organizationId;
+  }
   return orgs
     .map((o) => ({ ...o, personal: isPersonal(o.metadata) }))
     .sort((a, b) => Number(b.personal) - Number(a.personal) || a.name.localeCompare(b.name));

@@ -1,3 +1,5 @@
+import { DRIVE_TOOLS } from "@admetos/contracts";
+import { productAdapter, productRpc } from "@admetos/sdk/mcp-wire";
 import { Hono, type Context } from "hono";
 import { DRIVE_APP_SCOPE, DRIVE_INDEX_TEXT_BYTES, DRIVE_PART_BYTES, DriveSpace, isAgentToken, parseScopes, parseUrn, type AccessTokenClaims, type AgentTokenClaims } from "@admetos/contracts";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
@@ -40,6 +42,9 @@ import { THUMBNAIL_TYPE } from "./preview.js";
 import { servesInline } from "./sniff.js";
 import { activityTarget } from "./service.js";
 
+const mcpAdapter = productAdapter("drive", DRIVE_TOOLS);
+
+
 const log = createLogger("drive");
 
 /**
@@ -51,9 +56,9 @@ const log = createLogger("drive");
  */
 export interface Deps {
   drive: Drive;
-  verifyAgent(token: string): Promise<AgentTokenClaims>;
+  verifyAgent(token: string, mcpRequest?: Request): Promise<AgentTokenClaims>;
   /** A person's or an installed app's token for Drive's audience. Throws if invalid. */
-  verifyAccess(token: string): Promise<AccessTokenClaims>;
+  verifyAccess(token: string, mcpRequest?: Request): Promise<AccessTokenClaims>;
   limiter?: RateLimiter;
   limits?: DriveLimits;
   requestLimits?: RequestLimits;
@@ -184,10 +189,10 @@ export function createApp(deps: Deps) {
     // Read unverified only to pick the verifier; each verifier checks everything again.
     try {
       if (isAgentToken(payload)) {
-        const a = await deps.verifyAgent(token);
+        const a = await deps.verifyAgent(token, c.req.path === "/mcp" ? c.req.raw : undefined);
         return { kind: "agent", orgId: a.org.id, agentId: a.agent.id, scopes: parseScopes(a.scope) };
       }
-      const t = await deps.verifyAccess(token);
+      const t = await deps.verifyAccess(token, c.req.path === "/mcp" ? c.req.raw : undefined);
       const scopes = parseScopes(t.scope);
       const personal = t.org.slug.startsWith("p-");
       if (t.org.role === "app") {
@@ -271,10 +276,7 @@ export function createApp(deps: Deps) {
       return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
     }
     if (Array.isArray(msg)) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Batches are not supported" } }, 400);
-    const reply = await handleRpc(d, p, msg);
-    if (!reply) return c.body(null, 202);
-    c.header("cache-control", "no-store");
-    return c.json(reply);
+    return productRpc(c.req.raw, msg, mcpAdapter, d.db, () => handleRpc(d, p, msg));
   });
   app.get("/mcp", (c) => c.body(null, 405, { allow: "POST" }));
 

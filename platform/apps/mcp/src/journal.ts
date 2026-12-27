@@ -1,4 +1,5 @@
 import { JOURNAL_ID_PATTERN, type BuiltToolCall } from "@admetos/contracts";
+import { eventFields } from "./telemetry.js";
 import { createLogger } from "@admetos/sdk/trace";
 import { compensatedEvent, httpCallEvents, type CallEvents } from "./bus.js";
 
@@ -34,6 +35,8 @@ export interface JournalEntry {
    * `undoForAnother`). The inverse runs as whoever undoes it.
    */
   principal: { kind: "person" | "agent"; sub: string; id: string };
+  /** Endpoint fingerprint. A replacement product cannot receive an old inverse. */
+  destination?: string;
   app: string;
   tool: string;
   traceId: string;
@@ -264,7 +267,7 @@ export class JournalEntryStore {
     this.deps = {
       now: deps?.now ?? Date.now,
       ...(events ? { events } : {}),
-      log: deps?.log ?? ((entry) => createLogger("mcp").info("journal", entry)),
+      log: deps?.log ?? ((entry) => createLogger("mcp").info("journal", eventFields(entry))),
     };
   }
 

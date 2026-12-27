@@ -137,7 +137,7 @@ describe("Admetos conformance", () => {
           },
         },
         mcpTools: async () => {
-          const t = await iss.agentToken({ audience: "urn:admetos:app:candor", agent: { id: TEST_AGENT.id, name: "Test" }, org: TEST_ORG.id, scope: "drive:app" });
+          const t = await w.personToken("usr_conformance_admin", "admin", TEST_ORG.id);
           const res = await w.app.request("https://candor.sh/mcp", { method: "POST", headers: { authorization: `Bearer ${t}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
           return ((await res.json()) as { result: unknown }).result;
         },

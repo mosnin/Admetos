@@ -52,12 +52,12 @@ export async function guestKeys(): Promise<GuestKeys> {
 /** Every workspace in the tests starts with $1,000 in its wallet. */
 export const TEST_BALANCE = 1_000_000_000;
 
-export async function world(opts: { limiter?: RateLimiter; limits?: CandorLimits; iss?: MockIssuer; drive?: FakeDrive; noGuestKeys?: boolean; wallet?: FakeWallet; drafter?: Drafter; noSignIn?: boolean; clientId?: string } = {}) {
+export async function world(opts: { mcpIssuer?: Pick<import("@admetos/sdk/auth").AdmetosAuthOptions, "issuer" | "jwks">; limiter?: RateLimiter; limits?: CandorLimits; iss?: MockIssuer; drive?: FakeDrive; noGuestKeys?: boolean; wallet?: FakeWallet; drafter?: Drafter; noSignIn?: boolean; clientId?: string } = {}) {
   const { d1, raw } = testD1();
   const iss = opts.iss ?? (await mockIssuer());
   const keys = issuerKeys(iss.issuer, { fetch: iss.jwksFetch });
   // Logout tokens are verified against Candor's OAuth client id at Accounts, as index.ts wires it (CANDOR_CLIENT_ID).
-  const verifier = tokenVerifier({ issuer: iss.issuer, jwks: keys, clientId: opts.clientId ?? CLIENT_ID });
+  const verifier = tokenVerifier({ issuer: iss.issuer, jwks: keys, ...opts.mcpIssuer, clientId: opts.clientId ?? CLIENT_ID });
   const key = await secretKey(KEY_B64);
   // `frozenAt` stops the clock at one instant, for a test that must not straddle a minute or a day.
   const clock: { offsetMs: number; frozenAt?: number } = { offsetMs: 0 };

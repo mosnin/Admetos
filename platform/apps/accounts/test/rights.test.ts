@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ACCOUNTS_EVENT_DATA, ACCOUNTS_EVENT_TYPES, accountsUrn, type EventEnvelope } from "@admetos/contracts";
 import type { BusPublisher, OutboxOrg } from "../src/outbox.js";
-import { EXPORTS_MAX, type AccountExport } from "../src/rights.js";
+import { EXPORTS_MAX, eraseBlockers, type AccountExport } from "../src/rights.js";
 import { runRetention } from "../src/retention.js";
 import { Browser, ISSUER, consent, exchange, lastCode, manifest, org, person, register, setup, signUpThroughPages, startAuthorize, tokenRequest, type Env } from "./helpers.js";
 
@@ -79,6 +79,32 @@ describe("downloading your data", () => {
 
     // Recorded once, without the content.
     expect(count(env, "auditLog", `"action" = 'account.exported' and "userId" = ?`, userId)).toBe(1);
+  });
+
+  it("counts late owners, protects large workspaces and returns a password flag without the hash", async () => {
+    const { env, browser, userId } = await adaWithApp();
+    const sql = env.sqlite;
+    const { id } = sql.prepare("select id from organization where slug='acme'").get() as { id: string };
+    const now = Date.now();
+    sql.prepare(`insert into account (id, accountId, providerId, userId, password, createdAt, updatedAt)
+      values ('credential', ?, 'credential', ?, 'fixture-private-digest', ?, ?)`).run(userId, userId, now, now);
+    const user = sql.prepare(`insert into user (id,name,email,emailVerified,createdAt,updatedAt)
+      values (?, 'fixture-peer', ?, 1, ?, ?)`);
+    const member = sql.prepare(`insert into member (id, organizationId, userId, role, createdAt)
+      values (?, ?, ?, 'member', ?)`);
+    for (let i = 1; i <= 300; i++) {
+      const peer = "peer-" + String(i).padStart(3, "0");
+      user.run(peer, peer + "@example.org", now, now);
+      member.run("m-" + peer, id, peer, now);
+    }
+    const blockers = () => eraseBlockers(env.auth.security.db, userId);
+    expect(await blockers()).toMatchObject([{ slug: "acme" }]);
+    sql.prepare("update member set role='admin, owner' where userId='peer-300'").run();
+    expect(await blockers()).toEqual([]);
+    const { data } = await download(browser);
+    expect(data.signIn.password).toBe(true);
+    expect(data.ownedWorkspaces.find(w => w.slug === "acme")?.members).toBe(301);
+    expect(JSON.stringify(data)).not.toMatch(/fixture-private-digest|fixture-peer|peer-300/);
   });
 
   it("leaves out other people: names, addresses and the addresses they acted from", async () => {

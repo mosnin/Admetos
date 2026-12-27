@@ -23,6 +23,9 @@ export interface HeldCall {
   orgId: string;
   /** The verified caller that asked: only the same principal may follow or run it. */
   principal: { kind: "person" | "agent"; sub: string; id: string };
+  /** Verified authority at hold time. Old, unbound handles must be drained before rollout. */
+  authority?: { connection: string; destination: string; declaration: string; scopes: string[] };
+  idempotencyKey?: string;
   app: string;
   tool: string;
   /** The arguments' canonical JSON: exactly what runs. */

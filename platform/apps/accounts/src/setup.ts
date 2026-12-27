@@ -180,7 +180,7 @@ export async function saveSetup(deps: SetupDeps, caller: SetupCaller, raw: unkno
   }
 }
 
-async function apply(deps: SetupDeps, caller: SetupCaller, input: WorkspaceSetupInput & { invites: string[] }, apps: { appId: string; scopes: string[]; subscribes: string[]; mcpTools?: Parameters<typeof install>[1]["tools"] }[]): Promise<SetupOrg> {
+async function apply(deps: SetupDeps, caller: SetupCaller, input: WorkspaceSetupInput & { invites: string[] }, apps: NonNullable<Awaited<ReturnType<typeof findApp>>>[]): Promise<SetupOrg> {
   const { db, security } = deps;
   const by = caller.userId;
   let org = caller.org;
@@ -197,7 +197,7 @@ async function apply(deps: SetupDeps, caller: SetupCaller, input: WorkspaceSetup
   for (const app of apps) {
     const before = (await listInstallations(db, org.id)).some((i) => i.appId === app.appId);
     if (before) continue;
-    const installed = await install(db, { orgId: org.id, appId: app.appId, declared: app.scopes, subscribes: app.subscribes, tools: app.mcpTools ?? [], by });
+    const installed = await install(db, { orgId: org.id, appId: app.appId, declared: app.scopes, subscribes: app.subscribes, tools: app.mcpTools ?? [], mcpUrl: app.mcpUrl, mcpProtocolVersion: app.mcpProtocolVersion, agentScopes: app.agentScopes, by });
     await audit({
       action: "installation.created",
       target: app.appId,

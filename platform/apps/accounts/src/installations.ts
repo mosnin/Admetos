@@ -7,13 +7,14 @@ import {
   PERSON_SCOPES,
   SCOPES,
   ToolPolicyDeclaration,
-  effectiveTools,
+  canonicalJson,
+  McpDestination,
+  MCP_STATELESS_VERSION,
   filterCovers,
   isPlatformMeter,
   isPlatformPublisher,
   pendingToolChanges,
   toolChanges,
-  toolsDigest,
   type InstallationGrant,
   type RemovedInstallationGrant,
   type Scope,
@@ -50,6 +51,8 @@ export interface Installation {
    * recorded, which pin nothing: every tool is a change for an admin.
    */
   tools?: ToolPolicyDeclaration[] | null;
+  /** Serialized review, absent on installations made before ADR 0080. */
+  mcpGrant?: string | null;
   status: InstallationStatus;
   installedBy: string;
   createdAt: Date;
@@ -67,8 +70,12 @@ type Writable = Pick<DBAdapter, "findOne" | "findMany" | "create" | "update">;
  * never manages the org that installed it (`org:admin`).
  */
 export function machineScopes(declared: readonly string[]): Scope[] {
-  return [...new Set(declared)].filter((s): s is Scope => s in SCOPES && !(PERSON_SCOPES as readonly string[]).includes(s));
+  return [...new Set(declared)].filter((s): s is Scope => Object.hasOwn(SCOPES, s) && !(PERSON_SCOPES as readonly string[]).includes(s));
 }
+
+// Product lookups need no OAuth client secrets, callbacks or signing
+// material. Use the same projection for paged and targeted reads.
+const APP_COLUMNS = ["clientId", "softwareId", "name", "scopes", "metadata", "disabled"];
 
 /** The app's web (confidential) client: its name, declared scopes, subscribe filters, agent scopes, MCP endpoint and first-party flag, by manifest id. */
 export async function findApp(
@@ -84,17 +91,24 @@ export async function findApp(
       firstParty: boolean;
       agentScopes?: Scope[];
       mcpUrl?: string;
+      mcpProtocolVersion?: typeof MCP_STATELESS_VERSION;
       mcpTools?: ToolPolicyDeclaration[];
     }
   | undefined
 > {
-  const client = await db.findOne<{ clientId: string; name?: string | null; scopes?: unknown; metadata?: unknown; disabled?: boolean | null }>({
-    model: "oauthClient",
+  const client = await db.findOne<AppClient>({
+    model: "oauthClient", select: [...APP_COLUMNS],
     where: [
       { field: "softwareId", value: appId },
       { field: "applicationType", value: "web" },
     ],
   });
+  return appRecord(client, appId);
+}
+
+type AppClient = { clientId: string; softwareId?: string | null; name?: string | null; scopes?: unknown; metadata?: unknown; disabled?: boolean | null };
+
+export function appRecord(client: AppClient | null | undefined, appId: string) {
   const meta = client && !client.disabled ? clientAppMetadata(client.metadata) : undefined;
   if (!client || !meta || meta.appId !== appId) return undefined;
   const agentScopes = meta.agentScopes ? machineScopes(meta.agentScopes) : undefined;
@@ -107,8 +121,31 @@ export async function findApp(
     firstParty: meta.firstParty,
     ...(agentScopes ? { agentScopes } : {}),
     ...(meta.mcpUrl ? { mcpUrl: meta.mcpUrl } : {}),
+    ...(meta.mcpProtocolVersion ? { mcpProtocolVersion: meta.mcpProtocolVersion } : {}),
     ...(meta.mcpTools ? { mcpTools: meta.mcpTools } : {}),
   };
+}
+
+const REGISTRATION_BATCH = 80;
+
+/** Bulk lookup with the same disabled, application type and manifest-id
+ * checks as findApp. Keep each IN list under D1's 100 parameter limit. */
+export async function installedApps(db: Db, installations: readonly Installation[]) {
+  const out = new Map<string, NonNullable<ReturnType<typeof appRecord>>>();
+  for (let i = 0; i < installations.length; i += REGISTRATION_BATCH) {
+    const ids = installations.slice(i, i + REGISTRATION_BATCH).map((r) => r.appId);
+    const rows = await db.findMany<AppClient>({
+      model: "oauthClient", select: [...APP_COLUMNS],
+      where: [{ field: "softwareId", operator: "in", value: ids }, { field: "applicationType", value: "web" }],
+      limit: ids.length,
+    });
+    for (const row of rows) {
+      if (!row.softwareId) continue;
+      const app = appRecord(row, row.softwareId);
+      if (app) out.set(app.appId, app);
+    }
+  }
+  return out;
 }
 
 /** An org by id or slug. */
@@ -144,15 +181,49 @@ export async function activeInstallation(db: Db, orgId: string, appId: string): 
   return row?.status === INSTALLATION_STATUS.active ? row : undefined;
 }
 
-export async function listInstallations(db: Db, orgId: string): Promise<Installation[]> {
+async function installationPage(db: Db, orgId: string, after: string | undefined, limit: number): Promise<Installation[]> {
   const rows = await db.findMany<Installation>({
     model: "appInstallation",
     where: [
       { field: "organizationId", value: orgId },
       { field: "status", value: INSTALLATION_STATUS.active },
+      ...(after ? [{ field: "appId", operator: "gt" as const, value: after }] : []),
     ],
+    sortBy: { field: "appId", direction: "asc" },
+    limit,
   });
   return rows.map(fromRow);
+}
+
+export async function listInstallations(db: Db, orgId: string): Promise<Installation[]> {
+  const result: Installation[] = [];
+  for (;;) {
+    const rows = await installationPage(db, orgId, result.at(-1)?.appId, 256);
+    result.push(...rows);
+    if (rows.length < 256) return result;
+  }
+}
+
+/** Stream reviewed and unreviewed installations to Accounts in one
+ * registration batch at a time. A disabled or unknown client keeps its
+ * installed id visible to the administrator, without gaining authority. */
+export async function* installationEntries(db: Db, orgId: string) {
+  let after: string | undefined;
+  for (;;) {
+    const block = await installationPage(db, orgId, after, REGISTRATION_BATCH);
+    const clients = await installedApps(db, block);
+    for (const installation of block) yield { installation, app: clients.get(installation.appId) };
+    if (block.length < REGISTRATION_BATCH) return;
+    after = block.at(-1)!.appId;
+  }
+}
+
+export async function installedAppNames(db: Db, orgId: string) {
+  const names = new Map<string, string>();
+  for await (const { installation, app } of installationEntries(db, orgId)) {
+    names.set(installation.appId, app?.name ?? installation.appId);
+  }
+  return names;
 }
 
 /** An installation row as the adapter returns it: arrays may be JSON text, and `tools` always is. */
@@ -161,7 +232,7 @@ function fromRow(row: Installation): Installation {
 }
 
 /** The pinned declarations of a row: null when none were recorded, and only declarations that still parse. */
-function pinned(raw: unknown): ToolPolicyDeclaration[] | null {
+export function pinned(raw: unknown): ToolPolicyDeclaration[] | null {
   if (raw == null) return null;
   let v = raw;
   if (typeof v === "string") {
@@ -171,7 +242,10 @@ function pinned(raw: unknown): ToolPolicyDeclaration[] | null {
       return [];
     }
   }
-  return Array.isArray(v) ? v.flatMap((d) => (ToolPolicyDeclaration.safeParse(d).success ? [ToolPolicyDeclaration.parse(d)] : [])) : [];
+  return Array.isArray(v) ? v.flatMap((d) => {
+    const parsed = ToolPolicyDeclaration.safeParse(d);
+    return parsed.success ? [parsed.data] : [];
+  }) : [];
 }
 
 /** Every active installation of one app, across orgs. */
@@ -186,38 +260,87 @@ export async function installationsOfApp(db: Db, appId: string): Promise<Install
   return rows.map(fromRow);
 }
 
-/**
- * The tool declarations an installation answers with (ADR 0026): the pin,
- * never looser than what the app declares now (`effectiveTools`), the
- * changes waiting for an org admin, and the digest of the app's current
- * declarations that an approval must name.
- */
-export async function installedTools(
-  installation: Pick<Installation, "tools">,
-  current: readonly ToolPolicyDeclaration[],
-): Promise<{ effective: ToolPolicyDeclaration[]; pending: ToolChange[]; digest: string }> {
-  const pin = installation.tools ?? [];
-  return { effective: effectiveTools(pin, current), pending: pendingToolChanges(pin, current), digest: await toolsDigest(current) };
+type Registration = NonNullable<Awaited<ReturnType<typeof findApp>>>;
+type Destination = Pick<Registration, "mcpUrl" | "mcpProtocolVersion" | "agentScopes">;
+
+/** The same per-installation grant at agent issuance and delegated reads.
+ * An app without a product endpoint can still declare agent scopes. */
+export function installedAgentScopes(
+  installation: { scopes: readonly string[]; mcpGrant?: string | null },
+  app: Destination & { scopes: readonly string[] },
+): Scope[] {
+  const grant = app.mcpUrl ? reviewedMcp(installation, app) : app.agentScopes;
+  return (grant ?? []).filter(scope => installation.scopes.includes(scope) && app.scopes.includes(scope));
 }
 
-/** What an approval did: the changes it accepted, or why it accepted none. */
-export type ToolApproval = { ok: true; changes: ToolChange[] } | { ok: false; reason: "not_installed" | "stale" | "nothing_pending" };
+function grant(app: Destination): string | null {
+  if (!app.mcpUrl) return null;
+  return canonicalJson({ v: 1, url: McpDestination.parse(app.mcpUrl), protocolVersion: app.mcpProtocolVersion, agents: [...new Set(app.agentScopes ?? [])].sort() });
+}
 
-/**
- * An org admin accepts the app's current tool declarations: the pin becomes
- * exactly what the app declares now. `digest` is what the admin was shown
- * (`installedTools`); if the app has registered again since, nothing changes.
- * The caller has already decided `by` may do this, and audits it.
- */
+/** Return only agent scopes in the review and current registration. Null
+ * closes the MCP route for everyone, including people, on any URL change.
+ * A legacy or corrupt review is never inferred from today's registration. */
+export function reviewedMcp(installation: Pick<Installation, "mcpGrant">, app: Destination): Scope[] | null {
+  if (!app.mcpUrl || !installation.mcpGrant) return null;
+  try {
+    const saved = JSON.parse(installation.mcpGrant);
+    if (saved?.v !== 1 || saved.url !== app.mcpUrl || !Array.isArray(saved.agents)) return null;
+    if (grant({ mcpUrl: app.mcpUrl, mcpProtocolVersion: app.mcpProtocolVersion, agentScopes: machineScopes(saved.agents) }) !== installation.mcpGrant) return null;
+    return (app.agentScopes ?? []).filter(s => saved.agents.includes(s));
+  } catch {
+    return null;
+  }
+}
+
+/** Bind the displayed registration, including where delegated tokens go,
+ * to the subsequent form submission. A tool approval is additionally tied
+ * to one specific active installation and its previous pin. */
+export async function reviewDigest(app: Registration, installed?: Installation): Promise<string> {
+  const body = canonicalJson({
+    v: 1, app: app.appId, client: app.clientId, name: app.name, scopes: [...app.scopes].sort(),
+    events: [...app.subscribes].sort(), grant: grant(app), tools: app.mcpTools ?? [],
+    ...(installed ? { pin: [installed.id, installed.mcpGrant, installed.tools, installed.updatedAt.getTime()] } : {}),
+  });
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
+  return "sha256:" + Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
+}
+
+export async function installedTools(installation: Installation, app: Registration) {
+  const pin = installation.tools ?? [];
+  const current = app.mcpTools ?? [];
+  const route = grant(app);
+  const moved = route !== (installation.mcpGrant ?? null);
+  const pending = pendingToolChanges(pin, current);
+  if (!moved && !pending.length) return;
+  return {
+    pending,
+    ...(moved ? { route: { from: installation.mcpGrant ?? "No previous review", to: route ?? "Disabled" } } : {}),
+    digest: await reviewDigest(app, installation),
+  };
+}
+
+export type ToolApproval = { ok: true; changes: ToolChange[]; routeChanged: boolean } | { ok: false; reason: "not_installed" | "stale" | "nothing_pending" };
+
 export async function approveTools(db: Writable, input: { orgId: string; appId: string; digest: string; by: string }): Promise<ToolApproval> {
   const [installation, app] = await Promise.all([activeInstallation(db, input.orgId, input.appId), findApp(db, input.appId)]);
   if (!installation || !app) return { ok: false, reason: "not_installed" };
   const current = app.mcpTools ?? [];
-  if ((await toolsDigest(current)) !== input.digest) return { ok: false, reason: "stale" };
+  if ((await reviewDigest(app, installation)) !== input.digest) return { ok: false, reason: "stale" };
   const changes = toolChanges(installation.tools ?? [], current);
-  if (!changes.length && installation.tools) return { ok: false, reason: "nothing_pending" };
-  await db.update({ model: "appInstallation", where: [{ field: "id", value: installation.id }], update: { tools: JSON.stringify(current), updatedAt: new Date() } });
-  return { ok: true, changes };
+  const mcpGrant = grant(app);
+  const routeChanged = mcpGrant !== (installation.mcpGrant ?? null);
+  if (!changes.length && installation.tools && !routeChanged) return { ok: false, reason: "nothing_pending" };
+  const changed = await db.update({
+    model: "appInstallation",
+    where: [
+      { field: "id", value: installation.id },
+      { field: "status", value: INSTALLATION_STATUS.active },
+      { field: "updatedAt", value: installation.updatedAt },
+    ],
+    update: { tools: JSON.stringify(current), mcpGrant, updatedAt: new Date(Math.max(Date.now(), installation.updatedAt.getTime() + 1)) },
+  });
+  return changed ? { ok: true, changes, routeChanged } : { ok: false, reason: "stale" };
 }
 
 /**
@@ -297,16 +420,17 @@ export async function removedInstallationGrant(db: Db, orgId: string, appId: str
  */
 export async function install(
   db: Writable,
-  input: { orgId: string; appId: string; declared: readonly string[]; subscribes?: readonly string[]; tools?: readonly ToolPolicyDeclaration[]; by: string },
+  input: Destination & { orgId: string; appId: string; declared: readonly string[]; subscribes?: readonly string[]; tools?: readonly ToolPolicyDeclaration[]; by: string },
 ): Promise<Installation> {
   const scopes = machineScopes(input.declared);
   const subscribes = [...new Set(input.subscribes ?? [])];
   // The tool declarations are granted with the scopes: what the admin installed is what the gateway checks (ADR 0026).
   const tools = [...(input.tools ?? [])];
+  const mcpGrant = grant(input);
   const now = new Date();
   const existing = await findInstallation(db, input.orgId, input.appId);
   if (existing) {
-    const update = { scopes, subscribes, tools: JSON.stringify(tools), status: INSTALLATION_STATUS.active, installedBy: input.by, updatedAt: now, removedAt: null, removedBy: null };
+    const update = { scopes, subscribes, mcpGrant, tools: JSON.stringify(tools), status: INSTALLATION_STATUS.active, installedBy: input.by, updatedAt: now, removedAt: null, removedBy: null };
     await db.update({ model: "appInstallation", where: [{ field: "id", value: existing.id }], update });
     return { ...existing, ...update, tools };
   }
@@ -316,6 +440,7 @@ export async function install(
     scopes,
     subscribes,
     tools: JSON.stringify(tools),
+    mcpGrant,
     status: INSTALLATION_STATUS.active,
     installedBy: input.by,
     createdAt: now,

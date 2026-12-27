@@ -51,6 +51,11 @@ export const AUDIT_ACTIONS = [
   "mcp_key.used",
   "mcp_key.refused",
   "mcp_key.revoked",
+  "mcp_permissions.changed",
+  "mcp_receipt.exported",
+  "mcp_clients.changed",
+  "mcp_consent.granted",
+  "mcp_consent.changed",
   "agent.created",
   "agent.revoked",
   "agent.reactivated",
@@ -118,32 +123,52 @@ interface Row {
 /** Entries one page shows. */
 export const AUDIT_PAGE_SIZE = 100;
 
+const insertAudit = sql`insert into "auditLog"
+  ("id", "at", "organizationId", "userId", "actorType", "actorId", "action", "target", "outcome", "ip", "traceId", "detail")
+  values`;
+
+function auditValues(e: AuditInput, at: number, trace: string | null) {
+  const id = `aud_${generateRandomString(24, "a-z", "A-Z", "0-9")}`;
+  const detail = e.detail && Object.keys(e.detail).length ? JSON.stringify(e.detail) : null;
+  return sql`(${id}, ${at}, ${e.organizationId ?? null}, ${e.userId ?? null}, ${e.actorType}, ${e.actorId}, ${e.action},
+              ${e.target ?? null}, ${e.outcome ?? "success"}, ${e.ip ?? null}, ${trace}, ${detail})`;
+}
+
 export class AuditLog {
   constructor(private readonly db: Sql) {}
 
-  /** Append one entry. Throws if it cannot be written: a security action that cannot be recorded is not quietly lost. */
+  /** Append one entry. A security action that cannot be recorded must fail. */
   async record(e: AuditInput): Promise<void> {
-    const id = `aud_${generateRandomString(24, "a-z", "A-Z", "0-9")}`;
-    const detail = e.detail && Object.keys(e.detail).length ? JSON.stringify(e.detail) : null;
-    await sql`
-      insert into "auditLog" ("id", "at", "organizationId", "userId", "actorType", "actorId", "action", "target", "outcome", "ip", "traceId", "detail")
-      values (${id}, ${Date.now()}, ${e.organizationId ?? null}, ${e.userId ?? null}, ${e.actorType}, ${e.actorId}, ${e.action},
-              ${e.target ?? null}, ${e.outcome ?? "success"}, ${e.ip ?? null}, ${currentTrace()?.traceId ?? null}, ${detail})`.execute(this.db);
+    await sql`${insertAudit} ${auditValues(e, Date.now(), currentTrace()?.traceId ?? null)}`.execute(this.db);
+  }
+
+  /** One statement, one event time and trace, a separate id and row per
+   * decision. Never split on failure. D1 allows 100 parameters, 12 per row. */
+  async recordBatch(events: readonly AuditInput[]): Promise<void> {
+    if (!events.length || events.length > 8) throw Error("Invalid audit group size");
+    const at = Date.now(), trace = currentTrace()?.traceId ?? null;
+    const values = events.map(e => auditValues(e, at, trace));
+    const result = await sql`${insertAudit} ${sql.join(values)} returning "id"`.execute(this.db);
+    if (result.rows.length !== values.length) throw Error("Incomplete audit group");
   }
 
   /**
    * A workspace's entries, newest first. For a personal workspace, also its
    * owner's account entries (sign-ins, two-step changes), which belong to no workspace.
    */
-  async forWorkspace(orgId: string, opts: { personalOwner?: string; before?: number; limit?: number } = {}): Promise<{ entries: AuditEntry[]; next?: number }> {
+  async forWorkspace(orgId: string, opts: { personalOwner?: string; before?: number; limit?: number; mcpSettings?: boolean } = {}): Promise<{ entries: AuditEntry[]; next?: number }> {
     const limit = Math.min(opts.limit ?? AUDIT_PAGE_SIZE, AUDIT_PAGE_SIZE);
     const before = opts.before ?? Number.MAX_SAFE_INTEGER;
     const owner = opts.personalOwner ?? null;
+    // Settings always belong to one organization. Select before LIMIT
+    // so high-volume activity cannot produce empty pages of settings.
+    const within = opts.mcpSettings
+      ? sql`"organizationId" = ${orgId} and "action" in ('mcp_permissions.changed', 'mcp_clients.changed', 'mcp_consent.granted', 'mcp_consent.changed')`
+      : sql`("organizationId" = ${orgId} or (${owner} is not null and "organizationId" is null and "userId" = ${owner}))`;
     const { rows } = await sql<Row>`
       select "seq", "id", "at", "organizationId", "userId", "actorType", "actorId", "action", "target", "outcome", "traceId", "detail"
         from "auditLog"
-       where "seq" < ${before}
-         and ("organizationId" = ${orgId} or (${owner} is not null and "organizationId" is null and "userId" = ${owner}))
+       where "seq" < ${before} and ${within}
        order by "seq" desc limit ${limit + 1}`.execute(this.db);
     const page = rows.slice(0, limit);
     const entries = page.map((r) => ({

@@ -17,7 +17,7 @@
  * Convex and in a browser.
  */
 
-import { hasCredentialPrefix } from "@admetos/contracts";
+import { containsMcpAccessKey, hasCredentialPrefix } from "@admetos/contracts";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -49,7 +49,7 @@ const MAX_NESTED = 1024;
 const SECRET_KEY = /(^|_|-)(token|secret|password|authorization|cookie|apikey|api_key|otp)$/i;
 
 function cleanString(value: string): string {
-  if (EMAIL.test(value) || JWT.test(value) || CREDENTIAL.test(value) || hasCredentialPrefix(value)) return "[redacted]";
+  if (EMAIL.test(value) || JWT.test(value) || CREDENTIAL.test(value) || hasCredentialPrefix(value) || containsMcpAccessKey(value)) return "[redacted]";
   return value.length > MAX_STRING ? value.slice(0, MAX_STRING) : value;
 }
 
@@ -57,6 +57,7 @@ function cleanString(value: string): string {
 export function sanitizeRecord(record: LogRecord): LogRecord {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(record)) {
+    if (containsMcpAccessKey(key)) continue;
     if (key !== "msg" && SECRET_KEY.test(key)) {
       out[key] = "[redacted]";
       continue;
@@ -72,7 +73,8 @@ export function sanitizeRecord(record: LogRecord): LogRecord {
       } catch {
         s = "[unserializable]";
       }
-      out[key] = cleanString(s.length > MAX_NESTED ? s.slice(0, MAX_NESTED) : s);
+      // Inspect before truncating so a key crossing the cut cannot leak a fragment.
+      out[key] = containsMcpAccessKey(s) ? "[redacted]" : cleanString(s.length > MAX_NESTED ? s.slice(0, MAX_NESTED) : s);
     }
   }
   return out as LogRecord;
@@ -218,7 +220,7 @@ export function consoleSink(print: (line: string) => void = (l) => console.log(l
 // ---- the installed sink ---------------------------------------------------------
 
 const SINK = Symbol.for("@admetos/sdk/logs.sink");
-type Slot = { sink?: LogSink; key?: string };
+type Slot = { sink?: LogSink; key?: (env: LogsEnv) => boolean };
 function slot(): Slot {
   const g = globalThis as Record<symbol, unknown>;
   return ((g[SINK] as Slot | undefined) ??= {});
@@ -258,8 +260,8 @@ export interface LogsEnv {
  */
 export function logsFromEnv(env: LogsEnv, opts: Pick<AxiomOptions, "fetch" | "maxQueue" | "maxBatch" | "timeoutMs"> = {}): LogSink | undefined {
   const s = slot();
-  const key = [env.AXIOM_TOKEN, env.AXIOM_DATASET, env.AXIOM_URL, env.AXIOM_LOG_LEVEL].join("\n");
-  if (s.key === key) return s.sink;
+  // Older copies sharing this symbol may still store a string key.
+  if (typeof s.key === "function" && s.key(env)) return s.sink;
   const token = env.AXIOM_TOKEN?.trim();
   const dataset = env.AXIOM_DATASET?.trim();
   let url = env.AXIOM_URL?.trim() || undefined;
@@ -272,8 +274,15 @@ export function logsFromEnv(env: LogsEnv, opts: Pick<AxiomOptions, "fetch" | "ma
   }
   const level = env.AXIOM_LOG_LEVEL?.trim() as LogLevel | undefined;
   s.sink = token && dataset ? axiomSink({ ...opts, token, dataset, ...(url ? { url } : {}), ...(level && level in LEVELS ? { minLevel: level } : {}) }) : undefined;
-  s.key = key;
+  s.key = logInputs(env);
   return s.sink;
+}
+
+// Compare the chosen scalar settings without copying secrets into a
+// delimited string on each request or retaining the entire environment.
+function logInputs({ AXIOM_TOKEN, AXIOM_DATASET, AXIOM_URL, AXIOM_LOG_LEVEL }: LogsEnv) {
+  return (env: LogsEnv) => env.AXIOM_TOKEN === AXIOM_TOKEN && env.AXIOM_DATASET === AXIOM_DATASET &&
+    env.AXIOM_URL === AXIOM_URL && env.AXIOM_LOG_LEVEL === AXIOM_LOG_LEVEL;
 }
 
 /**

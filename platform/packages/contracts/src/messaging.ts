@@ -541,14 +541,16 @@ export type MessagingLifecycleDelivery = z.infer<typeof MessagingLifecycleDelive
  * a person outside Admetos and cannot be taken back, so it is `external`.
  */
 export const MESSAGING_TOOLS = [
-  { name: "inbox", description: "Read messages people sent you, oldest first, and mark them read.", effect: "read" },
+  { name: "peek", description: "Read unread messages, oldest first, without marking them read.", effect: "read" },
+  { name: "inbox", description: "Read messages people sent you, oldest first, and mark them read.", effect: "write" },
   { name: "send", description: "Text a person in this workspace who chose you. Quiet hours, opt-out and rate limits apply.", effect: "external" },
-] as const satisfies readonly { name: string; description: string; effect: "read" | "external" }[];
+] as const satisfies readonly { name: string; description: string; effect: "read" | "write" | "external" }[];
 
 export function messagingToolDeclarations(): ToolPolicyDeclaration[] {
   return [
-    { name: "inbox", effect: "read", output: "untrusted" },
-    { name: "send", effect: "external", compensation: "none", cardinality: { recipients: 1 }, output: "trusted" },
+    { name: "peek", access: { scopes: ["messaging:read"], principals: ["agent"] }, effect: "read", output: "untrusted" },
+    { name: "inbox", access: { scopes: ["messaging:read"], principals: ["agent"] }, effect: "write", compensation: "none", output: "untrusted" },
+    { name: "send", access: { scopes: ["messaging:send"], principals: ["agent"] }, effect: "external", compensation: "none", cardinality: { recipients: 1 }, output: "trusted" },
   ];
 }
 

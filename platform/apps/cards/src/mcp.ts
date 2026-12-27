@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { CARDS_PAY_SCOPE, CARD_TOOLS, PayArguments, PaymentId } from "@admetos/contracts";
+import { mcpInputSchema } from "@admetos/sdk/mcp";
+import { admitsTool, CARDS_PAY_SCOPE, CARD_TOOLS, PayArguments, PaymentId } from "@admetos/contracts";
 import { agentGrants, cancelPayment, getPayment, pay, viewOwner, VaultError, type Vault } from "./vault.js";
 import { currentTrace } from "@admetos/sdk/trace";
 
@@ -37,13 +38,15 @@ const ANNOTATIONS: Record<string, { readOnlyHint: boolean; destructiveHint?: boo
   cancel_payment: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
 };
 
-/** The `tools/list` result: every tool the manifest declares, named the same, with its scope for the gateway. */
-export function listTools() {
+/** Omit the caller only for the reviewed union used in release checks. */
+export function listTools(who?: Principal) {
+  const tools = who ? CARD_TOOLS.filter(d =>
+    admitsTool(d, [CARDS_PAY_SCOPE], who.kind, who.kind === "person" ? who.role : undefined)) : CARD_TOOLS;
   return {
-    tools: CARD_TOOLS.map((d) => ({
+    tools: tools.map((d) => ({
       name: d.name,
       description: DESCRIPTIONS[d.name],
-      inputSchema: z.toJSONSchema(SCHEMAS[d.name]!, { target: "draft-2020-12" }),
+      inputSchema: mcpInputSchema(SCHEMAS[d.name]!),
       annotations: ANNOTATIONS[d.name],
       _meta: { "com.admetos/scopes": [CARDS_PAY_SCOPE] },
     })),
@@ -93,7 +96,7 @@ export async function handleRpc(v: Vault, who: Principal, msg: unknown): Promise
     case "ping":
       return reply({});
     case "tools/list":
-      return reply(listTools());
+      return reply(listTools(who));
     case "tools/call": {
       const p = (m.params ?? {}) as { name?: unknown; arguments?: unknown };
       if (typeof p.name !== "string") return { jsonrpc: "2.0", id: m.id, error: { code: -32602, message: "params.name is required" } };

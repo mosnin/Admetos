@@ -1,30 +1,25 @@
 # Pending database migrations
 
-What to run, in what order, to bring each product's production database up to
-the platform branch, how to check it worked, and how to undo it. Every
-migration here was applied to an empty database and to a copy at the previous
-schema holding realistic rows, run twice, and rolled back and forward again
-before this was written (Postgres 16, SQLite and local D1).
+Use the target database's migration ledger as the authority. The ranges below describe the files in the repository. They do not establish what has been deployed. The [MCP release procedure](mcp.md) covers the gateway, product rollout, migration drills and rollback for this candidate.
 
 ## The rule for every product
 
-Apply the migration, check it, then deploy the code. Every change here only
-adds: new tables, nullable columns or columns with a constant default, and
-indexes. The code that is live today never reads the new names, so it keeps
-working on the migrated database. The new code does read them, so it must not
-go live first.
+Confirm the target, take a backup or restore bookmark, record current migration names and rehearse on an isolated copy. Apply pending migrations in filename order before deploying their dependent Workers. For a missing database, provision it in the correct account and region and record its id in the deployment system. For an existing target, check the ledger before applying anything.
 
-There is no ordering constraint between products. The order below starts with
-Accounts because the other products consume its events.
+For D1 run the following from the app directory using the approved rendered Worker configuration and target name. Add the selected `--env` for a named environment. Compare the pending set with this release before running the apply command.
 
-Take a backup or note a restore point before each step. Commands assume a
-checkout of the platform branch of the product's repository.
+```sh
+pnpm exec wrangler d1 time-travel info "$DATABASE"
+pnpm exec wrangler d1 migrations list "$DATABASE" --remote
+pnpm exec wrangler d1 migrations apply "$DATABASE" --remote
+pnpm exec wrangler d1 migrations list "$DATABASE" --remote
+```
 
-## 1. Accounts (D1): `0014` to `0017`
+Deploy compatible code against the upgraded schema. Preserve permission, approval, business, audit and command records during code rollback. Reverting to software that ignores active permission restrictions or reservations is unsafe. If a data restore is necessary, pause affected writes and reconcile changes since the restore point before reopening.
 
-The only platform database with deploy evidence: production `admetos-accounts`
-was at `0013` when this runbook was first written. Four migrations follow it,
-applied in order by one `migrations apply`:
+## 1. Accounts (D1) through `0027`
+
+The original production evidence was at `0013`. Check the current ledger in `platform/apps/accounts`. Later files include the following.
 
 - `0014_mcp_access`: `clientMetadataCache` and `mcpAccessKey`. Keys are
   deleted with their person or their workspace (foreign key cascade).
@@ -36,55 +31,28 @@ applied in order by one `migrations apply`:
   copies the colour setup recorded in `workspaceSetup.orb`, so it must run after
   `0015` (it does, in file order).
 
-Nothing existing is altered; every new table is removed with its workspace.
+- `0018_mcp_boundaries` creates permission selections, revision counters and atomic audit triggers.
+- `0019_mcp_grant` adds the nullable approved MCP destination and agent ceiling on an installation.
+- `0020_mcp_directory` adds the software id and application type lookup and the keyset index for installations with an MCP review. Budget index build time and storage against a recent copy, especially on a large issuer.
+- `0021_mcp_targets` indexes member workspaces, consent, key, team and agent pages, saved modes for the permission preview, and the per-client lookups during live authorization. Apply it before updating Accounts.
 
-Run from `platform/apps/accounts`:
+- `0022_mcp_clients` adds the OAuth registration revision and change trigger, workspace consent index and two client policy audit triggers. Apply this once before deploying the new Accounts code.
 
-```sh
-npx wrangler d1 time-travel info admetos-accounts           # note the bookmark
-npx wrangler d1 migrations list admetos-accounts --remote   # expect 0014 to 0017 pending
-npx wrangler d1 migrations apply admetos-accounts --remote
-```
+- `0023_mcp_key_selection` preserves existing access keys, adds the immutable individual-selection bit and starts newly restricted keys off in the same insert. [Apply it before the issuer rollout](mcp.md#access-key-rollout).
 
-If `list` shows something older than `0014` pending, the database is behind
-the evidence: apply anyway (every file only adds) and record what was pending.
+- `0024_mcp_key_activity` maintains the key display time from successful use records. Drain older issuers to guarantee monotone timestamps. The trigger is a required part of the issuer release.
 
-Then deploy the Worker (`npx wrangler deploy`).
+- `0025_mcp_revision_receipts` adds a nullable receipt marker and the `auditLog_mcp_settings` index. The replacement permission triggers accept earlier writers and record only matching revision fingerprints. Apply the complete migration before deploying Accounts. Check [receipt rollout](mcp.md#receipt-rollout).
 
-Check:
+- `0026_mcp_consent` adds the consent revision and binding flag, the private authorization table, expiry and lookup indexes, eight triggers and the expanded audit index. Apply the [OAuth consent rollout](mcp.md#oauth-consent-rollout) with all Accounts readers and writers. New connections must bind codes, access tokens and rotations to the exact consent. Earlier grants lose legacy compatibility on a reduction.
 
-```sh
-npx wrangler d1 migrations list admetos-accounts --remote   # nothing pending
-npx wrangler d1 execute admetos-accounts --remote --command \
-  "select name from sqlite_master where name in ('mcpAccessKey', 'clientMetadataCache', 'workspaceSetup', 'workspaceSetupIntent', 'approvalRequester', 'agentColor')"
-# six rows
-```
+- `0027_mcp_proofs` follows 0026. It adds the OAuth registration revision trigger for sender mode and replaces both client audit triggers. Follow the [sender proof rollout](mcp.md#sender-proof-rollout). Keep new and old issuer modes isolated.
 
-Roll back: deploy the previous Worker first, then drop newest first (stop at
-the migration you want to keep):
+After applying, verify `oauthConsent.mcpRevision`, `oauthConsent.mcpBound`, `mcpOAuthGrant`, `mcpBoundary.receipt`, `auditLog_mcp_settings`, `mcpAccessKey_last_use`, `mcpAccessKey.requiresSelection`, `mcpAccessKey_selection`, `mcpAccessKey_fixed_selection`, `mcpBoundary_key_inheritance`, `mcpBoundary`, its four audit triggers, `oauthClient.mcpRevision` and its update trigger, the `mcpGrant` column and both indexes (`oauthClient_softwareId_applicationType_idx` and `appInstallation_org_status_app_idx`). Existing installations have no approved MCP destination until an administrator reviews them in Accounts. Keep these grants and denials during rollback. Do not delete `mcpAccessKey` or edit the migration ledger by hand.
 
-```sh
-npx wrangler d1 execute admetos-accounts --remote --command \
-  "drop table \"agentColor\"; drop table \"approvalRequester\"; drop table \"workspaceSetupIntent\"; drop table \"workspaceSetup\";
-   delete from d1_migrations where name in ('0017_agent_color.sql', '0016_approval_requester.sql', '0015_workspace_setup.sql');"
-npx wrangler d1 execute admetos-accounts --remote --command \
-  "drop table \"mcpAccessKey\"; drop table \"clientMetadataCache\"; delete from d1_migrations where name = '0014_mcp_access.sql';"
-```
+## 2. Messaging (D1) through `0008`
 
-Saved setups, agent colours and requesters recorded in between are lost with
-their tables (an agent then wears the colour its id gives). Access keys minted
-in between are lost too, and clients that connected by metadata document keep
-an `oauthClient` row (`clientDiscoveryId` `cimd`) that the old code ignores.
-`npx wrangler d1 time-travel restore admetos-accounts --bookmark <bookmark>`
-also works, but drops every write made since the bookmark. The `0015` to
-`0017` statements above were checked on SQLite (all seventeen files, then
-down and up twice), not on a live D1 copy.
-
-## 2. Messaging (D1): `0002` to `0004`
-
-There is no deploy evidence for `admetos-messaging` at all. If the database is
-new, `migrations apply` runs `0001` to `0004` and there is nothing to roll back
-but the database. If `0001` is live:
+Use `platform/apps/messaging`. If the database is new, apply the initial file and all later files.
 
 - `0002_channels`: `provider`, `delivery` and `delivery_at` on `messages` (all
   nullable) with a partial index, and the `installs` and `install_states`
@@ -94,71 +62,33 @@ but the database. If `0001` is live:
   and the `agents` table (an agent's name and colour per workspace).
 - `0004_agent_colors`: `agent_colors`, colours as Accounts records them.
 
-Set `MESSAGING_SEAL_KEY` before deploying code that reads `installs`. Run from
-`platform/apps/messaging`:
+- `0005_slack_surfaces` adds Slack presentation and response state.
+- `0006_questions` stores questions addressed to an individual.
+- `0007_home_replies` adds home conversation reply metadata.
+- `0008_mcp_commands` preserves mutation reservations across Worker deployments.
 
-```sh
-npx wrangler d1 time-travel info admetos-messaging
-npx wrangler d1 migrations list admetos-messaging --remote
-npx wrangler d1 migrations apply admetos-messaging --remote
-```
+Set `MESSAGING_SEAL_KEY` before deploying code that reads `installs`. Verify the installation, prompt and command tables. Recheck Slack and home replies in staging. Preserve saved installations, delivery history and all outstanding command records when reverting code.
 
-Then deploy the Worker. Check that `list` shows nothing pending and that
-`select name from sqlite_master where name in ('installs', 'install_states', 'agents', 'agent_colors')`
-returns four rows.
+## 3. Collab (D1) through `0002`
 
-Roll back: deploy the previous Worker first, then
+The migration directory is `packages/collab/migrations`, configured in `apps/collab/wrangler.toml` for both production and preview. Use a different database and Durable Object namespace for each. `0001_collab` creates the room store. `0002_mcp_discussions` adds three indexes for page and inbox reads. Check for `collab_mcp_threads`, `collab_mcp_comments` and `collab_mcp_activity`. Worker migration `v2` adds the MCP rate limiter. Keep the existing room Durable Objects, D1 records and Drive binding when disabling the new service.
 
-```sh
-npx wrangler d1 execute admetos-messaging --remote --command \
-  "drop table agent_colors; drop table agents; drop index messages_conversation; alter table messages drop column conversation;
-   drop table install_states; drop table installs; drop index messages_provider_id;
-   alter table messages drop column delivery_at; alter table messages drop column delivery; alter table messages drop column provider;
-   delete from d1_migrations where name in ('0004_agent_colors.sql', '0003_agent_identity.sql', '0002_channels.sql');"
-```
+## 4. Other platform databases
 
-Slack installs, delivery receipts and agent names recorded in between are lost;
-a Slack workspace must add the app again. Checked on SQLite (down and up twice).
-
-## 3. Collab (D1, new database): `0001_collab`
-
-`admetos-collab` (and `admetos-collab-preview`) do not exist yet. Create each
-database, write its id into `apps/collab/wrangler.toml`, then apply the one
-migration, which lives in `packages/collab/migrations`. Run from
-`platform/apps/collab`:
-
-```sh
-npx wrangler d1 create admetos-collab                        # write the id into wrangler.toml
-npx wrangler d1 migrations apply admetos-collab --remote
-npx wrangler deploy
-npx wrangler d1 create admetos-collab-preview                # the same for preview
-npx wrangler d1 migrations apply admetos-collab-preview --remote --env preview
-npx wrangler deploy --env preview
-```
-
-Deploy collab before Accounts and the Admetos app, which bind it. Check:
-`migrations list` shows nothing pending, and `select count(*) from sqlite_master where name like 'collab_%'`
-returns 10 (six tables, four indexes). Roll back: unbind it from Accounts and
-the app, then delete the Worker and the database. Collab keeps no files, so it
-has no R2 bucket.
-
-## 4. Every other platform database: no deploy evidence
-
-Nothing in the repository shows that billing, cards, connections, drive,
-events, mcp or research were ever deployed: every `database_id` is
-`REPLACE_WITH_D1_ID`. Treat every migration of theirs as pending:
+Placeholder ids in source are not sufficient evidence of a live deployment. Verify every target independently. This is the current span of migration files in each Worker.
 
 | Database | Run from | Migrations |
 |---|---|---|
 | `admetos-billing` | `apps/billing` | `0001` to `0003` |
-| `admetos-cards` | `apps/cards` | `0001` |
-| `admetos-connections` | `apps/connections` | `0001`, `0002` |
-| `admetos-drive`, `admetos-drive-preview` (`--env preview`) | `apps/drive` | `0001` to `0008` |
-| `admetos-events` | `apps/events` | `0001` to `0011` |
+| `admetos-candor` | `apps/candor` | `0001` to `0008` |
+| `admetos-cards` | `apps/cards` | `0001` to `0002` |
+| `admetos-connections` | `apps/connections` | `0001` to `0004` |
+| `admetos-drive`, `admetos-drive-preview` (`--env preview`) | `apps/drive` | `0001` to `0009` |
+| `admetos-events` | `apps/events` | `0001` to `0013` |
 | `admetos-mcp` (binding `METERS`) | `apps/mcp` | `0001`, `0002` |
-| `admetos-research` | `apps/research` | `0001` |
+| `admetos-research` | `apps/research` | `0001` to `0002` |
 
-The two newest events migrations only add indexes: `0010_graph_reads` (the
+Events `0012` adds object audience support and `0013` supports forgetting. Two earlier migrations add indexes, `0010_graph_reads` (the
 Graph's search, ADR 0067) and `0011_fitness_evidence` (a partial index on
 `events (orgid, received_at)` covering only claim, verification and billing
 spend events, for the fitness ledger, ADR 0068). Check either with
@@ -184,13 +114,7 @@ rebuilds `share` (an editor link on a file, with its maker's role and an upload 
 (four rows). Undo: `drop table memory_file`, `drop index audit_target` and `drop index folder_child`; the
 widened checks and the new columns can stay, since nothing older writes them.
 
-For each: `npx wrangler d1 create <name>`, write the id into the app's
-`wrangler.toml`, `npx wrangler d1 migrations apply <name> --remote`, then
-deploy. If a database turns out to exist already, run
-`npx wrangler d1 migrations list <name> --remote` first and record here what
-was pending, so this runbook gains the evidence it lacks. Deploy mcp, cards,
-billing, drive and collab before Accounts, which binds them, and events after
-Accounts, which it binds.
+The latest files for Candor, Cards, Connections, Drive and Research add `admetos_mcp_commands`. Check those and Messaging with [the schema test](../../e2e/test/mcp-migrations.test.ts). Gateway D1 still has two migrations. Apply the gateway's Durable Object migrations `v5` for `OperationStore` and `v6` for `McpProofStore` with the Worker. Preserve its namespace and command rows even after disabling writes. Resolve service binding dependencies in a private stage before public cutover. See [deployment order](mcp.md#dependency-order).
 
 ## 5. Govern (Postgres on Neon): `20261225`, `20261226`, `20261227`
 

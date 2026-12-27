@@ -4,7 +4,8 @@ import { admetosVerifier } from "@admetos/sdk/auth";
 import { createApp } from "../src/app.js";
 import type { CardProvider } from "../src/card.js";
 import { mockFacilitator, type Facilitator, type X402Config } from "../src/x402.js";
-import type { BillingLimits } from "../src/limits.js";
+import { billingProduct, type BillingMcpOptions } from "../src/mcp.js";
+import { DEFAULT_BILLING_LIMITS, type BillingLimits } from "../src/limits.js";
 import { memoryLimiter, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { testD1 } from "./d1.js";
 
@@ -66,13 +67,15 @@ export const X402: X402Config = {
 export const OPERATOR = "usr_operator01";
 
 export function harness(
-  opts: { x402?: X402Config | null; facilitator?: Facilitator | null; card?: CardProvider | null; importApps?: string[]; operators?: string[]; limiter?: RateLimiter; limits?: BillingLimits } = {},
+  opts: { mcpIssuer?: Pick<BillingMcpOptions, "issuer" | "jwks">; x402?: X402Config | null; facilitator?: Facilitator | null; card?: CardProvider | null; importApps?: string[]; operators?: string[]; limiter?: RateLimiter; limits?: BillingLimits } = {},
 ) {
   const { d1, raw } = testD1();
   const state = { clock: Date.UTC(2026, 11, 7, 12, 0, 0) };
   const verifier = admetosVerifier({ issuer: ISS, audience: BILLING_AUDIENCE, jwks });
   const x402 = opts.x402 === undefined ? X402 : opts.x402;
+  const limiter = opts.limiter ?? memoryLimiter({ now: () => state.clock });
   const app = createApp({
+    mcp: opts.mcpIssuer && billingProduct({ ...opts.mcpIssuer, db: d1, limiter, limits: opts.limits ?? DEFAULT_BILLING_LIMITS, now: () => state.clock }),
     db: d1,
     verify: (t) => verifier.verifyAccessToken(t),
     x402,
@@ -80,7 +83,7 @@ export function harness(
     card: opts.card ?? null,
     importApps: opts.importApps ?? ["operate", "scalar"],
     operators: opts.operators ?? [OPERATOR],
-    limiter: opts.limiter ?? memoryLimiter({ now: () => state.clock }),
+    limiter,
     ...(opts.limits ? { limits: opts.limits } : {}),
     now: () => state.clock,
   });

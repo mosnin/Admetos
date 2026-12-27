@@ -239,6 +239,28 @@ describe("code and two-step guessing", () => {
 });
 
 describe("the audit log", () => {
+  it("stores a bounded set of distinct events together or refuses the group", async () => {
+    const env = await setup();
+    const audit = env.auth.security.audit;
+    const inputs = Array.from({ length: 8 }, (_, i) => ({
+      actorType: "agent" as const, actorId: "synthetic-" + i,
+      action: "token.exchanged" as const, target: "product-" + i,
+    }));
+    await expect(audit.recordBatch([])).rejects.toThrow();
+    await expect(audit.recordBatch([...inputs, inputs[0]!])).rejects.toThrow();
+    const rows = () => auditRows(env, `action='token.exchanged'`);
+    expect(rows()).toEqual([]);
+    await audit.recordBatch(inputs);
+    const events = rows();
+    expect(events).toMatchObject(inputs);
+    expect(new Set(events.map(e => e.id)).size).toBe(8);
+    expect(new Set(events.map(e => e.at)).size).toBe(1);
+    env.sqlite.exec(`create trigger test_partial before insert on auditLog when new.target='product-3'
+      begin select raise(ignore); end;`);
+    await expect(audit.recordBatch(inputs)).rejects.toThrow("Incomplete audit group");
+  });
+
+
   it("refuses every change to a row and every deletion", async () => {
     const env = await setup();
     await signInWithCode(env, new Browser(env), "ada@example.com");

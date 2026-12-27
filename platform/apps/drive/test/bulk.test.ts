@@ -202,8 +202,10 @@ describe("bulk plans over MCP", () => {
     expect(await h.tool(other, "get_bulk_plan", { plan: plan.plan })).toMatchObject({ isError: true, structuredContent: { error: "not_found" } });
   });
 
-  it("declares the plan a read and applying it a write counted by its plan's size", () => {
-    expect(DRIVE_TOOLS.find((t) => t.name === "plan_bulk")).toMatchObject({ effect: "read", output: "untrusted" });
+  it("requires write access for persisted plans and counts files at application", () => {
+    for (const name of ["plan_bulk", "plan_copy"]) {
+      expect(DRIVE_TOOLS.find(t => t.name === name)).toMatchObject({ effect: "write", access: { scopes: ["drive:write"] }, output: "untrusted" });
+    }
     expect(DRIVE_TOOLS.find((t) => t.name === "apply_bulk_plan")).toMatchObject({ effect: "write", cardinality: { records: { argument: "count", max: DRIVE_BULK_MAX_ITEMS } } });
   });
 });

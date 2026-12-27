@@ -1,0 +1,193 @@
+# Admetos MCP client packages
+
+Build the clients on a trusted workstation with Node.js 22 or later. The generator uses built-in modules and local files. It makes no network calls. It reads no token or client secret. The optional ZIP step needs Python 3.9 or later.
+
+## Choose access at sign-in
+
+Review the issuer, workspace and callback before approving an OAuth client. Use [only the necessary permissions](../../docs/specs/mcp-permissions.md#choose-oauth-permissions). For a one-time Drive lookup select `drive:read` alone. **Stay connected** permits refresh. **Shared workspace data** is independent of product selection. A replacement applies to the same client id, person and workspace across devices. Removing a scope closes prior refresh grants. Check the actual host with the selected scopes and verify that a fresh grant cannot restore a withdrawn permission on an older credential.
+
+If a workspace [requires DPoP](../../docs/specs/mcp-permissions.md#require-oauth-sender-proofs), verify the specific host and version support proof-bound registration, sign-in, refresh and per-request signatures. Neither a plugin nor a server URL supplies those capabilities. Do not use the key-only bridge or API example to work around this requirement. A custom host can use the [interactive SDK](../../packages/sdk/README.md#interactive-oauth) or [SDK signer](../../packages/sdk/README.md#proof-bound-oauth).
+
+## Desktop OAuth over stdio
+
+For a trusted desktop client that accepts stdio, build the [standalone OAuth host](stdio/README.md) from `platform`. Use an empty destination name. The builder needs the frozen workspace dependencies. The output needs only Node.js 22 or later and a desktop browser. Verify the two addresses before sharing the reviewed build with a user.
+
+```sh
+pnpm mcp:stdio --out /tmp/admetos-host \
+  --base https://mcp.admetos.invalid --issuer https://accounts.admetos.invalid
+node /tmp/admetos-host/admetos-stdio.mjs --help
+```
+
+The addresses above are offline examples. Rebuild with the target's canonical HTTPS gateway, including any mount, and an HTTPS issuer origin. The build and help commands stay offline. Registration creates an issuer record. Serving opens a fresh browser sign-in for the first gateway request. Neither the ordinary plugin ZIPs nor the access-key bridge contain this executable. Local protocol discovery makes no network request and proves no permissions. Confirm the first authenticated request explicitly.
+
+## Build an offline toolkit
+
+From the `platform` folder with the frozen workspace install, generate one private HTML file. Select the canonical gateway and issuer for the target environment. The page fixes both addresses at build time. Without flags it uses the source defaults.
+
+```sh
+pnpm mcp:console --out /tmp/admetos-toolkit.html \
+  --base https://mcp.admetos.invalid --issuer https://accounts.admetos.invalid
+```
+
+The sample uses deliberately unreachable domains. Distribute a build obtained from a trusted operator, verify its checksum independently, and compare the server and sign-in issuer with the approved deployment before installing anything. Open as a local file in an up-to-date browser with scripting and Web Crypto available. A restrictive preview, sandbox or enterprise browser policy can block local HTML or downloads. Use the command line below on a trusted workstation when that happens.
+
+- **Client packages** asks only for a slug, a host and the surface. Select a single host for its root-level ZIP, or **Complete kit** for the full directory including HTTP, stdio and xAI examples, checksums and instructions. A ZIP depends on compression and packaging. Compare extracted bytes when comparing different packers.
+- **Product tools** filters the generated inventory by name, scope, application, effect and principal. It shows declared access. Only the signed-in Accounts permission editor changes live access.
+- **Compare two saved revisions** in Product tools verifies two private receipt files against separate audit fingerprints. It [reports potential changes across all pages](../../docs/specs/mcp-permissions.md#compare-two-saved-revisions) without uploading files.
+- **Prepare a read list** in Product tools separates member, admin, owner and agent choices. Expand the other tools to see which actions share the required scopes. The [source inventory](inventory.json) comes from the reviewed manifests. The file to copy contains the person or agent kind, chosen tool names and exact scopes. It cannot assign a role. A user can [preview that selection in Accounts](../../docs/specs/mcp-permissions.md#prepare-a-read-list). Saving there replaces the whole connection selection and switches off graph access.
+- **App onboarding** opens a local application manifest or [worksheet](../../docs/adr/0091-mcp-worksheets.md). Try the Notes example first. Select a tool, check its minimum scopes, principals and allowed workspace roles for people, then record the answer. Save a private draft before closing the tab. Match the original and supply a combined tools/list result to check and export the candidate. For an unversioned product without existing tool access, open **Check a read-only pilot** after recording the first eligible read. Select individual reads and a separate listing that contains exactly those tools. The [pilot guide](../../docs/specs/mcp-product-guide.md#start-with-a-read-only-pilot) explains the restrictions. Neither action registers an app.
+- **Prepare a product skill** appears under a checked listing in App onboarding. Fill in a [workflow template](../../docs/specs/mcp-product-guide.md#prepare-a-candidate) for that candidate, open it locally and read the complete Markdown before saving the file and record. To review someone else's copy, provide the original inputs, an independent review ID and the file. A draft never enters the downloadable client profiles.
+- **Decisions** searches the [engineering map](../../docs/mcp.md#decision-map). **Release checks** offers a temporary checklist, [offline health checks](../../docs/runbooks/mcp-health.md) for NDJSON logs and the local reference timings. It cannot attest to a server, sign an approval or record deployment evidence.
+
+The [offline builder](console/build.mjs) embeds the reviewed assets, the existing Admetos interface corner renderer, JSZip, the offline schema checks and license notices. Content policy disallows network connections and pins the script and style hashes. Nothing is persisted in browser storage. Downloaded client files include the workspace address. Product candidates preserve the full source document, including private extension fields. Keep downloads in a trusted location. [The test](test/console.test.mjs) checks every generated client and both surfaces against the same [generator](render.mjs) used by the CLI. The browser test uses an in-memory document in an offline Chromium context.
+
+## Generate a release
+
+From `platform/integrations/mcp`, create a bundle for a single workspace. The following example intentionally uses reserved, unreachable domains. Replace the workspace, base and issuer with the values from your deployment record. Choose **new** output directories.
+
+```sh
+node build.mjs --workspace sandbox \
+  --base https://mcp.admetos.invalid \
+  --issuer https://accounts.admetos.invalid \
+  --surface core \
+  --out /tmp/admetos-sandbox
+python3 pack.py /tmp/admetos-sandbox /tmp/admetos-sandbox-zips
+(cd /tmp/admetos-sandbox && sha256sum -c SHA256SUMS)
+(cd /tmp/admetos-sandbox-zips && sha256sum -c SHA256SUMS)
+node --test test/kit.test.mjs
+```
+
+Use a lowercase, 2–40 character workspace slug. The base can have an approved path such as `https://admetos.si/mcp/workspaces`. Omit the workspace suffix from that base. The defaults are `https://mcp.admetos.org` and `https://accounts.admetos.org`. Confirm the public service address in Accounts before using either default. The generator does not establish that a particular address is deployed or belongs to you.
+
+An administrator can require [reviewed OAuth registrations](../../docs/specs/mcp-permissions.md#review-which-clients-can-connect) for a workspace and separately block keys, specialist sessions or agents. Check the connection in Accounts after sign-in. A client may remain authenticated with no eligible product tools. Never switch to a key to bypass client review.
+
+For stdio or xAI, keep **Choose tools after creation** when creating the key. Save the value in secure storage and use **Choose access** to [select its tools](../../docs/specs/mcp-permissions.md#give-one-key-its-own-selection).
+
+For a read-only installation, first narrow the actual grant in Accounts. In a host with a positive filter, offer only `admetos_search`, `admetos_describe` and `admetos_read`. If the last is missing, verify the release with the service owner. Never switch a refused read to the action interface.
+
+Choose `core` for ten tools and progressive discovery. Choose `all` for a host that needs individual product names in its tool picker. Both use the same permissions. A product-specific connection still needs a restriction in [Accounts](../../docs/specs/mcp-permissions.md). Never send prospectively broad OAuth grants or a secret inside a plugin to preconfigure access.
+
+The generated `README.md` contains [installation instructions](INSTALL.md) with resolved workspace addresses. `inventory.json` records the endpoint, issuer, protected-resource metadata URL, version and files. Each ZIP starts at the plugin root, including hidden manifest paths. Archive creation checks for changes, added files, symlinks and missing contents. SHA-256 detects drift against a trusted digest. Sign and distribute release hashes using your organization's existing release channel. Tenant names and intended hosts can themselves be sensitive.
+
+## Verify before installing
+
+A checksum inside a download cannot tell you who built it. Obtain a trusted copy of this release or its offline toolkit independently, for example from the approved source revision in your organization’s change system. Confirm the workspace, gateway base, issuer, host and surface with the administrator. Do not take those values from the incoming ZIP.
+
+- In **Client packages**, choose the expected client, workspace, tool list and optional product guides. Compare the server and sign-in issuer with Accounts. Expand **Verify a ZIP before installation** and select the unmodified archive. Only a byte-for-byte match passes. Changing the settings clears the result.
+- At the command line, run the [verifier](verify.py) from `platform/integrations/mcp` in the trusted checkout. It uses Python 3.11+ and Node.js 22+ with no dependency install or network. Supply all settings explicitly. This example checks the fixture created above.
+
+```sh
+python3 -B verify.py /tmp/admetos-sandbox-zips/admetos-chatgpt-0.2.0.zip \
+  --client chatgpt --workspace sandbox --surface core \
+  --base https://mcp.admetos.invalid --issuer https://accounts.admetos.invalid
+```
+
+Supported clients are `chatgpt`, `claude`, `cursor`, `grok-cli`, `grok-build`, `gemini`, `portable` and `kit`. Add `--kit` to `pack.py` for the full kit too. The CLI prints the digest and exits 0 on a match. It exits 1 on a mismatch and 2 on invalid inputs or a verification error. The filename does not decide which contents are acceptable. The verifier reads no more than the trusted file size plus one byte. It never unpacks or executes the supplied file.
+
+A rewrapped or edited archive fails even if its extracted files would be equivalent. Request a fresh build. Save the successful report with the approved source revision, client settings and trusted release provenance. This comparison alone cannot prove the publisher’s identity, tenant ownership, remote deployment state, marketplace approval or permissions. Follow the organization’s signing and change controls before distribution.
+
+## Client decision map
+
+| Artifact | Format and authentication | Decision and acceptance check |
+| --- | --- | --- |
+| `chatgpt/` | Root `plugin.json`, `mcp.json` and `extensions["com.openai"]`. Remote OAuth via dynamic client registration. | OpenAI requires server auth information on upload. Confirm callback and resource in the console. A native custom server also works without a package where the tenant permits it. |
+| `claude/` | `.claude-plugin/plugin.json` and `.mcp.json` for Claude Code. | Validate the directory with the official CLI. For web and desktop custom connectors enter the HTTP endpoint in the appropriate client. |
+| `cursor/` | `.cursor-plugin/plugin.json` and root `mcp.json`. | Matches the Cursor single-plugin template. Use `http/cursor.json` for a project connection without skills. Check the desktop and remote callback paths separately. |
+| `grok-build/` | Agents Window plugin using the Cursor layout. | The editor documents the same plugin paths. The separate bundle lets administrators release to each host independently. |
+| `grok-cli/` | Claude-compatible plugin for the Grok Terminal UI. | Enable only in a trusted plugin search path. Verify the listed skills and MCP connection in the installed terminal. |
+| `gemini/` | `gemini-extension.json`, `GEMINI.md`, named HTTP server, `trust: false`. | The directly installable target is Gemini CLI. Review its consent and confirmations. No assumption about support in the Gemini consumer app. |
+| `portable/` | Agent Plugins 1.0 root manifests and skills. | Validate both JSON documents against the [plugin](https://agent-plugins.org/schemas/1.0.0/plugin.schema.json) and [MCP](https://agent-plugins.org/schemas/1.0.0/mcp.schema.json) schemas. |
+| `http/` | Plain MCP HTTP, Cursor, Gemini settings, Codex TOML and connection metadata. | Prefer OAuth discovery. Merge the chosen entry. Check for an existing connection to the same resource. |
+| `stdio/` | Local Node.js bridge for hosts expecting newline-delimited MCP on stdin and stdout. | Supply `ADMETOS_ACCESS_KEY` from a secret manager, never argv. The fixed endpoint is generated locally. No redirects, credential results or automatic retries. |
+| `xai/` | Responses API remote MCP tool object. | The API receives the literal bearer header. Use a separate short-lived key. Only search and describe are enabled by default. An empty allowlist is refused because it can mean all tools. |
+
+The OpenAI [plugin guide](https://developers.openai.com/plugins/build/plugins) shows a per-server OAuth extension with the Agent Plugins schema identifier. The base MCP 1.0 schema currently rejects that additional field. The ChatGPT build follows OpenAI's documented shape. The portable build omits the extension. Test the portable file against the strict schema and the OpenAI fields separately. Directory approval and account linking require the actual host. There is no registered app id in this repository.
+
+### In-chat search
+
+Supported hosts can offer an [interactive search view](../../docs/specs/mcp-gateway.md#optional-search-view). It filters one response locally. Expanding a tool shows its inputs and effect. The host still presents and authorizes every operation separately. No UI installation is required in these packages. The gateway serves a versioned MCP Apps resource when enabled. Check the target client's rendering policy before promising an inline display. For a public ChatGPT submission, follow the [operator checks](../../docs/runbooks/mcp.md#search-display-rollout).
+
+### Adapter limits
+
+The bridge accepts one JSON-RPC message per line, up to 1 MiB, and at most eight active requests. It bounds responses to 5 MiB and waits at most 60 seconds. A cancel notification stops the local wait. It cannot guarantee cancellation after a product receives work. Stdio is for this gateway's JSON responses. It does not proxy arbitrary streams or choose an endpoint from tool arguments. Only the generated modules contain a resolved endpoint. The xAI module returns an object containing a live credential, so never send it to a logger or a model as content.
+
+## Skills
+
+Maintain one source under `skills/`. Every plugin carries the same five shared directories by default. On a host with [Skills over MCP](../../docs/specs/mcp-gateway.md#skills-over-mcp), select the remote `admetos-setup` skill from the trusted workspace server and approve the current file when asked. For example, on [supported Claude Code installations](https://code.claude.com/docs/en/mcp#use-skills-from-mcp-servers), a server named `admetos` can offer `/admetos:admetos-setup`. Connector names and organization policies can change what appears. The plugin and server copies can both appear, so choose one source. On hosts with [MCP resources and prompts](../../docs/specs/mcp-gateway.md#agent-guides-and-prompts), open a skill as a Markdown resource, or select `admetos-inventory`, `admetos-plan` or `admetos-reconcile`. Prompt retrieval returns text only. Check any tool request separately.
+
+After a shared skill edit run `pnpm mcp:guides` in `platform` to update the Worker’s copy. For product guides, [review the release record](../../docs/specs/mcp-product-guide.md#reproduce-and-publish-instructions) first. Run `pnpm mcp:clients:test` to verify the Worker resources match the plugin files.
+
+| Skill | Task |
+| --- | --- |
+| [admetos-setup](skills/admetos-setup/SKILL.md) | Check issuer, workspace, connection and permissions. |
+| [admetos-discover](skills/admetos-discover/SKILL.md) | Find and describe a live tool, follow cursors and interpret omissions. |
+| [admetos-context](skills/admetos-context/SKILL.md) | Read the shared graph and preserve sources. |
+| [admetos-operate](skills/admetos-operate/SKILL.md) | Separate reads and effects, bound cost, keep an intent key and verify results. |
+| [admetos-recover](skills/admetos-recover/SKILL.md) | Follow approval status, resume explicitly, reconcile uncertainty and request compensation. |
+
+For a new product, use the [onboarding skill](engineering/admetos-onboard/SKILL.md) and [product guide](../../docs/specs/mcp-product-guide.md). Before rollout, follow the [release skill](engineering/admetos-mcp-release/SKILL.md). To enable them in a local agent that reads Agent Skills, install the two directories under `engineering/` into its reviewed skills directory, such as `~/.agents/skills/`. These workflows require a platform checkout and do not ship to end-user clients. Runtime skills cannot change permissions, cast votes or publish a new product.
+
+### Product guides
+
+To contribute a guide, prepare human instructions and run `admetos-conformance --guide-mcp` against the complete reviewed listing. Follow the [author and operator workflow](../../docs/specs/mcp-product-guide.md#optional-product-instructions). The [registry](guide-registry.mjs) reads the reviewed product IDs from [discovery.lock.json](discovery.lock.json). It verifies the selected bytes against the file digest and the release-specific review ID before packaging. Keep the file, its release and any external approval record together. A matching digest alone does not make instructions trustworthy.
+
+Add reviewed product workflows to any of the seven profiles. In the offline builder open **Product guides**. With the command line repeat `--product` for each selection, in any order. Unknown and duplicate IDs are rejected. Specify the identical set when verifying a package. Your choices affect instructions only. Check live access in Accounts.
+
+| Product ID | What the guide covers |
+| --- | --- |
+| [billing](products/admetos-app-billing/SKILL.md) | Compare balances, holds and workspace caps in micro-USD. |
+| [candor](products/admetos-app-candor/SKILL.md) | Prepare supported answers, proposals and authorized disclosures. |
+| [cards](products/admetos-app-cards/SKILL.md) | Check payments and distinguish minor currency units from wallet units. Isolate checkout credentials. |
+| [collab](products/admetos-app-collab/SKILL.md) | Read visible discussions and notifications with attribution and pagination. |
+| [connections](products/admetos-app-connections/SKILL.md) | Confirm provider, account, destination, cost and effect before a change. |
+| [drive](products/admetos-app-drive/SKILL.md) | Locate a version, verify a stored bulk plan and control sharing or memory. |
+| [messaging](products/admetos-app-messaging/SKILL.md) | Preview messages, distinguish consumption and handle a specifically authorized send. |
+| [research](products/admetos-app-research/SKILL.md) | Bound charges, follow an existing job and qualify citations. |
+
+From `platform/integrations/mcp` use a fresh output directory and independently confirmed addresses.
+
+```sh
+node build.mjs --workspace sandbox --base https://mcp.admetos.invalid \
+  --issuer https://accounts.admetos.invalid --product drive --product collab --out /tmp/drive-collab
+python3 -B pack.py /tmp/drive-collab /tmp/drive-collab-zips --kit
+python3 -B verify.py /tmp/drive-collab-zips/admetos-chatgpt-0.2.0.zip \
+  --client chatgpt --workspace sandbox --base https://mcp.admetos.invalid \
+  --issuer https://accounts.admetos.invalid --surface core --product collab --product drive
+```
+
+The complete kit's `http/guides.json` supplies a server address and one manifest for each included file. Only trust entries the host operator has independently reviewed for that exact server and release. See [approved product guides](../../docs/specs/mcp-gateway.md#approved-product-guides) for a verified SDK read. Avoid loading a guide twice from the plugin and the server.
+
+### Install skills separately
+
+For a skills-aware host with a direct MCP server entry, choose a trusted local skills directory. Run from `platform`. Each directory contains a single `SKILL.md`. The public plugins carry the five shared skills and any selected product guides. The two engineering skills belong with maintainers.
+
+```sh
+pnpm mcp:skills --set agents --out /path/to/host/skills
+pnpm mcp:skills --set products --product drive --product collab --out /path/to/host/skills
+pnpm mcp:skills --set engineering --out ../.agents/skills
+pnpm mcp:skills --set engineering --out ../.agents/skills --check
+```
+
+Use `--set products` without a filter for all eight product guides. Use `--set all` for all fifteen skills, including the two for maintainers. The [installer](install-skills.mjs) also runs directly with Node. The checkout-local `.agents` directory is ignored by Git. Keep it private. The installer checks existing skill files before writing, leaves unrelated skills alone and refuses different contents or symbolic links in the selected entries. Use `--check` to report missing or changed skills without writing. Resolve local modifications separately and use a directory under your control. Running this command does not configure a server or authorize any connection.
+
+## Evidence and release checklist
+
+The [evidence report](../../docs/testing/mcp-evidence.md) separates schema checks, CLI validation, client simulations and actual deployed tests. On each release regenerate a sandbox, run the tests above, and then use the host versions selected by your organization.
+
+```sh
+claude plugin validate --strict --profile directory /tmp/admetos-sandbox/claude
+gemini extensions validate /tmp/admetos-sandbox/gemini
+```
+
+For Cursor's multi-plugin template checker, place one generated directory in a disposable template and add its local source path to that template's marketplace manifest. Run the upstream validator there. A distributable single plugin has its manifest at the delivered path. Optional hooks are intentionally absent. A development sandbox should never be submitted as a public plugin.
+
+Verify one real non-production tenant on every intended host. Confirm the OAuth prompt, PKCE and callback, display the expected workspace, check search and one permitted low-sensitivity read, tighten the connection and repeat, then revoke the session or key. Keep test data out of public releases. Hosting, branding, legal review and vendor approval are separate release actions.
+
+### Host references checked 26 December 2026
+
+- OpenAI [build and upload](https://developers.openai.com/plugins/build/plugins), [skills](https://developers.openai.com/plugins/build/skills), [authorization](https://developers.openai.com/plugins/build/auth) and [ChatGPT connection](https://developers.openai.com/plugins/deploy/connect-chatgpt).
+- Anthropic [plugin manifest](https://code.claude.com/docs/en/plugins/manifest-reference) and [Claude Code MCP](https://code.claude.com/docs/en/mcp).
+- Cursor [plugin template and checker](https://github.com/cursor/plugin-template) and [MCP reference](https://cursor.com/docs/context/mcp). Cursor documentation links redirected to Grok Build during this review.
+- xAI [Agents Window plugin formats](https://docs.grok.com/build/agents-window/reference/plugins), [MCP callbacks](https://docs.grok.com/build/agents-window/mcp), [terminal plugins](https://docs.grok.com/build/features/skills-plugins-marketplaces) and [remote MCP tools](https://docs.grok.com/developers/tools/remote-mcp).
+- Google [Gemini CLI extensions](https://geminicli.com/docs/extensions/reference/) and [MCP configuration](https://geminicli.com/docs/tools/mcp-server/).
+- MCP [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http), [authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) and [versioning](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning).

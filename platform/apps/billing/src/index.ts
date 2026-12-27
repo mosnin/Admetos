@@ -1,5 +1,7 @@
 import { ADMETOS_ISSUER, BILLING_AUDIENCE } from "@admetos/contracts";
 import { admetosVerifier } from "@admetos/sdk/auth";
+import { billingProduct } from "./mcp.js";
+import manifest from "../admetos.app.json";
 import { createApp } from "./app.js";
 import { stripeProvider, type CardProvider } from "./card.js";
 import { drainOutbox, httpBusPublisher, pruneOutbox, type BusPublisher } from "./outbox.js";
@@ -107,12 +109,28 @@ function limitingFor(env: Env) {
   return limiting;
 }
 
+// Reuse the product's key cache for the lifetime of this environment.
+// Only mount the reviewed service on its registered origin with a durable limiter.
+const products = new WeakMap<Env, ReturnType<typeof billingProduct>>();
+function productFor(request: Request, env: Env) {
+  if (!env.RATE_LIMITER || !env.ISSUER || env.PUBLIC_URL !== manifest.homepage) return;
+  const { pathname } = new URL(request.url);
+  if (pathname !== "/mcp" && pathname !== "/.well-known/admetos-app.json") return;
+  let product = products.get(env);
+  if (!product) {
+    product = billingProduct({ db: env.DB, issuer: env.ISSUER, ...limitingFor(env) });
+    products.set(env, product);
+  }
+  return product;
+}
+
 const handle = withTrace("billing", (request: Request, env: Env, ctx: ExecutionContext) => {
   const x402 = x402ConfigFrom(env);
   const issue = configIssue(x402);
   if (x402 && issue) log.warn("x402 disabled", { issue });
   const { limiter, limits } = limitingFor(env);
   const app = createApp({
+    mcp: productFor(request, env),
     db: env.DB,
     verify: (token) => verifierFor(env).verifyAccessToken(token),
     x402,

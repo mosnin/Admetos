@@ -1,3 +1,5 @@
+import { authorizeMcpRequest } from "./mcp-authorization.js";
+import { readJson, record } from "./mcp-wire.js";
 import { jwtVerify, type JWTVerifyGetKey } from "jose";
 import {
   ACCESS_TOKEN_TYPE,
@@ -7,10 +9,14 @@ import {
   AccessTokenClaims,
   AgentTokenClaims,
   EVENTS_AUDIENCE,
+  MCP_GRAPH_AUDIENCE,
+  mcpGraphAuthority,
+  mcpGraphAllows,
   LogoutTokenClaims,
   TOKEN_EXCHANGE_GRANT,
   hasScope,
   isAgentToken,
+  type McpPermit,
   type Scope,
 } from "@admetos/contracts";
 import { sharedIssuerKeys } from "./jwks.js";
@@ -76,7 +82,7 @@ export function admetosVerifier(opts: AdmetosAuthOptions) {
      * token or an app's machine token. Agent tokens are refused here; a route
      * agents may call verifies them with `verifyAgentToken`.
      */
-    async verifyAccessToken(token: string, needs: Scope[] = []): Promise<AccessTokenClaims> {
+    async verifyAccessToken(token: string, needs: Scope[] = [], mcpRequest?: Request): Promise<AccessTokenClaims> {
       const { payload } = await jwtVerify(token, jwks, {
         issuer,
         audience,
@@ -85,8 +91,19 @@ export function admetosVerifier(opts: AdmetosAuthOptions) {
         // RFC 9068: an access token says so. A JWT without a typ (or with any other) is not one.
         typ: "at+jwt",
       });
+      // A Bearer check has no proof of possession. Never strip a
+      // confirmation while decoding a general resource-server claim.
+      if ("cnf" in payload) throw new Error("sender-bound token requires request proof");
       if (isAgentToken(payload as { sub?: unknown; org?: { role?: unknown } })) throw new Error("agent token where a person or app is required");
       const claims = AccessTokenClaims.parse(payload);
+      if (claims.aud === MCP_GRAPH_AUDIENCE || Array.isArray(claims.aud) && claims.aud.includes(MCP_GRAPH_AUDIENCE)) {
+        // A graph exchange never buys a general Events bearer. Reject
+        // missing, multi-audience, ordinary user and unbound credentials.
+        const permit = mcpGraphAuthority(claims, payload.admetos_mcp);
+        if (!permit || "admetos_mcp_selection" in payload || !mcpRequest || !await mcpGraphAllows(permit, mcpRequest)) {
+          throw new Error("invalid MCP graph request");
+        }
+      } else if (payload.admetos_mcp !== undefined || "admetos_mcp_selection" in payload) await authorizeMcpRequest(payload.admetos_mcp, mcpRequest, claims, payload.admetos_mcp_selection);
       for (const s of needs) if (!hasScope(claims.scope, s)) throw new Error(`missing scope ${s}`);
       return claims;
     },
@@ -122,6 +139,8 @@ export async function verifyAgentToken(
     audience: string;
     jwks?: JWTVerifyGetKey;
     needs?: Scope[];
+    /** Only the matching product MCP endpoint passes a request here. */
+    mcpRequest?: Request;
   },
 ): Promise<AgentTokenClaims> {
   const issuer = opts.issuer ?? ADMETOS_ISSUER;
@@ -133,6 +152,7 @@ export async function verifyAgentToken(
     clockTolerance: 30,
     typ: "at+jwt",
   });
+  if ("cnf" in payload) throw new Error("sender-bound token requires request proof");
   if (typeof payload.exp !== "number" || typeof payload.iat !== "number" || payload.exp - payload.iat > AGENT_TOKEN_TTL_SECONDS) {
     throw new Error("agent token lifetime out of bounds");
   }
@@ -140,6 +160,7 @@ export async function verifyAgentToken(
   const parsed = AgentTokenClaims.safeParse(payload);
   if (!parsed.success) throw new Error("not an agent token");
   const claims = parsed.data;
+  if (payload.admetos_mcp !== undefined || "admetos_mcp_selection" in payload) await authorizeMcpRequest(payload.admetos_mcp, opts.mcpRequest, claims, payload.admetos_mcp_selection);
   for (const s of opts.needs ?? []) if (!hasScope(claims.scope, s)) throw new Error(`missing scope ${s}`);
   return claims;
 }
@@ -465,6 +486,7 @@ export async function exchangeToken(opts: {
   /** The app, by manifest id. */
   appId: string;
   scopes?: Scope[];
+  permit?: McpPermit;
   fetch?: typeof fetch;
   signal?: AbortSignal;
 }): Promise<ExchangedTokens> {
@@ -475,6 +497,7 @@ export async function exchangeToken(opts: {
     resource: appAudience(opts.appId),
   });
   if (opts.scopes?.length) body.set("scope", opts.scopes.join(" "));
+  if (opts.permit) body.set("admetos_mcp", JSON.stringify(opts.permit));
   const headers: Record<string, string> = {
     "content-type": "application/x-www-form-urlencoded",
     accept: "application/json",
@@ -495,8 +518,9 @@ async function tokenEndpoint<T>(
   body: URLSearchParams,
 ): Promise<T> {
   const doFetch = opts.fetch ?? fetch;
-  const res = await doFetch(`${opts.issuer ?? ADMETOS_ISSUER}/oauth2/token`, { method: "POST", headers, body: body.toString(), signal: opts.signal });
-  const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  const res = await doFetch(`${opts.issuer ?? ADMETOS_ISSUER}/oauth2/token`, { method: "POST", headers, body: body.toString(), redirect: "manual", signal: opts.signal });
+  const reply = await readJson(res, 64 * 1024, opts.signal).catch(() => null);
+  const json = record(reply) ? reply : {};
   if (!res.ok || typeof json.access_token !== "string") {
     throw new TokenRequestError(typeof json.error === "string" ? json.error : `http_${res.status}`, typeof json.error_description === "string" ? json.error_description : undefined);
   }

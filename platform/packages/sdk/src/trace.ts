@@ -37,6 +37,7 @@ import {
   type SpanKind,
   type SpanStatus,
 } from "./spans.js";
+import { containsMcpAccessKey, scrubMcpAccessKeys } from "@admetos/contracts";
 import { activeLogSink, recordFromLine } from "./logs.js";
 
 export interface Trace {
@@ -100,7 +101,7 @@ interface Recording {
   status: SpanStatus;
 }
 
-const storage = new AsyncLocalStorage<{ trace: Trace; service: string; span?: Recording; logFields?: Fields }>();
+const storage = new AsyncLocalStorage<{ trace: Trace; service: string; span?: Recording; logFields?: Fields; projected?: boolean }>();
 
 /** Run `fn` with `trace` as the current trace. */
 export function runWithTrace<R>(service: string, trace: Trace, fn: () => R): R {
@@ -172,8 +173,10 @@ function record(service: string, trace: Trace, name: string, kind: SpanKind, spa
   });
 }
 
-function methodOf(method: string | undefined): string {
+const standardMethods = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
+function methodOf(method: string | undefined, projected = false): string {
   const m = (method ?? "GET").toUpperCase();
+  if (projected) return standardMethods.has(m) ? m : "HTTP";
   return /^[A-Z]{1,16}$/.test(m) ? m : "HTTP";
 }
 
@@ -199,10 +202,10 @@ export function tracedFetch(f: typeof fetch): typeof fetch {
     }
     if (!child || !store.span || !child.sampled || !activeRecorder()) return f(input, { ...init, headers });
     const span: Recording = { attributes: {}, status: "unset" };
-    const method = methodOf(init?.method ?? (input instanceof Request ? input.method : undefined));
+    const method = methodOf(init?.method ?? (input instanceof Request ? input.method : undefined), store.projected);
     span.attributes["http.request.method"] = method;
     try {
-      span.attributes["server.address"] = new URL(input instanceof Request ? input.url : String(input)).hostname;
+      if (!store.projected) span.attributes["server.address"] = new URL(input instanceof Request ? input.url : String(input)).hostname;
     } catch {
       // a relative URL names no server
     }
@@ -214,7 +217,7 @@ export function tracedFetch(f: typeof fetch): typeof fetch {
       return res;
     } catch (err) {
       span.status = "error";
-      span.attributes["error.type"] = errorType(err);
+      span.attributes["error.type"] = store.projected ? "Error" : errorType(err);
       throw err;
     } finally {
       record(store.service, child, method, "client", span, started);
@@ -244,7 +247,7 @@ export function errorFields(err: unknown): Fields {
 export function logLine(level: Level, service: string, msg: string, fields: Fields = {}): string {
   const store = storage.getStore();
   const trace = store?.trace;
-  return JSON.stringify({
+  const line = JSON.stringify({
     time: new Date().toISOString(),
     level,
     service: store?.service ?? service,
@@ -252,6 +255,18 @@ export function logLine(level: Level, service: string, msg: string, fields: Fiel
     ...(trace ? { traceId: trace.traceId, spanId: trace.spanId, ...(trace.parentId ? { parentSpanId: trace.parentId } : {}) } : {}),
     ...fields,
   });
+  // Applies before console output and any configured log drain, including
+  // nested fields, object names and arbitrary error text.
+  if (!containsMcpAccessKey(line)) return line;
+  try {
+    // Parse only the original serialization. Never evaluate getters or
+    // toJSON twice. Drop fields with credential names instead of merging
+    // multiple such keys into one redacted property.
+    return JSON.stringify(JSON.parse(line, (key, value: unknown) =>
+      containsMcpAccessKey(key) ? undefined : typeof value === "string" ? scrubMcpAccessKeys(value).value : value));
+  } catch {
+    return JSON.stringify({ time: new Date().toISOString(), level, service: "[redacted]", msg: "[redacted]" });
+  }
 }
 
 /** A logger for one service. Lines go to `console[level]`, so Workers tags them with their level. */
@@ -282,25 +297,48 @@ export function createLogger(service: string): Logger {
 export function withTrace<A extends unknown[]>(
   service: string,
   handler: (request: Request, ...rest: A) => Response | Promise<Response>,
+  options?: {
+    /** Fixed label for routes whose paths contain private parameters. */
+    pathLabel: string;
+    /** Opt in to a positive projection of the server span and request
+     * log, even when spans are not sampled. Also suppress raw errors,
+     * nonstandard method names and outbound host labels. A projection
+     * failure drops the extra fields. Domain audit stores stay separate. */
+    project?: (extra: Readonly<Fields>) => Record<string, AttributeValue>;
+  },
 ): (request: Request, ...rest: A) => Promise<Response> {
   const log = createLogger(service);
   return (request, ...rest) => {
     const trace = startTrace(request.headers.get("traceparent"));
     const recording = trace.sampled && activeRecorder() !== undefined;
-    const span: Recording | undefined = recording ? { attributes: {}, status: "unset" } : undefined;
+    const project = options?.project;
+    const projected = !!project;
+    const span: Recording | undefined = recording || projected ? { attributes: {}, status: "unset" } : undefined;
     const logFields: Fields = {};
-    return storage.run({ trace, service, logFields, ...(span ? { span } : {}) }, async () => {
+    return storage.run({ trace, service, logFields, projected, ...(span ? { span } : {}) }, async () => {
       const started = Date.now();
-      const path = new URL(request.url).pathname;
-      const method = methodOf(request.method);
+      const path = options?.pathLabel ?? new URL(request.url).pathname;
+      const method = methodOf(request.method, projected);
+      const loggedMethod = projected ? method : request.method;
+      const summary = (): Fields => {
+        if (!project || !span) return logFields;
+        try {
+          span.attributes = { ...project({ ...span.attributes, ...logFields }) };
+        } catch {
+          span.attributes = {};
+        }
+        return span.attributes;
+      };
       const end = (status: number | undefined, err?: unknown) => {
-        if (!span) return;
+        if (!span || !recording) return;
         span.attributes["http.request.method"] = method;
         span.attributes["url.path"] = path;
         if (status !== undefined) span.attributes["http.response.status_code"] = status;
-        if (err !== undefined) span.attributes["error.type"] = errorType(err);
+        if (err !== undefined) span.attributes["error.type"] = projected ? "Error" : errorType(err);
         if (err !== undefined || (status ?? 0) >= 500) span.status = "error";
-        record(service, trace, method, "server", span, started);
+        // An asynchronous continuation may still hold the unsealed recording.
+        // Detach the projected snapshot before handing it to a sink.
+        record(service, trace, method, "server", projected ? { ...span, attributes: { ...span.attributes } } : span, started);
         // On Workers the context is among the handler's arguments: send the spans after the response.
         const ctx = rest.find((a): a is { waitUntil(p: Promise<unknown>): void } => typeof (a as { waitUntil?: unknown } | null)?.waitUntil === "function");
         if (ctx) {
@@ -315,11 +353,12 @@ export function withTrace<A extends unknown[]>(
       try {
         res = await handler(request, ...rest);
       } catch (err) {
-        log.error("request failed", { ...logFields, method: request.method, path, ms: Date.now() - started, ...errorFields(err) });
+        log.error("request failed", { ...summary(), method: loggedMethod, path, ms: Date.now() - started,
+          ...(projected ? {} : errorFields(err)) });
         end(undefined, err);
         throw err;
       }
-      log.info("request", { ...logFields, method: request.method, path, status: res.status, ms: Date.now() - started });
+      log.info("request", { ...summary(), method: loggedMethod, path, status: res.status, ms: Date.now() - started });
       end(res.status);
       // A protocol upgrade (101) hands over a socket: its response cannot be copied, and its headers are already the peer's.
       if (res.status === 101) return res;

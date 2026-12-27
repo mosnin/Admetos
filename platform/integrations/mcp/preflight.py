@@ -1,0 +1,305 @@
+#!/usr/bin/env python3
+"""Offline checks on rendered, top-level Wrangler TOML. No credentials or API calls."""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import tomllib
+from pathlib import Path
+from urllib.parse import urlsplit
+from uuid import UUID
+
+
+REQUIRED_OBJECTS = {
+    "RATE_LIMITER": "RateLimitCounter",
+    "HELD_CALLS": "HeldCallStore",
+    "TAINT": "TaintLabelStore",
+    "JOURNAL": "JournalEntryStore",
+    "OPERATIONS": "OperationStore",
+    "MCP_PROOFS": "McpProofStore",
+}
+# These Workers own a local product or an authority the gateway calls.
+# Gather the product set from the checked-in route inventory. An external
+# render cannot accidentally omit an existing local product from the check.
+SOURCE = Path(__file__).resolve().parents[2]
+# A service binding says nothing about a product's storage technology.
+# Validate D1 and local counter migrations only for these implementations.
+LOCAL_STORAGE = {"mcp", "accounts", "events", "collab", "research", "drive",
+                 "messaging", "connections", "candor", "billing", "cards"}
+
+
+def load(root: Path, name: str) -> dict:
+    if not re.fullmatch(r"[a-z][a-z0-9-]{0,38}[a-z0-9]", name):
+        raise ValueError("Invalid app id")
+    return tomllib.loads((root / "apps" / name / "wrangler.toml").read_text(encoding="utf-8"))
+
+
+def unique(items: list, name: str) -> dict:
+    table = {item[name]: item for item in items}
+    if len(table) != len(items):
+        raise ValueError("Duplicate binding")
+    return table
+
+
+def document(raw: str, maximum: int):
+    def no_duplicates(pairs):
+        table = dict(pairs)
+        if len(table) != len(pairs):
+            raise ValueError("Duplicate keys")
+        return table
+    if not isinstance(raw, str) or len(raw) > maximum:
+        raise ValueError("Oversize or missing setting")
+    return json.loads(raw, object_pairs_hook=no_duplicates)
+
+
+def definitions(root: Path) -> dict:
+    path = root / "apps" / "mcp" / "definitions.json"
+    data = document(path.read_text(encoding="utf-8"), 16 * 1024 * 1024)
+    if set(data) != {"format", "products"} or data["format"] != "admetos.mcp-definitions/v2":
+        raise ValueError("Invalid definition review")
+    products = unique(data["products"], "app")
+    if len(products) > 2048:
+        raise ValueError("Invalid product count")
+    urls = [p["url"] for p in products.values() if p["transport"] != "disabled"]
+    if len(set(urls)) != len(urls):
+        raise ValueError("Duplicate destination")
+    for name, row in products.items():
+        if (set(row) != {"app", "url", "tools", "transport"} or name == "admetos" or
+                row["transport"] not in ("service", "public", "disabled") or
+                not re.fullmatch(r"[a-z][a-z0-9-]{0,38}[a-z0-9]", name) or not base(row["url"], route=True)):
+            raise ValueError("Invalid reviewed product")
+        tools = unique(row["tools"], "name")
+        if not 1 <= len(tools) <= 500:
+            raise ValueError("Invalid tool count")
+        for tool, item in tools.items():
+            if (set(item) - {"name", "digest", "providerInput"} or
+                    not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", tool) or
+                    not re.fullmatch(r"sha256:[0-9a-f]{64}", item["digest"]) or
+                    item.get("providerInput", True) is not True):
+                raise ValueError("Invalid definition")
+    return products
+
+
+def decode(raw: str, maximum: int) -> list:
+    value = document(raw, maximum)
+    if not isinstance(value, list):
+        raise ValueError("Invalid list")
+    return value
+
+
+def base(value: str, *, origin=False, route=False) -> bool:
+    if not isinstance(value, str) or not value.startswith("https://"):
+        return False
+    url = urlsplit(value)
+    if not url.hostname or len(url.hostname) > 253 or not re.fullmatch(
+            r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}", url.hostname):
+        return False
+    if url.hostname.endswith((".local", ".localhost", ".internal", ".home.arpa", "-")):
+        return False
+    if not route and not re.fullmatch(r"(?:/[a-zA-Z0-9_~-][a-zA-Z0-9._~-]*)*/?", url.path):
+        return False
+    return bool(
+        len(value) <= 2048 and not url.username and not url.password and not url.query and not url.fragment
+        and url.port != 443
+        and url.netloc == url.hostname + (f":{url.port}" if url.port else "")
+        and (not origin or not url.path) and url.geturl() == value
+        and not re.search(r"[\s\\%?#]|//|(?:^|/)\.{1,2}(?:/|$)", url.path)
+    )
+
+
+def configured_routes(raw: str, products: dict) -> dict:
+    if raw != "reviewed":
+        return unique(decode(raw, 256 * 1024), "app")
+    rows = {}
+    for app, product in products.items():
+        transport = product["transport"]
+        if transport == "disabled":
+            continue
+        target = {"public": True} if transport == "public" else {"binding": "MCP_PRODUCT_" + app.upper().replace("-", "_")}
+        rows[app] = {"app": app, "url": product["url"], **target}
+    return rows
+
+
+def private_gateway_bindings(root: Path, gateway: dict) -> bool:
+    # A binding itself conveys trust. Check every supplied Worker, including
+    # edge handlers, suspended products and nested environment overrides.
+    # A successful local check cannot attest to bindings outside this render.
+    for path in (root / "apps").glob("*/wrangler.toml"):
+        owner = path.parent.name == "mcp"
+        config = gateway if owner else tomllib.loads(path.read_text(encoding="utf-8"))
+        for variant in [config, *config.get("env", {}).values()]:
+            for binding in variant.get("services", []):
+                if binding.get("entrypoint") == "McpIssuer" and not (
+                    owner and binding.get("binding") == "MCP_ACCOUNTS" and "environment" not in binding
+                ):
+                    return False
+            for binding in variant.get("durable_objects", {}).get("bindings", []):
+                if not owner and binding.get("script_name") == gateway["name"]:
+                    return False
+                if owner and binding.get("class_name") in REQUIRED_OBJECTS.values():
+                    if binding.get("class_name") != REQUIRED_OBJECTS.get(binding.get("name")) or any(
+                        name in binding for name in ("script_name", "environment")
+                    ):
+                        return False
+    return True
+
+
+def inspect(root: Path, source: bool, suspended: list[str]) -> dict:
+    failures: list[str] = []
+    pending: list[str] = []
+    review: list[str] = []
+
+    def require(ok, field: str):
+        if not ok:
+            failures.append(field)
+
+    reviewed = definitions(SOURCE)
+    expected = {app for app, entry in reviewed.items() if entry["transport"] == "service"}
+    excluded = set(suspended)
+    require(len(excluded) == len(suspended) and excluded <= expected, "invalid suspension list")
+    gateway = load(root, "mcp")
+    vars_ = gateway["vars"]
+    require(vars_.get("MCP_PROFILE") == "enterprise", "mcp.MCP_PROFILE")
+    require(vars_.get("MCP_METADATA_CACHE", "token") in ("token", "credential", "off"), "mcp.MCP_METADATA_CACHE")
+    require(vars_.get("MCP_SEARCH_VIEW", "supported") in ("off", "supported", "compatible", "chatgpt"), "mcp.MCP_SEARCH_VIEW")
+    require(vars_.get("MCP_BATCH_DISCOVERY", "on") in ("on", "off"), "mcp.MCP_BATCH_DISCOVERY")
+    for field in ["PUBLIC_ORIGIN", "ISSUER", "POLICY_URL", "EVENTS_URL"]:
+        require(base(vars_.get(field)), "mcp." + field)
+    if not vars_.get("MCP_CLIENT_ID", "").strip() or vars_["MCP_CLIENT_ID"].startswith("REPLACE"):
+        pending.append("mcp.MCP_CLIENT_ID")
+    for key in ["MCP_CLIENT_SECRET", "POLICY_SECRET", "OTEL_EXPORTER_OTLP_HEADERS"]:
+        require(key not in vars_, "mcp." + key + " must not be in vars")
+
+    origins = decode(vars_.get("MCP_BROWSER_ORIGINS", "[]"), 16 * 1024)
+    require(len(origins) <= 128 and len(origins) == len(set(origins)) and
+            all(base(o, origin=True) for o in origins), "mcp.MCP_BROWSER_ORIGINS")
+    if origins:
+        review.append("Verify each direct browser origin against the client owner list.")
+    deployed = definitions(root)
+    routes = configured_routes(vars_["MCP_ROUTES"], deployed)
+    require(len(routes) <= 2048 and len({row["url"] for row in routes.values()}) == len(routes), "mcp.MCP_ROUTES")
+    local = {name for name, row in routes.items() if "binding" in row}
+    require(expected - excluded <= local, "missing or public built-in product")
+    require(not excluded.intersection(routes), "suspended route still present")
+    if excluded:
+        review.append("Verify suspension, owner approval, dependent services and re-admission plan.")
+    require(private_gateway_bindings(root, gateway), "private gateway binding shared or redirected")
+    review.append("Verify deployed consumers of McpIssuer and gateway Durable Objects against the complete service inventory.")
+    bindings = unique(gateway["services"], "binding")
+    require(set(bindings) == {"MCP_ACCOUNTS", "MCP_EVENTS"} | {routes[name]["binding"] for name in local},
+            "unexpected or missing MCP service binding")
+    total_tools = provider_inputs = 0
+    for name, row in routes.items():
+        product = deployed.get(name)
+        require(product is not None and product["url"] == row["url"], "missing or mismatched tool review")
+        if product:
+            require(product["transport"] == ("service" if name in local else "public"), "route transport changed")
+            total_tools += len(product["tools"])
+            provider_inputs += sum(bool(t.get("providerInput")) for t in product["tools"])
+            if name in expected:
+                require(unique(product["tools"], "name") == unique(reviewed[name]["tools"], "name"),
+                        "product does not match reviewed tool definitions")
+        if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,38}[a-z0-9]", name) or name == "admetos":
+            raise ValueError("Invalid route")
+        require(base(row["url"], route=True), "invalid route destination")
+        if name in local:
+            require(set(row) == {"app", "url", "binding"} and row["binding"] == "MCP_PRODUCT_" + name.upper().replace("-", "_"),
+                    "binding disagrees with product id")
+        else:
+            require(set(row) == {"app", "url", "public"} and row.get("public") is True, "unreviewable public route")
+    if provider_inputs:
+        review.append("Verify each provider-supplied input exception against that product's release.")
+    if len(routes) > len(local):
+        review.append("Public routes require separate owner and egress evidence.")
+    ids: set[UUID] = set()
+    workers: set[str] = set()
+    for name in sorted({"mcp", "accounts", "events"} | local):
+        cfg = load(root, name)
+        worker = cfg["name"]
+        require(worker and worker not in workers, "duplicate or missing Worker name")
+        workers.add(worker)
+        # Only use repository-known ids in diagnostics. Never echo config
+        # values, independent product identifiers, origins or parse errors.
+        label = name if name in expected or name in {"mcp", "accounts", "events"} else "additional-product"
+        v = cfg["vars"]
+        require(vars_["ISSUER"] == v.get("ISSUER"), label + ".ISSUER")
+        if "EVENTS_URL" in v:
+            require(vars_["EVENTS_URL"] == v["EVENTS_URL"], label + ".EVENTS_URL")
+        if name == "accounts":
+            require(v.get("MCP_KEY_RECHECK", "read") in ("compare", "read"), "accounts.MCP_KEY_RECHECK")
+            require(v.get("MCP_PUBLIC_RECHECK", "read") in ("compare", "read"), "accounts.MCP_PUBLIC_RECHECK")
+            require(v.get("MCP_ORIGIN", "https://mcp.admetos.org") == vars_["PUBLIC_ORIGIN"], "accounts.MCP_ORIGIN")
+            meters = unique(cfg["services"], "binding").get("GATEWAY_METERS", {})
+            require(meters.get("service") == gateway["name"] and meters.get("entrypoint") == "AutonomyReports", "accounts.GATEWAY_METERS")
+            if not v.get("OPERATOR_USER_IDS"):
+                review.append("Confirm an authorized Accounts operator can register first-party clients.")
+        if name in local:
+            public = v.get("PUBLIC_URL")
+            require(base(public, origin=True) and routes[name]["url"].startswith(public + "/"), label + ".PUBLIC_URL")
+        if name != "mcp":
+            binding = routes[name]["binding"] if name in local else "MCP_" + name.upper()
+            target = bindings.get(binding, {})
+            correct = target.get("entrypoint") == "McpIssuer" if name == "accounts" else "entrypoint" not in target
+            require(target.get("service") == worker and correct, label + ".service")
+        if name not in LOCAL_STORAGE:
+            review.append("Confirm additional product storage, rate limits and recovery with its operator.")
+            continue
+        database = {"mcp": "METERS", "collab": "COLLAB_DB"}.get(name, "DB")
+        db = unique(cfg.get("d1_databases", []), "binding").get(database, {})
+        ident = db.get("database_id")
+        if ident == "REPLACE_WITH_D1_ID":
+            pending.append(label + "." + database + ".database_id")
+        else:
+            try:
+                uuid = UUID(ident)
+                require(str(uuid) == ident and uuid.int and uuid not in ids, label + "." + database + ".database_id")
+                ids.add(uuid)
+            except (ValueError, TypeError, AttributeError):
+                failures.append(label + "." + database + ".database_id")
+        if name != "accounts":
+            objects = unique(cfg.get("durable_objects", {}).get("bindings", []), "name")
+            migrations = cfg.get("migrations", [])
+            unique(migrations, "tag")
+            migrated = set()
+            for migration in migrations:
+                migrated.update(migration.get("new_sqlite_classes", []))
+                migrated.difference_update(migration.get("deleted_classes", []))
+                migrated.difference_update(rename["from"] for rename in migration.get("renamed_classes", []))
+            required = REQUIRED_OBJECTS if name == "mcp" else {"RATE_LIMITER": "RateLimitCounter"}
+            for key, classname in required.items():
+                require(objects.get(key, {}).get("class_name") == classname and classname in migrated, label + "." + key)
+        if name == "collab":
+            drive = unique(cfg.get("services", []), "binding").get("DRIVE", {})
+            require(drive.get("service") == load(root, "drive")["name"] and drive.get("entrypoint") == "DriveStore", "collab.DRIVE")
+
+    return {
+        "version": 1, "mode": "source" if source else "release",
+        "passed": not failures and (source or not pending),
+        "configurationComplete": not failures and not pending,
+        "suspendedProducts": len(excluded), "privateProducts": len(local), "publicProducts": len(routes) - len(local),
+        "reviewedTools": total_tools, "providerInputs": provider_inputs,
+        "browserOrigins": len(origins), "distinctDatabases": len(ids),
+        "errors": failures, "placeholders": pending, "manualReview": review,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=SOURCE, help="Rendered platform directory containing apps/<id>/wrangler.toml")
+    parser.add_argument("--source", action="store_true", help="CI only. Report checked-in placeholders without failing.")
+    parser.add_argument("--suspend", action="append", metavar="APP", default=[],
+                        help="Expect this built-in product route and binding to be absent. Repeat for multiple suspensions.")
+    args = parser.parse_args()
+    try:
+        report = inspect(args.root, args.source, args.suspend)
+    except (OSError, ValueError, KeyError, AttributeError, IndexError, RecursionError, TypeError):
+        # A parser's error message can include the actual secret or URL.
+        report = {"version": 1, "passed": False, "configurationComplete": False, "errors": ["Missing, duplicate or malformed Worker configuration"]}
+    print(json.dumps(report, indent=2, sort_keys=True))
+    return 0 if report["passed"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

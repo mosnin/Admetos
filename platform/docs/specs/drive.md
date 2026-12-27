@@ -54,7 +54,7 @@ Limits:
 
 ## MCP
 
-`POST /mcp` (JSON-RPC, protocol `2025-06-18`) for people's and agents' tokens. App tokens are refused. The tools and their declarations are `DRIVE_TOOLS`; the manifest lists the same.
+`POST /mcp` supports the [stateless gateway protocol](mcp-gateway.md) dated `2026-07-28` and the existing initialization path for people and agents. App tokens are refused. [Drive's declarations](mcp-products.md#drive) are generated from `DRIVE_TOOLS`. Signed requests carry the Drive audience and an action-specific permit. The product checks the caller against the actual file, folder and share. Mutations also require the gateway's [operation key and product claim](../adr/0081-mcp-execution.md) when delegated.
 
 | Tool | Effect | Arguments |
 |---|---|---|

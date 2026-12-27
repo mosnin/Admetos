@@ -1,6 +1,6 @@
 # TLA+ models
 
-Three protocols where at-least-once delivery, concurrency and reordering decide
+Six protocols where at-least-once delivery, concurrency and reordering decide
 whether the ecosystem is correct. Each one is modelled small enough for TLC to
 search every interleaving, and `run.sh` checks every model in a few minutes,
 offline once the jar is cached. CI runs it as the `models` job in
@@ -176,6 +176,36 @@ A version is bumped just after the change it names, so for a moment a token
 can carry the version from before the change. The model's `>=` accepts an
 equal version; the newer event always arrives with a larger one, so the
 product converges.
+
+## McpOperation
+
+[Model](McpOperation.tla) · [Execution decisions](../../docs/adr/0081-mcp-execution.md) · [Reservation implementation](../../apps/mcp/src/operations.ts)
+
+Two attempts share one intent key. Each can obtain a bound permit while the grant is live, compete for ownership, send a command, and either get an acknowledgement or lose the answer. A crash before sending and a lost answer after sending both leave the client unable to tell whether the command ran. Revocation can occur between steps.
+
+`bash specs/tla/run.sh McpOperation` runs seven checks. The baseline checks the state types, at most one owner, live authority at exchange, bound approval, completion after acknowledgement and quarantine on uncertainty. Three deliberately weakened variants remove atomic ownership, live checks and approval binding in turn. Each must fail its corresponding invariant. Three more configurations must exhibit successful completion, a blocked retry after loss, and a possible send after revocation of a previously issued grant.
+
+The last case defines the limit of revocation at exchange time. A product must check current resource access. Do not rely on an issuer change to cancel work already in flight. The model covers two contenders, one key and no retention expiry, distributed partition, key compromise, recovery operator or provider transaction. The verified state space does not establish exactly-once effects in a provider.
+
+## McpObservation
+
+[Model](McpObservation.tla) · [Recovery decisions](../../docs/adr/0086-mcp-reconciliation.md) · [Comparison](../../packages/contracts/src/mcp-reconciliation.ts)
+
+One writer and one reader act on the same intent. The writer can stop before or after delivery, fail to persist product completion or lose the gateway response. Either marker can be removed after the writer stops. One read of each store can overlap any phase. A mismatched operation appears unavailable, while the model varies whether both input digests match.
+
+Run `bash specs/tla/run.sh McpObservation`. The baseline checks that observation adds no effects and a product acknowledgement requires matching records. Removing comparison must violate `EvidenceRequired`. Retrying when both reads find no record must violate `AtMostOnce`. Three reachability checks require a lost reply, an effect despite two empty records after marker loss, and two observations from different phases of the same write.
+
+The model abstracts the permission check, record integrity and verified identity. It treats the product effect as one transition. It does not model provider settlement, general storage corruption, other business keys or eventual availability.
+
+## McpAuthority
+
+[Model](McpAuthority.tla) · [Targeted query](../../apps/accounts/src/mcp-product-slots.ts) · [Exchange snapshot](../../docs/adr/0116-mcp-exchange-snapshot.md)
+
+This model reduces a named product to a single capability. It tracks the issuer's live principal decision, installation, pin, current registration and the declaration cache. A transaction can change any combination of these between caller and product resolution. An issued grant must have been possible under a single observed state. The exact result must match the read snapshot and remaining time.
+
+Run `bash specs/tla/run.sh McpAuthority`. The baseline has 4,800 states. The split-read variant can combine a previously enabled caller with a newly enabled product even though both were never eligible together. Two further variants check the installation pin and the registration individually by dropping their respective comparisons. The last variant skips the earlier deadline. Each yields the named counterexample. Four witnesses require a warm grant, a cold grant, revocation after the read and refusal of an expired request.
+
+The cache model covers the two eligible Boolean values of one declaration shared by equal inputs. [Decoder tests](../../apps/accounts/test/mcp-declarations.test.ts) check the serialized values, including malformed and different inputs. The model assumes primary snapshot isolation and omits network transport, identity cryptography, product ACLs and external effects.
 
 ## Changing a model
 

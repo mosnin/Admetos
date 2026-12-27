@@ -4,6 +4,10 @@ Decision: [ADR 0036](../adr/0036-card-vault.md). Contracts: `packages/contracts/
 
 Admetos never holds a card number, security code or full expiry. A card is added on the provider's hosted page; the vault keeps the provider's card id and display data (brand, last four, expiry month and year when shown, a nickname).
 
+## Global MCP
+
+The [Cards tool inventory](mcp-products.md#cards) distinguishes agent-only `cards_pay` from the two reads and cancellation. A delegated payment must pass live grant, policy, amount, [operation ownership](../adr/0081-mcp-execution.md) and explicit host credential handling checks. Keep issued payment credentials out of transcripts, logs, prompts, receipts and shared caches. See [gateway safeguards](mcp-gateway.md) and [connection permissions](mcp-permissions.md).
+
 ## Objects
 
 | Object | Id | What |

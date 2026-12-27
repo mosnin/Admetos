@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import {
+  MCP_GRAPH_AUDIENCE, MCP_GRAPH_BRIEF, MCP_GRAPH_TTL_SECONDS, mcpGraphPermit, mcpGraphRoute, type McpGraphRead,
+} from "@admetos/contracts";
 import { SECURITY_HEADERS } from "@admetos/sdk/headers";
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
-import { CALL_APPROVAL_EVENT_TYPES, MAX_QUIET_SECONDS, QUIET_TYPE, type CallApprovalReactor, QuietNotice, ACCOUNTS_EVENT_TYPES, AGENT_TOKEN_HEADER, EVENTS_AUDIENCE, accountsUrn, EventEnvelope as Envelope, WEBHOOK_SIGNATURE_HEADER, type ActClaim, type EventEnvelope, type InstallationGrant, type OrgClaim } from "@admetos/contracts";
+import { CALL_APPROVAL_EVENT_TYPES, MAX_QUIET_SECONDS, QUIET_TYPE, type CallApprovalReactor, QuietNotice, ACCOUNTS_EVENT_TYPES, AGENT_TOKEN_HEADER, EVENTS_AUDIENCE, MCP_GATEWAY_APP, accountsUrn, EventEnvelope as Envelope, WEBHOOK_SIGNATURE_HEADER, type ActClaim, type EventEnvelope, type InstallationGrant, type OrgClaim } from "@admetos/contracts";
 import { admetosVerifier, appAudience, createEvent, memoryProvider, verifyAgentToken, verifyWebhook } from "@admetos/sdk";
 import { createApp, type QueueMessage } from "../src/app.js";
 import { OUTBOX_LEASE_MS, OUTBOX_RETENTION_MS, drainOutbox, pruneOutbox } from "../src/outbox.js";
@@ -43,16 +46,17 @@ const jwks = createLocalJWKSet({ keys: [{ ...(await exportJWK(keyPair.publicKey)
 const TEST_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)));
 
 /** A token as Accounts issues it: an opaque client id, the app by manifest id. `app: null` omits the claim. */
-async function token(opts: { app: string | null; org: OrgClaim; scope: string; aud?: string; sub?: string; act?: ActClaim }) {
+async function token(opts: { app: string | null; org: OrgClaim; scope: string; aud?: string; sub?: string; act?: ActClaim; clientId?: string; exp?: number; permit?: unknown; iat?: number }) {
   const app = opts.app === null ? {} : { app: opts.app };
-  return new SignJWT({ client_id: `cl_${opts.app ?? "none"}_web`, ...app, scope: opts.scope, org: opts.org, ...(opts.act ? { act: opts.act } : {}) })
+  return new SignJWT({ client_id: opts.clientId ?? `cl_${opts.app ?? "none"}_web`, ...app, scope: opts.scope, org: opts.org,
+    ...(opts.permit ? { admetos_mcp: opts.permit } : {}), ...(opts.act ? { act: opts.act } : {}) })
     .setProtectedHeader({ alg: "EdDSA", kid: "k1", typ: "at+jwt" })
     .setIssuer(ISS)
     .setAudience(opts.aud ?? EVENTS_AUDIENCE)
     .setSubject(opts.sub ?? "usr_tester01")
     .setJti(crypto.randomUUID())
-    .setIssuedAt()
-    .setExpirationTime("5m")
+    .setIssuedAt(opts.iat ?? (opts.exp === undefined ? undefined : opts.exp - 60))
+    .setExpirationTime(opts.exp ?? "5m")
     .sign(keyPair.privateKey);
 }
 
@@ -155,12 +159,12 @@ function harness(
     return r;
   };
   const realtime = memoryProvider();
-  const verifier = admetosVerifier({ issuer: ISS, audience: EVENTS_AUDIENCE, jwks });
+  const verifier = admetosVerifier({ issuer: ISS, audience: [EVENTS_AUDIENCE, MCP_GRAPH_AUDIENCE], jwks });
   const app = createApp({
     db: d1,
     queue,
     realtime,
-    verify: (t) => verifier.verifyAccessToken(t),
+    verify: (t, req) => verifier.verifyAccessToken(t, [], req),
     ...(opts.noAgentVerifier ? {} : { verifyAgentToken: (t: string, audience: string) => verifyAgentToken(t, { issuer: ISS, audience, jwks }) }),
     secretKey: () => state.secretKey(),
     installations,
@@ -361,6 +365,56 @@ describe("activity", () => {
   /** The console's token: Accounts itself, as an app in the org, reading activity only. */
   const consoleToken = (org: OrgClaim, scope = "events:read") =>
     token({ app: "accounts", org: { ...org, role: "app" } as unknown as OrgClaim, scope, sub: "accounts" });
+
+  it("confines a gateway token to one exact graph operation at the Events HTTP boundary", async () => {
+    const urn = "urn:admetos:govern:agent:example";
+    const p = mcpGraphRoute;
+    const options = { direction: "both" as const, limit: 25 };
+    const reads: [McpGraphRead, [string, number][]][] = [
+      [{ tool: "admetos_object", urn }, [[p.object(urn), 404]]],
+      [{ tool: "admetos_related", urn, ...options }, [[p.links(urn, options), 200]]],
+      [{ tool: "admetos_brief", urn }, [[p.node(urn), 404], [p.neighbours(urn, MCP_GRAPH_BRIEF), 200]]],
+      [{ tool: "admetos_fitness", days: 7, limit: 5 }, [[p.fitness({ days: 7, limit: 5 }), 200]]],
+      [{ tool: "admetos_fitness", days: 7, urn }, [[p.fitness({ days: 7, urn }), 404]]],
+    ];
+    const now = Math.floor(Date.now() / 1000);
+    const base = { app: MCP_GATEWAY_APP, clientId: MCP_GATEWAY_APP, sub: MCP_GATEWAY_APP, scope: "events:read",
+      aud: MCP_GRAPH_AUDIENCE, org: { ...ORG_A, role: "app" as const }, iat: now, exp: now + MCP_GRAPH_TTL_SECONDS };
+    for (const [read, permitted] of reads) {
+      const key = await token({ ...base, permit: await mcpGraphPermit(read) });
+      for (const [, paths] of reads) {
+        for (const [path, status] of paths) {
+          // A permitted GET reaches the real empty database. Refusal
+          // happens before the database can reveal a record's existence.
+          expect((await h.call("GET", path, key)).status, read.tool + " " + path).toBe(paths === permitted ? status : 401);
+        }
+      }
+      for (const path of ["/v1/events", "/v1/graph/search?q=deck", p.object(urn + "2"),
+        p.links(urn, { ...options, limit: 26 }), p.neighbours(urn, { depth: 1, limit: 60 }),
+        p.fitness({ days: 8, urn }), p.fitness({ days: 7, limit: 6 })]) {
+        expect((await h.call("GET", path, key)).status, path).toBe(401);
+      }
+    }
+    const permit = await mcpGraphPermit({ tool: "admetos_object", urn });
+    for (const change of [
+      { permit: undefined }, { permit: { ...permit, extra: 1 } }, { exp: now + 31 }, { iat: now + 20 },
+      { iat: now - 10, exp: now }, { iat: now - 10, exp: now - 1 }, { scope: "events:read events:publish" },
+      { sub: "other" }, { clientId: "other" }, { app: "other" }, { org: ORG_A }, { aud: EVENTS_AUDIENCE },
+    ]) {
+      const key = await token({ ...base, permit, ...change });
+      expect((await h.call("GET", p.object(urn), key)).status).toBe(401);
+    }
+  });
+
+  it("retires broad gateway grants while preserving ordinary service JWT leeway", async () => {
+    const deadline = Math.floor(Date.now() / 1000);
+    const read = async (app: string, exp: number) => h.call("GET", "/v1/graph/search?q=deck",
+      await token({ app, clientId: app, sub: app, scope: "events:read", org: ORG_A, exp }));
+    expect((await read(MCP_GATEWAY_APP, deadline + 10)).status).toBe(401);
+    expect((await read(MCP_GATEWAY_APP, deadline)).status).toBe(401);
+    expect((await read(MCP_GATEWAY_APP, deadline - 1)).status).toBe(401);
+    expect((await read("accounts", deadline - 1)).status).toBe(200);
+  });
 
   it("lists the token's org newest first, summaries only", async () => {
     const a = await token({ app: "operate", org: ORG_A, scope: "events:publish" });

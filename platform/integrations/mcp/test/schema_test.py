@@ -1,0 +1,143 @@
+"""Run the generated SQL on real SQLite metadata, independent of any configured D1 target."""
+from contextlib import closing
+import json
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import schema_check as check
+
+
+def cli(*args):
+    return subprocess.run([sys.executable, "-B", str(ROOT / "schema_check.py"), *args],
+                          capture_output=True, text=True, check=False)
+
+
+def query(db, sql):
+    cursor = db.execute(sql)
+    row, = cursor.fetchall()
+    return dict(zip((key[0] for key in cursor.description), row))
+
+
+def wrapper(row):
+    return [{"success": True, "results": [row], "meta": {"changed_db": False, "rows_written": 0}}]
+
+
+class DatabaseCheck(unittest.TestCase):
+    def directory(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        return Path(tmp.name) / "plan"
+
+    def test_source_and_complete_outputs_without_business_reads(self):
+        root = self.directory()
+        source = check.run("source", None)
+        self.assertEqual(source["compared"], 0)
+        draft = check.run("plan", root)
+        self.assertEqual(source["contract"], draft["contract"])
+        self.assertEqual(len(draft["databases"]), 11)
+        self.assertGreaterEqual(sum(s["migrations"] for s in draft["databases"]), 80)
+        self.assertGreaterEqual(sum(s["objects"] for s in draft["databases"]), 430)
+        for s in draft["databases"]:
+            service = s["service"]
+            with closing(sqlite3.connect(":memory:")) as db:
+                check.replay(service, db)
+                db.execute("pragma query_only=on")
+                reads = set()
+
+                def allow(action, name, *_):
+                    if action == sqlite3.SQLITE_READ:
+                        reads.add(name)
+                    return sqlite3.SQLITE_OK
+
+                db.set_authorizer(allow)
+                row = query(db, (root / (service + ".sql")).read_text())
+                # Some SQLite versions invoke the authorizer for CTEs too.
+                self.assertLessEqual(reads, {"d1_migrations", "sqlite_master", "sqlite_schema", "json_each",
+                                             "ledger", "applied", "expected", "actual"})
+            (root / (service + ".json")).write_text(json.dumps(wrapper(row)))
+        release = cli("--check", root)
+        self.assertEqual(release.returncode, 0, release.stdout)
+        self.assertEqual(json.loads(release.stdout)["compared"], 11)
+        (root / "mcp.json").write_bytes((root / "accounts.json").read_bytes())
+        (root / "collab.json").unlink()
+        result = cli("--check", root)
+        self.assertEqual(result.returncode, 1)
+        errors = json.loads(result.stdout)["errors"]
+        self.assertIn("service", errors["mcp"])
+        self.assertIn("missing-or-invalid-result", errors["collab"])
+
+    def test_missing_changed_or_unexpected_schema(self):
+        _, sql, expected = check.compile_service("accounts", "1" * 32)
+        with closing(sqlite3.connect(":memory:")) as db:
+            check.replay("accounts", db)
+            db.execute("create table _cf_internal(value)")
+            self.assertEqual(query(db, sql.decode()), expected)
+            db.execute("drop trigger mcpBoundary_changed")
+            db.execute("create trigger mcpBoundary_changed after update on mcpBoundary begin select 1; end")
+            db.execute("drop index auditLog_mcp_settings")
+            db.execute("create index extra on mcpBoundary(updatedAt)")
+            db.execute("create trigger _cf_custom after update on mcpBoundary begin select 1; end")
+            changed = query(db, sql.decode())
+            self.assertEqual(changed["missingOrChanged"], 2)
+            self.assertEqual(changed["extraOrChanged"], 3)
+            self.assertEqual(changed["wrongPosition"], 0)
+
+    def test_order_and_full_ledger_even_when_definitions_match(self):
+        _, sql, expected = check.compile_service("accounts", "2" * 32)
+        with closing(sqlite3.connect(":memory:")) as db:
+            check.replay("accounts", db)
+            db.execute("update d1_migrations set id=-id where id in (1,2)")
+            db.execute("insert into d1_migrations(name) values ('unrecognized')")
+            changes = query(db, sql.decode())
+            self.assertEqual(changes["wrongPosition"], 2)
+            self.assertEqual(changes["missingOrChanged"], 0)
+            self.assertEqual(changes["migrations"], expected["migrations"] + 1)
+
+    def test_rejects_changed_queries_untrusted_statements_and_reused_output_paths(self):
+        root = self.directory()
+        self.assertEqual(cli("--plan", root).returncode, 0)
+        original = (root / "accounts.sql").read_bytes()
+        self.assertEqual(cli("--plan", root).returncode, 2)
+        self.assertEqual((root / "accounts.sql").read_bytes(), original)
+        (root / "accounts.sql").write_text("private-text")
+        result = cli("--check", root)
+        self.assertEqual(result.returncode, 2)
+        self.assertNotIn("private-text", result.stdout + result.stderr)
+        (root / "accounts.sql").write_bytes(original)
+        (root / "plan.json").write_text('{"plan":"bad"}')
+        self.assertEqual(cli("--check", root).returncode, 2)
+
+    def test_only_one_bounded_successful_report_without_changes_or_mixed_plans(self):
+        root = self.directory()
+        root.mkdir()
+        path = root / "one.json"
+        _, _, real = check.compile_service("mcp", "0" * 32)
+        for sample in [
+            [], wrapper(real) * 2, [{"success": False, "results": [real]}],
+            [{"success": True, "results": [real, real]}],
+            [{"success": True, "results": [real], "meta": []}],
+            [{"success": True, "results": [real], "meta": {"rows_written": 1}}],
+            wrapper({**real, "objects": False}), wrapper({**real, "extra": "private-text"}),
+            wrapper({**real, "wrongPosition": -1}),
+        ]:
+            path.write_text(json.dumps(sample))
+            self.assertEqual(check.inspect_result(path, real), ["missing-or-invalid-result"])
+        for data in [b"{}", b"\xff", b"{" * 1200, b" " * (check.LIMIT + 1),
+                     json.dumps(wrapper(real)).replace('"success":', '"success":true,"success":').encode()]:
+            path.write_bytes(data)
+            self.assertEqual(check.inspect_result(path, real), ["missing-or-invalid-result"])
+        path.write_text(json.dumps(wrapper({**real, "plan": "f" * 32})))
+        self.assertEqual(check.inspect_result(path, real), ["plan"])
+        link = root / "link"
+        link.symlink_to(path)
+        self.assertEqual(check.inspect_result(link, real), ["missing-or-invalid-result"])
+
+
+if __name__ == "__main__":
+    unittest.main()

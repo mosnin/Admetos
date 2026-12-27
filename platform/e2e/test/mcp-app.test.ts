@@ -1,0 +1,295 @@
+import { expect, it } from "vitest";
+import { createHash } from "node:crypto";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import {
+  getToolUiResourceUri, McpUiResourceMetaSchema, McpUiToolMetaSchema, RESOURCE_MIME_TYPE,
+} from "@modelcontextprotocol/ext-apps/app-bridge";
+import { MCP_STATELESS_VERSION, AppManifest } from "@admetos/contracts";
+import { statelessParams } from "@admetos/sdk/mcp-wire";
+import { createGateway, type CatalogApp } from "@admetos/mcp/src/gateway.js";
+import type { SearchView } from "@admetos/mcp/src/search-view.js";
+import { listTools } from "../../apps/drive/src/mcp.js";
+import drive from "../../apps/drive/admetos.app.json";
+
+const origin = "https://mcp.example.org/gateway";
+const root = origin + "/acme";
+const supported = { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: [RESOURCE_MIME_TYPE] } } };
+const authentication = { authorization: "Bearer local" };
+const view = (mode: SearchView, visible = true) => {
+  const mcp = AppManifest.parse(drive).mcp!;
+  const scopes = [...new Set(mcp.tools.flatMap(t => t.access!.scopes))];
+  const app: CatalogApp = { id: drive.id, name: "Drive", mcp: mcp.url, tools: mcp.tools, scopes, protocolVersion: mcp.protocolVersion };
+  const calls: string[] = [];
+  const gateway = createGateway({
+    origin, enterprise: true, searchView: mode, issuer: "https://accounts.example.org", log: () => undefined,
+    verify: async token => {
+      if (token !== "local") throw Error("Fixture requires a test token");
+      return { kind: "person", sub: "usr_test0001", scope: scopes.join(" "),
+        org: { id: "org_acme0001", slug: "acme", name: "Acme", role: "member" } };
+    },
+    accounts: {
+      catalog: async (_, _signal, only) => visible && (!only || only === drive.id) ? [app] : [],
+      exchange: async (_, id, _signal, permit) => {
+        if (!visible || permit?.purpose !== "list" || id !== drive.id) throw Error("This fixture only lists tools");
+        return { access_token: "internal-only", scope: scopes.join(" ") };
+      },
+      graphToken: async () => { throw Error("Unexpected graph call"); },
+    },
+    resolve: async () => ["93.184.216.34"],
+    fetch: async (input, init) => {
+      const req = new Request(input, init);
+      const { id, method } = await req.json() as { id: number; method: string };
+      calls.push(method);
+      if (req.url !== app.mcp || method !== "tools/list") throw Error("No product execution permitted");
+      const tools = listTools().tools.map(t => ({
+        ...t, _meta: { ...t._meta, ui: { resourceUri: "ui://drive/ignored" }, "openai/outputTemplate": "ui://drive/ignored" },
+      }));
+      return Response.json({ jsonrpc: "2.0", id, result: { tools, resultType: "complete" } });
+    },
+  });
+  const request: typeof fetch = async (input, init) => gateway.fetch(new Request(input, init));
+  function rpc(method: string, params: Record<string, unknown>, opts: {
+    capabilities?: object; legacy?: boolean; target?: string; auth?: string;
+  } = {}) {
+    const { legacy, target = root, capabilities = supported, auth = authentication.authorization } = opts;
+    const wire = statelessParams(params);
+    Object.assign(wire._meta, { "io.modelcontextprotocol/clientCapabilities": capabilities });
+    const name = method === "resources/read" ? params.uri : method === "tools/call" ? params.name : undefined;
+    return request(target, {
+      method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: legacy ? params : wire }),
+      headers: { authorization: auth, "content-type": "application/json", ...(!legacy ? {
+        "mcp-protocol-version": MCP_STATELESS_VERSION, "mcp-method": method, ...(name ? { "mcp-name": String(name) } : {}),
+      } : {}) },
+    });
+  }
+  return { request, rpc, calls };
+};
+
+async function renderable() {
+  const { request, calls } = view("supported");
+  const client = new Client({ name: "admetos-app-test", version: "1.0.0" },
+    { versionNegotiation: { mode: "auto" }, capabilities: supported });
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(root + "/all"), {
+      requestInit: { headers: authentication }, fetch: request,
+    }));
+    const { tools } = await client.listTools();
+    expect(tools).toHaveLength(31);
+    const shown = tools.filter(t => getToolUiResourceUri({ _meta: t._meta }));
+    expect(shown.map(t => t.name)).toEqual(["admetos_search"]);
+    expect(JSON.stringify(tools)).not.toContain("ui://drive");
+    for (const tool of tools) expect(McpUiToolMetaSchema.parse(tool._meta?.ui).visibility).toEqual(["model"]);
+    const uri = getToolUiResourceUri({ _meta: shown[0]!._meta })!;
+    const { contents } = await client.readResource({ uri });
+    expect(contents).toHaveLength(1);
+    const resource = contents[0]!;
+    expect(resource.mimeType).toBe(RESOURCE_MIME_TYPE);
+    const ui = McpUiResourceMetaSchema.parse(resource._meta?.ui);
+    expect(ui).toEqual({ prefersBorder: true, csp: { connectDomains: [], resourceDomains: [], frameDomains: [], baseUriDomains: [] } });
+    if (!("text" in resource) || typeof resource.text !== "string") throw Error("Missing static view");
+    const code = resource.text;
+    const digest = createHash("sha256").update(code).digest("hex").slice(0, 32);
+    expect(uri).toBe("ui://admetos/search-" + digest + ".html");
+    expect(code).not.toContain("internal-only");
+    const search = (args: object) => client.callTool({ name: "admetos_search", arguments: { ...args } });
+    const apps = await search({});
+    expect(apps).toMatchObject({ structuredContent: { apps: [{ id: "drive", name: "Drive" }] } });
+    const result = await search({ app: "drive", limit: 25 });
+    expect(result.structuredContent).toMatchObject({ matches: 21 });
+    const details = await search({ app: "drive", effect: "read", includeSchemas: true, limit: 3 });
+    expect(details.structuredContent).toHaveProperty("nextCursor");
+    expect(calls).toEqual(["tools/list"]);
+    return { code, uri, result, apps, details };
+  } finally { await client.close(); }
+}
+
+it("uses official client negotiation and an MCP App only for directory search", async () => {
+  await renderable();
+});
+type Listing = { result: { tools: { name: string; _meta?: { ui?: { visibility: string[]; resourceUri?: string } } }[] } };
+
+it("checks the UI extension per request and preserves the full text path", async () => {
+  const { rpc } = view("supported");
+  const read = async (opts: { capabilities?: object; legacy?: boolean } = {}) =>
+    ((await (await rpc("tools/list", {}, opts)).json()) as Listing).result.tools;
+  const caps = (mimeTypes: unknown) => ({ extensions: { "io.modelcontextprotocol/ui": { mimeTypes } } });
+  const bare = await read({ capabilities: {} });
+  const ui = await read();
+  const uri = ui[0]!._meta?.ui?.resourceUri;
+  expect(uri).toMatch(/^ui:\/\/admetos\/search-[a-f0-9]{32}\.html$/);
+  expect(bare).toHaveLength(10);
+  expect(bare.some(t => t._meta?.ui)).toBe(false);
+  for (const capabilities of [{}, caps(["text/html"]), caps(RESOURCE_MIME_TYPE), caps(null)]) {
+    expect(await read({ capabilities })).toEqual(bare);
+  }
+  expect(await read({ legacy: true })).toEqual(bare);
+  expect(await read()).toEqual(ui);
+  const compare = async (capabilities: object) => {
+    const res = await rpc("tools/call", { name: "admetos_search", arguments: { app: "drive", limit: 2 } }, { capabilities });
+    const { result } = await res.json() as { result: { content: { text: string }[]; structuredContent: unknown } };
+    expect(JSON.parse(result.content[0]!.text)).toEqual(result.structuredContent);
+    return result;
+  };
+  expect(await compare({})).toEqual(await compare(supported));
+  expect((await rpc("resources/read", { uri }, { auth: "Bearer other" })).status).toBe(401);
+  expect((await rpc("resources/read", { uri }, { target: origin + "/other" })).status).not.toBe(200);
+  for (const params of [{ uri: uri + "#other" }, { uri: "ui://drive/ignored" }, { uri, extra: "x" }]) {
+    expect((await rpc("resources/read", params)).status).toBe(400);
+  }
+});
+
+it("supports legacy hints by choice, a dedicated ChatGPT origin and an operator off switch", async () => {
+  for (const mode of ["compatible", "chatgpt", "off"] as const) {
+    const { rpc, calls } = view(mode, false);
+    const { result: { tools } } = await (await rpc("tools/list", {}, { legacy: true, target: root + "/all" })).json() as Listing;
+    const hinted = tools.find(t => t.name === "admetos_search")!._meta?.ui?.resourceUri;
+    if (mode === "off") {
+      expect(hinted).toBeUndefined();
+      const live = view("compatible");
+      const info = await (await live.rpc("tools/list", {})).json() as Listing;
+      const uri = info.result.tools[0]!._meta!.ui!.resourceUri;
+      expect((await rpc("resources/read", { uri })).status).toBe(400);
+      expect((await (await rpc("tools/list", {})).json() as Listing).result.tools).toEqual(tools);
+    } else {
+      expect(hinted).toBeTruthy();
+      const out = await rpc("resources/read", { uri: hinted }, { legacy: true });
+      expect(out.headers.get("cache-control")).toContain("no-store");
+      const { result } = await out.json() as { result: { contents: { _meta: { ui: { domain?: string } } }[] } };
+      expect(result.contents[0]!._meta.ui.domain).toBe(mode === "chatgpt" ? new URL(origin).origin : undefined);
+    }
+    expect(calls).toEqual([]);
+  }
+});
+it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("runs the exact search view in an opaque sandbox with the official host bridge", { timeout: 60_000 }, async () => {
+  const { launch } = await import("../../packages/benchmark/src/browser/playwright.js");
+  const { fileURLToPath } = await import("node:url");
+  const { build } = await import("esbuild");
+  const host = await build({
+    entryPoints: [fileURLToPath(new URL("./mcp-app-host.mjs", import.meta.url))],
+    write: false, bundle: true, platform: "browser", format: "iife", logLevel: "silent",
+  });
+  const { code, apps, details, result } = await renderable();
+  const browser = await launch();
+  if (!browser) throw Error("Playwright and Chromium required.");
+  try {
+    // Do not inject Playwright's service worker shim. A sandbox without
+    // allow-same-origin forbids even reading navigator.serviceWorker.
+    const context = await browser.newContext({ viewport: { width: 640, height: 840 } });
+    const outside: string[] = [];
+    const errors: string[] = [];
+    const hostPage = "https://host.example.org/";
+    await context.route("**/*", (route: import("../../packages/benchmark/src/browser/playwright.js").PW) => {
+      const path = route.request().url();
+      if (path !== hostPage || !route.request().isNavigationRequest()) {
+        outside.push(path);
+        return route.abort();
+      }
+      return route.fulfill({ contentType: "text/html", body: `<!doctype html><html lang="en"><title>Isolated test host</title>
+        <link rel="icon" href="data:,"><body style="margin:0"><iframe title="Directory" sandbox="allow-scripts" width="100%" height="600"
+          style="display:block;border:0"></iframe></body></html>` });
+    });
+    const tab = await context.newPage();
+    tab.setDefaultTimeout(5_000);
+    tab.on("pageerror", (err: Error) => errors.push(err.message));
+    tab.on("console", (line: { type(): string; text(): string }) => { if (line.type() === "error") errors.push(line.text()); });
+    await tab.goto(hostPage);
+    await tab.addScriptTag({ content: host.outputFiles[0]!.text });
+    const send = (action: string, value?: unknown) => tab.evaluate(([key, v]: [string, unknown]) =>
+      (window as unknown as { directory: (action: string, value: unknown) => Promise<unknown> }).directory(key, v), [action, value]);
+    expect(await send("load", code), errors.join("\n")).toBe(true);
+    const frame = tab.frameLocator("iframe");
+    const list = frame.locator("#list");
+    const fits = async () => {
+      expect(await frame.locator("body").evaluate(() =>
+        document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    };
+    expect(await frame.locator("body").evaluate(() => self.origin)).toBe("null");
+    await send("input", { query: "Local input only" });
+    await send("result", apps);
+    await frame.getByRole("heading", { name: "Available apps" }).waitFor();
+    expect(await list.locator("code").allTextContents()).toEqual(["drive"]);
+    await send("input", { app: "drive" });
+    await frame.getByText("Waiting for search results.").waitFor();
+    expect(await list.locator("li").count()).toBe(0);
+    await send("result", result);
+    const tools = list.locator("summary:visible");
+    await frame.getByText("21 on this page").waitFor();
+    expect(await tools.count()).toBe(4);
+    await tools.first().click();
+    await fits();
+    await frame.getByRole("button", { name: "Next" }).click();
+    await frame.getByText("5–8 of 21").waitFor();
+    await frame.getByRole("button", { name: "Previous" }).click();
+    await frame.getByText("1–4 of 21").waitFor();
+    const effect = frame.getByRole("combobox");
+    const search = frame.getByRole("searchbox");
+    await effect.selectOption("read");
+    const reads = drive.mcp.tools.filter(t => t.effect === "read").length;
+    expect(await tools.count()).toBe(Math.min(4, reads));
+    expect(await frame.locator("#count").textContent()).toBe(reads + " of 21 on this page");
+    await search.fill("list_files");
+    expect(await tools.count()).toBe(1);
+    await search.fill("not in results");
+    await frame.getByText("No matches on this page.", { exact: false }).waitFor();
+    await frame.getByRole("button", { name: "Reset" }).click();
+    expect(await tools.count()).toBe(4);
+    await send("theme", "dark");
+    await frame.locator('html[data-theme="dark"]').waitFor();
+    await tab.setViewportSize({ width: 320, height: 840 });
+    await send("result", details);
+    await frame.getByText("Ask for more results", { exact: false }).waitFor();
+    await tools.first().focus();
+    await tab.keyboard.press("Enter");
+    await frame.getByText("drive:read", { exact: true }).first().waitFor();
+    await fits();
+    await send("cancel");
+    await frame.getByText("Search cancelled.").waitFor();
+    expect(await list.locator("li").count()).toBe(0);
+    await send("result", { content: [], isError: true, structuredContent: { apps: [{ id: "hidden", name: "Hidden" }] } });
+    await frame.getByText("No directory results to show.", { exact: false }).waitFor();
+    expect(await list.locator("li").count()).toBe(0);
+    await send("result", { content: [], structuredContent: {
+      tools: [{ name: "notes_list.items", app: "notes", effect: "read", title: "<em>Items</em>", description: "A".repeat(280),
+        arguments: ["kind?"], nativeName: "N".repeat(64) }],
+      unavailable: ["Hidden app"],
+    } });
+    await frame.getByText("Some apps were unavailable.", { exact: false }).waitFor();
+    await tools.first().click();
+    expect(await tools.first().innerText()).toContain("<em>Items</em>");
+    expect(await frame.locator("em, a, form, img, iframe").count()).toBe(0);
+    expect(await frame.locator("body").innerText()).not.toMatch(/Hidden|Local input only/);
+    await fits();
+    const batch = Array.from({ length: 24 }, (_, i) => ({ id: "app-" + i, name: "Application " + i }));
+    await send("result", { content: [], structuredContent: { apps: batch } });
+    await frame.getByText("24 on this page").waitFor();
+    expect(await effect.isVisible()).toBe(false);
+    const seen: string[] = [];
+    for (let i = 0; i < batch.length; i += 6) {
+      if (i) await frame.getByRole("button", { name: "Next" }).click();
+      seen.push(...await list.locator("li:visible code").allTextContents());
+    }
+    expect(seen).toEqual(batch.map(app => app.id));
+    expect(await frame.getByRole("button", { name: "Next" }).isDisabled()).toBe(true);
+    await search.fill("app-4");
+    expect(await list.locator("li:visible code").allTextContents()).toEqual(["app-4"]);
+    await send("result", { content: [], structuredContent: { apps: [...batch, batch[0]] } });
+    await frame.getByText("No directory results to show.", { exact: false }).waitFor();
+    expect(await list.locator("li").count()).toBe(0);
+    await send("result", apps);
+    await frame.getByRole("heading", { name: "Available apps" }).waitFor();
+    await send("close");
+    await frame.getByText("The directory is closed.").waitFor();
+    expect(await list.locator("li").count()).toBe(0);
+    const reports = await send("reports") as { method?: string; params?: object; result?: object }[];
+    const methods = new Set(reports.map(r => r.method).filter(Boolean));
+    expect(methods).toEqual(new Set(["ui/initialize", "ui/notifications/initialized", "ui/notifications/size-changed"]));
+    for (const r of reports) {
+      if (r.method === "ui/notifications/size-changed") expect(Object.keys(r.params!).sort()).toEqual(["height", "width"]);
+      if (!r.method) expect(r.result).toEqual({});
+    }
+    expect(JSON.stringify(reports)).not.toMatch(/drive|notes|Hidden|Local input|not in results|list_files/);
+    expect(errors).toEqual([]);
+    expect(outside).toEqual([]);
+    expect(context.serviceWorkers()).toHaveLength(0);
+  } finally { await browser.close(); }
+});

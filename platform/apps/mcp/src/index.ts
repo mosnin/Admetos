@@ -1,11 +1,20 @@
+import { durableProofs } from "./proofs.js";
+export { McpProofStore } from "./proofs.js";
+import definitions from "../definitions.json";
+import { durableOperations } from "./operations.js";
+import { issuerKeys } from "@admetos/sdk/auth";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { dohResolver } from "@admetos/sdk/ssrf";
-import { MCP_ORIGIN } from "@admetos/contracts";
+import { MCP_ORIGIN, MCP_REVIEWED_ROUTES } from "@admetos/contracts";
+import type { SearchView } from "./search-view.js";
+import { browserOrigins, deploymentCache, enterprise } from "./deployment.js";
 import { httpAccounts } from "./accounts.js";
 import { createGateway, gatewayTokenVerifier } from "./gateway.js";
 import { httpGraph } from "./graph.js";
 import { tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans";
-import { createLogger, errorFields, tracedFetch, withTrace } from "@admetos/sdk/trace";
+import { productRoutes, serviceFetch } from "./routes.js";
+import { eventFields, requestFields } from "./telemetry.js";
+import { createLogger, tracedFetch, withTrace } from "@admetos/sdk/trace";
 import { durableObjectLimiter, memoryLimiter } from "@admetos/sdk/ratelimit";
 import { DEFAULT_GATEWAY_LIMITS, gatewayLimits, type GatewayLimits } from "./limits.js";
 import { httpPolicy } from "./policy.js";
@@ -22,6 +31,7 @@ import { REPORT_MAX_DAYS, autonomyMeters, autonomyReport, d1MeterStore, type Aut
 export { RateLimitCounter } from "@admetos/sdk/ratelimit";
 // Held calls waiting for approval (ADR 0026): one Durable Object per handle.
 export { HeldCallStore } from "./waitpoint.js";
+export { OperationStore } from "./operations.js";
 export { JournalEntryStore } from "./journal.js";
 // Taint labels (ADR 0040): one Durable Object per principal chain.
 export { TaintLabelStore } from "./taint.js";
@@ -32,6 +42,15 @@ const outbound = tracedFetch((input, init) => fetch(input, init));
 
 /** Composition root: the only place that reads configuration. */
 export interface Env extends TracingEnv {
+  MCP_ROUTES?: string;
+  MCP_BROWSER_ORIGINS?: string;
+  MCP_SEARCH_VIEW?: SearchView;
+  MCP_ACCOUNTS?: Fetcher;
+  MCP_EVENTS?: Fetcher;
+  [key: `MCP_PRODUCT_${string}`]: Fetcher | undefined;
+  MCP_PROFILE?: "enterprise" | "development";
+  MCP_BATCH_DISCOVERY?: "on" | "off";
+  MCP_METADATA_CACHE?: "credential" | "token" | "off";
   ISSUER: string;
   /** Public origin; defaults to https://mcp.admetos.org. */
   PUBLIC_ORIGIN?: string;
@@ -62,6 +81,10 @@ export interface Env extends TracingEnv {
   HELD_CALLS?: DurableObjectNamespace;
   /** Durable Object namespace of `JournalEntryStore` (ADR 0032). Unset: nothing is journaled and admetos_undo says it is unavailable. */
   JOURNAL?: DurableObjectNamespace;
+  /** One intent per globally serialized object (ADR 0081). */
+  OPERATIONS?: DurableObjectNamespace;
+  /** Durable replay claims for signed public requests. No memory fallback. */
+  MCP_PROOFS?: DurableObjectNamespace;
   /** Durable Object namespace of `TaintLabelStore` (ADR 0040). Unset (a bare local run): each isolate keeps its own labels. */
   TAINT?: DurableObjectNamespace;
   /** D1 database of the autonomy meters (migrations/). Unset: nothing is counted and the console's Autonomy report says so. */
@@ -71,92 +94,100 @@ export interface Env extends TracingEnv {
 function limitsFor(raw: string | undefined): GatewayLimits {
   try {
     return gatewayLimits(raw);
-  } catch (err) {
-    // A bad override never takes the gateway down: the defaults still hold.
-    log.error("RATE_LIMITS is malformed; using the defaults", errorFields(err));
+  } catch {
+    // Development only. Enterprise validates the overrides at startup.
+    log.error("Invalid RATE_LIMITS. Using development defaults.");
     return DEFAULT_GATEWAY_LIMITS;
   }
 }
 
-// One gateway per isolate, so the remote JWKS and the brief tool-list cache are reused.
-let cached: { key: string; gateway: ReturnType<typeof createGateway>; meters: AutonomyMeters | undefined } | undefined;
-// One set of meters per isolate and database, kept across configuration changes so no count is lost.
-let meters: { db: D1Database; meters: AutonomyMeters } | undefined;
-
-function metersFor(env: Env): AutonomyMeters | undefined {
-  if (!env.METERS) return undefined;
-  if (meters?.db !== env.METERS) meters = { db: env.METERS, meters: autonomyMeters({ store: d1MeterStore(env.METERS), log: (entry) => log.info("meters", entry) }) };
-  return meters.meters;
+// A new gateway can reuse the pending reports for the same database.
+// D1 identity keeps different deployments' reporting queues separate.
+type Reports = { meters: AutonomyMeters; decisions: DecisionLog };
+const reports = new WeakMap<D1Database, Reports>();
+function reportsFor(db: D1Database | undefined) {
+  if (!db) return;
+  const active = reports.get(db);
+  if (active) return active;
+  const next = {
+    meters: autonomyMeters({ store: d1MeterStore(db), log: entry => log.info("meters", eventFields(entry)) }),
+    decisions: decisionLog({ store: d1DecisionStore(db), log: entry => log.info("decisions", eventFields(entry)) }),
+  };
+  reports.set(db, next);
+  return next;
 }
 
-// One decision log per isolate and database, like the meters.
-let decisions: { db: D1Database; log: DecisionLog } | undefined;
-
-function decisionsFor(env: Env): DecisionLog | undefined {
-  if (!env.METERS) return undefined;
-  if (decisions?.db !== env.METERS) decisions = { db: env.METERS, log: decisionLog({ store: d1DecisionStore(env.METERS), log: (entry) => log.info("decisions", entry) }) };
-  return decisions.log;
+function accountsFetch(env: Env) {
+  return env.MCP_ACCOUNTS ? serviceFetch(env.ISSUER, env.MCP_ACCOUNTS) : outbound;
 }
 
 function credentialFor(env: Env): ServiceCredential {
   return env.POLICY_SECRET
     ? sharedSecret(env.POLICY_SECRET)
-    : accountsServiceToken({ issuer: env.ISSUER, clientId: env.MCP_CLIENT_ID, clientSecret: env.MCP_CLIENT_SECRET, fetch: outbound });
+    : accountsServiceToken({ issuer: env.ISSUER, clientId: env.MCP_CLIENT_ID, clientSecret: env.MCP_CLIENT_SECRET, fetch: accountsFetch(env) });
 }
 
-function gatewayFor(env: Env) {
-  if (!env.ISSUER || !env.MCP_CLIENT_ID || !env.MCP_CLIENT_SECRET) throw new Error("ISSUER, MCP_CLIENT_ID and MCP_CLIENT_SECRET are required");
-  const key = [env.ISSUER, env.PUBLIC_ORIGIN, env.MCP_CLIENT_ID, env.MCP_CLIENT_SECRET, env.EVENTS_URL, env.RATE_LIMITS, Boolean(env.RATE_LIMITER), env.POLICY_URL, env.POLICY_SECRET, Boolean(env.HELD_CALLS), Boolean(env.TAINT), Boolean(env.JOURNAL)].join("\n");
-  const metered = metersFor(env);
-  if (cached?.key !== key || cached.meters !== metered) {
-    // Fail closed, loudly: without a decision point the gateway lists tools but runs none.
-    if (!env.POLICY_URL) log.error("POLICY_URL is required; every tool call will be refused");
-    const credential = credentialFor(env);
-    const logged = decisionsFor(env);
-    if (!env.TAINT) log.warn("TAINT is not bound: taint labels are kept per isolate, which only a local run may rely on");
-    if (env.POLICY_SECRET) log.warn("POLICY_SECRET is set: using the development credential at Govern, which production Govern refuses");
-    cached = {
-      key,
-      gateway: createGateway({
-        origin: env.PUBLIC_ORIGIN || MCP_ORIGIN,
-        issuer: env.ISSUER,
-        verify: gatewayTokenVerifier({ issuer: env.ISSUER }),
-        accounts: httpAccounts({ issuer: env.ISSUER, clientId: env.MCP_CLIENT_ID, clientSecret: env.MCP_CLIENT_SECRET, fetch: outbound }),
-        ...(env.EVENTS_URL ? { graph: httpGraph({ eventsUrl: env.EVENTS_URL, fetch: outbound }) } : {}),
-        fetch: outbound,
-        resolve: dohResolver(outbound),
-        ...(env.POLICY_URL ? { policy: httpPolicy({ url: env.POLICY_URL, credential, fetch: outbound }) } : {}),
-        ...(env.POLICY_URL && env.HELD_CALLS
-          ? { approvals: httpApprovals({ url: env.POLICY_URL, credential, fetch: outbound }), waitpoints: logged ? loggedWaitpoints(durableObjectWaitpoints(env.HELD_CALLS), logged) : durableObjectWaitpoints(env.HELD_CALLS) }
-          : {}),
-        ...(env.JOURNAL ? { journal: durableObjectJournal(env.JOURNAL) } : {}),
-        // The gateway's own call.compensated (ADR 0032), as a platform publisher on its first-party client.
-        ...(env.JOURNAL && env.EVENTS_URL
-          ? { events: httpCallEvents({ issuer: env.ISSUER, clientId: env.MCP_CLIENT_ID, clientSecret: env.MCP_CLIENT_SECRET, eventsUrl: env.EVENTS_URL, fetch: outbound }) }
-          : {}),
-        limiter: env.RATE_LIMITER ? durableObjectLimiter(env.RATE_LIMITER) : memoryLimiter(),
-        limits: limitsFor(env.RATE_LIMITS),
-        taint: env.TAINT ? durableObjectTaintLabels(env.TAINT) : memoryTaintLabels(),
-        log: (entry) => log.info("gateway", entry),
-        ...(metered ? { meters: metered } : {}),
-        ...(logged ? { decisions: logged } : {}),
-      }),
-      meters: metered,
-    };
-  }
-  return cached.gateway;
-}
+const runtimeFor = deploymentCache((env: Env) => {
+  const strict = enterprise(env);
+  const routes = env.MCP_ROUTES === undefined ? undefined : productRoutes(env.MCP_ROUTES, env, strict || env.MCP_ROUTES === MCP_REVIEWED_ROUTES ? definitions : undefined);
+  const busFetch = env.EVENTS_URL && env.MCP_EVENTS ? serviceFetch(env.EVENTS_URL, env.MCP_EVENTS) : outbound;
+  const issuerFetch = accountsFetch(env);
+  const issuerOrigin = new URL(env.ISSUER).origin;
+  const sendEvent: typeof fetch = (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    return (url.origin === issuerOrigin ? issuerFetch : busFetch)(input, init);
+  };
+  // Fail closed, loudly: without a decision point the gateway lists tools but runs none.
+  if (!env.POLICY_URL) log.error("POLICY_URL is required; every tool call will be refused");
+  const credential = credentialFor(env);
+  const active = reportsFor(env.METERS);
+  const logged = active?.decisions;
+  if (!env.TAINT) log.warn("TAINT is not bound: taint labels are kept per isolate, which only a local run may rely on");
+  if (env.POLICY_SECRET) log.warn("POLICY_SECRET is set: using the development credential at Govern, which production Govern refuses");
+  return {
+    bindingsCurrent: routes?.bindingsCurrent,
+    reports: active,
+    gateway: createGateway({
+      enterprise: strict, routes, metadataCache: env.MCP_METADATA_CACHE, searchView: env.MCP_SEARCH_VIEW,
+      browserOrigins: strict || env.MCP_BROWSER_ORIGINS !== undefined ? browserOrigins(env.MCP_BROWSER_ORIGINS) : undefined,
+      operations: env.OPERATIONS ? durableOperations(env.OPERATIONS) : undefined,
+      origin: env.PUBLIC_ORIGIN || MCP_ORIGIN,
+      issuer: env.ISSUER,
+      verify: gatewayTokenVerifier({ issuer: env.ISSUER, jwks: issuerKeys(env.ISSUER, { fetch: issuerFetch }) }),
+      proofs: env.MCP_ACCOUNTS && env.MCP_PROOFS ? durableProofs(env.MCP_PROOFS) : undefined,
+      accounts: httpAccounts({ privateSubjects: !!env.MCP_ACCOUNTS, requireAccessVersion: strict, batchDiscovery: env.MCP_BATCH_DISCOVERY !== "off", issuer: env.ISSUER, clientId: env.MCP_CLIENT_ID, clientSecret: env.MCP_CLIENT_SECRET, fetch: issuerFetch }),
+      ...(env.EVENTS_URL ? { graph: httpGraph({ eventsUrl: env.EVENTS_URL, fetch: busFetch }) } : {}),
+      fetch: outbound,
+      resolve: dohResolver(outbound),
+      ...(env.POLICY_URL ? { policy: httpPolicy({ url: env.POLICY_URL, credential, fetch: outbound }) } : {}),
+      ...(env.POLICY_URL && env.HELD_CALLS
+        ? { approvals: httpApprovals({ url: env.POLICY_URL, credential, fetch: outbound }), waitpoints: logged ? loggedWaitpoints(durableObjectWaitpoints(env.HELD_CALLS), logged) : durableObjectWaitpoints(env.HELD_CALLS) }
+        : {}),
+      ...(env.JOURNAL ? { journal: durableObjectJournal(env.JOURNAL) } : {}),
+      // The gateway's own call.compensated (ADR 0032), as a platform publisher on its first-party client.
+      ...(env.JOURNAL && env.EVENTS_URL
+        ? { events: httpCallEvents({ issuer: env.ISSUER, clientId: env.MCP_CLIENT_ID, clientSecret: env.MCP_CLIENT_SECRET, eventsUrl: env.EVENTS_URL, fetch: sendEvent }) }
+        : {}),
+      limiter: env.RATE_LIMITER ? durableObjectLimiter(env.RATE_LIMITER) : memoryLimiter(),
+      limits: limitsFor(env.RATE_LIMITS),
+      taint: env.TAINT ? durableObjectTaintLabels(env.TAINT) : memoryTaintLabels(),
+      log: (entry) => log.info("gateway", entry),
+      ...active,
+    }),
+  };
+});
 
 // Every request runs in a trace (traceparent in, or a new one), logged as one JSON line.
 // After the response, the meters write what they have counted when a flush is due (one D1 batch).
 const handle = withTrace("mcp", async (request: Request, env: Env, ctx: ExecutionContext) => {
-  const response = await gatewayFor(env).fetch(request);
-  const m = metersFor(env);
-  if (m?.due()) ctx.waitUntil(m.flush());
-  const d = decisionsFor(env);
-  if (d?.due()) ctx.waitUntil(d.flush());
+  const { gateway, reports } = runtimeFor(env);
+  const response = await gateway.fetch(request);
+  // Finish with the exact runtime that admitted this request, even if a
+  // replacement deployment was composed while waiting for a product.
+  if (reports?.meters.due()) ctx.waitUntil(reports.meters.flush());
+  if (reports?.decisions.due()) ctx.waitUntil(reports.decisions.flush());
   return response;
-});
+}, { pathLabel: "/:workspace", project: requestFields }); // Never log a workspace slug or approval handle in a path.
 
 /**
  * The console's Autonomy report, over a service binding (RPC; specs/console.md
@@ -192,10 +223,11 @@ export class AutonomyReports extends WorkerEntrypoint<Env> {
     if (!record) return null;
     if (!record.handle || !this.env.POLICY_URL || !this.env.ISSUER || !this.env.MCP_CLIENT_ID || !this.env.MCP_CLIENT_SECRET) return { record };
     try {
+      enterprise(this.env);
       const approval = await httpApprovals({ url: this.env.POLICY_URL, credential: credentialFor(this.env), fetch: outbound }).state(orgId, record.handle, AbortSignal.timeout(3000));
       return { record, approval };
-    } catch (err) {
-      log.warn("approval state unavailable for the console", { org: orgId, handle: record.handle, ...errorFields(err) });
+    } catch {
+      log.warn("approval state unavailable for the console", eventFields({ event: "mcp.approvals_unavailable" }));
       return { record };
     }
   }

@@ -1,0 +1,24 @@
+{
+  "manifestVersion": 1,
+  "id": "notes",
+  "name": "Notes",
+  "description": "Workspace notes.",
+  "homepage": "https://notes.example.org",
+  "publisher": { "name": "Example", "url": "https://example.org" },
+  "auth": {
+    "redirectUris": ["https://notes.example.org/callback"],
+    "backchannelLogoutUri": "https://notes.example.org/logout",
+    "scopes": ["openid", "context:read"],
+    "agents": { "scopes": ["context:read"] }
+  },
+  "mcp": {
+    "url": "https://notes.example.org/mcp",
+    "protocolVersion": "2026-07-28",
+    "tools": [{
+      "name": "get_note",
+      "effect": "read",
+      "output": "untrusted",
+      "access": { "scopes": ["context:read"], "principals": ["person", "agent"] }
+    }]
+  }
+}

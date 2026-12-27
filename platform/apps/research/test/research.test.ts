@@ -269,7 +269,9 @@ describe("MCP", () => {
 
   it("runs a tool and returns structured content; refuses one the token cannot reach", async () => {
     const h = harness();
-    const r = await rpc(h, "agent", "tools/call", { name: "search_web", arguments: ask });
+    const missing = await rpc(h, "agent", "tools/call", { name: "search_web", arguments: ask });
+    expect(missing.body.result).toMatchObject({ isError: true, structuredContent: { error: "invalid_request" } });
+    const r = await rpc(h, "agent", "tools/call", { name: "search_web", arguments: { ...ask, maxCostMicros: 50_000 } });
     expect(r.body.result.isError).toBeUndefined();
     expect(r.body.result.structuredContent.receipt.kind).toBe("search");
     const refused = await rpc(h, "agent", "tools/call", { name: "catalog_call", arguments: { tool: "apollo.people-match" } });
@@ -279,12 +281,21 @@ describe("MCP", () => {
     expect((await h.call("POST", "/mcp", "scalar", { jsonrpc: "2.0", method: "notifications/initialized" })).status).toBe(202);
   });
 
-  it("serves exactly the tools its manifest declares, every one a read with untrusted output", () => {
+  it("distinguishes free reads from paid external calls in its manifest and wire schema", () => {
     const manifest = AppManifest.parse(JSON.parse(readFileSync(new URL("../admetos-app.json", import.meta.url), "utf8")));
     expect(manifestProblems(manifest)).toEqual([]);
     const declared = manifest.mcp!.tools!.map((t) => t.name).sort();
     expect(declared).toEqual(TOOLS.map((t) => t.name).sort());
-    for (const t of manifest.mcp!.tools!) expect(t, t.name).toMatchObject({ effect: "read", output: "untrusted" });
+    for (const t of manifest.mcp!.tools!) {
+      const tool = TOOLS.find(x => x.name === t.name)!;
+      expect(t.output).toBe("untrusted");
+      expect(t.effect).toBe(tool.paid ? "external" : "read");
+      if (tool.paid) {
+        expect(tool.inputSchema.required).toContain("maxCostMicros");
+        expect(t.areas).toContain("billing");
+        expect(t.facts).toContainEqual({ name: "maxCostMicros", argument: "maxCostMicros", type: "amount" });
+      }
+    }
     // Agents through the gateway get research, never the catalog, by default (ADR 0033, decision 3).
     expect(manifest.auth.agents?.scopes).toEqual(["research:read", "research:run"]);
   });

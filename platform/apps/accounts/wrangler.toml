@@ -17,6 +17,12 @@ OPERATOR_USER_IDS = ""
 MAIL_FROM = ""
 # The MCP gateway's public origin (ADR 0012). Defaults to https://mcp.admetos.org.
 # MCP_ORIGIN = "https://mcp.admetos.org"
+# Always recheck current key and membership at the audit write. Use
+# "read" to disable short-lived comparison parameters within Accounts.
+MCP_KEY_RECHECK = "compare"
+# On McpIssuer only, verify with one public key and require that exact
+# active key in the current subject statement. "read" always loads JWKS.
+MCP_PUBLIC_RECHECK = "compare"
 # The event bus the console's activity page reads. Unset: the page says activity is unavailable.
 EVENTS_URL = "https://events.admetos.org"
 # How browsers get live activity: "ably" (the bus's realtime provider) or "" to poll every 15 seconds.

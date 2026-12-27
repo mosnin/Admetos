@@ -2,6 +2,10 @@
 
 Why: ADR 0033. Types: `@admetos/contracts` `research.ts`. Service: `apps/research` (`research.admetos.org`).
 
+## Global MCP
+
+The [Research inventory](mcp-products.md#research) separates free reads from external operations. The word `read` in `research:read` does not make a paid search free. The [gateway](mcp-gateway.md) applies billing policy to external calls. Use a stable operation key and the declared spend ceiling. The product enforces its own limits, provider access and command claim. Catalog tools are for people only.
+
 ## Two ways in
 
 | caller | token | how |

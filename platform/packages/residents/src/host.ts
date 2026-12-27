@@ -162,7 +162,10 @@ export function toolAllowed(patterns: readonly string[], name: string): boolean 
  * resident's home conversation itself.
  */
 export function wrapped(name: string, home: boolean): boolean {
-  return name.startsWith(`${STORED_APP}_`) || (home && name === federatedToolName(MESSAGING_APP, "inbox"));
+  // An action wrapper can target a tool outside the resident's allowlist
+  // or replay a held call. Offer direct, reviewed product actions via /all.
+  return name === "admetos_read" || name === "admetos_call" || name === "admetos_approval" || name === "admetos_undo" ||
+    name.startsWith(`${STORED_APP}_`) || (home && name === federatedToolName(MESSAGING_APP, "inbox"));
 }
 
 /** The host's own tools. They change only the resident's own record; nothing leaves the host. */

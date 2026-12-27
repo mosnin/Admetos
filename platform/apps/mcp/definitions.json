@@ -1,0 +1,599 @@
+{
+  "format": "admetos.mcp-definitions/v2",
+  "products": [
+    {
+      "app": "billing",
+      "url": "https://billing.admetos.org/mcp",
+      "tools": [
+        {
+          "name": "org_budgets",
+          "digest": "sha256:2e6113e3ea249da9fd8fc615bff800107451c2087f33df9e9e837bd9881a09b2"
+        },
+        {
+          "name": "wallet_summary",
+          "digest": "sha256:47f608330333b7d494cead051a33c2326094fb545a9a1e97e0837bab489532af"
+        }
+      ],
+      "transport": "service"
+    },
+    {
+      "app": "candor",
+      "url": "https://candor.sh/mcp",
+      "tools": [
+        {
+          "name": "access_requests_list",
+          "digest": "sha256:13db405d2d4489044f352a3ef0d3b13546e1bb1a76c7e509a96c6860af3f7d52"
+        },
+        {
+          "name": "access_revoke",
+          "digest": "sha256:d3bb2b8d78f1e2f99cded3bd14416d32970cccba852746579e1d484bb5becba8"
+        },
+        {
+          "name": "answer_propose",
+          "digest": "sha256:b25f383a92f2f379162c71d96fc5f5a57408b5ce1be63a8809afd0afc9c6e24e"
+        },
+        {
+          "name": "answers_search",
+          "digest": "sha256:4c052095e39bcf78d7e8ed86871a52597739cfcfd3f36e5a6aae6a9c83261f32"
+        },
+        {
+          "name": "disclosure_log_verify",
+          "digest": "sha256:ba2967740b112d0d3c7f89fcc8bd589d150439e3c12859271f96729fad865998"
+        },
+        {
+          "name": "disclosures_list",
+          "digest": "sha256:992368a6d2a005827ee80ec39b83f9d5ed12c725993d9bcd24d6b7946b2a1085"
+        },
+        {
+          "name": "evidence_get",
+          "digest": "sha256:67b3a7722babc5e7c038c4e09cae295ecc5fbf5a78525ff9afaa375d3fc19ced"
+        },
+        {
+          "name": "evidence_list",
+          "digest": "sha256:5280a64b8c02360ee23cec54033393038277fb97a0aa8c36cc8501ddbd9c0d48"
+        },
+        {
+          "name": "evidence_restrict_tier",
+          "digest": "sha256:8bbddc59e333b5f7a04c20e6143920c06418e3b5b7620d9a70edfb3296e0eced"
+        },
+        {
+          "name": "evidence_set_tier",
+          "digest": "sha256:4078bef7642d38a771483e26847df992a7473cbafea6200c0a8d0f1ae515acff"
+        },
+        {
+          "name": "review_archive",
+          "digest": "sha256:407fe9b5f1ac3d3e09c0ed1729c5d2e92566e600dcc8ff41f42cd41d5ac215c7"
+        },
+        {
+          "name": "review_draft",
+          "digest": "sha256:e328808cebb0c6d07eb4b8bede0d2134acacac9b1f3e96ae68ec6446e6bbfb57"
+        },
+        {
+          "name": "review_get",
+          "digest": "sha256:6cabed5e6f1ae2929702dc4eda84172b2fa8cad6f9503c19aadf6a2c98f76bfb"
+        },
+        {
+          "name": "review_import",
+          "digest": "sha256:a33c586f165f18c4f54c78fd7682c9e59225f357899a91047d30af954322c802"
+        },
+        {
+          "name": "review_list",
+          "digest": "sha256:99ce96e6ec1e756fcc60cf41c13d8293db13c169d2046eb20b064073ad40294f"
+        },
+        {
+          "name": "review_submit",
+          "digest": "sha256:873593e8dd146549642951b2bc5501df2aa1b750f28396e6a467ad9261ce0308"
+        },
+        {
+          "name": "trust_page_propose",
+          "digest": "sha256:78726b3b6fd847bf18fc1574ae3d16ddd4fec5721b677a3cfc73f744e06a98d5"
+        },
+        {
+          "name": "trust_page_rollback",
+          "digest": "sha256:36221331a9b34b65a3f496d7f8a1fc1582259c92ec6c17ccf39737719461858b"
+        }
+      ],
+      "transport": "service"
+    },
+    {
+      "app": "cards",
+      "url": "https://cards.admetos.org/mcp",
+      "tools": [
+        {
+          "name": "cancel_payment",
+          "digest": "sha256:e908072f782720874e9db3353ca4c9ecd59002e4785121a3640b3a629d78efab"
+        },
+        {
+          "name": "get_payment",
+          "digest": "sha256:1b3a35bab37c9f3bb21e811d4c5e1bca9368cba698cccaca2eb115d7cc32d9cc"
+        },
+        {
+          "name": "list_cards",
+          "digest": "sha256:aa441b9aa2fcc50c9b659eecf5c119bf9e1356a23a319be358e61927ababefc2"
+        },
+        {
+          "name": "pay",
+          "digest": "sha256:b6844e772bfe57c53e201856b6b62ee6abe26362e69f9ee69a0eaa44255f1683"
+        }
+      ],
+      "transport": "service"
+    },
+    {
+      "app": "collab",
+      "url": "https://collab.admetos.org/mcp",
+      "tools": [
+        {
+          "name": "list_comments",
+          "digest": "sha256:726cbc30bdc262188dbed56ee2755c98d4756343d9fb61949966b77c3609d59b"
+        },
+        {
+          "name": "list_threads",
+          "digest": "sha256:2df0ffd9efba8b3ad0a9fd7163072c3a8d2cd49391a9c82c8f06c4dc00f8079d"
+        },
+        {
+          "name": "recent_notifications",
+          "digest": "sha256:f9f8b0700700d745e9c22a55c37559fadb885e657c2f0d1da1855ca7f2579fcb"
+        }
+      ],
+      "transport": "service"
+    },
+    {
+      "app": "connections",
+      "url": "https://connections.admetos.org/mcp",
+      "tools": [
+        {
+          "name": "cloudflare_create_dns_record",
+          "digest": "sha256:6355a873b823e65130b83b461b87242b757d10fc7bbe28c3cf890357eb7880cf"
+        },
+        {
+          "name": "cloudflare_delete_dns_record",
+          "digest": "sha256:404294a2abed4d43dacb90b2acd9ee0391491250d5fbf663e4e8063d27dcfaaf"
+        },
+        {
+          "name": "cloudflare_get_dns_record",
+          "digest": "sha256:f2a5e3b9545592f734072b7d16869a83f5f149d48ab4d6b16208d9d15adcd1f1"
+        },
+        {
+          "name": "cloudflare_list_accounts",
+          "digest": "sha256:e7a23eb916ce480508029db08ab59b318254aed35da35ac046124917a6ba55bd"
+        },
+        {
+          "name": "cloudflare_list_dns_records",
+          "digest": "sha256:320abd6f240dc1fc24e92e5f09c1bb026b38a2ce2eb00a97c0ac38eda834213f"
+        },
+        {
+          "name": "cloudflare_list_workers",
+          "digest": "sha256:c8e26f2bed1ddcc75eaa1650531a7b577257bbf1ab042ca922f5bd852ef007af"
+        },
+        {
+          "name": "cloudflare_list_zones",
+          "digest": "sha256:1c2b670b350e59154f9552971ca222fdbab6be460e73fc1461e0148912940542"
+        },
+        {
+          "name": "cloudflare_purge_cache",
+          "digest": "sha256:5cfdd75a7d5aa88da1668b7b42eef00e3bf47ce0c61319bec2e49130f3c9d3fd"
+        },
+        {
+          "name": "exa_search",
+          "digest": "sha256:af7178d717fb68a25e61e7d03ccd1ab5ebbaa7bca3b3535adddf3affb16b0b32",
+          "providerInput": true
+        },
+        {
+          "name": "firecrawl_scrape",
+          "digest": "sha256:b1b40055fa0e2f6aa06649c5b53363254ed7442dcc688ff85147e94ada602f85",
+          "providerInput": true
+        },
+        {
+          "name": "firecrawl_search",
+          "digest": "sha256:dbbff568af5c64ec72504133933b954bf2ffb693c3e8b66e7c762dffdcbb15bc",
+          "providerInput": true
+        },
+        {
+          "name": "github_close_pull_request",
+          "digest": "sha256:33228d8000cda4f81a5db2ae931e48912e753a6597322f371c8890c42c060f24"
+        },
+        {
+          "name": "github_create_an_issue",
+          "digest": "sha256:2040dc582742ce4fad9daeb658d6fdb15b05ac55e60bb8c080596973bdd1d5ee",
+          "providerInput": true
+        },
+        {
+          "name": "github_create_an_issue_comment",
+          "digest": "sha256:298abb80420d306a357a19906875f9bfa261c77ba2c2ff21d1021e09898b02d8",
+          "providerInput": true
+        },
+        {
+          "name": "github_create_branch",
+          "digest": "sha256:c38658ef3b3d8904f813e464629256dd28a1da3b34c09aefc08a8a095808ee16"
+        },
+        {
+          "name": "github_create_pull_request",
+          "digest": "sha256:6dfbd2585ad8bc1ffb8e190ed00de579f6c2705446b2679ccb321c0a0d6fe730"
+        },
+        {
+          "name": "github_delete_branch",
+          "digest": "sha256:2081d2f88c6ce6a0b9282a1cf72d6a6e9586372680e7e083f88691b9c6cb5021"
+        },
+        {
+          "name": "github_force_update_branch",
+          "digest": "sha256:246cad3f08c417b5704a38a25c97791a74cc67e569c0e07debf41950b7eb2920"
+        },
+        {
+          "name": "github_get_branch",
+          "digest": "sha256:fd3d8f55e1c1314e47f111e086b85665eef8adbcd0be2795c2b8bba1af455d68"
+        },
+        {
+          "name": "github_get_file",
+          "digest": "sha256:f4bb764e57d6a8f216944082aab778997f826443021c7dde6c8d3acea3541448"
+        },
+        {
+          "name": "github_get_pull_request",
+          "digest": "sha256:3b053d3cb80cc5a72c728facb22a16ad9b0cd0089c1c0418334db8f840fc306a"
+        },
+        {
+          "name": "github_get_repository",
+          "digest": "sha256:28072bb0d6ca78f25e00e5560f3181f229a9a66db05794b08411bc4794eaba3d"
+        },
+        {
+          "name": "github_list_pull_requests",
+          "digest": "sha256:634c66abbfd8e1a0dcaa635e0c04b6ffbc667200b02b5868658140d8a33225db"
+        },
+        {
+          "name": "github_list_repository_issues",
+          "digest": "sha256:f695812866c43bba690a2cda9bd806b67628c60654cad55641c4ddb1283c64c0",
+          "providerInput": true
+        },
+        {
+          "name": "github_list_workflow_runs",
+          "digest": "sha256:82e95ff1edb95cbcd5ef632f3a7d9af4f7583747e246d5e98295fb2458753be0"
+        },
+        {
+          "name": "github_merge_pull_request",
+          "digest": "sha256:9c90792ee9e03654b7c302abfb980a21aa0e555009133e46489ccc95b37e8fa5"
+        },
+        {
+          "name": "gmail_create_email_draft",
+          "digest": "sha256:1f06b5923d3c0aba7b6d903da430a3d35eace27b4cc01f47cb9ff653efaf31a4",
+          "providerInput": true
+        },
+        {
+          "name": "gmail_fetch_emails",
+          "digest": "sha256:3111d695fc75fb67bed02471bdd17224b6a91739673086582f92bbb9e800a95d",
+          "providerInput": true
+        },
+        {
+          "name": "gmail_fetch_message_by_message_id",
+          "digest": "sha256:4febd021ff737ee2e5f643dc5c31a193260b9a1dfef2e78575354d25d23cc33d",
+          "providerInput": true
+        },
+        {
+          "name": "gmail_list_threads",
+          "digest": "sha256:776aac4460fa0ba14bf763c6ea8c6964662fb5227735c7855bb0432b51023c86",
+          "providerInput": true
+        },
+        {
+          "name": "gmail_move_to_trash",
+          "digest": "sha256:3eaab18229e60c202f10e6f9c6338f8be8a7da0cb5a0ae68d7cc1eeb0d1f6cd5",
+          "providerInput": true
+        },
+        {
+          "name": "gmail_reply_to_thread",
+          "digest": "sha256:404c60aa1cab83e5c37dc2287c06870e36a41323b9f1524698f8799d643bceff",
+          "providerInput": true
+        },
+        {
+          "name": "gmail_send_email",
+          "digest": "sha256:be5a91e21044cbac9ae6aee2b04e5a175a005dfc8270a6bcf33c72c0c46cb816",
+          "providerInput": true
+        },
+        {
+          "name": "gmail_untrash_message",
+          "digest": "sha256:86dd557aad11ea20a024ae926d04e930a905daba2036aca81612043cb1a1252c",
+          "providerInput": true
+        },
+        {
+          "name": "googleads_get_campaign_by_name",
+          "digest": "sha256:bd719fa3c25c8b7a31e2a3ada6f46eaeeac68d6fa64e7314d6094e413f5a0dc9",
+          "providerInput": true
+        },
+        {
+          "name": "googlecalendar_create_event",
+          "digest": "sha256:0bdd3c7356814b112c2304892121710e8337598ea7c27b24cd0e353e6f2348bf",
+          "providerInput": true
+        },
+        {
+          "name": "googlecalendar_delete_event",
+          "digest": "sha256:0f5611ec28139f0d6e16643874a2e443c5ce4b1a16d6192abaf03068ba689f16",
+          "providerInput": true
+        },
+        {
+          "name": "googlecalendar_events_list",
+          "digest": "sha256:42d634dd037dce758dbf7990e429e5f2b5866fd162ba5e2641db6d3200e5ee60",
+          "providerInput": true
+        },
+        {
+          "name": "googlecalendar_find_free_slots",
+          "digest": "sha256:7b3cb25bee50a79e7f1e8b287530d89e7c4759b906e210bf445b09c06f19ce2f",
+          "providerInput": true
+        },
+        {
+          "name": "googledocs_create_document",
+          "digest": "sha256:19fbc67fc22626d12fde17613b938158e3ed36e67288399cfb31ce0c55e2bd47",
+          "providerInput": true
+        },
+        {
+          "name": "googledocs_get_document_by_id",
+          "digest": "sha256:51b4d42a5d04fc332a6ef1d0f89620fd26861ea471d87841b9b5fa2291528155",
+          "providerInput": true
+        },
+        {
+          "name": "googledrive_create_folder",
+          "digest": "sha256:a3a3710fae6efb5356b1f16ca3cf8f81983697d7c05a7d60ae22771301edc066",
+          "providerInput": true
+        },
+        {
+          "name": "googledrive_find_file",
+          "digest": "sha256:018f12bc2c916bd31e902826daa2d4ffb6c9e0add6b4d8556930e2d9b1fe9dfc",
+          "providerInput": true
+        },
+        {
+          "name": "googlesheets_batch_get",
+          "digest": "sha256:cc9c25e535beeafcbc5e81529fc97d1220938e1c6ee56d6cdabce2d2223164cb",
+          "providerInput": true
+        },
+        {
+          "name": "googlesheets_batch_update",
+          "digest": "sha256:88cc0d98881bd5bf7d7b49c6136be53c4803b298961eda7449c26daf6389eddc",
+          "providerInput": true
+        },
+        {
+          "name": "hubspot_create_contact",
+          "digest": "sha256:37a0dcda6ebcdfa56da2949d1c10de352a6ff3d1709aa6bc88bdfb9b6e922743",
+          "providerInput": true
+        },
+        {
+          "name": "hubspot_list_contacts",
+          "digest": "sha256:300b3a8b7b11dac7ba9b3815b278384033cc104b506fcc30f5b1b3c6d9f8e206",
+          "providerInput": true
+        },
+        {
+          "name": "jira_create_issue",
+          "digest": "sha256:0b28b27825b8ded8554ad09e2ec06556bc91292657b9f4c481754e86a7947d9e",
+          "providerInput": true
+        },
+        {
+          "name": "jira_search_for_issues_using_jql_get",
+          "digest": "sha256:6fe9d3018305e728fb7ee42f8ee21fdbcf773e77df7f590cf659abb8b7191e94",
+          "providerInput": true
+        },
+        {
+          "name": "linear_create_linear_issue",
+          "digest": "sha256:307ea59b66779f9b0cccd10bb772e38364cb682a9a716064bcc5b30c2ebbafdd",
+          "providerInput": true
+        },
+        {
+          "name": "linear_list_linear_issues",
+          "digest": "sha256:b42770ef7100688037c74103768f185a2c7bc76b345ee39f8606403154ea7b26",
+          "providerInput": true
+        },
+        {
+          "name": "metaads_get_insights",
+          "digest": "sha256:9be56aa8259c4256999d1e100cde4a9843250a190972906f20f7cbe396dd86e4",
+          "providerInput": true
+        },
+        {
+          "name": "notion_create_notion_page",
+          "digest": "sha256:01d398858eac8d529d77bf7183228d8d451358a61a50b16485a61121e29ac0a5",
+          "providerInput": true
+        },
+        {
+          "name": "notion_search_notion_page",
+          "digest": "sha256:559e3639bc204b717fda0737e8ce976cae3a4ab13ae168d4a816daac98628419",
+          "providerInput": true
+        },
+        {
+          "name": "salesforce_create_lead",
+          "digest": "sha256:7974b7844286a69de39c83b605d1d82518958b6370d05fc0c98da1e5bc0f88b1",
+          "providerInput": true
+        },
+        {
+          "name": "salesforce_run_soql_query",
+          "digest": "sha256:6d52050f28d4e2095eaf58e9afe410c839859c95adc37f30d51afba9c9c5edc3",
+          "providerInput": true
+        },
+        {
+          "name": "slack_fetch_conversation_history",
+          "digest": "sha256:8414722ed17ecc88823e5d73210df0c929c3963f17bcc141a3dd83879b40b589"
+        },
+        {
+          "name": "slack_send_message",
+          "digest": "sha256:78d8779d95c394d81eac2216ce378c47307ff71dc95d501deea9c2439323a7f5",
+          "providerInput": true
+        },
+        {
+          "name": "tavily_search",
+          "digest": "sha256:00c4adf1d8ad651b92e0b651e64f218ec66e22e9bd2b0edaefdf0e119e01cdd2",
+          "providerInput": true
+        },
+        {
+          "name": "vercel_create_deployment",
+          "digest": "sha256:ad4011bcc6cc87bb4da6d86167c5009f03a10b99f58e5b71daaa9a609f4dd1e8"
+        },
+        {
+          "name": "vercel_create_env_var",
+          "digest": "sha256:29a6313576f01ebe998d70da17681de7896eff2a585d502f3958d94f481b132b"
+        },
+        {
+          "name": "vercel_delete_project",
+          "digest": "sha256:800ab70f7c636bc13298f655dc5ea25eef7a9d1c52a4683567eafa41c4f65a1e"
+        },
+        {
+          "name": "vercel_list_deployments",
+          "digest": "sha256:b71f7a9b74fdd9f9a1d8e5e13d4dc6232dea53dc97e1802fcc6d3c6d46b27fe1"
+        },
+        {
+          "name": "vercel_list_projects",
+          "digest": "sha256:9b87b38955feaf6fc2d85ae04c1d7b19a41799f633202df1aa539f3e42e553a9"
+        },
+        {
+          "name": "vercel_promote_deployment",
+          "digest": "sha256:3ee7cfaeb45f6e9dde6b01bb1ec9560c2437aaeab438b5ff60fb696b3acfbbbe"
+        },
+        {
+          "name": "vercel_rollback_deployment",
+          "digest": "sha256:0f41cbaf9cd9fb01d35dba232534488c87414d2b57607b7c7caab8437471bc1e"
+        }
+      ],
+      "transport": "service"
+    },
+    {
+      "app": "drive",
+      "url": "https://drive.admetos.org/mcp",
+      "tools": [
+        {
+          "name": "apply_bulk_plan",
+          "digest": "sha256:1ed40f3c1607c92f136dc417d51b17e393d0ceb43ba038ceec01783603eeda8c"
+        },
+        {
+          "name": "copy_file",
+          "digest": "sha256:e6f14dd09dd9e1800f34835932f1361443d0f5a4a5382d7fd85b4d3902986207"
+        },
+        {
+          "name": "create_file",
+          "digest": "sha256:1d848f86a2b418f1a52a7e8b8cdb30ad23ffe9663e6b056877daf016dda48a20"
+        },
+        {
+          "name": "create_folder",
+          "digest": "sha256:3600624376368705769095aa81f1f42de911161c338f00b188e08e8823ac20f5"
+        },
+        {
+          "name": "forget_folder",
+          "digest": "sha256:f337c9d1a64c7f60bc9fdfafe143797dec92963121f9bfde77718e474c89b9eb"
+        },
+        {
+          "name": "get_bulk_plan",
+          "digest": "sha256:ab6cc4f4d900f99973cdb4d6cfa8896af235b48b5ed2104c51905d15e824649a"
+        },
+        {
+          "name": "get_file",
+          "digest": "sha256:34afe86329231176c3fdd530b454fda2dce3dce66d035008e00fb05ac417fbe2"
+        },
+        {
+          "name": "list_activity",
+          "digest": "sha256:5748303546c920c6960798110644e4cb1b2bbcd6f40daa464f6d5630ccc498dd"
+        },
+        {
+          "name": "list_files",
+          "digest": "sha256:0d8cc32510ab0ed8121ea95454683d1d066409b4bd2eab2e85d0cbb3b9059f51"
+        },
+        {
+          "name": "move_file",
+          "digest": "sha256:4099e10dbc767e0c88f737fa886d7fed68bfcc647aac388ed54c5af15ca4d660"
+        },
+        {
+          "name": "plan_bulk",
+          "digest": "sha256:49c875aef0811c2dff87cc83e9ff54cf0ed39e45dc56e1d3678ff94305cacf6d"
+        },
+        {
+          "name": "plan_copy",
+          "digest": "sha256:10d566274694721918821ae073dc1f1dd57843c36ad3fd63b0a2a8f24b056483"
+        },
+        {
+          "name": "read_file",
+          "digest": "sha256:463f8e5001ec23755b803fdfd83738851550415101a11717530249d28cf54430"
+        },
+        {
+          "name": "remember_folder",
+          "digest": "sha256:725e7ec4854ff63432cf71bd3a530b97e9f64f8e1b14309d970fa1c75b914a95"
+        },
+        {
+          "name": "restore_file",
+          "digest": "sha256:d51b1a8cd28f683b1bf878d0ec22f81495e7bee1abf852fba0e870efa16a20e9"
+        },
+        {
+          "name": "restore_version",
+          "digest": "sha256:25ab526dde4001d26db7a4614daf390a11eead2c36dbcf7d75c5b103cec0ff28"
+        },
+        {
+          "name": "search_files",
+          "digest": "sha256:d34d3c2f0300fba7e08e1bc03de90b975bcc2224c5f134d2674beaccdfed7b68"
+        },
+        {
+          "name": "share_file",
+          "digest": "sha256:8d7662d539b64ba41899f7ef4761d315646239c371e394f18a104ada4bd3a728"
+        },
+        {
+          "name": "trash_file",
+          "digest": "sha256:939f9a6b92d931f33ae99acee090ffc458d39f6b471378cf8ea27fbb7d649fd8"
+        },
+        {
+          "name": "unshare_file",
+          "digest": "sha256:b66556de2b5e17ebc34f007053acee50d782b7635446ddc49e683009099c55e8"
+        },
+        {
+          "name": "update_file",
+          "digest": "sha256:f41ff92fa20cd43ec1af1bf5f1bfc36d871acdadd57a9bfcb6fcc267a168442d"
+        }
+      ],
+      "transport": "service"
+    },
+    {
+      "app": "messaging",
+      "url": "https://messaging.admetos.org/mcp",
+      "tools": [
+        {
+          "name": "inbox",
+          "digest": "sha256:74054adbd8791ed44168ed968c89f3bd264b1a7770bc8dce4855af98a0e8d615"
+        },
+        {
+          "name": "peek",
+          "digest": "sha256:8559e661ea273b6e58d8cb1f58cd21a25937452bba679abd271670adc7f7511a"
+        },
+        {
+          "name": "send",
+          "digest": "sha256:b26d19d50616f98a6431f7e4b33aea028e7531ce999210aa63bdf967449be238"
+        }
+      ],
+      "transport": "service"
+    },
+    {
+      "app": "research",
+      "url": "https://research.admetos.org/mcp",
+      "tools": [
+        {
+          "name": "catalog_call",
+          "digest": "sha256:b833e5ae2fa7d686409260551b093e2b0cb293468fc6aecb58818705073a658c"
+        },
+        {
+          "name": "catalog_describe",
+          "digest": "sha256:523cb6b74745ec46fd6b930a58e19443394b6f98722344fce6858a5eae04a1b7"
+        },
+        {
+          "name": "catalog_search",
+          "digest": "sha256:1719bfece6f3b8ee0555bfeccfa8f8492d6a9e57b9f3a2b9afd0aa74c72f2272"
+        },
+        {
+          "name": "extract_pages",
+          "digest": "sha256:1fc9fefe3b4a617be5e03628ad1d3a21ecf3a3976b4417d78d073c761596119a"
+        },
+        {
+          "name": "find_entities",
+          "digest": "sha256:fc29a0b3707ab834ad7357a435df100e8a4bb51e1f9f9d87546af3867c8b2e97"
+        },
+        {
+          "name": "get_task",
+          "digest": "sha256:5a2cec9031ba66191ac001681e3c2dc04096cf834ff82b5069094a217e235bdd"
+        },
+        {
+          "name": "search_web",
+          "digest": "sha256:4944cf61178fa44a531beed2ef910a9d4dcae41ad2cb5cffcc28acce19aaeba8"
+        },
+        {
+          "name": "start_task",
+          "digest": "sha256:95f2e96d092cc35b0d3167366cdb4c82d92fe21da26564d32e3caa7612464363"
+        }
+      ],
+      "transport": "service"
+    }
+  ]
+}

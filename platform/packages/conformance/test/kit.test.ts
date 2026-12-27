@@ -89,7 +89,7 @@ describe("known-bad products fail the rule they break", () => {
     ["topLevelOneOf", ["clients.tool-schemas"]],
     ["unannotatedWrite", ["clients.tool-annotations"]],
     ["noCors", ["clients.browser"]],
-    ["noChallenge", ["clients.claude", "clients.claude-code", "clients.chatgpt", "clients.chatgpt-callback", "clients.chatgpt-cimd", "clients.browser", "clients.modern"]],
+    ["noChallenge", ["clients.claude", "clients.claude-code", "clients.chatgpt", "clients.chatgpt-callback", "clients.chatgpt-cimd", "clients.cursor", "clients.grok-build", "clients.gemini", "clients.browser", "clients.modern"]],
     ["modernError", ["clients.modern"]],
     // The browser profile asks for the newest version, so only it still connects.
     ["newestOnly", ["clients.claude", "clients.claude-code", "clients.chatgpt", "clients.chatgpt-callback", "clients.chatgpt-cimd", "clients.grok"]],

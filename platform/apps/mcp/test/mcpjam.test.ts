@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
-import { MCP_AUDIENCE, type OrgClaim } from "@admetos/contracts";
-import { appAudience } from "@admetos/sdk/auth";
+import { MCP_AUDIENCE, MCP_CALL_TTL_SECONDS, MCP_STATELESS_VERSION, MCP_TOOL_SCOPES_META, mcpDefinitionDigest, type OrgClaim } from "@admetos/contracts";
+import { admetosVerifier, appAudience } from "@admetos/sdk/auth";
 import { formatMcpCheck, runMcpCheck, runMcpEvals } from "@admetos/mcp-check";
 import { createGateway, gatewayTokenVerifier, type Accounts, type CatalogApp, type Graph } from "../src/gateway.js";
+import { productRoutes } from "../src/routes.js";
 import { memoryPolicy } from "../src/policy.js";
 
 /**
@@ -21,52 +22,72 @@ const TASK = "urn:admetos:operate:task:tsk_1";
 
 const keys = await generateKeyPair("ES256");
 const jwks = createLocalJWKSet({ keys: [{ ...(await exportJWK(keys.publicKey)), kid: "k1", alg: "ES256", use: "sig" }] });
-const sign = (claims: Record<string, unknown>, aud: string, sub: string) =>
+const sign = (claims: Record<string, unknown>, aud: string, sub: string, lifetime = 300) =>
   new SignJWT({ jti: crypto.randomUUID(), ...claims })
     .setProtectedHeader({ alg: "ES256", kid: "k1", typ: "at+jwt" })
     .setIssuer(ISSUER)
     .setAudience(aud)
     .setSubject(sub)
     .setIssuedAt()
-    .setExpirationTime("5m")
+    .setExpirationTime(Math.floor(Date.now() / 1000) + lifetime)
     .sign(keys.privateKey);
 const personToken = (org: OrgClaim) => sign({ client_id: "cl_claude", scope: "openid offline_access org:read context:read context:write", org }, MCP_AUDIENCE, "usr_ada00001");
 
 const OPERATE: CatalogApp = {
-  id: "operate",
-  name: "Operate",
-  mcp: "https://operate.test/api/mcp",
-  scopes: ["org:read", "context:read"],
+  id: "operate", name: "Operate", mcp: "https://operate.test/api/mcp",
+  protocolVersion: MCP_STATELESS_VERSION,
+  scopes: ["context:read", "context:write"],
   tools: [
-    { name: "list_tasks", effect: "read" },
-    { name: "create_task", effect: "write" },
+    { name: "list_tasks", effect: "read", output: "untrusted", access: { principals: ["person"], scopes: ["context:read"] } },
+    { name: "create_task", effect: "write", output: "untrusted", access: { principals: ["person"], scopes: ["context:write"] } },
   ],
 };
+const tools = [
+  {
+    name: "list_tasks", description: "List tasks", annotations: { readOnlyHint: true },
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    _meta: { [MCP_TOOL_SCOPES_META]: ["context:read"] },
+  },
+  {
+    name: "create_task", description: "Create a task", annotations: { readOnlyHint: false },
+    inputSchema: { type: "object", properties: { title: { type: "string" } }, required: ["title"], additionalProperties: false },
+    _meta: { [MCP_TOOL_SCOPES_META]: ["context:write"] },
+  },
+];
+let completedReads = 0;
+const verifier = admetosVerifier({ issuer: ISSUER, jwks, audience: OPERATE.id });
 
-/** Operate's MCP endpoint, as small as the gateway needs it. */
+/** Exercise the enterprise service route and the SDK's request binding.
+ * A check may list or read tasks. No mutation is implemented by this fixture. */
 async function operate(req: Request): Promise<Response> {
-  if (!/^Bearer \S+$/.test(req.headers.get("authorization") ?? "")) return new Response("unauthorized", { status: 401 });
-  const msg = (await req.json()) as { id?: number; method: string; params?: { name?: string } };
-  if (msg.id === undefined) return new Response(null, { status: 202 });
-  const ok = (result: unknown) => Response.json({ jsonrpc: "2.0", id: msg.id, result });
-  if (msg.method === "initialize") return ok({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "operate", version: "1" } });
-  if (msg.method === "tools/list")
-    return ok({
-      tools: [
-        { name: "list_tasks", description: "List tasks", inputSchema: { type: "object", properties: {} } },
-        { name: "create_task", description: "Create a task", inputSchema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] } },
-      ],
-    });
-  if (msg.method === "tools/call") return ok({ content: [{ type: "text", text: `operate ran ${msg.params?.name}` }] });
+  const token = req.headers.get("authorization")?.slice(7) ?? "";
+  const msg = await req.clone().json() as { id: number; method: string; params?: { name?: string } };
+  const claims = await verifier.verifyAccessToken(token, ["context:read"], req).catch(() => null);
+  if (claims?.org.id !== ACME.id) return new Response("unauthorized", { status: 401 });
+  const ok = (result: object) => Response.json({ jsonrpc: "2.0", id: msg.id, result: { resultType: "complete", ...result } });
+  if (msg.method === "tools/list") return ok({ tools });
+  if (msg.method === "tools/call" && msg.params?.name === "list_tasks") {
+    completedReads++;
+    return ok({ content: [{ type: "text", text: "Ship it" }] });
+  }
   return Response.json({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "Method not found" } });
 }
+const routes = productRoutes(JSON.stringify([{ app: OPERATE.id, url: OPERATE.mcp, binding: "MCP_PRODUCT_OPERATE" }]),
+  { MCP_PRODUCT_OPERATE: { fetch: operate } }, { format: "admetos.mcp-definitions/v2", products: [{
+    app: OPERATE.id, url: OPERATE.mcp, transport: "service",
+    tools: await Promise.all(tools.map(async t => ({ name: t.name, digest: await mcpDefinitionDigest(t) }))),
+  }] });
 
 const accounts: Accounts = {
   async catalog() {
     return [OPERATE];
   },
-  async exchange(_token, appId) {
-    return { access_token: await sign({ client_id: "mcp", scope: OPERATE.scopes.join(" "), org: ACME }, appAudience(appId), "usr_ada00001"), scope: OPERATE.scopes.join(" ") };
+  async exchange(_token, appId, _signal, permit) {
+    if (!permit || appId !== OPERATE.id) throw Error("Expected a product permit");
+    const scope = permit.purpose === "list" ? OPERATE.scopes.join(" ") : "context:read";
+    const access_token = await sign({ client_id: "cl_claude", scope, org: ACME, admetos_mcp: permit },
+      appAudience(appId), "usr_ada00001", MCP_CALL_TTL_SECONDS);
+    return { access_token, scope };
   },
   async graphToken() {
     return { access_token: "graph-token" };
@@ -98,7 +119,8 @@ const gateway = createGateway({
   verify: gatewayTokenVerifier({ issuer: ISSUER, jwks }),
   accounts,
   graph,
-  fetch: (async (input: RequestInfo | URL, init?: RequestInit) => operate(new Request(input, init))) as typeof fetch,
+  enterprise: true, routes,
+  fetch: async () => { throw Error("Unexpected public route"); },
   resolve: async () => ["93.184.216.34"],
   policy: memoryPolicy(),
   log: () => undefined,
@@ -107,12 +129,14 @@ const handler = ((input: RequestInfo | URL, init?: RequestInit) => gateway.fetch
 
 describe("the gateway under MCPJam", () => {
   it("passes the MCP check", { timeout: 60_000 }, async () => {
+    const start = completedReads;
     const report = await runMcpCheck({
       name: "admetos-gateway",
       target: { url: `${ORIGIN}/acme`, fetch: handler, token: await personToken(ACME) },
       fixtures: {
         admetos_search: { query: "list tasks" },
         admetos_describe: { name: "operate_list_tasks" },
+        admetos_read: { name: "operate_list_tasks" },
         admetos_object: { urn: TASK },
         admetos_related: { urn: TASK },
         admetos_brief: { urn: TASK },
@@ -123,17 +147,18 @@ describe("the gateway under MCPJam", () => {
       auth: { forbidden: { token: await personToken(GLOBEX), why: "a member of another org" } },
     });
     expect(report.failures, formatMcpCheck(report)).toEqual([]);
+    expect(completedReads - start).toBeGreaterThanOrEqual(1);
   });
 
   it("passes it at /<slug>/all, every federated tool", { timeout: 60_000 }, async () => {
+    const start = completedReads;
     const report = await runMcpCheck({
       name: "admetos-gateway-all",
       target: { url: `${ORIGIN}/acme/all`, fetch: handler, token: await personToken(ACME) },
-      // The gateway passes an app's own annotations through; Operate's read is known from its manifest, so it is named here.
-      readTools: (t) => t.annotations?.readOnlyHint === true || OPERATE.tools!.some((d) => d.effect === "read" && `operate_${d.name}` === t.name),
       fixtures: {
         admetos_search: { query: "list tasks" },
         admetos_describe: { name: "operate_list_tasks" },
+        admetos_read: { name: "operate_list_tasks" },
         admetos_object: { urn: TASK },
         admetos_related: { urn: TASK },
         admetos_brief: { urn: TASK },
@@ -146,6 +171,8 @@ describe("the gateway under MCPJam", () => {
     });
     expect(report.failures, formatMcpCheck(report)).toEqual([]);
     expect(report.tools.map((t) => t.name)).toContain("operate_list_tasks");
+    // Both the read wrapper and the direct tool must reach the product.
+    expect(completedReads - start).toBeGreaterThanOrEqual(2);
   });
 
   // Off unless MCP_EVALS=1 with MCP_EVAL_MODEL and MCP_EVAL_API_KEY: a model, not this file, decides these.

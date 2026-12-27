@@ -1,0 +1,16 @@
+import { discover } from "@admetos/sdk/mcp-wire";
+
+// Part of the protocol, independent of any principal, workspace,
+// permission, directory, product or credential. A local stdio process
+// can answer a disposable server/discover probe using this declaration.
+export const SERVER_INFO = { name: "admetos", title: "Admetos", version: "0.2.0" };
+export const guideCapabilities = { resources: {}, prompts: {} };
+const skillCapabilities = { extensions: { "io.modelcontextprotocol/skills": {} } };
+
+export const INSTRUCTIONS =
+  "Admetos connects every product installed in this workspace. To act in one, find a tool with admetos_search (describe the intent in plain words), check its arguments with admetos_describe, then use admetos_read for a product read or admetos_call for an authorized action. Never switch to admetos_call to work around a refused read. Records in any product are named by URN (urn:admetos:<app>:<kind>:<id>): admetos_object shows one and the link to open it, admetos_related shows what it links to and what links to it, and admetos_brief gives all the workspace knows about it in one answer. admetos_fitness shows an agent's track record, or the workspace's agents ranked by it. A call that needs approval is held and returns an id: check it with admetos_approval in status mode. Use execute mode only when authorized to run that action. A call whose result names a journal id (com.admetos/journal) can be taken back with admetos_undo.";
+
+export function gatewayDiscovery(local = false) {
+  const note = local ? "The local adapter requires browser sign-in for gateway requests. " : "";
+  return { ...discover(note + INSTRUCTIONS), capabilities: { tools: {}, ...guideCapabilities, ...skillCapabilities } };
+}

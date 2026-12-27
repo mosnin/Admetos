@@ -1,5 +1,7 @@
 import {
   buildCompensatingCall,
+  MCP_TOOL_SCOPES_META,
+  mcpScopesMatch,
   canonicalJson,
   changedFields,
   declaredArguments,
@@ -21,6 +23,7 @@ import type { AppUnderTest } from "./index.js";
 
 interface ListedTool {
   name: string;
+  _meta?: Record<string, unknown>;
   annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; openWorldHint?: boolean };
   inputSchema?: { properties?: Record<string, { type?: string | string[] } | boolean> };
 }
@@ -74,7 +77,10 @@ export const POLICY_CHECKS: Check[] = [
       if (typeof tools === "string") return tools;
       const declared = declarations(m);
       const missing = tools.filter((t) => !declared.has(t.name)).map((t) => t.name);
-      return missing.length ? `listed but not in mcp.tools: ${missing.join(", ")}` : null;
+      if (missing.length) return `listed but not in mcp.tools: ${missing.join(", ")}`;
+      if (new Set(tools.map(t => t.name)).size !== tools.length) return "Duplicate MCP tool name";
+      const mismatch = tools.filter(t => !mcpScopesMatch(declared.get(t.name)!, t._meta?.[MCP_TOOL_SCOPES_META]));
+      return mismatch.length ? "Listed scopes differ from the approved contract for " + mismatch.map(t => t.name).join(", ") : null;
     },
   },
   {

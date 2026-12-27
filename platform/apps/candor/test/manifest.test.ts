@@ -8,7 +8,7 @@ import { toolDeclarations } from "../src/tools.js";
 import { DRIVE_SUBSCRIBED_TYPES, EVIDENCE_EVENT_TYPES } from "../src/evidence.js";
 import { M4_EVENT_TYPES, M5_EVENT_TYPES } from "../src/events.js";
 import { COMPANY_OS_SUBSCRIBED_TYPES } from "../src/reviews.js";
-import { manifest, world } from "./harness.js";
+import { ADA, manifest, world } from "./harness.js";
 
 const wrangler = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
 
@@ -48,7 +48,7 @@ describe("the manifest (ADR 0078 decision 1)", () => {
     for (const s of m.events.subscribes) expect(s.endpoint).toBe("https://candor.sh/v1/webhooks/events");
   });
 
-  it("declares exactly the tools the registry holds, and tools/list answers the same", async () => {
+  it("declares the full registry and returns the exact authorized subset for each caller", async () => {
     const m = AppManifest.parse(manifest);
     expect(m.mcp?.url).toBe("https://candor.sh/mcp");
     expect(m.mcp?.tools).toEqual(toolDeclarations());
@@ -73,8 +73,13 @@ describe("the manifest (ADR 0078 decision 1)", () => {
       "disclosure_log_verify",
     ]);
     const w = await world();
-    const listed = (await w.call("POST", "/mcp", await w.agentToken(), { jsonrpc: "2.0", id: 1, method: "tools/list" })).body.result.tools as { name: string }[];
-    expect(listed.map((t) => t.name)).toEqual(m.mcp!.tools.map((t) => t.name));
+    for (const role of ["owner", "admin", "member", "agent"] as const) {
+      const token = role === "agent" ? await w.agentToken() : await w.personToken(ADA, role);
+      const listed = (await w.call("POST", "/mcp", token, { jsonrpc: "2.0", id: 1, method: "tools/list" })).body.result.tools as { name: string }[];
+      const expected = m.mcp!.tools.filter(t => role === "agent" ? t.access?.principals.includes("agent")
+        : t.access?.principals.includes("person") && (!t.access.personRoles || t.access.personRoles.includes(role)));
+      expect(listed.map(t => t.name), role).toEqual(expected.map(t => t.name));
+    }
   });
 
   it("publishes exactly the events Candor emits so far (M3 evidence, M4 access, NDA, disclosure, signal, trust page, anchor, M5 reviews, items, answers), in its own namespace", () => {

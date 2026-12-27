@@ -91,6 +91,31 @@ reach HeldCall HeldCall.cfg NeverSettledExecuted
 reach HeldCall HeldCall.cfg OutcomeNeverFirst
 reach HeldCall HeldCall.cfg NeverReaped
 
+check McpOperation McpOperation.cfg pass
+check McpOperation McpOperation_without_cas.cfg violate:SingleOwner
+check McpOperation McpOperation_without_live.cfg violate:CurrentAtExchange
+check McpOperation McpOperation_without_binding.cfg violate:BoundApproval
+reach McpOperation McpOperation.cfg NeverCompletes
+reach McpOperation McpOperation.cfg NeverQuarantines
+reach McpOperation McpOperation.cfg NoInflightRace
+
+check McpObservation McpObservation.cfg pass
+check McpObservation McpObservation_no_match.cfg violate:EvidenceRequired
+check McpObservation McpObservation_retry_empty.cfg violate:AtMostOnce
+reach McpObservation McpObservation.cfg NoLostReply
+reach McpObservation McpObservation.cfg EmptyMeansNothingHappened
+reach McpObservation McpObservation.cfg AtomicSnapshot
+
+check McpAuthority McpAuthority.cfg pass
+check McpAuthority McpAuthority_split.cfg violate:OneView
+check McpAuthority McpAuthority_no_pin.cfg violate:BothDeclarations
+check McpAuthority McpAuthority_no_registration.cfg violate:BothDeclarations
+check McpAuthority McpAuthority_no_cap.cfg violate:Deadline
+reach McpAuthority McpAuthority.cfg NoWarmGrant
+reach McpAuthority McpAuthority.cfg NoColdGrant
+reach McpAuthority McpAuthority.cfg NoPendingRevocation
+reach McpAuthority McpAuthority.cfg NoExpiredRefusal
+
 check MemberLifecycle MemberLifecycle.cfg pass
 check MemberLifecycle MemberLifecycle_today_safety.cfg pass
 check MemberLifecycle MemberLifecycle_today.cfg violate:NoRegression

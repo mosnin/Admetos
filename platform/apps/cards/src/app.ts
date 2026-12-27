@@ -1,3 +1,5 @@
+import { CARD_TOOLS } from "@admetos/contracts";
+import { productAdapter, productRpc } from "@admetos/sdk/mcp-wire";
 import { Hono, type Context } from "hono";
 import { isAgentToken, type AccessTokenClaims, type AgentTokenClaims } from "@admetos/contracts";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
@@ -6,6 +8,9 @@ import { createLogger, errorFields, setLogFields } from "@admetos/sdk/trace";
 import { handleRpc, type Principal } from "./mcp.js";
 import { WebhookSignatureError } from "./provider.js";
 import { applyProviderEvent, CheckoutBody, readCheckout, sendCheckout, VaultError, type Vault } from "./vault.js";
+
+const mcpAdapter = productAdapter("cards", CARD_TOOLS);
+
 
 const log = createLogger("cards");
 
@@ -17,9 +22,9 @@ const log = createLogger("cards");
 export interface Deps {
   vault: Vault;
   /** An agent token for the vault's audience with `cards:pay` (ADR 0011). Throws if invalid. */
-  verifyAgent(token: string): Promise<AgentTokenClaims>;
+  verifyAgent(token: string, mcpRequest?: Request): Promise<AgentTokenClaims>;
   /** A person's token for the vault's audience with `cards:pay`. Throws if invalid. */
-  verifyPerson(token: string): Promise<AccessTokenClaims>;
+  verifyPerson(token: string, mcpRequest?: Request): Promise<AccessTokenClaims>;
   limiter?: RateLimiter;
   limits?: CardsLimits;
 }
@@ -106,7 +111,7 @@ export function createApp(deps: Deps) {
     }
   }
 
-  async function principalOf(token: string): Promise<Principal | null> {
+  async function principalOf(token: string, mcpRequest: Request): Promise<Principal | null> {
     const parts = token.split(".");
     let payload: { sub?: unknown; org?: { role?: unknown } } = {};
     try {
@@ -117,10 +122,10 @@ export function createApp(deps: Deps) {
     // Read unverified only to pick the verifier; each verifier checks everything again.
     try {
       if (isAgentToken(payload)) {
-        const a = await deps.verifyAgent(token);
+        const a = await deps.verifyAgent(token, mcpRequest);
         return { kind: "agent", orgId: a.org.id, agentId: a.agent.id };
       }
-      const p = await deps.verifyPerson(token);
+      const p = await deps.verifyPerson(token, mcpRequest);
       // A person in the workspace; an app's machine token is neither.
       if (!["owner", "admin", "member"].includes(p.org.role)) return null;
       return { kind: "person", orgId: p.org.id, userId: p.sub, role: p.org.role };
@@ -149,7 +154,7 @@ export function createApp(deps: Deps) {
 
   app.post("/mcp", async (c) => {
     const token = /^Bearer (.+)$/.exec(c.req.header("authorization") ?? "")?.[1];
-    const who = token ? await principalOf(token) : null;
+    const who = token ? await principalOf(token, c.req.raw) : null;
     if (!who) {
       const limited = await byAddress(c, "unauthenticated");
       if (limited) return limited;
@@ -168,10 +173,7 @@ export function createApp(deps: Deps) {
       return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
     }
     if (Array.isArray(msg)) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Batches are not supported" } }, 400);
-    const reply = await handleRpc(deps.vault, who, msg);
-    if (!reply) return c.body(null, 202);
-    c.header("cache-control", "no-store");
-    return c.json(reply);
+    return productRpc(c.req.raw, msg, mcpAdapter, deps.vault.db, () => handleRpc(deps.vault, who, msg));
   });
 
   app.get("/mcp", (c) => c.body(null, 405, { allow: "POST" }));

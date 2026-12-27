@@ -39,6 +39,7 @@ export interface RetentionOptions {
 
 export interface RetentionResult {
   verifications: number;
+  mcpAuthorizations: number;
   sessions: number;
   rateLimits: number;
   outbox: number;
@@ -74,6 +75,10 @@ export async function runRetention(db: Adapter, security: Security, opts: Retent
 
   const verifications = (await deleteSome(db, "verification", expired, batch)).length;
 
+  const mcpAuthorizations = Number((await sql`delete from "mcpOAuthGrant" where rowid in (
+    select rowid from "mcpOAuthGrant" where "expiresAt" <= ${Math.floor(now / 1000)}
+    order by "expiresAt" limit ${batch})`.execute(security.db)).numAffectedRows ?? 0);
+
   // Expired sessions: their apps saw them end when they expired, so no back-channel logout here.
   const sessionIds = await deleteSome(db, "session", expired, batch);
   if (sessionIds.length) await db.deleteMany({ model: "oauthSessionClient", where: [{ field: "sessionId", operator: "in", value: sessionIds }] });
@@ -90,7 +95,7 @@ export async function runRetention(db: Adapter, security: Security, opts: Retent
   const workspaces = await deleteOrphanWorkspaces(db, security, now, batch);
   const signingKeys = await pruneRetiredKeys(db, now);
   const retirements = await pruneRetirements(security, now);
-  return { verifications, sessions: sessionIds.length, rateLimits, outbox, audit, workspaces, signingKeys, retirements };
+  return { verifications, mcpAuthorizations, sessions: sessionIds.length, rateLimits, outbox, audit, workspaces, signingKeys, retirements };
 }
 
 /**

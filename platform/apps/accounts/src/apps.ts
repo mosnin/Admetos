@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ObjectDeclaration, ToolPolicyDeclaration } from "@admetos/contracts";
+import { MCP_STATELESS_VERSION, ObjectDeclaration, ToolPolicyDeclaration } from "@admetos/contracts";
 
 /** The access-token audience (RFC 8707 resource) of an app, by manifest id. */
 export function appAudience(appId: string): string {
@@ -15,6 +15,7 @@ export const AppMetadata = z.object({
   agentScopes: z.array(z.string()).optional(),
   /** The manifest's `mcp.url`: where the org's MCP gateway reaches the app's tools (mcp.ts, ADR 0012). */
   mcpUrl: z.string().url().optional(),
+  mcpProtocolVersion: z.literal(MCP_STATELESS_VERSION).optional(),
   /** The manifest's `mcp.tools`: what each tool does, for the policy plane (ADR 0025). The gateway reads it from the catalog. */
   mcpTools: z.array(ToolPolicyDeclaration).optional(),
   /** The manifest's `objects`: the app's nouns in the shared model, and where each opens (resolve.ts). */
@@ -26,6 +27,8 @@ export const AppMetadata = z.object({
 });
 export type AppMetadata = z.infer<typeof AppMetadata>;
 
+const registeredApp = z.object({ admetos: AppMetadata });
+
 /** Read the app metadata stored on an oauthClient row (JSON text or object). */
 export function clientAppMetadata(raw: unknown): AppMetadata | undefined {
   let value = raw;
@@ -36,6 +39,6 @@ export function clientAppMetadata(raw: unknown): AppMetadata | undefined {
       return undefined;
     }
   }
-  const parsed = z.object({ admetos: AppMetadata }).safeParse(value);
+  const parsed = registeredApp.safeParse(value);
   return parsed.success ? parsed.data.admetos : undefined;
 }

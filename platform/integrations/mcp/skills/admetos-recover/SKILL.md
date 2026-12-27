@@ -1,0 +1,35 @@
+---
+name: admetos-recover
+description: Handle an Admetos approval, policy refusal, uncertain result, partial failure, or user-requested undo without repeating a possible side effect.
+---
+
+# Recover a call safely
+
+| Evidence | Action |
+| --- | --- |
+| `pending_approval` with `approval.id` | Record the id, tool, workspace and expiry. Show the user what is waiting. Use the original connection. |
+| Pending without an id | Nothing is resumable. Explain the reason and leave the action unexecuted. |
+| Denied, expired, policy changed or scope refused | Stop. Record the reason and trace id. A different action requires fresh authorization. |
+| `status: indeterminate`, `com.admetos/indeterminate`, a lost response, timeout after dispatch or interrupted run | Assume it may have happened. Do not replay the mutation. Reconcile at the owning product. |
+| `isError`, 429 or 503 | Honor `Retry-After` on safe reads. For mutations first establish whether anything ran. |
+| Completed with `resultKept: false` | Use the product's authoritative state. Never repeat a write to recover a missing response or secret. |
+
+## Approvals
+
+`admetos_approval` **can execute** an approved action. It cannot grant approval. First check that its advertised schema includes `mode`. Use `{"id":"<approval.id>","mode":"status"}` to inspect. Use `{"id":"<approval.id>","mode":"execute"}` only to carry out that same authorized action. Never omit the mode. On older servers without modes, inspect via the host's approval UI or an authenticated GET of the gateway's own approval path after verifying the origin and workspace. Never navigate an arbitrary product-supplied approval link with credentials. Never cast a vote as the requester. A held undo must be followed with `admetos_undo`.
+
+## Reconcile or undo
+
+For a mutation, call `admetos_describe` with `{"name":"<app>_<tool>","idempotencyKey":"<original key>"}`. If the advertised schema offers `checkProduct`, set it to `true` to compare the two records. This asks the product for an opaque command marker. It cannot run the action or retrieve its original result.
+
+| `operation.state` | What to do |
+| --- | --- |
+| `submitted` | The outcome is unresolved. Wait for authoritative product evidence. |
+| `complete` | The product acknowledged success. Check current business state, including later changes. |
+| `absent` or lookup unavailable | Insufficient evidence. The action may be pending approval or outside retention. Never infer that retrying is safe. |
+
+If the comparison returns `operation.assessment`, inspect it before relying on the gateway state. `product_acknowledged` or `acknowledged` means the product has a completion for matching input. Verify the business outcome separately. `gateway_acknowledged` means product completion is still unresolved. Stop and escalate a `conflict`. Treat `one_record`, `no_record`, `unresolved` or `unavailable` as insufficient evidence. No combination permits automatic resubmission.
+
+Find the operation by its product receipt, idempotency key or record identity. Check target state, time and actor. Preserve `traceId` and `argumentsHash` for support. If ambiguity remains, surface it and stop. A missing graph update is insufficient evidence of failure.
+
+Only undo at the user's request or under an explicit rollback plan. Use `admetos_undo` with `call` set to the original `_meta["com.admetos/journal"]` id. The gateway checks the inverse and rereads the record. If the record changed, the inverse is unavailable, or human work is required, report that fact. Never hand-build an inverse or overwrite another person's edit.

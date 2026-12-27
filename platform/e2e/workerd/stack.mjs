@@ -1,0 +1,205 @@
+// An isolated, multi-Worker rehearsal of the actual Wrangler dry-run bundles.
+// No deployed namespaces, hosted dependencies, persistent state or dev vars.
+import { observations } from "./observations.mjs";
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { convertV4MiniflareOptions, Miniflare, Request, Response, Log, LogLevel } from "miniflare";
+import { unstable_readConfig as readConfig, unstable_splitSqlQuery as split } from "wrangler";
+
+export const apps = ["mcp", "accounts", "events", "billing", "candor", "cards",
+  "collab", "connections", "drive", "messaging", "research"];
+
+const dir = name => fileURLToPath(new URL("../../apps/" + name + "/", import.meta.url));
+const worker = name => "admetos-" + name;
+const pairs = (rows, make) => Object.fromEntries((rows ?? []).map(make));
+
+// Miniflare's D1 supports batch, not full migration scripts with multiline
+// triggers via exec(). Use Wrangler's own SQL splitter.
+async function migrate(db, directory) {
+  const files = readdirSync(directory).filter(file => file.endsWith(".sql")).sort();
+  assert(files.length > 0);
+  for (const file of files) {
+    const statements = split(readFileSync(resolve(directory, file), "utf8")).filter(sql => sql.trim());
+    if (statements.length) await db.batch(statements.map(sql => db.prepare(sql)));
+  }
+}
+
+// Copy only the in-memory synthetic Accounts fixture into a new local D1.
+// The ephemeral test issuer, keys and app clients live only for this test.
+async function seed(db, source) {
+  assert(source.memory && source.name === ":memory:");
+  const statements = [db.prepare("PRAGMA defer_foreign_keys = ON")];
+  const ident = name => '"' + name.replaceAll('"', '""') + '"';
+  const tables = source.prepare("select name from sqlite_schema where type = 'table' and name not like 'sqlite_%'").all();
+  for (const { name } of tables) {
+    const table = ident(name);
+    for (const row of source.prepare("select * from " + table).all()) {
+      const cols = Object.keys(row);
+      const insert = `insert into ${table} (${cols.map(ident)}) values (${cols.map(() => "?")})`;
+      statements.push(db.prepare(insert).bind(...Object.values(row)));
+    }
+  }
+  await db.batch(statements);
+  assert.deepEqual((await db.prepare("PRAGMA foreign_key_check").all()).results, []);
+}
+
+export async function start({ bundles, sqlite, issuer, gateway, decide, compare }) {
+  const databases = new Map();
+  const unexpected = [];
+  const reject = () => {
+    unexpected.push("Unmapped outbound request");
+    return new Response(null, { status: 503 });
+  };
+  const policy = async req => {
+    if (req.method !== "POST" || req.url !== "https://govern.sh/api/v2/enforce") return reject();
+    const token = req.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
+    if (!token) return new Response(null, { status: 401 });
+    const body = await decide(token, await req.json());
+    return body ? Response.json(body) : new Response(null, { status: 503 });
+  };
+  // Permit only the fixture issuer's public JWKS. A service binding keeps
+  // verification inside workerd even when a product uses standard fetch.
+  const relay = {
+    name: "jwks-relay", compatibilityDate: "2026-12-01", modules: true,
+    serviceBindings: { ISSUER: worker("accounts"), UNMAPPED: reject },
+    outboundService: reject,
+    script: `export default { fetch(req, env) {
+      if (req.method === "GET" && req.url === "https://accounts.admetos.org/.well-known/jwks.json")
+        return env.ISSUER.fetch(req);
+      return env.UNMAPPED.fetch(req);
+    } };`,
+  };
+  // A recorded shape, no hosted account. Only the Connections Worker can
+  // resolve this synthetic origin. No tool execution API is emulated.
+  const schemas = async req => {
+    const url = new URL(req.url);
+    if (req.method !== "GET" || url.origin !== "https://provider.example.invalid" ||
+        url.pathname !== "/tools" || url.searchParams.get("toolkit_slug") !== "linear") return reject();
+    return Response.json({ items: [{
+      slug: "LINEAR_LIST_LINEAR_ISSUES", input_parameters: { type: "object", properties: {} },
+    }] });
+  };
+  const connections = {
+    ...relay, name: "fixture-connection-relay",
+    serviceBindings: { ...relay.serviceBindings, SCHEMAS: schemas },
+    script: `export default { fetch(req, env) {
+      if (req.method === "GET" && req.url === "https://accounts.admetos.org/.well-known/jwks.json")
+        return env.ISSUER.fetch(req);
+      return env.SCHEMAS.fetch(req);
+    } };`,
+  };
+  const fixtures = {
+    accounts: issuer, mcp: gateway,
+    connections: { COMPOSIO_API_KEY: "fixture-only", COMPOSIO_BASE_URL: "https://provider.example.invalid" },
+    cards: { CARDS_ALLOW_FAKE: "1" },
+    drive: { DRIVE_URL_SECRET: randomBytes(32).toString("base64url") },
+  };
+  const workers = apps.map(app => {
+    const root = dir(app);
+    const cfg = readConfig({ config: resolve(root, "wrangler.toml") });
+    assert.equal(cfg.name, worker(app));
+    assert.equal(cfg.d1_databases.length, 1);
+    const [db] = cfg.d1_databases;
+    databases.set(app, { name: db.binding, directory: resolve(root, db.migrations_dir ?? "migrations") });
+    const bundle = resolve(bundles, app);
+    const entries = readdirSync(bundle).filter(s => s.endsWith(".js"));
+    assert.equal(entries.length, 1);
+    return {
+      routes: app === "accounts" || app === "mcp" ? [app + ".admetos.org/*"] : [],
+      name: cfg.name, compatibilityDate: cfg.compatibility_date, compatibilityFlags: cfg.compatibility_flags,
+      modules: true, modulesRoot: bundle, scriptPath: resolve(bundle, entries[0]),
+      bindings: { ...cfg.vars, ...fixtures[app] },
+      serviceBindings: pairs(cfg.services, s => [s.binding, { name: s.service, entrypoint: s.entrypoint }]),
+      d1Databases: { [db.binding]: "local-" + app },
+      r2Buckets: pairs(cfg.r2_buckets, b => [b.binding, "local-" + b.binding]),
+      durableObjects: pairs(cfg.durable_objects?.bindings, d => [d.name, { className: d.class_name, useSQLite: true }]),
+      outboundService: app === "mcp" ? policy : app === "accounts" ? reject :
+        app === "connections" ? connections.name : relay.name,
+    };
+  });
+  // A separate Worker runs the same bundle with independent process-local
+  // state. Use the first Worker's DO namespaces, just like two isolates
+  // handling one operation. Each has its own client and metadata caches.
+  const mcp = workers.find(w => w.name === worker("mcp"));
+  const replica = {
+    ...mcp, name: "gateway-replica", routes: [],
+    durableObjects: pairs(Object.entries(mcp.durableObjects),
+      ([key, config]) => [key, { ...config, scriptName: mcp.name }]),
+  };
+  // Optional isolated A/B. Both issuer instances have the same compiled
+  // code, configuration and D1 database. Only the key check setting differs.
+  const accounts = workers.find(w => w.name === worker("accounts"));
+  const flag = compare === "public" ? "MCP_PUBLIC_RECHECK" : "MCP_KEY_RECHECK";
+  const versions = compare ? ["read", "compare"].map(mode => ({
+    ...accounts, name: "key-issuer-" + mode, routes: [],
+    bindings: { ...accounts.bindings, [flag]: mode },
+  })) : [];
+  // Dispatch through the actual private entrypoint, never an HTTP
+  // lookalike. The test bridge has no route, credentials or outbound net.
+  const checks = compare === "public" ? versions.map(v => ({
+    name: "binding-" + v.name, compatibilityDate: "2026-12-01", modules: true,
+    serviceBindings: { LOCAL: { name: v.name, entrypoint: "McpIssuer" } },
+    outboundService: reject,
+    script: "export default { fetch(req, env) { return env.LOCAL.fetch(req) } }",
+  })) : [];
+  const observer = observations();
+  const mf = new Miniflare(convertV4MiniflareOptions({
+    host: "127.0.0.1", port: 0, log: new Log(LogLevel.ERROR),
+    handleStructuredLogs: observer.capture,
+    workers: [...workers, replica, relay, connections, ...versions, ...checks],
+  }));
+  const db = name => mf.getD1Database(databases.get(name).name, worker(name));
+  try {
+    await mf.ready;
+    for (const [name, d] of databases) await migrate(await db(name), d.directory);
+    await seed(await db("accounts"), sqlite);
+    return {
+      db, unexpected, health: observer.health, dispose: () => mf.dispose(),
+      keyIssuer: async mode => {
+        const version = versions.find(w => w.name === "key-issuer-" + mode);
+        if (!version) throw Error("Key comparison requires its own local fixture");
+        const service = await mf.getWorker(version.name);
+        return async (input, options) => {
+          const req = new Request(input, options);
+          assert.equal(req.url, "https://accounts.admetos.org/oauth2/token");
+          assert.equal(req.method, "POST");
+          return service.fetch(req);
+        };
+      },
+      privateIssuer: async mode => {
+        const version = checks.find(w => w.name === "binding-key-issuer-" + mode);
+        if (!version) throw Error("Issuer comparison requires its own local fixture");
+        const service = await mf.getWorker(version.name);
+        return async (input, options) => {
+          const req = new Request(input, options);
+          const url = new URL(req.url);
+          assert.equal(url.origin, "https://accounts.admetos.org");
+          assert((req.method === "GET" && url.pathname === "/mcp/apps") ||
+            (req.method === "POST" && url.pathname === "/oauth2/token"));
+          return service.fetch(req);
+        };
+      },
+      replica: async (input, options) => {
+        const req = new Request(input, options);
+        assert.equal(new URL(req.url).origin, "https://mcp.admetos.org");
+        assert(!req.headers.has("origin"));
+        observer.request();
+        return (await mf.getWorker(replica.name)).fetch(req);
+      },
+      // Public HTTP uses dispatchFetch. The getWorker RPC proxy implements
+      // its own Origin rules, unrelated to a browser submitting this form.
+      send: (name, url, options) => {
+        assert(["accounts", "mcp"].includes(name));
+        assert.equal(new URL(url).origin, "https://" + name + ".admetos.org");
+        if (name === "mcp") observer.request();
+        return mf.dispatchFetch(url, { ...options, redirect: "manual" });
+      },
+    };
+  } catch (error) {
+    await mf.dispose();
+    throw error;
+  }
+}

@@ -1,3 +1,4 @@
+import { pruneMcpCommands } from "@admetos/sdk/mcp";
 import { ADMETOS_ISSUER, MESSAGING_APP, MESSAGING_AUDIENCE, type MessagingProvider } from "@admetos/contracts";
 import { admetosVerifier, appAudience, verifyAgentToken } from "@admetos/sdk/auth";
 import { flushSpans, tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans";
@@ -221,8 +222,8 @@ const handle = withTrace("messaging", async (request: Request, env: Env, ctx: Ex
     defer: (work) => ctx.waitUntil(work),
     limiter: limiterFor(env),
     verify: (t) => v.service.verifyAccessToken(t),
-    verifyPerson: (t) => v.person.verifyAccessToken(t),
-    verifyAgent: (t) => verifyAgentToken(t, { issuer: v.issuer, audience: appAudience(MESSAGING_APP) }),
+    verifyPerson: (t, mcpRequest) => v.person.verifyAccessToken(t, [], mcpRequest),
+    verifyAgent: (t, mcpRequest) => verifyAgentToken(t, { mcpRequest, issuer: v.issuer, audience: appAudience(MESSAGING_APP) }),
     manifest: messagingManifest(env.PUBLIC_URL),
   });
   return app.fetch(request, env, ctx);
@@ -233,6 +234,8 @@ function scheduled(env: Env): Promise<void> {
   return inTrace(
     "messaging",
     async () => {
+      // One indexed batch. Maintenance failure must not block domain work.
+      await pruneMcpCommands(env.DB).catch(() => log.warn("MCP command cleanup failed", { event: "mcp.retention_failed" }));
       const { core } = await coreFor(env);
       const deferred = await deliverDeferred(core);
       const { expired } = await upkeep(core);

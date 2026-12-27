@@ -4,6 +4,8 @@ One wallet per workspace (ADR 0017; reconciliation, resolutions and reversals, A
 wallet here instead of keeping a balance of its own. A Cloudflare Worker with
 D1 and a one-minute cron. Spec: [`../../docs/specs/billing.md`](../../docs/specs/billing.md).
 
+The [MCP handler](src/mcp.ts) exposes workspace totals to owners and admins with `billing:summary` through the [global gateway](../../docs/mcp.md). No wallet mutation is available over that interface.
+
 - Money is integer micro-dollars; products meter in credits of $0.001.
 - The ledger is append-only. Named CHECK constraints refuse any write that
   would overdraw the wallet or exceed a budget, so racing requests cannot overspend.

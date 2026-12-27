@@ -1,3 +1,6 @@
+import { ToolPolicyDeclaration } from "@admetos/contracts";
+import manifest from "../admetos-app.json";
+import { productAdapter, productRpc } from "@admetos/sdk/mcp-wire";
 import { Hono, type Context } from "hono";
 import { hasScope, type ResearchScope } from "@admetos/contracts";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
@@ -7,6 +10,9 @@ import { handleMcp, TOOLS } from "./mcp.js";
 import { DEFAULT_RESEARCH_LIMITS, type ResearchLimitClass, type ResearchLimits } from "./limits.js";
 import { createService, type Caller, type Outcome, type ServiceDeps } from "./service.js";
 import { verifyStandardWebhook } from "./webhook.js";
+
+const mcpAdapter = productAdapter("research", manifest.mcp.tools.map(t => ToolPolicyDeclaration.parse(t)));
+
 
 const log = createLogger("research");
 
@@ -24,7 +30,7 @@ export interface Principal {
 
 export interface Deps extends Omit<ServiceDeps, "now"> {
   /** Verifies a bearer token at the research audience or research's app audience. Throws when invalid. */
-  verify(token: string): Promise<Principal>;
+  verify(token: string, mcpRequest?: Request): Promise<Principal>;
   /** Parallel's webhook signing secret; null refuses every webhook. */
   webhookSecret: string | null;
   limiter?: RateLimiter;
@@ -100,7 +106,7 @@ export function createApp(deps: Deps) {
     const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
     if (!token) return (await byAddress(c, "unauthenticated")) ?? c.json({ error: "unauthorized", message: "a bearer token is required" }, 401);
     try {
-      return await deps.verify(token);
+      return await deps.verify(token, c.req.path === "/mcp" ? c.req.raw : undefined);
     } catch {
       return (await byAddress(c, "unauthenticated")) ?? c.json({ error: "unauthorized", message: "the token is not valid here" }, 401);
     }
@@ -178,8 +184,7 @@ export function createApp(deps: Deps) {
     const cls: ResearchLimitClass = msg.method === "tools/call" && typeof msg.params?.name === "string" ? (TOOL_CLASS[msg.params.name] ?? "read") : "read";
     const limited = await byPrincipal(c, p, cls);
     if (limited) return limited;
-    const out = await handleMcp(service, callerOf(p), msg);
-    return out ? c.json(out) : c.body(null, 202);
+    return productRpc(c.req.raw, msg, mcpAdapter, deps.db, () => handleMcp(service, callerOf(p), msg));
   });
   app.get("/mcp", (c) => c.json({ error: "method_not_allowed", message: "POST JSON-RPC to this endpoint" }, 405));
 

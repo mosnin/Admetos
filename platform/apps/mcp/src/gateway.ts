@@ -1,9 +1,38 @@
-import { decodeJwt, type JWTVerifyGetKey } from "jose";
+import { ProofStoreUnavailable, verifyPresentation, type Presentation, type ProofStore } from "./proofs.js";
+import { modelOnly, offersView, searchResource, type SearchView } from "./search-view.js";
+import { guideReply } from "./guidance.js";
+import { gatewayDiscovery, guideCapabilities, INSTRUCTIONS, SERVER_INFO } from "./handshake.js";
+import type { ProductRoutes } from "./routes.js";
+import { IDEMPOTENCY_KEY, NATIVE_OPERATION_KEY, OPERATION_DAYS, operationId, type Operations } from "./operations.js";
+import { decodeJwt, jwtVerify, type JWTVerifyGetKey } from "jose";
 import {
-  CLIENT_TOOL_NAME,
+  mcpMount, mcpGatewayAudience, AccessTokenClaims,
+  mcpPermit,
+  isMcpRead, admitsTool, currentMcpProduct, type McpBrowseApp,
+  MCP_COMMAND_STATUS,
+  McpCommandEvidence,
+  mcpOperationFromReference,
+  mcpOperationReference,
+  mcpStatusPermit,
+  mcpGraphPermit, MCP_GRAPH_CURSOR_MAX, type McpGraphRead, type McpGraphPermit,
+  compareMcpCommands,
+  type McpCommandComparison,
+  mcpDigest,
+  mcpScopesMatch,
+  MCP_TOOL_SCOPES_META,
+  MCP_SEARCH_WINDOWS_META, MCP_SEARCH_DETAIL_LIMIT,
+  MCP_RECEIPT_META,
+  ACCEPT_CREDENTIAL_META,
+  RETURNS_CREDENTIAL_META,
+  type McpPermit,
+  nativeMcpName,
+  resolveMcpName,
   MCP_CORS_EXPOSED_HEADERS,
   MCP_CORS_REQUEST_HEADERS,
   MCP_PROTOCOL_VERSIONS,
+  MCP_CATALOG_PAGE_SIZE,
+  MCP_DISCOVERY_WIDTH,
+  MCP_STATELESS_VERSION,
   isMcpAccessKey,
   acceptableOrigin,
   ApprovalHandle,
@@ -27,7 +56,7 @@ import {
   toolOutput,
   INDETERMINATE_META,
   type IndeterminateCall,
-  type PolicyEffect,
+  PolicyEffect,
   MAX_HELD_ARGUMENTS_BYTES,
   MAX_HELD_RESULT_BYTES,
   approvalSatisfied,
@@ -36,12 +65,14 @@ import {
   type ApprovalObligation,
   type ApprovalState,
   MCP_AUDIENCE,
+  MCP_ACCESS_KEY_CLIENT,
+  MCP_DPOP_ALGORITHMS,
   MCP_CLIENT_SCOPES,
-  MCP_TOOL_SCOPES_META,
   MemberRole,
   ObjectUrn,
   knownSecrets,
   returnsCredential,
+  scrubToolOutput,
   scrubJson,
   scrubText,
   PENDING_APPROVAL_META,
@@ -64,12 +95,17 @@ import {
   UNTRUSTED_INPUT_META,
   UNTRUSTED_OUTPUT_META,
 } from "@admetos/contracts";
-import { TokenRequestError, admetosVerifier, verifyAgentToken } from "@admetos/sdk/auth";
+import { TokenRequestError, issuerKeys, verifyAgentToken } from "@admetos/sdk/auth";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { memoryLimiter, tierFor, type RateDecision, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { guardedFetch, workersConnect, type PinnedFetch, type Resolver } from "@admetos/sdk/ssrf";
+import { toolRequirements, searchDetails } from "./tool-details.js";
+import { accessible, credentialListingKey, credentialMetadata, type MetadataCache, DISCOVERY_BUDGET, listingCache, loadListing, parallelMap, present, weight, withDeadline, type ListingCounts, type Tool } from "./catalog.js";
+import { protocol, statelessParams, modernResult, type RpcMessage } from "@admetos/sdk/mcp-wire";
+import { MAX_REQUEST_BYTES, argumentNamesMatch, readJson, record, TooLarge, TooDeep } from "@admetos/sdk/mcp-wire";
 import { DownstreamError, RpcError, openSession, type DownstreamSession } from "./downstream.js";
-import { rank, summary, type IndexedTool } from "./search.js";
+import { decodePosition, nativePage, type ListPosition } from "./native-page.js";
+import { searchPage, summary, words, type Anchor, type IndexedTool } from "./search.js";
 import { DEFAULT_GATEWAY_LIMITS, addressBucket, type GatewayLimitClass, type GatewayLimits } from "./limits.js";
 import { PolicyUnavailable, argumentsHash, decisionCache, toolAction, type PolicyDecisionPoint } from "./policy.js";
 import type { ApprovalAuthority } from "./govern.js";
@@ -78,25 +114,25 @@ import { compensatedEvent, type CallEvents } from "./bus.js";
 import { JOURNAL_ID, JOURNAL_RETENTION_DAYS, MAX_JOURNAL_CALL_BYTES, type Journal, type JournalEntry, type ManualReason } from "./journal.js";
 import { callFacts, type AutonomyMeters, type MeteredCall } from "./autonomy.js";
 import type { DecisionLog } from "./decisions.js";
+import { eventFields } from "./telemetry.js";
 import { currentTrace, setSpanAttributes, startTrace } from "@admetos/sdk/trace";
 import { memoryTaintLabels, taintKey, type TaintLabels } from "./taint.js";
 import { BRIEF_DEPTH, BRIEF_NODES, assembleBrief, type GraphNeighbourhood, type GraphNodeView } from "./brief.js";
 import { FITNESS_LIST_DEFAULT, FITNESS_LIST_MAX, fitnessRow, type FitnessEntryView } from "./fitness.js";
 
 /** The shape of an idempotency key a caller may pass on (the wallet's `IdempotencyKey`, which an effect key fits). */
-const IDEMPOTENCY_KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
 
 /**
  * The org gateway (ADR 0012, specs/mcp-gateway.md): one Streamable HTTP MCP
  * address per org, `<origin>/<org slug>`, protected by Accounts, federating
  * the tools of the org's installed apps under `<app>_<tool>`.
  *
- * Stateless JSON-RPC: initialize, ping, tools/list, tools/call. Each request
+ * Stateless JSON-RPC: server/discover, tools/list, tools/call and legacy initialize/ping. Each request
  * is authorized from its bearer token alone. The caller's token goes to
  * Accounts (its issuer) and nowhere else; each app gets a token exchanged for
  * its own audience, and the event bus a read-only graph token.
  *
- * Two modes, one token. At `/<slug>` a client sees five tools that work with
+ * Two modes, one token. At `/<slug>` a client sees ten tools that work with
  * every product: find a tool by intent, describe it, call it, and open or
  * follow any record by URN. Hundreds of federated tools in one list is more
  * than any model chooses well from. At `/<slug>/all` a client sees every
@@ -110,9 +146,6 @@ const IDEMPOTENCY_KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
  */
 
 export const PROTOCOL_VERSIONS = MCP_PROTOCOL_VERSIONS;
-const SERVER_INFO = { name: "admetos", title: "Admetos", version: "0.1.0" };
-const TOOL_NAME = /^[A-Za-z0-9_.-]{1,128}$/;
-const MAX_TOOL_PAGES = 10;
 
 /** Who called, from a verified gateway token. */
 export interface Caller {
@@ -122,6 +155,8 @@ export interface Caller {
   scope: string;
   /** Who the token says acts for whom: the MCP client a person signed in through, and any `act` hops. */
   delegation?: DelegationHop[];
+  /** Verified identity of the connection, never the key or bearer itself. */
+  connection?: { client: string; keyId?: string };
 }
 
 /** An installed app the caller may reach (Accounts' `GET /mcp/apps`). */
@@ -129,17 +164,30 @@ export interface CatalogApp {
   id: string;
   name: string;
   mcp: string;
+  protocolVersion?: typeof MCP_STATELESS_VERSION;
   scopes: string[];
   /** What the installed manifest declares each tool does (ADR 0025). A tool not listed is undeclared. */
   tools?: ToolPolicyDeclaration[];
+  /** With any custom boundary, tools is the exact set that may be served. */
+  restricted?: true;
+  [CACHE_KEY]?: string;
 }
 
 /** Accounts, as the gateway uses it. Every call presents the caller's token to its issuer only. */
+export type ProductToken = { access_token: string; scope: string; expires_in?: number };
+type DiscoveryIssuer = (app: CatalogApp) => Promise<ProductToken>;
+
+/** From the verified gateway principal. Only the bearer selects an Accounts workspace. */
+export type CatalogWorkspace = Pick<OrgClaim, "id" | "slug">;
+
 export interface Accounts {
-  catalog(callerToken: string, signal: AbortSignal): Promise<CatalogApp[]>;
-  exchange(callerToken: string, appId: string, signal: AbortSignal): Promise<{ access_token: string; scope: string; expires_in?: number }>;
+  exchangeDiscovery?(callerToken: string, apps: CatalogApp[], signal: AbortSignal): Promise<Map<string, ProductToken>>;
+  catalog(callerToken: string, signal: AbortSignal, only: string | undefined, workspace: CatalogWorkspace): Promise<CatalogApp[]>;
+  catalogPage?(callerToken: string, signal: AbortSignal, after: string | undefined, effect: PolicyEffect | undefined, workspace: CatalogWorkspace): Promise<{ apps: CatalogApp[]; next?: string }>;
+  browsePage?(callerToken: string, signal: AbortSignal, after: string | undefined, workspace: CatalogWorkspace): Promise<{ apps: McpBrowseApp[]; next?: string }>;
+  exchange(callerToken: string, appId: string, signal: AbortSignal, permit?: McpPermit, product?: CatalogApp): Promise<ProductToken>;
   /** A read-only token for the caller's org's shared graph at the event bus. Refused when the caller lacks `events:read`. */
-  graphToken(callerToken: string, signal: AbortSignal): Promise<{ access_token: string }>;
+  graphToken(callerToken: string, signal: AbortSignal, permit: McpGraphPermit): Promise<{ access_token: string }>;
   /**
    * A gateway token for a person's MCP access key (ADR 0059), asked on every
    * request that presents one. Without it, keys are refused.
@@ -188,7 +236,9 @@ export interface GatewayDeps {
   origin: string;
   issuer: string;
   /** Verify a gateway token; throw if it is not one. */
-  verify(token: string): Promise<Caller>;
+  verify(token: string, presentation?: Presentation): Promise<Caller>;
+  /** A shared, single-use replay store. Omit to refuse proof-bound credentials. */
+  proofs?: ProofStore | undefined;
   accounts: Accounts;
   /** The shared graph. Without it `admetos_object` and `admetos_related` answer that it is unavailable. */
   graph?: Graph;
@@ -203,6 +253,8 @@ export interface GatewayDeps {
   resolve: Resolver;
   /** Connects to the address just checked. Defaults to `workersConnect(fetch)`, which cannot pin (ADR 0028). */
   connect?: PinnedFetch;
+  /** Deployment-approved exact service and public destinations. */
+  routes?: ProductRoutes;
   /**
    * The policy decision point every federated call is put to before it is
    * forwarded (ADR 0025). Without one, every call is refused.
@@ -229,10 +281,22 @@ export interface GatewayDeps {
   newHandle?: () => string;
   /** How long a held call waits for approval. Defaults to `HELD_CALL_TTL_SECONDS` (24 hours). */
   heldCallTtlSeconds?: number;
+  /** Production: live policy on every action and a required rate limiter. */
+  enterprise?: boolean;
+  /** A request without Origin is still authenticated as usual. Enterprise
+   * defaults to no browser access until exact HTTPS origins are enabled. */
+  browserOrigins?: ReadonlySet<string>;
+  /** Optional static viewer for clients that render MCP Apps. */
+  searchView?: SearchView;
+  /** The enterprise write gate. A missing store never admits a mutation. */
+  operations?: Operations;
   /** Deadlines in ms. */
   timeouts?: { accounts?: number; list?: number; call?: number; graph?: number; policy?: number; approvals?: number };
   /** How long a tool list is reused, per org, caller, app and scopes. Tool results are never cached. */
   listCacheMs?: number;
+  /** Only an explicitly configured, stateless enterprise route can
+   * coalesce metadata across independent exchanges of one access key. */
+  metadataCache?: MetadataCache;
   /**
    * How long an open session with an app, and the downstream token it was
    * opened with, is reused for the same caller token (ADR 0049). Never longer
@@ -284,48 +348,98 @@ export const POLICY_UNAVAILABLE = -32031;
 /** Seconds a client is asked to wait when the limiter cannot answer for an unauthenticated request. */
 const LIMITER_DOWN_RETRY_SECONDS = 5;
 
+// Verified facts live only as long as this request's caller. A caller
+// constructed by a compatibility adapter cannot opt itself into sharing.
+const redeemedKeys = new WeakMap<Caller, Record<string, unknown>>();
+const proved = new WeakSet<Caller>();
+
 /** Verify a gateway token: a person's (role owner, admin or member) or an agent's, with `MCP_AUDIENCE`. */
-export function gatewayTokenVerifier(opts: { issuer: string; jwks?: JWTVerifyGetKey }): (token: string) => Promise<Caller> {
-  const people = admetosVerifier({ issuer: opts.issuer, audience: MCP_AUDIENCE, ...(opts.jwks ? { jwks: opts.jwks } : {}) });
-  return async (token) => {
+export function gatewayTokenVerifier(opts: { issuer: string; jwks?: JWTVerifyGetKey }): GatewayDeps["verify"] {
+  const jwks = opts.jwks ?? issuerKeys(opts.issuer);
+  return async (token, presentation) => {
     let unverified: Record<string, unknown>;
     try {
       unverified = decodeJwt(token) as Record<string, unknown>;
     } catch {
       throw new Error("not a JWT");
     }
+    if (!mcpGatewayAudience(unverified.aud, opts.issuer)) throw new Error("Invalid gateway audience");
+    // An unsupported or unrecognized confirmation can never fall
+    // through to the Bearer verifier, even when proofs are disabled.
+    if (("cnf" in unverified) !== !!presentation) throw new Error("Wrong token presentation");
     if (isAgentToken(unverified as { sub?: unknown; org?: { role?: unknown } })) {
-      const c = await verifyAgentToken(token, { issuer: opts.issuer, audience: MCP_AUDIENCE, ...(opts.jwks ? { jwks: opts.jwks } : {}) });
-      return { kind: "agent", sub: c.sub, org: c.org, scope: c.scope, delegation: [] };
+      if (presentation) throw new Error("Expected a public OAuth client");
+      const c = await verifyAgentToken(token, { issuer: opts.issuer, audience: MCP_AUDIENCE, jwks });
+      return { kind: "agent", sub: c.sub, org: c.org, scope: c.scope, connection: { client: c.client_id }, delegation: [] };
     }
-    const c = await people.verifyAccessToken(token);
+    // Preserve the confirmation through proof verification. The SDK's
+    // general Bearer-only verifier intentionally rejects any cnf claim.
+    const { payload } = await jwtVerify(token, jwks, {
+      issuer: opts.issuer, audience: MCP_AUDIENCE, algorithms: ["ES256"], typ: "at+jwt",
+    });
+    if ("admetos_mcp" in payload) throw new Error("Delegated token at public gateway");
+    const c = AccessTokenClaims.parse(payload);
     // Positively a person: an app's machine token never speaks through the gateway.
     if (!MemberRole.safeParse(c.org.role).success) throw new Error("not a person's or an agent's token");
-    return { kind: "person", sub: c.sub, org: c.org, scope: c.scope, delegation: [{ kind: "client", id: c.client_id }, ...actHops(c.act)] };
+    const connection = { client: c.client_id, ...(typeof payload.key === "string" ? { keyId: payload.key } : {}) };
+    const caller: Caller = { kind: "person", sub: c.sub, org: c.org, scope: c.scope, connection, delegation: [{ kind: "client", id: c.client_id }, ...actHops(c.act)] };
+    if (presentation) {
+      if (connection.client === MCP_ACCESS_KEY_CLIENT || "app" in payload || "key" in payload) {
+        throw new Error("Expected a public OAuth client");
+      }
+      await verifyPresentation(payload, token, presentation);
+      proved.add(caller);
+    }
+    if (connection.client === MCP_ACCESS_KEY_CLIENT && connection.keyId) redeemedKeys.set(caller, payload);
+    return caller;
   };
 }
 
-interface RpcMessage {
-  jsonrpc?: unknown;
-  id?: unknown;
-  method?: unknown;
-  params?: unknown;
+/** Private to an individual authorized catalog read, never serialized. */
+const CACHE_KEY = Symbol("cacheKey");
+const FANOUT = MCP_DISCOVERY_WIDTH;
+
+/** Collect only misses that reach the exchange in this wave. App metadata
+ * hits, in-flight followers and live discovery sessions need no new token.
+ * No global queue, no timer or cross-subject sharing. Calls never use it. */
+function discoveryWave(accounts: Accounts, token: string, signal: AbortSignal): DiscoveryIssuer | undefined {
+  if (!accounts.exchangeDiscovery) return;
+  let pending: { apps: CatalogApp[]; answer: Promise<Map<string, ProductToken>> } | undefined;
+  return async app => {
+    if (!pending) {
+      const apps: CatalogApp[] = [];
+      const answer = Promise.resolve().then(() => {
+        pending = undefined;
+        return accounts.exchangeDiscovery!(token, apps, signal);
+      });
+      pending = { apps, answer };
+    }
+    pending.apps.push(app);
+    const issued = (await pending.answer).get(app.id);
+    if (!issued) throw new Error("Discovery grant unavailable");
+    return issued;
+  };
 }
 
-type Tool = Record<string, unknown> & { name: string };
-
 export function createGateway(deps: GatewayDeps) {
-  const origin = new URL(deps.origin).origin;
+  if (deps.enterprise && deps.routes && !deps.routes.checkDefinition) throw Error("Missing MCP definition review");
+  const mount = mcpMount(deps.origin);
+  const origin = mount.base;
+  const view = deps.searchView ?? "supported";
+  const displayTools = view === "off" ? CORE_TOOLS : CORE_TOOLS.map(t => modelOnly(t, t.name === "admetos_search"));
   const now = deps.now ?? Date.now;
   const rawLog = deps.log ?? ((entry) => console.log(JSON.stringify(entry)));
-  // Every line the gateway logs is scrubbed of credential shapes (ADR 0075): a reason can quote an app's answer.
-  const log: (entry: Record<string, unknown>) => void = (entry) => rawLog(scrubJson(entry).value);
+  // Enterprise operators get a fixed vocabulary. Detailed evidence stays
+  // in the authorized decision, operation and journal stores.
+  const log = (entry: Record<string, unknown>) => rawLog(deps.enterprise ? eventFields(entry) : scrubJson(entry).value);
   const t = { accounts: 5000, list: 8000, call: 30000, graph: 5000, policy: 1500, approvals: 3000, ...deps.timeouts };
   const newHandle = deps.newHandle ?? randomHandle;
   const heldTtlMs = (deps.heldCallTtlSeconds ?? HELD_CALL_TTL_SECONDS) * 1000;
-  const listCacheMs = deps.listCacheMs ?? 30_000;
-  const lists = new Map<string, { expires: number; tools: Tool[] }>();
-  const sessionCacheMs = deps.sessionCacheMs ?? SESSION_CACHE_MS;
+  const reuse = deps.metadataCache !== "off";
+  const perCredential = deps.enterprise && deps.routes && deps.metadataCache === "credential";
+  const listCacheMs = reuse ? Math.min(30_000, deps.listCacheMs ?? 30_000) : 0;
+  const lists = listingCache(now, listCacheMs);
+  const sessionCacheMs = reuse ? deps.sessionCacheMs ?? SESSION_CACHE_MS : 0;
   // `secret`: the downstream token the session speaks with, kept beside it so an answer that echoes it is scrubbed (ADR 0075).
   const sessions = new Map<string, { expires: number; session: DownstreamSession; scope: string; secret: string }>();
   const limiter = deps.limiter ?? memoryLimiter({ now });
@@ -370,9 +484,8 @@ export function createGateway(deps: GatewayDeps) {
 
   /**
    * One request from a verified caller, counted per principal and per org in
-   * its class. A refusal is the 429 to answer with. Fails open: these caps
-   * guard throughput, not credentials, so a limiter that cannot answer is
-   * logged and the request goes on.
+   * its class. A refusal is the 429 to answer with. The enterprise profile
+   * refuses during an outage. Development may continue with a warning.
    */
   async function limited(caller: Caller, cls: GatewayLimitClass, id: unknown): Promise<Response | undefined> {
     const tier = tierFor(limits, cls, caller.org.id);
@@ -385,7 +498,11 @@ export function createGateway(deps: GatewayDeps) {
         { key: `mcp:${cls}:org:${caller.org.id}`, max: tier.org, windowSeconds: limits.windowSeconds },
       ]);
     } catch (err) {
-      log({ event: "mcp.ratelimit_unavailable", class: cls, org: caller.org.id, failed: "open", reason: reason(err) });
+      log({ event: "mcp.ratelimit_unavailable", class: cls, org: caller.org.id, failed: deps.enterprise ? "closed" : "open", reason: reason(err) });
+      if (deps.enterprise) return Response.json(
+        { jsonrpc: "2.0", id: rpcId(id), error: { code: -32603, message: "Rate service unavailable. Nothing was run." } },
+        { status: 503, headers: { "retry-after": String(LIMITER_DOWN_RETRY_SECONDS), "cache-control": "no-store" } },
+      );
       return undefined;
     }
     if (d.ok) return undefined;
@@ -402,10 +519,10 @@ export function createGateway(deps: GatewayDeps) {
     return tooMany(id, d.retryAfterSeconds);
   }
 
-  const metadataUrl = (path: string) => `${origin}/.well-known/oauth-protected-resource/${path}`;
+  const metadataUrl = (path: string) => `${mount.origin}${mount.metadata}/${path}`;
   const issuer = deps.issuer.replace(/\/+$/, "");
 
-  function challenge(path: string, status: 401 | 403, error?: string, description?: string): Response {
+  function challenge(path: string, status: 401 | 403, error?: string, description?: string, proof = false): Response {
     const parts = [
       ...(error ? [`error="${error}"`] : []),
       ...(description ? [`error_description="${description}"`] : []),
@@ -414,7 +531,9 @@ export function createGateway(deps: GatewayDeps) {
     ];
     return Response.json(
       { error: error ?? "unauthorized", ...(description ? { error_description: description } : {}) },
-      { status, headers: { "www-authenticate": `Bearer ${parts.join(", ")}`, "cache-control": "no-store" } },
+      { status, headers: { "www-authenticate": proof
+        ? `DPoP algs="${MCP_DPOP_ALGORITHMS.join(" ")}", ${parts.join(", ")}`
+        : `Bearer ${parts.join(", ")}`, "cache-control": "no-store" } },
     );
   }
 
@@ -425,62 +544,144 @@ export function createGateway(deps: GatewayDeps) {
         authorization_servers: [deps.issuer],
         scopes_supported: MCP_CLIENT_SCOPES,
         bearer_methods_supported: ["header"],
+        ...(deps.proofs ? { dpop_signing_alg_values_supported: MCP_DPOP_ALGORITHMS } : {}),
         resource_name: "Admetos",
       },
       { headers: { "cache-control": "public, max-age=3600" } },
     );
   }
 
-  async function catalog(token: string): Promise<CatalogApp[]> {
-    return deps.accounts.catalog(token, AbortSignal.timeout(t.accounts));
-  }
-
-  /** The app's tools this caller may use, filtered by the downstream token's scopes. Cached briefly. */
-  async function appTools(caller: Caller, token: string, app: CatalogApp): Promise<Tool[]> {
-    const key = [caller.org.id, caller.sub, app.id, app.mcp, [...app.scopes].sort().join(" ")].join("|");
-    const hit = lists.get(key);
-    if (hit && hit.expires > now()) return hit.tools;
-    const signal = AbortSignal.timeout(t.list);
-    const list = async (session: DownstreamSession, scope: string): Promise<Tool[]> => {
-      const held = new Set(scope.split(/\s+/).filter(Boolean));
-      const tools: Tool[] = [];
-      let cursor: string | undefined;
-      for (let page = 0; page < MAX_TOOL_PAGES; page++) {
-        const result = (await session.request("tools/list", cursor ? { cursor } : {}, undefined, signal)) as { tools?: unknown; nextCursor?: unknown } | undefined;
-        for (const tool of Array.isArray(result?.tools) ? result.tools : []) {
-          if (permitted(tool, held)) tools.push(tool);
-        }
-        cursor = typeof result?.nextCursor === "string" && result.nextCursor ? result.nextCursor : undefined;
-        if (!cursor) break;
-      }
-      return tools;
-    };
-    const opened = await downstreamSession(token, app, signal);
-    let tools: Tool[];
-    try {
-      tools = await list(opened.session, opened.scope);
-    } catch (err) {
-      // A reused session the app forgot: refused before anything ran, so listed again on a fresh one (ADR 0049).
-      if (!(opened.reused && err instanceof DownstreamError && (err.status === 404 || err.status === 401))) {
-        await forgetSession(token, app);
-        throw err;
-      }
-      const fresh = await downstreamSession(token, app, signal, true);
-      tools = await list(fresh.session, fresh.scope);
+  // A signed token can still be within its lifetime after Accounts revokes
+  // its principal. Keep this distinct from a temporary directory outage.
+  class CatalogFailure extends Error {
+    constructor(readonly status: 401 | 403 | 503) {
+      super("Workspace catalog unavailable");
     }
-    if (lists.size > 1000) lists.delete(lists.keys().next().value!);
-    lists.set(key, { expires: now() + listCacheMs, tools });
-    return tools;
+  }
+  // Bind approvals to a stable connection, including delegated actor hops.
+  // A token refresh changes no binding. A different key or client does.
+  function destinationDigest(app: CatalogApp) {
+    return tokenDigest(app.protocolVersion ? canonicalJson([app.mcp, app.protocolVersion]) : app.mcp);
   }
 
-  /**
-   * An open session with `app` as this caller (ADR 0049): reused while its
-   * downstream token is good and for at most `sessionCacheMs`, keyed by a hash
-   * of the caller's own token, so it is never shared between callers, scopes
-   * or token lifetimes. `fresh` drops any held session first. `reused` says
-   * whether the session was already open, so a caller knows a refusal may be
-   * the app forgetting it.
-   */
+  function connectionId(caller: Caller) {
+    return tokenDigest(canonicalJson([caller.connection ?? null, caller.delegation ?? []]));
+  }
+
+  async function catalog(caller: Caller, token: string, only: string) {
+    return (await directory(caller, token, only)).apps;
+  }
+
+  function catalogFailure(err: unknown): never {
+    if (err instanceof TokenRequestError && err.code === "invalid_token") throw new CatalogFailure(401);
+    if (err instanceof TokenRequestError && err.code === "http_403") throw new CatalogFailure(403);
+    throw new CatalogFailure(503);
+  }
+
+  async function browseDirectory(caller: Caller, token: string, after?: string) {
+    const routes = deps.routes;
+    if (!deps.enterprise || !routes || !deps.accounts.browsePage) return directory(caller, token, undefined, after, "browse");
+    try {
+      const signal = AbortSignal.timeout(t.accounts);
+      const { apps, next } = await withDeadline(deps.accounts.browsePage(token, signal, after, caller.org), signal);
+      return { apps: apps.filter(app => {
+        if (app.protocolVersion === MCP_STATELESS_VERSION && routes.accepts(app.id, app.mcp)) return true;
+        log({ event: "mcp.destination_disabled", app: app.id });
+        return false;
+      }), next };
+    } catch (err) { catalogFailure(err); }
+  }
+
+  async function directory(caller: Caller, token: string, only?: string, after?: string,
+    view?: "browse" | PolicyEffect): Promise<{ apps: CatalogApp[]; next?: string }> {
+    if (only !== undefined && !Slug.safeParse(only).success) return { apps: [] };
+    const read = async (signal: AbortSignal) => {
+      if (only === undefined && deps.accounts.catalogPage) {
+        const filter = deps.enterprise && deps.routes && view !== "browse" ? view : undefined;
+        return deps.accounts.catalogPage(token, signal, after, filter, caller.org);
+      }
+      // In-memory adapters and legacy development directories use the same
+      // bounded window as the enterprise Accounts API.
+      const entries = await deps.accounts.catalog(token, signal, only, caller.org);
+      if (only !== undefined) return { apps: entries, next: undefined };
+      const visible = entries.filter(app => !after || app.id > after).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+      return { apps: visible.slice(0, MCP_CATALOG_PAGE_SIZE), next: visible.length > MCP_CATALOG_PAGE_SIZE ? visible[MCP_CATALOG_PAGE_SIZE - 1]!.id : undefined };
+    };
+    try {
+      const signal = AbortSignal.timeout(t.accounts);
+      const verified = view !== "browse" && perCredential ? redeemedKeys.get(caller) : undefined;
+      const identity = verified && credentialMetadata(verified);
+      const [{ apps: entries, next }, digest] = await Promise.all([
+        withDeadline(read(signal), signal),
+        view === "browse" ? "" : identity ?? (reuse ? tokenDigest(token) : crypto.randomUUID()),
+      ]);
+      const ids = new Set<string>();
+      const apps: CatalogApp[] = [];
+      for (const app of entries) {
+        if (only !== undefined && only !== app.id) continue;
+        if (!Slug.safeParse(app.id).success || app.id === "admetos" || ids.has(app.id)) throw new Error("invalid app id");
+        ids.add(app.id);
+        if (deps.routes && !deps.routes.accepts(app.id, app.mcp)) {
+          log({ event: "mcp.destination_disabled", app: app.id });
+          continue;
+        }
+        // An operator route permits one destination. It never upgrades
+        // legacy tool authority. Every deployed enterprise Worker has a
+        // route table. Compatibility fixtures without routes can rehearse
+        // the older protocol, without enabling an actual deployment.
+        if (deps.enterprise && deps.routes && !currentMcpProduct(app)) {
+          log({ event: "mcp.registration_incomplete", app: app.id });
+          continue;
+        }
+        if (deps.enterprise && !app.tools?.length) continue;
+        // A full issuer grant is already filtered to one subject. Reject
+        // an inconsistent envelope before cache lookup or exchange.
+        // Reconstructing a smaller one would change its signed binding.
+        if (app.tools?.some(tool => !admitsTool(tool, app.scopes, caller.kind, caller.org.role))) {
+          log({ event: "mcp.inconsistent_grant", app: app.id });
+          continue;
+        }
+        // The browse projection returns only id and name. No listing,
+        // session or cache partition can consume these entries.
+        if (view === "browse") { apps.push(app); continue; }
+        const restricted = needsPermit(app);
+        // On an exact allowlist, the live list can remove declared tools
+        // but cannot add a matching effect. Preserve legacy undeclared tools.
+        if (view && restricted && !app.tools?.some(t => t.effect === view)) continue;
+        // A fresh directory read is mandatory even on a metadata hit.
+        // Full-token partitions are disjoint from the digest-only keys.
+        const key = identity ? await credentialListingKey(digest, app)
+          : JSON.stringify([digest, app.id, app.mcp, app.protocolVersion, [...app.scopes].sort()]);
+        apps.push({ ...app, ...(restricted ? { restricted: true as const } : {}), [CACHE_KEY]: key });
+      }
+      return { apps, next };
+    } catch (err) { catalogFailure(err); }
+  }
+
+  /** Coalesce only within a verified discovery partition. Reapply Accounts' current
+   * allowlist to every result, including hits and concurrent waiters. */
+  async function appTools(token: string, app: CatalogApp, signal = AbortSignal.timeout(t.list), wave?: DiscoveryIssuer, counts?: ListingCounts): Promise<Tool[]> {
+    const key = app[CACHE_KEY]!;
+    const tools = await withDeadline(lists.load(key, charge => withDeadline((async () => {
+      const verify = deps.routes?.checkDefinition?.(app.id, app.mcp);
+      const opened = await downstreamSession(token, app, signal, false, undefined, wave);
+      try {
+        return await loadListing(opened.session, app, opened, token, signal, charge, verify);
+      } catch (err) {
+        forgetSession(app);
+        if (!(opened.reused && err instanceof DownstreamError && (err.status === 404 || err.status === 401))) throw err;
+        const fresh = await downstreamSession(token, app, signal, true);
+        return loadListing(fresh.session, app, fresh, token, signal, charge, verify);
+      }
+    })(), signal), counts), signal);
+    if (!app.restricted) return tools;
+    const visible = new Map(app.tools?.map(tool => [tool.name, tool]));
+    return tools.filter(tool => {
+      const approved = visible.get(tool.name);
+      return !!approved && mcpScopesMatch(approved, record(tool._meta) ? tool._meta[MCP_TOOL_SCOPES_META] : undefined);
+    });
+  }
+
   /**
    * Open a session with `app`. An app's JSON-RPC refusal during `initialize`
    * is forwarded to the caller and logged, so it is scrubbed of the tokens the
@@ -489,27 +690,39 @@ export function createGateway(deps: GatewayDeps) {
    */
   async function openScrubbed(app: CatalogApp, secret: string, token: string, signal: AbortSignal): Promise<DownstreamSession> {
     try {
-      return await openSession(downstreamFetch, app.mcp, secret, signal);
+      const send = deps.routes?.connect(app.id, app.mcp, downstreamFetch) ?? downstreamFetch;
+      return await openSession(send, app.mcp, secret, signal, app.protocolVersion);
     } catch (err) {
       if (!(err instanceof RpcError)) throw err;
       const known = knownSecrets([secret, token]);
       const message = scrubText(err.message, known).value;
-      throw new RpcError(err.code, message, err.data === undefined ? undefined : scrubJson(err.data, known).value);
+      throw new RpcError(err.code, message, err.data === undefined ? undefined : scrubToolOutput(err.data, known).value);
     }
   }
 
-  async function downstreamSession(token: string, app: CatalogApp, signal: AbortSignal, fresh = false): Promise<{ session: DownstreamSession; scope: string; reused: boolean; secret: string }> {
-    const key = sessionCacheMs > 0 ? `${await tokenDigest(token)}|${app.id}|${app.mcp}` : "";
+  function needsPermit(app: CatalogApp) {
+    return deps.enterprise || app.restricted || app.tools?.some(t => t.access);
+  }
+
+  async function downstreamSession(token: string, app: CatalogApp, signal: AbortSignal, fresh = false, call?: { params: { name: string }; receipt?: string }, wave?: DiscoveryIssuer): Promise<{ session: DownstreamSession; scope: string; reused: boolean; secret: string }> {
+    // Only discovery may reuse a permit. The response to a call is never
+    // a discovery session, and a permit for one action is never lent to another.
+    const bound = needsPermit(app);
+    // A stateless product has no handshake to amortize. Retain no
+    // delegated secrets for it, including on the stable metadata path.
+    const key = !app.protocolVersion && sessionCacheMs > 0 && !(bound && call) ? app[CACHE_KEY]! : "";
     if (key) {
       const hit = sessions.get(key);
       if (hit && !fresh && hit.expires > now()) return { session: hit.session, scope: hit.scope, reused: true, secret: hit.secret };
       sessions.delete(key);
     }
-    const downstream = await deps.accounts.exchange(token, app.id, signal);
+    const downstream = wave && bound && !call && !fresh
+      ? await wave(app)
+      : await deps.accounts.exchange(token, app.id, signal, bound ? await mcpPermit(app, call) : undefined, app);
     const session = await openScrubbed(app, downstream.access_token, token, signal);
     if (key) {
       const lifetime = typeof downstream.expires_in === "number" && downstream.expires_in > 0 ? downstream.expires_in * 1000 - SESSION_EXPIRY_MARGIN_MS : sessionCacheMs;
-      const keep = Math.min(sessionCacheMs, lifetime);
+      const keep = Math.min(sessionCacheMs, SESSION_CACHE_MS, lifetime);
       if (keep > 0) {
         if (sessions.size >= MAX_SESSIONS) sessions.delete(sessions.keys().next().value!);
         sessions.set(key, { expires: now() + keep, session, scope: downstream.scope, secret: downstream.access_token });
@@ -518,60 +731,152 @@ export function createGateway(deps: GatewayDeps) {
     return { session, scope: downstream.scope, reused: false, secret: downstream.access_token };
   }
 
-  async function forgetSession(token: string, app: CatalogApp): Promise<void> {
-    if (sessionCacheMs > 0) sessions.delete(`${await tokenDigest(token)}|${app.id}|${app.mcp}`);
+  function forgetSession(app: CatalogApp): void {
+    const key = app[CACHE_KEY]!;
+    sessions.delete(key);
+    lists.forget(key);
   }
 
-  /** Every federated tool the caller may use, and the apps that could not be listed. */
-  async function federated(caller: Caller, token: string, only?: string): Promise<{ tools: IndexedTool[]; unavailable: string[] }> {
-    const apps = (await catalog(token)).filter((a) => !only || a.id === only);
+  /** Six workers share one absolute deadline. Each result retains its
+   * catalog position, including partial outages and out-of-order replies. */
+  async function federated(caller: Caller, token: string, only?: string, after?: string,
+    view?: ReturnType<typeof nativePage> | PolicyEffect) {
+    const page = typeof view === "object" ? view : undefined;
+    const effect = typeof view === "string" ? view : undefined;
+    const directoryPage = await directory(caller, token, only, after, effect);
+    const anchor = page?.anchor;
+    const apps = anchor ? directoryPage.apps.filter(a => a.id >= anchor) : directoryPage.apps;
+    let next = directoryPage.next;
+    const end = Date.now() + t.list;
+    const deadline = AbortSignal.timeout(t.list);
+    const tools: IndexedTool[] = [];
     const unavailable: string[] = [];
-    const perApp = await Promise.all(
-      apps.map((app) =>
-        appTools(caller, token, app).then(
-          (tools) => tools.map((tool) => ({ name: federatedToolName(app.id, tool.name), app: { id: app.id, name: app.name }, tool })),
-          (err: unknown) => {
-            // One app failing never breaks the listing: leave it out and say why.
-            log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/list", reason: reason(err) });
-            unavailable.push(app.name);
-            return [];
-          },
-        ),
-      ),
-    );
-    return { tools: perApp.flat(), unavailable };
+    let remaining = DISCOVERY_BUDGET;
+    const counts: ListingCounts = { hits: 0, joined: 0, loads: 0, busy: 0 };
+    let started = 0;
+    let visited = 0;
+    // Admit complete apps in catalog order, independent of network order.
+    // Never retain an unbounded array of already evicted app listings.
+    waves: for (let start = 0; start < apps.length;) {
+      const left = end - Date.now();
+      if (start > 0 && remaining < 1024) {
+        next = apps[start - 1]!.id;
+        break;
+      }
+      if (deadline.aborted || left <= 0) {
+        unavailable.push(...apps.slice(start).map((a) => a.name));
+        break;
+      }
+      started++;
+      const width = page?.width(apps, start, FANOUT) ?? FANOUT;
+      const batch = apps.slice(start, start + width);
+      const waves = 1 + Math.ceil((apps.length - start - batch.length) / FANOUT);
+      // Reserve time for later products if the first group is slow.
+      const slice = Math.min(left, Math.max(500, Math.floor(left / waves)));
+      const signal = waves === 1 ? deadline : AbortSignal.timeout(slice);
+      const wave = deps.enterprise && batch.length > 1 ? discoveryWave(deps.accounts, token, signal) : undefined;
+      const rows = await parallelMap(batch, FANOUT, async (app) => {
+        try {
+          return await appTools(token, app, signal, wave, counts);
+        } catch (err) {
+          log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/list", reason: reason(err) });
+          return null;
+        }
+      });
+      for (let i = 0; i < batch.length; i++) {
+        const app = batch[i]!;
+        const row = rows[i];
+        const cost = row?.reduce((sum, tool) => sum + weight(tool), 0) ?? 0;
+        if (cost > remaining && start + i > 0) {
+          // Resume before this app, so the memory budget cannot starve
+          // every product after it in the directory.
+          next = apps[start + i - 1]!.id;
+          break waves;
+        }
+        if (!row || cost > remaining) {
+          unavailable.push(app.name);
+          continue;
+        }
+        remaining -= cost;
+        visited += row.length;
+        if (page) {
+          const index = start + i;
+          if (page.add(app, row, apps[index - 1]?.id ?? after, index + 1 < apps.length)) break waves;
+          continue;
+        }
+        const declarations = new Map(app.tools?.map((t) => [t.name, t]));
+        const ref = { id: app.id, name: app.name };
+        for (const tool of row) {
+          const declaration = declarations.get(tool.name);
+          // Always check the individual tool as well, including on a
+          // cache hit. The fallback applies only to legacy open listings.
+          if (effect && (declaration?.effect ?? "destructive") !== effect) continue;
+          tools.push({ name: federatedToolName(app.id, tool.name), app: ref, tool, declaration });
+        }
+      }
+      start += batch.length;
+    }
+    const cursor = page?.next(next);
+    setSpanAttributes({
+      "admetos.catalog.apps": apps.length, "admetos.catalog.tools": visited,
+      "admetos.catalog.unavailable": unavailable.length, "admetos.catalog.more": !!next || !!cursor,
+      "admetos.catalog.hits": counts.hits, "admetos.catalog.joined": counts.joined,
+      "admetos.catalog.loads": counts.loads, "admetos.catalog.busy": counts.busy,
+      "admetos.catalog.bytes": counts.received ?? 0, "admetos.catalog.pressure": counts.pressure ?? 0,
+      "admetos.catalog.waves": started,
+    });
+    return { tools, unavailable, next, cursor };
   }
 
-  /** Every federated tool, in a stable order, as `tools/list` shows it at `/<slug>/all`. */
-  async function listAll(caller: Caller, token: string): Promise<Tool[]> {
-    const tools = (await federated(caller, token)).tools;
-    // A name a client cannot take would break the whole list in Claude or ChatGPT (ADR 0058): leave it out here;
-    // admetos_search still finds it and admetos_call still runs it.
-    const fit = tools.filter((t) => CLIENT_TOOL_NAME.test(t.name));
-    if (fit.length < tools.length) log({ event: "mcp.tool_name_unlisted", org: caller.org.id, tools: tools.filter((t) => !CLIENT_TOOL_NAME.test(t.name)).map((t) => t.name).slice(0, 20) });
-    return fit.map((t) => ({ ...t.tool, name: t.name }));
+  async function listAll(caller: Caller, token: string, position: ListPosition, display: boolean) {
+    // With grouped, reusable lists, consume leading cache hits before
+    // starting another six-product exchange. A key redeemed to a different
+    // token on every page can reuse only its verified credential partition.
+    const reuseBatch = listCacheMs > 0 && deps.accounts.exchangeDiscovery && (perCredential || !redeemedKeys.has(caller));
+    const page = nativePage(position, display ? displayTools : CORE_TOOLS, TOOLS_PAGE_SIZE, !!deps.enterprise,
+      reuseBatch ? app => lists.fresh(app[CACHE_KEY]!) : undefined, display);
+    const { unavailable, cursor } = await federated(caller, token, undefined, position.after, page);
+    if (page.omitted) log({ event: "mcp.tool_name_unlisted", org: caller.org.id, count: page.omitted });
+    return {
+      tools: page.tools,
+      ...(cursor ? { nextCursor: cursor } : {}),
+      ...(unavailable.length ? { _meta: { "com.admetos/unavailable": unavailable } } : {}),
+    };
   }
 
-  async function callTool(caller: Caller, token: string, params: Record<string, unknown>): Promise<CallOutcome> {
+  async function callTool(caller: Caller, token: string, params: Record<string, unknown>, intent: "read" | "any" = "any"): Promise<CallOutcome> {
     const name = typeof params.name === "string" ? params.name : "";
-    const split = splitFederatedToolName(name);
+    const split = deps.enterprise ? resolveMcpName(name) : splitFederatedToolName(name);
     const unknown = { error: { code: -32602, message: `Unknown tool: ${name}` } };
     if (!split) return unknown;
-    const app = (await catalog(token)).find((a) => a.id === split.appId);
-    if (!app) return unknown;
-    setSpanAttributes({ "admetos.app": app.id });
+    const app = (await catalog(caller, token, split.appId)).find((a) => a.id === split.appId);
+    if (!app || !accessible(app, split.tool)) return unknown;
+    const approved = declaration(app, split.tool);
+    // Only installed, current, explicitly scoped reads can pass this route.
+    // Accounts later rechecks the live authority before signing the call.
+    if (intent === "read" && (!deps.enterprise || app.protocolVersion !== MCP_STATELESS_VERSION ||
+        !approved?.access?.scopes.length || !admitsTool(approved, app.scopes, caller.kind, caller.org.role) || !isMcpRead(approved))) {
+      return { error: { code: -32602, message: "This connection does not offer that product read. Nothing was run." } };
+    }
+    if (!deps.enterprise) setSpanAttributes({ "admetos.app": app.id });
     // Only a tool the caller would see listed may be called.
     let tools: Tool[];
     try {
-      tools = await appTools(caller, token, app);
+      tools = await appTools(token, app);
     } catch (err) {
       log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/list", reason: reason(err) });
       return unavailable(app, true);
     }
-    if (!tools.some((tool) => tool.name === split.tool)) return unknown;
-    const args = params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments) ? (params.arguments as Record<string, unknown>) : {};
+    const listed = tools.find((tool) => tool.name === split.tool);
+    if (!listed) return unknown;
+    if (params.arguments !== undefined && !record(params.arguments)) return { error: { code: -32602, message: "Expected object arguments" } };
+    const args = record(params.arguments) ? { ...params.arguments } : {};
+    const write = approved?.effect !== "read";
     // A mandate the agent names (ADR 0040): passed on as a claim, which Govern checks against the grant.
     const meta = params._meta && typeof params._meta === "object" ? (params._meta as Record<string, unknown>) : {};
+    if (returnsCredential(approved) && !acceptsCredentials(meta)) {
+      return { error: { code: -32602, message: "This client does not accept credentials. Nothing was run." } };
+    }
     let mandate: string | undefined;
     if (meta[MANDATE_META] !== undefined) {
       const parsed = MandateId.safeParse(meta[MANDATE_META]);
@@ -579,9 +884,26 @@ export function createGateway(deps: GatewayDeps) {
       mandate = parsed.data;
     }
     // An idempotency key the caller names (ADR 0054): passed on to the app as it came, so an app can tell a repeat.
-    const idem = meta[IDEMPOTENCY_META];
+    const keys = [meta[IDEMPOTENCY_META]];
+    if (deps.enterprise && write) {
+      keys.push(args[NATIVE_OPERATION_KEY], args.idempotencyKey);
+      delete args[NATIVE_OPERATION_KEY];
+    }
+    const supplied = new Set(keys.filter(v => v !== undefined));
+    if (supplied.size > 1) return { error: { code: -32602, message: "Use the same idempotency key throughout this call." } };
+    const idem = supplied.values().next().value;
+    if (deps.enterprise && write && idem === undefined) return { error: { code: -32602, message: "Writes require a stable idempotencyKey. Nothing was run." } };
     if (idem !== undefined && (typeof idem !== "string" || !IDEMPOTENCY_KEY.test(idem))) {
       return { error: { code: -32602, message: `${IDEMPOTENCY_META} must be 1 to 200 of A-Z a-z 0-9 . _ : -` } };
+    }
+    // A gateway client can own the idempotency key without asking the model
+    // to invent a second key. Supply the native key before policy and hashing.
+    if (deps.enterprise && write && typeof idem === "string" && args.idempotencyKey === undefined &&
+        record(listed.inputSchema) && record(listed.inputSchema.properties) && Object.hasOwn(listed.inputSchema.properties, "idempotencyKey")) {
+      args.idempotencyKey = idem;
+    }
+    if (deps.enterprise && !argumentNamesMatch(listed.inputSchema, args)) {
+      return { error: { code: -32602, message: "Check required and unknown arguments with admetos_describe. Nothing was run." } };
     }
     // Untrusted input the caller says it already holds (ADR 0071): recorded as the gateway's own label before
     // the check, so policy sees it. It can only add a label; one dated in the future counts from now.
@@ -598,22 +920,59 @@ export function createGateway(deps: GatewayDeps) {
     }
     // Nothing is forwarded until the decision point allows it (ADR 0025).
     const served = new Set(tools.map((tool) => tool.name));
-    const gate = await checkPolicy(caller, app, split.tool, args, (name) => served.has(name), mandate);
+    const gate = await checkPolicy(caller, app, split.tool, args, (name) => served.has(name), mandate, undefined, idem, intent);
     if ("allowed" in gate) return forward(token, caller, app, split.tool, args, gate.allowed, idem, (name) => served.has(name));
     return gate;
+  }
+
+  function operationFor(caller: Caller, app: CatalogApp, tool: string, key: string) {
+    return operationId(caller.org.id, policyPrincipal(caller), app.id, tool, key);
+  }
+
+  /** Reserve only after policy and token exchange, immediately before a
+   * mutation. Two different approvals for the same intent still share one
+   * reservation. A lost response cannot re-open it. */
+  async function admit(caller: Caller, app: CatalogApp, tool: string, args: Record<string, unknown>, key: string | undefined, ifMatch: unknown) {
+    if (!deps.enterprise || declaration(app, tool)?.effect === "read") return {};
+    if (!key || !deps.operations) return { refused: fail("The operation cannot be recorded. Nothing was sent.") };
+    try {
+      const [id, digest] = await Promise.all([operationFor(caller, app, tool, key), mcpDigest({ args, ifMatch })]);
+      const outcome = await deps.operations.reserve(id, digest);
+      setSpanAttributes({ "admetos.mcp.reservation": outcome });
+      if (outcome === "start") return { id, digest };
+      log({ event: "mcp.operation_duplicate", app: app.id, tool, outcome });
+      if (outcome === "conflict") return { refused: fail("This operation key covers different arguments. Inspect the original operation.") };
+      if (outcome === "complete") return { refused: fail("This action already completed. Read its current state in the product.") };
+      return { refused: fail("This action was submitted. Its outcome is unresolved. Reconcile in the product before taking further action.") };
+    } catch {
+      setSpanAttributes({ "admetos.mcp.reservation": "unavailable" });
+      log({ event: "mcp.operation_unavailable", app: app.id, tool });
+      return { refused: fail("The operation registry is unavailable. This request was not dispatched.") };
+    }
+  }
+
+  async function acknowledge(admission: { id?: string; digest?: string }, raw: unknown) {
+    if (!admission.id || !admission.digest || !record(raw) || raw.isError === true) return;
+    try {
+      await deps.operations!.complete(admission.id, admission.digest);
+    } catch {
+      // Keep the original answer and the submitted reservation. Never
+      // replace a successful product result with an invitation to retry.
+      log({ event: "mcp.operation_unacknowledged", operation: admission.id });
+    }
   }
 
   /**
    * An app's answer on its way to the caller, scrubbed (ADR 0075): the
    * downstream token the gateway called it with and the caller's own token
    * (`known`, the only secrets the gateway holds), then credential shapes. A
-   * tool whose declaration says it returns a credential is passed on as it
-   * came. A scrub that changed anything is counted on the span and logged,
+   * credential issuer may return its minted value, never either bearer.
+   * A scrub that changed anything is counted on the span and logged,
    * never with what it replaced.
    */
   function scrubbed(caller: Caller, app: CatalogApp, tool: string, outcome: CallOutcome, known: (string | undefined)[]): CallOutcome {
-    if (returnsCredential(declaration(app, tool))) return outcome;
-    const r = scrubJson(outcome, knownSecrets(known));
+    const minted = outcome.result !== undefined && returnsCredential(declaration(app, tool));
+    const r = scrubToolOutput(outcome, knownSecrets(known), minted);
     if (r.count) {
       setSpanAttributes({ "admetos.scrubbed": r.count });
       log({ event: "mcp.result_scrubbed", org: caller.org.id, app: app.id, tool, principal: caller.kind, count: r.count });
@@ -651,7 +1010,11 @@ export function createGateway(deps: GatewayDeps) {
     meta: Record<string, unknown> = {},
   ): Promise<CallOutcome> {
     const signal = AbortSignal.timeout(t.call);
-    const open = async (fresh: boolean) => downstreamSession(token, app, signal, fresh);
+    const callMeta = { ...meta, ...(idempotencyKey ? { [IDEMPOTENCY_META]: idempotencyKey } : {}) };
+    const payload = { name: tool, arguments: args, ...(Object.keys(callMeta).length ? { _meta: callMeta } : {}) };
+    const params = app.protocolVersion ? statelessParams(payload) : payload;
+    const headers = receiptHeaders(receipt);
+    const open = async (fresh: boolean) => downstreamSession(token, app, signal, fresh, { params, receipt: headers?.[RECEIPT_ID_HEADER] });
     let opened: Awaited<ReturnType<typeof open>>;
     try {
       opened = await open(false);
@@ -664,8 +1027,9 @@ export function createGateway(deps: GatewayDeps) {
       log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/call", reason: reason(err) });
       return unavailable(app, true);
     }
-    const callMeta = { ...meta, ...(idempotencyKey ? { [IDEMPOTENCY_META]: idempotencyKey } : {}) };
-    const send = (session: DownstreamSession) => session.request("tools/call", { name: tool, arguments: args, ...(Object.keys(callMeta).length ? { _meta: callMeta } : {}) }, receiptHeaders(receipt), signal);
+    const admission = await admit(caller, app, tool, args, idempotencyKey, meta[IF_MATCH_META]);
+    if (admission.refused) return { result: admission.refused };
+    const send = (session: DownstreamSession) => session.request("tools/call", params, headers, signal);
     try {
       let result: unknown;
       try {
@@ -687,10 +1051,13 @@ export function createGateway(deps: GatewayDeps) {
         }
         result = await send(opened.session);
       }
+      await acknowledge(admission, result);
       if (quiet) return { result };
-      result = await compensated(caller, app, tool, args, result, served ?? (await servedTo(caller, token, app)), receipt?.id);
+      // Scrub before constructing any persistent inverse from the result.
+      result = scrubbed(caller, app, tool, { result }, [opened.secret, token]).result;
+      result = await compensated(caller, app, tool, args, result, served ?? (await servedTo(token, app)), receipt?.id);
       const since = new Date(now()).toISOString();
-      return (await labelled(caller, app, tool, since)) ?? marked(app, tool, scrubbed(caller, app, tool, { result }, [opened.secret, token]), since);
+      return (await labelled(caller, app, tool, since)) ?? marked(app, tool, { result }, since);
     } catch (err) {
       if (err instanceof RpcError && quiet) return { error: { code: err.code, message: err.message } };
       if (err instanceof RpcError) {
@@ -698,7 +1065,7 @@ export function createGateway(deps: GatewayDeps) {
         return f.withheld ?? f.outcome;
       }
       // A session that failed at the transport is not offered to the next call.
-      await forgetSession(token, app);
+      forgetSession(app);
       const maybeDelivered = !(err instanceof DownstreamError) || err.maybeDelivered;
       // An undeclared tool counts as destructive, as everywhere else in the gateway.
       const effect = declaration(app, tool)?.effect ?? "destructive";
@@ -708,7 +1075,7 @@ export function createGateway(deps: GatewayDeps) {
       }
       const traceId = currentTrace()?.traceId ?? startTrace().traceId;
       const hash = await argumentsHash(args);
-      log({ event: "mcp.call_indeterminate", org: caller.org.id, app: app.id, tool, effect, principal: caller.kind, argumentsHash: hash, traceId, ...(idempotencyKey ? { idempotencyKey } : {}), reason: reason(err) });
+      log({ event: "mcp.call_indeterminate", org: caller.org.id, app: app.id, tool, effect, principal: caller.kind, argumentsHash: hash, traceId, hasIdempotencyKey: !!idempotencyKey, reason: reason(err) });
       return { result: indeterminate(app, tool, effect, hash, traceId) };
     }
   }
@@ -736,11 +1103,11 @@ export function createGateway(deps: GatewayDeps) {
   ): Promise<unknown> {
     if (!result || typeof result !== "object" || Array.isArray(result)) return result;
     const r = result as { isError?: unknown; structuredContent?: unknown; _meta?: unknown };
-    const meta = r._meta && typeof r._meta === "object" && !Array.isArray(r._meta) ? { ...(r._meta as Record<string, unknown>) } : {};
-    delete meta[COMPENSATION_META];
-    delete meta[JOURNAL_META];
+    const meta = productMetadata(r._meta, true);
     const d = declaration(app, tool);
-    const template = d?.compensation;
+    if (deps.enterprise && receiptId && ReceiptId.safeParse(receiptId).success) meta[MCP_RECEIPT_META] = receiptId;
+    if (d?.credential) meta[RETURNS_CREDENTIAL_META] = true;
+    const template = d?.credential ? undefined : d?.compensation;
     if (r.isError !== true && d && d.effect !== "read" && template !== undefined && template !== "none") {
       let compensation: JournalEntry["compensation"];
       if (template === "manual") compensation = { manual: "declared_manual" };
@@ -791,6 +1158,7 @@ export function createGateway(deps: GatewayDeps) {
       id: randomJournalId(),
       orgId: caller.org.id,
       principal: { kind: caller.kind, sub: caller.sub, id: agentId ?? caller.sub },
+      destination: await destinationDigest(app),
       app: app.id,
       tool,
       traceId: currentTrace()?.traceId ?? startTrace().traceId,
@@ -813,9 +1181,9 @@ export function createGateway(deps: GatewayDeps) {
   }
 
   /** Which tools the app serves this caller, for `compensationFor`. A list that cannot be read serves nothing. */
-  async function servedTo(caller: Caller, token: string, app: CatalogApp): Promise<(tool: string) => boolean> {
+  async function servedTo(token: string, app: CatalogApp): Promise<(tool: string) => boolean> {
     try {
-      const names = new Set((await appTools(caller, token, app)).map((t) => t.name));
+      const names = new Set((await appTools(token, app)).map((t) => t.name));
       return (name) => names.has(name);
     } catch {
       return () => false;
@@ -879,10 +1247,22 @@ export function createGateway(deps: GatewayDeps) {
     if (!outcome.error) return outcome;
     const data = outcome.error.data;
     const box = data === undefined ? {} : data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : { value: data };
-    const next = withLabel(box, label);
+    const next = withLabel({ ...box, _meta: productMetadata(box._meta) }, label);
     const error = { ...outcome.error };
     delete error.data;
     return { ...outcome, error: Object.keys(next).length > 0 ? { ...error, data: next } : error };
+  }
+
+  /** Preserve product namespaced data on results and errors, never
+   * transport, client UI or gateway control fields. Only results can carry
+   * the record version used for a conditional reversal. */
+  function productMetadata(value: unknown, allowEtag = false) {
+    const meta = record(value) ? { ...value } : {};
+    for (const key of Object.keys(meta)) {
+      if (allowEtag && key === ETAG_META) continue;
+      if (/^(?:com\.admetos|io\.modelcontextprotocol|openai|ui)(?:\/|$)/i.test(key)) delete meta[key];
+    }
+    return meta;
   }
 
   /** `o` with `_meta[UNTRUSTED_OUTPUT_META]` set to `label`, or removed; an `_meta` left empty is dropped. */
@@ -924,6 +1304,7 @@ export function createGateway(deps: GatewayDeps) {
   ): Promise<PolicyRequest> {
     const traceId = currentTrace()?.traceId ?? startTrace().traceId;
     const principal = policyPrincipal(caller);
+    principal.scopes = principal.scopes.filter((s) => app.scopes.includes(s));
     // The label is the gateway's own record (ADR 0040); a store that cannot answer fails the check closed.
     const label = await taint.get(taintKey(principal));
     return {
@@ -951,6 +1332,7 @@ export function createGateway(deps: GatewayDeps) {
         new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(new PolicyUnavailable("timed out")), { once: true })),
       ]);
     } catch (err) {
+      setSpanAttributes({ "admetos.mcp.policy": "unavailable" });
       log({ event: "mcp.policy_unavailable", org: request.principal.org.id, app: request.action.app, tool: request.action.tool, failed: "closed", reason: err instanceof PolicyUnavailable ? err.message : reason(err) });
       return undefined;
     }
@@ -964,6 +1346,8 @@ export function createGateway(deps: GatewayDeps) {
     served: (tool: string) => boolean,
     mandate?: string,
     compensates?: PolicyContext["compensates"],
+    idempotencyKey?: string,
+    intent: "read" | "any" = "any",
   ): Promise<CallOutcome | { allowed: { id: string } }> {
     const agentId = caller.kind === "agent" ? agentIdFromSubject(caller.sub) : null;
     const base = { org: caller.org.id, app: app.id, tool, principal: caller.kind, ...(agentId ? { agent: agentId } : {}) };
@@ -971,6 +1355,7 @@ export function createGateway(deps: GatewayDeps) {
     try {
       request = await policyRequest(caller, app, tool, args, { ...(mandate ? { mandate } : {}), ...(compensates ? { compensates } : {}) });
     } catch (err) {
+      setSpanAttributes({ "admetos.mcp.policy": "unavailable" });
       log({ event: "mcp.policy_unavailable", ...base, failed: "closed", reason: `taint label unreadable: ${reason(err)}` });
       const traceId = currentTrace()?.traceId ?? startTrace().traceId;
       return {
@@ -981,7 +1366,7 @@ export function createGateway(deps: GatewayDeps) {
     // Only agents' calls are metered: the report is about what agents do and what that asks of people.
     const metered: MeteredCall | undefined =
       agentId && deps.meters ? { org: caller.org.id, agent: agentId, app: app.id, tool, facts: callFacts(request.action, declaration(app, tool), args, served) } : undefined;
-    let decision: PolicyDecision | undefined = decisions.get(request);
+    let decision: PolicyDecision | undefined = deps.enterprise ? undefined : decisions.get(request);
     const cached = Boolean(decision);
     if (!decision) {
       try {
@@ -992,6 +1377,7 @@ export function createGateway(deps: GatewayDeps) {
           new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(new PolicyUnavailable("timed out")), { once: true })),
         ]);
       } catch (err) {
+        setSpanAttributes({ "admetos.mcp.policy": "unavailable" });
         log({ event: "mcp.policy_unavailable", ...base, failed: "closed", reason: err instanceof PolicyUnavailable ? err.message : reason(err) });
         if (metered) deps.meters!.decided(metered, "unavailable");
         deps.decisions?.decided({ orgId: caller.org.id, principal: { kind: caller.kind, id: agentId ?? caller.sub }, action: request.action, decision: undefined, traceId });
@@ -999,8 +1385,9 @@ export function createGateway(deps: GatewayDeps) {
           error: { code: POLICY_UNAVAILABLE, message: "Refused: the policy check could not be made. Nothing was run; try again shortly.", data: { reasons: [{ code: "policy.unavailable" }], traceId } },
         };
       }
-      decisions.set(request, decision);
+      if (!deps.enterprise) decisions.set(request, decision);
     }
+    setSpanAttributes({ "admetos.mcp.policy": decision.decision });
     log({ event: "mcp.policy_decision", ...base, decision: decision.decision, reasons: decision.reasons.map((r) => r.code), receipt: decision.receipt.id, cached });
     if (decision.decision === "allow") {
       if (metered) deps.meters!.decided(metered, "allow");
@@ -1019,8 +1406,15 @@ export function createGateway(deps: GatewayDeps) {
         },
       };
     }
+    if (intent === "read") {
+      // A read-only host must never start an approval workflow or enqueue
+      // work. Keep the policy decision in the authorized audit trail.
+      if (metered) deps.meters!.decided(metered, "require_approval", 0);
+      deps.decisions?.decided(logged);
+      return { error: { code: POLICY_DENIED, message: "This read needs approval. No approval was opened and nothing was run." } };
+    }
     // Needs approval: hold the exact call behind a handle while Govern collects the approvals (ADR 0026).
-    const held = await hold(caller, app, tool, args, request, decision);
+    const held = await hold(caller, app, tool, args, request, decision, idempotencyKey);
     // People are asked only when the approval was opened; a call that could not be held asks nobody.
     if (metered) deps.meters!.decided(metered, "require_approval", "approval" in held && held.approval ? askedOfPeople(decision) : 0);
     deps.decisions?.decided({ ...logged, ...("approval" in held && held.approval ? { held: { handle: held.approval.id, expiresAt: held.approval.expiresAt } } : {}) });
@@ -1036,7 +1430,7 @@ export function createGateway(deps: GatewayDeps) {
       ...(held.approval ? { approval: held.approval } : {}),
     };
     const text = held.approval
-      ? `Held for approval (${codes}); nothing has run yet. Follow it with admetos_approval and id ${held.approval.id}: once approved, that call runs it exactly as asked, once.`
+      ? `Held for approval (${codes}); nothing has run yet. Follow it with admetos_approval and id ${held.approval.id}. Use mode status to check it. Use mode execute only to run the approved action.`
       : `Not run: this call needs approval first (${codes}), and ${held.why}. Nothing was changed.`;
     return { result: { isError: true, content: [{ type: "text", text }], structuredContent: pending, _meta: { [PENDING_APPROVAL_META]: true } } };
   }
@@ -1054,6 +1448,7 @@ export function createGateway(deps: GatewayDeps) {
     args: Record<string, unknown>,
     request: PolicyRequest,
     decision: PolicyDecision,
+    idempotencyKey?: string,
   ): Promise<{ approval?: NonNullable<PendingApproval["approval"]>; why?: string } | { refused: CallOutcome }> {
     if (!deps.waitpoints || !deps.approvals) return { why: "approvals are not available on this connection" };
     const canonical = canonicalJson(args);
@@ -1066,6 +1461,13 @@ export function createGateway(deps: GatewayDeps) {
       handle,
       orgId: caller.org.id,
       principal: { kind: caller.kind, sub: caller.sub, id: agentId ?? caller.sub },
+      authority: {
+        connection: await connectionId(caller),
+        destination: await destinationDigest(app),
+        declaration: await tokenDigest(canonicalJson(declaration(app, tool) ?? null)),
+        scopes: [...app.scopes],
+      },
+      ...(idempotencyKey ? { idempotencyKey } : {}),
       app: app.id,
       tool,
       arguments: canonical,
@@ -1115,7 +1517,7 @@ export function createGateway(deps: GatewayDeps) {
    * fresh decision either allows it or asks only for approvals the recorded
    * votes already satisfy; then the stored arguments run, once.
    */
-  async function followApproval(caller: Caller, token: string, args: Record<string, unknown>, run: boolean): Promise<ToolResult> {
+  async function followApproval(caller: Caller, token: string, args: Record<string, unknown>, run: boolean, undoCheck?: { id: string; etag?: string }, acceptCredential = true): Promise<ToolResult> {
     const id = ApprovalHandle.safeParse(args.id);
     if (!id.success) return fail("id must be the approval id a held call returned (apr_...).");
     const handle = id.data;
@@ -1128,25 +1530,40 @@ export function createGateway(deps: GatewayDeps) {
       return fail("Held calls are unavailable right now. Nothing was run; try again shortly.");
     }
     // Someone else's handle reads exactly like one that does not exist.
-    if (!held || held.orgId !== caller.org.id || held.principal.sub !== caller.sub) return fail(`No held call is named ${handle}.`);
+    const missing = () => fail(`No held call is named ${handle}.`);
+    if (!held || held.orgId !== caller.org.id || held.principal.sub !== caller.sub || held.principal.kind !== caller.kind ||
+        !held.authority || held.authority.connection !== await connectionId(caller)) return missing();
+    // Check live authority even for a completed call, a status GET or an
+    // already approved handle. A narrower connection cannot consume it.
+    const [app] = await catalog(caller, token, held.app);
+    if (!app || !accessible(app, held.tool) || held.authority.destination !== await destinationDigest(app) ||
+        !held.authority.scopes.every((s) => app.scopes.includes(s))) return missing();
+    const changed = held.authority.declaration !== await tokenDigest(canonicalJson(declaration(app, held.tool) ?? null));
+    if (changed && (held.status !== "held" || !run)) return missing();
+    if (run && !acceptCredential && returnsCredential(declaration(app, held.tool))) {
+      return fail("This client does not accept credentials. Nothing was run.");
+    }
+    if (run && held.request.context.compensates && held.request.context.compensates.call !== undoCheck?.id) {
+      return fail("Follow this approval with admetos_undo and the original journal id. The record must be checked again.");
+    }
     const base = { org: held.orgId, app: held.app, tool: held.tool, principal: held.principal.kind, handle, traceId: held.traceId };
-    setSpanAttributes({ "admetos.app": held.app });
+    if (!deps.enterprise) setSpanAttributes({ "admetos.app": held.app });
 
     if (held.status === "running") {
-      if (now() - (held.runningSince ?? 0) <= t.call + 5000) return heldView(held, "running");
+      if (now() - (held.runningSince ?? 0) <= t.call + 5000) return heldView(run, held, "running");
       // The run never reported back. It may or may not have reached the app, so it is never tried again.
       // Only the run this follower saw: if it finished or was reclaimed meanwhile, that one reports.
       const gaveUp = await deps.waitpoints.finish(handle, { status: "running", runningSince: held.runningSince }, { status: "failed", reason: "interrupted" });
       held = gaveUp.call ?? held;
       if (gaveUp.finished) await report(held, { outcome: "failed", reason: "interrupted" });
     }
-    if (held.status !== "held") return heldView(held);
+    if (held.status !== "held") return heldView(run, held);
     const agentHeld = held.principal.kind === "agent" ? held.principal.id : undefined;
     if (now() >= Date.parse(held.expiresAt)) {
       const r = await endHeld(held, "expired");
       // Metered by the follower that ended it, so a lapse counts once however many followers race.
       if (r.ended && agentHeld) deps.meters?.lapsed(held.orgId);
-      return heldView(r.call);
+      return heldView(run, r.call);
     }
 
     let state: ApprovalState | null;
@@ -1154,58 +1571,52 @@ export function createGateway(deps: GatewayDeps) {
       state = await deps.approvals.state(held.orgId, handle, AbortSignal.timeout(t.approvals));
     } catch (err) {
       log({ event: "mcp.approvals_unavailable", ...base, reason: reason(err) });
-      return heldView(held, "pending", "Govern could not be reached; nothing was run. Try again shortly.");
+      return heldView(run, held, "pending", "Govern could not be reached; nothing was run. Try again shortly.");
     }
-    if (!state) return heldView(await end(held, "unknown"));
-    if (state.argumentsHash !== held.argumentsHash) return heldView(await end(held, "mismatch"));
-    if (state.status === "pending") return heldView(held, "pending", undefined, state);
+    if (!state) return heldView(run, await end(held, "unknown"));
+    if (state.argumentsHash !== held.argumentsHash) return heldView(run, await end(held, "mismatch"));
+    if (state.status === "pending") return heldView(run, held, "pending", undefined, state);
     if (state.status !== "approved") {
       const r = await endHeld(held, state.status === "denied" ? "denied" : state.status === "expired" ? "expired" : "ended");
       if (r.ended && agentHeld && state.status === "denied") deps.meters?.answered(held.orgId, answerSeconds(held, state, now()));
       if (r.ended && agentHeld && state.status === "expired") deps.meters?.lapsed(held.orgId);
-      return heldView(r.call);
+      return heldView(run, r.call);
     }
-    if (!run) return heldView(held, "approved", "Approved. Call admetos_approval with this id to run it.", state);
+    if (!run) return heldView(run, held, "approved", "Approved. Call admetos_approval with this id and mode execute to run it.", state);
 
     // Approved. Re-check against the installation as it is now and the stored arguments, never the cache.
     const stored = JSON.parse(held.arguments) as Record<string, unknown>;
-    if ((await argumentsHash(stored)) !== held.argumentsHash) return heldView(await end(held, "mismatch"));
-    const app = (await catalog(token)).find((a) => a.id === held.app);
-    if (!app) return heldView(await refuse(held, "app_unavailable"));
+    if ((await argumentsHash(stored)) !== held.argumentsHash) return heldView(run, await end(held, "mismatch"));
+    if (changed) return heldView(run, await refuse(held, "policy_changed"));
+    const served = await appTools(token, app).then((tools) => new Set(tools.map((tool) => tool.name)), () => undefined);
+    if (!served) return heldView(run, held, "approved", "The product catalog is unavailable. Nothing was run. Try again shortly.", state);
+    if (!served.has(held.tool)) return missing();
     let request: PolicyRequest;
     try {
       // An inverse held on an undo is re-checked as taking back the same call.
       const compensates = held.request.context.compensates;
-      request = await policyRequest(caller, app, held.tool, stored, { approval: handle, ...(compensates ? { compensates } : {}) });
+      const mandate = held.request.context.mandate;
+      request = await policyRequest(caller, app, held.tool, stored, { approval: handle, ...(mandate ? { mandate } : {}), ...(compensates ? { compensates } : {}) });
     } catch (err) {
+      setSpanAttributes({ "admetos.mcp.policy": "unavailable" });
       log({ event: "mcp.policy_unavailable", ...base, failed: "closed", reason: `taint label unreadable: ${reason(err)}` });
-      return heldView(held, "approved", "The policy check could not be made; nothing was run. Try again shortly.", state);
+      return heldView(run, held, "approved", "The policy check could not be made; nothing was run. Try again shortly.", state);
     }
     const decision = await decideNow(request);
-    if (!decision) return heldView(held, "approved", "The policy check could not be made; nothing was run. Try again shortly.", state);
+    if (!decision) return heldView(run, held, "approved", "The policy check could not be made; nothing was run. Try again shortly.", state);
+    setSpanAttributes({ "admetos.mcp.policy": decision.decision });
     log({ event: "mcp.policy_decision", ...base, decision: decision.decision, reasons: decision.reasons.map((r) => r.code), receipt: decision.receipt.id, recheck: true });
     const receipt = decision.receipt;
-    if (decision.decision === "deny") return heldView(await refuse(held, "policy_denied", receipt));
+    if (decision.decision === "deny") return heldView(run, await refuse(held, "policy_denied", receipt));
     if (decision.decision === "require_approval") {
       const now_ = decision.obligations.filter((o): o is ApprovalObligation => o.type === "approval");
       const covered = now_.every((o) => o.argumentsHash === held!.argumentsHash) && approvalSatisfied(now_, state.votes, requesterIds(request.principal));
-      if (!covered) return heldView(await refuse(held, "policy_changed", receipt));
+      if (!covered) return heldView(run, await refuse(held, "policy_changed", receipt));
     }
-
-    // Read before the claim, so the run's window is never spent on it. The inverse runs as this caller
-    // only (`compensationFor`); a list that cannot be read now counts as serving nothing, so the step is manual.
-    const compensable = typeof declaration(app, held.tool)?.compensation === "object";
-    const served =
-      (agentHeld && deps.meters) || compensable
-        ? await appTools(caller, token, app).then(
-            (tools) => new Set(tools.map((tool) => tool.name)),
-            () => new Set<string>(),
-          )
-        : new Set<string>();
 
     // Exactly once: only the caller that moves it from held to running sends it.
     const claimed = await deps.waitpoints.claim(handle, now());
-    if (!claimed) return heldView((await deps.waitpoints.get(handle)) ?? held);
+    if (!claimed) return heldView(run, (await deps.waitpoints.get(handle)) ?? held);
     // Metered once, by the caller that claimed it: the approval was answered and the call now reaches what it reaches.
     if (agentHeld && deps.meters) {
       deps.meters.answered(held.orgId, answerSeconds(held, state, now()));
@@ -1218,25 +1629,39 @@ export function createGateway(deps: GatewayDeps) {
     const signal = AbortSignal.timeout(t.call);
     let session: Awaited<ReturnType<typeof openSession>>;
     let downstreamSecret: string;
+    const idem = undoCheck?.id ?? held.idempotencyKey;
+    const meta = { ...(idem ? { [IDEMPOTENCY_META]: idem } : {}), ...(undoCheck?.etag ? { [IF_MATCH_META]: undoCheck.etag } : {}) };
+    const payload = { name: held.tool, arguments: stored, ...(Object.keys(meta).length ? { _meta: meta } : {}) };
+    const params = app.protocolVersion ? statelessParams(payload) : payload;
+    const headers = receiptHeaders(receipt);
     try {
-      const downstream = await deps.accounts.exchange(token, app.id, signal);
+      const call = { params, receipt: headers?.[RECEIPT_ID_HEADER] };
+      const permit = needsPermit(app) ? await mcpPermit(app, call) : undefined;
+      const downstream = await deps.accounts.exchange(token, app.id, signal, permit, app);
       downstreamSecret = downstream.access_token;
       session = await openScrubbed(app, downstream.access_token, token, signal);
     } catch (err) {
       // Nothing reached the tool: it may be tried again on the next poll.
       await deps.waitpoints.release(handle);
       log({ event: "mcp.app_unavailable", org: held.orgId, app: app.id, op: "tools/call", handle, reason: reason(err) });
-      return heldView(held, "approved", `${app.name} is unavailable right now; nothing was run. Try again shortly.`, state);
+      return heldView(run, held, "approved", `${app.name} is unavailable right now; nothing was run. Try again shortly.`, state);
     }
+    const admission = await admit(caller, app, held.tool, stored, idem, undoCheck?.etag);
     try {
-      outcome = { result: await compensated(caller, app, held.tool, stored, await session.request("tools/call", { name: held.tool, arguments: stored }, receiptHeaders(receipt)), (name) => served.has(name), receipt.id) };
-      withheld = await labelled(caller, app, held.tool);
+      if (admission.refused) outcome = { result: admission.refused };
+      else {
+        const raw = await session.request("tools/call", params, headers, signal);
+        await acknowledge(admission, raw);
+        const safe = scrubbed(caller, app, held.tool, { result: raw }, [downstreamSecret, token]).result;
+        outcome = { result: await compensated(caller, app, held.tool, stored, safe, (name) => served.has(name), receipt.id) };
+        withheld = await labelled(caller, app, held.tool);
+      }
     } catch (err) {
-      if (err instanceof DownstreamError && !err.maybeDelivered) {
+      if (!admission.id && err instanceof DownstreamError && !err.maybeDelivered) {
         // The app turned the call away before acting on it: as if it never left, so the next poll may try again.
         await deps.waitpoints.release(handle);
         log({ event: "mcp.app_unavailable", org: held.orgId, app: app.id, op: "tools/call", handle, reason: reason(err) });
-        return heldView(held, "approved", `${app.name} is unavailable right now; nothing was run. Try again shortly.`, state);
+        return heldView(run, held, "approved", `${app.name} is unavailable right now; nothing was run. Try again shortly.`, state);
       }
       interrupted = !(err instanceof RpcError);
       if (err instanceof RpcError) {
@@ -1245,8 +1670,6 @@ export function createGateway(deps: GatewayDeps) {
         outcome = f.outcome;
       } else outcome = { error: { code: -32603, message: "interrupted" } };
     }
-    // Scrubbed before it is kept, so a follower reading the stored result later sees the same (ADR 0075).
-    outcome = scrubbed(caller, app, held.tool, outcome, [downstreamSecret, token]);
     // The app's result is labelled here; its own error already was, in `appFailure`. An interruption is the gateway's word and is not.
     if (!withheld && outcome.result !== undefined) outcome = marked(app, held.tool, outcome, new Date(now()).toISOString());
     const heldEffect = declaration(app, held.tool)?.effect ?? "destructive";
@@ -1257,7 +1680,8 @@ export function createGateway(deps: GatewayDeps) {
         ? indeterminate(app, held.tool, heldEffect, held.argumentsHash, held.traceId)
         : { isError: true, content: [{ type: "text", text: outcome.error?.message ?? "failed" }], ...(errorLabel ? { _meta: { [UNTRUSTED_OUTPUT_META]: errorLabel } } : {}) });
     const failed = Boolean(outcome.error) || (result as { isError?: unknown }).isError === true;
-    const kept = !withheld && new TextEncoder().encode(JSON.stringify(result)).length <= MAX_HELD_RESULT_BYTES;
+    const credential = returnsCredential(declaration(app, held.tool));
+    const kept = !credential && !withheld && new TextEncoder().encode(JSON.stringify(result)).length <= MAX_HELD_RESULT_BYTES;
     const resultHash = await argumentsHash(result);
     const done = await deps.waitpoints.finish(handle, { status: "running", runningSince: claimed.runningSince }, {
       status: failed ? "failed" : "ran",
@@ -1273,7 +1697,9 @@ export function createGateway(deps: GatewayDeps) {
       return (withheld?.result ?? result) as ToolResult;
     }
     await report(done.call ?? held, { outcome: failed ? "failed" : "executed", ...(interrupted ? { reason: "interrupted" } : {}), resultHash, receipt });
-    return heldView(done.call ?? held);
+    // A minted secret is delivered only to the execution's owner, once.
+    if (credential && !withheld) return result as ToolResult;
+    return heldView(run, done.call ?? held);
   }
 
   /** End a call that is still held. A follower that lost the race (it was claimed, ran or ended meanwhile) changes nothing. */
@@ -1305,8 +1731,8 @@ export function createGateway(deps: GatewayDeps) {
   }
 
   /** What a follower sees. A run returns the tool's own result when it was kept. */
-  function heldView(held: HeldCall, status?: string, note?: string, state?: ApprovalState): ToolResult {
-    if ((held.status === "ran" || held.status === "failed") && held.result !== undefined) return held.result as ToolResult;
+  function heldView(includeResult: boolean, held: HeldCall, status?: string, note?: string, state?: ApprovalState): ToolResult {
+    if (includeResult && (held.status === "ran" || held.status === "failed") && held.result !== undefined) return held.result as ToolResult;
     const shown = status ?? (held.status === "ran" ? "executed" : held.status === "failed" ? "failed" : held.status === "ended" ? (held.reason ?? "ended") : held.status);
     const data = {
       id: held.handle,
@@ -1355,14 +1781,21 @@ export function createGateway(deps: GatewayDeps) {
     // then the decision point says whether they may take it back (owner, admin, the agent's owner).
     const own = entry !== undefined && entry.principal.sub === caller.sub;
     if (!entry || entry.orgId !== caller.org.id || (!own && !(caller.kind === "person" && entry.principal.kind === "agent"))) return fail(`No journaled call is named ${id}.`);
+    const [app] = await catalog(caller, token, entry.app);
+    if (!app || (deps.enterprise && !entry.destination) || (entry.destination && entry.destination !== await destinationDigest(app)) || !accessible(app, entry.tool) ||
+        ("call" in entry.compensation && !accessible(app, entry.compensation.call.tool)) ||
+        (entry.observe && !accessible(app, entry.observe.call.tool))) return fail(`No journaled call is named ${id}.`);
     await republish(entry);
     if ("manual" in entry.compensation) return undoView(entry, MANUAL_REASONS[entry.compensation.manual]);
     const inverse = entry.compensation.call;
+    if (returnsCredential(declaration(app, inverse.tool)) || (entry.observe && returnsCredential(declaration(app, entry.observe.call.tool)))) {
+      return undoView(entry, "A person must review this reversal because one of its tools issues credentials.");
+    }
     const by = principalOf(caller);
     const of = { kind: entry.principal.kind, id: entry.principal.id };
     const compensates: NonNullable<PolicyContext["compensates"]> = { call: id, principal: of };
     const base = { org: entry.orgId, app: entry.app, tool: entry.tool, inverse: inverse.tool, entry: id, principal: caller.kind, by: by.id, of: of.id };
-    setSpanAttributes({ "admetos.app": entry.app });
+    if (!deps.enterprise) setSpanAttributes({ "admetos.app": entry.app });
 
     if (entry.status === "compensating") {
       const since = entry.compensatingSince ?? 0;
@@ -1374,16 +1807,17 @@ export function createGateway(deps: GatewayDeps) {
     }
     if (entry.status === "compensated" || entry.status === "failed") return undoView(entry);
     if (now() >= Date.parse(entry.expiresAt)) return undoView(entry, "This call is past the journal's 30 days and cannot be taken back here.");
-    const app = (await catalog(token)).find((a) => a.id === entry!.app);
-    if (!app) return undoView(entry, `${entry.app} is not reachable on this connection; nothing was run.`);
-    const served = await servedTo(caller, token, app);
+    const served = await servedTo(token, app);
+    if (!served(inverse.tool)) return undoView(entry, MANUAL_REASONS.not_served);
 
     // Held for approval on an earlier undo: check the record, then follow that approval, which runs the inverse once when it is given.
     if (entry.status === "held" && entry.approval) {
-      // The held inverse runs as it was approved, so the tag is not carried: the check is as close to it as the follow.
+      // The record version and journal id travel with a held inverse, too.
       const checked = await changedSince(caller, token, app, entry, served, base);
       if (checked.stop) return checked.stop;
-      const followed = await followApproval(caller, token, { id: entry.approval }, true);
+      const followed = await followApproval(caller, token, { id: entry.approval }, true, {
+        id, ...(entry.observe?.precondition === "etag" && checked.etag ? { etag: checked.etag } : {}),
+      });
       const held = await deps.waitpoints?.get(entry.approval).catch(() => undefined);
       if (!held || held.status === "held" || held.status === "running") return followed;
       const claimed = await journal.claim(id, now());
@@ -1401,7 +1835,6 @@ export function createGateway(deps: GatewayDeps) {
       return undoView(done.entry ?? entry);
     }
 
-    if (!served(inverse.tool)) return undoView(entry, MANUAL_REASONS.not_served);
     const checked = await changedSince(caller, token, app, entry, served, base);
     if (checked.stop) return checked.stop;
     const gate = await checkPolicy(caller, app, inverse.tool, inverse.arguments, served, undefined, compensates);
@@ -1562,67 +1995,198 @@ export function createGateway(deps: GatewayDeps) {
     return { ...(isError ? { isError: true } : {}), content: [{ type: "text", text }], structuredContent: data };
   }
 
-  // ---- the nine tools every connection gets --------------------------------
+  // ---- the ten tools every connection gets --------------------------------
 
   const openUrl = (urn: string) => `${issuer}/l/${urn}`;
 
-  async function search(caller: Caller, token: string, args: Record<string, unknown>): Promise<ToolResult> {
-    const query = typeof args.query === "string" ? args.query.slice(0, 500) : "";
+  async function search(caller: Caller, token: string, args: Record<string, unknown>, leaders: boolean): Promise<ToolResult> {
+    const query = args.query ?? "";
+    if (typeof query !== "string" || query.length > 500 || new Set(words(query)).size > 32) return fail("Use a query of at most 500 characters and 32 distinct words.");
+    if (args.app !== undefined && typeof args.app !== "string") return fail("Use an app id from admetos_search.");
     const app = typeof args.app === "string" && args.app ? args.app : undefined;
-    const limit = clampInt(args.limit, 1, 25, 8);
-    if (!query.trim() && !app) {
-      // Nothing asked: say what is installed, so the next search can be narrower.
-      const apps = await catalog(token);
-      return ok({ apps: apps.map((a) => ({ id: a.id, name: a.name })), hint: "Search with a query, an app, or both." });
+    if (args.includeSchemas !== undefined && typeof args.includeSchemas !== "boolean") return fail("Use true or false for includeSchemas.");
+    const details = args.includeSchemas === true;
+    if (details && args.limit !== undefined && (typeof args.limit !== "number" || !Number.isInteger(args.limit) ||
+        args.limit < 1 || args.limit > MCP_SEARCH_DETAIL_LIMIT)) return fail("With includeSchemas use a limit from 1 to 3.");
+    const limit = clampInt(args.limit, 1, 25, details ? MCP_SEARCH_DETAIL_LIMIT : 8);
+    const effect = PolicyEffect.optional().safeParse(args.effect);
+    if (!effect.success) return fail("Choose read, write, destructive or external.");
+    if (app !== undefined && !Slug.safeParse(app).success) return fail("Use an app id from admetos_search.");
+    const browse = !query.trim() && !app && !effect.data;
+    // A cursor carries a position, never a result set or authorization.
+    // Reject a different query or a missing anchor. New permissions win.
+    const identity = () => tokenDigest(canonicalJson([caller.org.id, query, app ?? null, effect.data ?? null]));
+    const bad = () => fail("The search cursor is invalid or no longer visible. Search again without a cursor.");
+    const cursor = async (start?: string, anchor?: Anchor) => btoa(JSON.stringify([
+      await identity(), start ?? null, anchor?.name ?? null, anchor?.score ?? null,
+    ]));
+    let start: string | undefined;
+    let after: Anchor | undefined;
+    if (args.cursor !== undefined) {
+      if (typeof args.cursor !== "string" || args.cursor.length > 512) return bad();
+      try {
+        const tuple: unknown = JSON.parse(atob(args.cursor));
+        if (!Array.isArray(tuple) || tuple.length !== 4 || tuple[0] !== await identity()) return bad();
+        if (tuple[1] !== null) {
+          if (app || !Slug.safeParse(tuple[1]).success) return bad();
+          start = tuple[1];
+        }
+        if (tuple[2] !== null) {
+          if (browse || typeof tuple[2] !== "string" || !Number.isFinite(tuple[3])) return bad();
+          after = { name: tuple[2], score: tuple[3] };
+        } else if (!start || tuple[3] !== null) return bad();
+      } catch {
+        return bad();
+      }
     }
-    const { tools, unavailable: down } = await federated(caller, token, app);
-    const ranked = query.trim() ? rank(tools, query).map((r) => r.tool) : [...tools].sort((a, b) => a.name.localeCompare(b.name));
-    return ok({
-      tools: ranked.slice(0, limit).map(summary),
-      matches: ranked.length,
+    if (browse) {
+      if (details) return fail("Choose a query, app or effect to include tool schemas.");
+      const { apps, next } = await browseDirectory(caller, token, start);
+      return ok({ apps: apps.map((a) => ({ id: a.id, name: a.name })), hint: "Search with a query, an app, or both.",
+        ...(next ? { nextCursor: await cursor(next) } : {}) });
+    }
+    const { tools, unavailable: down, next } = await federated(caller, token, app, start, effect.data);
+    const page = searchPage(tools, query, limit, after);
+    if (!page.valid) return bad();
+    setSpanAttributes({ "admetos.search.matches": page.matches, "admetos.search.returned": page.hits.length });
+    const last = page.hits.at(-1);
+    // Only an initial slice can supply the k leaders of this window.
+    // A cooperating SDK can skip its remaining results when taking global
+    // top k. Default callers keep their ordinary, exhaustive cursor.
+    const firstSlice = leaders && !after;
+    const nextWindow = next && (firstSlice || !page.more) ? await cursor(next) : undefined;
+    const nextCursor = last && page.more ? await cursor(start, { name: last.tool.name, score: last.score }) : nextWindow;
+    const result = ok({
+      tools: page.hits.map(({ tool: t }) => ({
+        ...summary(t), ...aliasFor(t.app.id, t.tool.name),
+        ...(details ? searchDetails(t, !!deps.enterprise) : {}),
+      })),
+      matches: page.matches,
+      ...(nextCursor ? { nextCursor } : {}),
+      ...(next || start ? { ranking: "per_window", hint: "Matches and ranking cover this group of apps. Follow nextCursor even if this page has no hits." } : {}),
       ...(down.length ? { unavailable: down } : {}),
     });
+    if (firstSlice) result._meta = {
+      [MCP_SEARCH_WINDOWS_META]: { version: 1, scores: page.hits.map(h => h.score), next: nextWindow ?? null },
+    };
+    return result;
+  }
+
+  function aliasFor(app: string, tool: string) {
+    const nativeName = deps.enterprise && tool.includes(".") && nativeMcpName(app, tool);
+    return nativeName ? { nativeName } : {};
+  }
+
+  /** Explicit, read-only recovery. Use one fresh purpose-bound exchange
+   * with no fallback to execution, cached sessions, or raw business data. */
+  async function compareOperation(caller: Caller, token: string, app: CatalogApp, tool: string, key: string, store: Operations) {
+    const actor = policyPrincipal(caller);
+    const reference = await mcpOperationReference(caller.org.id, actor, app.id, tool, key);
+    const id = await mcpOperationFromReference(caller.org.id, actor, app.id, tool, reference);
+    const gateway = await store.observe(id);
+    if (gateway.operation !== id) throw new Error("Mismatched gateway record");
+    const signal = AbortSignal.timeout(t.list);
+    const observe = async () => {
+      const params = statelessParams({ name: tool, reference });
+      const permit = await mcpStatusPermit(app, params);
+      const issued = await deps.accounts.exchange(token, app.id, signal, permit, app);
+      const session = await openScrubbed(app, issued.access_token, token, signal);
+      const reply = await session.request(MCP_COMMAND_STATUS, params, undefined, signal);
+      return McpCommandEvidence.parse(reply);
+    };
+    const product = await withDeadline(observe(), signal).catch(() => undefined);
+    const comparison = compareMcpCommands(gateway, product);
+    setSpanAttributes({ "admetos.mcp.recovery": comparison.assessment });
+    log({ event: "mcp.operation_checked", app: app.id, tool, assessment: comparison.assessment });
+    return { state: gateway.state, retentionDays: OPERATION_DAYS, ...comparison };
   }
 
   async function describe(caller: Caller, token: string, args: Record<string, unknown>): Promise<ToolResult> {
     const name = typeof args.name === "string" ? args.name : "";
     const core = CORE_TOOLS.find((c) => c.name === name);
+    if (args.checkProduct !== undefined && (typeof args.checkProduct !== "boolean" ||
+        (args.checkProduct && (core || !args.idempotencyKey)))) return fail("To compare a product record, supply a write name and original key.");
     if (core) return ok({ ...core, app: "admetos" });
-    const split = splitFederatedToolName(name);
-    const app = split && (await catalog(token)).find((a) => a.id === split.appId);
-    if (!split || !app) return fail(`No tool is named ${name}. Find one with admetos_search.`);
+    const split = deps.enterprise ? resolveMcpName(name) : splitFederatedToolName(name);
+    const app = split && (await catalog(caller, token, split.appId)).find((a) => a.id === split.appId);
+    if (!split || !app || !accessible(app, split.tool)) return fail(`No tool is named ${name}. Find one with admetos_search.`);
     let tools: Tool[];
     try {
-      tools = await appTools(caller, token, app);
+      tools = await appTools(token, app);
     } catch (err) {
       log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/list", reason: reason(err) });
       return unavailable(app).result;
     }
     const tool = tools.find((x) => x.name === split.tool);
     if (!tool) return fail(`No tool is named ${name}. Find one with admetos_search.`);
-    return ok({ ...tool, name, app: app.id });
+    const approved = declaration(app, tool.name);
+    const guarded = deps.enterprise && approved?.effect !== "read";
+    let operation: ({ state: string; retentionDays: number } & Partial<McpCommandComparison>) | undefined;
+    if (args.idempotencyKey !== undefined) {
+      if (!guarded || !deps.operations || typeof args.idempotencyKey !== "string" || !IDEMPOTENCY_KEY.test(args.idempotencyKey)) return fail("Supply a valid operation key for an enterprise write.");
+      try {
+        if (args.checkProduct) {
+          operation = await compareOperation(caller, token, app, split.tool, args.idempotencyKey, deps.operations);
+        } else {
+          const id = await operationFor(caller, app, split.tool, args.idempotencyKey);
+          operation = { state: await deps.operations.status(id), retentionDays: OPERATION_DAYS };
+        }
+      } catch {
+        return fail("Operation status unavailable. Check the product before taking further action.");
+      }
+    }
+    return ok({
+      ...present(tool, approved), name: federatedToolName(app.id, split.tool), app: app.id,
+      ...aliasFor(app.id, split.tool),
+      effect: approved?.effect ?? "destructive",
+      ...toolRequirements(approved, !!deps.enterprise),
+      ...(operation ? { operation } : {}),
+    });
   }
 
-  async function call(caller: Caller, token: string, args: Record<string, unknown>): Promise<ToolResult> {
+  /** Permission to call the tool still comes from Accounts, the product
+   * and policy. A capable host must also opt in to receiving a secret. */
+  function acceptsCredentials(meta: Record<string, unknown>): boolean {
+    return meta[ACCEPT_CREDENTIAL_META] === true || (!deps.enterprise && meta[ACCEPT_CREDENTIAL_META] === undefined);
+  }
+
+  async function call(caller: Caller, token: string, args: Record<string, unknown>, meta: Record<string, unknown>, intent: "read" | "any"): Promise<ToolResult> {
     const name = typeof args.name === "string" ? args.name : "";
-    const inner = args.arguments && typeof args.arguments === "object" && !Array.isArray(args.arguments) ? (args.arguments as Record<string, unknown>) : {};
+    if (name.length > 192 || (args.arguments !== undefined && !record(args.arguments))) return fail("Supply a tool name and an arguments object.");
+    const inner = record(args.arguments) ? args.arguments : {};
+    if (intent === "read" && (CORE_NAMES.has(name) || args.mandate !== undefined || args.idempotencyKey !== undefined ||
+        meta[MANDATE_META] !== undefined || meta[IDEMPOTENCY_META] !== undefined || meta[IF_MATCH_META] !== undefined ||
+        inner[NATIVE_OPERATION_KEY] !== undefined || inner.idempotencyKey !== undefined)) {
+      return fail("Supply one product read without operation keys, mandates or other core tools.");
+    }
     if (name === "admetos_call") return fail("admetos_call cannot call itself.");
-    if (CORE_NAMES.has(name)) return core(caller, token, name, inner);
-    const { result, error } = await callTool(caller, token, { name, arguments: inner, ...(args.mandate !== undefined ? { _meta: { [MANDATE_META]: args.mandate } } : {}) });
-    // Through the meta tool an app's refusal is a tool result, which a model reads and can recover from.
-    if (error) return fail(error.code === -32602 && error.message.startsWith("Unknown tool") ? `No tool is named ${name}. Find one with admetos_search.` : error.message);
-    return result as ToolResult;
+    if (CORE_NAMES.has(name)) return core(caller, token, name, inner, meta);
+    // Accept the portable explicit arguments and native MCP metadata.
+    // Reject conflicting copies. Unrelated client metadata stops here.
+    const forwarded: Record<string, unknown> = {};
+    if (intent !== "read" && meta[ACCEPT_CREDENTIAL_META] !== undefined) forwarded[ACCEPT_CREDENTIAL_META] = meta[ACCEPT_CREDENTIAL_META];
+    for (const [key, value] of [[MANDATE_META, args.mandate], [IDEMPOTENCY_META, args.idempotencyKey], [UNTRUSTED_INPUT_META, args.untrustedInput]] as const) {
+      if (meta[key] !== undefined && value !== undefined) return fail(`Supply ${key} only once.`);
+      if (value !== undefined || meta[key] !== undefined) forwarded[key] = value === undefined ? meta[key] : value;
+    }
+    const { result, error } = await callTool(caller, token, { name, arguments: inner, _meta: forwarded }, intent);
+    if (!error) return result as ToolResult;
+    const message = error.code === -32602 && error.message.startsWith("Unknown tool") ? `No tool is named ${name}. Find one with admetos_search.` : error.message;
+    const label = labelIn(error.data);
+    // A refusal remains a tool result, with the gateway's label intact.
+    return { ...fail(message), structuredContent: { error: { code: error.code, message } },
+      ...(label ? { _meta: { [UNTRUSTED_OUTPUT_META]: label } } : {}) };
   }
 
   /** A graph token for the caller, or the tool result that explains why there is none. */
-  async function graphAccess(caller: Caller, token: string): Promise<{ graph: Graph; token: string } | { refused: ToolResult }> {
+  async function graphAccess(caller: Caller, token: string, read: McpGraphRead): Promise<{ graph: Graph; token: string } | { refused: ToolResult }> {
     if (!deps.graph) return { refused: fail("The workspace graph is not available on this connection.") };
     try {
-      const g = await deps.accounts.graphToken(token, AbortSignal.timeout(t.accounts));
+      const g = await deps.accounts.graphToken(token, AbortSignal.timeout(t.accounts), await mcpGraphPermit(read));
       return { graph: deps.graph, token: g.access_token };
     } catch (err) {
       if (err instanceof TokenRequestError && err.code === "invalid_scope") {
-        return { refused: fail("This connection may not read the workspace graph: it needs the events:read permission.") };
+        return { refused: fail("This connection cannot use that graph read. Check events:read and the graph limits in Accounts.") };
       }
       log({ event: "mcp.graph_unavailable", org: caller.org.id, op: "token", reason: reason(err) });
       return { refused: fail("The workspace graph is unavailable right now.") };
@@ -1632,7 +2196,7 @@ export function createGateway(deps: GatewayDeps) {
   async function object(caller: Caller, token: string, args: Record<string, unknown>): Promise<ToolResult> {
     const urn = ObjectUrn.safeParse(args.urn);
     if (!urn.success) return fail("urn must look like urn:admetos:<app>:<kind>:<id>.");
-    const access = await graphAccess(caller, token);
+    const access = await graphAccess(caller, token, { tool: "admetos_object", urn: urn.data });
     if ("refused" in access) return access.refused;
     try {
       const found = await access.graph.object(access.token, urn.data, AbortSignal.timeout(t.graph));
@@ -1650,13 +2214,14 @@ export function createGateway(deps: GatewayDeps) {
     const limit = clampInt(args.limit, 1, 100, 25);
     // A cursor names its direction (`o.` or `i.`), so continuing one list needs nothing else.
     const cursor = typeof args.cursor === "string" ? /^([oi])\.(.+)$/.exec(args.cursor) : null;
-    if (args.cursor !== undefined && !cursor) return fail("cursor must be one this tool returned.");
+    if (args.cursor !== undefined && (!cursor || cursor[2]!.length > MCP_GRAPH_CURSOR_MAX)) return fail("cursor must be one this tool returned.");
     const asked = args.direction === "outgoing" || args.direction === "incoming" ? args.direction : "both";
     const direction = cursor ? (cursor[1] === "o" ? "outgoing" : "incoming") : asked;
-    const access = await graphAccess(caller, token);
+    const query = { direction, limit, ...(cursor ? { after: cursor[2]! } : {}) } as const;
+    const access = await graphAccess(caller, token, { tool: "admetos_related", urn: urn.data, ...query });
     if ("refused" in access) return access.refused;
     try {
-      const page = await access.graph.links(access.token, urn.data, { direction, limit, ...(cursor ? { after: cursor[2]! } : {}) }, AbortSignal.timeout(t.graph));
+      const page = await access.graph.links(access.token, urn.data, query, AbortSignal.timeout(t.graph));
       const shape = (links: GraphLink[] | undefined) =>
         (links ?? []).map((l) => ({
           rel: l.rel,
@@ -1684,7 +2249,7 @@ export function createGateway(deps: GatewayDeps) {
   async function brief(caller: Caller, token: string, args: Record<string, unknown>): Promise<ToolResult> {
     const urn = ObjectUrn.safeParse(args.urn);
     if (!urn.success) return fail("urn must look like urn:admetos:<app>:<kind>:<id>.");
-    const access = await graphAccess(caller, token);
+    const access = await graphAccess(caller, token, { tool: "admetos_brief", urn: urn.data });
     if ("refused" in access) return access.refused;
     const { graph } = access;
     if (!graph.node || !graph.neighbours) return fail("The workspace graph is not available on this connection.");
@@ -1707,7 +2272,7 @@ export function createGateway(deps: GatewayDeps) {
     if (urn && !urn.success) return fail("urn must look like urn:admetos:<app>:<kind>:<id>.");
     const days = clampInt(args.days, 1, 365, 30);
     const limit = clampInt(args.limit, 1, FITNESS_LIST_MAX, FITNESS_LIST_DEFAULT);
-    const access = await graphAccess(caller, token);
+    const access = await graphAccess(caller, token, { tool: "admetos_fitness", days, ...(urn ? { urn: urn.data } : { limit }) });
     if ("refused" in access) return access.refused;
     const { graph } = access;
     if (!graph.fitness) return fail("The workspace graph is not available on this connection.");
@@ -1754,14 +2319,21 @@ export function createGateway(deps: GatewayDeps) {
     return withLabel(result as unknown as Record<string, unknown>, label) as unknown as ToolResult;
   }
 
-  function core(caller: Caller, token: string, name: string, args: Record<string, unknown>): Promise<ToolResult> {
+  function core(caller: Caller, token: string, name: string, args: Record<string, unknown>, meta: Record<string, unknown> = {}): Promise<ToolResult> {
+    // In particular, a misspelled control field can never become an
+    // implicit instruction to dispatch. Keep the schema and allowlist paired.
+    if (deps.enterprise && Object.keys(args).some(key => !CORE_INPUT_KEYS.get(name)?.has(key))) {
+      return Promise.resolve(fail("Unexpected argument. Check the tool schema and supply only its declared fields."));
+    }
     switch (name) {
       case "admetos_search":
-        return search(caller, token, args);
+        return search(caller, token, args, meta[MCP_SEARCH_WINDOWS_META] === 1);
       case "admetos_describe":
         return describe(caller, token, args);
+      case "admetos_read":
+        return call(caller, token, args, meta, "read");
       case "admetos_call":
-        return call(caller, token, args);
+        return call(caller, token, args, meta, "any");
       case "admetos_object":
         return graphRead(caller, name, object(caller, token, args));
       case "admetos_brief":
@@ -1769,7 +2341,11 @@ export function createGateway(deps: GatewayDeps) {
       case "admetos_fitness":
         return graphRead(caller, name, fitness(caller, token, args));
       case "admetos_approval":
-        return followApproval(caller, token, args, true);
+        if (args.mode !== undefined && args.mode !== "execute" && args.mode !== "status") {
+          return Promise.resolve(fail("Choose status to check an approval or execute to run it if approved."));
+        }
+        return followApproval(caller, token, args, args.mode === "execute" || (args.mode === undefined && !deps.enterprise),
+          undefined, acceptsCredentials(meta));
       case "admetos_undo":
         return undo(caller, token, args);
       default:
@@ -1777,67 +2353,116 @@ export function createGateway(deps: GatewayDeps) {
     }
   }
 
-  async function handleRpc(caller: Caller, token: string, msg: RpcMessage, mode: Mode): Promise<Response> {
+  async function handleRpc(caller: Caller, token: string, msg: RpcMessage, mode: Mode, modern: boolean): Promise<Response> {
     const id = msg.id;
-    const reply = (body: { result?: unknown; error?: unknown }) => Response.json({ jsonrpc: "2.0", id, ...body });
+    const reply = (body: { result?: unknown; error?: unknown }, status = 200) => {
+      setSpanAttributes({
+        "admetos.mcp.outcome": body.error !== undefined ? "rpc_error" :
+          record(body.result) && body.result.isError === true ? "tool_error" : "result",
+      });
+      // Only product results can carry this field. Reserved product-supplied
+      // metadata was discarded before stamping the gateway policy reference.
+      const meta = record(body.result) && record(body.result._meta) ? body.result._meta : {};
+      const receipt = deps.enterprise && msg.method === "tools/call" ? meta[MCP_RECEIPT_META] : undefined;
+      const headers = typeof receipt === "string" ? receiptHeaders({ id: receipt }) : undefined;
+      if (modern && record(body.result)) body = { result: modernResult(String(msg.method), body.result, SERVER_INFO) };
+      return Response.json({ jsonrpc: "2.0", id, ...body }, { status, headers });
+    };
+    const missing = () => reply({ error: { code: -32601, message: "Method not found" } }, modern ? 404 : 200);
+    if (modern && (msg.method === "initialize" || msg.method === "ping")) return missing();
     const params = msg.params && typeof msg.params === "object" ? (msg.params as Record<string, unknown>) : {};
+    // Do not place arbitrary method names, product tool names or arguments
+    // in the trace. The reviewed core names form a closed vocabulary.
+    const operation = msg.method === "tools/list" ? (mode === "all" ? "list_all" : "list_core")
+      : msg.method === "tools/call" ? (typeof params.name === "string" && CORE_NAMES.has(params.name) ? params.name : "product_call")
+      : msg.method === "server/discover" ? "discover" : msg.method === "initialize" ? "initialize"
+      : msg.method === "resources/list" || msg.method === "resources/templates/list" || msg.method === "prompts/list" || msg.method === "skills/list" ? "guide_list"
+      : msg.method === "resources/read" || msg.method === "skills/get" ? "guide_read" : msg.method === "prompts/get" ? "prompt_get"
+      : msg.method === "ping" ? "ping" : "unknown";
+    setSpanAttributes({ "admetos.mcp.protocol": modern ? "stateless" : "legacy", "admetos.mcp.operation": operation });
     switch (msg.method) {
+      case "server/discover":
+        return modern ? reply({ result: gatewayDiscovery() }) : missing();
       case "initialize": {
         const asked = params.protocolVersion;
         const protocolVersion = (PROTOCOL_VERSIONS as readonly unknown[]).includes(asked) ? asked : PROTOCOL_VERSIONS[0];
-        return reply({ result: { protocolVersion, capabilities: { tools: { listChanged: false } }, serverInfo: SERVER_INFO, instructions: INSTRUCTIONS } });
+        return reply({ result: { protocolVersion, capabilities: { tools: { listChanged: false }, ...guideCapabilities }, serverInfo: SERVER_INFO, instructions: INSTRUCTIONS } });
       }
       case "ping":
         return reply({ result: {} });
       case "tools/list": {
-        if (mode === "core") return reply({ result: { tools: CORE_TOOLS } });
-        const offset = params.cursor === undefined ? 0 : decodeOffset(params.cursor);
-        if (offset === null) return reply({ error: { code: -32602, message: "Invalid cursor" } });
-        const all = [...CORE_TOOLS, ...(await listAll(caller, token))];
-        const page = all.slice(offset, offset + TOOLS_PAGE_SIZE);
-        const nextCursor = offset + TOOLS_PAGE_SIZE < all.length ? encodeOffset(offset + TOOLS_PAGE_SIZE) : undefined;
-        return reply({ result: { tools: page, ...(nextCursor ? { nextCursor } : {}) } });
+        const display = offersView(view, modern, params._meta);
+        if (mode === "core") return reply({ result: { tools: display ? displayTools : CORE_TOOLS } });
+        const position = params.cursor === undefined ? {} : decodePosition(params.cursor);
+        if (position === null) return reply({ error: { code: -32602, message: "Invalid cursor" } });
+        return reply({ result: await listAll(caller, token, position, display) });
       }
       case "tools/call": {
         const name = typeof params.name === "string" ? params.name : "";
         if (CORE_NAMES.has(name)) {
-          const args = params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments) ? (params.arguments as Record<string, unknown>) : {};
-          return reply({ result: await core(caller, token, name, args) });
+          if (params.arguments !== undefined && !record(params.arguments)) return reply({ error: { code: -32602, message: "Expected object arguments" } });
+          const args = record(params.arguments) ? params.arguments : {};
+          return reply({ result: await core(caller, token, name, args, record(params._meta) ? params._meta : {}) });
         }
         return reply(await callTool(caller, token, params));
       }
-      default:
-        return reply({ error: { code: -32601, message: `Method not found: ${String(msg.method)}` } });
+      default: {
+        const app = msg.method === "resources/read" ? searchResource(view, mount.origin, params) : undefined;
+        const guide = app ?? guideReply(msg.method, params, modern);
+        if (!guide) return missing();
+        return reply(guide, modern && "error" in guide ? 400 : 200);
+      }
     }
   }
 
-  /**
-   * The bearer as a caller and the gateway token that stands for it. An MCP
-   * access key is traded at Accounts first (ADR 0059), so from here on only
-   * the short-lived gateway token is used and the key goes nowhere else.
-   */
-  async function authenticate(bearer: string): Promise<{ caller: Caller; token: string }> {
-    let token = bearer;
-    if (isMcpAccessKey(bearer)) {
-      if (!deps.accounts.accessKeyToken) throw new Error("access keys are not accepted");
-      token = (await deps.accounts.accessKeyToken(bearer, AbortSignal.timeout(t.accounts))).access_token;
+  /** Public proofs are checked once, before any catalog read, cache hit,
+   * status observation or side effect. A verified assertion travels only
+   * over the private Accounts binding. No proof reaches an app. */
+  async function authenticate(req: Request, path: string): Promise<{ caller: Caller; token: string } | Response> {
+    const auth = req.headers.get("authorization") ?? "";
+    const match = /^(Bearer|DPoP) ([^\s,]+)$/i.exec(auth);
+    const dpop = match?.[1]?.toLowerCase() === "dpop";
+    const proof = req.headers.get("dpop");
+    if (!match?.[2]) return unauthenticated(req, () => challenge(path, 401));
+    let token = match[2];
+    try {
+      if (dpop) {
+        // Never derive the expected host from forwarded headers or use a
+        // client-supplied alias. Preserve the actual path, including slash.
+        const url = new URL(req.url);
+        if (!deps.proofs || !proof || proof.length > 8192 || url.origin !== mount.origin ||
+            (req.method !== "GET" && req.method !== "POST") || isMcpAccessKey(token)) throw new Error();
+        const caller = await deps.verify(token, {
+          method: req.method, url: mount.origin + url.pathname, proof, store: deps.proofs,
+        });
+        if (!proved.delete(caller)) throw new Error();
+        return { caller, token };
+      }
+      if (proof !== null) throw new Error();
+      if (isMcpAccessKey(token)) {
+        if (!deps.accounts.accessKeyToken) throw new Error();
+        token = (await deps.accounts.accessKeyToken(token, AbortSignal.timeout(t.accounts))).access_token;
+      }
+      return { caller: await deps.verify(token), token };
+    } catch (e) {
+      if (e instanceof ProofStoreUnavailable) {
+        return unauthenticated(req, () => Response.json({ error: "temporarily_unavailable" }, {
+          status: 503, headers: { "cache-control": "no-store", "retry-after": "5" },
+        }));
+      }
+      return unauthenticated(req, () => dpop && deps.proofs
+        ? challenge(path, 401, "invalid_dpop_proof", "a valid, fresh proof is required", true)
+        : challenge(path, 401, "invalid_token", "the token is not valid here"));
     }
-    return { caller: await deps.verify(token), token };
   }
 
   async function handleMcp(req: Request, slug: string, mode: Mode): Promise<Response> {
     const path = mode === "all" ? `${slug}/${ALL_SEGMENT}` : slug;
     if (req.method !== "POST") return unauthenticated(req, () => new Response(null, { status: 405, headers: { allow: "POST" } }));
-    const presented = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1];
-    if (!presented) return unauthenticated(req, () => challenge(path, 401));
-    let caller: Caller;
-    let bearer: string;
-    try {
-      ({ caller, token: bearer } = await authenticate(presented));
-    } catch {
-      return unauthenticated(req, () => challenge(path, 401, "invalid_token", "the token is not valid here"));
-    }
-    setSpanAttributes({ "admetos.org": caller.org.id });
+    const verified = await authenticate(req, path);
+    if (verified instanceof Response) return verified;
+    const { caller, token: bearer } = verified;
+    setSpanAttributes(deps.enterprise ? { "admetos.mcp.principal": caller.kind } : { "admetos.org": caller.org.id });
     // From here every request is counted against the token's own principal and org.
     if (caller.org.slug !== slug) {
       return (await limited(caller, "list", null)) ?? challenge(path, 403, "invalid_token", "this address belongs to another organization");
@@ -1845,8 +2470,14 @@ export function createGateway(deps: GatewayDeps) {
 
     let msg: unknown;
     try {
-      msg = await req.json();
-    } catch {
+      if (req.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
+        return (await limited(caller, "list", null)) ?? Response.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Send application/json" } }, { status: 415 });
+      }
+      msg = await readJson(req, MAX_REQUEST_BYTES, AbortSignal.timeout(10_000));
+    } catch (error) {
+      if (error instanceof TooLarge || error instanceof TooDeep) {
+        return (await limited(caller, "list", null)) ?? Response.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request exceeds the byte or nesting limit" } }, { status: 413 });
+      }
       return (await limited(caller, "list", null)) ?? Response.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, { status: 400 });
     }
     if (Array.isArray(msg) || !msg || typeof msg !== "object") {
@@ -1855,18 +2486,33 @@ export function createGateway(deps: GatewayDeps) {
     const m = msg as RpcMessage;
     const refused = await limited(caller, m.method === "tools/call" ? "call" : "list", m.id);
     if (refused) return refused;
-    // A version the gateway does not speak is a 400 that is not a modern error, which is what tells a client of a
-    // later, handshake-free revision to fall back to initialize (ADR 0058). No header: the version initialize chose.
-    const version = req.headers.get("mcp-protocol-version");
-    if (version !== null && !(PROTOCOL_VERSIONS as readonly string[]).includes(version)) {
-      return Response.json(
-        { jsonrpc: "2.0", id: null, error: { code: -32600, message: `Unsupported MCP-Protocol-Version ${version.slice(0, 32)}; this server speaks ${PROTOCOL_VERSIONS.join(", ")} and starts with initialize.` } },
-        { status: 400, headers: { "cache-control": "no-store" } },
-      );
+    if (m.jsonrpc !== "2.0" || (m.id !== undefined && typeof m.id !== "string" && !Number.isSafeInteger(m.id)) ||
+        (typeof m.id === "string" && m.id.length > 256) || typeof m.method !== "string" || m.method.length > 128) {
+      return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } }, { status: 400 });
     }
-    // Notifications and responses get no answer.
-    if (m.id === undefined || m.id === null || typeof m.method !== "string") return new Response(null, { status: 202 });
-    return handleRpc(caller, bearer, m, mode);
+    // No notification may trigger a tool call.
+    if (m.id === undefined) return new Response(null, { status: 202 });
+    const era = protocol(req.headers, m);
+    if (era instanceof Response) return era;
+    if ((m.params !== undefined && !record(m.params)) ||
+        (record(m.params) && m.params._meta !== undefined && !record(m.params._meta)) ||
+        (m.method === "tools/call" && (!record(m.params) || typeof m.params.name !== "string" || m.params.name.length > 192 ||
+          (m.params.arguments !== undefined && !record(m.params.arguments))))) {
+      return Response.json({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: "Invalid params" } }, { status: 400 });
+    }
+    try {
+      return await handleRpc(caller, bearer, m, mode, era === "modern");
+    } catch (error) {
+      setSpanAttributes({ "admetos.mcp.outcome": error instanceof CatalogFailure ? "directory_error" : "gateway_error" });
+      if (error instanceof CatalogFailure) {
+        if (error.status === 401) return challenge(path, 401, "invalid_token", "Accounts no longer accepts this token");
+        if (error.status === 403) return challenge(path, 403, "insufficient_scope", "Accounts refused workspace access");
+        return Response.json({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "The workspace catalog is temporarily unavailable." } },
+          { status: 503, headers: { "cache-control": "no-store", "retry-after": "5" } });
+      }
+      log({ event: "mcp.request_failed", org: caller.org.id, failed: "closed" });
+      return Response.json({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "The request could not be completed. Check the outcome before retrying." } }, { status: 503 });
+    }
   }
 
   /** `<slug>` or `<slug>/all`; anything else is not an address. */
@@ -1880,46 +2526,57 @@ export function createGateway(deps: GatewayDeps) {
   /** `GET /<slug>/approvals/<handle>`: where a held call stands, for the principal that asked. Never runs it. */
   async function handleApproval(req: Request, slug: string, handle: string): Promise<Response> {
     if (req.method !== "GET") return unauthenticated(req, () => new Response(null, { status: 405, headers: { allow: "GET" } }));
-    const presented = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1];
-    if (!presented) return unauthenticated(req, () => challenge(slug, 401));
-    let caller: Caller;
-    let bearer: string;
-    try {
-      ({ caller, token: bearer } = await authenticate(presented));
-    } catch {
-      return unauthenticated(req, () => challenge(slug, 401, "invalid_token", "the token is not valid here"));
-    }
-    setSpanAttributes({ "admetos.org": caller.org.id });
+    const verified = await authenticate(req, slug);
+    if (verified instanceof Response) return verified;
+    const { caller, token: bearer } = verified;
+    setSpanAttributes(deps.enterprise ? { "admetos.mcp.principal": caller.kind } : { "admetos.org": caller.org.id });
     const refused = await limited(caller, "list", null);
     if (refused) return refused;
     if (caller.org.slug !== slug) return challenge(slug, 403, "invalid_token", "this address belongs to another organization");
-    const view = await followApproval(caller, bearer, { id: handle }, false);
+    setSpanAttributes({ "admetos.mcp.operation": "approval_status" });
+    let view: ToolResult;
+    try {
+      view = await followApproval(caller, bearer, { id: handle }, false);
+    } catch (error) {
+      setSpanAttributes({ "admetos.mcp.outcome": error instanceof CatalogFailure ? "directory_error" : "gateway_error" });
+      if (error instanceof CatalogFailure) {
+        if (error.status === 401) return challenge(slug, 401, "invalid_token", "Accounts no longer accepts this token");
+        if (error.status === 403) return challenge(slug, 403, "insufficient_scope", "Accounts refused workspace access");
+      }
+      return Response.json({ error: "temporarily_unavailable" }, { status: 503, headers: { "cache-control": "no-store", "retry-after": "5" } });
+    }
+    setSpanAttributes({ "admetos.mcp.outcome": view.structuredContent ? "result" : "not_found" });
     if (!view.structuredContent) return Response.json({ error: "not_found", error_description: view.content[0]?.text }, { status: 404, headers: { "cache-control": "no-store" } });
     return Response.json(view.structuredContent, { headers: { "cache-control": "no-store" } });
   }
 
   async function route(req: Request): Promise<Response> {
     const url = new URL(req.url);
-    const segments = url.pathname.split("/").filter(Boolean);
-    if (segments.length === 3 && segments[1] === "approvals" && Slug.safeParse(segments[0]).success) return handleApproval(req, segments[0]!, segments[2]!);
-    const prm = /^\/\.well-known\/oauth-protected-resource\/(.+)$/.exec(url.pathname);
-    if (prm && req.method === "GET") {
-      const at = address(prm[1]!.split("/"));
+    // An edge route on a shared host forwards the original pathname.
+    // Metadata is rooted at the host, calls at the configured mount.
+    if (req.method === "GET" && url.pathname.startsWith(mount.metadata + "/")) {
+      const at = address(url.pathname.slice(mount.metadata.length + 1).split("/"));
       return unauthenticated(req, () => (at ? protectedResourceMetadata(at.mode === "all" ? `${at.slug}/${ALL_SEGMENT}` : at.slug) : notFound()));
     }
-    const at = address(url.pathname.split("/").filter(Boolean));
+    if (!url.pathname.startsWith(mount.path + "/")) return unauthenticated(req, notFound);
+    const path = url.pathname.slice(mount.path.length + 1).replace(/\/$/, "");
+    const segments = path.split("/");
+    if (segments.length === 3 && segments[1] === "approvals" && Slug.safeParse(segments[0]).success) return handleApproval(req, segments[0]!, segments[2]!);
+    const at = address(segments);
     if (at) return handleMcp(req, at.slug, at.mode);
     return unauthenticated(req, notFound);
   }
 
   /**
-   * Browser clients (ADR 0058): an http or https `Origin` is answered with CORS for it, never with credentials,
-   * since a call is authorized by its bearer token and no cookie is read. Any other `Origin` is refused, as
-   * Streamable HTTP asks of every server. A request with no `Origin` (a server-side client) is untouched.
+   * CORS (ADRs 0058 and 0080). Never authorize cookies. In enterprise mode a
+   * valid origin also needs explicit admission. A non-browser client without
+   * an Origin still needs a bearer and all the same permissions.
    */
   async function withCors(req: Request): Promise<Response> {
     const from = req.headers.get("origin");
-    if (from !== null && !acceptableOrigin(from)) {
+    if (from !== null && (!acceptableOrigin(from)
+      || (deps.enterprise && !from.startsWith("https://"))
+      || !(deps.browserOrigins?.has(from) ?? !deps.enterprise))) {
       return unauthenticated(req, () => Response.json({ jsonrpc: "2.0", error: { code: -32600, message: "This Origin may not call the gateway" } }, { status: 403, headers: { "cache-control": "no-store" } }));
     }
     const res =
@@ -1941,7 +2598,9 @@ export function createGateway(deps: GatewayDeps) {
   return {
     // The same security headers as every platform Worker (@admetos/sdk/headers).
     async fetch(req: Request): Promise<Response> {
-      return withSecurityHeaders(await withCors(req));
+      const res = withSecurityHeaders(await withCors(req));
+      if (!res.headers.has("cache-control")) res.headers.set("cache-control", "private, no-store");
+      return res;
     },
   };
 }
@@ -1962,9 +2621,6 @@ export const ALL_SEGMENT = "all";
 /** Federated tools per `tools/list` page at `/<slug>/all`. */
 export const TOOLS_PAGE_SIZE = 100;
 
-const INSTRUCTIONS =
-  "Admetos connects every product installed in this workspace. To act in one, find a tool with admetos_search (describe the intent in plain words), check its arguments with admetos_describe, then run it with admetos_call. Records in any product are named by URN (urn:admetos:<app>:<kind>:<id>): admetos_object shows one and the link to open it, admetos_related shows what it links to and what links to it, and admetos_brief gives all the workspace knows about it in one answer. admetos_fitness shows an agent's track record, or the workspace's agents ranked by it. A call that needs approval is held and returns an id: follow it with admetos_approval, which runs it once it is approved. A call whose result names a journal id (com.admetos/journal) can be taken back with admetos_undo.";
-
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const URN_PROPERTY = { type: "string", description: "A record's URN, urn:admetos:<app>:<kind>:<id>." };
 
@@ -1973,13 +2629,16 @@ export const CORE_TOOLS = [
     name: "admetos_search",
     title: "Find a tool",
     description:
-      "Search the tools of every product installed in this workspace by what you want to do, for example \"create a task\", \"find a contact by email\" or \"send a message\". Returns the best matches with their arguments (? marks optional). Pass app to look inside one product; with no query and no app, lists the installed products.",
+      "Search the tools of every product installed in this workspace by what you want to do, for example \"create a task\", \"find a contact by email\" or \"send a message\". Returns the best matches with their arguments (? marks optional). Pass app to look inside one product; with no filters, lists installed products. Ranking is per group of apps. Continue with nextCursor even on an empty page. Missing products may be unavailable or outside your permissions.",
     inputSchema: {
       type: "object",
       properties: {
-        query: { type: "string", description: "What you want to do, in plain words." },
+        query: { type: "string", maxLength: 500, description: "What you want to do, in up to 32 distinct words." },
         app: { type: "string", description: "Only this product's tools, by id (the part of a tool name before the first _)." },
-        limit: { type: "integer", minimum: 1, maximum: 25, description: "Most results to return. Default 8." },
+        effect: { type: "string", enum: [...PolicyEffect.options], description: "Filter by installed effect. Undeclared tools count as destructive." },
+        cursor: { type: "string", maxLength: 512, description: "Continue from nextCursor with the same query, app and effect." },
+        limit: { type: "integer", minimum: 1, maximum: 25, description: "Most results to return. Default 8, or 3 with includeSchemas." },
+        includeSchemas: { type: "boolean", description: "For a query, app or effect, include argument schemas and access details for up to 3 hits. Use admetos_describe for larger schemas." },
       },
       additionalProperties: false,
     },
@@ -1988,14 +2647,34 @@ export const CORE_TOOLS = [
   {
     name: "admetos_describe",
     title: "Describe a tool",
-    description: "The full definition of one tool found with admetos_search: its description and the JSON Schema of its arguments.",
+    description: "Show a tool’s schema, installed effect and access requirements. Supply the original operation key to check a write without running it.",
     inputSchema: {
       type: "object",
-      properties: { name: { type: "string", description: "The tool's name, <app>_<tool>." } },
+      properties: {
+        name: { type: "string", description: "The tool's name, <app>_<tool>." },
+        idempotencyKey: { type: "string", pattern: IDEMPOTENCY_KEY.source, description: "For a write, also look up this intent without running it. An absent record is not evidence that a previous attempt was safe." },
+        checkProduct: { type: "boolean", description: "With the original key, also compare the product command record. Never retries, releases a key or confirms provider delivery." },
+      },
       required: ["name"],
       additionalProperties: false,
     },
     annotations: { title: "Describe a tool", ...READ_ONLY },
+  },
+  {
+    name: "admetos_read",
+    title: "Read from a product",
+    description: "Read with one product tool found by admetos_search. Requires a current, explicitly authorized read. Refuses write, destructive and external effects, credential issuance, secret areas and approval workflows. Results can contain private or untrusted data.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", maxLength: 192, description: "The exact product tool name." },
+        arguments: { type: "object", description: "Inputs required by the product read.", additionalProperties: true },
+        untrustedInput: { type: "object", properties: { since: { type: "string" }, app: { type: "string" }, tool: { type: "string" } }, required: ["since", "app", "tool"], additionalProperties: false, description: "The untrusted-output label from a prior result that supplied input to this read." },
+      },
+      required: ["name"],
+      additionalProperties: false,
+    },
+    annotations: { title: "Read from a product", readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   },
   {
     name: "admetos_call",
@@ -2006,6 +2685,8 @@ export const CORE_TOOLS = [
       properties: {
         name: { type: "string", description: "The tool's name, <app>_<tool>." },
         arguments: { type: "object", description: "The tool's arguments, as admetos_describe shows them.", additionalProperties: true },
+        idempotencyKey: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$", description: "Required for enterprise writes. Use one stable key per intent, matching the product key. Never repeat an unresolved operation." },
+        untrustedInput: { type: "object", properties: { since: { type: "string" }, app: { type: "string" }, tool: { type: "string" } }, required: ["since", "app", "tool"], additionalProperties: false, description: "The untrusted-output label from a prior result that supplied input to this call." },
         mandate: { type: "string", description: "A mandate you were granted that covers this call (mnd_…), if any." },
       },
       required: ["name"],
@@ -2067,14 +2748,17 @@ export const CORE_TOOLS = [
     name: "admetos_approval",
     title: "Follow a held call",
     description:
-      "Follow a call that was held for approval, by the id its pending result gave. Says whether it is still waiting and for whom, was denied or lapsed, or ran. Once it is approved, this runs it exactly as it was asked, once, and returns that tool's own result; asking again returns the same result.",
+      "Check a held call by id with mode status. Only use mode execute to run the original action if approved. Never grants approval. A held undo requires admetos_undo. Some results cannot be kept.",
     inputSchema: {
       type: "object",
-      properties: { id: { type: "string", description: "The held call's id, apr_..." } },
+      properties: {
+        id: { type: "string", description: "The held call's id, apr_..." },
+        mode: { type: "string", enum: ["status", "execute"], description: "Always specify this. Omission checks status on enterprise and may execute on legacy deployments." },
+      },
       required: ["id"],
       additionalProperties: false,
     },
-    annotations: { title: "Follow a held call", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    annotations: { title: "Follow a held call", readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   },
   {
     name: "admetos_undo",
@@ -2108,7 +2792,8 @@ const RAN_WITHHELD = new WeakSet<object>();
 
 /** The app a graph read's taint label names: the platform's own graph, not any one product's tool. */
 export const GRAPH_TAINT_APP = "admetos";
-const CORE_NAMES = new Set<string>(CORE_TOOLS.map((c) => c.name));
+const CORE_INPUT_KEYS = new Map<string, Set<string>>(CORE_TOOLS.map(t => [t.name, new Set(Object.keys(t.inputSchema.properties))]));
+const CORE_NAMES = new Set(CORE_INPUT_KEYS.keys());
 
 /** What the installed manifest declares about one tool, if anything. */
 function declaration(app: CatalogApp, tool: string): ToolPolicyDeclaration | undefined {
@@ -2138,20 +2823,6 @@ function clampInt(v: unknown, min: number, max: number, fallback: number): numbe
   return typeof v === "number" && Number.isInteger(v) ? Math.min(max, Math.max(min, v)) : fallback;
 }
 
-function encodeOffset(n: number): string {
-  return btoa(`o${n}`).replace(/=+$/, "");
-}
-
-function decodeOffset(cursor: unknown): number | null {
-  if (typeof cursor !== "string" || cursor.length > 32) return null;
-  try {
-    const m = /^o(\d{1,7})$/.exec(atob(cursor + "=".repeat((4 - (cursor.length % 4)) % 4)));
-    return m ? Number(m[1]) : null;
-  } catch {
-    return null;
-  }
-}
-
 function unavailable(app: CatalogApp, nothingRan = false): { result: ToolResult } {
   const result: ToolResult = { isError: true, content: [{ type: "text", text: `${app.name} is unavailable right now.${nothingRan ? " Nothing was run." : ""}` }] };
   if (nothingRan) NOTHING_RAN.add(result);
@@ -2168,16 +2839,6 @@ function indeterminate(app: CatalogApp, tool: string, effect: Exclude<PolicyEffe
     structuredContent: data,
     _meta: { [INDETERMINATE_META]: true },
   };
-}
-
-function permitted(tool: unknown, held: Set<string>): tool is Tool {
-  if (!tool || typeof tool !== "object") return false;
-  const name = (tool as { name?: unknown }).name;
-  if (typeof name !== "string" || !TOOL_NAME.test(name)) return false;
-  const meta = (tool as { _meta?: unknown })._meta;
-  const needs = meta && typeof meta === "object" ? (meta as Record<string, unknown>)[MCP_TOOL_SCOPES_META] : undefined;
-  if (needs === undefined) return true;
-  return Array.isArray(needs) && needs.every((s) => typeof s === "string" && held.has(s));
 }
 
 function reason(err: unknown): string {

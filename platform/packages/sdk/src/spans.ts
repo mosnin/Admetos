@@ -21,7 +21,7 @@
  * with `openSpan`.
  */
 
-import { hasCredentialPrefix } from "@admetos/contracts";
+import { containsMcpAccessKey, hasCredentialPrefix } from "@admetos/contracts";
 import { axiomTracesConfig, flushLogs, logsFromEnv, type LogsEnv } from "./logs.js";
 
 export type SpanKind = "internal" | "server" | "client" | "producer" | "consumer";
@@ -35,6 +35,26 @@ export const SPAN_ATTRIBUTES = [
   "admetos.event.type",
   "admetos.event.id",
   "admetos.delivery.attempt",
+  "admetos.catalog.apps",
+  "admetos.catalog.tools",
+  "admetos.catalog.unavailable",
+  "admetos.catalog.hits",
+  "admetos.catalog.joined",
+  "admetos.catalog.loads",
+  "admetos.catalog.busy",
+  "admetos.catalog.bytes",
+  "admetos.catalog.pressure",
+  "admetos.catalog.waves",
+  "admetos.catalog.more",
+  "admetos.search.matches",
+  "admetos.search.returned",
+  "admetos.mcp.principal",
+  "admetos.mcp.protocol",
+  "admetos.mcp.operation",
+  "admetos.mcp.outcome",
+  "admetos.mcp.policy",
+  "admetos.mcp.reservation",
+  "admetos.mcp.recovery",
   /** How many spans of an outbound answer or message were scrubbed (ADR 0075): a count, never what they were. */
   "admetos.scrubbed",
   "http.request.method",
@@ -120,7 +140,7 @@ const CREDENTIAL = /\b(bearer|basic)\s+\S/i;
  * `@admetos/contracts`); cap the rest at 256 characters.
  */
 export function redactValue(value: string): string {
-  if (EMAIL.test(value) || JWT.test(value) || CREDENTIAL.test(value) || hasCredentialPrefix(value)) return "[redacted]";
+  if (EMAIL.test(value) || JWT.test(value) || CREDENTIAL.test(value) || hasCredentialPrefix(value) || containsMcpAccessKey(value)) return "[redacted]";
   return value.length > MAX_STRING ? value.slice(0, MAX_STRING) : value;
 }
 
@@ -131,6 +151,7 @@ export function redactValue(value: string): string {
  */
 export function redactPath(path: string): string {
   const bare = path.split(/[?#]/, 1)[0] ?? "";
+  let approvalHandle = false;
   const out = bare
     .split("/")
     .map((seg) => {
@@ -140,7 +161,9 @@ export function redactPath(path: string): string {
       } catch {
         // keep it as sent
       }
-      return s.length > 64 || EMAIL.test(s) || JWT.test(s) || hasCredentialPrefix(s) || s.includes("@") ? ":redacted" : seg;
+      const sensitive = approvalHandle;
+      approvalHandle = s === "approvals";
+      return sensitive || s.length > 64 || EMAIL.test(s) || JWT.test(s) || hasCredentialPrefix(s) || containsMcpAccessKey(s) || s.includes("@") ? ":redacted" : seg;
     })
     .join("/");
   return out.length > MAX_STRING ? out.slice(0, MAX_STRING) : out;
@@ -329,7 +352,7 @@ export function spanRecorder(opts: TracingOptions): SpanRecorder {
 
 /** Shared by every copy of the SDK in one bundle, like the trace module's registration. */
 const RECORDER = Symbol.for("@admetos/sdk/spans.recorder");
-type Slot = { recorder?: SpanRecorder; key?: string; sampleRate?: number };
+type Slot = { recorder?: SpanRecorder; key?: (env: TracingEnv) => boolean; sampleRate?: number };
 function slot(): Slot {
   const g = globalThis as Record<symbol, unknown>;
   return ((g[RECORDER] as Slot | undefined) ??= {});
@@ -435,19 +458,30 @@ export function tracingFromEnv(env: TracingEnv, opts: Pick<TracingOptions, "fetc
   // Logs ride the same call, so every Worker that configures tracing also ships logs when Axiom is set.
   logsFromEnv(env, opts);
   const s = slot();
+  // Verify configuration before constructing any exporter headers.
+  if (typeof s.key === "function" && s.key(env)) return s.recorder;
   const axiom = env.OTEL_EXPORTER_OTLP_ENDPOINT || env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT ? undefined : axiomTracesConfig(env);
-  const key = [env.OTEL_EXPORTER_OTLP_ENDPOINT, env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, env.OTEL_EXPORTER_OTLP_HEADERS, env.OTEL_TRACES_SAMPLER_ARG, axiom ? `axiom:${env.AXIOM_TRACES_DATASET}:${env.AXIOM_TOKEN}` : ""].join("\n");
-  if (s.key === key) return s.recorder;
   const endpoint = tracesEndpoint(env) ?? axiom?.endpoint;
-  if (!endpoint && key.trim() && (env.OTEL_EXPORTER_OTLP_ENDPOINT || env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT)) {
+  if (!endpoint && (env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim() || env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT?.trim())) {
     warn("OTEL_EXPORTER_OTLP_ENDPOINT is not an https URL; tracing is off", {});
   }
   const rate = samplerArg(env);
   const headers = axiom && endpoint === axiom.endpoint ? axiom.headers : parseOtlpHeaders(env.OTEL_EXPORTER_OTLP_HEADERS);
   s.recorder = endpoint ? spanRecorder({ ...opts, endpoint, headers, sampleRate: rate ?? 1 }) : undefined;
   s.sampleRate = rate;
-  s.key = key;
+  s.key = traceInputs(env);
   return s.recorder;
+}
+
+function traceInputs(env: TracingEnv) {
+  const { OTEL_EXPORTER_OTLP_ENDPOINT: base, OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: target,
+    OTEL_EXPORTER_OTLP_HEADERS: headers, OTEL_TRACES_SAMPLER_ARG: rate } = env;
+  const useAxiom = !base && !target;
+  const dataset = useAxiom ? env.AXIOM_TRACES_DATASET : undefined;
+  const token = useAxiom ? env.AXIOM_TOKEN : undefined;
+  return (next: TracingEnv) => next.OTEL_EXPORTER_OTLP_ENDPOINT === base && next.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT === target &&
+    next.OTEL_EXPORTER_OTLP_HEADERS === headers && next.OTEL_TRACES_SAMPLER_ARG === rate &&
+    (!useAxiom || (next.AXIOM_TRACES_DATASET === dataset && next.AXIOM_TOKEN === token));
 }
 
 // ---- spans by hand ---------------------------------------------------------------

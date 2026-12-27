@@ -1,0 +1,642 @@
+{
+  "format": "admetos.mcp-discovery",
+  "version": 1,
+  "products": [
+    {
+      "ok": true,
+      "version": 1,
+      "app": "billing",
+      "registeredBinding": "sha256:976caa7980851850b91604de067f4de86e139baa59471162c984a2a52111f860",
+      "listingDigest": "sha256:52cb68247224517f334c6527b73035fc991664b1092e7f7db9353990b173a898",
+      "tools": 2,
+      "pairs": 2,
+      "observations": [
+        {
+          "scopes": [
+            "billing:summary"
+          ],
+          "principal": "person",
+          "role": "member",
+          "pages": 1,
+          "tools": 0,
+          "namesDigest": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+        },
+        {
+          "scopes": [
+            "billing:summary"
+          ],
+          "principal": "person",
+          "role": "admin",
+          "pages": 1,
+          "tools": 2,
+          "namesDigest": "sha256:50820ab0b3d5f657f6c921caabdd7515663976f1e9c570ee59272043cbd488c7"
+        },
+        {
+          "scopes": [
+            "billing:summary"
+          ],
+          "principal": "person",
+          "role": "owner",
+          "pages": 1,
+          "tools": 2,
+          "namesDigest": "sha256:50820ab0b3d5f657f6c921caabdd7515663976f1e9c570ee59272043cbd488c7"
+        }
+      ],
+      "callsChecked": false,
+      "approved": false,
+      "definitions": {
+        "org_budgets": "sha256:2e6113e3ea249da9fd8fc615bff800107451c2087f33df9e9e837bd9881a09b2",
+        "wallet_summary": "sha256:47f608330333b7d494cead051a33c2326094fb545a9a1e97e0837bab489532af"
+      },
+      "guide": {
+        "mode": "table",
+        "size": 2390,
+        "digest": "sha256:88af4dcf77e4a0426ad92496a44a4ac945fb110e5a195b40829e1ca78ad0ded3",
+        "reviewId": "sha256:9fe5b76ae9bca1d5a7d70176fbc2abf15d1116b0cbd070b47619c5ba243bccd9"
+      }
+    },
+    {
+      "ok": true,
+      "version": 1,
+      "app": "candor",
+      "registeredBinding": "sha256:7256949041980109ed3e7729d9e8a0e3200d4f466b2c64c95160d5ce8c3c857b",
+      "listingDigest": "sha256:eb111781c4abd742e129040fe39d77bf9363ad62df8cbcc78978c72c134865be",
+      "tools": 18,
+      "pairs": 31,
+      "observations": [
+        {
+          "scopes": [
+            "drive:app"
+          ],
+          "principal": "person",
+          "role": "member",
+          "pages": 1,
+          "tools": 11,
+          "namesDigest": "sha256:8ed159541317519fc01104005b9793b4b0ee8d4bd8f5ca7b272057aa6e483adb"
+        },
+        {
+          "scopes": [
+            "drive:app"
+          ],
+          "principal": "person",
+          "role": "admin",
+          "pages": 1,
+          "tools": 18,
+          "namesDigest": "sha256:2e2ab4cce699c569c935379a7856e7a4e77486ef9fde3803b382b080d255a06d"
+        },
+        {
+          "scopes": [
+            "drive:app"
+          ],
+          "principal": "person",
+          "role": "owner",
+          "pages": 1,
+          "tools": 18,
+          "namesDigest": "sha256:2e2ab4cce699c569c935379a7856e7a4e77486ef9fde3803b382b080d255a06d"
+        },
+        {
+          "scopes": [
+            "drive:app"
+          ],
+          "principal": "agent",
+          "pages": 1,
+          "tools": 13,
+          "namesDigest": "sha256:ae14ffdc7860da16772b6a988cc745804bb3795a6d3a971de893934625bcde71"
+        }
+      ],
+      "callsChecked": false,
+      "approved": false,
+      "definitions": {
+        "access_requests_list": "sha256:13db405d2d4489044f352a3ef0d3b13546e1bb1a76c7e509a96c6860af3f7d52",
+        "access_revoke": "sha256:d3bb2b8d78f1e2f99cded3bd14416d32970cccba852746579e1d484bb5becba8",
+        "answer_propose": "sha256:b25f383a92f2f379162c71d96fc5f5a57408b5ce1be63a8809afd0afc9c6e24e",
+        "answers_search": "sha256:4c052095e39bcf78d7e8ed86871a52597739cfcfd3f36e5a6aae6a9c83261f32",
+        "disclosure_log_verify": "sha256:ba2967740b112d0d3c7f89fcc8bd589d150439e3c12859271f96729fad865998",
+        "disclosures_list": "sha256:992368a6d2a005827ee80ec39b83f9d5ed12c725993d9bcd24d6b7946b2a1085",
+        "evidence_get": "sha256:67b3a7722babc5e7c038c4e09cae295ecc5fbf5a78525ff9afaa375d3fc19ced",
+        "evidence_list": "sha256:5280a64b8c02360ee23cec54033393038277fb97a0aa8c36cc8501ddbd9c0d48",
+        "evidence_restrict_tier": "sha256:8bbddc59e333b5f7a04c20e6143920c06418e3b5b7620d9a70edfb3296e0eced",
+        "evidence_set_tier": "sha256:4078bef7642d38a771483e26847df992a7473cbafea6200c0a8d0f1ae515acff",
+        "review_archive": "sha256:407fe9b5f1ac3d3e09c0ed1729c5d2e92566e600dcc8ff41f42cd41d5ac215c7",
+        "review_draft": "sha256:e328808cebb0c6d07eb4b8bede0d2134acacac9b1f3e96ae68ec6446e6bbfb57",
+        "review_get": "sha256:6cabed5e6f1ae2929702dc4eda84172b2fa8cad6f9503c19aadf6a2c98f76bfb",
+        "review_import": "sha256:a33c586f165f18c4f54c78fd7682c9e59225f357899a91047d30af954322c802",
+        "review_list": "sha256:99ce96e6ec1e756fcc60cf41c13d8293db13c169d2046eb20b064073ad40294f",
+        "review_submit": "sha256:873593e8dd146549642951b2bc5501df2aa1b750f28396e6a467ad9261ce0308",
+        "trust_page_propose": "sha256:78726b3b6fd847bf18fc1574ae3d16ddd4fec5721b677a3cfc73f744e06a98d5",
+        "trust_page_rollback": "sha256:36221331a9b34b65a3f496d7f8a1fc1582259c92ec6c17ccf39737719461858b"
+      },
+      "guide": {
+        "mode": "table",
+        "size": 4538,
+        "digest": "sha256:ba9a6ce9fbb91d0aef31a69bc6f9bfec4382c8c595cd0ec642f2f6227df0fa8c",
+        "reviewId": "sha256:9525d593e55737fbf7682aa0745a7f04a5040c47f049530f3725ff9069863ff9"
+      }
+    },
+    {
+      "ok": true,
+      "version": 1,
+      "app": "cards",
+      "registeredBinding": "sha256:b3babeda44a23b536402956e115756af7a8ed1b3917654990e52740a1250f11f",
+      "listingDigest": "sha256:b33934f32325316167fabd7cf8c29803cb9746859323d8b96103092c2c5b01d1",
+      "tools": 4,
+      "pairs": 7,
+      "observations": [
+        {
+          "scopes": [
+            "cards:pay"
+          ],
+          "principal": "person",
+          "role": "member",
+          "pages": 1,
+          "tools": 1,
+          "namesDigest": "sha256:5eb88cda9674591f99776f283a5757c3476ea38a66165a09b461c423c1143a48"
+        },
+        {
+          "scopes": [
+            "cards:pay"
+          ],
+          "principal": "person",
+          "role": "admin",
+          "pages": 1,
+          "tools": 3,
+          "namesDigest": "sha256:2e8bbad1d5d88b4b9040b43f87df40b53c6d3b964c176912677f3ba40681dc64"
+        },
+        {
+          "scopes": [
+            "cards:pay"
+          ],
+          "principal": "person",
+          "role": "owner",
+          "pages": 1,
+          "tools": 3,
+          "namesDigest": "sha256:2e8bbad1d5d88b4b9040b43f87df40b53c6d3b964c176912677f3ba40681dc64"
+        },
+        {
+          "scopes": [
+            "cards:pay"
+          ],
+          "principal": "agent",
+          "pages": 1,
+          "tools": 4,
+          "namesDigest": "sha256:9857c290cdb4edf7f5bdce9a62fa2c2a5136bee0e55b47e50875b2c9e2457968"
+        }
+      ],
+      "callsChecked": false,
+      "approved": false,
+      "definitions": {
+        "cancel_payment": "sha256:e908072f782720874e9db3353ca4c9ecd59002e4785121a3640b3a629d78efab",
+        "get_payment": "sha256:1b3a35bab37c9f3bb21e811d4c5e1bca9368cba698cccaca2eb115d7cc32d9cc",
+        "list_cards": "sha256:aa441b9aa2fcc50c9b659eecf5c119bf9e1356a23a319be358e61927ababefc2",
+        "pay": "sha256:b6844e772bfe57c53e201856b6b62ee6abe26362e69f9ee69a0eaa44255f1683"
+      },
+      "guide": {
+        "mode": "table",
+        "size": 3069,
+        "digest": "sha256:ea5b31ccf5fb3214b8a999219ebb174b612c87661692b5e6664f700e8ee19312",
+        "reviewId": "sha256:624deac92279c82f68b693335dbd95396be793c00b071af5c0771fff5c5a0067"
+      }
+    },
+    {
+      "ok": true,
+      "version": 1,
+      "app": "collab",
+      "registeredBinding": "sha256:54219995d7cb8874152cdc7ee3a18d95c60e9881cef42f4261001143bbf27e0d",
+      "listingDigest": "sha256:298571b656b970b43734a9086cd8a13818051eaa060cac1b93d9ea494621e0a6",
+      "tools": 3,
+      "pairs": 6,
+      "observations": [
+        {
+          "scopes": [
+            "collab:inbox",
+            "collab:read"
+          ],
+          "principal": "person",
+          "role": "admin",
+          "pages": 1,
+          "tools": 3,
+          "namesDigest": "sha256:c2ad4b6bd8f0aa1a0178dd0ef57b56a0c7c78f80104c64a2cf773c3939fd9f46"
+        },
+        {
+          "scopes": [
+            "collab:read"
+          ],
+          "principal": "person",
+          "role": "admin",
+          "pages": 1,
+          "tools": 2,
+          "namesDigest": "sha256:ccd30478ac014691d622d946a6f8a652f26b2abf89f407c06d9cb27bd42bf28c"
+        },
+        {
+          "scopes": [
+            "collab:inbox"
+          ],
+          "principal": "person",
+          "role": "admin",
+          "pages": 1,
+          "tools": 1,
+          "namesDigest": "sha256:3e1ce7f26e64c108e62fa578fb7080daf56c6bc412dda0939858a9e2fbd0abad"
+        },
+        {
+          "scopes": [
+            "collab:inbox",
+            "collab:read"
+          ],
+          "principal": "agent",
+          "pages": 1,
+          "tools": 3,
+          "namesDigest": "sha256:c2ad4b6bd8f0aa1a0178dd0ef57b56a0c7c78f80104c64a2cf773c3939fd9f46"
+        },
+        {
+          "scopes": [
+            "collab:read"
+          ],
+          "principal": "agent",
+          "pages": 1,
+          "tools": 2,
+          "namesDigest": "sha256:ccd30478ac014691d622d946a6f8a652f26b2abf89f407c06d9cb27bd42bf28c"
+        },
+        {
+          "scopes": [
+            "collab:inbox"
+          ],
+          "principal": "agent",
+          "pages": 1,
+          "tools": 1,
+          "namesDigest": "sha256:3e1ce7f26e64c108e62fa578fb7080daf56c6bc412dda0939858a9e2fbd0abad"
+        }
+      ],
+      "callsChecked": false,
+      "approved": false,
+      "definitions": {
+        "list_comments": "sha256:726cbc30bdc262188dbed56ee2755c98d4756343d9fb61949966b77c3609d59b",
+        "list_threads": "sha256:2df0ffd9efba8b3ad0a9fd7163072c3a8d2cd49391a9c82c8f06c4dc00f8079d",
+        "recent_notifications": "sha256:f9f8b0700700d745e9c22a55c37559fadb885e657c2f0d1da1855ca7f2579fcb"
+      },
+      "guide": {
+        "mode": "table",
+        "size": 2463,
+        "digest": "sha256:2d691deaf3f0a3bd02cfd717f97d73171894a8891870cc3453ac196ad50c07a2",
+        "reviewId": "sha256:69b48de3bafc946545a14edb4dffa2c3966978fd7aba4f3ff4f523af37b8bc1f"
+      }
+    },
+    {
+      "ok": true,
+      "version": 1,
+      "app": "connections",
+      "registeredBinding": "sha256:bc418f1c108b96a3c04129b4265deecb8d8aea6a136eed2f594b681529a34a40",
+      "listingDigest": "sha256:54fc987cd6f7ac1899bea40956bdab6842ec6d3526e90745cb9a904f1ea0bfa8",
+      "tools": 66,
+      "pairs": 132,
+      "observations": [
+        {
+          "scopes": [
+            "connections:use"
+          ],
+          "principal": "person",
+          "role": "admin",
+          "pages": 1,
+          "tools": 66,
+          "namesDigest": "sha256:0d3701546a78fbc1d0e2706261f9cddc2fc957fbb1e6169871ea9ecc6fe89c8b"
+        },
+        {
+          "scopes": [
+            "connections:use"
+          ],
+          "principal": "agent",
+          "pages": 1,
+          "tools": 66,
+          "namesDigest": "sha256:0d3701546a78fbc1d0e2706261f9cddc2fc957fbb1e6169871ea9ecc6fe89c8b"
+        }
+      ],
+      "callsChecked": false,
+      "approved": false,
+      "definitions": {
+        "cloudflare_create_dns_record": "sha256:6355a873b823e65130b83b461b87242b757d10fc7bbe28c3cf890357eb7880cf",
+        "cloudflare_delete_dns_record": "sha256:404294a2abed4d43dacb90b2acd9ee0391491250d5fbf663e4e8063d27dcfaaf",
+        "cloudflare_get_dns_record": "sha256:f2a5e3b9545592f734072b7d16869a83f5f149d48ab4d6b16208d9d15adcd1f1",
+        "cloudflare_list_accounts": "sha256:e7a23eb916ce480508029db08ab59b318254aed35da35ac046124917a6ba55bd",
+        "cloudflare_list_dns_records": "sha256:320abd6f240dc1fc24e92e5f09c1bb026b38a2ce2eb00a97c0ac38eda834213f",
+        "cloudflare_list_workers": "sha256:c8e26f2bed1ddcc75eaa1650531a7b577257bbf1ab042ca922f5bd852ef007af",
+        "cloudflare_list_zones": "sha256:1c2b670b350e59154f9552971ca222fdbab6be460e73fc1461e0148912940542",
+        "cloudflare_purge_cache": "sha256:5cfdd75a7d5aa88da1668b7b42eef00e3bf47ce0c61319bec2e49130f3c9d3fd",
+        "exa_search": "sha256:98f26eb171ed05416669f4e31a87517ecf40ef09afa140d6ae08900eb7bf4c55",
+        "firecrawl_scrape": "sha256:d52ccf02834364fc75daaa094de4009a78c4420f8e4dabad707a7bcc29603536",
+        "firecrawl_search": "sha256:cd83dd505faab43f45d1f64520fb47ba2b151f020385a4d4c1bc4c4c83fb87f4",
+        "github_close_pull_request": "sha256:33228d8000cda4f81a5db2ae931e48912e753a6597322f371c8890c42c060f24",
+        "github_create_an_issue": "sha256:9ae57b2db0336aab3f19674b3fbf1d9298516476b3ed75e9651e614b68ba8663",
+        "github_create_an_issue_comment": "sha256:73be16e51bc2d12b3f26afa0ec6a6a20960ddc9aa60a96c9c0c6ddddba9789d2",
+        "github_create_branch": "sha256:c38658ef3b3d8904f813e464629256dd28a1da3b34c09aefc08a8a095808ee16",
+        "github_create_pull_request": "sha256:6dfbd2585ad8bc1ffb8e190ed00de579f6c2705446b2679ccb321c0a0d6fe730",
+        "github_delete_branch": "sha256:2081d2f88c6ce6a0b9282a1cf72d6a6e9586372680e7e083f88691b9c6cb5021",
+        "github_force_update_branch": "sha256:246cad3f08c417b5704a38a25c97791a74cc67e569c0e07debf41950b7eb2920",
+        "github_get_branch": "sha256:fd3d8f55e1c1314e47f111e086b85665eef8adbcd0be2795c2b8bba1af455d68",
+        "github_get_file": "sha256:f4bb764e57d6a8f216944082aab778997f826443021c7dde6c8d3acea3541448",
+        "github_get_pull_request": "sha256:3b053d3cb80cc5a72c728facb22a16ad9b0cd0089c1c0418334db8f840fc306a",
+        "github_get_repository": "sha256:28072bb0d6ca78f25e00e5560f3181f229a9a66db05794b08411bc4794eaba3d",
+        "github_list_pull_requests": "sha256:634c66abbfd8e1a0dcaa635e0c04b6ffbc667200b02b5868658140d8a33225db",
+        "github_list_repository_issues": "sha256:8c2fe84c39fe263758ee73e90af18c319de1c10c12911d241d8affd3f7461159",
+        "github_list_workflow_runs": "sha256:82e95ff1edb95cbcd5ef632f3a7d9af4f7583747e246d5e98295fb2458753be0",
+        "github_merge_pull_request": "sha256:9c90792ee9e03654b7c302abfb980a21aa0e555009133e46489ccc95b37e8fa5",
+        "gmail_create_email_draft": "sha256:80ca05594812dbc5c040fe20e4255bf4d706b84195cb251f2963522b67642b5d",
+        "gmail_fetch_emails": "sha256:1c83d0e734a2c09d59054009b212deb39e28958d5bb51c789aa0d34e1155f479",
+        "gmail_fetch_message_by_message_id": "sha256:a7fdd710834c8e1d40787cb604ee22adfeb417a22eb995f9308e823aef8a00da",
+        "gmail_list_threads": "sha256:a45fc1d2df004259ff34f50c025929ca75925a725682fe03b495bbb1c23a9f8c",
+        "gmail_move_to_trash": "sha256:4d6f4adb4cb97cb6564ecaeff6cfe1dce671754a1d0ecdeca034817e750dd0ff",
+        "gmail_reply_to_thread": "sha256:e6985adb8fa5831e4331dd38ef22ad7170d77f0e4a6f083b579f1e4551ca20d1",
+        "gmail_send_email": "sha256:7b0c351ba0bac4fffde220e64d7fc5a316c4d2ca4d9513a7bf6b34031863def7",
+        "gmail_untrash_message": "sha256:0c1e41cd52def98081350b5256ca9ab3c232aa22b4e6572ec3dd77a83e665441",
+        "googleads_get_campaign_by_name": "sha256:b05b4ff10fc487d872d4e896dc6c758f86ac557047cf513544dea37d7fa10e6a",
+        "googlecalendar_create_event": "sha256:2d18e7b295de4d4888fc413244a1f7579b4b99c13c38b64f97c7453dd189c4d0",
+        "googlecalendar_delete_event": "sha256:acefa9cae2145e20c05e67567aee64cc70e37e325d299ed420a2256bbb065ff7",
+        "googlecalendar_events_list": "sha256:3cca8b40efec6cee5f5a26bce5165ac72f95404681e2d21f65900b96d2583015",
+        "googlecalendar_find_free_slots": "sha256:e4827dcce77fd10ed906d6c0eac058d0be06f2aa4230d64ebce357389fc7f16f",
+        "googledocs_create_document": "sha256:5e4c05a30ac36015512e0f9650e729b44e79074e574db13b30624d0db41b9058",
+        "googledocs_get_document_by_id": "sha256:8ca5dd44464ba84b8c5e33691f3b784c9eb7f31e71503b6311cc068e8bb86f33",
+        "googledrive_create_folder": "sha256:9514d05546859829c6cd39ab4ceae006b3d444e292f1a12bdabf8b4f7b676668",
+        "googledrive_find_file": "sha256:19c213a8056f3cfee072b10b79d1cc3b9742d0f49a393a6644f30807d8d5a64d",
+        "googlesheets_batch_get": "sha256:643372442aaa1b65860e447a5478449834ab076a3a75416335ffda4c2b9c5ddf",
+        "googlesheets_batch_update": "sha256:7f43bf60d4365266cfdb468b022fa6e58a4ac8e863df979503c01425e7a7b68b",
+        "hubspot_create_contact": "sha256:9e22acb37bf61d00a7808dae04d3674a28026f38dd9edd3ba8ac65918b696e00",
+        "hubspot_list_contacts": "sha256:6749dbb0919ec1cc255f67fcd0c5e011d5b12854166785ac6b60805692f82017",
+        "jira_create_issue": "sha256:34ec5d225b99e55e8ba667fe3f13ef1112b0c3def9bf1b7ca2151a191a89b13e",
+        "jira_search_for_issues_using_jql_get": "sha256:1d081f62a2a4e43431eed0327d6ade862c1921e74b232619f6798ca61d05a66b",
+        "linear_create_linear_issue": "sha256:76178de2aeedec94c624398f0341ef6e99f9e926501cfef63df6ece3a9c9b9e0",
+        "linear_list_linear_issues": "sha256:e4c504f89f7d57193ed4c939041d0818ca84bca215de452f201c420714e336d4",
+        "metaads_get_insights": "sha256:8d2937d66ebc44fa49a3fc59fa95f3c8f66d814e44084ea2acc163f48434deef",
+        "notion_create_notion_page": "sha256:d68897c9abdee44b3bec561d4c9fae27d605f48bf9b62dbc165dae7b42d222b9",
+        "notion_search_notion_page": "sha256:97a9d734de347aa2c86bebfe7d7bd3163c7f40c4b9d12f4c1fdb6985d8d2c55c",
+        "salesforce_create_lead": "sha256:0372929c97d2c64653c5f2f570b9c3b5009fa467b7c525d1a0f30cf2ddb38c43",
+        "salesforce_run_soql_query": "sha256:874a6e9b83795fba55096c4015844179701351023ba9718f0a4d76dc2f38c96e",
+        "slack_fetch_conversation_history": "sha256:8414722ed17ecc88823e5d73210df0c929c3963f17bcc141a3dd83879b40b589",
+        "slack_send_message": "sha256:f70e14d35533b14fc63bece5beb52de6c60b513b4f3d30c0158eb5c06e43f722",
+        "tavily_search": "sha256:ba30c2cae2d2405c7d7795f19bf57b900c9ddf9eba7345d622ef496c05a4129e",
+        "vercel_create_deployment": "sha256:ad4011bcc6cc87bb4da6d86167c5009f03a10b99f58e5b71daaa9a609f4dd1e8",
+        "vercel_create_env_var": "sha256:29a6313576f01ebe998d70da17681de7896eff2a585d502f3958d94f481b132b",
+        "vercel_delete_project": "sha256:800ab70f7c636bc13298f655dc5ea25eef7a9d1c52a4683567eafa41c4f65a1e",
+        "vercel_list_deployments": "sha256:b71f7a9b74fdd9f9a1d8e5e13d4dc6232dea53dc97e1802fcc6d3c6d46b27fe1",
+        "vercel_list_projects": "sha256:9b87b38955feaf6fc2d85ae04c1d7b19a41799f633202df1aa539f3e42e553a9",
+        "vercel_promote_deployment": "sha256:3ee7cfaeb45f6e9dde6b01bb1ec9560c2437aaeab438b5ff60fb696b3acfbbbe",
+        "vercel_rollback_deployment": "sha256:0f41cbaf9cd9fb01d35dba232534488c87414d2b57607b7c7caab8437471bc1e"
+      },
+      "guide": {
+        "mode": "table",
+        "size": 10526,
+        "digest": "sha256:eaea5718f3aad2a3f3bee9046f49a206468b4284ddacd6fe2d65ba0c4f62cc02",
+        "reviewId": "sha256:9f9cc841c6b4889351d7c6630e08adcb61b086b9a60f2c11995fb02f22316f6a"
+      }
+    },
+    {
+      "ok": true,
+      "version": 1,
+      "app": "drive",
+      "registeredBinding": "sha256:a8432eb063455896ea8c5e2f9336a46e3a03cc51fca75f831efa04bfa18c328f",
+      "listingDigest": "sha256:fc66b2e2c1aadb6d3b5ca9ec9dc1c839bc2e5f89fa7dc8ede446486327b95195",
+      "tools": 21,
+      "pairs": 40,
+      "observations": [
+        {
+          "scopes": [
+            "drive:read",
+            "drive:write"
+          ],
+          "principal": "person",
+          "role": "admin",
+          "pages": 1,
+          "tools": 21,
+          "namesDigest": "sha256:da5ab19e97ebf5d55edafd8ab56286d887d1858aa0c29d3cd6aaf045c58b0673"
+        },
+        {
+          "scopes": [
+            "drive:read"
+          ],
+          "principal": "person",
+          "role": "admin",
+          "pages": 1,
+          "tools": 6,
+          "namesDigest": "sha256:e31f4ffb71b814736ccddb35e6e3831c16e759e13342f9d1e2db5387af4687fd"
+        },
+        {
+          "scopes": [
+            "drive:write"
+          ],
+          "principal": "person",
+          "role": "admin",
+          "pages": 1,
+          "tools": 15,
+          "namesDigest": "sha256:c1eae6b9060ef22577ea115b929633fbc2516e78752d355ec870d2f8af0bba7b"
+        },
+        {
+          "scopes": [
+            "drive:read",
+            "drive:write"
+          ],
+          "principal": "agent",
+          "pages": 1,
+          "tools": 19,
+          "namesDigest": "sha256:2c08d9c8a26973fff77c44d53509e69f51c6332b6a3fcfa517e3b8130af3d051"
+        },
+        {
+          "scopes": [
+            "drive:read"
+          ],
+          "principal": "agent",
+          "pages": 1,
+          "tools": 6,
+          "namesDigest": "sha256:e31f4ffb71b814736ccddb35e6e3831c16e759e13342f9d1e2db5387af4687fd"
+        },
+        {
+          "scopes": [
+            "drive:write"
+          ],
+          "principal": "agent",
+          "pages": 1,
+          "tools": 13,
+          "namesDigest": "sha256:331a807e8d023edf639012339d9aa537a73f45380a8326a4cbd526340fc23f1d"
+        }
+      ],
+      "callsChecked": false,
+      "approved": false,
+      "definitions": {
+        "apply_bulk_plan": "sha256:1ed40f3c1607c92f136dc417d51b17e393d0ceb43ba038ceec01783603eeda8c",
+        "copy_file": "sha256:e6f14dd09dd9e1800f34835932f1361443d0f5a4a5382d7fd85b4d3902986207",
+        "create_file": "sha256:1d848f86a2b418f1a52a7e8b8cdb30ad23ffe9663e6b056877daf016dda48a20",
+        "create_folder": "sha256:3600624376368705769095aa81f1f42de911161c338f00b188e08e8823ac20f5",
+        "forget_folder": "sha256:f337c9d1a64c7f60bc9fdfafe143797dec92963121f9bfde77718e474c89b9eb",
+        "get_bulk_plan": "sha256:ab6cc4f4d900f99973cdb4d6cfa8896af235b48b5ed2104c51905d15e824649a",
+        "get_file": "sha256:34afe86329231176c3fdd530b454fda2dce3dce66d035008e00fb05ac417fbe2",
+        "list_activity": "sha256:5748303546c920c6960798110644e4cb1b2bbcd6f40daa464f6d5630ccc498dd",
+        "list_files": "sha256:0d8cc32510ab0ed8121ea95454683d1d066409b4bd2eab2e85d0cbb3b9059f51",
+        "move_file": "sha256:4099e10dbc767e0c88f737fa886d7fed68bfcc647aac388ed54c5af15ca4d660",
+        "plan_bulk": "sha256:49c875aef0811c2dff87cc83e9ff54cf0ed39e45dc56e1d3678ff94305cacf6d",
+        "plan_copy": "sha256:10d566274694721918821ae073dc1f1dd57843c36ad3fd63b0a2a8f24b056483",
+        "read_file": "sha256:463f8e5001ec23755b803fdfd83738851550415101a11717530249d28cf54430",
+        "remember_folder": "sha256:725e7ec4854ff63432cf71bd3a530b97e9f64f8e1b14309d970fa1c75b914a95",
+        "restore_file": "sha256:d51b1a8cd28f683b1bf878d0ec22f81495e7bee1abf852fba0e870efa16a20e9",
+        "restore_version": "sha256:25ab526dde4001d26db7a4614daf390a11eead2c36dbcf7d75c5b103cec0ff28",
+        "search_files": "sha256:d34d3c2f0300fba7e08e1bc03de90b975bcc2224c5f134d2674beaccdfed7b68",
+        "share_file": "sha256:8d7662d539b64ba41899f7ef4761d315646239c371e394f18a104ada4bd3a728",
+        "trash_file": "sha256:939f9a6b92d931f33ae99acee090ffc458d39f6b471378cf8ea27fbb7d649fd8",
+        "unshare_file": "sha256:b66556de2b5e17ebc34f007053acee50d782b7635446ddc49e683009099c55e8",
+        "update_file": "sha256:f41ff92fa20cd43ec1af1bf5f1bfc36d871acdadd57a9bfcb6fcc267a168442d"
+      },
+      "guide": {
+        "mode": "table",
+        "size": 4916,
+        "digest": "sha256:a8361063100de765766a88b937baa57a551de97dee5516f9412ddba159992281",
+        "reviewId": "sha256:1ee1875e7892a9f06d0539414891be6f31eab32b635d42293e1242863452d979"
+      }
+    },
+    {
+      "ok": true,
+      "version": 1,
+      "app": "messaging",
+      "registeredBinding": "sha256:18c02fffe7542dfae0848a0a84cc61f49b308ea2bc6d8f6d54031cd2f2505d11",
+      "listingDigest": "sha256:99a24ef6cb0c19605c49aadcbc444b237c944f0987773f0237f2dafb82fbf63e",
+      "tools": 3,
+      "pairs": 3,
+      "observations": [
+        {
+          "scopes": [
+            "messaging:read",
+            "messaging:send"
+          ],
+          "principal": "agent",
+          "pages": 1,
+          "tools": 3,
+          "namesDigest": "sha256:36756a85b3b445dc1d8d4d573280aa1a7c3abd56dc15e29de7a86233294e7f56"
+        },
+        {
+          "scopes": [
+            "messaging:read"
+          ],
+          "principal": "agent",
+          "pages": 1,
+          "tools": 2,
+          "namesDigest": "sha256:24686e296eb2eef9f01d6035aba47446a7d8c082080bec9902299eb23cc4374d"
+        },
+        {
+          "scopes": [
+            "messaging:send"
+          ],
+          "principal": "agent",
+          "pages": 1,
+          "tools": 1,
+          "namesDigest": "sha256:700f7799ef50095f9d008c356de23c0eb9562ec753f282f2f060079da99c2d2c"
+        }
+      ],
+      "callsChecked": false,
+      "approved": false,
+      "definitions": {
+        "inbox": "sha256:74054adbd8791ed44168ed968c89f3bd264b1a7770bc8dce4855af98a0e8d615",
+        "peek": "sha256:8559e661ea273b6e58d8cb1f58cd21a25937452bba679abd271670adc7f7511a",
+        "send": "sha256:b26d19d50616f98a6431f7e4b33aea028e7531ce999210aa63bdf967449be238"
+      },
+      "guide": {
+        "mode": "table",
+        "size": 2551,
+        "digest": "sha256:0f95cfa7957bb61f83c56728a39440cc58085e1ac4aaa398b70906dd03aa3d0b",
+        "reviewId": "sha256:9d294f9e3d9126595a88c9f37cd5d24b2f6641674104f0b2be1aeb72812e458e"
+      }
+    },
+    {
+      "ok": true,
+      "version": 1,
+      "app": "research",
+      "registeredBinding": "sha256:3ef93e10c0c0c27b69d7a9a992c350ba3ebf606ad9b3a637261ec85ce3a5db58",
+      "listingDigest": "sha256:6e498964c8ab23da42965854c25f65e2d2d2116c328773ceba141256734338ef",
+      "tools": 8,
+      "pairs": 13,
+      "observations": [
+        {
+          "scopes": [
+            "catalog:call",
+            "research:read",
+            "research:run"
+          ],
+          "principal": "person",
+          "role": "admin",
+          "pages": 1,
+          "tools": 8,
+          "namesDigest": "sha256:6ac63d9719a678fe2657371c0e9c37ac9562d5146b27c7ec68abcce660264e81"
+        },
+        {
+          "scopes": [
+            "research:read"
+          ],
+          "principal": "person",
+          "role": "admin",
+          "pages": 1,
+          "tools": 4,
+          "namesDigest": "sha256:dda9de24269c6503db9c98a1500bb77beb91bc3edadf2ea8d49b103057c5b143"
+        },
+        {
+          "scopes": [
+            "research:run"
+          ],
+          "principal": "person",
+          "role": "admin",
+          "pages": 1,
+          "tools": 1,
+          "namesDigest": "sha256:87390106d1294841742984cb40b86a18dc8092302784a2637ef5292fd11ebef9"
+        },
+        {
+          "scopes": [
+            "catalog:call"
+          ],
+          "principal": "person",
+          "role": "admin",
+          "pages": 1,
+          "tools": 3,
+          "namesDigest": "sha256:aa3e11f7cc982ae5a768320c530026835541c2727e6d865a951da1948ecec985"
+        },
+        {
+          "scopes": [
+            "research:read",
+            "research:run"
+          ],
+          "principal": "agent",
+          "pages": 1,
+          "tools": 5,
+          "namesDigest": "sha256:5daae65ca80fda5a6e39dd3905f4dee13aa46616c7d6f4660b284e2570618ef9"
+        },
+        {
+          "scopes": [
+            "research:read"
+          ],
+          "principal": "agent",
+          "pages": 1,
+          "tools": 4,
+          "namesDigest": "sha256:dda9de24269c6503db9c98a1500bb77beb91bc3edadf2ea8d49b103057c5b143"
+        },
+        {
+          "scopes": [
+            "research:run"
+          ],
+          "principal": "agent",
+          "pages": 1,
+          "tools": 1,
+          "namesDigest": "sha256:87390106d1294841742984cb40b86a18dc8092302784a2637ef5292fd11ebef9"
+        }
+      ],
+      "callsChecked": false,
+      "approved": false,
+      "definitions": {
+        "catalog_call": "sha256:b833e5ae2fa7d686409260551b093e2b0cb293468fc6aecb58818705073a658c",
+        "catalog_describe": "sha256:523cb6b74745ec46fd6b930a58e19443394b6f98722344fce6858a5eae04a1b7",
+        "catalog_search": "sha256:1719bfece6f3b8ee0555bfeccfa8f8492d6a9e57b9f3a2b9afd0aa74c72f2272",
+        "extract_pages": "sha256:1fc9fefe3b4a617be5e03628ad1d3a21ecf3a3976b4417d78d073c761596119a",
+        "find_entities": "sha256:fc29a0b3707ab834ad7357a435df100e8a4bb51e1f9f9d87546af3867c8b2e97",
+        "get_task": "sha256:5a2cec9031ba66191ac001681e3c2dc04096cf834ff82b5069094a217e235bdd",
+        "search_web": "sha256:4944cf61178fa44a531beed2ef910a9d4dcae41ad2cb5cffcc28acce19aaeba8",
+        "start_task": "sha256:95f2e96d092cc35b0d3167366cdb4c82d92fe21da26564d32e3caa7612464363"
+      },
+      "guide": {
+        "mode": "table",
+        "size": 3617,
+        "digest": "sha256:80665f781d463f2742aa654a1529d2a2b3568228c82e218904af1ad5028a910c",
+        "reviewId": "sha256:5651396ebc1152c40d58c579066f09f1db823357eff89ed4d86758586f77929c"
+      }
+    }
+  ]
+}

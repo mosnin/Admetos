@@ -1,0 +1,211 @@
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync, readdirSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { MCP_COMMANDS_SQL } from "@admetos/sdk/mcp";
+
+// A migration exercises an existing installation as well as a clean
+// database. D1 records filenames and runs a file once. In particular,
+// 0019, 0022, 0023 and 0025 add columns and run once.
+function fixture(app: string, before: string, seed: string, check: (db: DatabaseSync, tail: string[]) => void) {
+  const dir = new URL(`../../${app === "collab" ? "packages" : "apps"}/${app}/migrations/`, import.meta.url);
+  const all = readdirSync(dir).filter(f => f.endsWith(".sql")).sort();
+  const end = all.indexOf(before);
+  expect(end, before).toBeGreaterThanOrEqual(0);
+  const db = new DatabaseSync(":memory:");
+  const sql = (f: string) => readFileSync(new URL(f, dir), "utf8");
+  const schema = () => db.prepare("select name, sql from sqlite_schema where sql is not null order by name").all();
+  try {
+    db.exec("pragma foreign_keys=on");
+    for (const file of all.slice(0, end)) db.exec(sql(file));
+    if (seed) db.exec(seed);
+    const prior = schema();
+    // Replay the actual suffix, including every later trigger replacement.
+    // A growing migration list must never silently drop the latest file.
+    const release = all.slice(end).map(sql);
+    expect(release.length).toBeGreaterThanOrEqual(app === "accounts" ? 10 : 1);
+    // A pre-commit abort restores the prior schema. A deployed rollback
+    // keeps the new tables and data, including pending command records.
+    db.exec("begin immediate");
+    for (const text of release) db.exec(text);
+    db.exec("rollback");
+    expect(schema()).toEqual(prior);
+    for (const text of release) db.exec(text);
+    check(db, release);
+    expect(db.prepare("pragma foreign_key_check").all()).toEqual([]);
+    expect(db.prepare("pragma integrity_check").all()).toEqual([{ integrity_check: "ok" }]);
+  } finally {
+    db.close();
+  }
+}
+
+const commands = [
+  ["candor", "0008", "retired_kids", "insert into retired_kids values ('org','kid','2026-12-26')"],
+  ["cards", "0002", "received_event", "insert into received_event values ('accounts','ev',10)"],
+  ["connections", "0004", "lifecycle_events", "insert into lifecycle_events values ('evt','org','created',10)"],
+  ["drive", "0009", "org_usage", "insert into org_usage(org_id,quota_bytes,used_bytes) values ('org',100,2)"],
+  ["messaging", "0008", "deliveries", "insert into deliveries values ('d',10)"],
+  ["research", "0002", "outbox", "insert into outbox(event_id,org_id,task_id,envelope,created_at) values ('evt','org','task','{}',10)"],
+] as const;
+
+describe("global MCP schema rollout", () => {
+  it.each(commands)("%s keeps business rows and tenant-qualified reservations", (app, prefix, table, seed) => {
+    fixture(app, prefix + "_mcp_commands.sql", seed, (db, [migration]) => {
+      const normalized = (s: string) => s.replace(/^--.*$/gm, "").replace(/\s+/g, " ").trim();
+      expect(normalized(migration!)).toBe(normalized(MCP_COMMANDS_SQL));
+      const insert = db.prepare("insert into admetos_mcp_commands values (?, 'intent', 'digest', 1, null)");
+      insert.run("one");
+      expect(() => insert.run("one")).toThrow();
+      insert.run("two");
+      db.exec(migration!);
+      expect(db.prepare(`select count(*) as n from ${table}`).get()).toEqual({ n: 1 });
+      expect(db.prepare("select count(*) as n from admetos_mcp_commands where completed_at is null").get()).toEqual({ n: 2 });
+    });
+    fixture(app, prefix + "_mcp_commands.sql", "", db => {
+      expect(db.prepare("select count(*) as n from admetos_mcp_commands").get()).toEqual({ n: 0 });
+    });
+  });
+
+  it("preserves old key permissions and creates a new key and its initial block atomically", () => {
+    const key = (id: string, rule?: number) => `insert into mcpAccessKey
+      (id,userId,organizationId,name,scopes,keyHash,hint,createdAt,expiresAt${rule === undefined ? "" : ",requiresSelection"})
+      values ('${id}','u','o','Phone','["context:read"]','fixture-${id}','hint',10,123${rule === undefined ? "" : "," + rule})`;
+    fixture("accounts", "0018_mcp_boundaries.sql", `
+      insert into "user" (id,name,email,emailVerified,createdAt,updatedAt) values ('u','Owner','owner@example.invalid',1,1,1);
+      insert into organization (id,name,slug,createdAt) values ('o','Workspace','workspace',1);
+      ${key("existing")};`, db => {
+      const modes = () => db.prepare("select id, requiresSelection from mcpAccessKey order by id").all();
+      expect(modes()).toEqual([{ id: "existing", requiresSelection: 0 }]);
+      db.exec(key("compatible", 0));
+      expect(db.prepare("select count(*) as n from mcpBoundary").get()).toEqual({ n: 0 });
+      db.exec(key("locked", 1));
+      const block = db.prepare("select revision,selector,boundary from mcpBoundary where keyId='locked'").get();
+      expect(block).toEqual({ revision: 1, selector: JSON.stringify(["key", "u", "locked"]), boundary: '{"version":1,"mode":"off"}' });
+      expect(db.prepare("select target, userId, actorId from auditLog where action='mcp_permissions.changed'").all())
+        .toEqual([{ target: "key", userId: "u", actorId: "u" }]);
+      expect(() => db.exec("update mcpAccessKey set requiresSelection=0 where id='locked'")).toThrow(/selection requirement/);
+      expect(() => db.exec(`update mcpBoundary set boundary='{"version":1,"mode":"inherit"}' where keyId='locked'`)).toThrow(/individual selection/);
+      db.exec(`create trigger fixture_failure before insert on auditLog when new.action='mcp_permissions.changed' begin
+        select raise(abort,'audit fixture unavailable'); end;`);
+      expect(() => db.exec(key("rejected", 1))).toThrow(/fixture unavailable/);
+      expect(modes()).toHaveLength(3);
+      expect(db.prepare("select count(*) as n from mcpBoundary").get()).toEqual({ n: 1 });
+      db.exec("delete from mcpAccessKey where id='locked'");
+      expect(db.prepare("select count(*) as n from mcpBoundary").get()).toEqual({ n: 0 });
+    });
+  });
+
+  it("leaves existing installations pending review and commits edits with audit rows", () => {
+    fixture("accounts", "0018_mcp_boundaries.sql", `
+      insert into "user" (id,name,email,emailVerified,createdAt,updatedAt) values ('u','Owner','owner@example.invalid',1,1,1);
+      insert into organization (id,name,slug,createdAt) values ('o','Workspace','workspace',1);
+      insert into oauthClient (id,clientId,redirectUris,name) values ('client','tool','["https://app.example/cb"]','Work');
+      insert into appInstallation (id,organizationId,appId,scopes,status,installedBy,createdAt,updatedAt)
+        values ('i','o','drive','["drive:read"]','active','u',1,1);`, db => {
+      expect(db.prepare("select id,appId,scopes,mcpGrant from appInstallation").get())
+        .toEqual({ id: "i", appId: "drive", scopes: '["drive:read"]', mcpGrant: null });
+      expect(db.prepare("select count(*) as n from mcpBoundary").get()).toEqual({ n: 0 });
+      const revision = () => db.prepare("select mcpRevision from oauthClient where id='client'").get()!.mcpRevision;
+      expect(revision()).toBe(0);
+      db.exec("update oauthClient set name='Example', redirectUris=redirectUris");
+      expect(revision()).toBe(0);
+      db.exec(`update oauthClient set redirectUris='["https://new.example/cb"]';
+        update oauthClient set redirectUris='["https://app.example/cb"]';`);
+      expect(revision()).toBe(2);
+      db.exec("update oauthClient set disabled=1, requirePKCE=1");
+      expect(revision()).toBe(3);
+      db.exec("update oauthClient set dpopBoundAccessTokens=0");
+      expect(revision()).toBe(3); // null and zero both allow bearer
+      db.exec("update oauthClient set dpopBoundAccessTokens=1, disabled=0");
+      expect(revision()).toBe(4); // one revision for one statement
+      db.exec("update oauthClient set dpopBoundAccessTokens=1");
+      expect(revision()).toBe(4);
+      db.exec("update oauthClient set dpopBoundAccessTokens=null");
+      expect(revision()).toBe(5); // returning to the old value cannot restore a pin
+      db.exec(`insert into mcpBoundary (organizationId,selector,kind,userId,revision,boundary,updatedAt,updatedBy)
+        values ('o','["person","u"]','person','u',1,'{"version":1,"mode":"off"}',20,'u');
+        update mcpBoundary set revision=2, boundary='{"version":1,"mode":"inherit","requireSelection":true}', updatedAt=30;`);
+      const trail = db.prepare("select target, detail from auditLog where action = 'mcp_permissions.changed' order by seq").all();
+      expect(trail.map(r => [r.target, JSON.parse(String(r.detail))])).toEqual([
+        ["person", { revision: 1, mode: "off", requireSelection: 0 }],
+        ["person", { revision: 2, previous: "off", mode: "inherit", previousRequireSelection: 0, requireSelection: 1 }],
+      ]);
+      const marker = (revision: number) => JSON.stringify({
+        revision, nonce: crypto.randomUUID(), digest: "sha256:" + String(revision).repeat(64),
+      });
+      const edit = db.prepare("update mcpBoundary set revision=?, receipt=? where organizationId='o'");
+      for (const n of [3, 4]) edit.run(n, marker(n));
+      const audit = db.prepare(`select detail from auditLog where organizationId='o'
+        and action in ('mcp_permissions.changed','mcp_clients.changed','mcp_consent.granted','mcp_consent.changed') order by seq desc limit 1`).get();
+      expect(JSON.parse(String(audit!.detail))).toMatchObject({
+        revision: 4, previousReceipt: "sha256:" + "3".repeat(64), receipt: "sha256:" + "4".repeat(64),
+      });
+      expect(() => edit.run(5, "{}")).toThrow();
+      expect(db.prepare("select revision from mcpBoundary").get()).toEqual({ revision: 4 });
+    });
+    fixture("accounts", "0018_mcp_boundaries.sql", "", db => {
+      expect(db.prepare("select mcpGrant from appInstallation").all()).toEqual([]);
+      const plan = (sql: string, ...args: string[]) => db.prepare("explain query plan " + sql)
+        .all(...args).map(row => row.detail).join(" ");
+      const index = "oauthClient_softwareId_applicationType_idx";
+      for (const filter of ["softwareId = ?", "softwareId in (?, 'notes')"]) {
+        expect(plan("select metadata from oauthClient where " + filter + " and applicationType = ?", "drive", "web"))
+          .toContain(index);
+      }
+      const page = plan("select scopes from appInstallation where organizationId=? and status=? and mcpGrant is not null and appId>? order by appId limit 25",
+        "o", "active", "drive");
+      expect(page).toContain("appInstallation_org_status_app_idx");
+      expect(page).not.toContain("TEMP B-TREE");
+      for (const [index, query] of [
+        ["oauthConsent_mcp_targets", "select id from oauthConsent where userId=? and referenceId=? and id>? order by id limit 13"],
+        ["mcpAccessKey_mcp_targets", "select id from mcpAccessKey where userId=? and organizationId=? and revokedAt is null and id>? order by id limit 13"],
+        ["agentPrincipal_mcp_targets", "select agentId from agentPrincipal where status=? and organizationId=? and agentId>? order by agentId limit 13"],
+      ] as const) {
+        const detail = plan(query, "u", "o", "last");
+        expect(detail).toContain(index);
+        expect(detail).not.toContain("TEMP B-TREE");
+      }
+      expect(plan("select target from auditLog where organizationId=? and action in ('mcp_permissions.changed','mcp_clients.changed','mcp_consent.granted','mcp_consent.changed') order by seq desc limit 12", "o"))
+        .toContain("auditLog_mcp_settings");
+      expect(plan(`select id from oauthRefreshToken where referenceId=? and userId=? and clientId=?`, "o", "u", "c"))
+        .toContain("oauthRefreshToken_mcp_consent");
+      expect(plan("select id from mcpOAuthGrant where consentId=?", "a")).toContain("mcpOAuthGrant_consent");
+      expect(plan("select rowid from mcpOAuthGrant where expiresAt<=? order by expiresAt limit 500", "1"))
+        .toContain("mcpOAuthGrant_expiry");
+      expect(plan("select id from mcpOAuthGrant where codeHash=?", "test")).toContain("USING INDEX");
+      expect(plan("select name from orgTeam where organizationId=? and id>? order by id limit 13", "o", "last"))
+        .toContain("orgTeam_mcp_targets");
+      expect(plan("select scopes from oauthConsent where referenceId=? and userId=? and clientId=?", "o", "u", "c"))
+        .toContain("oauthConsent_mcp_client");
+      expect(plan("select distinct clientId from oauthConsent where referenceId=? and clientId>? order by clientId limit 13", "o", "c"))
+        .toContain("oauthConsent_mcp_registrations");
+      const modes = plan("select json_extract(boundary,'$.mode'), json_extract(boundary,'$.expiresAt') from mcpBoundary indexed by mcpBoundary_mcp_coverage where organizationId=? and selector=?", "o", "s");
+      expect(modes).toContain("mcpBoundary_mcp_coverage");
+      expect(plan("select organizationId from member where userId=? and organizationId>? order by organizationId limit 80", "u", "o"))
+        .toContain("member_mcp_workspaces");
+    });
+  });
+
+  it("Collab adds only indexes and preserves thread, comment and notification rows", () => {
+    fixture("collab", "0002_mcp_discussions.sql", `
+      insert into collab_rooms values ('o','room','{}');
+      insert into collab_threads values ('o','t','room',1,'{}');
+      insert into collab_comments values ('o','c','room','t',1,'{"body":"example"}');
+      insert into collab_notifications values ('o','n','u','room',1,'{"kind":"thread"}');`, (db, [migration]) => {
+      db.exec(migration!);
+      expect(db.prepare("select count(*) as n from sqlite_schema where name like 'collab_mcp_%' and type = 'index'").get()).toEqual({ n: 3 });
+      for (const table of ["collab_rooms", "collab_threads", "collab_comments", "collab_notifications"]) {
+        expect(db.prepare(`select count(*) as n from ${table}`).get()).toEqual({ n: 1 });
+      }
+      const plans = [
+        ["threads", "select id from collab_threads where org='o' and room='room' order by created_at desc, id desc limit 26"],
+        ["comments", "select id from collab_comments where org='o' and room='room' and thread='t' and json_extract(body,'$.deletedAt') is null order by created_at desc, id desc limit 26"],
+        ["activity", "select id from collab_notifications where org='o' and recipient='u' and room is not null and json_extract(body,'$.kind')='thread' order by updated_at desc, id desc limit 12"],
+      ];
+      for (const [index, sql] of plans) {
+        const plan = db.prepare("explain query plan " + sql).all().map(row => row.detail).join(" ");
+        expect(plan).toContain("collab_mcp_" + index);
+        expect(plan).not.toContain("TEMP B-TREE");
+      }
+    });
+  });
+});

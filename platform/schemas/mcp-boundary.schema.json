@@ -1,0 +1,341 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 1
+        },
+        "requireSelection": {
+          "type": "boolean",
+          "const": true
+        },
+        "clients": {
+          "type": "object",
+          "properties": {
+            "oauth": {
+              "type": "string",
+              "enum": [
+                "all",
+                "approved"
+              ]
+            },
+            "requireDpop": {
+              "type": "boolean",
+              "const": true
+            },
+            "approved": {
+              "maxItems": 256,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,256}$"
+                  },
+                  "binding": {
+                    "type": "string",
+                    "pattern": "^sha256:[a-f0-9]{64}$"
+                  }
+                },
+                "required": [
+                  "id",
+                  "binding"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "keys": {
+              "type": "boolean"
+            },
+            "specialists": {
+              "type": "boolean"
+            },
+            "agents": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "oauth",
+            "approved",
+            "keys",
+            "specialists",
+            "agents"
+          ],
+          "additionalProperties": false
+        },
+        "expiresAt": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 253402300799
+        },
+        "mode": {
+          "type": "string",
+          "const": "inherit"
+        }
+      },
+      "required": [
+        "version",
+        "mode"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 1
+        },
+        "requireSelection": {
+          "type": "boolean",
+          "const": true
+        },
+        "clients": {
+          "type": "object",
+          "properties": {
+            "oauth": {
+              "type": "string",
+              "enum": [
+                "all",
+                "approved"
+              ]
+            },
+            "requireDpop": {
+              "type": "boolean",
+              "const": true
+            },
+            "approved": {
+              "maxItems": 256,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,256}$"
+                  },
+                  "binding": {
+                    "type": "string",
+                    "pattern": "^sha256:[a-f0-9]{64}$"
+                  }
+                },
+                "required": [
+                  "id",
+                  "binding"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "keys": {
+              "type": "boolean"
+            },
+            "specialists": {
+              "type": "boolean"
+            },
+            "agents": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "oauth",
+            "approved",
+            "keys",
+            "specialists",
+            "agents"
+          ],
+          "additionalProperties": false
+        },
+        "mode": {
+          "type": "string",
+          "const": "off"
+        }
+      },
+      "required": [
+        "version",
+        "mode"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 1
+        },
+        "requireSelection": {
+          "type": "boolean",
+          "const": true
+        },
+        "clients": {
+          "type": "object",
+          "properties": {
+            "oauth": {
+              "type": "string",
+              "enum": [
+                "all",
+                "approved"
+              ]
+            },
+            "requireDpop": {
+              "type": "boolean",
+              "const": true
+            },
+            "approved": {
+              "maxItems": 256,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,256}$"
+                  },
+                  "binding": {
+                    "type": "string",
+                    "pattern": "^sha256:[a-f0-9]{64}$"
+                  }
+                },
+                "required": [
+                  "id",
+                  "binding"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "keys": {
+              "type": "boolean"
+            },
+            "specialists": {
+              "type": "boolean"
+            },
+            "agents": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "oauth",
+            "approved",
+            "keys",
+            "specialists",
+            "agents"
+          ],
+          "additionalProperties": false
+        },
+        "expiresAt": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 253402300799
+        },
+        "mode": {
+          "type": "string",
+          "const": "custom"
+        },
+        "graph": {
+          "type": "boolean"
+        },
+        "graphTools": {
+          "minItems": 1,
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "admetos_object",
+              "admetos_related",
+              "admetos_brief",
+              "admetos_fitness"
+            ]
+          }
+        },
+        "apps": {
+          "maxItems": 256,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "app": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 40,
+                "pattern": "^[a-z][a-z0-9-]*[a-z0-9]$"
+              },
+              "binding": {
+                "type": "string",
+                "pattern": "^sha256:[a-f0-9]{64}$"
+              },
+              "tools": {
+                "minItems": 1,
+                "maxItems": 2000,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+                }
+              },
+              "scopes": {
+                "minItems": 1,
+                "maxItems": 26,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "openid",
+                    "profile",
+                    "email",
+                    "offline_access",
+                    "org:read",
+                    "org:admin",
+                    "events:publish",
+                    "events:subscribe",
+                    "events:read",
+                    "collab:read",
+                    "collab:inbox",
+                    "context:read",
+                    "context:write",
+                    "agents:read",
+                    "agents:act",
+                    "wallet:read",
+                    "billing:summary",
+                    "wallet:charge",
+                    "wallet:govern",
+                    "cards:pay",
+                    "drive:read",
+                    "drive:write",
+                    "drive:app",
+                    "realtime:subscribe",
+                    "connections:read",
+                    "connections:use",
+                    "research:read",
+                    "research:run",
+                    "catalog:call",
+                    "messaging:read",
+                    "messaging:send"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "app",
+              "binding",
+              "tools",
+              "scopes"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "version",
+        "mode",
+        "graph",
+        "apps"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

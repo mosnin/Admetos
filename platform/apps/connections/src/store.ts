@@ -1,5 +1,6 @@
 import {
-  CONNECTIONS_EVENT_TYPES,
+  CONNECTIONS_CATALOG, CONNECTIONS_EVENT_TYPES,
+  isDirectToolkit, mayUse, type ConnectionPrincipal,
   SLACK_CHANNEL_CAP,
   SLACK_TOOLKIT,
   connectionsUrn,
@@ -50,6 +51,7 @@ interface Row {
 
 const INSERT_COLUMNS = "id, org_id, owner_kind, owner_id, toolkit, provider, provider_account_id, provider_user_id, status, created_by, created_at, updated_at";
 const COLUMNS = `${INSERT_COLUMNS}, external_scope, label, sealed_credential`;
+const SELECTED_COLUMNS = COLUMNS.split(", ").map(name => "c." + name).join(", ");
 
 /** Ids: a prefix and 26 lowercase base32 characters from the CSPRNG. */
 export function newId(prefix: "con" | "rcp" | "evt"): string {
@@ -67,17 +69,29 @@ export function providerUserId(orgId: string, owner: ConnectionOwner): string {
 
 async function withGrants(db: D1Database, rows: Row[]): Promise<Connection[]> {
   if (!rows.length) return [];
-  const marks = rows.map(() => "?").join(",");
-  const { results } = await db
-    .prepare(`SELECT connection_id, grantee FROM grants WHERE connection_id IN (${marks}) ORDER BY created_at, grantee`)
-    .bind(...rows.map((r) => r.id))
-    .all<{ connection_id: string; grantee: string }>();
   const grants = new Map<string, Grantee[]>();
-  for (const g of results) {
-    const parsed = parseGranteeKey(g.grantee);
-    if (parsed) grants.set(g.connection_id, [...(grants.get(g.connection_id) ?? []), parsed]);
+  // Avoid a parameter per connection in management views. All identifiers
+  // came from the database. A page of ids stays well inside D1's value cap.
+  for (let i = 0; i < rows.length; i += 1_000) {
+    const ids = rows.slice(i, i + 1_000).map(r => r.id);
+    const { results } = await db
+      .prepare(`SELECT connection_id, grantee FROM grants
+        WHERE connection_id IN (SELECT value FROM json_each(?)) ORDER BY created_at, grantee`)
+      .bind(JSON.stringify(ids))
+      .all<{ connection_id: string; grantee: string }>();
+    for (const g of results) {
+      const parsed = parseGranteeKey(g.grantee);
+      if (!parsed) continue;
+      const group = grants.get(g.connection_id);
+      if (group) group.push(parsed);
+      else grants.set(g.connection_id, [parsed]);
+    }
   }
-  return rows.map((r) => ({
+  return rows.map(r => connection(r, grants.get(r.id) ?? []));
+}
+
+function connection(r: Row, grants: Grantee[]): Connection {
+  return {
     id: r.id,
     orgId: r.org_id,
     owner: r.owner_kind === "person" ? { kind: "person", id: r.owner_id! } : { kind: "org" },
@@ -86,14 +100,82 @@ async function withGrants(db: D1Database, rows: Row[]): Promise<Connection[]> {
     providerAccountId: r.provider_account_id,
     providerUserId: r.provider_user_id,
     status: r.status,
-    grants: grants.get(r.id) ?? [],
+    grants,
     createdBy: r.created_by,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
     externalScope: r.external_scope,
     label: r.label,
     sealedCredential: r.sealed_credential,
-  }));
+  };
+}
+
+// Project only eligible ids and their ordering keys. A personal link stays
+// private to its owner, an agent needs its own grant, and an app needs
+// both its grant and the owner's delegation for a personal link. Keep in
+// sync with mayUse() and usable(). All values are bound parameters.
+function candidates(orgId: string, p: ConnectionPrincipal) {
+  const key = granteeKey(p);
+  if (!parseGranteeKey(key)) throw Error("Invalid connection principal");
+  const cols = "c.id, c.toolkit, c.provider, c.owner_kind, c.owner_id, c.created_at";
+  const active = "c.status = 'active'";
+  const owner = p.kind === "person" ? `
+    SELECT ${cols}, NULL AS basis FROM connections c
+    WHERE c.org_id = ? AND c.owner_kind = 'person' AND c.owner_id = ? AND ${active}
+    UNION ALL` : "";
+  const grant = p.kind === "person" ? "g.grantee IN (?, 'members') AND c.owner_kind = 'org'"
+    : p.kind === "app" ? "g.grantee = ? AND (c.owner_kind = 'org' OR c.owner_id = ?)" : "g.grantee = ?";
+  const sql = `${owner}
+    SELECT ${cols}, g.grantee AS basis FROM grants g
+      JOIN connections c ON c.id = g.connection_id AND c.org_id = g.org_id
+    WHERE g.org_id = ? AND ${grant} AND ${active}`;
+  const self = p.kind === "person" ? p.id : p.kind === "app" && p.actor?.kind === "person" ? p.actor.id : null;
+  const args = [...(p.kind === "person" ? [orgId, p.id] : []), orgId, key, ...(p.kind === "app" ? [self] : [])];
+  return { sql, args, self };
+}
+
+const linkedTools = JSON.stringify(CONNECTIONS_CATALOG.filter(k => k.kind === "connect").map(k => k.slug));
+
+/** One snapshot, one row per known toolkit plus the instant setting. No
+ * provider accounts, credentials, labels or lists of grantees leave D1. */
+export async function availableToolkits(db: D1Database, orgId: string, p: ConnectionPrincipal) {
+  const { sql, args } = candidates(orgId, p);
+  const { results } = await db.prepare(`
+    SELECT toolkit, MAX(provider = toolkit) AS direct FROM (${sql})
+      WHERE toolkit IN (SELECT value FROM json_each(?)) GROUP BY toolkit
+    UNION ALL SELECT NULL, instant_enabled FROM org_settings WHERE org_id = ?`)
+    .bind(...args, linkedTools, orgId).all<{ toolkit: string | null; direct: number }>();
+  const links = new Map<string, boolean>();
+  let instant = false;
+  for (const row of results) {
+    if (row.toolkit === null) instant = row.direct === 1;
+    else links.set(row.toolkit, row.direct === 1 && isDirectToolkit(row.toolkit));
+  }
+  return { links, instant };
+}
+
+/** For execution only. Read a single authorized link including just the
+ * basis for this actor's use. Never return this projection as the full set
+ * of grants in an administration view. Prefer direct, then self, workspace,
+ * other grant. Oldest first with an id tie-break, as in usable(). */
+export async function preferredConnection(
+  db: D1Database, orgId: string, toolkit: string, p: ConnectionPrincipal,
+): Promise<Connection | undefined> {
+  const { sql, args, self } = candidates(orgId, p);
+  const row = await db.prepare(`
+    SELECT ${SELECTED_COLUMNS}, choice.basis FROM connections c JOIN (
+      SELECT id, basis FROM (${sql}) WHERE toolkit = ?
+      ORDER BY CASE WHEN provider = ? THEN 0 ELSE 1 END,
+        CASE WHEN owner_kind = 'person' AND owner_id = ? THEN 0 WHEN owner_kind = 'org' THEN 1 ELSE 2 END,
+        created_at, id, basis LIMIT 1
+    ) choice ON choice.id = c.id
+    WHERE c.org_id = ? AND c.status = 'active'`)
+    .bind(...args, toolkit, isDirectToolkit(toolkit) ? toolkit : null, self, orgId)
+    .first<Row & { basis: string | null }>();
+  if (!row) return;
+  const basis = row.basis ? parseGranteeKey(row.basis) : undefined;
+  const selected = connection(row, basis ? [basis] : []);
+  return mayUse(selected, p) ? selected : undefined;
 }
 
 export async function insertConnection(

@@ -4,20 +4,21 @@ import {
   strongEtag,
   CONNECTIONS_CATALOG,
   MCP_TOOL_SCOPES_META,
-  mayUse,
   providerToolSlug,
   SLACK_HISTORY_TOOL,
   slackHistoryInputSchema,
   type CatalogTool,
   type ConnectionPrincipal,
-  type ToolSchema,
+  isDirectToolkit,
+  providerRunnable,
+  type CatalogToolkit,
 } from "@admetos/contracts";
-import { createLogger, errorFields } from "@admetos/sdk/trace";
+import { providerShapes, SCHEMA_DEADLINE_MS } from "./mcp-schemas.js";
 import { executeTool, type Core } from "./service.js";
 import { connectorFor } from "./direct.js";
-import { instantEnabled, listConnections } from "./store.js";
+import { availableToolkits } from "./store.js";
+export { forgetSchemas } from "./mcp-schemas.js";
 
-const log = createLogger("connections");
 
 /**
  * The service's MCP endpoint (Streamable HTTP, JSON answers), which the org's
@@ -28,7 +29,6 @@ const log = createLogger("connections");
  */
 export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"] as const;
 const SERVER_INFO = { name: "admetos-connections", version: "0.1.0" };
-const SCHEMA_TTL_MS = 10 * 60 * 1000;
 
 type Json = Record<string, unknown>;
 
@@ -36,27 +36,6 @@ export interface McpCaller {
   orgId: string;
   principal: ConnectionPrincipal;
   scopes: string[];
-}
-
-// Input schemas per toolkit, per isolate: the provider's answer for a few minutes.
-const schemas = new Map<string, { at: number; tools: Map<string, ToolSchema> }>();
-
-async function schemasFor(core: Core, toolkit: string): Promise<Map<string, ToolSchema>> {
-  const cached = schemas.get(toolkit);
-  if (cached && core.now() - cached.at < SCHEMA_TTL_MS) return cached.tools;
-  const tools = new Map<string, ToolSchema>();
-  try {
-    for (const t of (await core.provider?.listTools(toolkit)) ?? []) tools.set(t.slug, t);
-    schemas.set(toolkit, { at: core.now(), tools });
-  } catch (err) {
-    log.warn("listing provider tools failed", { toolkit, ...errorFields(err) });
-  }
-  return tools;
-}
-
-/** Forget cached schemas (tests). */
-export function forgetSchemas(): void {
-  schemas.clear();
 }
 
 function annotations(t: CatalogTool) {
@@ -67,31 +46,47 @@ function annotations(t: CatalogTool) {
   };
 }
 
-/** The declared tools this caller may use now. */
-export async function listTools(core: Core, caller: McpCaller): Promise<Json[]> {
-  const connections = await listConnections(core.db, caller.orgId);
-  const instant = await instantEnabled(core.db, caller.orgId);
+/** Render reviewed definitions only. The product owns descriptions and
+ * effects. A provider can supply the input schema of a known tool. */
+export function listedToolkit(k: CatalogToolkit, direct: boolean, shapes: ReadonlyMap<string, Json>): Json[] {
   const out: Json[] = [];
-  for (const k of CONNECTIONS_CATALOG) {
-    const usable = k.kind === "instant" ? instant : connections.some((c) => c.toolkit === k.slug && mayUse(c, caller.principal));
-    if (!usable) continue;
-    const direct = k.via === "direct" && !!connectorFor(core.direct, k.slug);
-    const provided = direct ? new Map<string, ToolSchema>() : await schemasFor(core, k.slug);
-    for (const t of k.tools) {
-      const slug = providerToolSlug(t.name);
-      // A tool whose arguments Admetos pins advertises exactly what it accepts (ADR 0069), never the provider's wider schema.
-      const schema = (slug === SLACK_HISTORY_TOOL ? slackHistoryInputSchema() : undefined) ?? (direct ? t.inputSchema : undefined) ?? provided.get(slug)?.inputSchema ?? { type: "object" };
-      out.push({
-        name: t.name,
-        title: `${k.name}: ${t.description.replace(/\.$/, "")}`,
-        description: t.maxCredits ? `${t.description} Paid from the workspace wallet, at most ${t.maxCredits} credits a call.` : t.description,
-        inputSchema: schema,
-        annotations: annotations(t),
-        _meta: { [MCP_TOOL_SCOPES_META]: ["connections:use"] },
-      });
-    }
+  for (const t of k.tools) {
+    if (!direct && isDirectToolkit(k.slug) && !providerRunnable(k.slug, t.name)) continue;
+    const slug = providerToolSlug(t.name);
+    const schema = slug === SLACK_HISTORY_TOOL ? slackHistoryInputSchema() : direct ? t.inputSchema : shapes.get(slug);
+    if (!schema) continue;
+    out.push({
+      name: t.name,
+      title: `${k.name}: ${t.description.replace(/\.$/, "")}`,
+      description: t.maxCredits ? `${t.description} Paid from the workspace wallet, at most ${t.maxCredits} credits a call.` : t.description,
+      inputSchema: schema,
+      annotations: annotations(t),
+      _meta: { [MCP_TOOL_SCOPES_META]: ["connections:use"] },
+    });
   }
   return out;
+}
+
+/** Evaluate current product grants on every list. Load provider schemas
+ * four at a time under one deadline, preserving the catalog order. */
+export async function listTools(core: Core, caller: McpCaller): Promise<Json[]> {
+  const { links, instant } = await availableToolkits(core.db, caller.orgId, caller.principal);
+  const deadline = AbortSignal.timeout(SCHEMA_DEADLINE_MS);
+  const tools: Json[][] = [];
+  let index = 0;
+  async function load() {
+    for (;;) {
+      const i = index++;
+      const k = CONNECTIONS_CATALOG[i];
+      if (!k) return;
+      const direct = links.get(k.slug);
+      if (k.kind === "instant" ? !instant || !core.wallet : direct === undefined) continue;
+      if (direct ? !connectorFor(core.direct, k.slug) : !core.provider) continue;
+      tools[i] = listedToolkit(k, !!direct, direct ? new Map() : await providerShapes(core, k, deadline));
+    }
+  }
+  await Promise.all(Array.from({ length: 4 }, load));
+  return tools.flat();
 }
 
 /** One JSON-RPC message in, one answer out (null for a notification). */

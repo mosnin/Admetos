@@ -127,6 +127,10 @@ export const API_KEY_PATTERN = /^adm_(live|test)_(org|agent|app)_[A-Za-z0-9]{32,
 /** What the bus's webhook signing secrets start with (`whsec_<64 hex>`), shown once at subscription. */
 export const WEBHOOK_SECRET_PREFIX = "whsec_";
 
+/** MCP access keys (ADR 0059) have 40 random base62 characters after the prefix. */
+export const MCP_ACCESS_KEY_PREFIX = "amk_";
+export const MCP_ACCESS_KEY_LENGTH = 40;
+
 /**
  * Every prefix that marks a value as a credential, so anything that records
  * values (span attributes, paths) can refuse them by shape. One list: a
@@ -137,6 +141,7 @@ export const WEBHOOK_SECRET_PREFIX = "whsec_";
 export const CREDENTIAL_PREFIXES = [
   // Minted by Admetos.
   "adm_", // API keys (API_KEY_PATTERN)
+  MCP_ACCESS_KEY_PREFIX, // personal MCP connections
   WEBHOOK_SECRET_PREFIX, // the bus's webhook signing secrets (Stripe's use it too)
   "ds_", // the agent layer's dock session handles (ADR 0027)
   "dc_", // the agent layer's one-time dock codes (ADR 0027)

@@ -40,18 +40,18 @@ export interface World {
   audit(): { action: string; actor_type: string; target: string }[];
 }
 
-export async function world(opts: { categoryLocks?: boolean } = {}): Promise<World> {
+export async function world(opts: { mcpIssuer?: Pick<import("@admetos/sdk/auth").AdmetosAuthOptions, "issuer" | "jwks">; categoryLocks?: boolean } = {}): Promise<World> {
   const { d1, raw } = testD1();
   const clock = { t: Date.parse("2026-12-08T12:00:00Z") };
   const now = () => clock.t;
   const fake = fakeProvider({ now, ...(opts.categoryLocks !== undefined ? { categoryLocks: opts.categoryLocks } : {}) });
   const vault: Vault = { db: d1, provider: fake, publicUrl: "https://cards.test", now };
   const iss = await mockIssuer();
-  const person = admetosVerifier({ issuer: iss.issuer, audience: CARDS_AUDIENCE, jwks: iss.jwks });
+  const person = admetosVerifier({ issuer: iss.issuer, audience: CARDS_AUDIENCE, jwks: iss.jwks, ...opts.mcpIssuer });
   const app = createApp({
     vault,
-    verifyAgent: (t) => verifyAgentToken(t, { issuer: iss.issuer, audience: CARDS_AUDIENCE, jwks: iss.jwks, needs: [CARDS_PAY_SCOPE] }),
-    verifyPerson: (t) => person.verifyAccessToken(t, [CARDS_PAY_SCOPE]),
+    verifyAgent: (t, mcpRequest) => verifyAgentToken(t, { mcpRequest, issuer: iss.issuer, audience: CARDS_AUDIENCE, jwks: iss.jwks, ...opts.mcpIssuer, needs: [CARDS_PAY_SCOPE] }),
+    verifyPerson: (t, mcpRequest) => person.verifyAccessToken(t, [CARDS_PAY_SCOPE], mcpRequest),
     limiter: memoryLimiter({ now }),
   });
   const service = vaultService(vault);

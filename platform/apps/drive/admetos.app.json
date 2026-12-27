@@ -94,20 +94,24 @@
     ]
   },
   "mcp": {
+    "protocolVersion": "2026-07-28",
     "url": "https://drive.admetos.org/mcp",
     "tools": [
       {
         "name": "list_files",
+        "access": { "scopes": ["drive:read"], "principals": ["agent", "person"] },
         "effect": "read",
         "output": "untrusted"
       },
       {
         "name": "search_files",
+        "access": { "scopes": ["drive:read"], "principals": ["agent", "person"] },
         "effect": "read",
         "output": "untrusted"
       },
       {
         "name": "read_file",
+        "access": { "scopes": ["drive:read"], "principals": ["agent", "person"] },
         "effect": "read",
         "output": "untrusted",
         "target": {
@@ -116,6 +120,7 @@
       },
       {
         "name": "get_file",
+        "access": { "scopes": ["drive:read"], "principals": ["agent", "person"] },
         "effect": "read",
         "output": "untrusted",
         "target": {
@@ -124,6 +129,7 @@
       },
       {
         "name": "create_folder",
+        "access": { "scopes": ["drive:write"], "principals": ["agent", "person"] },
         "effect": "write",
         "cardinality": {
           "records": 1
@@ -146,6 +152,7 @@
       },
       {
         "name": "create_file",
+        "access": { "scopes": ["drive:write"], "principals": ["agent", "person"] },
         "effect": "write",
         "cardinality": {
           "records": 1
@@ -168,6 +175,7 @@
       },
       {
         "name": "update_file",
+        "access": { "scopes": ["drive:write"], "principals": ["agent", "person"] },
         "effect": "write",
         "target": {
           "argument": "file"
@@ -194,6 +202,7 @@
       },
       {
         "name": "restore_version",
+        "access": { "scopes": ["drive:write"], "principals": ["agent", "person"] },
         "effect": "write",
         "target": {
           "argument": "file"
@@ -205,6 +214,7 @@
       },
       {
         "name": "move_file",
+        "access": { "scopes": ["drive:write"], "principals": ["agent", "person"] },
         "effect": "write",
         "target": {
           "argument": "file"
@@ -216,6 +226,7 @@
       },
       {
         "name": "trash_file",
+        "access": { "scopes": ["drive:write"], "principals": ["agent", "person"] },
         "effect": "write",
         "target": {
           "argument": "file"
@@ -241,6 +252,7 @@
       },
       {
         "name": "restore_file",
+        "access": { "scopes": ["drive:write"], "principals": ["agent", "person"] },
         "effect": "write",
         "target": {
           "argument": "file"
@@ -266,6 +278,7 @@
       },
       {
         "name": "share_file",
+        "access": { "scopes": ["drive:write"], "principals": ["agent", "person"] },
         "effect": "external",
         "target": {
           "argument": "file"
@@ -293,6 +306,7 @@
       },
       {
         "name": "unshare_file",
+        "access": { "scopes": ["drive:write"], "principals": ["agent", "person"] },
         "effect": "write",
         "cardinality": {
           "records": 1
@@ -301,6 +315,7 @@
       },
       {
         "name": "copy_file",
+        "access": { "scopes": ["drive:write"], "principals": ["agent", "person"] },
         "effect": "write",
         "target": {
           "argument": "file"
@@ -326,11 +341,14 @@
       },
       {
         "name": "plan_bulk",
-        "effect": "read",
+        "access": { "scopes": ["drive:write"], "principals": ["agent", "person"] },
+        "effect": "write",
+        "compensation": "none",
         "output": "untrusted"
       },
       {
         "name": "list_activity",
+        "access": { "scopes": ["drive:read"], "principals": ["agent", "person"] },
         "effect": "read",
         "output": "untrusted",
         "target": {
@@ -339,11 +357,13 @@
       },
       {
         "name": "get_bulk_plan",
+        "access": { "scopes": ["drive:read"], "principals": ["agent", "person"] },
         "effect": "read",
         "output": "untrusted"
       },
       {
         "name": "remember_folder",
+        "access": { "scopes": ["drive:write"], "principals": ["person"] },
         "effect": "external",
         "target": {
           "argument": "folder"
@@ -370,6 +390,7 @@
       },
       {
         "name": "forget_folder",
+        "access": { "scopes": ["drive:write"], "principals": ["person"] },
         "effect": "write",
         "target": {
           "argument": "folder"
@@ -381,11 +402,14 @@
       },
       {
         "name": "plan_copy",
-        "effect": "read",
+        "access": { "scopes": ["drive:write"], "principals": ["agent", "person"] },
+        "effect": "write",
+        "compensation": "none",
         "output": "untrusted"
       },
       {
         "name": "apply_bulk_plan",
+        "access": { "scopes": ["drive:write"], "principals": ["agent", "person"] },
         "effect": "write",
         "cardinality": {
           "records": {

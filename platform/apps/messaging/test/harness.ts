@@ -69,7 +69,7 @@ export function gatewayPersonToken(opts: { user?: string; orgId?: string } = {})
   return sign({ client_id: "cl_mcp", app: "mcp", scope: "messaging:read messaging:send", org: org(opts.orgId ?? ORG_A, "member") }, opts.user ?? ALICE, appAudience(MESSAGING_APP));
 }
 
-export function harness(opts: { provider?: boolean; providers?: (db: D1Database) => MessagingProvider[]; installs?: (db: D1Database) => InstallFlow[]; slack?: (core: Core) => SlackSurfaces; limiter?: RateLimiter } = {}) {
+export function harness(opts: { mcpIssuer?: Pick<import("@admetos/sdk/auth").AdmetosAuthOptions, "issuer" | "jwks">; provider?: boolean; providers?: (db: D1Database) => MessagingProvider[]; installs?: (db: D1Database) => InstallFlow[]; slack?: (core: Core) => SlackSurfaces; limiter?: RateLimiter } = {}) {
   const { d1, raw } = testD1();
   const provider = fakeMessagingProvider();
   // A Tuesday, 12:00 UTC.
@@ -78,12 +78,12 @@ export function harness(opts: { provider?: boolean; providers?: (db: D1Database)
   const hosted = new Set<string>([AGENT, OTHER_AGENT]);
   const core: Core = { db: d1, providers: opts.providers ? opts.providers(d1) : opts.provider === false ? [] : [provider], now: () => state.clock, accountsUrl: ISS, hosted: async (_org, agent) => hosted.has(agent) };
   const service = admetosVerifier({ issuer: ISS, audience: MESSAGING_AUDIENCE, jwks });
-  const person = admetosVerifier({ issuer: ISS, audience: appAudience(MESSAGING_APP), jwks });
+  const person = admetosVerifier({ issuer: ISS, audience: appAudience(MESSAGING_APP), jwks, ...opts.mcpIssuer });
   const app = createApp({
     core,
     verify: (t) => service.verifyAccessToken(t),
-    verifyPerson: (t) => person.verifyAccessToken(t),
-    verifyAgent: (t) => verifyAgentToken(t, { issuer: ISS, audience: appAudience(MESSAGING_APP), jwks }),
+    verifyPerson: (t, mcpRequest) => person.verifyAccessToken(t, [], mcpRequest),
+    verifyAgent: (t, mcpRequest) => verifyAgentToken(t, { mcpRequest, issuer: ISS, audience: appAudience(MESSAGING_APP), jwks, ...opts.mcpIssuer }),
     manifest: messagingManifest("https://messaging.admetos.org"),
     ...(opts.installs ? { installs: opts.installs(d1) } : {}),
     ...(opts.slack ? { slack: opts.slack(core) } : {}),

@@ -1,4 +1,6 @@
-import { HomeMessage, IDEMPOTENCY_META, MemberRoleView, INDETERMINATE_META, PENDING_APPROVAL_META, QuestionView, SendResult, TaintLabel, UNTRUSTED_INPUT_META, UNTRUSTED_OUTPUT_META, type EventEnvelope } from "@admetos/contracts";
+import { createGatewayClient } from "@admetos/sdk/mcp-client";
+import { record } from "@admetos/sdk/mcp-wire";
+import { MCP_NATIVE_OPERATION_KEY, RETURNS_CREDENTIAL_META, HomeMessage, IDEMPOTENCY_META, MemberRoleView, INDETERMINATE_META, PENDING_APPROVAL_META, QuestionView, SendResult, TaintLabel, UNTRUSTED_INPUT_META, UNTRUSTED_OUTPUT_META, type EventEnvelope } from "@admetos/contracts";
 import { tracedFetch } from "@admetos/sdk/trace";
 import type { AskPort, BusPort, HomePort, GatewayOutcome, GatewayPort, MembersPort, ModelMessage, ModelPort, ModelReply, PrincipalPort, ToolSpec, WalletPort } from "./ports.js";
 
@@ -97,48 +99,48 @@ function toWire(m: ModelMessage): Record<string, unknown> {
  * only a clear refusal is `refused`.
  */
 export function mcpGateway(o: { url: string; fetch?: Fetch }): GatewayPort {
-  const f = tracedFetch(o.fetch ?? fetch);
-  async function rpc(token: string, method: string, params: Record<string, unknown>, signal: AbortSignal, id: number) {
-    const res = await f(o.url, {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
-      redirect: "manual",
-      signal,
-    });
-    return res;
-  }
-  const init = { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "admetos-residents", version: "1" } };
+  const client = createGatewayClient({ url: o.url, fetch: tracedFetch(o.fetch ?? fetch), client: { name: "admetos-residents", version: "1" } });
   return {
     async listTools(token, signal): Promise<ToolSpec[]> {
-      await rpc(token, "initialize", init, signal, 1);
-      const res = await rpc(token, "tools/list", {}, signal, 2);
-      if (!res.ok) throw new Error(`tools/list answered ${res.status}`);
-      const body = (await res.json()) as { result?: { tools?: { name: string; description?: string; inputSchema?: Record<string, unknown>; annotations?: { readOnlyHint?: boolean } }[] } };
-      return (body.result?.tools ?? []).map((t) => ({ name: t.name, description: t.description ?? "", inputSchema: t.inputSchema ?? { type: "object" }, readOnly: t.annotations?.readOnlyHint === true }));
+      const tools = new Map<string, ToolSpec>();
+      for await (const page of client.pages(token, signal)) {
+        for (const t of page.tools) {
+          if (typeof t.name !== "string" || !record(t.inputSchema) || tools.has(t.name)) throw new Error("Invalid gateway tool");
+          // The host stores model history and must not receive minted secrets.
+          if (record(t._meta) && t._meta[RETURNS_CREDENTIAL_META] === true) continue;
+          const inputSchema = { ...t.inputSchema };
+          const readOnly = record(t.annotations) && t.annotations.readOnlyHint === true;
+          if (!readOnly) {
+            // The effect ledger supplies one immutable key. Neither the
+            // native product nor the synthetic wrapper key is a model input.
+            if (record(inputSchema.properties)) {
+              const fields = { ...inputSchema.properties };
+              delete fields[MCP_NATIVE_OPERATION_KEY];
+              delete fields.idempotencyKey;
+              inputSchema.properties = fields;
+            }
+            if (Array.isArray(inputSchema.required)) {
+              inputSchema.required = inputSchema.required.filter(k => k !== MCP_NATIVE_OPERATION_KEY && k !== "idempotencyKey");
+            }
+          }
+          tools.set(t.name, { name: t.name, description: typeof t.description === "string" ? t.description : "", inputSchema, readOnly });
+        }
+      }
+      return [...tools.values()];
     },
     async call(token, call, signal): Promise<GatewayOutcome> {
-      try {
-        await rpc(token, "initialize", init, signal, 1);
-      } catch (err) {
-        // Nothing was asked of an app yet.
-        return { kind: "refused", message: `gateway unreachable: ${err instanceof Error ? err.message : String(err)}` };
-      }
-      let res: Response;
+      let body;
       try {
         const meta = { [IDEMPOTENCY_META]: call.idempotencyKey, ...(call.untrusted ? { [UNTRUSTED_INPUT_META]: call.untrusted } : {}) };
-        res = await rpc(token, "tools/call", { name: call.name, arguments: call.arguments, _meta: meta }, signal, 2);
+        const args = { ...call.arguments };
+        delete args[MCP_NATIVE_OPERATION_KEY];
+        delete args.idempotencyKey;
+        body = await client.request({ token, method: "tools/call", id: 2, params: { name: call.name, arguments: args, _meta: meta }, signal });
       } catch {
         return { kind: "indeterminate" };
       }
-      if (res.status >= 500 || res.status === 408) return { kind: "indeterminate" };
-      if (!res.ok) return { kind: "refused", message: `gateway answered ${res.status}` };
-      let body: { result?: { content?: { type: string; text?: string }[]; isError?: boolean; _meta?: Record<string, unknown> }; error?: { message: string; data?: unknown } };
-      try {
-        body = (await res.json()) as typeof body;
-      } catch {
-        return { kind: "indeterminate" };
-      }
+      if (body.status >= 500 || body.status === 408) return { kind: "indeterminate" };
+      if (body.status < 200 || body.status >= 300) return { kind: "refused", message: `gateway answered ${body.status}` };
       if (body.error) {
         // An app's own error is labelled like its answer, in `error.data._meta` (ADR 0040, 0077); the gateway's refusals carry none.
         const data = body.error.data;
@@ -146,14 +148,17 @@ export function mcpGateway(o: { url: string; fetch?: Fetch }): GatewayPort {
         const label = TaintLabel.safeParse(errMeta?.[UNTRUSTED_OUTPUT_META]);
         return { kind: "refused", message: body.error.message, ...(label.success ? { untrusted: label.data } : {}) };
       }
-      const meta = body.result?._meta ?? {};
+      const result = body.result;
+      if (!result || !Array.isArray(result.content) || !result.content.every(record)) return { kind: "indeterminate" };
+      const meta = record(result._meta) ? result._meta : {};
+      if (meta[RETURNS_CREDENTIAL_META]) return { kind: "indeterminate" };
       if (meta[INDETERMINATE_META]) return { kind: "indeterminate" };
-      const text = (body.result?.content ?? []).map((c) => c.text ?? "").join("\n");
+      const text = result.content.map(c => typeof c.text === "string" ? c.text : "").join("\n");
       // Held for approval: not run yet, and the gateway will tell the resident how it ends. Reported as an answer, not a failure.
       if (meta[PENDING_APPROVAL_META]) return { kind: "ok", content: text, isError: false };
       // The gateway's label on an untrusted answer (ADR 0040, 0077): the host carries it on the record.
       const label = TaintLabel.safeParse(meta[UNTRUSTED_OUTPUT_META]);
-      return { kind: "ok", content: text, isError: body.result?.isError === true, ...(label.success ? { untrusted: label.data } : {}) };
+      return { kind: "ok", content: text, isError: result.isError === true, ...(label.success ? { untrusted: label.data } : {}) };
     },
   };
 }

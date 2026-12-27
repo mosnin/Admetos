@@ -21,7 +21,14 @@ Schema: `@admetos/contracts` `AppManifest`; JSON Schema at `schemas/admetos.app.
     "publishes": [{ "type": "com.admetos.operate.task.completed" }],
     "subscribes": [{ "filter": "com.admetos.companyos.*", "endpoint": "https://operate.to/api/admetos/events" }]
   },
-  "mcp": { "url": "https://operate.to/api/mcp" },
+  "mcp": {
+    "url": "https://operate.to/api/mcp",
+    "protocolVersion": "2026-07-28",
+    "tools": [
+      { "name": "list_tasks", "effect": "read", "output": "untrusted",
+        "access": { "scopes": ["org:read"], "principals": ["person"] } }
+    ]
+  },
   "links": [{ "pattern": "https://operate.to/t/*" }],
   "onboarding": { "intentUrl": "https://operate.to/api/admetos/intent" }
 }
@@ -37,19 +44,25 @@ Scopes `connections:read` or `connections:use` link the clients to the connectio
 
 `objects` (optional), `[{ "kind", "is", "url", "description"? }]`, puts the app's nouns in the shared model: each record kind it owns, the universal kind it is, and an https URL template with exactly one `{id}`, on the homepage host or a redirect URI host, where a person opens one. Declared kinds can be linked to by URN and opened through Accounts' resolver (`/l/<urn>`). See `specs/shared-model.md` and ADR 0015.
 
-`mcp` (optional), `{ "url": "https://…" }`, is the app's Streamable HTTP MCP endpoint. In every org that installs the app its tools appear at the org's one MCP address, named `<app id>_<tool>`, and the endpoint receives a token with the app's own audience, never the gateway's (`specs/mcp-gateway.md`, ADR 0012). It needs a scope an installation can grant.
+`mcp` is optional for an app. An enterprise MCP product supplies a canonical HTTPS `url`, `protocolVersion: "2026-07-28"` and a nonempty `tools` array of up to 500 reviewed declarations. Omit the protocol only for a legacy initialize-era product. Use the [product guide](mcp-product-guide.md) and the [wire contract](mcp-gateway.md). Tools use the name `<app id>_<local name>` at the gateway. The endpoint receives a purpose-bound token for its own audience. The configured route, reviewed installation and principal's live permissions must all match.
 
-`mcp.tools` (optional, default none), `[{ "name", "effect", "irreversible"?, "areas"?, "environment"?, "target"?, "cardinality"?, "facts"?, "compensation"?, "observe"?, "output"?, "credential"? }]`, says what each tool does, for the policy check before every call (ADR 0025; `specs/mcp-gateway.md`, "Policy"). `effect` is `read`, `write`, `destructive` or `external`; `destructive` and `external` are always irreversible, and `irreversible: true` marks a write that cannot be undone. `areas` is any of `auth`, `billing`, `secrets`. `environment` is `production`, `staging` or `development`, or `{ "argument": "<name>" }` to read it from that argument (missing or unknown counts as `production`). `target` is `{ "argument": "<name>" }`, an argument holding a URN of this app. Each tool once. The gateway trusts only this declaration, never the caller; a tool left out is treated as destructive and irreversible, so an agent's call to it waits for two approvals. An installation pins the declarations the org granted (ADR 0026): after a re-registration the gateway uses, per tool, the stricter of the pin and the new declaration, and a tool added since install is undeclared until an org owner or admin approves the new declarations on the org's apps page. Making a tool stricter takes effect at once; making it looser, or adding one, waits for that approval. Every change is in the org's audit log (`installation.tools_changed`, `installation.tools_approved`).
+Declare a unique local `name`, `effect`, `access` and `output` on each new tool. Every `access.scopes` entry must be granted together. An agent needs the same scopes in `auth.agents.scopes`. `access.principals` names the accepted kinds. The live schema reports the same scopes in `_meta["com.admetos/scopes"]`. Keep user, message and provider text untrusted. Sensitive `areas` are `auth`, `billing` and `secrets`. An effect is `read`, `write`, `destructive` or `external`. The last two imply irreversibility. `irreversible: true` marks a write that cannot be undone. A fixed `environment` names production, staging or development. Use `{"argument":"env"}` for a dynamic one. The safe default is production. A `target` argument holds a URN of this app.
+
+Accounts pins each reviewed tool, protocol, endpoint and agent ceiling. Tightening applies immediately. A newly declared tool awaits approval. The enterprise gateway removes unregistered, withdrawn or out-of-scope tools. A legacy gateway may treat an undeclared action as destructive. Only the reviewed enterprise path is covered by these controls. The following example additionally requires `context:read` and `context:write` in `auth.scopes`.
 
 ```json
-"mcp": {
-  "url": "https://operate.to/api/mcp",
-  "tools": [
-    { "name": "list_tasks", "effect": "read" },
-    { "name": "complete_task", "effect": "write", "target": { "argument": "urn" } },
-    { "name": "deploy", "effect": "destructive", "environment": { "argument": "env" } },
-    { "name": "rotate_key", "effect": "write", "areas": ["secrets"], "irreversible": true }
-  ]
+{
+  "mcp": {
+    "url": "https://operate.to/api/mcp",
+    "protocolVersion": "2026-07-28",
+    "tools": [
+      { "name": "list_tasks", "effect": "read", "output": "untrusted",
+        "access": { "scopes": ["context:read"], "principals": ["person"] } },
+      { "name": "complete_task", "effect": "write", "target": { "argument": "urn" },
+        "output": "untrusted", "compensation": "manual",
+        "access": { "scopes": ["context:write"], "principals": ["person"] } }
+    ]
+  }
 }
 ```
 
@@ -79,7 +92,7 @@ The manifest declares; an installation grants (ADR 0010). An org owner or admin 
 
 Every other URL in a manifest is https, with no exception for localhost: redirects, logout, event endpoints, MCP and the homepage. A local build signs in through `auth.native`.
 
-Validation beyond the schema (`manifestProblems`): the id is not one of the platform's (`RESERVED_APP_IDS`: `accounts`, `admetos`, `agents`, `billing`, `connections`, `console`, `edge`, `events`, `mcp`; `mcp`, `billing`, `agents` and `connections` are allowed only as the platform's own first-party clients); published types sit in the app's namespace; publishing needs `events:publish`; subscribing needs `events:subscribe`; the back-channel logout host matches a redirect host; tool declarations hold together (an inverse or observing tool is declared with the right effect, a fact named once, no cardinality or compensation on a read); the noun `claim` is the kind `claim` and only it, and publishing `claim.made` or `claim.graded` needs it declared (ADR 0030).
+`manifestProblems` checks reserved ids against [the current first-party service registry](../../packages/contracts/src/manifest.ts). Only a reviewed platform client can hold a reserved service id listed there. Published types must be in the app's namespace. Publishing requires `events:publish` and subscribing requires `events:subscribe`. The back-channel logout host must match a redirect host. Tool declarations must reference a valid inverse or observing tool, name facts uniquely and omit cardinality and compensation for reads. Only the noun `claim` can have kind `claim` and publishing `claim.made` or `claim.graded` requires this declaration (ADR 0030).
 
 Check locally: `admetos-conformance admetos.app.json`.
 

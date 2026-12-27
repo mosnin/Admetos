@@ -3,7 +3,7 @@ import { Slug } from "./ids.js";
 import { PERSON_SCOPES, Scope } from "./scopes.js";
 import { EVENT_TYPE_PATTERN, TypeFilter, matchesFilter } from "./events.js";
 import { QUIET_TYPE, QuietWatch } from "./quiet.js";
-import { MCP_GATEWAY_APP } from "./mcp.js";
+import { McpDestination, MCP_GATEWAY_APP, MCP_STATELESS_VERSION } from "./mcp.js";
 import { BILLING_APP } from "./billing.js";
 import { CARDS_APP } from "./cards.js";
 import { AGENT_LAYER_APP } from "./agents.js";
@@ -106,7 +106,10 @@ export const AppManifest = z.object({
    */
   mcp: z
     .object({
-      url: HttpsUrl,
+      url: McpDestination,
+      /** Omit for initialize-based products. A pinned stateless product
+       * receives a single self-contained POST per page or call. */
+      protocolVersion: z.literal(MCP_STATELESS_VERSION).optional(),
       /**
        * What each tool does, for the policy plane (ADR 0025): its effect, the
        * areas it touches, the environment and record it acts on. The gateway
@@ -168,14 +171,15 @@ export const RESERVED_APP_IDS = ["accounts", "admetos", "agents", "billing", "co
  * (`BILLING_APP`), the agent layer (`AGENT_LAYER_APP`, ADR 0027), research
  * (`RESEARCH_APP`, ADR 0033), connections (`CONNECTIONS_APP`, ADR 0035), the
  * card vault (`CARDS_APP`, ADR 0036), messaging (`MESSAGING_APP`, ADR 0037), Drive (`DRIVE_APP`,
- * ADR 0053) and the Admetos app (`WEB_APP`, ADR 0050). Collab (ADR 0064) is reserved but holds no
- * client: it publishes `com.admetos.collab.*` and is reached over service bindings only.
+ * ADR 0053), Collab (`COLLAB_APP`, ADR 0082) and the Admetos app (`WEB_APP`, ADR 0050).
+ * Collab's product exchange audience remains separate from its REST audience.
  * Every one of them is also in `RESERVED_APP_IDS`.
  */
 /** The Admetos app (ADR 0050): the platform's own web client, first-party, never a third party's id. */
 export const WEB_APP = "admetos";
+export const COLLAB_APP = "collab";
 
-export const FIRST_PARTY_SERVICE_IDS: readonly (typeof RESERVED_APP_IDS)[number][] = [MCP_GATEWAY_APP, BILLING_APP, AGENT_LAYER_APP, RESEARCH_APP, CONNECTIONS_APP, CARDS_APP, MESSAGING_APP, DRIVE_APP, WEB_APP] as const;
+export const FIRST_PARTY_SERVICE_IDS: readonly (typeof RESERVED_APP_IDS)[number][] = [MCP_GATEWAY_APP, BILLING_APP, AGENT_LAYER_APP, RESEARCH_APP, CONNECTIONS_APP, CARDS_APP, MESSAGING_APP, DRIVE_APP, COLLAB_APP, WEB_APP] as const;
 
 export function isReservedAppId(id: string, firstParty: boolean): boolean {
   if (firstParty && (FIRST_PARTY_SERVICE_IDS as readonly string[]).includes(id)) return false;
@@ -206,6 +210,18 @@ export function manifestProblems(m: AppManifest): string[] {
   const toolNames = (m.mcp?.tools ?? []).map((t) => t.name);
   if (new Set(toolNames).size !== toolNames.length) problems.push("mcp.tools: each tool once");
   problems.push(...toolDeclarationProblems(m.mcp?.tools ?? []));
+  for (const t of m.mcp?.tools ?? []) {
+    if (!t.access) continue;
+    if (!t.access.principals.length) problems.push(`mcp.tools.${t.name}: provide a principal`);
+    for (const scope of t.access.scopes) {
+      if ((PERSON_SCOPES as readonly string[]).includes(scope) || !m.auth.scopes.includes(scope)) {
+        problems.push(`mcp.tools.${t.name}: ${scope} must be an installation scope`);
+      }
+      if (t.access.principals.includes("agent") && !m.auth.agents?.scopes.includes(scope)) {
+        problems.push(`mcp.tools.${t.name}: agents need ${scope} in auth.agents.scopes`);
+      }
+    }
+  }
   // A claim's URN is urn:admetos:<app>:claim:<id> (ADR 0030), so the claim kind is the noun claim and nothing else is.
   for (const o of m.objects) {
     if ((o.is === "claim") !== (o.kind === "claim")) problems.push(`objects.${o.kind}: the noun claim is a claim, and only it`);

@@ -2,6 +2,149 @@
 
 The offline suite an Admetos app passes before it is listed, first party or third party alike. It runs in your own CI, against your own handlers and manifest, with no network and no Admetos account: a mock issuer signs the tokens, the suite signs the webhooks, and a recording fake of the bus answers your publishes.
 
+## Start or review a global MCP product
+
+Install matching versions of `@admetos/contracts`, `@admetos/sdk` and `@admetos/conformance`. This CLI builds a local starter in a new directory. All example endpoints must be replaced before use.
+
+```sh
+admetos-conformance --init-mcp notebooks --origin https://notebooks.example.org --out starter
+cd starter
+npm install
+npm test
+npm run mcp:export -- review-1
+npx --no-install admetos-conformance --mcp review-1/admetos.app.json \
+  --listing review-1/tools-list.json
+```
+
+The starter includes `verifyMcpDiscovery({ manifest, listing, create })`. Supply your in-process product via `create({ issuer, jwks }, caseIndex, signal)`. The fixture compares actual signed, paginated product listings with the reviewed JSON and exercises every declared principal and tool. Supply explicit `cases` for narrower domain ACLs. With at least two visible tools, the test also walks two complementary selections with the same scopes. Nonempty cases require a refusal for a missing selection and a catalog mismatch. Return an empty HTTP 401 or 403, or an HTTP 200 or 400 JSON-RPC error with code `-32001` and a message, no extra fields or result. Do not connect the test issuer or handler to a live service. This test makes no calls to business tools and grants no deployment approval.
+
+For read-only SDK pilots the starter also runs `verifyMcpPilotReads({ manifest, listing, cases, create })`. Use only a local SDK catalog backed by synthetic data. Cover every tool and declared principal. A case supplies `tool`, `principal`, the person's `role` when applicable, `arguments`, the expected structured object in `expected`, optional `etag` and optional `deniedArguments` for a different record. Return `{ catalog, authorize, revoke }` or `{ catalog, loadAuthorization, revoke }` from `create(caseIndex, signal)`. The helper checks the reviewed policy and schema, invokes one signed read, checks the optional record denial, then calls `revoke()` and verifies that another live request is denied without entering the handler. The [product guide](../../docs/specs/mcp-product-guide.md#test-a-signed-read-and-revocation) describes the isolation requirements and result checks.
+
+Existing manifests can use a local worksheet. The equivalent APIs are `planMcpAdoption(manifest)`, `resumeMcpAdoption(plan, manifest?)` and `prepareMcpAdoption(manifest, plan, listing)`.
+
+```sh
+admetos-conformance --plan-mcp current.json > review-plan.json
+# Have the owner fill only missing access objects and implement the protocol.
+admetos-conformance --prepare-mcp current.json --plan review-plan.json \
+  --listing combined.json --out next.json
+admetos-conformance --mcp next.json --previous current.json --listing combined.json
+```
+
+The worksheet commits to one source revision and exposes the actual principal and scope ceilings. A dotted name can have a separate client spelling. Keep the original name in the product. Rehearse with the owner's combined listing and a new output path. The CLI never infers a grant, overwrites a manifest, approves an installation or verifies the deployment. Confirm that the handler enforces the declared effect, signed permit, durable operation and domain permissions.
+
+For a smaller first release use `prepareMcpPilot(manifest, plan, pilotListing, ["get.note"])` or the following separate command. Supply the **local** names of a nonempty, strict subset of reviewed reads. The source must have no tool access declarations and no protocol version. The pilot listing must contain only the selected reads, with `readOnlyHint: true` and matching scopes. Spending scopes, trusted output, credential tools, irreversible actions, writes and conflicting hints fail. The report lists all selected and deferred names. Review those deferrals and run the standard checks on the actual handler.
+
+```sh
+admetos-conformance --pilot-mcp current.json --plan review-plan.json \
+  --only get.note --listing pilot-listing.json --out pilot.json
+admetos-conformance --mcp pilot.json --previous current.json --listing pilot-listing.json
+```
+
+Use `--previous-listing` only when the previous product already passed a complete release review. A legacy manifest cannot supply that baseline.
+
+When a complete listing passes, `definitions` is the metadata proposal for the gateway operator. Choosing network transport requires a separate deployment decision. Default digests cover the entire canonical tool. The API allows a separately approved `providerInputs` array only for individually named, non-credential tools with provider-supplied inputs. All other metadata remains covered. Neither a successful local report nor a digest approves an installation. With both full listings and manifests, `definitionChanges` reports the changed field categories as well as added and removed names.
+
+For a subsequent review add `--previous review-1/admetos.app.json` to the check on the new files. Require a successful exit and `ok` and `listingChecked` in the JSON. The equivalent API is `reviewMcpProduct(manifest, { listing, previous })`. Supply the complete deduplicated tool union under controlled identities, without live credentials or result payloads. Test each narrower caller under its own grants too.
+
+The report checks declarations, scopes, principals, destination, protocol and portability. It compares the authority-bearing fields used at registration. Also compare schemas, product logic and data access. A static pass cannot establish current user rights, actual routing, correct provider behavior or installation approval. The platform checkout includes `docs/specs/mcp-product-guide.md`, its release checklist and the approval procedure.
+
+### Generate and verify an optional product skill
+
+Write a trusted `workflow.md` in the [product guide format](../../docs/specs/mcp-product-guide.md#prepare-a-candidate). Use the exact portable name `admetos-app-<id>`. Pass the same manifest and complete listing to both commands. Give the second operator a separately recorded review ID.
+
+```sh
+npx --no-install admetos-conformance --guide-mcp review-1/admetos.app.json \
+  --listing review-1/tools-list.json --instructions workflow.md --out SKILL.md > guide.json
+npx --no-install admetos-conformance --guide-mcp review-1/admetos.app.json \
+  --listing review-1/tools-list.json --instructions workflow.md \
+  --check SKILL.md --expect "$REVIEWED_GUIDE_ID"
+```
+
+Generation refuses an existing output path. Verification requires exact file bytes and the release-specific review ID. Neither operation accepts a remote product, signs off on instructions or alters a registry. In a local build the equivalent library entry point takes already loaded inputs.
+
+```ts
+import { prepareMcpGuide, verifyMcpGuide } from "@admetos/conformance";
+
+const result = await prepareMcpGuide(manifest, { listing, instructions });
+if (!result.ok) throw Error(result.problems.join(" "));
+const { text, entry, reviewId } = result;
+
+// In a separate review process with the original inputs,
+// the bytes of the received file and the independently recorded ID.
+const check = await verifyMcpGuide(manifest, {
+  listing, instructions, candidate: receivedBytes, expect: recordedId,
+});
+if (!check.ok || !check.reproduced) throw Error("Guide mismatch");
+```
+
+`text` is the complete Markdown. `entry.mode` is `table`, `grouped` or `summary` depending on the 16 KiB budget. The review ID also covers authority and listing metadata that may never appear in the file. Review the human text and actual product behavior separately.
+
+### Prepare an addition to a registry
+
+Use the current version 2 registry from the intended deployment. To propose a **new** private Worker, run the following in a directory with the reviewed files.
+
+```sh
+admetos-conformance --stage-mcp review-1/admetos.app.json \
+  --listing review-1/tools-list.json --registry definitions.json \
+  --transport service --out proposed.json
+```
+
+The command and `stageMcpProduct(manifest, {listing, registry, transport})` refuse existing app ids and destinations. Specify `service` for a private Worker binding, `public` only for a reviewed external HTTPS destination, or `disabled` to keep a record inactive. Inspect `baseDigest` and `candidateDigest`, confirm the chosen path independently and arrange the actual service binding with the operator. A report never modifies production or creates grants. Keep the original registry, review all differences and repeat if it changed.
+
+### Upgrade a reviewed release
+
+Keep the staged `release.releaseId` in a controlled release record. The id binds the complete source manifest, registration, listing and operator entry. An existing release can be checked with `recordMcpRelease(manifest, {listing, registry})`. Obtain `APPROVED_RELEASE_ID` from the independently approved prior deployment.
+
+```sh
+admetos-conformance --record-mcp old.json --listing old-tools.json --registry definitions.json
+admetos-conformance --upgrade-mcp next.json --listing next-tools.json --registry definitions.json \
+  --previous old.json --previous-listing old-tools.json --from "$APPROVED_RELEASE_ID" --out proposed.json
+```
+
+`upgradeMcpProduct(manifest, {listing, registry, previous, previousListing, from})` keeps the same endpoint, transport and provider exceptions. Check both `registrationChanged` and `registryChanged`, the complete input diff, listing and live authorization. A permission-only change can leave the registry identical. Compare the proposed and current registry digests again before promotion. A proposal never approves or deploys itself.
+
+For a TypeScript read pilot use `defineMcpRead` in the SDK, then `buildMcpPilotListing(original, worksheet, handlers)` to produce the provisional combined listing. Check the exact selection with `--pilot-mcp`. Rebind only the reviewed candidate with `bindMcpReadCatalog` and compare the listing digest with signed discovery.
+
+### Reproduce a proposal offline
+
+On either staging or upgrade, store the reviewed `proposalId` in the controlled change record. Recompute the same proposal using a trusted build and fresh base registry. Replace `--out proposed.json` with `--check proposed.json --expect "$REVIEWED_PROPOSAL_ID"`. The id must come from the independent record. Check for exit zero and `reproduced: true` and condition the actual promotion on the same base revision.
+
+```ts
+import { verifyMcpProposal } from "@admetos/conformance";
+const checked = await verifyMcpProposal(manifest, {
+  mode: "stage", transport: "service", listing, registry, candidate, expect: reviewedProposalId,
+});
+if (!checked.ok) throw Error("Review the product proposal again");
+```
+
+For `mode: "upgrade"` supply `previous`, `previousListing` and `from` in place of `transport`. A fresh approval is necessary after any base change, including other products. Keep separate evidence of reviewer identity, source, target and the validity window. A matching digest cannot prove those facts.
+
+### Add a durable command store
+
+For a product with writes, choose the starter that matches its existing primary database. Each command writes review files into a new local directory. It never opens a connection or applies a migration.
+
+```sh
+admetos-conformance --init-mcp-store d1 --out ./d1-review
+admetos-conformance --init-mcp-store postgres --out ./pg-review
+admetos-conformance --init-mcp-store convex --out ./convex-review
+```
+
+Each README explains grants, adapter wiring, expiry, the business transaction boundary and recovery. Use a trusted parent directory. In Node.js, import `scaffoldMcpStore(engine, directory)` from `@admetos/conformance/mcp-store` for the programmatic equivalent. The root import stays portable.
+
+Connect the real adapter to a disposable test primary with no production credentials. The fixture callback opens an independent handle to **the same** test database for every client index. The test harness closes them all. These checks write synthetic records. They never run a business tool.
+
+```ts
+import { verifyMcpCommands, verifyMcpCommandOrder } from "@admetos/conformance";
+
+const fixture = { open: (client: number) => openTestStore(client) };
+const check = await verifyMcpCommands(fixture);
+if (!check.ok) throw Error("Store check failed at " + check.stage);
+const order = await verifyMcpCommandOrder(fixture);
+if (!order.ok) throw Error("Mixed history was unavailable or inconsistent");
+```
+
+Supply `openTestStore` locally. The first check uses eight contenders and a fresh reader. The mixed check compares 14 overlapping operations with a sequential reference model, respecting the order of finished requests. Its success report contains only abstract slots and invocation/response positions. Together these checks leave two completed and two unresolved operations. Dispose of the entire fixture afterwards. A pass covers these observations only and grants no deployment authority.
+
 ## Run it in your tests
 
 Give `runConformance` your manifest and thin adapters over your real handlers. Every rule the adapters let it run gives one result, `ok` or a failure that says what to fix. A rule your manifest promises (a back-channel logout URI, an MCP endpoint, a subscription to Accounts lifecycle events) fails when its adapter is missing; anything else without an adapter is skipped, unless you supply `notApplicable` (below).
@@ -337,3 +480,15 @@ Nothing else changes for an existing adapter: with a string `webhookSecret`, no 
 - The erasure check seeds distinctive names, searches each part of the name as well as the whole, and fails unless the snapshot shows the name before. `SeededMember` gains `givenName` and `familyName`.
 - `recordingBus` answers the token endpoint and the subscriptions API. `FakePlatform` gains `issuer`.
 - `publish` and the rule `trace.self-initiated-traceparent` cover calls an app makes on its own.
+## Compare private permission receipts
+
+Use a trusted local machine and [independently verified audit records](../../docs/specs/mcp-permissions.md#verify-a-saved-revision). Supply both fingerprints in the form `sha256:` followed by 64 lowercase hexadecimal digits. Keep filenames, files, command history and audit records private.
+
+```sh
+admetos-conformance --compare-mcp-receipts earlier.json --from "$EARLIER_AUDIT_DIGEST" \
+  --later later.json --to "$LATER_AUDIT_DIGEST" --no-expansion
+```
+
+- The inputs must be the original canonical UTF-8 bytes, at most 544 KiB each. The comparison checks the order and target without disclosing names, IDs, times, fingerprints or nonces. The API equivalent is `compareMcpReceipts({ bytes, expected }, { bytes, expected })`.
+- Without `--no-expansion` any verified pair passes, even if there is a gap or one rule is broader. With the option only adjacent pairs with no possible increase pass. Review both `mayExpand` and `mayReduce`. A mixed change adds some possibilities and removes others.
+- The CLI prints `verified` for a valid pair and `ok` for the requested check. Exit 0 passes, 1 rejects and 2 indicates invalid arguments or unreadable files. The command never applies a change or tests live authorization. Only compare files from the same trusted Accounts deployment. A supplied hash is not a signature.

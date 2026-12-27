@@ -1,5 +1,7 @@
 # Admetos platform
 
+[Global MCP](docs/mcp.md) · [User permissions](docs/specs/mcp-permissions.md) · [Client packages and skills](integrations/mcp/README.md) · [Add a product](docs/specs/mcp-product-guide.md) · [Release procedure](docs/runbooks/mcp.md)
+
 The shared layer under independent products: one account, one event backbone, one realtime port, one manifest, one conformance suite. The marketing site lives at the repository root; this directory is its own pnpm workspace.
 
 | path | what |

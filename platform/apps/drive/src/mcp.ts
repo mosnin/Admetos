@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { DRIVE_BULK_MAX_ITEMS, DRIVE_INLINE_BYTES, DRIVE_READ_SCOPE, DRIVE_TOOLS, DRIVE_WRITE_SCOPE, DriveRole, DriveShareId, driveUrn, parseUrn, TeamId, type DriveShare } from "@admetos/contracts";
+import { mcpInputSchema } from "@admetos/sdk/mcp";
+import { admitsTool, DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE, DRIVE_BULK_MAX_ITEMS, DRIVE_INLINE_BYTES, DRIVE_TOOLS, DriveRole, DriveShareId, driveUrn, parseUrn, TeamId, type DriveShare } from "@admetos/contracts";
 import { applyBulkPlan, copyFile, createFolder, DriveError, getBulkPlan, getFile, getFolder, listActivity, listFolder, moveFile, planBulk, planCopy, readFileText, rememberFolder, restore, restoreVersion, search, share, sharedWith, trash, unshare, writeFile, type Drive, type Principal } from "./drive.js";
 import { canonicalJson, sha256Hex } from "./util.js";
 
@@ -86,23 +87,27 @@ const DESCRIPTIONS: Record<string, string> = {
   remember_folder:
     "Let agents use the text files in a folder: Stored is told their ids now and as they change, and reads their text itself. Only a person who may share the folder can ask, through their own assistant; an agent cannot.",
   forget_folder: "Stop agents using a folder's files: Stored is told to forget them now.",
-  plan_copy: "Plan copying a folder with everything in it: changes nothing, and answers how many folders and files it would make and a plan to apply with apply_bulk_plan. An agent's copy stays in the space the folder is in.",
-  plan_bulk: "Plan moving, trashing or restoring several files: changes nothing, and answers each file it would change, those already done, those refused, and a plan to apply.",
+  plan_copy: "Plan copying a folder with everything in it: stores an expiring plan without changing files, and answers how many folders and files it would make and a plan to apply with apply_bulk_plan. An agent's copy stays in the space the folder is in.",
+  plan_bulk: "Plan moving, trashing or restoring several files: stores an expiring plan without changing files, and answers each file it would change, those already done, those refused, and a plan to apply.",
   get_bulk_plan: "A plan you made: whether it is open, applied or expired, and once applied the files it changed and those it skipped.",
   apply_bulk_plan: "Apply a plan from plan_bulk, with its digest and count: changes only the files it listed that are as they were when planned, and answers the plan that puts them back.",
 };
 
-const READ_ONLY = new Set(["list_files", "search_files", "read_file", "get_file", "plan_bulk", "get_bulk_plan", "plan_copy", "list_activity"]);
-
-/** The `tools/list` result: every tool the manifest declares, named the same, with its scope for the gateway. */
-export function listTools() {
+/** Omit the caller only for the reviewed union used in release checks. */
+export function listTools(who?: Principal) {
+  // Direct Drive permits a write token to read. The SDK separately
+  // requires every explicit installation scope for gateway requests.
+  const have = who && who.kind !== "app" ? who.scopes : [];
+  const scopes = have.includes(DRIVE_WRITE_SCOPE) ? [...have, DRIVE_READ_SCOPE] : have;
+  const tools = who ? DRIVE_TOOLS.filter(d => who.kind !== "app" &&
+    admitsTool(d, scopes, who.kind, who.kind === "person" ? who.role : undefined)) : DRIVE_TOOLS;
   return {
-    tools: DRIVE_TOOLS.map((d) => ({
+    tools: tools.map((d) => ({
       name: d.name,
       description: DESCRIPTIONS[d.name],
-      inputSchema: z.toJSONSchema(SCHEMAS[d.name]!, { target: "draft-2020-12" }),
-      annotations: { readOnlyHint: READ_ONLY.has(d.name), ...(READ_ONLY.has(d.name) ? {} : { destructiveHint: false }), openWorldHint: d.name === "share_file" || d.name === "remember_folder" },
-      _meta: { "com.admetos/scopes": [READ_ONLY.has(d.name) ? DRIVE_READ_SCOPE : DRIVE_WRITE_SCOPE] },
+      inputSchema: mcpInputSchema(SCHEMAS[d.name]!),
+      annotations: { readOnlyHint: d.effect === "read", destructiveHint: d.effect === "external" || d.effect === "destructive" || !!d.irreversible, openWorldHint: d.name === "share_file" || d.name === "remember_folder" },
+      _meta: { "com.admetos/scopes": d.access!.scopes },
     })),
   };
 }
@@ -284,7 +289,7 @@ export async function handleRpc(d: Drive, who: Principal, msg: unknown): Promise
     case "ping":
       return reply({});
     case "tools/list":
-      return reply(listTools());
+      return reply(listTools(who));
     case "tools/call": {
       const p = (m.params ?? {}) as { name?: unknown; arguments?: unknown };
       if (typeof p.name !== "string") return { jsonrpc: "2.0", id: m.id, error: { code: -32602, message: "params.name is required" } };

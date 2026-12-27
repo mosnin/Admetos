@@ -1,0 +1,150 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { isReservedAppId, McpDestination, Slug } from "@admetos/contracts";
+import { checkWebhookEndpoint } from "@admetos/sdk/ssrf";
+
+/** A starter is a private project. No network calls, module execution,
+ * installs, git writes or overwrites. Its only example tool is a read. */
+export async function scaffoldMcp(id: string, origin: string, directory: string) {
+  if (!Slug.safeParse(id).success || isReservedAppId(id, false)) throw new Error("Choose a non-reserved app id");
+  const base = new URL(origin);
+  if (base.origin !== origin || !McpDestination.safeParse(origin + "/mcp").success ||
+      !checkWebhookEndpoint(origin + "/mcp").ok) throw new Error("Use a canonical public HTTPS origin");
+  const { version } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
+  if (!directory.trim()) throw new Error("Choose an empty destination");
+  const target = resolve(directory);
+  await mkdir(target, { mode: 0o700 });
+  const app = id.split("-").filter(Boolean).map(v => v[0]!.toUpperCase() + v.slice(1)).join(" ");
+  const files = {
+    "package.json": JSON.stringify({
+      name: id + "-mcp", private: true, type: "module", engines: { node: ">=20" },
+      scripts: { test: "node --test product.test.mjs", "mcp:export": "node export.mjs" },
+      dependencies: { "@admetos/contracts": version, "@admetos/sdk": version, zod: "^4.6.7" },
+      devDependencies: { "@admetos/conformance": version },
+    }, null, 2),
+    "product.mjs": `import { z } from "zod";
+import { defineMcpCatalog, defineMcpTool, createMcpProduct } from "@admetos/sdk/mcp";
+
+const app = ${JSON.stringify(id)};
+const name = ${JSON.stringify(app)};
+const origin = ${JSON.stringify(origin)};
+
+export function definitions(read) {
+  const record = defineMcpTool({
+    policy: {
+      name: "get_record", effect: "read", output: "untrusted",
+      access: { scopes: ["context:read"], principals: ["person"] },
+    },
+    description: "Read one visible record title by id in this workspace.",
+    input: z.strictObject({ id: z.string().min(1).max(80) }),
+    output: z.strictObject({ title: z.string().max(200) }),
+    execute: (context, args) => read(context.principal, args.id, context.signal),
+  });
+  const catalog = defineMcpCatalog(app, origin + "/mcp", [record]);
+  const manifest = {
+    manifestVersion: 1, id: app, name, homepage: origin,
+    description: "Workspace records in " + name + ".",
+    publisher: { name, url: origin },
+    auth: {
+      ...catalog.auth, redirectUris: [origin + "/callback"],
+      backchannelLogoutUri: origin + "/logout",
+    },
+    mcp: catalog.mcp,
+  };
+  return { catalog, manifest, listing: { tools: catalog.tools.map(t => t.wire) } };
+}
+
+// Supply your own identity and tenant-scoped database ports. Perform the
+// object ACL check in read() using principal.org.id and principal.id.
+export function service({ issuer, jwks, authorize, read }) {
+  if (!issuer || typeof read !== "function" || typeof authorize !== "function") throw Error("Supply issuer, authorize and read");
+  return createMcpProduct({ catalog: definitions(read).catalog, issuer, jwks, version: "1", authorize });
+}`,
+    "export.mjs": `import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { reviewMcpProduct } from "@admetos/conformance";
+import { definitions } from "./product.mjs";
+
+const out = process.argv[2];
+if (!out || process.argv.length !== 3) throw Error("Supply a new output directory");
+const { manifest, listing } = definitions(async () => { throw Error("No domain access in CI"); });
+const review = await reviewMcpProduct(manifest, { listing });
+if (!review.ok) throw Error(review.problems.join("\\n"));
+await mkdir(out, { mode: 0o700 });
+for (const [name, data] of Object.entries({ "admetos.app": manifest, "tools-list": listing, "review": review })) {
+  await writeFile(join(out, name + ".json"), JSON.stringify(data, null, 2) + "\\n", { flag: "wx" });
+}`,
+    "product.test.mjs": `import test from "node:test";
+import assert from "node:assert/strict";
+import { reviewMcpProduct, TEST_ORG, verifyMcpDiscovery, verifyMcpPilotReads } from "@admetos/conformance";
+import { definitions, service } from "./product.mjs";
+
+test("the product and its manifest have the same tools", async () => {
+  const { manifest, listing } = definitions(async () => { throw Error("No domain access in CI"); });
+  const report = await reviewMcpProduct(manifest, { listing });
+  assert.equal(report.ok, true, JSON.stringify(report));
+});
+
+test("local signed discovery lists the reviewed tools and reads no records", async () => {
+  let reads = 0;
+  const read = async () => { reads++; throw Error("No domain reads during discovery"); };
+  const { manifest, listing } = definitions(read);
+  const result = await verifyMcpDiscovery({
+    manifest, listing,
+    create: keys => service({ ...keys, authorize: async (_p, action) => action.purpose === "list", read }),
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(reads, 0);
+});
+
+test("a signed read sees only the selected record and stops when access ends", async () => {
+  const { manifest, listing } = definitions(async () => { throw Error("Definitions only"); });
+  const result = await verifyMcpPilotReads({
+    manifest, listing,
+    cases: [{ principal: "person", role: "member", tool: "get_record",
+      arguments: { id: "visible" }, expected: { title: "Example" }, deniedArguments: { id: "other" } }],
+    create() {
+      // Replace with your real access rules over isolated synthetic data.
+      const membership = new Set(["usr_test0001"]);
+      const canRead = (principal, id) => principal.org.id === TEST_ORG.id &&
+        principal.kind === "person" && membership.has(principal.id) && id === "visible";
+      const { catalog } = definitions(async (principal, id) => {
+        if (!canRead(principal, id)) throw Error("Access denied");
+        return { title: "Example" };
+      });
+      return {
+        catalog, authorize: (p, action) => action.purpose === "call" && canRead(p, action.args?.id),
+        revoke() { membership.clear(); },
+      };
+    },
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.executions, 1);
+  assert.equal(result.denials, 2);
+});
+
+test("a request without a signed product permit cannot reach any handler", async () => {
+  let calls = 0;
+  const server = service({ issuer: "https://accounts.example.org",
+    authorize: async () => { calls++; return false; },
+    read: async () => { calls++; throw Error(); },
+  });
+  const res = await server.fetch(new Request(${JSON.stringify(origin + "/mcp")}, { method: "POST" }));
+  assert.equal(res.status, 401);
+  assert.equal(calls, 0);
+});`,
+    "README.md": `# ${app} MCP starter
+
+This private module supplies a read-only declaration and a fetch handler. It has no database, issuer credential or allow-all implementation.
+
+1. Install the matching Admetos packages from your trusted registry or locally packed artifacts. Run npm test. Discovery and read tests use temporary issuers and isolated data. The read test checks one visible record, one refusal and a membership change. Keep all fixtures isolated from real providers.
+2. Replace the example domain and publisher details, scopes and OAuth routes. Implement service({ issuer, authorize, read }) using the current workspace, actor and record ACL. Mount the returned fetch on ${origin}/mcp with request limits. A read must perform no writes, implicit marking, spend or external side effects.
+3. Run npm run mcp:export -- review-1. Compare the exported manifest and combined listing with the live fixture under test identities. Run admetos-conformance --mcp review-1/admetos.app.json --listing review-1/tools-list.json.
+4. Pass the tenant, revocation, product ACL and transport tests. Review the Worker route and register the reviewed manifest through Accounts. Test an installation with a restricted connection.
+
+For a write, add durable command storage, the product transaction or provider outbox, an explicit policy and reconciliation tests. Consult platform/docs/specs/mcp-product-guide.md in the Admetos repository before enabling writes or agents.`,
+  };
+  for (const [file, text] of Object.entries(files)) {
+    await writeFile(resolve(target, file), text + "\n", { flag: "wx", mode: 0o600 });
+  }
+}

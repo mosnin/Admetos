@@ -9,6 +9,8 @@ import {
   Channel,
   EventEnvelope,
   MAX_INLINE_DATA_BYTES,
+  MCP_GATEWAY_APP,
+  MCP_GRAPH_AUDIENCE,
   TypeFilter,
   WEBHOOK_SECRET_PREFIX,
   assertPublisherOwnsEvent,
@@ -62,8 +64,8 @@ export interface Deps {
   db: D1Database;
   queue: Queue<QueueMessage>;
   realtime: RealtimeTokenIssuer;
-  /** Verifies an access token (signature, issuer, audience `EVENTS_AUDIENCE`). Throws if invalid. */
-  verify(token: string): Promise<AccessTokenClaims>;
+  /** Verify signature, issuer, audience and, for graph grants, the actual request. Throws if invalid. */
+  verify(token: string, request: Request): Promise<AccessTokenClaims>;
   /**
    * Verifies an Admetos agent token offline for one audience (signature,
    * issuer, `typ: at+jwt`, that audience alone, expiry with a small skew,
@@ -223,11 +225,17 @@ export function createApp(deps: Deps) {
       if (!m) return c.json({ error: "missing bearer token" }, 401);
       let claims: AccessTokenClaims;
       try {
-        claims = await deps.verify(m[1]!);
+        claims = await deps.verify(m[1]!, c.req.raw);
       } catch {
         return c.json({ error: "invalid token" }, 401);
       }
       const app = claims.app;
+      // Unbound gateway graph tokens from an older issuer are retired.
+      // The SDK checks the dedicated audience against the requested GET.
+      if (app === MCP_GATEWAY_APP && claims.client_id === MCP_GATEWAY_APP &&
+          (claims.aud !== MCP_GRAPH_AUDIENCE || claims.exp <= Math.floor(Date.now() / 1000))) {
+        return c.json({ error: "invalid token" }, 401);
+      }
       if (!app) return c.json({ error: "token names no app" }, 401);
       for (const s of scopes) if (!hasScope(claims.scope, s)) return c.json({ error: `missing scope ${s}` }, 403);
       c.set("claims", { ...claims, app });

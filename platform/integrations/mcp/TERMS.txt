@@ -1,0 +1,6 @@
+Admetos client integration
+
+Admetos service terms are available at https://admetos.si/legal/terms.
+Consult the agreement applicable to your workspace for use and distribution
+rights. This package supplies no additional license grant. The Admetos name
+and mark remain the property of their respective owners.

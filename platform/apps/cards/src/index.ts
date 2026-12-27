@@ -1,3 +1,4 @@
+import { pruneMcpCommands } from "@admetos/sdk/mcp";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { ADMETOS_ISSUER, CARDS_AUDIENCE, CARDS_PAY_SCOPE, type CardOwner, type GrantLimits } from "@admetos/contracts";
 import { admetosVerifier, verifyAgentToken } from "@admetos/sdk/auth";
@@ -89,8 +90,8 @@ const handle = withTrace("cards", (request: Request, env: Env, ctx: ExecutionCon
   if (!providerFor(env)) return Response.json({ error: "unavailable", message: "cards are not configured" }, { status: 503 });
   const app = createApp({
     vault: vaultFor(env),
-    verifyAgent: (token) => verifyAgentToken(token, { issuer: env.ISSUER, audience: CARDS_AUDIENCE, needs: [CARDS_PAY_SCOPE] }),
-    verifyPerson: (token) => personVerifier(env).verifyAccessToken(token, [CARDS_PAY_SCOPE]),
+    verifyAgent: (token, mcpRequest) => verifyAgentToken(token, { mcpRequest, issuer: env.ISSUER, audience: CARDS_AUDIENCE, needs: [CARDS_PAY_SCOPE] }),
+    verifyPerson: (token, mcpRequest) => personVerifier(env).verifyAccessToken(token, [CARDS_PAY_SCOPE], mcpRequest),
     limiter: limiterFor(env),
   });
   return app.fetch(request, env, ctx);
@@ -101,6 +102,8 @@ function scheduled(env: Env): Promise<void> {
   return inTrace(
     "cards",
     async () => {
+      // One indexed batch. Maintenance failure must not block domain work.
+      await pruneMcpCommands(env.DB).catch(() => log.warn("MCP command cleanup failed", { event: "mcp.retention_failed" }));
       if (providerFor(env)) {
         const swept = await sweep(vaultFor(env));
         if (swept.grants || swept.payments) log.info("swept", swept);

@@ -233,7 +233,7 @@ describe("the members table (Ingot 03)", () => {
     expect(owner).toMatch(/<h2 class="ui-panel-h" id="members-h">Members <span class="ui-count">\d+ (person|people)(, \d+ invited)?<\/span><\/h2>/);
     // The one script it loads is this origin's, and only for those who can change roles.
     expect(res.headers.get("content-security-policy")).toContain("script-src 'self'");
-    expect(owner).toContain('<script src="/assets/members.js" defer></script>');
+    expect(owner).toContain('<script src="/assets/members.js" referrerpolicy="no-referrer" defer></script>');
     const script = await acme.owner.browser.fetch("/assets/members.js");
     expect(script.headers.get("content-type")).toContain("javascript");
 
@@ -248,7 +248,7 @@ describe("the members table (Ingot 03)", () => {
     expect(member).not.toContain("/members/role");
     expect(member).not.toContain("/assets/members.js");
     expect(member).not.toContain("data-autosubmit");
-    expect(member.match(/<script\b[^>]*>/g)).toEqual(['<script src="/assets/squircles.js" defer>', '<script src="/assets/tabs.js" defer>']);
+    expect(member.match(/<script\b[^>]*>/g)).toEqual(['<script src="/assets/squircles.js" referrerpolicy="no-referrer" defer>', '<script src="/assets/tabs.js" referrerpolicy="no-referrer" defer>']);
     expect(member).not.toMatch(/<script\b[^>]*>[^<]/);
     const memberCsp = memberRes.headers.get("content-security-policy") ?? "";
     expect(memberCsp).toContain("script-src 'self';");

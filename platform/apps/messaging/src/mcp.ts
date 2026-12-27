@@ -21,8 +21,10 @@ export interface McpCaller {
   scopes: string[];
 }
 
+const INBOX_SCHEMA = { type: "object", properties: { limit: { type: "integer", minimum: 1, maximum: 50 } }, additionalProperties: false };
 const SCHEMAS: Record<(typeof MESSAGING_TOOLS)[number]["name"], Json> = {
-  inbox: { type: "object", properties: { limit: { type: "integer", minimum: 1, maximum: 50 } }, additionalProperties: false },
+  inbox: INBOX_SCHEMA,
+  peek: INBOX_SCHEMA,
   send: {
     type: "object",
     properties: {
@@ -36,7 +38,7 @@ const SCHEMAS: Record<(typeof MESSAGING_TOOLS)[number]["name"], Json> = {
   },
 };
 
-const SCOPE: Record<(typeof MESSAGING_TOOLS)[number]["name"], string> = { inbox: "messaging:read", send: "messaging:send" };
+const SCOPE: Record<(typeof MESSAGING_TOOLS)[number]["name"], string> = { peek: "messaging:read", inbox: "messaging:read", send: "messaging:send" };
 
 export function listTools(caller: McpCaller): Json[] {
   if (!caller.agent) return [];
@@ -77,9 +79,10 @@ export async function handleRpc(core: Core, caller: McpCaller, msg: unknown): Pr
       if (!caller.agent || !tool) return error(-32602, `unknown tool ${String(name)}`);
       const args = (params.arguments ?? {}) as Json;
       const sender: Sender = { kind: "agent", id: caller.agent };
-      if (name === "inbox") {
-        const limit = typeof args.limit === "number" ? args.limit : 20;
-        return result({ messages: await inbox(core, caller.orgId, sender, { limit: Math.min(limit, 50), markRead: true }) });
+      if (name === "inbox" || name === "peek") {
+        const limit = args.limit === undefined ? 20 : args.limit;
+        if (Object.keys(args).some((k) => k !== "limit") || typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 50) return error(-32602, "Expected only an optional limit from 1 to 50");
+        return result({ messages: await inbox(core, caller.orgId, sender, { limit, markRead: name === "inbox" }) });
       }
       const parsed = SendRequest.safeParse(args);
       if (!parsed.success) return error(-32602, parsed.error.issues.map((i) => `${i.path.join(".") || "arguments"}: ${i.message}`).join("; "));

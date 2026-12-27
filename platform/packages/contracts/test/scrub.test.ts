@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   SCRUBBED,
+  containsMcpAccessKey,
+  scrubMcpAccessKeys,
+  scrubToolOutput,
+  isMcpAccessKey,
   SCRUB_MAX_DEPTH,
   SCRUB_MAX_INPUT,
   SCRUB_MAX_NEEDLE_CHARS,
@@ -74,6 +78,22 @@ describe("scrubbing known values (ADR 0075)", () => {
 });
 
 describe("scrubbing credential shapes", () => {
+  it("removes all personal MCP keys, including all-letter bodies and embedded values", () => {
+    for (const body of ["Z".repeat(40), "7".repeat(40), "aBc4".repeat(10)]) {
+      const key = "amk_" + body;
+      expect(isMcpAccessKey(key)).toBe(true);
+      expect(containsMcpAccessKey("before" + key + "after")).toBe(true);
+      expect(scrubText(key)).toEqual({ value: SCRUBBED, count: 1 });
+      expect(scrubMcpAccessKeys(key + " and " + key)).toEqual({ value: SCRUBBED + " and " + SCRUBBED, count: 2 });
+      const object = { nested: [key, { [key]: "private", keep: "ordinary" }] };
+      for (const minted of [false, true]) {
+        const result = scrubToolOutput(object, knownSecrets([]), minted);
+        expect(result).toEqual({ value: { nested: [SCRUBBED, { keep: "ordinary" }] }, count: 2 });
+      }
+    }
+    expect(containsMcpAccessKey("amk_documentation")).toBe(false);
+    expect(scrubText("amk_documentation").value).toBe("amk_documentation");
+  });
   it("redacts a value with a credential prefix and a random body", () => {
     const r = scrubText("use sk_fake_0000000000000000abc and xoxb-0000-fake-0000-token here");
     expect(r.value).toBe(`use ${SCRUBBED} and ${SCRUBBED} here`);

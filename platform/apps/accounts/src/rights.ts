@@ -1,3 +1,4 @@
+import { exportBoundaries } from "./mcp-boundaries.js";
 import type { DBAdapter, GenericEndpointContext } from "better-auth";
 import { ACCOUNTS_EVENT_TYPES, accountsUrn } from "@admetos/contracts";
 import { sql } from "kysely";
@@ -53,27 +54,93 @@ interface OrgRow {
 
 type Adapter = Pick<DBAdapter, "findOne" | "findMany">;
 
-async function membershipsOf(db: Adapter, userId: string): Promise<{ member: MemberRow; org: OrgRow; members: MemberRow[] }[]> {
-  const rows = await db.findMany<MemberRow>({ model: "member", where: [{ field: "userId", value: userId }] });
-  const out = [];
-  for (const member of rows) {
-    const org = await db.findOne<OrgRow>({ model: "organization", where: [{ field: "id", value: member.organizationId }] });
-    if (!org) continue;
-    const members = await db.findMany<MemberRow>({ model: "member", where: [{ field: "organizationId", value: org.id }] });
-    out.push({ member, org, members });
+// The adapter defaults to 100 records. A person's memberships and the
+// other owners must be complete for both permission portability and the
+// last-owner check. Move role counts across the boundary, never a list of
+// everybody's names or identifiers. Apply the same role parser as auth.
+async function membershipsOf(db: Security["db"], userId: string) {
+  type Record = {
+    memberId: string; role: string; joinedAt: string | number;
+    id: string; slug: string; name: string; metadata: unknown; createdAt: string | number;
+    peerRole: string; total: number;
+  };
+  const { rows } = await sql<Record>`
+    select mine."id" as "memberId", mine."role", mine."createdAt" as "joinedAt",
+      o."id", o."slug", o."name", o."metadata", o."createdAt",
+      peer."role" as "peerRole", count(*) as "total"
+    from "member" mine
+    join "organization" o on o."id" = mine."organizationId"
+    join "member" peer on peer."organizationId" = mine."organizationId"
+    where mine."userId" = ${userId}
+    group by mine."id", peer."role"`.execute(db);
+  const found = new Map<string, { member: MemberRow; org: OrgRow; members: number; owners: number }>();
+  for (const r of rows) {
+    const group = found.get(r.memberId) ?? {
+      member: { id: r.memberId, organizationId: r.id, userId, role: r.role, createdAt: new Date(r.joinedAt) },
+      org: { id: r.id, name: r.name, slug: r.slug, createdAt: new Date(r.createdAt), metadata: r.metadata },
+      members: 0, owners: 0,
+    };
+    group.members += Number(r.total);
+    if (strongestRole(r.peerRole) === "owner") group.owners += Number(r.total);
+    found.set(r.memberId, group);
   }
-  return out;
+  return [...found.values()].sort((a, b) => Number(isPersonal(b.org.metadata)) - Number(isPersonal(a.org.metadata)) ||
+    a.org.name.localeCompare(b.org.name) || a.org.id.localeCompare(b.org.id));
 }
 
 /** Workspaces where the person is the only owner and someone else is a member. Erasing waits until they hand it over or delete it. */
-export async function eraseBlockers(db: Adapter, userId: string): Promise<EraseBlocker[]> {
+export async function eraseBlockers(db: Security["db"], userId: string): Promise<EraseBlocker[]> {
+  return blockingWorkspaces(await membershipsOf(db, userId));
+}
+
+function blockingWorkspaces(memberships: Awaited<ReturnType<typeof membershipsOf>>): EraseBlocker[] {
   const blockers: EraseBlocker[] = [];
-  for (const { member, org, members } of await membershipsOf(db, userId)) {
-    if (strongestRole(member.role) !== "owner") continue;
-    const owners = members.filter((m) => strongestRole(m.role) === "owner").length;
-    if (owners <= 1 && members.length > 1) blockers.push({ slug: org.slug, name: org.name });
+  for (const { member, org, members, owners } of memberships) {
+    if (strongestRole(member.role) === "owner" && owners <= 1 && members > 1) blockers.push({ slug: org.slug, name: org.name });
   }
   return blockers.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// Export only key metadata belonging to this user. Even display hints,
+// membership versions and cryptographic fingerprints are excluded.
+async function keyInventory(db: Security["db"], userId: string) {
+  type Key = {
+    id: string; organizationId: string; name: string; scopes: string; requiresSelection: number;
+    createdAt: number; expiresAt: number; revokedAt: number | null; lastUsedAt: number | null;
+  };
+  const { rows } = await sql<Key>`
+    select "id", "organizationId", "name", "scopes", "requiresSelection", "createdAt", "expiresAt", "revokedAt", "lastUsedAt"
+    from "mcpAccessKey" where "userId" = ${userId} order by "createdAt" desc, "id"`.execute(db);
+  return rows.map(k => ({
+    id: k.id, organizationId: k.organizationId, name: k.name, scopes: words(k.scopes), requiresSelection: k.requiresSelection === 1,
+    createdAt: iso(k.createdAt), expiresAt: iso(k.expiresAt),
+    revokedAt: k.revokedAt === null ? null : iso(k.revokedAt),
+    lastUsedAt: k.lastUsedAt === null ? null : iso(k.lastUsedAt),
+  }));
+}
+
+// Keyset pages of selected fields keep refresh and session tokens out of
+// download memory. Only the erasure hook explicitly selects session tokens. Use at most 80 filter ids per page for D1.
+async function exportRows<T>(
+  db: Adapter, model: string, fields: string[], field: string, ids: string[],
+) {
+  const result: T[] = [];
+  for (let i = 0; i < ids.length; i += 80) {
+    const group = ids.slice(i, i + 80);
+    let after = "";
+    for (;;) {
+      const page = await db.findMany<T & { id: string }>({
+        model, select: ["id", ...fields], limit: 256, sortBy: { field: "id", direction: "asc" },
+        where: [{ field, operator: "in", value: group }, { field: "id", operator: "gt", value: after }],
+      });
+      result.push(...page);
+      if (page.length < 256) break;
+      const next = page.at(-1)?.id;
+      if (!next || next === after) throw Error("Account export page did not advance");
+      after = next;
+    }
+  }
+  return result;
 }
 
 /** What a download holds. Version 1; fields are only ever added. */
@@ -103,6 +170,8 @@ export interface AccountExport {
     apps: { appId: string; scopes: string[]; status: string; installedAt: string }[];
   }[];
   sessions: { id: string; createdAt: string; expiresAt: string; userAgent: string | null; ipAddress: string | null; organizationId: string | null; current: boolean }[];
+  mcpPermissions: Awaited<ReturnType<typeof exportBoundaries>>;
+  mcpKeys: Awaited<ReturnType<typeof keyInventory>>;
   connectedApps: {
     clientId: string;
     appId: string | null;
@@ -157,65 +226,70 @@ export async function exportAccount(db: Adapter, security: Security, userId: str
     twoFactorEnabled?: boolean | null;
     createdAt: Date;
     updatedAt: Date;
-  }>({ model: "user", where: [{ field: "id", value: userId }] });
+  }>({ model: "user", select: ["id", "name", "email", "emailVerified", "image", "twoFactorEnabled", "createdAt", "updatedAt"],
+    where: [{ field: "id", value: userId }] });
   if (!user) return undefined;
 
-  const accounts = await db.findMany<{ providerId: string; accountId: string; password?: string | null; createdAt: Date }>({
-    model: "account",
-    where: [{ field: "userId", value: userId }],
-  });
-  const memberships = await membershipsOf(db, userId);
-
+  const { rows: accounts } = await sql<{
+    providerId: string; accountId: string; hasPassword: number; createdAt: number | string;
+  }>`select "providerId", "accountId", "createdAt",
+        case when "providerId" = 'credential' and length("password") > 0 then 1 else 0 end as "hasPassword"
+      from "account" where "userId" = ${userId} order by "id"`.execute(security.db);
+  const memberships = await membershipsOf(security.db, userId);
+  const owned = memberships.filter(m => strongestRole(m.member.role) === "owner");
+  type Installation = { organizationId: string; appId: string; scopes: unknown; status: string; createdAt: Date };
+  const installed = await exportRows<Installation>(db, "appInstallation",
+    ["organizationId", "appId", "scopes", "status", "createdAt"], "organizationId", owned.map(m => m.org.id));
+  const byOrg = new Map<string, Installation[]>();
+  for (const i of installed) {
+    const group = byOrg.get(i.organizationId);
+    if (group) group.push(i);
+    else byOrg.set(i.organizationId, [i]);
+  }
   const ownedWorkspaces = [];
-  for (const { member, org, members } of memberships) {
-    if (strongestRole(member.role) !== "owner") continue;
-    const installs = await db.findMany<{ appId: string; scopes: unknown; status: string; createdAt: Date }>({
-      model: "appInstallation",
-      where: [{ field: "organizationId", value: org.id }],
-    });
+  for (const { org, members } of owned) {
+    const installs = byOrg.get(org.id) ?? [];
     ownedWorkspaces.push({
       id: org.id,
       slug: org.slug,
       name: org.name,
       personal: isPersonal(org.metadata),
       createdAt: iso(org.createdAt),
-      members: members.length,
+      members,
       apps: installs.map((i) => ({ appId: i.appId, scopes: words(i.scopes), status: i.status, installedAt: iso(i.createdAt) })),
     });
   }
 
-  const sessions = await db.findMany<{ id: string; createdAt: Date; expiresAt: Date; userAgent?: string | null; ipAddress?: string | null; activeOrganizationId?: string | null }>({
-    model: "session",
-    where: [{ field: "userId", value: userId }],
-  });
+  const sessions = await exportRows<{
+    id: string; createdAt: Date; expiresAt: Date; userAgent?: string | null;
+    ipAddress?: string | null; activeOrganizationId?: string | null;
+  }>(db, "session", ["createdAt", "expiresAt", "userAgent", "ipAddress", "activeOrganizationId"], "userId", [userId]);
 
-  const consents = await db.findMany<{ clientId: string; referenceId?: string | null; scopes: unknown; createdAt: Date }>({
-    model: "oauthConsent",
-    where: [{ field: "userId", value: userId }],
-  });
-  const grants = await db.findMany<{ clientId: string; referenceId?: string | null; scopes: unknown; createdAt: Date; expiresAt: Date; revoked?: Date | null }>({
-    model: "oauthRefreshToken",
-    where: [{ field: "userId", value: userId }],
-  });
-  const live = grants.filter((g) => !g.revoked && new Date(g.expiresAt) > now);
-  const clientIds = [...new Set([...consents, ...live].map((c) => c.clientId))];
-  const clients = clientIds.length
-    ? await db.findMany<{ clientId: string; name?: string | null; softwareId?: string | null }>({ model: "oauthClient", where: [{ field: "clientId", operator: "in", value: clientIds }] })
-    : [];
+  type Consent = { clientId: string; referenceId?: string | null; scopes: unknown; createdAt: Date };
+  const fields = ["clientId", "referenceId", "scopes", "createdAt"];
+  const consents = await exportRows<Consent>(db, "oauthConsent", fields, "userId", [userId]);
+  const grants = await exportRows<Consent & { expiresAt: Date; revoked?: Date | null }>(
+    db, "oauthRefreshToken", [...fields, "expiresAt", "revoked"], "userId", [userId]);
+  const live = grants.filter(g => !g.revoked && new Date(g.expiresAt) > now);
+  const clientIds = [...new Set([...consents, ...live].map(c => c.clientId))];
+  const clients = await exportRows<{ clientId: string; name?: string | null; softwareId?: string | null }>(
+    db, "oauthClient", ["clientId", "name", "softwareId"], "clientId", clientIds);
   const clientById = new Map(clients.map((c) => [c.clientId, c]));
   const pairs = new Map<string, { clientId: string; organizationId: string | null; scopes: string[]; consentedAt: string }>();
-  for (const c of consents) pairs.set(`${c.clientId} ${c.referenceId ?? ""}`, { clientId: c.clientId, organizationId: c.referenceId ?? null, scopes: words(c.scopes), consentedAt: iso(c.createdAt) });
+  for (const c of consents) pairs.set(JSON.stringify([c.clientId, c.referenceId ?? null]), { clientId: c.clientId, organizationId: c.referenceId ?? null, scopes: words(c.scopes), consentedAt: iso(c.createdAt) });
+  const active = new Map<string, AccountExport["connectedApps"][number]["activeGrants"]>();
   for (const g of live) {
-    const key = `${g.clientId} ${g.referenceId ?? ""}`;
+    const key = JSON.stringify([g.clientId, g.referenceId ?? null]);
+    const group = active.get(key) ?? [];
+    group.push({ scopes: words(g.scopes), issuedAt: iso(g.createdAt), expiresAt: iso(g.expiresAt) });
+    active.set(key, group);
     if (!pairs.has(key)) pairs.set(key, { clientId: g.clientId, organizationId: g.referenceId ?? null, scopes: [], consentedAt: "" });
   }
   const connectedApps = [...pairs.entries()].map(([key, p]) => ({
     ...p,
     appId: clientById.get(p.clientId)?.softwareId ?? null,
     name: clientById.get(p.clientId)?.name ?? null,
-    activeGrants: live
-      .filter((g) => `${g.clientId} ${g.referenceId ?? ""}` === key)
-      .map((g) => ({ scopes: words(g.scopes), issuedAt: iso(g.createdAt), expiresAt: iso(g.expiresAt) })),
+    activeGrants: active.get(key) ?? [],
   }));
 
   const audit = await security.audit.aboutPerson(userId, EXPORT_AUDIT_MAX);
@@ -235,7 +309,7 @@ export async function exportAccount(db: Adapter, security: Security, userId: str
       updatedAt: iso(user.updatedAt),
     },
     signIn: {
-      password: accounts.some((a) => a.providerId === "credential" && a.password),
+      password: accounts.some(a => a.hasPassword === 1),
       providers: accounts
         .filter((a) => a.providerId !== "credential")
         .map((a) => ({ provider: a.providerId, accountId: a.accountId ?? null, linkedAt: iso(a.createdAt) })),
@@ -261,6 +335,8 @@ export async function exportAccount(db: Adapter, security: Security, userId: str
         organizationId: s.activeOrganizationId ?? null,
         current: s.id === currentSessionId,
       })),
+    mcpPermissions: await exportBoundaries(security.db, user.id),
+    mcpKeys: await keyInventory(security.db, user.id),
     connectedApps,
     audit: {
       entries: audit.entries.map((e) => ({
@@ -301,13 +377,14 @@ export async function eraseAccount(ctx: GenericEndpointContext, security: Securi
   const internal = ctx.context.internalAdapter;
   const user = await internal.findUserById(userId);
   if (!user) return false;
-  const blockers = await eraseBlockers(db, userId);
+  const memberships = await membershipsOf(security.db, userId);
+  const blockers = blockingWorkspaces(memberships);
   if (blockers.length) throw new EraseBlocked(blockers);
   const email = user.email.toLowerCase();
 
   // Every workspace: leave it as a person leaving does, then tell its apps the person is gone.
-  for (const { member, org, members } of await membershipsOf(db, userId)) {
-    const alone = members.every((m) => m.id === member.id);
+  for (const { member, org, members } of memberships) {
+    const alone = members === 1;
     // A personal workspace is named after its owner; once they are gone it carries no name of theirs.
     const name = alone && isPersonal(org.metadata) ? UNNAMED_SPACE : org.name;
     if (name !== org.name) {
@@ -328,7 +405,7 @@ export async function eraseAccount(ctx: GenericEndpointContext, security: Securi
   }
 
   // Every session, through the hook: each app that had tokens in one gets a back-channel logout.
-  const sessions = await db.findMany<{ token: string }>({ model: "session", where: [{ field: "userId", value: userId }] });
+  const sessions = await exportRows<{ token: string }>(db, "session", ["token"], "userId", [userId]);
   for (const s of sessions) await internal.deleteSession(s.token);
 
   // Every grant and token, everywhere; then the rows that hold them.

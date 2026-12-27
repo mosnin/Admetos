@@ -1,0 +1,353 @@
+import { z } from "zod";
+import { Slug } from "./ids.js";
+import { MCP_GRAPH_TOOLS, McpGraphTool, MCP_SCOPES, MCP_STATELESS_VERSION } from "./mcp.js";
+import { admitsTool, canonicalJson, PolicyEffect, ToolName, type ToolPolicyDeclaration } from "./policy.js";
+import { Scope, type Scope as ScopeName } from "./scopes.js";
+
+/**
+ * A boundary takes permissions away. No selection here issues a scope,
+ * installs an app, accepts an unreviewed tool or overrides Govern.
+ */
+const distinct = <T>(values: readonly T[]) => new Set(values).size === values.length;
+const ApprovedApp = z.object({
+  app: Slug,
+  binding: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+  tools: z.array(ToolName).min(1).max(2000).refine(distinct),
+  scopes: z.array(Scope.refine((s) => MCP_SCOPES.includes(s))).min(1).max(MCP_SCOPES.length).refine(distinct),
+}).strict();
+
+const ClientPin = z.strictObject({
+  id: z.string().regex(/^[A-Za-z0-9_-]{1,256}$/),
+  binding: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+});
+
+/** A workspace may separately restrict how callers connect. A reviewed
+ * OAuth registration is the issuer row id and the exact callback review.
+ * Keep URL strings, display names and identities out of the stored pins. */
+export const McpClientRules = z.strictObject({
+  oauth: z.enum(["all", "approved"]),
+  requireDpop: z.literal(true).optional(),
+  approved: z.array(ClientPin).max(256).refine(pins => distinct(pins.map(p => p.id))),
+  keys: z.boolean(),
+  specialists: z.boolean(),
+  agents: z.boolean(),
+});
+export type McpClientRules = z.infer<typeof McpClientRules>;
+export type McpConnection =
+  | { kind: "oauth"; dpop?: boolean; registration?: z.infer<typeof ClientPin> }
+  | { kind: "key"; requiresSelection?: boolean }
+  | { kind: "specialist" | "agent" };
+
+export function mcpClientAllowed(rules: McpClientRules, connection?: McpConnection) {
+  switch (connection?.kind) {
+    case "agent": return rules.agents;
+    case "specialist": return rules.specialists;
+    case "key": return rules.keys;
+    case "oauth": {
+      const pin = connection.registration;
+      // A proof presented voluntarily by a bearer-capable client does
+      // not meet the registration requirement.
+      if (rules.requireDpop && (connection.dpop !== true || !pin)) return false;
+      return rules.oauth === "all" || !!pin && rules.approved.some(a => a.id === pin.id && a.binding === pin.binding);
+    }
+    default: return false;
+  }
+}
+
+// Only workspace, team or personal rules can require a separate selection.
+// Keep this in the strict JSON contract. Older decoders refuse it rather
+// than treating an individually restricted connection as unrestricted.
+const rule = { version: z.literal(1), requireSelection: z.literal(true).optional(), clients: McpClientRules.optional() };
+// Exclusive Unix second. Only a deliberate edit can reinstate an
+// expired selection. No timed rule may turn off a denial.
+const timed = { ...rule, expiresAt: z.number().int().positive().max(253402300799).optional() };
+export const McpBoundary = z.discriminatedUnion("mode", [
+  z.object({ ...timed, mode: z.literal("inherit") }).strict(),
+  z.object({ ...rule, mode: z.literal("off") }).strict(),
+  z.object({
+    ...timed,
+    mode: z.literal("custom"),
+    graph: z.boolean(),
+    // Missing means the legacy all/none choice. A partial list is always
+    // explicit, so a previous strict decoder cannot ignore a restriction.
+    graphTools: z.array(McpGraphTool).min(1).max(MCP_GRAPH_TOOLS.length - 1)
+      .refine(values => values.every((tool, i) => !i || MCP_GRAPH_TOOLS.indexOf(values[i - 1]!) < MCP_GRAPH_TOOLS.indexOf(tool))).optional(),
+    apps: z.array(ApprovedApp).max(256).refine((apps) => distinct(apps.map((a) => a.app))),
+  }).strict().refine(b => b.graph || b.graphTools === undefined),
+]);
+export type McpBoundary = z.infer<typeof McpBoundary>;
+export const MCP_INHERIT: McpBoundary = Object.freeze({ version: 1, mode: "inherit" });
+
+const NO_GRAPH: readonly McpGraphTool[] = Object.freeze([]);
+
+/** A saved ceiling, before connection requirements, scope and time. */
+export function mcpGraphSelection(b: McpBoundary): readonly McpGraphTool[] {
+  if (b.mode === "inherit") return MCP_GRAPH_TOOLS;
+  if (b.mode === "off" || !b.graph) return NO_GRAPH;
+  return b.graphTools ?? MCP_GRAPH_TOOLS;
+}
+
+function intersectGraph(boundaries: readonly McpBoundary[]): readonly McpGraphTool[] {
+  let selected: readonly McpGraphTool[] = MCP_GRAPH_TOOLS;
+  for (const b of boundaries) {
+    const limit = mcpGraphSelection(b);
+    if (!limit.length) return NO_GRAPH;
+    if (limit === MCP_GRAPH_TOOLS) continue;
+    if (selected === MCP_GRAPH_TOOLS) selected = limit;
+    else {
+      selected = selected.filter(tool => limit.includes(tool));
+      if (!selected.length) return NO_GRAPH;
+    }
+  }
+  // Never expose a mutable alias to the database value or the evaluator.
+  return selected === MCP_GRAPH_TOOLS ? selected : Object.freeze([...selected]);
+}
+
+/** The catalog/untrusted client split. With restrictions, only the exact
+ * declarations in the catalog are callable. No fallback to "undeclared". */
+export const MCP_ACCESS_VERSION = 1;
+// Four waves of six in the gateway. Large workspaces resume at a live
+// directory position instead of turning one request into unbounded fanout.
+export const MCP_CATALOG_PAGE_SIZE = 24;
+export const MCP_CATALOG_PAGE_BYTES = 3 * 1024 * 1024;
+
+export interface McpProduct {
+  id: string;
+  mcp: string;
+  protocolVersion?: typeof MCP_STATELESS_VERSION;
+  tools: ToolPolicyDeclaration[];
+  scopes: string[];
+  agentScopes?: readonly string[];
+}
+
+/** Bind what the administrator saw, including where the token is sent.
+ * A changed URL, effective declaration or installation scope requires review.
+ * The caller's narrower scope set is NOT included in this fingerprint. */
+export async function mcpBinding(product: McpProduct): Promise<string> {
+  const stable = canonicalJson({
+    id: product.id,
+    url: product.mcp,
+    protocolVersion: product.protocolVersion,
+    scopes: [...product.scopes].sort(),
+    agentScopes: [...(product.agentScopes ?? [])].sort(),
+    tools: [...product.tools].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
+  });
+  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(stable)));
+  return "sha256:" + Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+type Approved = z.infer<typeof ApprovedApp>;
+type CommonGrant = { binding: string; tools: Set<string>; scopes: Set<string> };
+
+/** A candidate must occur at every level. Missing a level permanently
+ * excludes that name. Skip identical sequences, with order-independent
+ * matching for all others. Use the smallest list for the working set. */
+function commonNames(lists: readonly string[][]) {
+  const base = lists.reduce((a, b) => a.length <= b.length ? a : b);
+  const different = lists.filter(names => names !== base &&
+    (names.length !== base.length || names.some((name, i) => base[i] !== name)));
+  if (!different.length) return new Set(base);
+  const index = new Map<string, number>();
+  base.forEach((name, i) => index.set(name, i));
+  const seen = new Uint32Array(base.length);
+  for (let depth = 0; depth < different.length; depth++) {
+    let any = false;
+    for (const name of different[depth]!) {
+      const i = index.get(name);
+      if (i === undefined || seen[i] !== depth) continue;
+      seen[i] = depth + 1;
+      any = true;
+    }
+    if (!any) return new Set<string>();
+  }
+  return new Set(base.filter((_, i) => seen[i] === different.length));
+}
+
+function permissions(boundaries: readonly McpBoundary[]) {
+  const levels = boundaries.flatMap(b => b.mode === "custom" ? [b.apps] : []);
+  if (!levels.length) return;
+  const smallest = levels.reduce((a, b) => a.length <= b.length ? a : b);
+  const common = new Map<string, CommonGrant>();
+  if (levels.length === 1) {
+    for (const a of smallest) common.set(a.app, { binding: a.binding, scopes: new Set(a.scopes), tools: new Set(a.tools) });
+    return common;
+  }
+  // One reference per applicable level and candidate. Build an index
+  // only for apps with a common destination and at least one scope.
+  const groups = new Map<string, Approved[]>();
+  for (const a of smallest) groups.set(a.app, []);
+  for (const level of levels) {
+    for (const a of level) groups.get(a.app)?.push(a);
+  }
+  for (const [app, rows] of groups) {
+    if (rows.length !== levels.length) continue;
+    const { binding } = rows[0]!;
+    if (rows.some(a => a.binding !== binding)) continue;
+    const scopes = commonNames(rows.map(a => a.scopes));
+    if (!scopes.size) continue;
+    const tools = commonNames(rows.map(a => a.tools));
+    if (tools.size) common.set(app, { binding, scopes, tools });
+  }
+  return common;
+}
+
+/** Intersect the ceilings, then the individual connection or agent.
+ * Intersection is commutative, associative and idempotent. When a parent
+ * requires a selection only the identified connection can satisfy it.
+ * Omitting the connection, or setting the parent-only flag on it, denies. */
+export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBoundary, via?: McpConnection) {
+  const boundaries = connection ? [...parents, connection] : parents;
+  const required = (via?.kind === "key" && via.requiresSelection === true) || parents.some(b => b.requireSelection);
+  const managed = parents.some(b => b.clients);
+  const off = boundaries.some(b => b.mode === "off") || connection?.requireSelection === true || !!connection?.clients ||
+    (managed && parents.some(b => b.clients && !mcpClientAllowed(b.clients, via))) ||
+    (required && connection?.mode !== "custom");
+  const ends = boundaries.flatMap(b => b.mode !== "off" && b.expiresAt !== undefined ? [b.expiresAt] : []);
+  const expiresAt = ends.length ? Math.min(...ends) : undefined;
+  const expired = () => expiresAt !== undefined && Date.now() >= expiresAt * 1000;
+  const grants = off ? undefined : permissions(boundaries);
+  // A prefilter can save SQL work but never grant authority.
+  const ids = grants ? [...grants.keys()].sort() : undefined;
+  const graphTools = off ? NO_GRAPH : intersectGraph(boundaries);
+  return {
+    restricted: off || managed || grants !== undefined || expiresAt !== undefined,
+    expiresAt,
+    get expired() { return expired(); },
+    get candidates() { return off || expired() ? [] : ids; },
+    /** Summary only. Check graphTools for the specific operation. */
+    get graph() { return !!graphTools.length && !expired(); },
+    get graphTools() { return expired() ? NO_GRAPH : graphTools; },
+    /** Pass the full installed product and the intersection of installation,
+     * agent and caller scopes. The result is a ceiling for both exchange and discovery. */
+    async apply(product: McpProduct, available: readonly string[], principal?: "person" | "agent" | "people", role?: string) {
+      if (off || expired() || !available.length) return null;
+      const ceiling = new Set(product.scopes);
+      const grant = grants?.get(product.id);
+      if (grants && !grant) return null;
+      const scopes = available.filter((s): s is ScopeName =>
+        ceiling.has(s) && MCP_SCOPES.includes(s as ScopeName) && (!grant || grant.scopes.has(s)));
+      if (!scopes.length) return null;
+      const eligible = product.tools.filter(t => admitsTool(t, scopes, principal, role));
+      if (!grant) {
+        if (!managed && expiresAt === undefined && eligible.length === product.tools.length) return { scopes, tools: eligible };
+        return eligible.length ? { scopes, tools: eligible, restricted: true as const } : null;
+      }
+      const binding = await mcpBinding(product);
+      if (expired() || grant.binding !== binding) return null;
+      const tools = eligible.filter((t) => grant.tools.has(t.name));
+      return tools.length ? { scopes, tools, restricted: true as const } : null;
+    },
+  };
+}
+export type McpAccess = ReturnType<typeof mcpAccess>;
+/** RFC 8693 private parameter and signed JWT claim. The caller never gets
+ * to supply either. Only the confidential gateway can request one. */
+const Hash = z.string().regex(/^sha256:[a-f0-9]{64}$/);
+const audience = { v: z.literal(1), destination: Hash, authority: Hash };
+const ListPermit = z.object({ ...audience, purpose: z.literal("list") }).strict();
+export const McpPermit = z.discriminatedUnion("purpose", [
+  ListPermit,
+  z.object({ ...audience, purpose: z.literal("status"), tool: ToolName, effect: PolicyEffect.exclude(["read"]), request: Hash }).strict(),
+  z.object({ ...audience, purpose: z.literal("call"), tool: ToolName, effect: PolicyEffect, request: Hash }).strict(),
+]);
+export type McpPermit = z.infer<typeof McpPermit>;
+
+/** Private RFC 8693 requested token type. The response is a transport
+ * envelope, never a bearer. Each enclosed JWT has exactly one audience.
+ * Keep this bound equal to the gateway's maximum discovery wave. */
+export const MCP_DISCOVERY_WIDTH = 6;
+export const MCP_DISCOVERY_RESOURCE = "urn:admetos:mcp:discovery";
+export const MCP_DISCOVERY_TYPE = "urn:admetos:params:oauth:token-type:mcp-discovery-set";
+export const McpDiscoveryRequest = z.array(z.strictObject({ app: Slug, permit: ListPermit }))
+  .min(2).max(MCP_DISCOVERY_WIDTH).refine(items => distinct(items.map(i => i.app)));
+export type McpDiscoveryRequest = z.infer<typeof McpDiscoveryRequest>;
+export const McpDiscoveryEnvelope = z.strictObject({
+  v: z.literal(1),
+  entries: z.array(z.strictObject({
+    app: Slug, access_token: z.string().min(1).max(16384), scope: z.string().min(1).max(2048),
+  })).max(MCP_DISCOVERY_WIDTH).refine(items => distinct(items.map(i => i.app))),
+});
+
+export async function mcpDigest(value: unknown) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalJson(value)));
+  return "sha256:" + Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Covers the whole parameter object, including conditionals and caller
+ * idempotency, plus the receipt reference. RPC ids have no authority. */
+export function mcpCallDigest(params: unknown, receipt?: string | null) {
+  return mcpDigest({ method: "tools/call", params, receipt: receipt ?? null });
+}
+
+export type McpDestinationGrant = Pick<McpProduct, "id" | "mcp" | "protocolVersion" | "scopes"> & { tools?: ToolPolicyDeclaration[] };
+
+/** Accounts recomputes this from the active installation at exchange.
+ * The gateway's earlier listing is never taken on trust. */
+export async function mcpAuthority(app: McpDestinationGrant, tool?: string) {
+  const tools = app.tools ?? [];
+  const [destination, authority] = await Promise.all([
+    mcpDigest(new URL(app.mcp).href),
+    mcpDigest({ app: app.id, protocolVersion: app.protocolVersion, scopes: [...app.scopes].sort(),
+      tools: tool !== undefined ? tools.find(t => t.name === tool) ?? null : [...tools].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0) }),
+  ]);
+  return { v: 1 as const, destination, authority };
+}
+
+export async function mcpPermit(app: McpDestinationGrant, call?: { params: { name: string }; receipt?: string | null }): Promise<McpPermit> {
+  if (!call) return { ...await mcpAuthority(app), purpose: "list" };
+  const [binding, request] = await Promise.all([mcpAuthority(app, call.params.name), mcpCallDigest(call.params, call.receipt)]);
+  const effect = app.tools?.find(t => t.name === call.params.name)?.effect ?? "destructive";
+  return { ...binding, purpose: "call", tool: call.params.name, effect, request };
+}
+/** A reviewed scope set and the server's advertised set must agree.
+ * Legacy tools are checked against the token when the listing is read. */
+export function mcpScopesMatch(declaration: ToolPolicyDeclaration, actual: unknown): boolean {
+  const need = declaration.access?.scopes;
+  if (!need) return true;
+  return Array.isArray(actual) && actual.length === need.length && need.every(scope => actual.includes(scope));
+}
+export const MCP_IDEMPOTENCY_KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
+
+/** A read-only, private extension of the stateless product transport.
+ * An observation can never be used as a claim or as permission to retry. */
+export const MCP_COMMAND_STATUS = "org.admetos/commands/status";
+export const McpStatusParams = z.strictObject({ name: ToolName, reference: Hash, _meta: z.record(z.string(), z.unknown()) });
+export const McpCommandEvidence = z.union([
+  z.strictObject({ state: z.literal("absent"), operation: Hash }),
+  z.strictObject({ state: z.enum(["submitted", "complete"]), operation: Hash, digest: Hash }),
+]);
+export type McpCommandEvidence = z.infer<typeof McpCommandEvidence>;
+
+export function mcpStatusDigest(params: unknown) {
+  return mcpDigest({ method: MCP_COMMAND_STATUS, params });
+}
+
+export async function mcpStatusPermit(app: McpDestinationGrant, params: z.input<typeof McpStatusParams>): Promise<McpPermit> {
+  const { name: tool } = McpStatusParams.parse(params);
+  const declaration = app.tools?.find(t => t.name === tool);
+  if (!declaration?.access || declaration.effect === "read" || app.protocolVersion !== MCP_STATELESS_VERSION) {
+    throw new Error("Status requires a declared stateless product mutation");
+  }
+  const [binding, request] = await Promise.all([mcpAuthority(app, tool), mcpStatusDigest(params)]);
+  return { ...binding, purpose: "status", tool, effect: declaration.effect, request };
+}
+
+type Actor = { kind: string; id: string };
+
+/** Scope the reference so that two products do not see a common key.
+ * On the status path the raw key never has to leave the gateway. */
+export function mcpOperationReference(org: string, actor: Actor, app: string, tool: string, key: string) {
+  return mcpDigest(["admetos.operation-key/v1", org, actor.kind, actor.id, app, tool, key]);
+}
+
+/** Re-bind the reference to independently verified claims at the product.
+ * A reference alone cannot select another workspace or principal's row. */
+export function mcpOperationFromReference(org: string, actor: Actor, app: string, tool: string, reference: string) {
+  return mcpDigest(["admetos.operation/v2", org, actor.kind, actor.id, app, tool, reference]);
+}
+
+/** Both stores use this identity. Reauthorizing a connection or changing
+ * the policy receipt preserves an intent. */
+export async function mcpOperationId(org: string, actor: Actor, app: string, tool: string, key: string) {
+  return mcpOperationFromReference(org, actor, app, tool, await mcpOperationReference(org, actor, app, tool, key));
+}

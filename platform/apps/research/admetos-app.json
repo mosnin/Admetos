@@ -18,25 +18,56 @@
     ]
   },
   "mcp": {
+    "protocolVersion": "2026-07-28",
     "url": "https://research.admetos.org/mcp",
     "tools": [
-      { "name": "search_web", "effect": "read", "output": "untrusted" },
-      { "name": "extract_pages", "effect": "read", "output": "untrusted" },
-      { "name": "find_entities", "effect": "read", "output": "untrusted" },
+      {
+        "name": "search_web",
+        "access": { "scopes": ["research:read"], "principals": ["agent", "person"] },
+        "effect": "external",
+        "areas": ["billing"],
+        "compensation": "none",
+        "output": "untrusted",
+        "facts": [{ "name": "maxCostMicros", "argument": "maxCostMicros", "type": "amount" }]
+      },
+      {
+        "name": "extract_pages",
+        "access": { "scopes": ["research:read"], "principals": ["agent", "person"] },
+        "effect": "external",
+        "areas": ["billing"],
+        "compensation": "none",
+        "output": "untrusted",
+        "facts": [{ "name": "maxCostMicros", "argument": "maxCostMicros", "type": "amount" }]
+      },
+      {
+        "name": "find_entities",
+        "access": { "scopes": ["research:read"], "principals": ["agent", "person"] },
+        "effect": "external",
+        "areas": ["billing"],
+        "compensation": "none",
+        "output": "untrusted",
+        "facts": [{ "name": "maxCostMicros", "argument": "maxCostMicros", "type": "amount" }]
+      },
       {
         "name": "start_task",
-        "effect": "read",
+        "access": { "scopes": ["research:run"], "principals": ["agent", "person"] },
+        "effect": "external",
+        "areas": ["billing"],
+        "compensation": "none",
         "output": "untrusted",
-        "facts": [{ "name": "processor", "argument": "processor", "type": "enum", "values": ["lite", "base", "core", "core2x", "pro", "ultra", "ultra2x", "ultra4x", "ultra8x"] }]
+        "facts": [{ "name": "maxCostMicros", "argument": "maxCostMicros", "type": "amount" }, { "name": "processor", "argument": "processor", "type": "enum", "values": ["lite", "base", "core", "core2x", "pro", "ultra", "ultra2x", "ultra4x", "ultra8x"] }]
       },
-      { "name": "get_task", "effect": "read", "output": "untrusted" },
-      { "name": "catalog_search", "effect": "read", "output": "untrusted" },
-      { "name": "catalog_describe", "effect": "read", "output": "untrusted" },
+      { "name": "get_task", "access": { "scopes": ["research:read"], "principals": ["agent", "person"] }, "effect": "read", "output": "untrusted" },
+      { "name": "catalog_search", "access": { "scopes": ["catalog:call"], "principals": ["person"] }, "effect": "read", "output": "untrusted" },
+      { "name": "catalog_describe", "access": { "scopes": ["catalog:call"], "principals": ["person"] }, "effect": "read", "output": "untrusted" },
       {
         "name": "catalog_call",
-        "effect": "read",
+        "access": { "scopes": ["catalog:call"], "principals": ["person"] },
+        "effect": "external",
+        "areas": ["billing"],
+        "compensation": "none",
         "output": "untrusted",
-        "facts": [{ "name": "tool", "argument": "tool", "type": "id" }]
+        "facts": [{ "name": "maxCostMicros", "argument": "maxCostMicros", "type": "amount" }, { "name": "tool", "argument": "tool", "type": "id" }]
       }
     ]
   }

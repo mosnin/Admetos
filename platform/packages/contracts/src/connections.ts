@@ -197,7 +197,7 @@ const read = (name: string, description: string, output: ToolOutput = "untrusted
 const write = (name: string, description: string, compensation: ToolCompensation = "manual"): CatalogTool => ({ name, description, effect: "write", output: "untrusted", compensation });
 const external = (name: string, description: string): CatalogTool => ({ name, description, effect: "external", output: "untrusted", compensation: "none" });
 const destructive = (name: string, description: string): CatalogTool => ({ name, description, effect: "destructive", output: "untrusted", compensation: "none" });
-const paid = (name: string, description: string, maxCredits: number): CatalogTool => ({ name, description, effect: "read", output: "untrusted", maxCredits });
+const paid = (name: string, description: string, maxCredits: number): CatalogTool => ({ name, description, effect: "external", areas: ["billing"], compensation: "none", output: "untrusted", maxCredits });
 
 /**
  * How a Gmail trash or untrash is read back before it is taken back (ADR 0032
@@ -351,8 +351,9 @@ export function providerToolSlug(name: string): string {
 /** The policy declarations of every gateway tool, for the connections manifest's `mcp.tools`. */
 export function connectionsToolDeclarations(): ToolPolicyDeclaration[] {
   return CONNECTIONS_CATALOG.flatMap((k) =>
-    k.tools.map((t) => ({
+    k.tools.map((t): ToolPolicyDeclaration => ({
       name: t.name,
+      access: { scopes: ["connections:use"], principals: ["agent", "person"] },
       effect: t.effect,
       ...(t.irreversible ? { irreversible: true } : {}),
       ...(t.areas?.length ? { areas: [...t.areas] } : {}),

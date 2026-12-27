@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { DRIVE_AUDIENCE, DRIVE_TOOLS, DRIVE_WRITE_SCOPE, buildCompensatingCall, changedFields, driveUrn, missingWrittenField, writtenFields } from "@admetos/contracts";
 import { checkManifest } from "@admetos/sdk/manifest";
-import { runConformance, TEST_AGENT, TEST_ORG } from "@admetos/conformance";
+import { runConformance, TEST_ORG } from "@admetos/conformance";
 import { createFolder, getFile, memoryFiles, writeFile } from "../src/drive.js";
 import { parseRange } from "../src/app.js";
 import { ADA, AGENT, appP, BOB, http, ORG, OTHER_AGENT, person, text, world } from "./harness.js";
@@ -17,8 +17,15 @@ describe("the manifest", () => {
     expect(m.manifest.mcp?.tools).toEqual(DRIVE_TOOLS);
     for (const t of DRIVE_TOOLS.filter((t) => t.effect === "read")) expect(t.output).toBe("untrusted");
     const h = await http(world());
-    const listed = await h.mcp(await h.agentToken(), "tools/list");
-    expect((listed.json.result as { tools: { name: string }[] }).tools.map((t) => t.name)).toEqual(DRIVE_TOOLS.map((t) => t.name));
+    const names = async (token: string) => {
+      const listed = await h.mcp(token, "tools/list");
+      return (listed.json.result as { tools: { name: string }[] }).tools.map(t => t.name);
+    };
+    const all = DRIVE_TOOLS.map(t => t.name);
+    expect(await names(await h.personToken(ADA))).toEqual(all);
+    expect(await names(await h.agentToken())).toEqual(all.filter(n => !["remember_folder", "forget_folder"].includes(n)));
+    expect(await names(await h.personToken(BOB, "member", ORG, "drive:read"))).toEqual(
+      DRIVE_TOOLS.filter(t => t.effect === "read").map(t => t.name));
   });
 
   it("gives every write a way back, and share_file its unshare", () => {
@@ -245,7 +252,7 @@ describe("Admetos conformance", () => {
         acceptsAgentToken: async (t) => (await call(t)) === "agent",
         requiredScopes: [DRIVE_WRITE_SCOPE],
         requiredAgentScopes: [DRIVE_WRITE_SCOPE],
-        mcpTools: async () => (await h.mcp(await h.agentToken({ id: TEST_AGENT.id, name: "Test" }, TEST_ORG.id), "tools/list")).json.result,
+        mcpTools: async () => (await h.mcp(await h.personToken(ADA, "admin", TEST_ORG.id), "tools/list")).json.result,
       },
       { issuer: h.iss },
     );

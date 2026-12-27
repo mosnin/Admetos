@@ -75,7 +75,7 @@ export async function handleMcp(services: ToolServices, ctx: ToolContext, msg: R
     case "ping":
       return reply(msg.id, { result: {} });
     case "tools/list":
-      return reply(msg.id, { result: { tools: listedTools() } });
+      return reply(msg.id, { result: { tools: listedTools(ctx.caller) } });
     case "tools/call": {
       const params = msg.params && typeof msg.params === "object" ? (msg.params as { name?: unknown; arguments?: unknown }) : {};
       const tool = TOOLS.find((t) => t.name === params.name);

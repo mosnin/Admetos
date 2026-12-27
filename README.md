@@ -1,5 +1,7 @@
 # Admetos
 
+The backend lives in [platform/](platform/README.md). Start with the [global MCP engineering guide](platform/docs/mcp.md) for workspace access, product coverage, client packages, decision records and release checks.
+
 Admetos content using the original P Wilms layouts and motion system.
 
 Run `npm ci`, `npm run build`, then `npm run preview`.

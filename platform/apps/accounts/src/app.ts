@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { APIError } from "better-auth/api";
 import { constantTimeEqual, generateRandomString, makeSignature } from "better-auth/crypto";
 import { z } from "zod";
@@ -6,6 +7,8 @@ import { createLocalJWKSet, type JSONWebKeySet } from "jose";
 import {
   ACCOUNTS_EVENT_TYPES,
   CONNECTIONS_CATALOG,
+  MCP_ACCESS_VERSION, McpCatalogView, projectMcpDirectory,
+  Slug,
   MCP_AUDIENCE,
   MCP_ORIGIN,
   SetupIntentKey,
@@ -34,7 +37,10 @@ import { BODY_CAPS, rateLimitedResponse, TripTracker } from "@admetos/sdk/rateli
 import { ACTIVITY_LIMIT, ACTIVITY_POLL_MS, ACTIVITY_SCRIPT, liveUrl, readActivity, sourceApp, type ActivityOptions } from "./activity.js";
 import { checkManifest } from "@admetos/sdk/manifest";
 import { isPasswordCompromised } from "better-auth/plugins";
-import { BREACHED_PASSWORD, TWO_FACTOR_COOKIE, breachedPasswordCheckOn, isOperator, storedTokenHash, type Auth, type AuthEnv } from "./auth.js";
+import { delegatedSubject } from "./mcp-gateway-binding.js";
+import { approvedMcpScopes, mcpConsent, withConsentReview } from "./mcp-consent.js";
+import { mcpConsentPage } from "./mcp-consent-page.js";
+import { BREACHED_PASSWORD, chosenOrg, TWO_FACTOR_COOKIE, breachedPasswordCheckOn, isOperator, storedTokenHash, type Auth, type AuthEnv } from "./auth.js";
 import type { HumanCheck } from "./turnstile.js";
 import { GOOGLE_STEP_SECONDS, GoogleRefused, codeChallenge, googleAuthorizeUrl, googleIdentity, timingSafeEqual, type GoogleConfig, type GoogleRefusal } from "./google.js";
 import { appAudience, clientAppMetadata } from "./apps.js";
@@ -46,9 +52,18 @@ import { tokenGrant } from "./bus.js";
 import { registerCardRoutes } from "./cards.js";
 import { appForClient, ManifestRejected, registerAppFromManifest } from "./clients.js";
 import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./device.js";
-import { approveTools, canManageApps, findApp, findInstallation, findOrg, install, installedTools, listInstallations, machineScopes, uninstall } from "./installations.js";
+import { approveTools, canManageApps, findApp, findInstallation, findOrg, install, installedAppNames, installationEntries, installedTools, reviewDigest, listInstallations, machineScopes, uninstall } from "./installations.js";
 import { CODE_ATTEMPTS, CODE_TTL_SECONDS, codeMail, invitationMail, type CodePurpose, type Mailer } from "./mailer.js";
-import { gatewayResource, isMcpClient, mcpCatalog, Refused, registrationBody, resolveSubject, selfChosenName, verifyGatewayToken } from "./mcp.js";
+import { fitsBoundary, saveBoundary, selectionReceipt } from "./mcp-boundaries.js";
+import { readListPreview } from "./mcp-read-list.js";
+import { parseSelection, permissionContext, permissionEditor, previewSelection } from "./mcp-permissions.js";
+import { clientEditor, commitClientChange, one as clientField, proposeClientChange } from "./mcp-clients.js";
+import { clientRulesPage } from "./mcp-clients-page.js";
+import { permissionsPage } from "./mcp-permissions-page.js";
+import { connectionLimits } from "./mcp-effective.js";
+import { currentAccessPage } from "./mcp-effective-page.js";
+import { mcpCatalog, mcpCatalogPage } from "./mcp-directory.js";
+import { gatewayResource, isMcpClient, Refused, registrationBody, selfChosenName } from "./mcp.js";
 import {
   assignableRoles,
   findInvitation,
@@ -422,7 +437,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         headers: {
           "access-control-allow-origin": from,
           "access-control-allow-methods": "GET, POST, OPTIONS",
-          "access-control-allow-headers": "authorization, content-type, accept, mcp-protocol-version",
+          "access-control-allow-headers": "authorization, content-type, accept, mcp-protocol-version, dpop",
           "access-control-max-age": "600",
           vary: "Origin",
         },
@@ -975,19 +990,24 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return seeOther(url, [...selected.cookies, ...next.cookies]);
   }
 
+  async function reviewMcp(c: Context, oauthQuery: string) {
+    const session = await sessionUser(c);
+    if (!session) return;
+    const { adapter, secret } = await auth.$context;
+    const orgId = await chosenOrg(adapter, session.session, session.user.id);
+    if (!orgId) return;
+    return mcpConsent(auth.security.db, { userId: session.user.id, sessionId: session.session.id, orgId }, oauthQuery, secret);
+  }
+
   app.get("/consent", async (c) => {
     const clientId = c.req.query("client_id");
     const oauthQuery = new URL(c.req.url).search.slice(1);
     const app = clientId ? await appForClient(auth, clientId) : undefined;
     if (app) return consentPage({ oauthQuery, appName: app.name, scope: c.req.query("scope") });
-    // An MCP client named itself: never as one of the apps on Admetos, and the page says where it returns to.
-    const db = (await auth.$context).adapter;
-    if (!clientId || !(await isMcpClient(db, clientId))) return errorPage("Unknown app");
-    const client = await db.findOne<{ name?: string | null }>({ model: "oauthClient", where: [{ field: "clientId", value: clientId }] });
-    const redirect = c.req.query("redirect_uri");
-    const returnsTo = redirect && URL.canParse(redirect) ? new URL(redirect).host : undefined;
-    const appName = selfChosenName(client?.name, await registeredAppNames(db));
-    return consentPage({ oauthQuery, appName, scope: c.req.query("scope"), selfNamed: true, ...(returnsTo ? { returnsTo } : {}) });
+    const review = await reviewMcp(c, oauthQuery);
+    if (!review) return errorPage("This connection request is invalid or expired. Start again from the client.");
+    const names = await registeredAppNames((await auth.$context).adapter);
+    return mcpConsentPage(review, selfChosenName(review.clientName, names));
   });
 
   /** Names no self-registered client may take: Admetos, the apps it draws, and every app registered from a manifest. */
@@ -1000,10 +1020,31 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return ["Admetos", ...ART_APPS, ...apps];
   }
 
-  app.post("/consent", async (c) => {
+  app.post("/consent", bodyLimit({ maxSize: 128 * 1024 }), async (c) => {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
-    const f = await form(c);
-    const result = await callAuth(c, "/oauth2/consent", { accept: f.accept === "true", oauth_query: f.oauth_query ?? "" });
+    const form = new URLSearchParams(await c.req.text());
+    const one = (key: string) => form.getAll(key).length === 1 ? form.get(key)! : "";
+    const oauth_query = one("oauth_query");
+    const accept = one("accept");
+    if (!oauth_query || (accept !== "true" && accept !== "false")) return errorPage("Invalid consent form");
+    const query = new URLSearchParams(oauth_query);
+    const marker = query.getAll("resource").includes(MCP_AUDIENCE) || form.has("mcp_review") || form.has("permission");
+    const clientId = query.get("client_id");
+    let result: AuthCall;
+    if (accept === "true" && (marker || (clientId && await isMcpClient((await auth.$context).adapter, clientId)))) {
+      const review = await reviewMcp(c, oauth_query);
+      if (!review) return errorPage("The connection or workspace changed. Start again from the client.");
+      const approved = approvedMcpScopes(review, form);
+      if (approved === "stale") return errorPage("This consent page has changed. Start again from the client.");
+      if (approved === "invalid") {
+        const names = await registeredAppNames((await auth.$context).adapter);
+        return mcpConsentPage(review, selfChosenName(review.clientName, names), true);
+      }
+      result = await withConsentReview({ ...review.identity, decision: { review, approved } }, () =>
+        callAuth(c, "/oauth2/consent", { accept: true, oauth_query, scope: approved.join(" ") }));
+    } else {
+      result = await callAuth(c, "/oauth2/consent", { accept: accept === "true", oauth_query });
+    }
     const url = redirectUrl(result.json);
     if (!url) return errorPage(errorMessage(result.json));
     return seeOther(url, result.cookies);
@@ -1181,7 +1222,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
 
   // ---- the MCP gateway (mcp.ts, ADR 0012)
 
-  // RFC 7591, for MCP clients only: a name and redirect URIs are all a client chooses here.
+  // RFC 7591 for MCP clients. They choose a name, redirect URIs and optional sender proofs.
   // No cookie or credential is passed on, so the provider registers it as anonymous and
   // applies its fixed defaults: public, MCP_CLIENT_SCOPES, linked to the gateway's audience alone.
   app.post("/oauth2/register", async (c) => {
@@ -1202,16 +1243,38 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   // The installed apps the gateway may reach for the bearer of a gateway token, with
   // the scopes an exchange would give there. Only ever presented to its own issuer.
   app.get("/mcp/apps", async (c) => {
-    const bearer = /^Bearer (\S+)$/.exec(c.req.header("authorization") ?? "")?.[1];
+    const scheme = delegatedSubject() ? /^Admetos-Subject (\S+)$/ : /^Bearer (\S+)$/;
+    const bearer = scheme.exec(c.req.header("authorization") ?? "")?.[1];
     const unauthorized = (description: string) =>
       c.json({ error: "invalid_token", error_description: description }, 401, { "www-authenticate": 'Bearer error="invalid_token"', "cache-control": "no-store" });
     if (!bearer) return unauthorized("send a gateway token");
-    const db = (await auth.$context).adapter;
     try {
-      const jwks = createLocalJWKSet((await auth.api.getJwks()) as unknown as JSONWebKeySet);
-      const subject = await resolveSubject(db, await verifyGatewayToken(bearer, jwks, issuer), auth.accessKeyCheck);
+      const only = c.req.query("app");
+      const targets = only !== undefined && Slug.safeParse(only).success ? [only] : undefined;
+      const proof = await auth.presentMcp(bearer, targets);
+      if (proof.error) throw proof.error;
+      const { subject, access, products } = proof.value;
       const { id, slug, name } = subject.org;
-      return c.json({ org: { id, slug, name }, apps: await mcpCatalog(db, subject) }, 200, { "cache-control": "no-store" });
+      // Gate rolling deployments. An old gateway does not understand exact
+      // allowlists and must never receive a restricted catalog as unrestricted.
+      const aware = c.req.query("access") === String(MCP_ACCESS_VERSION);
+      if (aware && c.req.query("page") === "1") {
+        const after = c.req.query("after");
+        const view = McpCatalogView.optional().safeParse(c.req.query("view"));
+        if (!view.success || (c.req.queries("view")?.length ?? 0) > 1 ||
+            c.req.query("app") !== undefined || (after !== undefined && !Slug.safeParse(after).success)) {
+          return c.json({ error: "invalid_request" }, 400, { "cache-control": "no-store" });
+        }
+        const page = await mcpCatalogPage(auth.security.db, subject, access, after);
+        const contents = view.data === undefined ? page : {
+          ...projectMcpDirectory(page.apps, view.data), next: page.next,
+        };
+        return c.json({ org: { id, slug, name }, ...contents, accessVersion: MCP_ACCESS_VERSION, page: 1 }, 200, { "cache-control": "no-store" });
+      }
+      const catalog = access.restricted && !aware ? [] : only === undefined
+        ? await mcpCatalog(auth.security.db, subject, access) : (products ?? []);
+      const apps = aware ? catalog : catalog.filter(a => !a.restricted && !a.tools.some(t => t.access));
+      return c.json({ org: { id, slug, name }, apps, accessVersion: MCP_ACCESS_VERSION }, 200, { "cache-control": "no-store" });
     } catch (err) {
       if (err instanceof Refused) return unauthorized(err.message);
       throw err;
@@ -1288,8 +1351,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!known) return errorPage("Unknown app");
     const orgs = await adminOrgs(user.id, c.req.query("org"));
     if (!orgs.length) return forbiddenPage(NOT_ADMIN);
-    const tools = (known.mcpTools ?? []).filter((t) => t.effect !== "read").map((t) => ({ name: t.name, effect: t.effect }));
-    return installPage({ appId: known.appId, appName: known.name, scopes: machineScopes(known.scopes), events: known.subscribes, tools, orgs });
+    const tools = (known.mcpTools ?? []).map((t) => ({ name: t.name, effect: t.effect, detail: JSON.stringify(t) }));
+    return installPage({ appId: known.appId, appName: known.name, scopes: machineScopes(known.scopes), events: known.subscribes, tools, orgs, mcpUrl: known.mcpUrl, mcpProtocolVersion: known.mcpProtocolVersion, agents: known.agentScopes, digest: await reviewDigest(known) });
   });
 
   app.post("/install", async (c) => {
@@ -1302,7 +1365,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!known) return errorPage("Unknown app");
     const org = await findOrg(db, f.organizationId ?? "");
     if (!org || !(await canManageApps(db, org.id, user.id))) return forbiddenPage(NOT_ADMIN);
-    const installed = await install(db, { orgId: org.id, appId: known.appId, declared: known.scopes, subscribes: known.subscribes, tools: known.mcpTools ?? [], by: user.id });
+    if ((known.mcpUrl || f.digest) && f.digest !== await reviewDigest(known)) return c.text("The registration changed. Open the installation page again to review it.", 409);
+    const installed = await install(db, { orgId: org.id, appId: known.appId, declared: known.scopes, subscribes: known.subscribes, tools: known.mcpTools ?? [], mcpUrl: known.mcpUrl, mcpProtocolVersion: known.mcpProtocolVersion, agentScopes: known.agentScopes, by: user.id });
     await record(c, {
       action: "installation.created",
       actorType: "user",
@@ -1571,7 +1635,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         hasPassword: Boolean(await passwordHash(session.user.id)),
         twoFactor: Boolean(session.user.twoFactorEnabled),
         messaging: Boolean(options.messaging),
-        eraseBlockers: await eraseBlockers(db, session.user.id),
+        eraseBlockers: await eraseBlockers(auth.security.db, session.user.id),
         cards: Boolean(options.cards),
         ...(about === "erase" ? { eraseError: true } : {}),
         ...(error ? { error } : {}),
@@ -1709,15 +1773,155 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return seeOther("/", []);
   });
 
+  // Session-only management. An MCP bearer cannot widen its own boundary.
+  app.get("/mcp-permissions/current", async (c) => {
+    const user = await verifiedUser(c, "/mcp-permissions");
+    if (user instanceof Response) return user;
+    c.header("cache-control", "private, no-store");
+    c.header("referrer-policy", "no-referrer");
+    const query = new URL(c.req.url).searchParams;
+    if (query.size > 3 || [...query.keys()].some(key => !["org", "target", "after"].includes(key) || query.getAll(key).length !== 1)) {
+      return c.text("Invalid connection request", 400);
+    }
+    const current = await connectionLimits((await auth.$context).adapter, auth.security.db, user.id,
+      query.get("org") ?? "", query.get("target") ?? "", query.get("after") ?? undefined);
+    if (!current) return c.text("No such workspace or connection", 404);
+    return currentAccessPage(current);
+  });
+
+  app.get("/mcp-permissions", async (c) => {
+    const user = await verifiedUser(c, "/mcp-permissions");
+    if (user instanceof Response) return user;
+    const editor = await permissionEditor((await auth.$context).adapter, auth.security.db, user.id, c.req.query("org"), c.req.query("target"),
+      c.req.query("after") || undefined, c.req.query("app") || undefined, { q: c.req.query("q"), more: c.req.query("more") });
+    if (!editor) return c.text("No such workspace or connection", 404);
+    return permissionsPage(editor, mcpOrigin, false);
+  });
+
+  app.post("/mcp-permissions", bodyLimit({ maxSize: 512 * 1024 }), async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const user = await verifiedUser(c, "/mcp-permissions");
+    if (user instanceof Response) return user;
+    if (!(await allow("mcp-permissions:" + user.id, 30, 60))) return tooManyPage();
+    if (c.req.header("content-type")?.split(";")[0]?.trim() !== "application/x-www-form-urlencoded") return c.text("Invalid form", 415);
+    const form = new URLSearchParams(await c.req.text());
+    const get = (key: string) => form.getAll(key).length === 1 ? form.get(key)! : "";
+    if (!get("org") || !get("target") || !/^(?:0|[1-9][0-9]{0,12})$/.test(get("revision"))) return c.text("Invalid form", 400);
+    if (form.getAll("after").length > 1 || form.getAll("app").length > 1) return c.text("Invalid filter", 400);
+    const load = async () => permissionEditor((await auth.$context).adapter, auth.security.db, user.id, get("org"), get("target"),
+      get("after") || undefined, get("app") || undefined);
+    const editor = await load();
+    if (!editor) return c.text("No such workspace or connection", 404);
+    const plan = get("intent") === "read-list";
+    if (plan !== form.has("readList")) return c.text("Invalid review request", 400);
+    const boundary = plan ? readListPreview(editor, form) : parseSelection(editor, form);
+    if (plan && !boundary) return permissionsPage(editor, mcpOrigin, false,
+      "Nothing was saved. Check the list format, principal and current page. Every tool must be an eligible read with exactly the required scopes. Reload after an app changes.", 400);
+    if (!boundary) return permissionsPage(editor, mcpOrigin, false,
+      "Nothing was saved. Select both tools and their required scopes for each app, up to 256 apps. Choose only available graph reads. Check that a new end time is in the next 30 days. Review any changed selections.", 400);
+    if (!fitsBoundary(editor.option.target, JSON.stringify(boundary))) return permissionsPage(editor, mcpOrigin, false,
+      "Nothing was saved. Choose fewer tools or apps. Team selections allow up to 64 KiB, other selections up to 512 KiB.", 400);
+    if (form.has("intent") && !["preview", "save", "read-list"].includes(get("intent"))) return c.text("Invalid form action", 400);
+    if (plan || get("intent") === "preview") {
+      if (editor.selected.revision !== Number(get("revision"))) {
+        return permissionsPage(editor, mcpOrigin, false, "Another edit changed these permissions. Review the latest version.", 409);
+      }
+      return permissionsPage(editor, mcpOrigin, false, undefined, 200, await previewSelection(editor, boundary, plan));
+    }
+    const saved = await saveBoundary(auth.security.db, editor.org.id, user.id, editor.option.target, Number(get("revision")), boundary);
+    const current = await load();
+    if (!current) return c.text("No such workspace or connection", 404);
+    return saved ? permissionsPage(current, mcpOrigin, true) :
+      permissionsPage(current, mcpOrigin, false, "Another edit changed these permissions. Review the latest version before saving.", 409);
+  });
+
+  // Export only the current committed selection. No client credential,
+  // preview contents, paging fields or arbitrary selector are accepted.
+  app.post("/mcp-permissions/receipt", bodyLimit({ maxSize: 8192 }), async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const user = await verifiedUser(c, "/mcp-permissions");
+    if (user instanceof Response) return user;
+    if (!(await allow("mcp-permissions:" + user.id, 30, 60))) return tooManyPage();
+    if (c.req.header("content-type")?.split(";")[0]?.trim() !== "application/x-www-form-urlencoded") return c.text("Invalid form", 415);
+    const form = new URLSearchParams(await c.req.text());
+    const org = form.get("org");
+    const target = form.get("target");
+    const revision = form.get("revision");
+    const digest = form.get("digest");
+    if ([...form].length !== 4 || !org || !target || !revision || !/^[1-9][0-9]{0,12}$/.test(revision) ||
+        !digest || !/^sha256:[a-f0-9]{64}$/.test(digest)) return c.text("Invalid form", 400);
+    const store = auth.security.db;
+    const context = await permissionContext((await auth.$context).adapter, store, user.id, org, target);
+    if (!context) return c.text("No such workspace or connection", 404);
+    const option = context.directory.option;
+    const file = await selectionReceipt(store, context.org.id, user.id, option.target, Number(revision), digest, option.value);
+    if (!file) return c.text("Receipt unavailable. Reload and review the current revision.", 409);
+    // Record release before any bytes leave Accounts. Only the action,
+    // actor, target kind and reference are needed for attribution.
+    await audit.record({
+      action: "mcp_receipt.exported", actorType: "user", actorId: user.id, userId: user.id,
+      organizationId: context.org.id, target: option.target.kind, detail: { revision: Number(revision), receipt: digest },
+    });
+    return new Response(file, {
+      headers: {
+        "content-type": "application/json; charset=utf-8", "cache-control": "no-store",
+        "content-disposition": `attachment; filename="admetos-mcp-selection-${revision}.json"`,
+        "x-content-type-options": "nosniff", "referrer-policy": "no-referrer",
+      },
+    });
+  });
+
+  // The same workspace revision serializes changes to both access pages.
+  // All registration data comes from Accounts. No callback is contacted.
+  app.get("/mcp-clients", async (c) => {
+    const user = await verifiedUser(c, "/mcp-permissions");
+    if (user instanceof Response) return user;
+    const editor = await clientEditor((await auth.$context).adapter, auth.security.db, user.id, c.req.query("org"),
+      c.req.query("list"), c.req.query("after"));
+    return editor ? clientRulesPage(editor) : c.text("No such workspace", 404);
+  });
+
+  app.post("/mcp-clients", bodyLimit({ maxSize: 8192 }), async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const user = await verifiedUser(c, "/mcp-permissions");
+    if (user instanceof Response) return user;
+    if (!(await allow("mcp-permissions:" + user.id, 30, 60))) return tooManyPage();
+    if (c.req.header("content-type")?.split(";")[0]?.trim() !== "application/x-www-form-urlencoded") return c.text("Invalid form", 415);
+    const form = new URLSearchParams(await c.req.text());
+    const field = (key: string) => clientField(form, key);
+    const intent = field("intent");
+    if ((intent !== "preview" && intent !== "save") || !field("org") || !field("list") || form.getAll("after").length > 1 ||
+        !/^(?:0|[1-9][0-9]{0,12})$/.test(field("revision") ?? "")) return c.text("Invalid form", 400);
+    const load = async () => clientEditor((await auth.$context).adapter, auth.security.db, user.id,
+      field("org"), field("list"), field("after"));
+    const editor = await load();
+    if (!editor) return c.text("No such workspace", 404);
+    const conflict = { status: 409, problem: "A registration or permission changed. Review the latest version before saving." };
+    if (editor.saved.revision !== Number(field("revision"))) return clientRulesPage(editor, conflict);
+    const change = await proposeClientChange(editor, form);
+    if (!change) return clientRulesPage(editor, {
+      status: 400, problem: "Nothing was saved. Review the current registrations and settings. You can save up to 256 registrations.",
+    });
+    if (intent === "preview") return clientRulesPage(editor, { change });
+    if (field("confirmation") !== change.confirmation) return clientRulesPage(editor, conflict);
+    const result = await commitClientChange(auth.security.db, editor, change);
+    const current = await load();
+    if (!current) return c.text("No such workspace", 404);
+    if (result === "size") return clientRulesPage(current, {
+      status: 400, problem: "Nothing was saved. Workspace selections and client rules together can use up to 512 KiB.",
+    });
+    return clientRulesPage(current, result === "saved" ? { saved: true } : conflict);
+  });
+
   // ---- MCP access keys (access-keys.ts, ADR 0059): for AI clients that take only a pasted key
 
-  async function renderAccessKeys(user: { id: string }, extra: { minted?: { key: string; name: string; slug: string }; error?: string } = {}, status = 200) {
+  async function renderAccessKeys(user: { id: string }, extra: { minted?: { key: string; name: string; slug: string; id: string; requiresSelection: boolean }; error?: string } = {}, status = 200) {
     const db = (await auth.$context).adapter;
     const workspaces = [];
     for (const o of await listUserOrgs(db, user.id)) {
       if (await findOrgClaim(db, o.id, user.id)) workspaces.push({ id: o.id, slug: o.slug, name: o.name, personal: o.personal });
     }
-    return accessKeysPage({ keys: await listAccessKeys(auth.security.db, user.id), workspaces, ...extra }, status);
+    return accessKeysPage({ mcpOrigin, keys: await listAccessKeys(auth.security.db, user.id), workspaces, ...extra }, status);
   }
 
   app.get("/mcp-keys", async (c) => {
@@ -1739,15 +1943,23 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const org = (await listUserOrgs(db, user.id)).find((o) => o.slug === one("org"));
     try {
       if (!org) throw new AccessKeyRefused("You are not a member of that workspace.");
+      // Missing fields from old forms start closed. Only an explicit,
+      // single choice can allow inheritance for a new credential.
+      const selection = body.selection ?? "required";
+      if (selection !== "required" && selection !== "inherit") throw new AccessKeyRefused("Choose how this key gets access.");
+      if (body.preset !== undefined && !["read", "readwrite", "custom"].includes(one("preset"))) {
+        throw new AccessKeyRefused("Choose a valid permission preset.");
+      }
       const { key, record } = await mintAccessKey(auth.security.db, db, auth.security.audit, {
         userId: user.id,
         organizationId: org.id,
         name: one("name"),
         scopes,
+        requiresSelection: selection === "required",
         days: Number(one("days")),
         ip: ipOf(c),
       });
-      return renderAccessKeys(user, { minted: { key, name: record.name, slug: org.slug } });
+      return renderAccessKeys(user, { minted: { key, name: record.name, slug: org.slug, id: record.id, requiresSelection: record.requiresSelection } });
     } catch (err) {
       if (err instanceof AccessKeyRefused) return renderAccessKeys(user, { error: err.message }, 400);
       throw err;
@@ -1844,7 +2056,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
     const user = await verifiedUser(c, "/");
     if (user instanceof Response) return user;
-    const blockers = await eraseBlockers((await auth.$context).adapter, user.id);
+    const blockers = await eraseBlockers(auth.security.db, user.id);
     if (blockers.length) return renderAccount(c, blockedMessage(blockers), 409, "erase");
     const sent = await sendEraseCode(c, user);
     const resend = (await form(c)).resend === "1";
@@ -1912,13 +2124,14 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       : [];
     // Every member sees which apps can act in the org; only owners and admins remove them.
     const apps = [];
-    for (const i of await listInstallations(v.db, v.org.id)) {
-      const known = await findApp(v.db, i.appId);
+    for await (const { installation: i, app: known } of installationEntries(v.db, v.org.id)) {
       // Owners and admins see tool changes waiting for them (ADR 0026), described from the pin to the app's current declaration.
-      const tools = manager && known ? await installedTools(i, known.mcpTools ?? []) : undefined;
+      const tools = manager && known ? await installedTools(i, known) : undefined;
       const describe = (d?: ToolPolicyDeclaration) => (d ? [d.effect, d.irreversible ? "irreversible" : "", ...(d.areas ?? []), typeof d.environment === "string" ? d.environment : d.environment ? `environment from ${d.environment.argument}` : ""].filter(Boolean).join(", ") : undefined);
-      const pending = tools?.pending.length
-        ? { digest: tools.digest, changes: tools.pending.map((p) => ({ tool: p.tool, kind: p.kind, ...(p.from ? { from: describe(p.from) } : {}), ...(p.to ? { to: describe(p.to) } : {}) })) }
+      const pending = tools
+        ? { digest: tools.digest, review: JSON.stringify(known?.mcpTools ?? [], null, 2), changes: [
+          ...(tools.route ? [{ tool: "MCP destination and agent scopes", kind: "route", ...tools.route }] : []),
+          ...tools.pending.map((p) => ({ tool: p.tool, kind: p.kind, ...(p.from ? { from: describe(p.from) } : {}), ...(p.to ? { to: describe(p.to) } : {}) }))] }
         : undefined;
       apps.push({ appId: i.appId, name: known?.name ?? i.appId, ...(pending ? { pending } : {}) });
     }
@@ -2197,8 +2410,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!options.activity) return undefined;
     const items = await readActivity(options.activity, token);
     if (!items) return undefined;
-    const names = new Map<string, string>();
-    for (const i of await listInstallations(v.db, v.org.id)) names.set(i.appId, (await findApp(v.db, i.appId))?.name ?? i.appId);
+    const names = await installedAppNames(v.db, v.org.id);
     return items.map((i) => {
       const app = sourceApp(i.source);
       return {
@@ -2292,8 +2504,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const admin = isManager(v.role);
     const members = await listMembers(db, v.org.id);
     const people = new Map(members.map((m) => [m.userId, m.name || m.email]));
-    const apps = new Map<string, string>();
-    for (const i of await listInstallations(db, v.org.id)) apps.set(i.appId, (await findApp(db, i.appId))?.name ?? i.appId);
+    const apps = await installedAppNames(db, v.org.id);
     const agents = new Map(
       (await db.findMany<{ agentId: string; name: string; status: string }>({ model: "agentPrincipal", where: [{ field: "organizationId", value: v.org.id }] }))
         .filter((a) => a.status === AGENT_STATUS.active)
@@ -2568,13 +2779,14 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (v instanceof Response) return v;
     if (!isManager(v.role)) return forbiddenPage(NOT_MANAGER);
     const before = Number(c.req.query("before"));
+    const kind = auditKind(c.req.query("kind"));
     const page = await audit.forWorkspace(v.org.id, {
+      mcpSettings: kind === "mcp",
       ...(isPersonal(v.org.metadata) ? { personalOwner: v.user.id } : {}),
       ...(Number.isSafeInteger(before) && before > 0 ? { before } : {}),
     });
     const names = new Map((await listMembers(v.db, v.org.id)).map((m) => [m.userId, m.name || m.email]));
     names.set(v.user.id, v.user.name || v.user.email);
-    const kind = auditKind(c.req.query("kind"));
     return auditPage({ org: v.org, entries: page.entries, names, ...(page.next ? { next: page.next } : {}), ...(kind ? { kind } : {}) });
   });
 
@@ -2601,8 +2813,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
 
   /** Names for the agents, people and apps a decision log row names by id. */
   async function decisionNamesFor(v: Viewer): Promise<DecisionNames> {
-    const apps = new Map<string, string>();
-    for (const i of await listInstallations(v.db, v.org.id)) apps.set(i.appId, (await findApp(v.db, i.appId))?.name ?? i.appId);
+    const apps = await installedAppNames(v.db, v.org.id);
     return {
       agents: new Map((await listOrgAgents(v.db, v.org.id)).map((a) => [a.agentId, a.name])),
       people: new Map((await listMembers(v.db, v.org.id)).map((m) => [m.userId, m.name || m.email])),
@@ -2764,7 +2975,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       actorId: v.user.id,
       organizationId: v.org.id,
       target: appId,
-      detail: { installationId: installation?.id ?? null, digest: f.digest ?? "", added: names("added"), loosened: names("loosened"), tightened: names("tightened"), removed: names("removed") },
+      detail: { installationId: installation?.id ?? null, digest: f.digest ?? "", routeChanged: approved.routeChanged, added: names("added"), loosened: names("loosened"), tightened: names("tightened"), removed: names("removed") },
     });
     return undefined;
   });

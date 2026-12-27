@@ -9,6 +9,7 @@ import { testD1 } from "./d1.js";
  */
 const TABLES = [
   "access_requests",
+  "admetos_mcp_commands",
   "answer_versions",
   "answers",
   "changesets",

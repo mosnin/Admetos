@@ -6,7 +6,7 @@
   "scripts": {
     "typecheck": "tsc -p .",
     "test": "vitest run",
-    "mcp:check": "MCP_CHECK_VERBOSE=1 vitest run test/mcp-oauth.test.ts test/mcp-clients.test.ts"
+    "mcp:check": "MCP_CHECK_VERBOSE=1 vitest run test/mcp-oauth.test.ts test/mcp-oauth-client.test.ts test/mcp-dpop.test.ts test/mcp-graph.test.ts test/mcp-clients.test.ts test/mcp-products.test.ts test/mcp-migrations.test.ts test/mcp-listings.test.ts test/mcp-discovery.test.ts test/mcp-static.test.ts test/mcp-rehearsal.test.ts test/mcp-sdk.test.ts test/mcp-app.test.ts test/mcp-access-load.test.ts"
   },
   "dependencies": {
     "@admetos/accounts": "workspace:*",
@@ -19,6 +19,11 @@
   "devDependencies": {
     "@admetos/conformance": "workspace:*",
     "@admetos/mcp-check": "workspace:*",
-    "@cloudflare/workers-types": "^5.20261203.1"
+    "@cloudflare/workers-types": "^5.20261203.1",
+    "@modelcontextprotocol/client": "2.6.0",
+    "@modelcontextprotocol/ext-apps": "1.7.5",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "miniflare": "5.20261201.0-beta",
+    "wrangler": "4.171.0"
   }
 }

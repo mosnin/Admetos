@@ -1,0 +1,13 @@
+name = "admetos-mcp-offline-admission-check"
+main = "admission.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+
+[[durable_objects.bindings]]
+name = "OPERATIONS"
+class_name = "OperationStore"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["OperationStore"]

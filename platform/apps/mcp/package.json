@@ -12,6 +12,7 @@
   "dependencies": {
     "@admetos/contracts": "workspace:*",
     "@admetos/sdk": "workspace:*",
+    "better-auth": "1.7.29",
     "jose": "^6.3.0"
   },
   "devDependencies": {
