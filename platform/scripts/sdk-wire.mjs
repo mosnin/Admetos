@@ -73,6 +73,24 @@ add("cell-layout.v1", CellLayout, "nonuniform layout", layout);
 add("cell-layout.v1", CellLayout, "past the last cell bit", { ...layout, depth: 25, splits: [] }, false);
 add("cell-layout.v1", CellLayout, "orphaned prefix", { ...layout, splits: ["01"] }, true, false);
 add("cell-layout.v1", CellLayout, "duplicate prefix", { ...layout, splits: ["0", "0"] }, true, false);
+const gate = { layout, limits: { total: 8, perWorkspace: 3, perCell: 2 } };
+const replacement = { ...gate, layout: { ...layout, revision: 9, splits: [] } };
+const group = { name: "west", copies: 2, handoff: "exclusive", before: gate, after: replacement };
+const fleet = {
+  fleetVersion: 1, appId, domain: "production", reference: "roll-09",
+  budget: { layout: replacement.layout, limits: { total: 16, perWorkspace: 6, perCell: 12 } },
+  expected: { before: 2, after: 2 }, groups: [group],
+};
+add("fleet-window.v1", contracts.FleetWindow, "rolling budget", fleet);
+add("fleet-window.v1", contracts.FleetWindow, "future fleet version", { ...fleet, fleetVersion: 2 }, false);
+add("fleet-window.v1", contracts.FleetWindow, "undeclared handoff", { ...fleet, groups: [{ ...group, handoff: "other" }] }, false);
+add("fleet-window.v1", contracts.FleetWindow, "incomplete replica inventory", { ...fleet, expected: { before: 2, after: 4 } }, true, false);
+add("fleet-window.v1", contracts.FleetWindow, "duplicated group", {
+  ...fleet, expected: { before: 4, after: 4 }, groups: [group, group],
+}, true, false);
+add("fleet-window.v1", contracts.FleetWindow, "old cut restored without a fresh revision", {
+  ...fleet, groups: [{ ...group, before: replacement, after: gate }],
+}, true, false);
 add("layout-entry.v1", LayoutEntry, "reviewed grouping", entry);
 add("layout-entry.v1", LayoutEntry, "invalid review reference", { ...entry, reference: "free text" }, false);
 add("layout-entry.v1", LayoutEntry, "entry with a missing ancestor", { ...entry, layout: { ...layout, splits: ["01"] } }, true, false);
@@ -141,6 +159,7 @@ for (const [name, value] of [
   ["argument snapshot", owner.requested],
   ["record request", request],
   ["prepared position", { protocol: "admetos.record.position.v1", ...position }],
+  ["fleet binding", { protocol: "admetos.fleet.window.v1", window: fleet }],
   ["private principal query", query],
   ["JSON scalar spelling", [null, true, false, 1e-7, 0.000001, 1.2, 1e21, 9007199254740991]],
   ["UTF-16 property order", { "\ue000": "BMP", "𐀀": "supplementary", a: { z: 1, é: 2 } }],

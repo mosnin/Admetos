@@ -17,6 +17,7 @@ Status is proposed for internal development and pilot review. No package release
 | Placement | `geometryVersion: 1` | Keep framing, accepted identity spelling, exact arithmetic, bit order, home name and full keys stable. A placement change requires a new version and an ownership migration. |
 | Load groups | `CellLayout.revision` and `LayoutEntry.entryVersion: 1` | Compare with the current head per app and domain. A reversal advances the revision. Reuse a layout shape only under a new decision. |
 | Workload evidence | `windowVersion` and `reportVersion` both 1 | Bind the complete normalized layout and interval. Require an ordered prefix cover, control totals, fixed metric order and independent peaks on the same cut. |
+| Fleet admission | `fleetVersion: 1` and `admetos.fleet.window.v1` | Bind a complete, reviewed window to one app, domain, inventory and budget. Count every simultaneous gate and confirm the intermediate state before a second stage. |
 | Physical writers | `ownerVersion`, `geometryVersion` and `splitVersion` all 1 | Bind the app, tree, owner and home prefix. A committed parent remains retired permanently. Recognize and plan the placement of every row kind before changing the storage format. |
 | Access | `snapshotVersion`, `queryVersion`, `decisionVersion` all 1 | Reject incompatible shapes. Match the installed lifetime, revision, source and freshness. Membership and token issuance have separate ordering. |
 | A committed record | `receiptVersion: 1` and the record's increasing `version` | Preserve operation scope, canonical input and receipt interpretation across upgrades and tombstones for the supported retention period. |
@@ -70,15 +71,15 @@ A tool added or removed appears in the policy results. For a shared tool, the co
 
 ## What was checked across versions
 
-The [first comparison](evidence/compatibility.json) uses the default branch at `7b600ce`, a second install of those packages and the preview trio built at `1f1aadc`. The [second](evidence/compatibility-compact.json) uses the same base and the joint planner and router built at `443e490`. The [prepared-key comparison](evidence/compatibility-position.json) applies the same controls to `444f808`. The [owner alarm comparison](evidence/compatibility-alarms.json) covers all 35 imports after adding the actor timer. The [private review comparison](evidence/compatibility-review.json) covers all 36 on `a2d10c4`. Node 22.24.0 loaded all public paths. TypeScript 5.9.3 checked the declarations with strict mode and library checking enabled. Both builds used Zod 4.6.7 and jose 6.3.0.
+The [first comparison](evidence/compatibility.json) uses the default branch at `7b600ce`, a second install of those packages and the preview trio built at `1f1aadc`. The [second](evidence/compatibility-compact.json) uses the same base and the joint planner and router built at `443e490`. The [prepared-key comparison](evidence/compatibility-position.json) applies the same controls to `444f808`. The [owner alarm comparison](evidence/compatibility-alarms.json) covers all 35 imports after adding the actor timer. The [private review comparison](evidence/compatibility-review.json) covers all 36 on `a2d10c4`. The [fleet comparison](evidence/compatibility-fleet.json) covers 37 on `7e096b7`. Node 22.24.0 loaded all public paths. TypeScript 5.9.3 checked the declarations with strict mode and library checking enabled. Both builds used Zod 4.6.7 and jose 6.3.0.
 
 | Check | Result |
 |---|---|
-| Entry points and exports | Retained 20 paths, 1,122 runtime names with matching JavaScript kinds and 1,373 declared names. The preview initially added 14 paths and 17 names on existing paths. The alarm coordinator added a fifteenth path and contract review added a sixteenth. The workload schemas brought additions on existing paths to 19, prepared keys to 22 and `AppContract` to 23. Counts include re-exports per path. |
+| Entry points and exports | Retained 20 paths, 1,122 runtime names with matching JavaScript kinds and 1,373 declared names. The preview initially added 14 paths and 17 names on existing paths. The alarm coordinator added a fifteenth path and contract review added a sixteenth. Fleet review added a seventeenth. The workload schemas brought additions on existing paths to 19, prepared keys to 22, `AppContract` to 23 and `FleetWindow` with its split bound to 25. Counts include re-exports per path. |
 | Source shape | Compared new values to prior value types and exposed types both ways. Checked ten generic types with a shared type parameter and nine generic callables. No prior top-level export had an unconstrained `any` type. |
 | Controls | Detected a removed declaration, a changed function result, a changed field type and a generic result independent of its input. Nine other comparisons failed identically with two original installs and unchanged declarations. |
 | Inspection | The only two edited declaration bodies were property order in inferred Zod enums in `CARDS_EVENT_DATA` and `DRIVE_EVENT_DATA`. Both passed the type check. |
-| Behavior | Matched all 49 original cases and the additional prepared position serialization across URN parsing, hashing, canonical JSON, manifests, event validation, trace parsing and publishing verdicts. |
+| Behavior | Matched all 49 original cases and two additional serializations for prepared positions and fleet budgets across URN parsing, hashing, canonical JSON, manifests, event validation, trace parsing and publishing verdicts. |
 
 Keep a **single installed SDK instance** for symbols, private classes and values using them. Even two copies of the same release can have distinct identities. The report lists each case and the affected direction. This check cannot prove compatibility for all generic instantiations, defaults or consumers. Test the application and heed the transport and held-operation changes above.
 
@@ -146,6 +147,7 @@ Commit references follow the development line based on `7b600ce`. A port may hav
 | `c3e59da`, `07097d8`, `338b2c3`, `444f808` | Registered receipt controls, separated position safety from evidence lifetime, measured delayed and rolling cleanup and exercised a bounded agent on an installed project. |
 | `2248084`, `298ef41`, `380b3fb`, `4fdc4f9`, `312308d` | Specified one-actor alarm coverage, tested the generated worker in Miniflare, checked safety and quiescence in TLC, interrupted a real SQLite writer and added a login expiry selector. |
 | `99363ec`, `a2d10c4` | Specified private release comparisons, checked changes outside policy pins, tested both schema directions and made invalid manifest URLs return ordinary validation failures. |
+| `2d56c60`, `fe7d182`, `4704de1`, `7e096b7` | Measured rolling limits across nonuniform cuts, derived a common intermediate grouping and required explicit retirement and confirmation between stages. |
 
 ## Graduation criteria
 

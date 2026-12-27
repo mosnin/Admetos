@@ -25,6 +25,8 @@ Run `npm run test:owners` for an on-disk example. Five notes move from one write
 
 The build writes a public discovery manifest and a **private** `field-notes/.admetos/contract.v1.json`. Retain a reviewed copy in private storage. To exercise the comparison with an intentional change, run `node checks/sdk-contract-review.mjs field-notes` from the kit root after `npm test`. It compares 2,401 pairs of record schemas and checks that an edit to agent permission, the operation key and conditional writes is visible under an unchanged policy digest. See `architecture/versions.md` for deployment and rollback checks.
 
+To check a rolling deployment, run `node checks/sdk-fleet.mjs field-notes` at the kit root. The installed SDK checks 12,500 small windows, tests both stages for 236 transition failures and measures seven examples. They range from one position to a compressed million. See `architecture/fleet.md` for the supervisor assumptions and limits.
+
 ## Start another application
 
 From `field-notes/` after the install, choose a fresh directory and a non-reserved id.

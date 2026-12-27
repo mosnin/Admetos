@@ -88,3 +88,36 @@
   <figcaption id="map-help">Select a square, move the slider or choose a category to visit a matching group. Left and right move one group, up and down move one row. Six high bits give the row and the next six give the column.</figcaption>
 </figure>
 <p class="fine">The browser combines <a href="#data~evidence/workload-ranges.json">8,192 measured child counts</a>. It can verify a proposed cut only when one more bit is enough. Otherwise it reports a lower bound. The <a href="#data~evidence/workload-joint.json">recorded review</a> used the complete home stream. Changing these inputs never changes a live layout.</p>
+<h2 id="lab--rolling" tabindex="-1">Change one fleet at a time</h2>
+<p>Two pools of 2,048 gates trade responsibility for the extra splits in the recorded example. East starts with the 1,206 splits in the left half. West starts with the other 1,199. Each local cell can take one active request. A fixed budget caps each 12-bit group at 6,144.</p>
+<label class="field">Replacement strategy
+  <select data-squircle id="roll-mode">
+    <option value="exclusive">Direct · retire each old gate before starting its replacement</option>
+    <option value="overlap">Overlap · keep every old gate live while adding the new gates</option>
+    <option value="first">Stage 1 · remove extra splits and confirm the uniform cut</option>
+    <option value="second">Stage 2 · add the new splits after confirmation</option>
+  </select>
+</label>
+<div class="fields" id="roll-controls">
+  <label><span>East updated <b id="east-count" aria-hidden="true"></b></span>
+    <input type="range" min="0" max="2048" step="1" value="2048" id="roll-east"></label>
+  <label><span>West updated <b id="west-count" aria-hidden="true"></b></span>
+    <input type="range" min="0" max="2048" step="1" value="0" id="roll-west"></label>
+</div>
+<div class="actions examples">
+  <button type="button" data-squircle data-ramp="0,0">At the start</button>
+  <button type="button" data-squircle data-ramp="2048,0">East first</button>
+  <button type="button" data-squircle data-ramp="0,2048">West first</button>
+  <button type="button" data-squircle data-ramp="2048,2048">Both updated</button>
+</div>
+<figure class="survey" id="roll-fig" data-squircle>
+  <dl class="stats">
+    <div><dt>Active gates</dt><dd id="roll-active"></dd></div>
+    <div><dt>Groups over limit</dt><dd id="roll-excess"></dd></div>
+  </dl>
+  <div id="rolling-meters"></div>
+  <figcaption>The marker is the per-group limit. Each bar shows possible simultaneous reservations in one group of that kind. Left and right count only the groups with extra splits. The other 1,691 stay uniform.</figcaption>
+  <span role="status" aria-atomic="true" id="roll-status"></span>
+  <div id="roll-summary" class="fine"></div>
+</figure>
+<p class="fine">These sliders change independent gate counts in the <a href="#data~evidence/fleet-node22.json">recorded simulation</a>. Use the fixed example to compare a particular instant to the worst permitted timing. The limits above the map affect the map only. Read <a href="#fleet">fleet budgets</a> before changing live gates.</p>

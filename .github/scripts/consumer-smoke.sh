@@ -92,11 +92,20 @@ const replay = file => {
 };
 assert.deepEqual(replay(process.argv[2]), replay(process.argv[3]));
 JS
+# Check fleet envelopes independently of machine-specific timing and memory.
+node "$guide/../../../scripts/sdk-fleet.mjs" "$work/field-notes" > "$work/fleet.json"
+node --input-type=module - "$guide/evidence/fleet-node22.json" "$work/fleet.json" <<'JS'
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const fleet = file => JSON.parse(readFileSync(file, "utf8"), (key, value) =>
+  ["node", "elapsedMs", "processMaxRssKiB"].includes(key) ? undefined : value);
+assert.deepEqual(fleet(process.argv[2]), fleet(process.argv[3]));
+JS
 # Compile the examples readers copy from the guide using only the packed declarations.
 node --input-type=module - "$guide" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-for (const [name, count] of [["quickstart", 6], ["geometry", 5], ["operations", 2], ["owners", 3]]) {
+for (const [name, count] of [["quickstart", 6], ["geometry", 5], ["fleet", 3], ["operations", 2], ["owners", 3]]) {
   const doc = readFileSync(process.argv[2] + "/" + name + ".md", "utf8");
   const examples = [...doc.matchAll(/^```ts\n([\s\S]*?)^```$/gm)];
   assert(examples.length >= count, "Missing examples in " + name);
@@ -105,6 +114,7 @@ for (const [name, count] of [["quickstart", 6], ["geometry", 5], ["operations", 
 JS
 npx --no-install tsc -p .
 node dist/geometry.js
+node dist/fleet.js
 node --input-type=module <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

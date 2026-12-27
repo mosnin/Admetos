@@ -1,5 +1,5 @@
 import type { OwnerAlarms } from "@admetos/sdk/alarms";
-import { serveApp, withEtag, type AccessRequest, type Handlers, type VerifierOptions } from "@admetos/sdk/app";
+import { serveApp, withEtag, type AccessRequest, type AdmissionPort, type Handlers, type VerifierOptions } from "@admetos/sdk/app";
 import { records, type RecordOptions } from "@admetos/sdk/records";
 import { lifecycle, type Enrollment } from "@admetos/sdk/lifecycle";
 import { webhookInbox, type InboxOptions } from "@admetos/sdk/inbox";
@@ -20,6 +20,8 @@ export function enrollMember(tx: Transaction, entry: Enrollment, displayName?: s
 
 export interface Host extends VerifierOptions {
   store: AtomicStore;
+  /** One local gate shared by every MCP request in this process. */
+  admission?: AdmissionPort;
   /** One coordinator shared by the authenticated webhook and tool handlers on this store. */
   alarms?: OwnerAlarms;
   /** Optional. Only prepared saves become eligible for explicit receipt cleanup. */

@@ -177,8 +177,7 @@
   }
   $("reset").addEventListener("click", () => { $("depth").value = "12"; vector(0); });
   all("[data-vector]").forEach((node) => node.addEventListener("click", () => vector(Number(node.dataset.vector))));
-  function bars(target, rows) {
-    const max = Math.max(...rows.map((r) => r[1]));
+  function bars(target, rows, max = Math.max(...rows.map((r) => r[1]))) {
     $(target).replaceChildren(...rows.map(([label, value, text]) => {
       const row = el("div", null, "bar-row"), track = el("span", null, "track"), fill = el("i");
       fill.style.width = (value * 100 / max) + "%";
@@ -390,6 +389,59 @@
       reference.peakPeople !== expected.peaks[0] || reference.peakActivity !== expected.peaks[1]) {
     throw Error("The joint counts differ from the installed SDK review.");
   }
+
+  // A two-pool illustration of the retained experiment. Evaluate a
+  // single snapshot on paper and compare its extrema with the SDK run.
+  const fleet = JSON.parse(assets["evidence/fleet-node22.json"]);
+  const reports = new Map(fleet.rows.map(row => [row.name, row.review.rolling]));
+  const poolSize = 2048, threshold = 6144;
+  const eastInput = $("roll-east"), westInput = $("roll-west"), strategy = $("roll-mode");
+  const uniform = 4096 - fleet.groups[0] - fleet.groups[1];
+  function snapshot(mode, east, west) {
+    const active = 4096 + (mode === "overlap" ? east + west : 0);
+    const old = k => mode === "second" ? 0 : mode === "overlap" ? poolSize : poolSize - k;
+    const fresh = k => mode === "first" ? 0 : k;
+    const values = [active + old(east) + fresh(west), active + old(west) + fresh(east), active];
+    const excess = values.reduce((sum, load, i) => sum + (load > threshold ? (fleet.groups[i] ?? uniform) : 0), 0);
+    return { active, values, excess };
+  }
+  for (const mode of ["exclusive", "overlap", "first", "second"]) {
+    const corners = [0, poolSize].flatMap(a => [0, poolSize].map(b => snapshot(mode, a, b)));
+    const expected = reports.get(mode);
+    if (Math.max(...corners.flatMap(s => s.values)) !== expected.perCell ||
+        Math.max(...corners.map(s => s.active)) * 128 !== expected.total ||
+        Math.max(...corners.map(s => s.active)) * 32 !== expected.perWorkspace ||
+        threshold !== reports.get("first").perCell ||
+        fleet.groups[0] !== reference.cut.layout.splits.filter(p => p.startsWith("0")).length ||
+        uniform !== reference.buckets[0].length) throw Error("Fleet controls disagree with the replay");
+  }
+  function rollout() {
+    const east = +eastInput.value, west = +westInput.value, mode = strategy.value;
+    const { active, values, excess } = snapshot(mode, east, west);
+    set("east-count", count(east) + " / 2,048");
+    set("west-count", count(west) + " / 2,048");
+    set("roll-active", count(active));
+    set("roll-excess", count(excess));
+    bars("rolling-meters", ["Left half", "Right half", "Uniform"].map((name, i) => [name, values[i]]), 2 * threshold);
+    all("#rolling-meters .bar-row").forEach((row, i) => {
+      row.classList.toggle("reason", values[i] > threshold);
+    });
+    const now = Math.max(...values);
+    const worst = reports.get(mode).perCell;
+    set("roll-status", "Current peak " + count(now) + " · " + count(excess) + " groups over limit");
+    $("roll-status").classList.toggle("reason", excess > 0);
+    const risk = worst > threshold
+      ? "Even a safe instant cannot clear this rollout."
+      : "This stage fits if the barrier is enforced.";
+    const other = active > 4096 ? " Total and workspace bounds also exceed their budgets." : "";
+    set("roll-summary", "Across all timings the peak can reach " + count(worst) + ". " + risk + other);
+  }
+  for (const control of [eastInput, westInput, strategy]) control.addEventListener("input", rollout);
+  all("[data-ramp]").forEach(button => button.addEventListener("click", () => {
+    [eastInput.value, westInput.value] = button.dataset.ramp.split(",");
+    rollout();
+  }));
+  rollout();
 
   // Collect public, static search terms once. Never index the form inputs.
   const sections = [];

@@ -34,6 +34,7 @@
     "./logs": "./src/logs.ts",
     "./owners": "./src/owners.ts",
     "./geometry": "./src/geometry.ts",
+    "./fleet": "./src/fleet.ts",
     "./app": "./src/app.ts",
     "./gateway": "./src/gateway.ts",
     "./storage": "./src/storage.ts",
@@ -130,6 +131,10 @@
       "./owners": {
         "types": "./dist/owners.d.ts",
         "default": "./dist/owners.js"
+      },
+      "./fleet": {
+        "types": "./dist/fleet.d.ts",
+        "default": "./dist/fleet.js"
       },
       "./geometry": {
         "types": "./dist/geometry.d.ts",

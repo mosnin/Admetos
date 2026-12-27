@@ -746,6 +746,430 @@
       }
     },
     {
+      "name": "rolling budget",
+      "schema": "fleet-window.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "fleetVersion": 1,
+        "appId": "demo",
+        "domain": "production",
+        "reference": "roll-09",
+        "budget": {
+          "layout": {
+            "geometryVersion": 1,
+            "revision": 9,
+            "depth": 1,
+            "splits": []
+          },
+          "limits": {
+            "total": 16,
+            "perWorkspace": 6,
+            "perCell": 12
+          }
+        },
+        "expected": {
+          "before": 2,
+          "after": 2
+        },
+        "groups": [
+          {
+            "name": "west",
+            "copies": 2,
+            "handoff": "exclusive",
+            "before": {
+              "layout": {
+                "geometryVersion": 1,
+                "revision": 8,
+                "depth": 1,
+                "splits": [
+                  "0",
+                  "01"
+                ]
+              },
+              "limits": {
+                "total": 8,
+                "perWorkspace": 3,
+                "perCell": 2
+              }
+            },
+            "after": {
+              "layout": {
+                "geometryVersion": 1,
+                "revision": 9,
+                "depth": 1,
+                "splits": []
+              },
+              "limits": {
+                "total": 8,
+                "perWorkspace": 3,
+                "perCell": 2
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "future fleet version",
+      "schema": "fleet-window.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "fleetVersion": 2,
+        "appId": "demo",
+        "domain": "production",
+        "reference": "roll-09",
+        "budget": {
+          "layout": {
+            "geometryVersion": 1,
+            "revision": 9,
+            "depth": 1,
+            "splits": []
+          },
+          "limits": {
+            "total": 16,
+            "perWorkspace": 6,
+            "perCell": 12
+          }
+        },
+        "expected": {
+          "before": 2,
+          "after": 2
+        },
+        "groups": [
+          {
+            "name": "west",
+            "copies": 2,
+            "handoff": "exclusive",
+            "before": {
+              "layout": {
+                "geometryVersion": 1,
+                "revision": 8,
+                "depth": 1,
+                "splits": [
+                  "0",
+                  "01"
+                ]
+              },
+              "limits": {
+                "total": 8,
+                "perWorkspace": 3,
+                "perCell": 2
+              }
+            },
+            "after": {
+              "layout": {
+                "geometryVersion": 1,
+                "revision": 9,
+                "depth": 1,
+                "splits": []
+              },
+              "limits": {
+                "total": 8,
+                "perWorkspace": 3,
+                "perCell": 2
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "undeclared handoff",
+      "schema": "fleet-window.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "fleetVersion": 1,
+        "appId": "demo",
+        "domain": "production",
+        "reference": "roll-09",
+        "budget": {
+          "layout": {
+            "geometryVersion": 1,
+            "revision": 9,
+            "depth": 1,
+            "splits": []
+          },
+          "limits": {
+            "total": 16,
+            "perWorkspace": 6,
+            "perCell": 12
+          }
+        },
+        "expected": {
+          "before": 2,
+          "after": 2
+        },
+        "groups": [
+          {
+            "name": "west",
+            "copies": 2,
+            "handoff": "other",
+            "before": {
+              "layout": {
+                "geometryVersion": 1,
+                "revision": 8,
+                "depth": 1,
+                "splits": [
+                  "0",
+                  "01"
+                ]
+              },
+              "limits": {
+                "total": 8,
+                "perWorkspace": 3,
+                "perCell": 2
+              }
+            },
+            "after": {
+              "layout": {
+                "geometryVersion": 1,
+                "revision": 9,
+                "depth": 1,
+                "splits": []
+              },
+              "limits": {
+                "total": 8,
+                "perWorkspace": 3,
+                "perCell": 2
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "incomplete replica inventory",
+      "schema": "fleet-window.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "fleetVersion": 1,
+        "appId": "demo",
+        "domain": "production",
+        "reference": "roll-09",
+        "budget": {
+          "layout": {
+            "geometryVersion": 1,
+            "revision": 9,
+            "depth": 1,
+            "splits": []
+          },
+          "limits": {
+            "total": 16,
+            "perWorkspace": 6,
+            "perCell": 12
+          }
+        },
+        "expected": {
+          "before": 2,
+          "after": 4
+        },
+        "groups": [
+          {
+            "name": "west",
+            "copies": 2,
+            "handoff": "exclusive",
+            "before": {
+              "layout": {
+                "geometryVersion": 1,
+                "revision": 8,
+                "depth": 1,
+                "splits": [
+                  "0",
+                  "01"
+                ]
+              },
+              "limits": {
+                "total": 8,
+                "perWorkspace": 3,
+                "perCell": 2
+              }
+            },
+            "after": {
+              "layout": {
+                "geometryVersion": 1,
+                "revision": 9,
+                "depth": 1,
+                "splits": []
+              },
+              "limits": {
+                "total": 8,
+                "perWorkspace": 3,
+                "perCell": 2
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "duplicated group",
+      "schema": "fleet-window.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "fleetVersion": 1,
+        "appId": "demo",
+        "domain": "production",
+        "reference": "roll-09",
+        "budget": {
+          "layout": {
+            "geometryVersion": 1,
+            "revision": 9,
+            "depth": 1,
+            "splits": []
+          },
+          "limits": {
+            "total": 16,
+            "perWorkspace": 6,
+            "perCell": 12
+          }
+        },
+        "expected": {
+          "before": 4,
+          "after": 4
+        },
+        "groups": [
+          {
+            "name": "west",
+            "copies": 2,
+            "handoff": "exclusive",
+            "before": {
+              "layout": {
+                "geometryVersion": 1,
+                "revision": 8,
+                "depth": 1,
+                "splits": [
+                  "0",
+                  "01"
+                ]
+              },
+              "limits": {
+                "total": 8,
+                "perWorkspace": 3,
+                "perCell": 2
+              }
+            },
+            "after": {
+              "layout": {
+                "geometryVersion": 1,
+                "revision": 9,
+                "depth": 1,
+                "splits": []
+              },
+              "limits": {
+                "total": 8,
+                "perWorkspace": 3,
+                "perCell": 2
+              }
+            }
+          },
+          {
+            "name": "west",
+            "copies": 2,
+            "handoff": "exclusive",
+            "before": {
+              "layout": {
+                "geometryVersion": 1,
+                "revision": 8,
+                "depth": 1,
+                "splits": [
+                  "0",
+                  "01"
+                ]
+              },
+              "limits": {
+                "total": 8,
+                "perWorkspace": 3,
+                "perCell": 2
+              }
+            },
+            "after": {
+              "layout": {
+                "geometryVersion": 1,
+                "revision": 9,
+                "depth": 1,
+                "splits": []
+              },
+              "limits": {
+                "total": 8,
+                "perWorkspace": 3,
+                "perCell": 2
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "old cut restored without a fresh revision",
+      "schema": "fleet-window.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "fleetVersion": 1,
+        "appId": "demo",
+        "domain": "production",
+        "reference": "roll-09",
+        "budget": {
+          "layout": {
+            "geometryVersion": 1,
+            "revision": 9,
+            "depth": 1,
+            "splits": []
+          },
+          "limits": {
+            "total": 16,
+            "perWorkspace": 6,
+            "perCell": 12
+          }
+        },
+        "expected": {
+          "before": 2,
+          "after": 2
+        },
+        "groups": [
+          {
+            "name": "west",
+            "copies": 2,
+            "handoff": "exclusive",
+            "before": {
+              "layout": {
+                "geometryVersion": 1,
+                "revision": 9,
+                "depth": 1,
+                "splits": []
+              },
+              "limits": {
+                "total": 8,
+                "perWorkspace": 3,
+                "perCell": 2
+              }
+            },
+            "after": {
+              "layout": {
+                "geometryVersion": 1,
+                "revision": 8,
+                "depth": 1,
+                "splits": [
+                  "0",
+                  "01"
+                ]
+              },
+              "limits": {
+                "total": 8,
+                "perWorkspace": 3,
+                "perCell": 2
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "reviewed grouping",
       "schema": "layout-entry.v1.schema.json",
       "structural": true,
@@ -1768,6 +2192,73 @@
       },
       "canonical": "{\"expectedVersion\":42,\"grant\":{\"installationId\":\"00000000-1111-4222-8333-444444444444\",\"revision\":7},\"nonce\":\"d8e90c9da01c429ebacfadd5910ab528\",\"orgId\":\"org_example1\",\"principal\":{\"id\":\"usr_0000000001\",\"kind\":\"person\"},\"protocol\":\"admetos.record.position.v1\",\"subject\":\"urn:admetos:demo:profile:1\"}",
       "digest": "sha256:aed069ead3dbfccf2ad6d313c542c06807f25cf8ebce8dd702682fca90d5c38b"
+    },
+    {
+      "name": "fleet binding",
+      "value": {
+        "protocol": "admetos.fleet.window.v1",
+        "window": {
+          "fleetVersion": 1,
+          "appId": "demo",
+          "domain": "production",
+          "reference": "roll-09",
+          "budget": {
+            "layout": {
+              "geometryVersion": 1,
+              "revision": 9,
+              "depth": 1,
+              "splits": []
+            },
+            "limits": {
+              "total": 16,
+              "perWorkspace": 6,
+              "perCell": 12
+            }
+          },
+          "expected": {
+            "before": 2,
+            "after": 2
+          },
+          "groups": [
+            {
+              "name": "west",
+              "copies": 2,
+              "handoff": "exclusive",
+              "before": {
+                "layout": {
+                  "geometryVersion": 1,
+                  "revision": 8,
+                  "depth": 1,
+                  "splits": [
+                    "0",
+                    "01"
+                  ]
+                },
+                "limits": {
+                  "total": 8,
+                  "perWorkspace": 3,
+                  "perCell": 2
+                }
+              },
+              "after": {
+                "layout": {
+                  "geometryVersion": 1,
+                  "revision": 9,
+                  "depth": 1,
+                  "splits": []
+                },
+                "limits": {
+                  "total": 8,
+                  "perWorkspace": 3,
+                  "perCell": 2
+                }
+              }
+            }
+          ]
+        }
+      },
+      "canonical": "{\"protocol\":\"admetos.fleet.window.v1\",\"window\":{\"appId\":\"demo\",\"budget\":{\"layout\":{\"depth\":1,\"geometryVersion\":1,\"revision\":9,\"splits\":[]},\"limits\":{\"perCell\":12,\"perWorkspace\":6,\"total\":16}},\"domain\":\"production\",\"expected\":{\"after\":2,\"before\":2},\"fleetVersion\":1,\"groups\":[{\"after\":{\"layout\":{\"depth\":1,\"geometryVersion\":1,\"revision\":9,\"splits\":[]},\"limits\":{\"perCell\":2,\"perWorkspace\":3,\"total\":8}},\"before\":{\"layout\":{\"depth\":1,\"geometryVersion\":1,\"revision\":8,\"splits\":[\"0\",\"01\"]},\"limits\":{\"perCell\":2,\"perWorkspace\":3,\"total\":8}},\"copies\":2,\"handoff\":\"exclusive\",\"name\":\"west\"}],\"reference\":\"roll-09\"}}",
+      "digest": "sha256:3a0996b2c2b5cfd107b5e1a2bc6ade1a2f364bdf5814da34cddf220764e9451a"
     },
     {
       "name": "private principal query",

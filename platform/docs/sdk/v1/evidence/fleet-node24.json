@@ -1,0 +1,310 @@
+{
+  "experiment": 1,
+  "node": "v24.22.3",
+  "sdk": "0.9.0",
+  "finite": {
+    "windows": 12500,
+    "comparisons": 32500,
+    "excessDuringExclusive": 236,
+    "largerMixtures": 332,
+    "overlap": 9375,
+    "hash": "d74035027e0c051832aa8ae1247ba794aad500afd6529a0267d291a88b17b219",
+    "elapsedMs": 3294.694
+  },
+  "states": [
+    {
+      "active": 3,
+      "workspaces": 1,
+      "cells": 1,
+      "revision": 1,
+      "phase": "live"
+    },
+    {
+      "active": 3,
+      "workspaces": 1,
+      "cells": 1,
+      "revision": 1,
+      "phase": "draining"
+    },
+    {
+      "active": 2,
+      "workspaces": 1,
+      "cells": 0,
+      "revision": 1,
+      "phase": "draining"
+    },
+    {
+      "active": 1,
+      "workspaces": 0,
+      "cells": 0,
+      "revision": 1,
+      "phase": "draining"
+    },
+    {
+      "active": 0,
+      "workspaces": 0,
+      "cells": 0,
+      "revision": 1,
+      "phase": "retired"
+    }
+  ],
+  "groups": [
+    1206,
+    1199
+  ],
+  "rows": [
+    {
+      "name": "single",
+      "bytes": 438,
+      "elapsedMs": 10.801,
+      "review": {
+        "kind": "fits",
+        "windowHash": "sha256:3dbb92d0156794c5a543d864c5f4a0ede419cda6ccc9d29cdf7ab3a08af63231",
+        "cells": 1,
+        "before": {
+          "total": 0,
+          "perWorkspace": 0,
+          "perCell": 0,
+          "prefix": "",
+          "excessCells": 0,
+          "exceeded": []
+        },
+        "rolling": {
+          "total": 8,
+          "perWorkspace": 3,
+          "perCell": 2,
+          "prefix": "",
+          "excessCells": 0,
+          "exceeded": []
+        },
+        "after": {
+          "total": 8,
+          "perWorkspace": 3,
+          "perCell": 2,
+          "prefix": "",
+          "excessCells": 0,
+          "exceeded": []
+        }
+      }
+    },
+    {
+      "name": "exclusive",
+      "bytes": 73043,
+      "elapsedMs": 53.478,
+      "review": {
+        "kind": "hold",
+        "windowHash": "sha256:60e31b7094633310148acaa5ef31a722b50bddbaef1e9345832f5b87d461553b",
+        "cells": 4096,
+        "before": {
+          "total": 524288,
+          "perWorkspace": 131072,
+          "perCell": 6144,
+          "prefix": "000000000000",
+          "excessCells": 0,
+          "exceeded": []
+        },
+        "rolling": {
+          "total": 524288,
+          "perWorkspace": 131072,
+          "perCell": 8192,
+          "prefix": "000000000000",
+          "excessCells": 2405,
+          "exceeded": [
+            "perCell"
+          ]
+        },
+        "after": {
+          "total": 524288,
+          "perWorkspace": 131072,
+          "perCell": 6144,
+          "prefix": "000000000000",
+          "excessCells": 0,
+          "exceeded": []
+        }
+      }
+    },
+    {
+      "name": "overlap",
+      "bytes": 73037,
+      "elapsedMs": 37.227,
+      "review": {
+        "kind": "hold",
+        "windowHash": "sha256:f63a8efa2ffeccf5d0224bf20ad71bd2b93b9ec8954ff8d44ad92651caf163d4",
+        "cells": 4096,
+        "before": {
+          "total": 524288,
+          "perWorkspace": 131072,
+          "perCell": 6144,
+          "prefix": "000000000000",
+          "excessCells": 0,
+          "exceeded": []
+        },
+        "rolling": {
+          "total": 1048576,
+          "perWorkspace": 262144,
+          "perCell": 12288,
+          "prefix": "000000000000",
+          "excessCells": 4096,
+          "exceeded": [
+            "total",
+            "perWorkspace",
+            "perCell"
+          ]
+        },
+        "after": {
+          "total": 524288,
+          "perWorkspace": 131072,
+          "perCell": 6144,
+          "prefix": "000000000000",
+          "excessCells": 0,
+          "exceeded": []
+        }
+      }
+    },
+    {
+      "name": "first",
+      "bytes": 36966,
+      "elapsedMs": 29.007,
+      "review": {
+        "kind": "fits",
+        "windowHash": "sha256:968c112966b4382256109f3ed950ae2f6e959cab5b4c4da2abec2a745241c5bd",
+        "cells": 4096,
+        "before": {
+          "total": 524288,
+          "perWorkspace": 131072,
+          "perCell": 6144,
+          "prefix": "000000000000",
+          "excessCells": 0,
+          "exceeded": []
+        },
+        "rolling": {
+          "total": 524288,
+          "perWorkspace": 131072,
+          "perCell": 6144,
+          "prefix": "000000000000",
+          "excessCells": 0,
+          "exceeded": []
+        },
+        "after": {
+          "total": 524288,
+          "perWorkspace": 131072,
+          "perCell": 4096,
+          "prefix": "000000000000",
+          "excessCells": 0,
+          "exceeded": []
+        }
+      }
+    },
+    {
+      "name": "second",
+      "bytes": 36967,
+      "elapsedMs": 22.078,
+      "review": {
+        "kind": "fits",
+        "windowHash": "sha256:365e4881809b12ec9f0994ba898fea3bd360dff5c21a2fbd2806223d25de129c",
+        "cells": 4096,
+        "before": {
+          "total": 524288,
+          "perWorkspace": 131072,
+          "perCell": 4096,
+          "prefix": "000000000000",
+          "excessCells": 0,
+          "exceeded": []
+        },
+        "rolling": {
+          "total": 524288,
+          "perWorkspace": 131072,
+          "perCell": 6144,
+          "prefix": "000000000000",
+          "excessCells": 0,
+          "exceeded": []
+        },
+        "after": {
+          "total": 524288,
+          "perWorkspace": 131072,
+          "perCell": 6144,
+          "prefix": "000000000000",
+          "excessCells": 0,
+          "exceeded": []
+        }
+      }
+    },
+    {
+      "name": "million",
+      "bytes": 667,
+      "elapsedMs": 5.902,
+      "review": {
+        "kind": "hold",
+        "windowHash": "sha256:1cd93e6d8e1a2804a7a0b210be5e75f0af052d59d46228844d816e0b33517ac1",
+        "cells": 16777216,
+        "before": {
+          "total": 1000000000000000,
+          "perWorkspace": 1000000000000000,
+          "perCell": 1000000000000000,
+          "prefix": "000000000000000000000000",
+          "excessCells": 0,
+          "exceeded": []
+        },
+        "rolling": {
+          "total": 2000000000000000,
+          "perWorkspace": 2000000000000000,
+          "perCell": 2000000000000000,
+          "prefix": "000000000000000000000000",
+          "excessCells": 16777216,
+          "exceeded": [
+            "perCell"
+          ]
+        },
+        "after": {
+          "total": 1000000000000000,
+          "perWorkspace": 1000000000000000,
+          "perCell": 1000000000000000,
+          "prefix": "000000000000000000000000",
+          "excessCells": 0,
+          "exceeded": []
+        }
+      }
+    },
+    {
+      "name": "sparse",
+      "bytes": 1247867,
+      "elapsedMs": 316.249,
+      "review": {
+        "kind": "hold",
+        "windowHash": "sha256:2948043713dffdc3ffccc4526dbe81e9581fbedc0e1b877f47dcb4c6c6d34798",
+        "cells": 65536,
+        "before": {
+          "total": 32,
+          "perWorkspace": 16,
+          "perCell": 9,
+          "prefix": "0000000000000000",
+          "excessCells": 32768,
+          "exceeded": [
+            "perCell"
+          ]
+        },
+        "rolling": {
+          "total": 32,
+          "perWorkspace": 16,
+          "perCell": 9,
+          "prefix": "0000000000000000",
+          "excessCells": 65536,
+          "exceeded": [
+            "perCell"
+          ]
+        },
+        "after": {
+          "total": 32,
+          "perWorkspace": 16,
+          "perCell": 9,
+          "prefix": "0001000000000000",
+          "excessCells": 32768,
+          "exceeded": [
+            "perCell"
+          ]
+        }
+      }
+    }
+  ],
+  "processMaxRssKiB": 216504
+}

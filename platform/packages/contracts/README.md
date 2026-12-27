@@ -21,7 +21,7 @@ Schema validation checks shape and selected semantic rules. Validate provenance,
 
 - The existing token, scope, manifest, event, actor, object, policy and delivery contracts remain shared across services. `toolAction` and `argumentsHash` derive the same action for the gateway and product.
 - `CellLayout` and `LayoutEntry` describe an immutable revision and a reviewed journal entry. `@admetos/contracts/placement` exposes small dependency-free primitives for routing. Applications can use `geometry` from `@admetos/sdk/geometry` directly.
-- `WorkloadWindow` and `WorkloadReport` describe one complete, ordered capacity review. `OwnerBinding` and `OwnerSplit` describe a physical record writer and its transition to two children.
+- `WorkloadWindow` and `WorkloadReport` describe one complete, ordered capacity review. `FleetWindow` binds a fleet budget and full replacement inventory. `OwnerBinding` and `OwnerSplit` describe a physical record writer and its transition to two children.
 - `AppContract` holds the unfiltered build declaration used by `@admetos/conformance/review`. Keep it private. Serve only the manifest for discovery.
 - `InstallationSnapshot`, `PrincipalQuery` and `PrincipalDecision` are private exchanges between authenticated product services. `GrantRevision` records the relevant access state at commit. `OperationKey` and `RecordReceipt` bind a specific local change.
 

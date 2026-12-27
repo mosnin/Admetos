@@ -69,6 +69,9 @@ export type Handlers<T extends ToolDefinitions> = {
   [K in keyof T]: (ctx: ToolContext, input: z.output<T[K]["input"]>) => Awaitable<OutputOf<T[K]> | Tagged<OutputOf<T[K]>>>;
 };
 
+/** Local controller or the fixed admission port of one inventoried fleet member. */
+export type AdmissionPort = Pick<AdmissionController, "prepare"> & { readonly appId?: string };
+
 interface ServiceOptions extends VerifierOptions {
   /**
    * Read current installation and access, including local policy, membership
@@ -76,7 +79,7 @@ interface ServiceOptions extends VerifierOptions {
    * Handshakes and discovery have no action. No result is cached here.
    */
   authorize(request: AccessRequest): Awaitable<GrantRevision | null>;
-  admission?: AdmissionController;
+  admission?: AdmissionPort;
   timeoutMs?: number;
   /** Browser origins permitted to POST directly. Defaults to none. */
   origins?: readonly string[];
@@ -156,6 +159,9 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
   if (mcp.href === discovery.href) throw new TypeError("MCP and manifest require different URLs");
   const timeout = boundedInteger(opts.timeoutMs ?? 10_000, 120_000);
   const auth = principalVerifier(manifest, opts);
+  if (opts.admission?.appId !== undefined && opts.admission.appId !== manifest.id) {
+    throw new TypeError("Admission budget belongs to another app");
+  }
   const gate = opts.admission ?? admission({ total: 64, perWorkspace: 16, perCell: 64 });
   const origins = new Set(opts.origins);
   const router = "owner" in opts ? opts.owner.bind(opts) : undefined;

@@ -44,7 +44,7 @@ try {
     }
   };
   const chapters = await page.locator("#chapters a").evaluateAll((items) => items.map((a) => a.hash.slice(1)));
-  assert.equal(chapters.length, 15);
+  assert.equal(chapters.length, 16);
   // All navigation, article cross-references and code controls must point at local resources.
   assert.deepEqual(await page.evaluate(() => {
     const problems = [];
@@ -143,6 +143,25 @@ try {
   await page.fill("#profile-cap", "125000");
   assert.match(await text("map-outcome"), /Review 8,192 groups/);
   await preset("joint");
+  assert.equal(await text("roll-active"), "4,096");
+  assert.equal(await text("roll-excess"), "1,199");
+  assert.match(await text("roll-status"), /8,192/);
+  await page.click('[data-ramp="0,2048"]');
+  assert.equal(await text("roll-excess"), "1,206");
+  await page.locator("#roll-east").press("End");
+  assert.equal(await text("roll-excess"), "0");
+  assert.match(await text("roll-summary"), /8,192/);
+  await page.selectOption("#roll-mode", "overlap");
+  assert.equal(await text("roll-active"), "8,192");
+  assert.equal(await text("roll-excess"), "4,096");
+  assert.match(await text("roll-status"), /12,288/);
+  await page.selectOption("#roll-mode", "first");
+  assert.match(await text("roll-status"), /4,096/);
+  await page.selectOption("#roll-mode", "second");
+  assert.match(await text("roll-status"), /6,144/);
+  await page.click('[data-ramp="0,0"]');
+  assert.equal(await text("roll-excess"), "0");
+  assert.match(await text("roll-status"), /4,096/);
   await page.locator("#lab-title").focus();
   await page.keyboard.press("/");
   await page.fill("#query", "openAgentTurn");
@@ -177,7 +196,7 @@ try {
   }
   assert.deepEqual(errors, []);
   assert.deepEqual(accessibility, []);
-  console.log("Verified geometry, capacity controls, joint census map, search, copying, types, downloads, history and offline isolation.");
+  console.log("Verified geometry, capacity controls, joint census map, deployment peaks, search, copying, types, downloads, history and offline isolation.");
 } finally {
   await browser.close();
 }

@@ -3,6 +3,7 @@ import { IDEMPOTENCY_META, IF_MATCH_META, RECEIPT_ID_HEADER } from "@admetos/con
 import { defineApp, routeApp, serveApp, ToolRefusal, type Handlers, type ToolContext } from "@admetos/sdk/app";
 import { appAudience } from "@admetos/sdk/auth";
 import { admission, geometry, homeName, homeOf } from "@admetos/sdk/geometry";
+import { openFleetGate, reviewFleet, type FleetWindow } from "@admetos/sdk/fleet";
 import { mockIssuer, TEST_ORG, type MockIssuer } from "../src/issuer.js";
 import { rateLimitedResponseProblems } from "../src/ratelimit.js";
 import { app, manifest, urn } from "./sdk-fixture.js";
@@ -157,4 +158,50 @@ it("returns the common overload envelope for a busy private owner and preserves 
     expect(await reply.json()).toMatchObject({ jsonrpc: "2.0", id: 17,
       error: { code: -32029, data: { error: "rate_limited", retryAfter: wait } } });
   }
+});
+
+it("keeps an aborted agent request charged until its handler settles during fleet retirement", async () => {
+  const profile = {
+    layout: { geometryVersion: 1 as const, depth: 12, splits: [], revision: 1 },
+    limits: { total: 2, perWorkspace: 2, perCell: 1 },
+  };
+  const input: FleetWindow = {
+    fleetVersion: 1, appId: "demo", domain: "production", reference: "first",
+    expected: { before: 0, after: 1 }, budget: profile,
+    groups: [{ name: "west", copies: 1, handoff: "overlap", before: null, after: profile }],
+  };
+  const gate = await openFleetGate(input, {
+    appId: "demo", domain: "production", windowHash: (await reviewFleet(input)).windowHash,
+    group: "west", side: "after", index: 0,
+  });
+  let ready!: (ctx: ToolContext) => void, release!: () => void;
+  const entered = new Promise<ToolContext>((resolve) => { ready = resolve; });
+  const done = new Promise<void>((resolve) => { release = resolve; });
+  const handlers = tools(async (ctx) => {
+    ready(ctx);
+    await done;
+    return { version: 1 };
+  });
+  expect(() => serveApp(app, { ...auth(), handlers, admission: { ...gate, appId: "other" } })).toThrow("another app");
+  const service = serveApp(app, { ...auth(), handlers, admission: gate });
+  const stop = new AbortController();
+  const first = new Request(request(), { signal: stop.signal });
+  first.headers.delete("admetos-internal-route");
+  const pending = service.fetch(first);
+  try {
+    const ctx = await Promise.race([entered, pending.then((res) => { throw Error("Unexpected reply " + res.status); })]);
+    expect(ctx.principal.kind).toBe("agent");
+    expect(ctx.route.cell.length).toBe(12);
+    stop.abort();
+    expect((await pending).status).toBe(504);
+    gate.retire();
+    expect(gate.stats()).toMatchObject({ active: 1, cells: 1, phase: "draining" });
+    expect(await rateLimitedResponseProblems(await service.fetch(request()))).toEqual([]);
+  } finally {
+    release();
+  }
+  await expect.poll(() => gate.stats().phase).toBe("retired");
+  const router = routeApp(app, { ...auth(), admission: gate, owner() { throw Error("retired"); } });
+  expect((await router.fetch(request())).status).toBe(429);
+  expect(gate.stats().active).toBe(0);
 });

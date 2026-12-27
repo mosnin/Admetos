@@ -161,6 +161,8 @@ Keep labels low in cardinality. Never attach raw subjects, tenants, credential m
 
 ## Roll out a grouping
 
+For a fleet with a shared concurrency limit, check [rolling admission](fleet.md) against an independent budget cut. Include every simultaneous gate, including draining and replacement processes. Never start a second stage based on partial adoption reports. Confirm every first-stage handoff and fence previous processes before releasing their shares. Keep this separate from moving a physical writer.
+
 When several resources limit service, run a [joint review](geometry.md) over the same immutable window with independent control totals. Treat any stale observer, missing interval or partial plan as a reason to hold. Inspect physical owner utilization and apply a safety margin to each ceiling. Track the headroom of the busiest cell per resource, even when those are different cells.
 
 1. Measure a complete time window with independent totals, one additive demand unit and explicit headroom. Identify the hottest single record and owner. Compare a static grouping with the proposed refinement over a separate window containing a burst and a quiet period.
