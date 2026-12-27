@@ -1,0 +1,77 @@
+{
+  "experiment": 1,
+  "node": "v24.22.3",
+  "grid": [
+    {
+      "n": 2,
+      "trees": 1,
+      "reviews": 45,
+      "legalSets": 75,
+      "targets": 75,
+      "breakpoints": 74,
+      "constrained": 15,
+      "zeroStepInstances": 1,
+      "checks": 103,
+      "verifiedSteps": 30
+    },
+    {
+      "n": 3,
+      "trees": 2,
+      "reviews": 270,
+      "legalSets": 635,
+      "targets": 635,
+      "breakpoints": 627,
+      "constrained": 112,
+      "zeroStepInstances": 6,
+      "checks": 984,
+      "verifiedSteps": 365
+    },
+    {
+      "n": 4,
+      "trees": 5,
+      "reviews": 2025,
+      "legalSets": 6354,
+      "targets": 6072,
+      "breakpoints": 6001,
+      "constrained": 960,
+      "zeroStepInstances": 53,
+      "checks": 9977,
+      "verifiedSteps": 4047
+    },
+    {
+      "n": 5,
+      "trees": 14,
+      "reviews": 17010,
+      "legalSets": 74620,
+      "targets": 65052,
+      "breakpoints": 64360,
+      "constrained": 8526,
+      "zeroStepInstances": 522,
+      "checks": 111710,
+      "verifiedSteps": 48042
+    },
+    {
+      "n": 6,
+      "trees": 42,
+      "reviews": 153090,
+      "legalSets": 901978,
+      "targets": 701814,
+      "breakpoints": 694668,
+      "constrained": 79800,
+      "zeroStepInstances": 5402,
+      "checks": 1236246,
+      "verifiedSteps": 548724
+    }
+  ],
+  "totals": {
+    "trees": 64,
+    "reviews": 172440,
+    "legalSets": 983662,
+    "targets": 773648,
+    "breakpoints": 765730,
+    "constrained": 89413,
+    "zeroStepInstances": 5984,
+    "checks": 1359020,
+    "verifiedSteps": 601208
+  }
+}

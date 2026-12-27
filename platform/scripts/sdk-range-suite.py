@@ -91,6 +91,14 @@ def population(project,work,scale,workers):
         if label=="growth":
             replay=run(node("growth-compare",project,folder,calculation),work/"repeated.json")
             require(replay["decisions"]==len(observed["outcomes"]["windows"]),"repeated windows")
+            price=reference("contraction")
+            captures=[]
+            for shape,options in [("balanced",[]),("chain",["--chain"])]:
+                target=work/("return-"+shape+".json")
+                run(node("range-shrink",project,folder,*options),target)
+                captures.append(target)
+            run(python("range-shrink","--inputs",folder,"--check",price,"--compare",*captures),
+                work/"return-recount.json")
 
 
 if __name__=="__main__":
