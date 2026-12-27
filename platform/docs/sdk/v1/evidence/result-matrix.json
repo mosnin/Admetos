@@ -1,0 +1,113 @@
+{
+  "experiment": 1,
+  "clients": {
+    "1.32.2": {
+      "initial": {
+        "toolBytes": 191,
+        "totalBytes": 900,
+        "outcomes": {
+          "success": "accepted",
+          "invalid": "schema_error",
+          "conflict": "schema_error",
+          "approval": "schema_error",
+          "uncertain": "schema_error",
+          "falseSuccess": "schema_error",
+          "falseApproval": "schema_error"
+        }
+      },
+      "omit": {
+        "toolBytes": 50,
+        "totalBytes": 900,
+        "outcomes": {
+          "success": "accepted",
+          "invalid": "accepted",
+          "conflict": "tool_error",
+          "approval": "tool_error",
+          "uncertain": "tool_error",
+          "falseSuccess": "accepted",
+          "falseApproval": "accepted"
+        }
+      },
+      "union": {
+        "toolBytes": 472,
+        "totalBytes": 900,
+        "outcomes": {
+          "success": "accepted",
+          "invalid": "schema_error",
+          "conflict": "tool_error",
+          "approval": "tool_error",
+          "uncertain": "tool_error",
+          "falseSuccess": "accepted",
+          "falseApproval": "accepted"
+        }
+      },
+      "metadata": {
+        "toolBytes": 191,
+        "totalBytes": 925,
+        "outcomes": {
+          "success": "accepted",
+          "invalid": "schema_error",
+          "conflict": "tool_error",
+          "approval": "tool_error",
+          "uncertain": "tool_error",
+          "falseSuccess": "schema_error",
+          "falseApproval": "schema_error"
+        }
+      }
+    },
+    "2.3.1": {
+      "initial": {
+        "toolBytes": 191,
+        "totalBytes": 900,
+        "outcomes": {
+          "success": "accepted",
+          "invalid": "schema_error",
+          "conflict": "tool_error",
+          "approval": "tool_error",
+          "uncertain": "tool_error",
+          "falseSuccess": "schema_error",
+          "falseApproval": "schema_error"
+        }
+      },
+      "omit": {
+        "toolBytes": 50,
+        "totalBytes": 900,
+        "outcomes": {
+          "success": "accepted",
+          "invalid": "accepted",
+          "conflict": "tool_error",
+          "approval": "tool_error",
+          "uncertain": "tool_error",
+          "falseSuccess": "accepted",
+          "falseApproval": "accepted"
+        }
+      },
+      "union": {
+        "toolBytes": 472,
+        "totalBytes": 900,
+        "outcomes": {
+          "success": "accepted",
+          "invalid": "schema_error",
+          "conflict": "tool_error",
+          "approval": "tool_error",
+          "uncertain": "tool_error",
+          "falseSuccess": "accepted",
+          "falseApproval": "accepted"
+        }
+      },
+      "metadata": {
+        "toolBytes": 191,
+        "totalBytes": 925,
+        "outcomes": {
+          "success": "accepted",
+          "invalid": "schema_error",
+          "conflict": "tool_error",
+          "approval": "tool_error",
+          "uncertain": "tool_error",
+          "falseSuccess": "schema_error",
+          "falseApproval": "schema_error"
+        }
+      }
+    }
+  }
+}
