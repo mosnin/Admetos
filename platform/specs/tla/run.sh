@@ -124,6 +124,21 @@ reach SdkWake SdkWake.cfg NoInterruption
 reach SdkWake SdkWake.cfg NoEarlyReturn
 reach SdkWake SdkWake.cfg NoLostResponse
 
+check SdkTransfer SdkTransfer.cfg pass
+check SdkTransfer SdkTransfer_fair.cfg pass
+check SdkTransfer SdkTransfer_cached.cfg violate:Stable
+check SdkTransfer SdkTransfer_one.cfg violate:Both
+check SdkTransfer SdkTransfer_count.cfg violate:Exact
+check SdkTransfer SdkTransfer_renew.cfg violate:Current
+check SdkTransfer SdkTransfer_parent.cfg violate:OneWriter
+check SdkTransfer SdkTransfer_early.cfg violate:OneWriter
+check SdkTransfer SdkTransfer_timeout.cfg violate:Permanent
+reach SdkTransfer SdkTransfer.cfg NoRepair
+reach SdkTransfer SdkTransfer.cfg NoEditBeforeRenewal
+reach SdkTransfer SdkTransfer.cfg NoOldReceipts
+reach SdkTransfer SdkTransfer.cfg NoPartialService
+reach SdkTransfer SdkTransfer.cfg NoRecoveredPair
+
 if [ "$failures" -gt 0 ]; then
   echo "$failures TLC check(s) did not come out as expected" >&2
   exit 1

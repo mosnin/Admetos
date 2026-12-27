@@ -1,6 +1,6 @@
 # TLA+ models
 
-Four protocols where at-least-once delivery, concurrency and reordering decide
+Six protocols where at-least-once delivery, concurrency and reordering decide
 whether the ecosystem is correct. Each one is modelled small enough for TLC to
 search every interleaving, and `run.sh` checks every model in a few minutes,
 offline once the jar is cached. CI runs it as the `models` job in
@@ -243,3 +243,43 @@ stop with both jobs outstanding. The model checks the protocol under the
 stated assumptions. It cannot establish them for a host. In particular
 platform retries can run out. See the [operations guide](../../docs/sdk/v1/operations.md)
 for repair, the executable SQLite stops and the local Workers check.
+
+## Moving a writer to two independent files
+
+Run `bash specs/tla/run.sh SdkTransfer`. A parent and two independent
+destinations make local durable decisions. Two attempts can name the same
+parent and review. Each attempt has its own pair of files. A canceled
+attempt can still have outstanding replies from either side. One product
+edit can change an image without changing its length, including between
+attempts. The model distinguishes pre-copy, partial, different and exact
+images. It treats one complete image readback as a single observation.
+A restart can forget the sender's observed receipts and both destinations'
+reads of the decision. The seals, decision and actual live writers persist.
+
+TLC explored 2,698 states. A stopped image stays stable, release requires
+both exact images for the current attempt, retirement is permanent, and
+only the pair named by that retirement can serve. A second search checked
+that both eventually serve **after retirement**, assuming weak fairness
+for reading the source and strong fairness for opening each destination.
+If a host can always fail between observing the decision and opening the
+file, the second assumption fails. No progress is promised through a
+permanent partition, no timer opens a file, and the protocol can remain
+stopped before a decision.
+
+| Deliberate change | Required counterexample |
+|---|---|
+| Accept a cached write while stopped | The stopped image changes. |
+| Retire after one promise | A destination can be missing. |
+| Accept the wrong content at the same count | A committed image differs. |
+| Commit a previous attempt under a later stop | Release names the canceled pair. |
+| Compare only the parent on activation | Old and new files can serve one side. |
+| Open a sealed destination before commitment | Cancellation can produce two writers. |
+| Reopen the source after a timeout | Retirement is reversible. |
+
+Five reachability checks require a wrong image while the other side is
+sealed, a change between attempts, old receipts at a new stop, partial
+service after commitment and recovery of both sides after losing an
+observation. The checks assume unique trusted files, durable local commits,
+truthful authenticated reads and no out-of-band mutation. The executable
+[transfer tests](../../docs/sdk/v1/transfer.md) exercise row ordering,
+binary content, page checkpoints, stop and release with the SQLite adapters.
