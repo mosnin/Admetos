@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { ApprovalHandle, OperationKey, RecordReceipt, TaintLabel, canonicalJson, parseUrn } from "@admetos/contracts";
 import { freezeJson, validateShape, type Application, type InputOf, type OutputOf, type ToolDefinitions } from "./definition.js";
+import { continuations } from "./continuations.js";
 import { personReceipts } from "./erasure.js";
 import type { Gateway, InvokeOptions, ToolOutcome } from "./gateway.js";
 import { Expected, compareReceipt, expectCommit, type CommitScope, type ReceiptComparison } from "./receipts.js";
@@ -10,7 +11,9 @@ import { AdmetosError } from "./transport.js";
 const Entry = z.strictObject({
   attemptVersion: z.literal(1), expected: Expected,
   untrusted: TaintLabel.optional(), approval: ApprovalHandle.optional(),
-});
+  /** A local continuation may have been sent. Never clear this marker. */
+  continuation: z.literal("claimed").optional(),
+}).refine((entry) => !entry.continuation || !!entry.approval);
 export type Attempt = z.infer<typeof Entry>;
 
 export interface CommitLogOptions extends Pick<CommitScope, "orgId" | "principal"> {
@@ -107,7 +110,9 @@ export function commitLog<T extends ToolDefinitions>(app: Application<T>, option
       try {
         store.transaction((tx) => {
           const held = prior(tx, subject, key);
-          if (held && canonicalJson(held.expected) === canonicalJson(expected)) tx.put(key, JSON.stringify(saved), schedule);
+          if (held && !held.approval && !held.continuation && canonicalJson(held.expected) === canonicalJson(expected)) {
+            tx.put(key, JSON.stringify(saved), schedule);
+          }
         });
       } catch {
         return { kind: "attempted", attempt, outcome: { kind: "indeterminate", reason: "unavailable", untrusted: latest } };
@@ -119,5 +124,35 @@ export function commitLog<T extends ToolDefinitions>(app: Application<T>, option
     return { kind: "attempted", attempt: saved, outcome: { ...result, value: evidence.receipt } };
   }
 
-  return { lookup, submit };
+  function claim(attempt: Attempt, operation: string): Attempt | null {
+    const { subject } = attempt.expected;
+    const key = keyOf(subject, operation);
+    return store.transaction((tx) => {
+      const current = prior(tx, subject, key);
+      // A simultaneous label change requires a fresh review as well.
+      if (!current?.approval || current.continuation || JSON.stringify(current) !== JSON.stringify(attempt)) return null;
+      const claimed = freezeJson(Entry.parse({ ...current, continuation: "claimed" }));
+      tx.put(key, JSON.stringify(claimed), schedule);
+      return claimed;
+    });
+  }
+
+  function remember(attempt: Attempt, operation: string, label: TaintLabel): Attempt {
+    const { subject } = attempt.expected;
+    const key = keyOf(subject, operation);
+    return store.transaction((tx) => {
+      const current = prior(tx, subject, key);
+      if (!current || current.approval !== attempt.approval ||
+          canonicalJson(current.expected) !== canonicalJson(attempt.expected)) {
+        // Never recreate an erased attempt, including its secondary index.
+        return freezeJson(Entry.parse({ ...attempt, untrusted: label }));
+      }
+      if (current.untrusted && Date.parse(current.untrusted.since) >= Date.parse(label.since)) return current;
+      const updated = freezeJson(Entry.parse({ ...current, untrusted: label }));
+      tx.put(key, JSON.stringify(updated), schedule);
+      return updated;
+    });
+  }
+
+  return { lookup, submit, ...continuations(app, { orgId, principal, client, lookup, claim, remember }) };
 }
