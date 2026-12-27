@@ -1,0 +1,2008 @@
+{
+  "experiment": 1,
+  "node": "v22.24.0",
+  "implementation": "56af48e75180add0f03b5ec154139a50f8ef11c2b8cbe4d6ce67790e6a9b4e6d",
+  "upgrade": false,
+  "runtime": null,
+  "sqlite": "3.54.1",
+  "rows": [
+    {
+      "kind": "broadcast",
+      "n": 0,
+      "cap": 10,
+      "offers": [
+        {
+          "sent": 0,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 0,
+          "waiting": 0,
+          "slots": [],
+          "errors": []
+        }
+      ],
+      "sent": [],
+      "metrics": {
+        "calls": 0,
+        "statements": 0,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 0,
+        "maxText": 0,
+        "read": null,
+        "written": null,
+        "sends": 0,
+        "largest": 0,
+        "bytes": 0,
+        "maxBytes": 0
+      },
+      "lengths": [],
+      "failed": 0,
+      "elapsed": 0.6240680000000793
+    },
+    {
+      "kind": "broadcast",
+      "n": 1,
+      "cap": 10,
+      "offers": [
+        {
+          "sent": 1,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 1,
+          "waiting": 0,
+          "slots": [
+            [
+              "org_trial1-0",
+              "now",
+              2000000,
+              2000000
+            ]
+          ],
+          "errors": []
+        }
+      ],
+      "sent": [
+        [
+          "org_trial1-0",
+          "now"
+        ]
+      ],
+      "metrics": {
+        "calls": 4,
+        "statements": 4,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 1,
+        "largest": 1,
+        "bytes": 98,
+        "maxBytes": 98
+      },
+      "lengths": [
+        1
+      ],
+      "failed": 0,
+      "elapsed": 1.453958000000057
+    },
+    {
+      "kind": "broadcast",
+      "n": 2,
+      "cap": 10,
+      "offers": [
+        {
+          "sent": 2,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 2,
+          "waiting": 0,
+          "slots": [
+            [
+              "org_trial2-0",
+              "now",
+              2000000,
+              2000000
+            ],
+            [
+              "org_trial2-1",
+              "now",
+              2000000,
+              2000000
+            ]
+          ],
+          "errors": []
+        }
+      ],
+      "sent": [
+        [
+          "org_trial2-0",
+          "now"
+        ],
+        [
+          "org_trial2-1",
+          "now"
+        ]
+      ],
+      "metrics": {
+        "calls": 8,
+        "statements": 8,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 2,
+        "largest": 1,
+        "bytes": 196,
+        "maxBytes": 98
+      },
+      "lengths": [
+        1,
+        1
+      ],
+      "failed": 0,
+      "elapsed": 0.8803089999998974
+    },
+    {
+      "kind": "broadcast",
+      "n": 9,
+      "cap": 10,
+      "offers": [
+        {
+          "sent": 9,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 9,
+          "waiting": 0,
+          "slots": [
+            [
+              "org_trial3-0",
+              "now",
+              2000000,
+              2000000
+            ],
+            [
+              "org_trial3-1",
+              "now",
+              2000000,
+              2000000
+            ],
+            [
+              "org_trial3-2",
+              "now",
+              2000000,
+              2000000
+            ],
+            [
+              "org_trial3-3",
+              "now",
+              2000000,
+              2000000
+            ],
+            [
+              "org_trial3-4",
+              "now",
+              2000000,
+              2000000
+            ],
+            [
+              "org_trial3-5",
+              "now",
+              2000000,
+              2000000
+            ],
+            [
+              "org_trial3-6",
+              "now",
+              2000000,
+              2000000
+            ],
+            [
+              "org_trial3-7",
+              "now",
+              2000000,
+              2000000
+            ],
+            [
+              "org_trial3-8",
+              "now",
+              2000000,
+              2000000
+            ]
+          ],
+          "errors": []
+        }
+      ],
+      "sent": [
+        [
+          "org_trial3-0",
+          "now"
+        ],
+        [
+          "org_trial3-1",
+          "now"
+        ],
+        [
+          "org_trial3-2",
+          "now"
+        ],
+        [
+          "org_trial3-3",
+          "now"
+        ],
+        [
+          "org_trial3-4",
+          "now"
+        ],
+        [
+          "org_trial3-5",
+          "now"
+        ],
+        [
+          "org_trial3-6",
+          "now"
+        ],
+        [
+          "org_trial3-7",
+          "now"
+        ],
+        [
+          "org_trial3-8",
+          "now"
+        ]
+      ],
+      "metrics": {
+        "calls": 36,
+        "statements": 36,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 9,
+        "largest": 1,
+        "bytes": 882,
+        "maxBytes": 98
+      },
+      "lengths": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "failed": 0,
+      "elapsed": 2.661799000000201
+    },
+    {
+      "kind": "broadcast",
+      "n": 10,
+      "cap": 10,
+      "offers": [
+        {
+          "sent": 10,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 10,
+          "waiting": 0,
+          "slots": [
+            [
+              "org_trial4-0",
+              "now",
+              2000000,
+              2000000
+            ],
+            [
+              "org_trial4-1",
+              "now",
+              2000000,
+              2000000
+            ],
+            [
+              "org_trial4-2",
+              "now",
+              2000000,
+              2000000
+            ],
+            [
+              "org_trial4-3",
+              "now",
+              2000000,
+              2000000
+            ],
+            [
+              "org_trial4-4",
+              "now",
+              2000000,
+              2000000
+            ],
+            [
+              "org_trial4-5",
+              "now",
+              2000000,
+              2000000
+            ],
+            [
+              "org_trial4-6",
+              "now",
+              2000000,
+              2000000
+            ],
+            [
+              "org_trial4-7",
+              "now",
+              2000000,
+              2000000
+            ],
+            [
+              "org_trial4-8",
+              "now",
+              2000000,
+              2000000
+            ],
+            [
+              "org_trial4-9",
+              "now",
+              2000000,
+              2000000
+            ]
+          ],
+          "errors": []
+        }
+      ],
+      "sent": [
+        [
+          "org_trial4-0",
+          "now"
+        ],
+        [
+          "org_trial4-1",
+          "now"
+        ],
+        [
+          "org_trial4-2",
+          "now"
+        ],
+        [
+          "org_trial4-3",
+          "now"
+        ],
+        [
+          "org_trial4-4",
+          "now"
+        ],
+        [
+          "org_trial4-5",
+          "now"
+        ],
+        [
+          "org_trial4-6",
+          "now"
+        ],
+        [
+          "org_trial4-7",
+          "now"
+        ],
+        [
+          "org_trial4-8",
+          "now"
+        ],
+        [
+          "org_trial4-9",
+          "now"
+        ]
+      ],
+      "metrics": {
+        "calls": 40,
+        "statements": 40,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 10,
+        "largest": 1,
+        "bytes": 980,
+        "maxBytes": 98
+      },
+      "lengths": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "failed": 0,
+      "elapsed": 2.147408999999925
+    },
+    {
+      "kind": "broadcast",
+      "n": 11,
+      "cap": 10,
+      "offers": [
+        {
+          "sent": 11,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 11,
+          "waiting": 0,
+          "errors": [],
+          "digest": "f16bddfcc47e710fd9d51483c10c73004c56e834f523bcf0471c436d96b76a8e"
+        }
+      ],
+      "sent": {
+        "length": 11,
+        "digest": "c18dc26acbb841de2a2047e8a2cd5bd485bdd89e9b5202a4f337457121a9ceb6"
+      },
+      "metrics": {
+        "calls": 44,
+        "statements": 44,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 11,
+        "largest": 1,
+        "bytes": 1079,
+        "maxBytes": 99
+      },
+      "lengths": {
+        "1": 11
+      },
+      "failed": 0,
+      "elapsed": 2.428474999999935
+    },
+    {
+      "kind": "broadcast",
+      "n": 32,
+      "cap": 10,
+      "offers": [
+        {
+          "sent": 32,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 32,
+          "waiting": 0,
+          "errors": [],
+          "digest": "14895c61e88cc1b66091f715c0f33ef0e1c9e487baa594458940f09344509a1f"
+        }
+      ],
+      "sent": {
+        "length": 32,
+        "digest": "745b34f5214eceba727f23e6d271d8ce14b7c619c123d916852f35c390dcc0c0"
+      },
+      "metrics": {
+        "calls": 128,
+        "statements": 128,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 32,
+        "largest": 1,
+        "bytes": 3158,
+        "maxBytes": 99
+      },
+      "lengths": {
+        "1": 32
+      },
+      "failed": 0,
+      "elapsed": 7.053312999999889
+    },
+    {
+      "kind": "broadcast",
+      "n": 48,
+      "cap": 10,
+      "offers": [
+        {
+          "sent": 48,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 48,
+          "waiting": 0,
+          "errors": [],
+          "digest": "8791de2e811c4e6e026b8598a75945432762e4d1a213f6b47b82cffdbd734b3a"
+        }
+      ],
+      "sent": {
+        "length": 48,
+        "digest": "536824e8391107d4db4a6d1d0738c62875acac5beda176adc6bc276e333db32c"
+      },
+      "metrics": {
+        "calls": 192,
+        "statements": 192,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 48,
+        "largest": 1,
+        "bytes": 4742,
+        "maxBytes": 99
+      },
+      "lengths": {
+        "1": 48
+      },
+      "failed": 0,
+      "elapsed": 11.018467999999984
+    },
+    {
+      "kind": "broadcast",
+      "n": 49,
+      "cap": 10,
+      "offers": [
+        {
+          "sent": 49,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 49,
+          "waiting": 0,
+          "errors": [],
+          "digest": "e60e1c99b880cb318601a18a55692b433e934a01b33c4abedd4d4048b69add08"
+        }
+      ],
+      "sent": {
+        "length": 49,
+        "digest": "debd144a5ec74dcb8dbeb92c0793e27911b7a76647f778986a084e82eb3efea1"
+      },
+      "metrics": {
+        "calls": 196,
+        "statements": 196,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 49,
+        "largest": 1,
+        "bytes": 4841,
+        "maxBytes": 99
+      },
+      "lengths": {
+        "1": 49
+      },
+      "failed": 0,
+      "elapsed": 17.635107999999946
+    },
+    {
+      "kind": "broadcast",
+      "n": 50,
+      "cap": 10,
+      "offers": [
+        {
+          "sent": 50,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 50,
+          "waiting": 0,
+          "errors": [],
+          "digest": "b40c39e3de381d7377f9fe3d669291ac0a04da0dfefcfb3fdd1667a7648a3d43"
+        }
+      ],
+      "sent": {
+        "length": 50,
+        "digest": "4d51fed61c7cfee22f54639eb4894584336b9519f1b7fda419d17058adc31926"
+      },
+      "metrics": {
+        "calls": 200,
+        "statements": 200,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 50,
+        "largest": 1,
+        "bytes": 4940,
+        "maxBytes": 99
+      },
+      "lengths": {
+        "1": 50
+      },
+      "failed": 0,
+      "elapsed": 13.100468999999975
+    },
+    {
+      "kind": "broadcast",
+      "n": 98,
+      "cap": 10,
+      "offers": [
+        {
+          "sent": 98,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 98,
+          "waiting": 0,
+          "errors": [],
+          "digest": "172ec7276b1a004bd0245d27dc31fc94ba155fe53a132e6e88b8c66de16afbae"
+        }
+      ],
+      "sent": {
+        "length": 98,
+        "digest": "db38731e8c4ce7466b4c41974e142a6d1c34a478d43911047f87f514bcec1d93"
+      },
+      "metrics": {
+        "calls": 392,
+        "statements": 392,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 98,
+        "largest": 1,
+        "bytes": 9888,
+        "maxBytes": 101
+      },
+      "lengths": {
+        "1": 98
+      },
+      "failed": 0,
+      "elapsed": 31.55320400000005
+    },
+    {
+      "kind": "broadcast",
+      "n": 99,
+      "cap": 10,
+      "offers": [
+        {
+          "sent": 99,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 99,
+          "waiting": 0,
+          "errors": [],
+          "digest": "dad82aba332b8d8955dc70412cc3293448ec74d68df2f71ad4d70ede8e59d5e2"
+        }
+      ],
+      "sent": {
+        "length": 99,
+        "digest": "3309d31153a3518cd67ffae06485d0c28ca144b1f6d16cdddaea47a74da2e20c"
+      },
+      "metrics": {
+        "calls": 396,
+        "statements": 396,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 99,
+        "largest": 1,
+        "bytes": 9989,
+        "maxBytes": 101
+      },
+      "lengths": {
+        "1": 99
+      },
+      "failed": 0,
+      "elapsed": 40.76842599999986
+    },
+    {
+      "kind": "broadcast",
+      "n": 100,
+      "cap": 10,
+      "offers": [
+        {
+          "sent": 100,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 100,
+          "waiting": 0,
+          "errors": [],
+          "digest": "1706321d1d307cc6e74197dd58a593ebcaf3c1783458f798e9240e224e4686ce"
+        }
+      ],
+      "sent": {
+        "length": 100,
+        "digest": "e34d5ccfee1781a9f89e02eba2ffa932735590fc95bd3dc1033ddf9cdd0e72fd"
+      },
+      "metrics": {
+        "calls": 400,
+        "statements": 400,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 100,
+        "largest": 1,
+        "bytes": 10090,
+        "maxBytes": 101
+      },
+      "lengths": {
+        "1": 100
+      },
+      "failed": 0,
+      "elapsed": 38.782632999999805
+    },
+    {
+      "kind": "broadcast",
+      "n": 101,
+      "cap": 10,
+      "offers": [
+        {
+          "sent": 101,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 101,
+          "waiting": 0,
+          "errors": [],
+          "digest": "8a3adf707c7e14da8d3b29ce8478091267b34591e1b9fdb7c1313071f184f854"
+        }
+      ],
+      "sent": {
+        "length": 101,
+        "digest": "bd0da95d5dcc9280dbf8ba7bd40a28ef49814096d107c938616a5f2b0efcfe60"
+      },
+      "metrics": {
+        "calls": 404,
+        "statements": 404,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 101,
+        "largest": 1,
+        "bytes": 10192,
+        "maxBytes": 102
+      },
+      "lengths": {
+        "1": 101
+      },
+      "failed": 0,
+      "elapsed": 38.805431
+    },
+    {
+      "kind": "broadcast",
+      "n": 256,
+      "cap": 10,
+      "offers": [
+        {
+          "sent": 256,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 256,
+          "waiting": 0,
+          "errors": [],
+          "digest": "bf9879b41ba011e6843f45349786c00906a03fc19081c51d0ee4be9a8716ae96"
+        }
+      ],
+      "sent": {
+        "length": 256,
+        "digest": "d1cd84bb3be83ceb2a6e483637a3828937c0d57117eb9faa83579486709d6e92"
+      },
+      "metrics": {
+        "calls": 1024,
+        "statements": 1024,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 256,
+        "largest": 1,
+        "bytes": 26002,
+        "maxBytes": 102
+      },
+      "lengths": {
+        "1": 256
+      },
+      "failed": 0,
+      "elapsed": 85.0106800000001
+    },
+    {
+      "kind": "broadcast",
+      "n": 1024,
+      "cap": 10,
+      "offers": [
+        {
+          "sent": 1024,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 1024,
+          "waiting": 0,
+          "errors": [],
+          "digest": "e0ccf30c87f9bfb23ab26912b8eb9f06dec10ab2e60c63ec5d56b2e1b2a3d6fd"
+        }
+      ],
+      "sent": {
+        "length": 1024,
+        "digest": "440506a48acfa9f8401003416bf410ab665e1eb7565f3d18a16ffedd23e6d10d"
+      },
+      "metrics": {
+        "calls": 4096,
+        "statements": 4096,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 1024,
+        "largest": 1,
+        "bytes": 104362,
+        "maxBytes": 103
+      },
+      "lengths": {
+        "1": 1024
+      },
+      "failed": 0,
+      "elapsed": 447.15685399999984
+    },
+    {
+      "kind": "replay",
+      "n": 1,
+      "cap": 1,
+      "offers": [
+        {
+          "sent": 1,
+          "shed": 0
+        },
+        {
+          "sent": 0,
+          "shed": 0
+        },
+        {
+          "sent": 1,
+          "shed": 0
+        },
+        {
+          "sent": 1,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 1,
+          "waiting": 0,
+          "slots": [
+            [
+              "org_trial16-0",
+              "A",
+              2000000,
+              2000000
+            ]
+          ],
+          "errors": []
+        },
+        {
+          "active": 1,
+          "waiting": 1,
+          "slots": [
+            [
+              "org_trial16-0",
+              "A",
+              2000000,
+              2000000
+            ],
+            [
+              "org_trial16-0",
+              "B",
+              2000001,
+              null
+            ]
+          ],
+          "errors": []
+        },
+        {
+          "active": 1,
+          "waiting": 1,
+          "slots": [
+            [
+              "org_trial16-0",
+              "A",
+              2000000,
+              2000002
+            ],
+            [
+              "org_trial16-0",
+              "B",
+              2000001,
+              null
+            ]
+          ],
+          "errors": []
+        },
+        {
+          "active": 1,
+          "waiting": 1,
+          "slots": [
+            [
+              "org_trial16-0",
+              "A",
+              2000000,
+              2000003
+            ],
+            [
+              "org_trial16-0",
+              "B",
+              2000001,
+              null
+            ]
+          ],
+          "errors": []
+        }
+      ],
+      "sent": [
+        [
+          "org_trial16-0",
+          "A"
+        ],
+        [
+          "org_trial16-0",
+          "A"
+        ],
+        [
+          "org_trial16-0",
+          "A"
+        ]
+      ],
+      "metrics": {
+        "calls": 12,
+        "statements": 12,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 3,
+        "largest": 1,
+        "bytes": 294,
+        "maxBytes": 98
+      },
+      "lengths": [
+        1,
+        1,
+        1
+      ],
+      "failed": 0,
+      "elapsed": 2.537917000000107
+    },
+    {
+      "kind": "competing",
+      "n": 1,
+      "cap": 1,
+      "offers": [
+        {
+          "sent": 0,
+          "shed": 0
+        },
+        {
+          "sent": 1,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 1,
+          "waiting": 0,
+          "slots": [
+            [
+              "org_trial17-0",
+              "now",
+              2000000,
+              2000000
+            ]
+          ],
+          "errors": []
+        }
+      ],
+      "sent": [
+        [
+          "org_trial17-0",
+          "now"
+        ]
+      ],
+      "metrics": {
+        "calls": 8,
+        "statements": 8,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 1,
+        "largest": 1,
+        "bytes": 100,
+        "maxBytes": 100
+      },
+      "lengths": [
+        1
+      ],
+      "failed": 0,
+      "elapsed": 1.4424709999998413
+    },
+    {
+      "kind": "last",
+      "n": 1,
+      "cap": 1,
+      "offers": [
+        {
+          "sent": 0,
+          "shed": 0
+        },
+        {
+          "sent": 0,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 0,
+          "waiting": 10001,
+          "errors": [],
+          "digest": "d9ef71e0394f46b387cad982f31615cadd64f2cde32255a726b1118bbad23cca"
+        }
+      ],
+      "sent": [],
+      "metrics": {
+        "calls": 8,
+        "statements": 8,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 0,
+        "largest": 0,
+        "bytes": 0,
+        "maxBytes": 0
+      },
+      "lengths": [],
+      "failed": 0,
+      "elapsed": 21.77177900000015
+    },
+    {
+      "kind": "full",
+      "n": 1,
+      "cap": 1,
+      "offers": [
+        {
+          "sent": 0,
+          "shed": 1
+        }
+      ],
+      "states": [
+        {
+          "active": 0,
+          "waiting": 10000,
+          "errors": [
+            [
+              "org_trial19-0",
+              "now",
+              2000000,
+              0,
+              "shed: the subscription's backlog is full",
+              null
+            ]
+          ],
+          "digest": "73838fbb862bdf4ab299037c4967152b4dcc95057d53d51e60fa454304b73663"
+        }
+      ],
+      "sent": [],
+      "metrics": {
+        "calls": 5,
+        "statements": 5,
+        "batches": 1,
+        "maxBatch": 1,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 0,
+        "largest": 0,
+        "bytes": 0,
+        "maxBytes": 0
+      },
+      "lengths": [],
+      "failed": 0,
+      "elapsed": 27.38632000000007
+    },
+    {
+      "kind": "order",
+      "n": 1,
+      "cap": 2,
+      "offers": [
+        {
+          "sent": 2,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 2,
+          "waiting": 2,
+          "slots": [
+            [
+              "org_trial20-0",
+              "D",
+              2000000,
+              2000000
+            ],
+            [
+              "org_trial20-0",
+              "A",
+              2000000,
+              2000000
+            ],
+            [
+              "org_trial20-0",
+              "C",
+              2000000,
+              null
+            ],
+            [
+              "org_trial20-0",
+              "B",
+              2000000,
+              null
+            ]
+          ],
+          "errors": []
+        },
+        {
+          "active": 2,
+          "waiting": 1,
+          "slots": [
+            [
+              "org_trial20-0",
+              "A",
+              2000000,
+              2000000
+            ],
+            [
+              "org_trial20-0",
+              "C",
+              2000000,
+              2000005
+            ],
+            [
+              "org_trial20-0",
+              "B",
+              2000000,
+              null
+            ]
+          ],
+          "errors": []
+        }
+      ],
+      "sent": [
+        [
+          "org_trial20-0",
+          "D"
+        ],
+        [
+          "org_trial20-0",
+          "A"
+        ],
+        [
+          "org_trial20-0",
+          "C"
+        ]
+      ],
+      "metrics": {
+        "calls": 18,
+        "statements": 18,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 2,
+        "largest": 2,
+        "bytes": 293,
+        "maxBytes": 195
+      },
+      "lengths": [
+        2,
+        1
+      ],
+      "failed": 0,
+      "elapsed": 2.3558170000001155
+    },
+    {
+      "kind": "many",
+      "n": 1,
+      "cap": 100,
+      "offers": [
+        {
+          "sent": 100,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 100,
+          "waiting": 0,
+          "errors": [],
+          "digest": "043d3628e8d011a21ee70d50da7c01235a6ee7dcc3a1fd67ff6137138eb4f5c9"
+        }
+      ],
+      "sent": {
+        "length": 100,
+        "digest": "45a44b756d587030b38e45304488836ee1e3218827fbf1dfe0ea1611cb1cda12"
+      },
+      "metrics": {
+        "calls": 301,
+        "statements": 301,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 1,
+        "largest": 100,
+        "bytes": 9891,
+        "maxBytes": 9891
+      },
+      "lengths": [
+        100
+      ],
+      "failed": 0,
+      "elapsed": 12.878982000000178
+    },
+    {
+      "kind": "many",
+      "n": 1,
+      "cap": 1,
+      "offers": [
+        {
+          "sent": 1,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 1,
+          "waiting": 99,
+          "errors": [],
+          "digest": "bce5424cb4710b0d1169b48075c5164a25aab2ab861b74d0846a68c59c9a0a68"
+        }
+      ],
+      "sent": [
+        [
+          "org_trial22-0",
+          "r0"
+        ]
+      ],
+      "metrics": {
+        "calls": 301,
+        "statements": 301,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 1,
+        "largest": 1,
+        "bytes": 99,
+        "maxBytes": 99
+      },
+      "lengths": [
+        1
+      ],
+      "failed": 0,
+      "elapsed": 9.438654000000042
+    },
+    {
+      "kind": "paused",
+      "n": 1,
+      "cap": 1,
+      "offers": [
+        {
+          "sent": 0,
+          "shed": 0
+        },
+        {
+          "sent": 0,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 0,
+          "waiting": 1,
+          "slots": [
+            [
+              "org_trial23-0",
+              "now",
+              2000000,
+              null
+            ]
+          ],
+          "errors": []
+        },
+        {
+          "active": 1,
+          "waiting": 0,
+          "slots": [
+            [
+              "org_trial23-0",
+              "now",
+              2000000,
+              2000002
+            ]
+          ],
+          "errors": []
+        }
+      ],
+      "sent": [
+        [
+          "org_trial23-0",
+          "now"
+        ]
+      ],
+      "metrics": {
+        "calls": 9,
+        "statements": 9,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 1,
+        "largest": 1,
+        "bytes": 100,
+        "maxBytes": 100
+      },
+      "lengths": [
+        1
+      ],
+      "failed": 0,
+      "elapsed": 1.4794029999998202
+    },
+    {
+      "kind": "completed",
+      "n": 1,
+      "cap": 1,
+      "offers": [
+        {
+          "sent": 1,
+          "shed": 0
+        },
+        {
+          "sent": 1,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 1,
+          "waiting": 0,
+          "slots": [
+            [
+              "org_trial24-0",
+              "now",
+              2000001,
+              2000001
+            ]
+          ],
+          "errors": []
+        }
+      ],
+      "sent": [
+        [
+          "org_trial24-0",
+          "now"
+        ],
+        [
+          "org_trial24-0",
+          "now"
+        ]
+      ],
+      "metrics": {
+        "calls": 9,
+        "statements": 9,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 2,
+        "largest": 1,
+        "bytes": 200,
+        "maxBytes": 100
+      },
+      "lengths": [
+        1,
+        1
+      ],
+      "failed": 0,
+      "elapsed": 0.7736449999997603
+    },
+    {
+      "kind": "decline",
+      "n": 5,
+      "cap": 10,
+      "offers": [
+        {
+          "uncertain": true
+        },
+        {
+          "sent": 5,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 0,
+          "waiting": 5,
+          "slots": [
+            [
+              "org_trial25-0",
+              "now",
+              2000000,
+              null
+            ],
+            [
+              "org_trial25-1",
+              "now",
+              2000000,
+              null
+            ],
+            [
+              "org_trial25-2",
+              "now",
+              2000000,
+              null
+            ],
+            [
+              "org_trial25-3",
+              "now",
+              2000000,
+              null
+            ],
+            [
+              "org_trial25-4",
+              "now",
+              2000000,
+              null
+            ]
+          ],
+          "errors": []
+        },
+        {
+          "active": 5,
+          "waiting": 0,
+          "slots": [
+            [
+              "org_trial25-0",
+              "now",
+              2000000,
+              2000001
+            ],
+            [
+              "org_trial25-1",
+              "now",
+              2000000,
+              2000001
+            ],
+            [
+              "org_trial25-2",
+              "now",
+              2000000,
+              2000001
+            ],
+            [
+              "org_trial25-3",
+              "now",
+              2000000,
+              2000001
+            ],
+            [
+              "org_trial25-4",
+              "now",
+              2000000,
+              2000001
+            ]
+          ],
+          "errors": []
+        }
+      ],
+      "sent": [
+        [
+          "org_trial25-0",
+          "now"
+        ],
+        [
+          "org_trial25-1",
+          "now"
+        ],
+        [
+          "org_trial25-2",
+          "now"
+        ],
+        [
+          "org_trial25-3",
+          "now"
+        ],
+        [
+          "org_trial25-4",
+          "now"
+        ]
+      ],
+      "metrics": {
+        "calls": 37,
+        "statements": 37,
+        "batches": 1,
+        "maxBatch": 1,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 6,
+        "largest": 1,
+        "bytes": 600,
+        "maxBytes": 100
+      },
+      "lengths": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "failed": 1,
+      "elapsed": 2.520832999999584
+    },
+    {
+      "kind": "ambiguous",
+      "n": 5,
+      "cap": 10,
+      "offers": [
+        {
+          "uncertain": true
+        },
+        {
+          "sent": 5,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 0,
+          "waiting": 5,
+          "slots": [
+            [
+              "org_trial26-0",
+              "now",
+              2000000,
+              null
+            ],
+            [
+              "org_trial26-1",
+              "now",
+              2000000,
+              null
+            ],
+            [
+              "org_trial26-2",
+              "now",
+              2000000,
+              null
+            ],
+            [
+              "org_trial26-3",
+              "now",
+              2000000,
+              null
+            ],
+            [
+              "org_trial26-4",
+              "now",
+              2000000,
+              null
+            ]
+          ],
+          "errors": []
+        },
+        {
+          "active": 5,
+          "waiting": 0,
+          "slots": [
+            [
+              "org_trial26-0",
+              "now",
+              2000000,
+              2000001
+            ],
+            [
+              "org_trial26-1",
+              "now",
+              2000000,
+              2000001
+            ],
+            [
+              "org_trial26-2",
+              "now",
+              2000000,
+              2000001
+            ],
+            [
+              "org_trial26-3",
+              "now",
+              2000000,
+              2000001
+            ],
+            [
+              "org_trial26-4",
+              "now",
+              2000000,
+              2000001
+            ]
+          ],
+          "errors": []
+        }
+      ],
+      "sent": [
+        [
+          "org_trial26-0",
+          "now"
+        ],
+        [
+          "org_trial26-0",
+          "now"
+        ],
+        [
+          "org_trial26-1",
+          "now"
+        ],
+        [
+          "org_trial26-2",
+          "now"
+        ],
+        [
+          "org_trial26-3",
+          "now"
+        ],
+        [
+          "org_trial26-4",
+          "now"
+        ]
+      ],
+      "metrics": {
+        "calls": 37,
+        "statements": 37,
+        "batches": 1,
+        "maxBatch": 1,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 6,
+        "largest": 1,
+        "bytes": 600,
+        "maxBytes": 100
+      },
+      "lengths": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "failed": 1,
+      "elapsed": 2.6346010000002025
+    },
+    {
+      "kind": "reclaimed",
+      "n": 2,
+      "cap": 1,
+      "offers": [
+        {
+          "uncertain": true
+        }
+      ],
+      "states": [
+        {
+          "active": 0,
+          "waiting": 2,
+          "slots": [
+            [
+              "org_trial27-0",
+              "now",
+              2000000,
+              null
+            ],
+            [
+              "org_trial27-1",
+              "now",
+              2000000,
+              null
+            ]
+          ],
+          "errors": []
+        }
+      ],
+      "sent": [
+        [
+          "org_trial27-0",
+          "now"
+        ],
+        [
+          "org_trial27-0",
+          "now"
+        ]
+      ],
+      "metrics": {
+        "calls": 10,
+        "statements": 10,
+        "batches": 1,
+        "maxBatch": 1,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 2,
+        "largest": 1,
+        "bytes": 200,
+        "maxBytes": 100
+      },
+      "lengths": [
+        1,
+        1
+      ],
+      "failed": 1,
+      "elapsed": 1.0468030000001818
+    },
+    {
+      "kind": "mixed",
+      "n": 32,
+      "cap": 1,
+      "offers": [
+        {
+          "sent": 24,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 32,
+          "waiting": 32,
+          "errors": [],
+          "digest": "467259ec6517a8b8a845940688a5370c8771b86caa49e537306423f819dbb6a2"
+        }
+      ],
+      "sent": {
+        "length": 24,
+        "digest": "8d75c09c05c41909097e7274d20d8b6514ca888eadfe0075d7d0f958baa43759"
+      },
+      "metrics": {
+        "calls": 128,
+        "statements": 128,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 24,
+        "largest": 1,
+        "bytes": 2409,
+        "maxBytes": 101
+      },
+      "lengths": {
+        "1": 24
+      },
+      "failed": 0,
+      "elapsed": 15.197131999999783
+    },
+    {
+      "kind": "mixed",
+      "n": 32,
+      "cap": 2,
+      "offers": [
+        {
+          "sent": 32,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 48,
+          "waiting": 24,
+          "errors": [],
+          "digest": "907cd1a9983327a1e3d017f24f560e6b255700058e955f64444dddaadd317c1e"
+        }
+      ],
+      "sent": {
+        "length": 32,
+        "digest": "04ea53ceb8b7f510c270513591d2808983441babe8947a676ba328fa3edd0af2"
+      },
+      "metrics": {
+        "calls": 128,
+        "statements": 128,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 24,
+        "largest": 2,
+        "bytes": 3199,
+        "maxBytes": 199
+      },
+      "lengths": {
+        "1": 16,
+        "2": 8
+      },
+      "failed": 0,
+      "elapsed": 29.702409999999873
+    },
+    {
+      "kind": "mixed",
+      "n": 32,
+      "cap": 10,
+      "offers": [
+        {
+          "sent": 48,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 128,
+          "waiting": 8,
+          "errors": [],
+          "digest": "de2f66f621cfc8bbddd49c12247c80ffb595d2c4837dc09ffc6c7e64a9467ce7"
+        }
+      ],
+      "sent": {
+        "length": 48,
+        "digest": "caa9a8d5e94f80a09b96c118fb1a53d3d95e0920c7d38b96f4b46052f8015c95"
+      },
+      "metrics": {
+        "calls": 128,
+        "statements": 128,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 24,
+        "largest": 4,
+        "bytes": 4787,
+        "maxBytes": 398
+      },
+      "lengths": {
+        "1": 16,
+        "4": 8
+      },
+      "failed": 0,
+      "elapsed": 38.7853140000002
+    },
+    {
+      "kind": "mixed",
+      "n": 32,
+      "cap": 100,
+      "offers": [
+        {
+          "sent": 48,
+          "shed": 0
+        }
+      ],
+      "states": [
+        {
+          "active": 848,
+          "waiting": 8,
+          "errors": [],
+          "digest": "614a1382c99373f8315714846e3a0fd4ea822c390915ea11935547de59677c16"
+        }
+      ],
+      "sent": {
+        "length": 48,
+        "digest": "a73cc942af93b43ca0b5db486684aead121ad1cc77a2f8361089b30497073c4b"
+      },
+      "metrics": {
+        "calls": 128,
+        "statements": 128,
+        "batches": 0,
+        "maxBatch": 0,
+        "maxBinds": 5,
+        "maxText": 522,
+        "read": null,
+        "written": null,
+        "sends": 24,
+        "largest": 4,
+        "bytes": 4787,
+        "maxBytes": 398
+      },
+      "lengths": {
+        "1": 16,
+        "4": 8
+      },
+      "failed": 0,
+      "elapsed": 37.60290299999997
+    }
+  ]
+}
