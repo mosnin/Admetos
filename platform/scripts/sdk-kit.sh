@@ -44,7 +44,7 @@ sed 's|(../sdk/v1/|(|g' docs/adr/0079-application-sdk.md > "$dest/architecture/d
 sed 's|(../../adr/0079-application-sdk.md)|(decision.md)|g' docs/sdk/v1/README.md > "$dest/architecture/README.md"
 cp scripts/verify-kit.mjs "$dest/verify.mjs"
 mkdir "$dest/checks"
-cp scripts/sdk-resident-evidence.py scripts/sdk-directory-{waves,batches}.mjs scripts/sdk-directory-evidence.py "$dest/checks/"
+cp scripts/sdk-creator-schema.py scripts/sdk-creator-check.mjs scripts/sdk-starter-move.mjs scripts/sdk-resident-evidence.py scripts/sdk-directory-{waves,batches}.mjs scripts/sdk-directory-evidence.py "$dest/checks/"
 cp scripts/sdk-locality.{mjs,py} scripts/sdk-locality-assignment.cpp scripts/sdk-locality-evidence.py "$dest/checks/"
 cp scripts/sdk-adoption.{mjs,py} scripts/sdk-interruptions.py scripts/sdk-demand*.mjs scripts/sdk-demand*.py scripts/sdk-first-read.mjs scripts/sdk-agent-read.mjs scripts/sdk-python-cross.{py,mjs} scripts/sdk-connector.{py,mjs} scripts/sdk-stdio.py scripts/sdk-local.mjs scripts/sdk-mcp-wire.mjs scripts/sdk-negotiation.mjs scripts/sdk-contract-review.mjs scripts/sdk-fleet.mjs scripts/sdk-history.mjs scripts/sdk-mcp-*.txt "$dest/checks/"
 cp scripts/sdk-range*.mjs scripts/sdk-range*.py scripts/sdk-growth*.mjs scripts/sdk-growth*.py \
@@ -66,5 +66,7 @@ for (const [name, pkg] of Object.entries(packages)) {
 JS
   )
 done
+node scripts/sdk-creator-setup.mjs "$bootstrap" "$dest"
+node "$dest/checks/sdk-creator-check.mjs"
 (cd "$dest" && node verify.mjs --record && node verify.mjs)
 printf 'Ready in %s\n' "$dest"

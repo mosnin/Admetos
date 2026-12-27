@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 const source = resolve(process.argv[2]), control = process.argv[3] === "--control";
@@ -63,15 +63,44 @@ function exercise(template) {
   const origin = "https://" + app + ".example.org:8443";
   const project = join(kit, destination);
   const args = [destination, "--template", template, "--id", app, "--origin", origin];
-  const binary = join(kit, "job-desk/node_modules/@admetos/conformance/dist/create.js");
-  run(kit, [node, binary, ...args, "--packs", "packs"]);
+  let plan;
+  if (control) {
+    const binary = join(kit, "job-desk/node_modules/@admetos/conformance/dist/create.js");
+    run(kit, [node, binary, ...args, "--packs", "packs"]);
+  } else {
+    const creator = [node, join(kit, "create.mjs"), ...args, "--json"];
+    plan = JSON.parse(run(kit, [...creator, "--dry-run"]));
+    assert(!existsSync(project));
+    assert.equal(plan.projectVersion, 1);
+    assert.equal(plan.kind, "planned");
+    assert.equal(plan.appId, app);
+    assert.equal(plan.origin, origin);
+    assert.equal(plan.template, template);
+    assert.equal(plan.mode, "portable");
+    assert.deepEqual(plan.next, [install("ci"), ["npm", "test"]]);
+    // A different absolute source and destination give the same plan.
+    const again = JSON.parse(run(other, [node, join(source, "create.mjs"), ...args, "--json", "--dry-run"]));
+    assert.deepEqual(again, plan);
+    assert(!existsSync(join(other, destination)));
+    const created = JSON.parse(run(kit, [...creator, "--expect", plan.digest]));
+    assert.deepEqual(created, { ...plan, kind: "created" });
+  }
   const entries = files(project);
+  if (plan) {
+    assert.deepEqual(plan.files, entries);
+    const inputs = ["admetos.project.v1", ...entries.map(f => [f.path, f.sha256])];
+    assert.equal(plan.digest, "sha256:" + digest(JSON.stringify(inputs)));
+  }
   run(project, install(control ? "install" : "ci"));
   const initial = smoke(project, template);
   const moved = join(other, destination);
   mkdirSync(moved);
   for (const { path } of files(project, true)) {
     cpSync(join(project, path), join(moved, path));
+  }
+  if (plan) {
+    assert.deepEqual(files(moved), entries);
+    assert(!existsSync(join(other, "packs")));
   }
   const lock = json(moved, "package-lock.json");
   assert.equal(lock.name, app);
@@ -90,11 +119,30 @@ function exercise(template) {
   run(moved, install("ci"));
   const restored = smoke(moved, template);
   assert.deepEqual(restored, initial);
-  return { ...beforeMove, moved: "identical" };
+  const installed = join(moved, "node_modules/@admetos/conformance/dist/create.js");
+  const viaPackage = JSON.parse(run(other, [node, installed, "another", ...args.slice(1),
+    "--packs", join(kit, "packs"), "--portable", "--dry-run", "--json"]));
+  assert.deepEqual(viaPackage, plan);
+  assert(!existsSync(join(other, "another")));
+  assert.deepEqual(files(moved, true), entries);
+  return { ...beforeMove, moved: "identical", restored, plan: plan.digest,
+    vendorBytes: entries.filter(file => file.path.startsWith("vendor/")).reduce((n,f)=>n+f.bytes,0) };
 }
 
 try {
-  cpSync(source, kit, {recursive: true});
+  // Copy only distributed sources. Personal projects and local builds stay put.
+  const inventory = read(source, "SHA256SUMS").toString("utf8");
+  const published = inventory.trimEnd().split("\n").map(line => {
+    assert.match(line, /^[0-9a-f]{64}  [A-Za-z0-9@_+.-]+(?:\/[A-Za-z0-9@_+.-]+)*$/);
+    const path = line.slice(66);
+    assert(path.split("/").every(part => part !== "." && part !== ".."));
+    return path;
+  });
+  for (const path of ["SHA256SUMS", ...published]) {
+    const entry = join(source, path);
+    assert(lstatSync(entry).isFile());
+    cpSync(entry, join(kit, path));
+  }
   mkdirSync(other);
   run(kit, [node, "verify.mjs"]);
   const sample = join(kit, "job-desk");
