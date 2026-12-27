@@ -8,6 +8,14 @@ const events = createRequire(new URL("../apps/events/package.json", import.meta.
 const wrangler = createRequire(events.resolve("wrangler"));
 const { Miniflare, convertV4MiniflareOptions } = wrangler("miniflare");
 const { build } = wrangler("esbuild");
+
+export function localVersions() {
+  return {
+    wrangler: wrangler("wrangler/package.json").version,
+    miniflare: wrangler("miniflare/package.json").version,
+    workerd: createRequire(wrangler.resolve("miniflare"))("workerd/package.json").version,
+  };
+}
 const migrations = JSON.parse(execFileSync("python3", ["-IBS", "-c", `
 from pathlib import Path
 import sqlite3, json

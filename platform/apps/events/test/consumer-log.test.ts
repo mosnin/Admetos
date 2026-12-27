@@ -46,6 +46,21 @@ describe("ordered sparse subscriptions", () => {
     raw.close();
   });
 
+  it("uses a direct scan if the topic migration is missing and reports other storage failures", async () => {
+    const { d1, raw, pos, add } = log();
+    add(changed);
+    add("com.admetos.tasks.task.changed");
+    add(created);
+    raw.exec("DROP INDEX pull_topic");
+    const unindexed = await logRange(d1, pos, "seq", 500);
+    expect(unindexed.sql).not.toContain("UNION ALL");
+    expect(raw.prepare(unindexed.sql).all(...unindexed.params)).toEqual([{ seq: 1 }, { seq: 3 }]);
+    expect((await pull(d1, pos, 10, pos.lease_ms, 5000)).events.map(e => e.event.type)).toEqual([changed, created]);
+    raw.exec("DROP TABLE events");
+    await expect(logRange(d1, pos, "seq", 500)).rejects.toThrow(/no such table/);
+    raw.close();
+  });
+
   it("holds a merged range to the head at which the set of types was complete", async () => {
     const { d1, raw, pos, add } = log();
     add(changed);

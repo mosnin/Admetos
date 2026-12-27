@@ -10,16 +10,34 @@ import { EventEnvelope, dataBytes, matchesFilter, mayReceiveEvent } from "../pac
 
 const { values } = parseArgs({ options: {
   worker: { type: "boolean" }, control: { type: "string" }, noIndex: { type: "boolean" }, noActive: { type: "boolean" },
-  runs: { type: "string", default: "5" },
+  runs: { type: "string", default: "5" }, guard: { type: "string", default: "required" },
 } });
 const runs = Number(values.runs);
 assert(Number.isInteger(runs) && runs > 0 && runs <= 100);
 const options = {};
+assert(["required", "catalog", "unguarded"].includes(values.guard));
 if (values.control) {
+  assert.equal(values.guard, "required");
   options.plugins = [{ name: "control", setup(build) {
     build.onLoad({ filter: /\/events\/src\/(consumers|receipts)\.ts$/ }, ({ path }) => ({
       contents: readFileSync(values.control + "/" + path.split("/").at(-1), "utf8"), loader: "ts",
     }));
+  } }];
+} else if (values.guard !== "required") {
+  // Experimental controls only. Remove the two index requirements, then
+  // optionally disable the recursive anchor when the catalog lacks it.
+  options.plugins = [{ name: "catalog-control", setup(build) {
+    build.onLoad({ filter: /\/events\/src\/consumer-log\.ts$/ }, ({ path }) => {
+      const source = readFileSync(path, "utf8");
+      const clause = " INDEXED BY pull_topic";
+      assert.equal(source.split(clause).length, 3);
+      const unguarded = source.replaceAll(clause, "");
+      if (values.guard === "unguarded") return { contents: unguarded, loader: "ts" };
+      const union = "           UNION ALL";
+      assert.equal(unguarded.split(union).length, 2);
+      const guard = "           WHERE EXISTS (SELECT 1 FROM sqlite_schema WHERE type='index' AND name='pull_topic' AND tbl_name='events')";
+      return { contents: unguarded.replace(union, guard + "\n" + union), loader: "ts" };
+    });
   } }];
 }
 const bundle = await compileEvents(`
@@ -42,7 +60,13 @@ export async function read(raw, id, max, measure = true) {
   const db = measure ? {
     prepare(sql) {
       return { bind(...values) {
-        const statement = raw.prepare(sql).bind(...values);
+        let statement;
+        try { statement = raw.prepare(sql).bind(...values); }
+        catch (error) {
+          // A missing index fails at prepare in SQLite and at execution in D1.
+          stats.calls++;
+          throw error;
+        }
         return {
           statement,
           async all() { stats.calls++; return count(await statement.all()); },
@@ -297,6 +321,7 @@ try {
       digest: createHash("sha256").update(JSON.stringify(result)).digest("hex"), ...store, ...visits, ns });
   }
   console.log(JSON.stringify({ runtime: process.version, sqlite: process.versions.sqlite, workerd: !!mf,
+    guard: values.control ? "original" : values.guard,
     control: !!values.control, topics: !values.control && !values.noIndex,
     active: !values.control && !values.noIndex && !values.noActive, allocation, report, plans: [...plans] }, null, 2));
 } catch (error) {

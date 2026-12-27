@@ -43,13 +43,16 @@ async function topics(db: D1Database, c: Position) {
   if (c.filter === "com.admetos.*" || (!cross && !c.filter.endsWith(".*"))) return null;
   const prefix = cross ? "com.admetos." : c.filter.slice(0, -1);
   // Every legal prefix ends in '.'. Its exclusive ASCII successor is '/'.
-  const { results } = await db
+  // Without this index, every successor could sort the full workspace.
+  // Require it on both seeks. Only the missing-index case can use the
+  // direct scan. A different storage failure must reach the caller.
+  const query = () => db
     .prepare(
       `SELECT type, (SELECT max(seq) FROM events WHERE orgid = ?1) AS head FROM (
          WITH RECURSIVE topics(type) AS (
-           SELECT (SELECT type FROM events WHERE orgid = ?1 AND type >= ?2 AND type < ?3 ORDER BY type LIMIT 1)
+           SELECT (SELECT type FROM events INDEXED BY pull_topic WHERE orgid = ?1 AND type >= ?2 AND type < ?3 ORDER BY type LIMIT 1)
            UNION ALL
-           SELECT (SELECT type FROM events WHERE orgid = ?1 AND type > topics.type AND type < ?3 ORDER BY type LIMIT 1)
+           SELECT (SELECT type FROM events INDEXED BY pull_topic WHERE orgid = ?1 AND type > topics.type AND type < ?3 ORDER BY type LIMIT 1)
            FROM topics WHERE type IS NOT NULL LIMIT ?4
          )
          SELECT type FROM topics
@@ -57,6 +60,14 @@ async function topics(db: D1Database, c: Position) {
     )
     .bind(c.orgid, prefix, prefix.slice(0, -1) + "/", MAX_TYPES + 1)
     .all<{ type: string | null; head: number | null }>();
+  let rows;
+  try {
+    rows = await query();
+  } catch (error) {
+    if (error instanceof Error && /no such index: pull_topic\b/i.test(error.message)) return null;
+    throw error;
+  }
+  const { results } = rows;
   if (!results.some(r => r.type === null)) return null;
   const types = results.flatMap(r => r.type && matchesFilter(c.filter, r.type) ? [r.type] : []);
   if (types.length > MAX_BRANCHES) return null;

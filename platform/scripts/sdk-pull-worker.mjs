@@ -7,7 +7,7 @@ import { parseArgs } from "node:util";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { compileEvents, eventOptions, localEvents, migrate, migrations } from "./sdk-worker-sql.mjs";
+import { compileEvents, eventOptions, localEvents, localVersions, migrate, migrations } from "./sdk-worker-sql.mjs";
 
 const { values: { control }, positionals } = parseArgs({ allowPositionals: true, options: { control: { type: "string" } } });
 assert.equal(positionals.length, 1, "Supply an installed SDK example directory");
@@ -176,7 +176,7 @@ try {
   await assert.rejects(client.remove(), { status: 404 });
   assert.deepEqual((await registry.inspect(name)).binding, replacement.binding);
   console.log(JSON.stringify({
-    workerd: true, mixedUpgrade: !!old, events: 105, racedPulls: attempts.length,
+    versions: localVersions(), workerd: true, mixedUpgrade: !!old, events: 105, racedPulls: attempts.length,
     coalescedReceipts: 102, deadLettersReplayed: marked.length, audits: audit.results.length, pending: 0,
   }));
 } finally {
