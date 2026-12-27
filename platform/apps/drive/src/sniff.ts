@@ -32,7 +32,7 @@ function ascii(head: Uint8Array, from: number, to: number): string {
 function isUtf8(head: Uint8Array): boolean {
   try {
     // A multi-byte character cut at the end of the head is not a reason to call it binary.
-    new TextDecoder("utf-8", { fatal: true }).decode(head.subarray(0, Math.max(0, head.length - 3)));
+    new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(head.subarray(0, Math.max(0, head.length - 3)));
     // Control bytes other than tab, newline, form feed and carriage return mean binary.
     return !head.subarray(0, 512).some((b) => (b < 0x20 && b !== 0x09 && b !== 0x0a && b !== 0x0c && b !== 0x0d) || b === 0x7f);
   } catch {
