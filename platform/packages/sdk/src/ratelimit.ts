@@ -10,7 +10,7 @@
  *   limits are decided atomically.
  *
  * Each limit is a token bucket (GCRA): `max` requests at once, refilled at
- * `max` per `windowSeconds`. One number per key, no window edge to time.
+ * `max` per `windowSeconds`. One deadline per key, no window edge to time.
  *
  * The shape of a limit is Accounts' (`apps/accounts/src/limits.ts`):
  * `{ key, max, windowSeconds }`, keys naming what they count and never a
@@ -19,6 +19,8 @@
  * Whether a caller fails open or closed when the limiter itself fails is the
  * caller's decision, per limit: `take` rejects, it never guesses.
  */
+
+import { CounterIndex, earlier, type Clock } from "./counter-index.js";
 
 export interface Limit {
   key: string;
@@ -58,45 +60,92 @@ function validLimit(l: unknown): l is Limit {
   );
 }
 
-/** Whether `limits` is something a limiter accepts: 1 to 8 limits, each with a key and positive integers. */
+/** One to eight valid rules. A repeated name must describe the same rule. */
 export function validLimits(limits: unknown): limits is Limit[] {
-  return Array.isArray(limits) && limits.length >= 1 && limits.length <= MAX_LIMITS && limits.every(validLimit);
+  if (!Array.isArray(limits) || limits.length < 1 || limits.length > MAX_LIMITS) return false;
+  for (let i = 0; i < limits.length; i++) {
+    const rule = limits[i];
+    if (!validLimit(rule)) return false;
+    for (let j = 0; j < i; j++) {
+      const prior = limits[j] as Limit;
+      if (prior.key === rule.key && (prior.max !== rule.max || prior.windowSeconds !== rule.windowSeconds))
+        return false;
+    }
+  }
+  return true;
+}
+
+function millis(now: number): number {
+  // Leave room for differences between clocks and one full window.
+  if (!Number.isFinite(now) || Math.abs(now) > 2 ** 52 - 86_400_000) throw new RangeError("invalid counter time");
+  return Math.floor(now);
+}
+
+/** Add one interval to max(now, old deadline) without adding a fraction to a large epoch. */
+function arrive(prior: Clock | undefined, now: number, window: number, rate: number): Clock {
+  const active = prior && prior.ready > now ? prior : undefined;
+  // Rebase an outstanding fraction conservatively if a policy changes.
+  const spare = !active ? 0 : active.rate === rate ? active.spare : Math.floor((active.spare * rate) / active.rate);
+  const due = window - spare;
+  const step = Math.ceil(due / rate);
+  return { ready: (active?.ready ?? now) + step, spare: step * rate - due, rate };
 }
 
 /**
- * Token buckets in memory, keyed by limit key. The algorithm both adapters
- * run. Each key holds its theoretical arrival time (GCRA): a request fits
- * when the time it would push that to is no more than one window ahead.
+ * In-memory token buckets (GCRA) shared by both adapters. A request must
+ * fit every named bucket and the table. A busy key is never evicted to
+ * make room. If space binds, the first cold key names the refusal. Inputs
+ * use milliseconds, rounded down. Retry delays assume no intervening calls.
  */
 export class TokenBuckets {
-  private readonly tat = new Map<string, number>();
+  private readonly tat = new CounterIndex();
 
-  constructor(private readonly maxKeys = 50_000) {}
+  constructor(private readonly maxKeys = 50_000) {
+    if (!Number.isSafeInteger(maxKeys) || maxKeys < 1) throw new RangeError("invalid counter capacity");
+  }
 
   take(limits: readonly Limit[], now: number): RateDecision {
-    const next: [string, number][] = [];
-    let refused: { key: string; waitMs: number } | undefined;
-    for (const l of limits) {
-      const windowMs = l.windowSeconds * 1000;
-      const interval = windowMs / l.max;
-      const after = Math.max(this.tat.get(l.key) ?? now, now) + interval;
-      const waitMs = after - windowMs - now;
-      if (waitMs > 0) {
-        // The longest wait wins: the caller must wait for every limit.
-        if (!refused || waitMs > refused.waitMs) refused = { key: l.key, waitMs };
-      } else next.push([l.key, after]);
+    if (!validLimits(limits)) throw new Error("invalid limits");
+    now = millis(now);
+    const next = new Map<string, Clock>();
+    let firstCold: string | undefined;
+    let added = 0,
+      key = "";
+    let until: Clock = { ready: now, spare: 0, rate: 1 };
+    for (const rule of limits) {
+      if (next.has(rule.key)) continue;
+      const prior = this.tat.get(rule.key);
+      if (!prior || prior.ready <= now) firstCold ??= rule.key;
+      if (!prior) added++;
+      const window = rule.windowSeconds * 1000;
+      const clock = arrive(prior, now, window, rule.max);
+      next.set(rule.key, clock);
+      const fits = { ready: clock.ready - window, spare: clock.spare, rate: clock.rate };
+      if (earlier(until, fits)) {
+        until = fits;
+        key = rule.key;
+      }
     }
-    if (refused) return { ok: false, key: refused.key, retryAfterSeconds: Math.max(1, Math.ceil(refused.waitMs / 1000)) };
-    if (this.tat.size + next.length > this.maxKeys) this.sweep(now);
-    for (const [key, at] of next) this.tat.set(key, at);
+    if (next.size > this.maxKeys) throw new RangeError("limits exceed counter capacity");
+    const needed = this.tat.size + added - this.maxKeys;
+    const reuse = needed > 0 ? this.tat.firstOutside(next, needed) : undefined;
+    if (reuse && earlier(until, reuse[needed - 1]!)) {
+      until = reuse[needed - 1]!;
+      key = firstCold!;
+    }
+    if (until.ready > now) return { ok: false, key, retryAfterSeconds: Math.ceil((until.ready - now) / 1000) };
+
+    // Commit only after the whole decision. A normal take never has to
+    // scan a table of unrelated keys, even if every deadline is equal.
+    if (reuse) for (const entry of reuse) this.tat.forget(entry);
+    for (const [name, clock] of next) this.tat.advance(name, clock);
+    if (reuse) this.tat.expire(now, MAX_LIMITS - needed);
     return { ok: true };
   }
 
-  /** Forget keys whose bucket is full again: they hold nothing a fresh key would not. */
+  /** Explicit maintenance may clear all idle keys. Live keys always keep their place. */
   sweep(now: number): void {
-    for (const [key, at] of this.tat) if (at <= now) this.tat.delete(key);
-    // Still over (every key busy): drop the oldest, so memory stays bounded. Their callers start afresh.
-    while (this.tat.size >= this.maxKeys) this.tat.delete(this.tat.keys().next().value!);
+    this.tat.expire(millis(now));
   }
 
   get size(): number {
@@ -110,7 +159,6 @@ export function memoryLimiter(opts: { now?: () => number; maxKeys?: number } = {
   const now = opts.now ?? Date.now;
   return {
     async take(_scope, limits) {
-      if (!validLimits(limits)) throw new Error("invalid limits");
       return buckets.take(limits, now());
     },
   };
