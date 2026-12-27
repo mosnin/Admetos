@@ -1,0 +1,40 @@
+{
+  "experiment": 1,
+  "node": "v22.24.0",
+  "platform": "linux",
+  "installedSample": true,
+  "rows": [
+    {
+      "template": "read",
+      "app": "weather-status",
+      "generated": 8,
+      "bytes": 17433,
+      "original": {
+        "manifest": "510458762ebbfbbcce5f88547a278f07dc46f595ed33cce16c5f65db6bb60f70",
+        "contract": "6ed6f80388c14a5228c5b81fd53b4cf3ff6988b9297bbbd9d23b1d92bfb1adf3",
+        "tools": [
+          "status"
+        ]
+      },
+      "dependencies": 6,
+      "moved": "missing relative packages"
+    },
+    {
+      "template": "notes",
+      "app": "team-log",
+      "generated": 25,
+      "bytes": 121549,
+      "original": {
+        "manifest": "ea3336ee66fe199dd670755e0e3093294f4d2491bdab3d87fa625b3aaff296c5",
+        "contract": "f50d48d4247fbed0bc9e9b1b79e2b21048a0d85c9bc89bbab3cab3e06dc4e9d2",
+        "tools": [
+          "get",
+          "receipt",
+          "save"
+        ]
+      },
+      "dependencies": 6,
+      "moved": "missing relative packages"
+    }
+  ]
+}
