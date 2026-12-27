@@ -1,0 +1,342 @@
+{
+  "format": 1,
+  "runtime": "v22.24.0",
+  "units": "ms",
+  "runs": [
+    {
+      "shape": "one",
+      "jobs": 1,
+      "burst": 1,
+      "finish": 0,
+      "totalTime": 0,
+      "guard": null,
+      "pairs": 1,
+      "keys": 2
+    },
+    {
+      "shape": "one",
+      "jobs": 300,
+      "burst": 300,
+      "finish": 0,
+      "totalTime": 0,
+      "guard": null,
+      "pairs": 1,
+      "keys": 2
+    },
+    {
+      "shape": "one",
+      "jobs": 301,
+      "burst": 300,
+      "finish": 200,
+      "totalTime": 200,
+      "guard": {
+        "at": 199,
+        "ok": false,
+        "key": "app.0",
+        "retryAfterSeconds": 1
+      },
+      "pairs": 1,
+      "keys": 2
+    },
+    {
+      "shape": "one",
+      "jobs": 600,
+      "burst": 300,
+      "finish": 60000,
+      "totalTime": 9030000,
+      "guard": {
+        "at": 199,
+        "ok": false,
+        "key": "app.0",
+        "retryAfterSeconds": 1
+      },
+      "pairs": 1,
+      "keys": 2
+    },
+    {
+      "shape": "one",
+      "jobs": 601,
+      "burst": 300,
+      "finish": 60200,
+      "totalTime": 9090200,
+      "guard": {
+        "at": 199,
+        "ok": false,
+        "key": "app.0",
+        "retryAfterSeconds": 1
+      },
+      "pairs": 1,
+      "keys": 2
+    },
+    {
+      "shape": "one",
+      "jobs": 4096,
+      "burst": 300,
+      "finish": 759200,
+      "totalTime": 1441341200,
+      "guard": {
+        "at": 199,
+        "ok": false,
+        "key": "app.0",
+        "retryAfterSeconds": 1
+      },
+      "pairs": 1,
+      "keys": 2
+    },
+    {
+      "shape": "one",
+      "jobs": 1000000,
+      "burst": 300,
+      "finish": 199940000,
+      "totalTime": 99940108970000,
+      "guard": {
+        "at": 199,
+        "ok": false,
+        "key": "app.0",
+        "retryAfterSeconds": 1
+      },
+      "pairs": 1,
+      "keys": 2
+    },
+    {
+      "shape": "spread",
+      "jobs": 1,
+      "burst": 1,
+      "finish": 0,
+      "totalTime": 0,
+      "guard": null,
+      "pairs": 1,
+      "keys": 2
+    },
+    {
+      "shape": "spread",
+      "jobs": 300,
+      "burst": 300,
+      "finish": 0,
+      "totalTime": 0,
+      "guard": null,
+      "pairs": 300,
+      "keys": 600
+    },
+    {
+      "shape": "spread",
+      "jobs": 301,
+      "burst": 301,
+      "finish": 0,
+      "totalTime": 0,
+      "guard": null,
+      "pairs": 301,
+      "keys": 602
+    },
+    {
+      "shape": "spread",
+      "jobs": 600,
+      "burst": 600,
+      "finish": 0,
+      "totalTime": 0,
+      "guard": null,
+      "pairs": 600,
+      "keys": 1200
+    },
+    {
+      "shape": "spread",
+      "jobs": 601,
+      "burst": 601,
+      "finish": 0,
+      "totalTime": 0,
+      "guard": null,
+      "pairs": 601,
+      "keys": 1202
+    },
+    {
+      "shape": "spread",
+      "jobs": 4096,
+      "burst": 4096,
+      "finish": 0,
+      "totalTime": 0,
+      "guard": null,
+      "pairs": 4096,
+      "keys": 8192
+    },
+    {
+      "shape": "spread",
+      "jobs": 1000000,
+      "burst": 1000000,
+      "finish": 0,
+      "totalTime": 0,
+      "guard": null,
+      "pairs": 32768,
+      "keys": 36864
+    },
+    {
+      "shape": "skew",
+      "jobs": 1,
+      "burst": 1,
+      "finish": 0,
+      "totalTime": 0,
+      "guard": null,
+      "pairs": 1,
+      "keys": 2
+    },
+    {
+      "shape": "skew",
+      "jobs": 300,
+      "burst": 300,
+      "finish": 0,
+      "totalTime": 0,
+      "guard": null,
+      "pairs": 151,
+      "keys": 302
+    },
+    {
+      "shape": "skew",
+      "jobs": 301,
+      "burst": 301,
+      "finish": 0,
+      "totalTime": 0,
+      "guard": null,
+      "pairs": 151,
+      "keys": 302
+    },
+    {
+      "shape": "skew",
+      "jobs": 600,
+      "burst": 600,
+      "finish": 0,
+      "totalTime": 0,
+      "guard": null,
+      "pairs": 301,
+      "keys": 602
+    },
+    {
+      "shape": "skew",
+      "jobs": 601,
+      "burst": 600,
+      "finish": 200,
+      "totalTime": 200,
+      "guard": {
+        "at": 199,
+        "ok": false,
+        "key": "app.0",
+        "retryAfterSeconds": 1
+      },
+      "pairs": 301,
+      "keys": 602
+    },
+    {
+      "shape": "skew",
+      "jobs": 4096,
+      "burst": 2348,
+      "finish": 349600,
+      "totalTime": 305725200,
+      "guard": {
+        "at": 199,
+        "ok": false,
+        "key": "app.0",
+        "retryAfterSeconds": 1
+      },
+      "pairs": 2049,
+      "keys": 4098
+    },
+    {
+      "shape": "skew",
+      "jobs": 1000000,
+      "burst": 500300,
+      "finish": 99940000,
+      "totalTime": 24970058970000,
+      "guard": {
+        "at": 199,
+        "ok": false,
+        "key": "app.0",
+        "retryAfterSeconds": 1
+      },
+      "pairs": 32761,
+      "keys": 36857
+    },
+    {
+      "shape": "shared",
+      "jobs": 1,
+      "burst": 1,
+      "finish": 0,
+      "totalTime": 0,
+      "guard": null,
+      "pairs": 1,
+      "keys": 2
+    },
+    {
+      "shape": "shared",
+      "jobs": 300,
+      "burst": 300,
+      "finish": 0,
+      "totalTime": 0,
+      "guard": null,
+      "pairs": 8,
+      "keys": 9
+    },
+    {
+      "shape": "shared",
+      "jobs": 301,
+      "burst": 301,
+      "finish": 0,
+      "totalTime": 0,
+      "guard": null,
+      "pairs": 8,
+      "keys": 9
+    },
+    {
+      "shape": "shared",
+      "jobs": 600,
+      "burst": 600,
+      "finish": 0,
+      "totalTime": 0,
+      "guard": null,
+      "pairs": 8,
+      "keys": 9
+    },
+    {
+      "shape": "shared",
+      "jobs": 601,
+      "burst": 600,
+      "finish": 100,
+      "totalTime": 100,
+      "guard": {
+        "at": 99,
+        "ok": false,
+        "key": "org.0",
+        "retryAfterSeconds": 1
+      },
+      "pairs": 8,
+      "keys": 9
+    },
+    {
+      "shape": "shared",
+      "jobs": 4096,
+      "burst": 600,
+      "finish": 349600,
+      "totalTime": 611275600,
+      "guard": {
+        "at": 99,
+        "ok": false,
+        "key": "org.0",
+        "retryAfterSeconds": 1
+      },
+      "pairs": 8,
+      "keys": 9
+    },
+    {
+      "shape": "shared",
+      "jobs": 1000000,
+      "burst": 600,
+      "finish": 99940000,
+      "totalTime": 49940067970000,
+      "guard": {
+        "at": 99,
+        "ok": false,
+        "key": "org.0",
+        "retryAfterSeconds": 1
+      },
+      "pairs": 8,
+      "keys": 9
+    }
+  ]
+}

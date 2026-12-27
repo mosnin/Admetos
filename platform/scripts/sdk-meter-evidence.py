@@ -77,6 +77,38 @@ def check_source(s):
     }, "schema inputs")
 
 
+def quota(path):
+    """Derive the saturated bucket's lower bound without replaying the JS scheduler.
+
+    For the four families at these sizes only one bucket binds after the
+    initial burst. A feasible schedule with exactly this sum of waiting
+    times also attains the last-admission bound.
+    """
+    data = json.loads(path.read_text())
+    require(data["format"] == 1 and data["units"] == "ms", "admission format")
+    rows = []
+    for shape in (*LAYOUTS, "shared"):
+        for n in (1,300,301,600,601,4096,1_000_000):
+            if shape == "shared":
+                workspaces, pairs, peak, principal = 1, min(8,n), n, ceildiv(n,8)
+            else:
+                workspaces, pairs, peak, principal, _ = population(shape,n)
+            tail_app = max(0,principal-300)
+            tail_org = max(0,peak-600)
+            end = max(tail_app*200,tail_org*100)
+            if tail_org*100 > tail_app*200:
+                tail, step, key = tail_org, 100, "org.0"
+            else:
+                tail, step, key = tail_app, 200, "app.0"
+            guard = dict(at=step-1,ok=False,key=key,retryAfterSeconds=1) if end else None
+            rows.append(dict(shape=shape,jobs=n,burst=n-tail,finish=end,totalTime=step*tail*(tail+1)//2,
+                             guard=guard,pairs=pairs,keys=pairs+workspaces))
+    require(data["runs"] == rows, ("full buckets",path.name))
+    return dict(runtime=data["runtime"], runs=len(rows), admitted=sum(x["jobs"] for x in rows),
+                earlyRefusals=sum(x["guard"] is not None for x in rows),
+                millionMs={x["shape"]: x["finish"] for x in rows if x["jobs"] == 1000000})
+
+
 def review(path=BASE/"meter-sql.json"):
     data = json.loads(path.read_text())
     check_source(data["source"])
@@ -120,12 +152,17 @@ def review(path=BASE/"meter-sql.json"):
             indexes[table] = depth
         if n == SIZES[-1]:
             result[shape] = dict(wallets=orgs, pairs=pairs, busiestOrg=peak, busiestAppInOrg=subject,
-                                 ledgerPages=pages, ledgerReadWindows=ceildiv(pages,300), indexLevels=indexes,
-                                 databaseBytes=r["bytes"], observationWindows=max(ceildiv(subject,300),ceildiv(peak,600)))
+                                 ledgerPages=pages, ledgerQuotaUnits=ceildiv(pages,300), indexLevels=indexes,
+                                 databaseBytes=r["bytes"], observationQuotaUnits=max(ceildiv(subject,300),ceildiv(peak,600)))
+    budgets = [quota(BASE/f"meter-load-node{v}.json") for v in (22,24)]
+    require([b["runtime"] for b in budgets] == ["v22.24.0", "v24.22.3"], "installed runtimes")
     return dict(layouts=len(result), runs=len(data["rows"]), sampledJobs=checked, pointQueries=reads,
-                sqlite=data["source"]["sqlite"], millionJobs=result)
+                sqlite=data["source"]["sqlite"], millionJobs=result, admission=budgets)
 
 
 if __name__ == "__main__":
-    measured = review(Path(sys.argv[1])) if len(sys.argv)>1 else review()
+    if sys.argv[1:2] == ["--admission"]:
+        measured = quota(Path(sys.argv[2]))
+    else:
+        measured = review(Path(sys.argv[1])) if len(sys.argv)>1 else review()
     print(json.dumps(measured, sort_keys=True, indent=2))
