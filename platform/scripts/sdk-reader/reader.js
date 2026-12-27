@@ -434,7 +434,8 @@
   setupIntervals({ $, all, el, set, count, assets });
   setupReturn({ $, all, el, set, count, assets });
   setupWeb({ $, assets, el, set });
-  setupProject({ $, set, el, assets, project });
+  setupProject({ $, set, el, project });
+  setupRegistration({ $, assets, count, bars, set, el });
   setupWebhookReview({ $, assets, count, bars, set, el });
   setupSlotReview({ $, assets, count, bars, set, el });
   setupTurnReplay({ $, assets, el, set });

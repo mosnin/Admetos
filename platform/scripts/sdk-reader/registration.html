@@ -1,0 +1,32 @@
+<figure id="setup-lab" class="screen survey" data-squircle aria-label="Resolve an interrupted registration">
+  <label>Choose a registration history
+    <select id="setup-case" data-squircle>
+      <optgroup label="Prepare, save and activate">
+        <option value="reply" selected>Activation reply lost</option>
+        <option value="request">Activation request lost</option>
+        <option value="lost_initial">Preparation reply lost</option>
+        <option value="expired">Preparation expired</option>
+        <option value="retired">Canceled before activation</option>
+        <option value="local">Local grant replaced</option>
+        <option value="reinstall">App reinstalled</option>
+        <option value="narrow">Filter narrowed</option>
+        <option value="normal">Confirmed activation</option>
+      </optgroup>
+      <optgroup label="Immediate registration">
+        <option value="before">Event before key retention</option>
+        <option value="lost">Registration reply lost</option>
+        <option value="after">Key retained first</option>
+      </optgroup>
+    </select>
+  </label>
+  <div role="status" aria-atomic="true">
+    <dl class="stats">
+      <div><dt>Setup method</dt><dd id="setup-route"></dd></div>
+      <div><dt>Inspection</dt><dd id="setup-observed"></dd></div>
+      <div><dt>POST answers</dt><dd id="setup-answers"></dd></div>
+      <div><dt>Effects</dt><dd id="setup-commits"></dd></div>
+    </dl>
+    <p class="lab-result" id="setup-meaning"></p>
+  </div>
+  <figcaption>Try losing the request, then the reply. Inspection is the state seen before the retry. Answers and effects cover the whole trial including recovery.</figcaption>
+</figure>

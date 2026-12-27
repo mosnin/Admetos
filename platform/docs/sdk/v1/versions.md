@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Evidence](verification.md) · [Research](research.md)
 
-**Architecture 1.18 · SDK 0.9.0 preview · 27 December 2026**
+**Architecture 1.19 · SDK 0.9.0 preview · 27 December 2026**
 
 Status is proposed for internal development and pilot review. No package release, listing or change in production authority is implied. The three packages move together. The wire and storage rules have their own lifetimes.
 
@@ -10,7 +10,7 @@ Status is proposed for internal development and pilot review. No package release
 
 | Surface | Current identity | Compatibility obligation |
 |---|---|---|
-| This decision record | `docs/sdk/v1/`, revision 1.18 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
+| This decision record | `docs/sdk/v1/`, revision 1.19 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
 | [Project generator](project.md) | `projectVersion: 1` for local CLI results | Preserve file digest order, no-overwrite behavior, exit codes and plan comparison. Changes to generated code require new review. |
 | Python caller | `admetos-agent` 0.9.0, profile 1 | Compare the [Python API](python-api.json), credential checks, selected tools, generated types and [journal handoff](evidence/python.json). Live deployments pin the whole private app contract. |
 | JavaScript packages | `@admetos/contracts`, `@admetos/sdk`, `@admetos/conformance` 0.9.0 | Pin the same release and run a packed consumer. Review the [entry points and declarations](api.json), CLI, defaults and observable behavior. |
@@ -18,6 +18,7 @@ Status is proposed for internal development and pilot review. No package release
 | [Catalog review](adoption.md) | `catalogReviewVersion: 1` in `@admetos/conformance/review` | Preserve coverage, source ordering, separate request and result directions, and the meaning of unresolved observations. No authority or upgrade decision comes from this report. |
 | [Service measurements](metrics.md) | `@admetos/sdk/metrics` in preview 0.9.0 · OTLP JSON | Keep names, units, upper bounds, role semantics, labels and cumulative temporality stable. A new meter starts a new writer. Private prefix observations have no wire consumer. |
 | [Browser sessions](web.md) | `webVersion: 1`, `adm_web1_`, `adm_form1_` | Preserve exact issuer, client, subject and Accounts session routing, current grant checks, end marker retention, handle digest and separate registered origins across upgrades. |
+| [Prepared webhook](registration.md) | `webhookVersion: 1`, Accounts migration 0021 and Events migration 0020 | Keep the exact destination, filter, id, generation, one-time key, expiry and body signature rules. Preserve older subscriptions and permit staged delivery only after upgrading all workers. |
 | [Pull worker](consumers.md) | `consumerVersion: 1`, Events migrations 0016 and 0017 | Preserve the complete binding, original lease handle, reviewed grant and durable inbox. Identity, position and local reduction have separate lifetimes. |
 | [Held edits](approvals.md) | `holdVersion: 1`, `admetos.record.hold.v1`, caller `attemptVersion` 1 or 2 | Never substitute retained tool output for a decision, weaken an expiry or reset an uncertain claim. |
 | [Product records](portability.md) | `archiveVersion: 1`, private `importVersion: 1` | Keep full subject order, Unicode and number spelling, final LF, deletions, both digests, private grant evidence and separate authorization. |
@@ -50,6 +51,15 @@ Status is proposed for internal development and pilot review. No package release
 | Fixtures and results | [Interop cases](interop.json), [evidence](evidence/summary.json) and [test protocol](experiments.md) | Preserve negative examples, original workloads and raw observations. Record an amended experiment before changing its success conditions. |
 
 Independent versions prevent an application deploy from quietly changing the address of a receipt or treating a stale grant as current.
+
+## From architecture 1.18 to 1.19
+
+The 1.18 checkpoint is `4aa6111`. Revision 1.19 adds [prepared webhook registration](registration.md), a new import, four message schemas and an offline demo to the same unpublished 0.9.0 preview. The existing immediate route remains available. Neither the old registration nor an existing signing key automatically acquires an installation reference. Do a separate reviewed setup and keep a shared logical consumer during overlap.
+
+1. Follow the [ordered rollout](operations.md). Expand both databases first. Upgrade readers of tokens, grants, removal events, deliveries and private lifecycle snapshots. Keep the original generation counter when restoring from backup. Never reassign a former lifetime to an unrelated installation.
+2. `org.installation` on machine credentials for receive access, `installation` on receive grants, `generation` on removal notices and `accountsGeneration` on private installations are optional for older data. New stamped delivery requires matching authority. Closed-schema readers and old workers must be replaced before enabling the relevant writer. First use of the optional generation rotates local access. Reconcile all dependent state.
+3. The optional `admetos-subscription` header accompanies signed delivery for standard subscription ids. Keep verifying the same body. Never rely on this header for authentication. Measure directory capacity because each stamped physical send asks again. Preserve the inactive offer, key reference and original binding after an uncertain reply. Reverting the service requires draining prepared work first.
+4. The existing workspace ceiling remains 50 active subscriptions per app. Creation, activation and explicit enable now enforce the ceiling on the actual mutation. A racing client may newly observe 409. An activation that loses that race can be repeated before the original expiry. Disabled rows, expired offers and in-flight sends need separate accounting.
 
 ## From architecture 1.17 to 1.18
 
@@ -260,7 +270,7 @@ A tool added or removed appears in the policy results. For a shared tool, the co
 
 ## What was checked across versions
 
-Use the [latest packed comparison](evidence/compatibility-project.json) for the current surface. Every trial compares against `7b600ce` on the main development branch and a second installation of those original packages. Node 22.24.0 loaded all paths. TypeScript 5.9.3 checked declarations in strict mode with library checking enabled. Both sides used Zod 4.6.7 and jose 6.3.0.
+Use the [latest packed comparison](evidence/compatibility-registration.json) for the current surface. Every trial compares against `7b600ce` on the main development branch and a second installation of those original packages. Node 22.24.0 loaded all paths. TypeScript 5.9.3 checked declarations in strict mode with library checking enabled. Both sides used Zod 4.6.7 and jose 6.3.0.
 
 | Change under review | Paths after change | Retained comparisons |
 |---|---:|---|
@@ -281,6 +291,7 @@ Use the [latest packed comparison](evidence/compatibility-project.json) for the 
 | Service observations and two new functions with five types on the fleet path | 49 | [Metrics](evidence/compatibility-metrics.json) and [gate demand](evidence/compatibility-demand.json) |
 | Existing catalog review on the release review path | 49 | [Catalog review](evidence/compatibility-adoption.json) at `fb2f03c` |
 | Two admission layouts | 49 | [Packed comparison](evidence/compatibility-pair.json) changes the SDK fingerprint. [Bundle check](evidence/bundles-pair.json) includes both new functions. |
+| Prepared webhook registration | 50 | [Installed compatibility](evidence/compatibility-registration.json), [browser target](evidence/bundles-registration.json) and [generated starters](evidence/starter-registration.json) |
 | Webhook filter lookup | 49 | [Contract addition](evidence/compatibility-webhooks.json) changes the contracts fingerprint only. Existing [bundle sizes](evidence/bundles-webhooks.json) stay within their budgets. |
 | Installed creator and kit plan | 49 | [Packed creator](evidence/compatibility-project.json) adds an internal module. Only the conformance package fingerprint changed since the agent read binding. |
 | Agent read binding on an existing preview path | 49 | [Public compatibility](evidence/compatibility-resident.json) for `c3c5930`. Compare the two optional method parameters and new type with the previous preview separately. |
@@ -288,10 +299,10 @@ Use the [latest packed comparison](evidence/compatibility-project.json) for the 
 
 | Check | Result |
 |---|---|
-| Entry points and exports | Retained 20 paths, 1,122 runtime names with matching JavaScript kinds and 1,373 declared names. The first preview added 14 paths and 17 names on the retained paths. The pull comparison adds 26 paths and 56 names to the baseline. The contraction comparison adds 26 paths and 59 names to the baseline. The archive comparison adds 27 paths and 62 names to the baseline. The web comparison adds 28 paths and 64 names. The metrics comparison adds 29 paths and 64 names. The directory comparison adds 29 paths and 67 names. The webhook lookup adds a 68th name. The reports above preserve intermediate builds. Counts include re-exports per path. |
+| Entry points and exports | Retained 20 paths, 1,122 runtime names with matching JavaScript kinds and 1,373 declared names. The first preview added 14 paths and 17 names on the retained paths. The pull comparison adds 26 paths and 56 names to the baseline. The contraction comparison adds 26 paths and 59 names to the baseline. The archive comparison adds 27 paths and 62 names to the baseline. The web comparison adds 28 paths and 64 names. The metrics comparison adds 29 paths and 64 names. The directory comparison adds 29 paths and 67 names. The webhook lookup adds a 68th name. Prepared registration brings the totals to 30 additional paths and 77 new names on retained paths. The reports above preserve intermediate builds. Counts include re-exports per path. |
 | Source shape | Compared new values to prior value types and exposed types both ways. Checked ten generic types with a shared type parameter and nine generic callables. No prior top-level export had an unconstrained `any` type. |
 | Controls | Detected a removed declaration, a changed function result, a changed field type and a generic result independent of its input. Nine other comparisons failed identically with two original installs and unchanged declarations. |
-| Inspection | The earlier fleet comparison recorded property order changes in two inferred Zod enums. Both passed the type check. Keeping the existing order in the declaration build removed all differences in the compared bodies on `18ab6f9`. The pull build adds optional `AppManifest.events.consumes`. In `TurnEventData.wake` the emitted enum keys `answer` and `event` exchanged order. Both changes passed the assignment tests. |
+| Inspection | The earlier fleet comparison recorded property order changes in two inferred Zod enums. Both passed the type check. Keeping the existing order in the declaration build removed all differences in the compared bodies on `18ab6f9`. The pull build adds optional `AppManifest.events.consumes`. In `TurnEventData.wake` the emitted enum keys `answer` and `event` exchanged order. Both changes passed the assignment tests. Generation-aware registration also changes the declaration text of the org claim, access, ID and agent claims, installation grant, removal data and Accounts event descriptors. All passed the assignment checks. Test any closed readers separately. |
 | Behavior | Matched all 49 original cases and four additional serializations including prepared positions, fleet budgets and catalog observation across URN parsing, hashing, canonical JSON, manifests, event validation, trace parsing and publishing verdicts. |
 
 Keep a **single installed SDK instance** for symbols, private classes and values using them. Even two copies of the same release can have distinct identities. The report lists each case and the affected direction. This check cannot prove compatibility for all generic instantiations, defaults or consumers. Test the application and heed the transport and held-operation changes above.
@@ -582,6 +593,15 @@ This amendment adds a local `demo:inbox` to new Field Notes projects. Existing i
 | `c2e1ef4`, `72c75e3` | Record the repeated offer and last-place controls. Four mixed fixtures are superseded below. |
 | `cfc5ea6` | Fence sends, probes, replay and terminal mutations. Add the ordered lookup, measured waiting count and transaction tests. |
 | `87ae5cf` | Correct the numeric fixture identifiers. Recheck all queue outcomes independently. Switch Workers with messages in progress and drive a signed inbox on disk. |
+
+### Revision 1.19
+
+| Primary checkpoint | Evidence and change |
+|---|---|
+| `38a8371`, `fd32459`, `ed269e0` | Reproduce immediate delivery before key retention and a 51st subscription. Specify the reinstall tests. |
+| `16e9138`, `9b470e7` | Stamp a return to active in Accounts. Carry the reference to trusted readers. Define the database populations. |
+| `c800c13`, `a3b3efc` | Isolate preparations, add an installed caller and replay first contact through the local Worker. |
+| `789e13d`, `b399a0c`, `562f723` | Keep delayed decisions within a lifetime. Check each staged send and measure the cost of reclaiming predecessor positions. |
 
 ## Graduation criteria
 

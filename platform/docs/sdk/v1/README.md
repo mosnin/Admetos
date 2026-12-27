@@ -1,10 +1,10 @@
 # Admetos application SDK
 
-**Architecture v1.18 · SDK preview 0.9.0 · 27 December 2026**
+**Architecture v1.19 · SDK preview 0.9.0 · 27 December 2026**
 
 An app owns a product decision, its records and its tools. Admetos supplies the workspace, identities, installation, gateway, policy, shared object names and event bus. A person and an authorized agent can use the same tool. Each uses their own identity and permissions.
 
-**Start with [Job Desk](first-read.md)** for one tool on existing product data. A person or an enrolled agent asks about one job. Check the product's current permission, read the exact record and return its state and version. **Use [Field Notes](quickstart.md)** for a new application. This installable example defines three typed tools, uses a test issuer, handles an interrupted save and checks delivery across restarts. `npm run demo:web` signs in two browsers and ends their access. `npm run demo:agent` exercises a model proposal, trusted review, a separate workspace approval and recovery after a lost reply. `npm run demo:graph` uses a task from another app to draft a note. `npm run demo:worker` counts task completions across interrupted deliveries. `npm run demo:inbox` recovers a received message after a lost acknowledgment. `npm run test:owners` exercises a two-file split, optional receipt retirement and a transfer to a new workspace. `npm run test:ranges` separates two workspaces at the same home, then reunites the writers and checks all receipts. Use `npm run dev` to try calls interactively. The same contract runs through the real in-process Accounts, MCP and Events services. The starter uses a shared notebook to make ownership, concurrency and recovery visible.
+**Start with [Job Desk](first-read.md)** for one tool on existing product data. A person or an enrolled agent asks about one job. Check the product's current permission, read the exact record and return its state and version. **Use [Field Notes](quickstart.md)** for a new application. This installable example defines three typed tools, uses a test issuer, handles an interrupted save and checks delivery across restarts. `npm run demo:web` signs in two browsers and ends their access. `npm run demo:agent` exercises a model proposal, trusted review, a separate workspace approval and recovery after a lost reply. `npm run demo:graph` uses a task from another app to draft a note. `npm run demo:worker` counts task completions across interrupted deliveries. `npm run demo:webhook` sets up a signed receiver and recovers a lost activation reply. `npm run demo:inbox` recovers a received message after a lost acknowledgment. `npm run test:owners` exercises a two-file split, optional receipt retirement and a transfer to a new workspace. `npm run test:ranges` separates two workspaces at the same home, then reunites the writers and checks all receipts. Use `npm run dev` to try calls interactively. The same contract runs through the real in-process Accounts, MCP and Events services. The starter uses a shared notebook to make ownership, concurrency and recovery visible.
 
 | If you need to… | Open |
 |---|---|
@@ -15,6 +15,7 @@ An app owns a product decision, its records and its tools. Admetos supplies the 
 | Build an app, connect an agent or generate another project | [Quickstart](quickstart.md) · [Try a local agent](local.md) · [Kit instructions](kit.md) |
 | Sign people in, authorize a form or handle Accounts logout | [Sign in on the web](web.md) |
 | Call selected tools from Python or check a lost reply across languages | [Python agent](python.md) · [Python surface](python-api.json) |
+| Register a signed receiver or recover a lost setup reply | [Set up a webhook](registration.md) |
 | Route an event, keep its place and replay it safely | [Select webhook subscribers](webhooks.md) |
 | Process events with a durable worker or migrate from a webhook | [Run a pull worker](consumers.md) · [Verify delivery](pull-checks.md) |
 | Check an approval, continue a held edit or recover the result | [Continue a held change](approvals.md) |
@@ -95,6 +96,7 @@ The three npm packages and the Python caller share one preview version. JavaScri
 | `@admetos/sdk/archive` | Offline transfer of current values and deletions, independent approval and observation before activation |
 | `@admetos/sdk/layouts` | Joint capacity review, costs over time, private layout history and forward-only changes |
 | `@admetos/sdk/storage` · `/records` | Transaction port, in-memory fixture, SQLite adapters, versions, complete record views, receipts, `commitLog`, prepared keys and bounded retirement |
+| `@admetos/sdk/subscriptions` | Host-only preparation, key retention, exact activation, status, retirement and single-key lookup |
 | `@admetos/sdk/outbox` · `/inbox` | Durable publish attempts, dead letters, authenticated webhooks and paged log reads |
 | `@admetos/sdk/consumers` | Named positions, leased pull, atomic reductions shared with webhooks, explicit settlements and replay |
 | `@admetos/sdk/alarms` | One alarm per active owner, guarded saves, signed deliveries, bounded maintenance and repair after transfer |

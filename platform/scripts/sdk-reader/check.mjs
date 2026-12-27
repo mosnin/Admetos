@@ -46,7 +46,7 @@ try {
     }
   };
   const chapters = await page.locator("#chapters a").evaluateAll((items) => items.map((a) => a.hash.slice(1)));
-  assert.equal(chapters.length, 40);
+  assert.equal(chapters.length, 41);
   // All navigation, article cross-references and code controls must point at local resources.
   assert.deepEqual(await page.evaluate(() => {
     const problems = [];
@@ -351,6 +351,42 @@ try {
     if (key === "other job") assert.match(await text("read-explanation"), /3183.*5305.*6,461,956/);
   }
   await page.selectOption("#read-case", "withdrawal before capture");
+  await go("registration");
+  assert.equal(await page.locator("#setup-case option").count(), 12);
+  assert.equal(await text("setup-observed"), "active");
+  for (const [key, answer, inspection] of [
+    ["reply", "204", "active"], ["request", "204", "prepared"],
+    ["normal", "204"], ["expired"], ["retired"], ["lost_initial"], ["local"], ["narrow"], ["reinstall"],
+    ["lost", "401"], ["before", "401 → 204"], ["after", "204"],
+  ]) {
+    await page.selectOption("#setup-case", key);
+    assert.equal(await text("setup-observed"), inspection ?? "—");
+    assert.equal(await text("setup-answers"), answer ?? "None");
+    assert.equal(await text("setup-commits"), answer?.includes("204") ? "1" : "0");
+    assert.equal(await text("setup-route"), ["before", "lost", "after"].includes(key) ? "Immediate" : "Staged");
+    assert((await text("setup-meaning")).length > 40);
+  }
+  await page.selectOption("#setup-case", "reply");
+  assert.equal(await page.locator("#key-case option").count(), 5);
+  for (const size of ["1", "2", "8", "32", "50"]) {
+    await page.selectOption("#key-case", size);
+    assert.deepEqual(await page.locator("#key-bars .bar-value").allTextContents(), ["1", size]);
+    assert.equal(await text("key-reads"), size);
+    assert.equal(await text("key-tx"), size);
+    assert.equal(await text("key-work"), "1");
+  }
+  await go("verification");
+  for (const history of ["0", "50000"]) {
+    await page.selectOption("#replace-history", history);
+    for (const old of [0, 1, 2, 8, 25, 49, 50]) {
+      await page.selectOption("#replace-count", String(old));
+      assert.equal(await text("replace-state"), old ? "active" : "prepared");
+      assert.equal(await text("replace-live"), String(old ? 51-old : 50));
+      assert.equal(await text("replace-reads"), String(106+old));
+      assert.equal(await text("replace-writes"), String(old ? 7+2*old : 0));
+      assert((await text("replace-summary")).length > 40);
+    }
+  }
   await go("webhooks");
   assert.equal(await page.locator("#hook-case option").count(), 17);
   const hookValues = () => page.locator("#hook-bars .bar-value").allTextContents();

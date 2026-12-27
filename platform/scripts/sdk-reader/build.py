@@ -34,6 +34,7 @@ GROUPS = [
         ("shared", "Share a record", "shared.md"),
         ("portability", "Move product records", "portability.md"),
         ("approvals", "Continue a held change", "approvals.md"),
+        ("registration", "Set up a webhook", "registration.md"),
         ("webhooks", "Select webhook subscribers", "webhooks.md"),
         ("consumers", "Run a pull worker", "consumers.md"),
         ("kit", "Developer kit", "kit.md"), ("protocol", "Application protocol", "protocol.md"),
@@ -134,6 +135,14 @@ def chapter(key, path, assets):
     if key == "first-read":
         section = soup.find("h2", string="When access or the row changes")
         section.find_next_sibling("p").insert_after(html(read(HERE / "first-read.html")))
+    if key == "registration":
+        recover = soup.find("h2", string="Recover without a second registration")
+        recover.find_next_sibling("p").insert_after(html(read(HERE / "registration.html")))
+        routing = soup.find("h2", string="Route the signed event")
+        routing.find_next_sibling("p").insert_after(html(read(HERE / "overlap.html")))
+    if key == "verification":
+        measure = soup.find("h3", string="Work to open and close a position")
+        measure.find_next_sibling("p").insert_after(html(read(HERE / "replacements.html")))
     if key == "webhooks":
         section = soup.find("h2", string="What happened in a local worker")
         section.find_next_sibling("p").insert_after(html(read(HERE / "webhooks.html")))
@@ -286,7 +295,7 @@ def render(consumer):
                      read(HERE / "ranges.js"), read(HERE / "contraction.js"),
                      read(HERE / "portability.js"), read(HERE / "web.js"), read(HERE / "metrics.js"),
                      read(HERE / "directory.js"), read(HERE / "first-read.js"), read(HERE / "adoption.js"), read(HERE / "demand.js"), read(HERE / "gate-pair.js"), read(HERE / "interruptions.js"),
-                     read(HERE / "residents.js"), read(HERE / "webhooks.js"), read(HERE / "project.js"), read(HERE / "reader.js")])
+                     read(HERE / "residents.js"), read(HERE / "registration.js"), read(HERE / "webhooks.js"), read(HERE / "project.js"), read(HERE / "reader.js")])
     if re.search("</script", code, re.I):
         raise ValueError("Unexpected script end")
     markup = read(HERE / "reader.html")

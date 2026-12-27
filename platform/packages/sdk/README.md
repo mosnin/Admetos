@@ -25,6 +25,7 @@ For a working app, start with the [Field Notes quickstart](../../docs/sdk/v1/qui
 | `/lifecycle` | Maintain current installation and enrollment. Keep [membership](../../docs/sdk/v1/directory.md) local or use a private directory. Group only independent checks and enforce product rules again in the transaction. |
 | `/storage` · `/records` | Commit one ordered record with receipt and outbox. Optionally publish a complete view. Use `commitLog` in a separate trusted caller to recover uncertain replies. |
 | `/consumers` | [Run a pull worker](../../docs/sdk/v1/consumers.md), pin the exact position and share a durable inbox with webhooks. Try `npm run demo:worker`. |
+| `/subscriptions` | [Set up a webhook](../../docs/sdk/v1/registration.md). Save one private key, activate the exact binding and inspect it after an interrupted reply. |
 | `/outbox` · `/inbox` | Publish on a durable schedule and apply verified deliveries atomically at the consumer. |
 | `/alarms` | Cover local producers with one durable timer per active actor. Use `wake` for bounded maintenance and `repair` after a move. The host must deliver alarms and monitor exhausted retries. |
 | `/archive` | [Move product records](../../docs/sdk/v1/portability.md) between approved workspaces with a canonical file, streaming checks and isolated SQLite import. Offline Node host only. |

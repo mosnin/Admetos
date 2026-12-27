@@ -1,0 +1,23 @@
+<figure id="replace-lab" class="screen survey" data-squircle aria-label="Check the cost of a replacement">
+  <div class="demand-inputs">
+    <label>Old positions out of 50
+      <select id="replace-count" data-squircle></select>
+    </label>
+    <label>Disabled history
+      <select id="replace-history" data-squircle>
+        <option value="0">None</option>
+        <option value="50000" selected>50,000 rows</option>
+      </select>
+    </label>
+  </div>
+  <div role="status" aria-atomic="true">
+    <dl class="stats">
+      <div><dt>New binding</dt><dd id="replace-state"></dd></div>
+      <div><dt>Live after</dt><dd id="replace-live"></dd></div>
+      <div><dt>Reads</dt><dd id="replace-reads"></dd></div>
+      <div><dt>Writes</dt><dd id="replace-writes"></dd></div>
+    </dl>
+    <p id="replace-summary" class="lab-result"></p>
+  </div>
+  <figcaption>One promotion batch on local D1. Compare the same number of earlier-generation subscriptions with and without disabled history.</figcaption>
+</figure>

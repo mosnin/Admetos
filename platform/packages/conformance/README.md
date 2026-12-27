@@ -6,6 +6,8 @@ For a throttled [per-request MCP](../../docs/sdk/v1/mcp.md) exchange, `mcpRateLi
 
 Use `npm run demo:web` to exercise two browsers on the [generated website](../../docs/sdk/v1/web.md). `webFixture(manifest)` gives an offline OAuth client, its matching test issuer, a synthetic person, an authorization response and a signed logout Request. Only import it in tests. The starter uses its actual browser session for workspace-end checks.
 
+Use `npm run demo:webhook` to test an interrupted webhook activation and a signed membership withdrawal. The [host setup](../../docs/sdk/v1/registration.md) explains the vault and current installation required for a pilot.
+
 Use `npm run demo:inbox` to recover one incoming message around a SQLite restart using an explicit acknowledgement in the [local example](../../docs/sdk/v1/adoption.md). It requires no Messaging permission.
 
 Use `npm run demo:worker` to commit a local count through `@admetos/sdk/consumers`, lose an acknowledgement and recognize the duplicate after a SQLite restart. The fixture supplies the remote side. The [worker checks](../../docs/sdk/v1/pull-checks.md) also exercise the installed client against local D1.
