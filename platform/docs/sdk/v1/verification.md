@@ -72,6 +72,24 @@ Entries are the median trial time divided by 262,144 lookups, rounded. After war
 
 Construction and residency matter too. The first joint construction took 7.95 → 2.11 ms on Node 22 and 10.79 → 7.25 ms on Node 24 with modules already loaded. Median repeated construction took 520 → 628 μs and 603 → 454 μs respectively. Batch estimates of retained heap and array buffers fell from about 102 KB to 24 KB per joint router on both runtimes. The deep chain went from 1.5 KB to 5.5 KB. Its repeated construction took 6.2 → 12.6 μs on Node 22. These estimates exclude the already populated, shared dictionary of up to 4,096 spellings. Treat differences on tiny layouts and single cold samples as indicative only.
 
+## How long should a group stay open?
+
+[Capacity over time](history.md) defines the three prices, four strategies, proof, representation limits and exact day totals. The [Node 22](evidence/history-node22.json) and [Node 24](evidence/history-node24.json) installations matched. The smaller imports on [22](evidence/history-light22.json) and [24](evidence/history-light24.json) reproduced all recorded outcomes except for elapsed time.
+
+`scripts/sdk-history.mjs` compared hindsight with a dynamic program whose states were **whole cuts**. It tried all feasible next cuts at every interval. It also checked the delayed rule against the union of recent requirements at every step, including the initial state.
+
+| Maximum depth | Valid cuts | Initial cuts | Intervals | Price triples | Cases |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 2 | 2 | 6 | 4 | 512 |
+| 2 | 5 | 5 | 4 | 4 | 12,500 |
+| 3 | 26 | 1 root | 3 | 4 | 70,304 |
+
+Across 83,316 cases the delayed rule beat immediate tracking 33,964 times and cost more 13,817 times. It cost more than twice hindsight in 14 cases. All 14 inherited splits. All cases obeyed the bound with the initial allowance. The frequencies reflect enumeration of these particular trees, lengths and prices. They give no probability for a real application.
+
+The six simulated days use the two level-13 histograms. Each interval has a required grouping. Direct sets checked each decision for immediate tracking, retaining everything and delaying. A two-state recurrence per prefix checked the minimum cost. `scripts/sdk-evidence.py` independently recomputes the recorded counts for all four strategies using integer bit sets. In a separate encoding case, two sets of 4,096 exceptions at depth 14 fit individually. Keeping both required an extra 8,192 cells after rounding up to depth 15.
+
+The depth-24 test required all 16,777,216 cells every eighth interval and one cell otherwise for 4,096 intervals. With prices 1, 5 and 3, delaying and keeping everything each cost 68,803,358,715. Hindsight retired after the final peak and cost 68,736,249,855. The runner checked analytic totals using the 16,777,215 possible internal prefixes. This models a change in admission capacity. No workers were provisioned.
+
 ## A rolling deployment can exceed both endpoints
 
 The [installed Node 22 run](evidence/fleet-node22.json) and [Node 24 run](evidence/fleet-node24.json) evaluated 12,500 small windows and 32,500 budget cells. They agreed with the independent Python occupancy reconstruction on totals, workspace peaks, cell peaks, which prefix comes first and the number of cells exceeding three simultaneous reservations. Under exclusive handoff, 332 of 3,125 windows had a higher rolling peak than both endpoints. Of those, 236 exceeded three only during the transition. The amended replay found a [two-stage proposal](fleet.md) for all 236, with identical intermediate inventories and both waves within limits.
@@ -236,8 +254,11 @@ The measurements below use esbuild 0.28.2, an ES2022 browser target, minificatio
 | [Fleet budgets](evidence/bundles-fleet.json) | 748 | 6,808 | 491,120 | 572,361 | 521,387 |
 | [Workspace discovery](evidence/bundles-discovery.json) | 748 | 6,808 | 494,335 | 572,361 | 528,231 |
 | [Model steps](evidence/bundles-model.json) | 748 | 6,808 | 494,335 | 572,361 | 528,296 |
+| [Portable history](evidence/bundles-history.json) | 748 | 6,808 | 494,371 | 572,397 | 528,332 |
 
-In the last measurement the gateway including discovery helpers took 499,148 bytes, 107,319 gzipped. The model turn took 532,873 bytes, 119,013 gzipped. The narrower agent host took 117,502 gzipped. Routing took 3,086 gzipped.
+In the model steps build the gateway including discovery helpers took 499,148 bytes, 107,319 gzipped. The model turn took 532,873 bytes, 119,013 gzipped. The narrower agent host took 117,502 gzipped. Routing took 3,086 gzipped.
+
+The [first history import](evidence/bundles-history-control.json) alone pulled in 95 third-party sources and measured 473,579 minified bytes. The [portable history build](evidence/bundles-history.json) shares lexical definitions with the validators. History alone took 4,519 bytes, 2,186 gzipped. The combined reader imports for geometry, capacity and history took 10,598 bytes, 4,665 gzipped, with no third-party sources. The application and model paths still include the full schema runtime.
 
 ### From a provider reply to an authorized edit
 
@@ -364,6 +385,8 @@ bash scripts/sdk-owners.sh --full --reverse > trial-4.json
 ```
 
 To reuse a census, compile `scripts/geometry-crosscheck.cpp` with C++17 and optimization, capture its binary standard output and pass the file path as the final argument to either capacity command. `python3 -IB scripts/workload-ranges.py histograms.bin` emits the portable child counts from that file.
+
+From the installed [developer kit](kit.md), run `node checks/sdk-history.mjs field-notes > history.json` to repeat the complete small-tree comparison and the six larger histories. The consumer test also compiles and executes the history chapter's example from the packed package.
 
 For the routing comparison, build an additional kit from `f528da4` in its own worktree. Its router matches `4314bc9` and its API inventory includes the type-only import correction. Set `BASE` and `KIT` to absolute directories of installed kits, then run `node --expose-gc scripts/sdk-router.mjs "$BASE/field-notes" "$KIT/field-notes" > router.json` once on each runtime. Keep both kits on local disk.
 

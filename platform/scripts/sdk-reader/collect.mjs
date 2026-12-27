@@ -73,7 +73,7 @@ for (const entry of modules) {
 }
 assert.equal(modules.length, Object.values(inventory.packages).reduce((n, pkg) => n + Object.keys(pkg.exports).length, 0));
 const bundle = await build({
-  stdin: { contents: 'export * from "@admetos/sdk/geometry";export * from "@admetos/sdk/capacity";', resolveDir: consumer },
+  stdin: { contents: 'export * from "@admetos/sdk/geometry";export * from "@admetos/sdk/capacity";export { reviewLayoutHistory } from "@admetos/sdk/layouts";', resolveDir: consumer },
   platform: "browser", format: "iife", globalName: "Placement", target: "es2022", legalComments: "inline",
   bundle: true, minify: true, write: false, metafile: true,
 });

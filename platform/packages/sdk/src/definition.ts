@@ -3,8 +3,11 @@ import {
   AppManifest, CLIENT_TOOL_NAME, MCP_TOOL_SCOPES_META, PERSON_SCOPES, Scope,
   ToolPolicyDeclaration, canonicalJson, declaredArguments, federatedToolName, isIrreversibleEffect,
 } from "@admetos/contracts";
+import { freezeJson } from "./freeze.js";
 import { checkManifest } from "./manifest.js";
 import { encodeJson, isObject } from "./transport.js";
+
+export { freezeJson };
 
 /** The schema and the policy are portable. Keep handlers and credentials in the server entry point. */
 export interface ToolDefinition {
@@ -41,14 +44,6 @@ export interface Application<T extends ToolDefinitions = ToolDefinitions> {
 }
 
 export type ManifestInput = Omit<z.input<typeof AppManifest>, "mcp"> & { mcp: { url: string } };
-
-export function freezeJson<T>(value: T): T {
-  if (value && typeof value === "object" && !Object.isFrozen(value)) {
-    for (const child of Object.values(value)) freezeJson(child);
-    Object.freeze(value);
-  }
-  return value;
-}
 
 function objectSchema(schema: z.ZodObject, io: "input" | "output"): Record<string, unknown> {
   const result = z.toJSONSchema(schema, { io });

@@ -175,6 +175,10 @@ Here the western half exceeds its record ceiling and the eastern half exceeds it
 
 The ordered reduction retains at most 25 pending summaries. Each contains at most eight columns and the bounded split list. The worker keeps one path plus exceptions and its bounded proposal. Subdivision changes no full identity. A faulty trusted observer can invent internally consistent reports. Compare source watermarks, sample the underlying measurements and reconstruct the plan independently before acting. The [billion-profile comparison](verification.md) demonstrates both resource conflicts.
 
+## How long to keep a split
+
+A capacity report describes one interval. To understand switching cost, collect consecutive reports against the same minimum deployment. Compare [four strategies over time](history.md) with `reviewLayoutHistory`. This replay uses the required cut for each interval and an explicit price for keeping, opening and retiring capacity. Check the actual workload, current revision and fleet limits again before applying any result.
+
 ## Changing a live layout
 
 The SDK separates the planner, the retained operator decision and each running gate. A planner cannot install its own recommendation. A running process never reads the journal on the routing path. Authenticate the control channel and make the application and rollout domain explicit. A typical domain is `production` with an independent journal for `staging`.

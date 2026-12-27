@@ -1,0 +1,80 @@
+{
+  "experiment": 1,
+  "target": "es2022",
+  "platform": "browser",
+  "esbuild": "0.28.2",
+  "results": [
+    {
+      "name": "home",
+      "minifiedBytes": 748,
+      "gzipBytes": 499,
+      "sources": 3,
+      "nonAdmetosSources": 0,
+      "ceiling": 4096
+    },
+    {
+      "name": "routing",
+      "minifiedBytes": 6808,
+      "gzipBytes": 3085,
+      "sources": 5,
+      "nonAdmetosSources": 0,
+      "ceiling": 16384
+    },
+    {
+      "name": "history",
+      "minifiedBytes": 4519,
+      "gzipBytes": 2186,
+      "sources": 5,
+      "nonAdmetosSources": 0,
+      "ceiling": 16384
+    },
+    {
+      "name": "lab",
+      "minifiedBytes": 10598,
+      "gzipBytes": 4665,
+      "sources": 8,
+      "nonAdmetosSources": 0,
+      "ceiling": 16384
+    },
+    {
+      "name": "gateway",
+      "minifiedBytes": 494371,
+      "gzipBytes": 105932,
+      "sources": 121,
+      "nonAdmetosSources": 95,
+      "ceiling": 655360
+    },
+    {
+      "name": "discovery",
+      "minifiedBytes": 499184,
+      "gzipBytes": 107335,
+      "sources": 123,
+      "nonAdmetosSources": 95,
+      "ceiling": 655360
+    },
+    {
+      "name": "app",
+      "minifiedBytes": 572397,
+      "gzipBytes": 130540,
+      "sources": 152,
+      "nonAdmetosSources": 109,
+      "ceiling": 655360
+    },
+    {
+      "name": "agent",
+      "minifiedBytes": 528332,
+      "gzipBytes": 117526,
+      "sources": 142,
+      "nonAdmetosSources": 107,
+      "ceiling": 655360
+    },
+    {
+      "name": "model",
+      "minifiedBytes": 532909,
+      "gzipBytes": 119021,
+      "sources": 143,
+      "nonAdmetosSources": 107,
+      "ceiling": 655360
+    }
+  ]
+}

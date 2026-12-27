@@ -2,6 +2,9 @@
 export const HOME_BITS = 24;
 export const MAX_CELL_SPLITS = 4096;
 export const MAX_SLUG_LENGTH = 40;
+// Share the wire grammars without sharing mutable RegExp instances or a schema runtime.
+export const SLUG_PATTERN_SOURCE = "^[a-z][a-z0-9-]*[a-z0-9]$";
+export const OPERATION_KEY_PATTERN_SOURCE = "^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$";
 export const CELL_BITS = /^[01]*$/;
 
 /** Two stable FNV-style lanes. For load distribution and cycle detection only. */

@@ -27,6 +27,8 @@ The build writes a public discovery manifest and a **private** `field-notes/.adm
 
 To check a rolling deployment, run `node checks/sdk-fleet.mjs field-notes` at the kit root. The installed SDK checks 12,500 small windows, tests both stages for 236 transition failures and measures seven examples. They range from one position to a compressed million. See `architecture/fleet.md` for the supervisor assumptions and limits.
 
+Run `node checks/sdk-history.mjs field-notes` from the kit root to compare four ways of retaining or retiring capacity. The check enumerates 83,316 small histories and price combinations. It also replays six synthetic days from the archived census and checks 4,096 intervals that reach the full address depth. See `architecture/history.md` for the pricing assumptions and a case where waiting costs more.
+
 ## Start another application
 
 From `field-notes/` after the install, choose a fresh directory and a non-reserved id.

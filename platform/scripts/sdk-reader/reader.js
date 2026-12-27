@@ -390,6 +390,8 @@
     throw Error("The joint counts differ from the installed SDK review.");
   }
 
+  setupHistory({ $, all, set, count, assets, ranges });
+
   // A two-pool illustration of the retained experiment. Evaluate a
   // single snapshot on paper and compare its extrema with the SDK run.
   const fleet = JSON.parse(assets["evidence/fleet-node22.json"]);

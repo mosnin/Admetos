@@ -28,7 +28,7 @@ GROUPS = [
     ]),
     ("Scale and operate", [
         ("geometry", "Geometry and capacity", "geometry.md"), ("lab", "Placement lab", None),
-        ("fleet", "Fleet budgets", "fleet.md"),
+        ("history", "Capacity over time", "history.md"), ("fleet", "Fleet budgets", "fleet.md"),
         ("owners", "Physical owners", "owners.md"), ("operations", "Pilot and operations", "operations.md"),
     ]),
     ("Reference", [
@@ -99,6 +99,8 @@ def chapter(key, path, assets):
         soup.find("pre").replace_with(html(read(HERE / "save.html")))
     if key == "geometry":
         soup.find("p").insert_after(html('<p class="screen"><a href="#lab">Try your own record in the placement lab →</a></p>'))
+    if key == "history":
+        soup.find("p").insert_after(html(read(HERE / "history.html")))
     if key == "fleet":
         soup.find("p").insert_after(html('<p class="screen"><a href="#lab--rolling">Compare rollout timing in the placement lab →</a></p>'))
     if key == "protocol":
@@ -183,7 +185,7 @@ def render(consumer):
     styles = styles.replace("FONT_DATA", encoded((ASSETS / "assets/fonts/inter-latin-opsz.woff2").read_bytes()))
     data = json.dumps({"api": lib["api"], "assets": assets}, ensure_ascii=True, separators=(",", ":"))
     # The only executable code is local and covered by an exact CSP hash.
-    code = "\n".join([read(ASSETS / "assets/squircles.js"), lib["bundle"], read(HERE / "reader.js")])
+    code = "\n".join([read(ASSETS / "assets/squircles.js"), lib["bundle"], read(HERE / "history.js"), read(HERE / "reader.js")])
     if re.search("</script", code, re.I):
         raise ValueError("Unexpected script end")
     markup = read(HERE / "reader.html")

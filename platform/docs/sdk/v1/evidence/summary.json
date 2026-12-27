@@ -155,6 +155,17 @@
     "records": 4102,
     "replayed": 46
   },
+  "history": {
+    "alternating": {
+      "delayed": 636025,
+      "growOnly": 636025,
+      "hindsight": 636025,
+      "immediate": 921347
+    },
+    "fullIntervals": 4096,
+    "histories": 83316,
+    "scenarios": 6
+  },
   "jointReview": {
     "bytes": 1229702,
     "plans": [
@@ -201,12 +212,14 @@
     "reports": 4096
   },
   "offlineBundleBytes": {
-    "agent": 528296,
-    "app": 572361,
-    "discovery": 499148,
-    "gateway": 494335,
+    "agent": 528332,
+    "app": 572397,
+    "discovery": 499184,
+    "gateway": 494371,
+    "history": 4519,
     "home": 748,
-    "model": 532873,
+    "lab": 10598,
+    "model": 532909,
     "routing": 6808
   },
   "owners": {
