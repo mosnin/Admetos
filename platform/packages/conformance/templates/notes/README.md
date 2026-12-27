@@ -2,6 +2,10 @@
 
 Use Node 22 or later. Run `npm install --offline --ignore-scripts --no-audit --no-fund` with the complete local developer kit or `npm install` with registry access. Run `npm test` offline. It issues local person and agent tokens, checks the live tool catalog, repeats one save and verifies one event at the test bus. No workspace or paid services are needed.
 
+Run `npm run dev` to use a local read-only agent. Type `/schema get`, copy the printed example read, or use `/help`. Exit with `/quit`. A fresh `npm run dev -- --edit` enables local saves. Use the same request id for a replay and a fresh id for a new edit. Every process has a new test workspace and loses its contents on exit.
+
+An MCP client can start `node` with the absolute path to `dev.mjs` and `--stdio` after `npm run build`. Add `--edit` only for a writable test session. Keep stdout for MCP. Never point this fixture at a live service. Keep the test issuer, synthetic enrollment and sample permissions in `src/local.ts` out of your deployment. The client may send its transcript to a model provider. Use synthetic data only.
+
 Run `npm run demo:agent` on Node 22.24 or 24 for a stopped setup after a descriptor change, a reviewed edit, a blocked change of intent, a lost reply and recovery from a reopened SQLite caller log. The test transport in `agent-demo.mjs` substitutes for the workspace gateway. It has no live credentials or deployment authority. A real host must use the workspace gateway for access, policy, approvals and token exchange.
 
 The optional `npm run test:owners` exercise uses SQLite on Node 22.13+ or 24. A person and an agent create five notes in one temporary database and move them to two. The test recovers all five receipts, retires four prepared receipts, verifies stale writes are rejected and publishes all five queued notifications. Keep this disposable fixture separate from your service. Only dedicated record stores with reviewed access projections qualify for that maintenance procedure. Webhook inboxes and custom rows need separate storage.
@@ -45,4 +49,4 @@ Use `saveNote` with a private durable caller store and a principal and workspace
 
 Schedule repeated `registry.eraseReceipts` passes after erasure, including for any separate caller log. Maintain your own profile, domain, backup and event retention procedures.
 
-The example provisions test workspaces only inside `src/smoke.ts`. That fixture, its issuer and the in-memory store are for tests. Real registration, installation, access rules, retention and hosting belong to your organization.
+Only the local exercises provision test workspaces. Their issuers and in-memory stores are for tests. Real registration, installation, access rules, retention and hosting belong to your organization.

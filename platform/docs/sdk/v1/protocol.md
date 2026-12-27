@@ -145,6 +145,29 @@ The approval HTTP endpoint can return a retained result without trustworthy labe
 
 New clients cap requests at 256 KiB by default. The MCP app caps incoming bodies at 256 KiB and full JSON-RPC replies at 1 MiB, including the duplicated text representation. Gateway client responses default to 4 MiB. Signed delivery bodies are capped at 512 KiB. JSON input is bounded to 100,000 nodes and depth 48. Default request time is ten seconds with a maximum of 120 seconds. The inbox defaults to five seconds. An outer signal can cancel work. Only safe GETs may get a single retry for a transport failure, 408, 429, 502, 503 or 504 within the total deadline. MCP POSTs, login exchanges and individual publication attempts never retry in the transport.
 
+### Error metadata v1
+
+`outputSchema` describes a **successful** tool result. A strict client can validate any supplied `structuredContent` against that schema, even on an execution error. Putting a refusal there made a key conflict look like a client schema failure. [The validator comparison](verification.md) also covers approvals and interrupted writes.
+
+- A tool opts in with `"_meta": {"com.admetos/tool-error": 1}` in its descriptor along with its output schema. The SDK declares this for every tool. `MCP_TOOL_ERROR_META` names the key.
+- A success has structured content matching the declared record, the same JSON in a text block and no error detail key. The SDK checks the successful shape even if the client skips output validation.
+- A tool error sets `isError: true`. The product supplies human-readable content. When there are error details they go under the same key in **result metadata**. Omit `structuredContent`. SDK refusals use the error code as the short text. Never interpret free text as a refusal code or authorization.
+- The gateway preserves the original pending, indeterminate and untrusted-output markers. For an opted-in tool it moves structured error data into the detail key at the outer reply. A policy denial expressed as a JSON-RPC error stays a JSON-RPC error. The gateway's own status tools keep their own schemas.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 7,
+  "result": {
+    "isError": true,
+    "content": [{"type": "text", "text": "conflict"}],
+    "_meta": {"com.admetos/tool-error": {"error": {"code": "conflict"}}}
+  }
+}
+```
+
+`toolErrorDetails(result)` returns a single object from metadata or the earlier structured error format. It returns nothing for success, missing or invalid data, or two simultaneous payloads. Treat the returned object as untrusted and check its schema and binding. The SDK gateway client treats a reserved detail key on success, two payloads or a malformed detail as an invalid reply. A write can then be indeterminate. A valid approval or uncertainty still needs its own marker and request checks. See the [mixed-build order](versions.md) before rolling out.
+
 ## 6. Commit one record
 
 `records` requires an app, a declared kind, a record schema, a positive storage schema version, one local `AtomicStore` and a synchronous `current(tx, ctx)` callback. It can enqueue a declared version-only event. A new record reads as version zero with a null value. Every successful change advances exactly one version. A later null value is a tombstone. A deletion requires a destructive declaration. An external side effect cannot use this transaction as evidence of delivery.

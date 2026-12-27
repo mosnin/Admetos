@@ -215,6 +215,25 @@ The official Python MCP clients [1.30.0](evidence/mcp-python-1.30.0.json) and [2
 
 Each client made nine tool calls across four sessions. After reading an empty note, the Python host computed the expected request hash including the read tag. The transport dropped the successful save reply. Neither client resent it automatically. A new agent session confirmed the receipt and a deliberate replay returned exactly the same evidence. The changed command failed with `conflict`. A fresh key and correct next version carrying the old tag failed with `precondition_failed`. A person could read the shared note and saw no agent receipt. A read-only caller saw two tools. The withdrawn agent received HTTP 403 at the fifth initialization. Two publisher drains yielded one event. Repeat with the [kit](kit.md) to check a build. This study covers one direct app, a fixed JSON subset and two client releases.
 
+## Agents over standard input and output
+
+The [TypeScript clients](evidence/stdio-typescript.json), [Python 1.30.0](evidence/stdio-python-1.30.0.json) and [Python 2.4.1](evidence/stdio-python-2.4.1.json) used their own stdio transports. The installed [development server](local.md) ran in a separate process. The six configurations completed 18 sessions and 72 tool calls. Each started read-only, opted into edits on a new process and checked that a restart lost all synthetic state.
+
+| Official client | Modes | Reported version |
+|---|---|---|
+| TypeScript 1.32.2 | default | Unavailable through this API |
+| TypeScript 2.3.1 | default and auto | 2025-11-25 |
+| Python 1.30.0 | default | 2025-11-25 |
+| Python 2.4.1 | default and legacy | 2025-11-25 |
+
+A read-only list contained `get` and `receipt`. An editable list added `save`. The tests used a multilingual value with an embedded newline. Both languages agreed on one request hash. An exact replay returned the first receipt, a changed value under that key produced a conflict and a fresh key at the old version failed its precondition. The receipt and read still described one edit.
+
+### What a strict validator can hide
+
+[Seven replies, four formats and two clients](evidence/result-matrix.json) produced 56 observations after listing the tool. The initial format delivered the three tool errors to TypeScript 2 but produced three schema errors on TypeScript 1. Removing the schema also accepted an invalid success. A union accepted two mislabeled successes. Only [error metadata](protocol.md) preserved every error and rejected every invalid success on both versions. In this isolated control the schema-bearing descriptor stayed at 191 bytes and the seven replies together grew from 900 to 925 bytes. The production opt-in marker is additional.
+
+A finite model separately compared two identical client observations. A lost response could follow either a failed dispatch or a durable commit. Repeating the request id on the stream cannot tell which occurred. The model also checked 5,876 segmentations of 11 short byte streams. The real adapter tests cover longer frames, malformed UTF-8, backpressure, conflicting ids, missing terminators and failed output. These checks do not turn the disposable store into a recovery mechanism.
+
 ## Application changes across a release
 
 The [Node 22](evidence/app-review-node22.json) and [Node 24](evidence/app-review-node24.json) runs each installed the preview and compared Field Notes builds through its local CLI. Disabling agent access, dropping the conditional-write check and removing the operation key declaration left the policy digest unchanged. The private comparison identified all three changes. An identical pair exited 0, a changed pair exited 1 and an invalid pair exited 2.
@@ -238,7 +257,7 @@ From `platform/` set `KIT` to the absolute directory of an installed developer k
 
 `specs/tla/SdkWake.tla` explored 1,031 distinct states. It checks coverage across a single interruption and eventual quiescence separately. Progress requires finite work, fair execution, lease expiry and resumed delivery. Six negative controls remove the guard before entry, protection for overlapping producers, ordering of timer changes, visibility of erasure, preservation of an earlier timer or the runtime retry. Five reachability checks include an interrupted claim and a firing while a timer decision is outstanding.
 
-[Wire examples](interop.json) record structural and runtime verdicts separately. Twenty-seven of 67 cases have valid shape and fail the semantic check. Ten canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises the exported schemas on the same corpus. It does not implement every application policy. The [API inventory](api.json) includes all 38 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. A separate Node 20.20.2 run imported every entry and passed the compiled starter's 56 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
+[Wire examples](interop.json) record structural and runtime verdicts separately. Twenty-seven of 67 cases have valid shape and fail the semantic check. Ten canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises the exported schemas on the same corpus. It does not implement every application policy. The [API inventory](api.json) includes all 39 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. A separate Node 20.20.2 run imported every entry and passed the compiled starter's 56 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
 
 ### Installed bundle size
 
@@ -255,6 +274,7 @@ The measurements below use esbuild 0.28.2, an ES2022 browser target, minificatio
 | [Workspace discovery](evidence/bundles-discovery.json) | 748 | 6,808 | 494,335 | 572,361 | 528,231 |
 | [Model steps](evidence/bundles-model.json) | 748 | 6,808 | 494,335 | 572,361 | 528,296 |
 | [Portable history](evidence/bundles-history.json) | 748 | 6,808 | 494,371 | 572,397 | 528,332 |
+| [Local clients](evidence/bundles-stdio.json) | 748 | 6,808 | 494,740 | 572,744 | 528,701 |
 
 In the model steps build the gateway including discovery helpers took 499,148 bytes, 107,319 gzipped. The model turn took 532,873 bytes, 119,013 gzipped. The narrower agent host took 117,502 gzipped. Routing took 3,086 gzipped.
 

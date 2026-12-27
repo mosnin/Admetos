@@ -1,0 +1,87 @@
+{
+  "experiment": 1,
+  "app": "field-notes",
+  "language": "python",
+  "results": [
+    {
+      "version": "2.4.1",
+      "mode": "default",
+      "sessions": [
+        {
+          "stage": "default",
+          "protocol": "2025-11-25",
+          "tools": [
+            "get",
+            "receipt"
+          ],
+          "calls": 2
+        },
+        {
+          "stage": "edit",
+          "protocol": "2025-11-25",
+          "tools": [
+            "get",
+            "receipt",
+            "save"
+          ],
+          "calls": 8
+        },
+        {
+          "stage": "restart",
+          "protocol": "2025-11-25",
+          "tools": [
+            "get",
+            "receipt"
+          ],
+          "calls": 2
+        }
+      ]
+    },
+    {
+      "version": "2.4.1",
+      "mode": "legacy",
+      "sessions": [
+        {
+          "stage": "default",
+          "protocol": "2025-11-25",
+          "tools": [
+            "get",
+            "receipt"
+          ],
+          "calls": 2
+        },
+        {
+          "stage": "edit",
+          "protocol": "2025-11-25",
+          "tools": [
+            "get",
+            "receipt",
+            "save"
+          ],
+          "calls": 8
+        },
+        {
+          "stage": "restart",
+          "protocol": "2025-11-25",
+          "tools": [
+            "get",
+            "receipt"
+          ],
+          "calls": 2
+        }
+      ]
+    }
+  ],
+  "fields": {
+    "orgId": "org_test0001",
+    "subject": "urn:admetos:field-notes:note:welcome",
+    "tool": "save",
+    "principal": {
+      "kind": "agent",
+      "id": "agt_test0001"
+    },
+    "argumentsHash": "sha256:6c7b6ad0303642db54b8ca83b87717ffe8985ad44498158ac07b6ba7208b38c3",
+    "version": 1
+  },
+  "requestHash": "sha256:faf9f63e36148690ebc183a3603f004dbbf185ba9d88532b703ee43ddb88d734"
+}

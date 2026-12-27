@@ -84,6 +84,10 @@ test ! -e "$work/bad"
 cd "$work/field-notes"
 npm install --no-audit --no-fund --ignore-scripts >/dev/null
 npm test
+# Test real SDK clients and the terminal on two isolated generated projects.
+node "$guide/../../../e2e/scripts/sdk-result-matrix.mjs" --check
+node "$guide/../../../e2e/scripts/sdk-stdio.mjs" "$work/field-notes" --check
+node "$guide/../../../scripts/sdk-local.mjs" "$work/field-notes"
 # Compare the installed CLI with all retained finite reader outcomes.
 node "$guide/../../../scripts/sdk-contract-review.mjs" "$work/field-notes" > "$work/review.json"
 node --input-type=module - "$guide/evidence/app-review-node22.json" "$work/review.json" <<'JS'
@@ -144,4 +148,5 @@ npm install --offline --cache "$work/empty-cache" --ignore-scripts --no-fund --n
 npm test
 npm run test:owners
 npm run demo:agent
+node "$guide/../../../scripts/sdk-local.mjs" "$work/offline-notes"
 echo "consumer smoke passed"

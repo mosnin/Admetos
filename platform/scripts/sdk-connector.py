@@ -43,6 +43,12 @@ def wire(item):
     return item.model_dump(mode="json", by_alias=True, exclude_none=True)
 
 
+def refusal(result, code):
+    check(result.get("isError") is True and "structuredContent" not in result, "mixed execution error")
+    check(result["_meta"]["com.admetos/tool-error"] == {"error": {"code": code}}, "refusal detail")
+    check(result["content"][0]["text"] == code, "refusal message")
+
+
 def success(item):
     result = wire(item)
     check(not result.get("isError") and "structuredContent" in result, "expected structured success")
@@ -109,6 +115,7 @@ class App:
                     for t in tools:
                         check(t["inputSchema"]["type"] == t["outputSchema"]["type"] == "object", "tool shape")
                         check(t["annotations"]["readOnlyHint"] == (t["name"] != "save"), "effect")
+                        check(t["_meta"]["com.admetos/tool-error"] == 1, "success schema profile")
                     yield session
 
 
@@ -145,12 +152,10 @@ async def exercise(a):
         replay = success(await client.call_tool("save", save, meta=meta))
         check(replay == found, "operation replay")
         different = wire(await client.call_tool("save", {**save, "value": {"text": "changed"}}, meta=meta))
-        check(different["isError"] and different["structuredContent"]["error"]["code"] == "conflict",
-              "a different intent reused the key")
+        refusal(different, "conflict")
         stale = wire(await client.call_tool("save", {**save, "requestId": "python-next", "version": 1},
                                             meta={"com.admetos/if-match": tag}))
-        check(stale["isError"] and stale["structuredContent"]["error"]["code"] == "precondition_failed",
-              "stale tag accepted with current version")
+        refusal(stale, "precondition_failed")
     async with a.client("person") as person:
         result = await person.call_tool("get", get)
         check(success(result) == {"version": 1, "value": save["value"]}, "person read")

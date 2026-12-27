@@ -4,11 +4,11 @@
 
 An app owns a product decision, its records and its tools. Admetos supplies the workspace, identities, installation, gateway, policy, shared object names and event bus. A person and an authorized agent can use the same tool. Each uses their own identity and permissions.
 
-**Start with [Field Notes](quickstart.md).** One installable example defines three typed tools, uses a test issuer, handles an interrupted save and checks delivery across restarts. `npm run demo:agent` exercises a model proposal, trusted review and recovery after a lost reply. `npm run test:owners` exercises a two-file split and optional receipt retirement. The same contract runs through the real in-process Accounts, MCP and Events services. The starter uses a shared notebook to make ownership, concurrency and recovery visible.
+**Start with [Field Notes](quickstart.md).** One installable example defines three typed tools, uses a test issuer, handles an interrupted save and checks delivery across restarts. `npm run demo:agent` exercises a model proposal, trusted review and recovery after a lost reply. `npm run test:owners` exercises a two-file split and optional receipt retirement. Use `npm run dev` to try calls interactively. The same contract runs through the real in-process Accounts, MCP and Events services. The starter uses a shared notebook to make ownership, concurrency and recovery visible.
 
 | If you need to… | Open |
 |---|---|
-| Build an app, connect an agent or generate another project | [Quickstart](quickstart.md) · [Kit instructions](kit.md) |
+| Build an app, connect an agent or generate another project | [Quickstart](quickstart.md) · [Try a local agent](local.md) · [Kit instructions](kit.md) |
 | Find an installed tool or check a reviewed agent workflow | [Workspace discovery](discovery.md) |
 | Implement the protocol in another runtime | [Application protocol](protocol.md) · [API inventory](api.json) |
 | Size a deployment or change its grouping | [Geometry and capacity](geometry.md) · [Capacity over time](history.md) · [Fleet budgets](fleet.md) · [Physical owners](owners.md) |
@@ -72,6 +72,7 @@ All three packages are versioned together. JavaScript and TypeScript consumers c
 | `@admetos/sdk/alarms` | One alarm per active owner, guarded saves, signed deliveries, bounded maintenance and repair after transfer |
 | Existing SDK entry points | Auth, events, agents, cards, connections, messaging, objects, realtime, safety, tracing, rate limits and other platform clients |
 | `@admetos/conformance` | `admetos-create`, `admetos-conformance`, mock issuer, test bus and executable rules |
+| `@admetos/conformance/stdio` | Mount one synthetic agent for terminal or MCP testing with a fresh, disposable workspace |
 | `@admetos/conformance/review` | Capture a private build, compare agent and policy changes and check requests and replies in both deployment directions |
 
 ## What an application still owns

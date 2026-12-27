@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { formatUrn, RecordReceipt } from "@admetos/contracts";
+import { formatUrn, RecordReceipt, toolErrorDetails } from "@admetos/contracts";
 import { mockIssuer, recordingBus, TEST_AGENT, TEST_ORG } from "@admetos/conformance";
 import { appAudience } from "@admetos/sdk/auth";
 import { retireReceipts } from "@admetos/sdk/records";
@@ -48,7 +48,8 @@ async function call(endpoint, bearer, name, args, refusal) {
   const { result } = await response.json();
   if (refusal) {
     assert.equal(result.isError, true);
-    assert.equal(result.structuredContent.error.code, refusal);
+    assert.equal(result.structuredContent, undefined);
+    assert.equal(toolErrorDetails(result).error.code, refusal);
     return;
   }
   assert(result && !result.isError);

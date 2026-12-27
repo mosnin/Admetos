@@ -450,6 +450,7 @@
           "MCP_ORIGIN",
           "MCP_PROTOCOL_VERSIONS",
           "MCP_SCOPES",
+          "MCP_TOOL_ERROR_META",
           "MCP_TOOL_SCOPES_META",
           "MEASURE_DIRECTIONS",
           "MEMBER_NOUN",
@@ -1017,6 +1018,7 @@
           "toolAction",
           "toolChanges",
           "toolDeclarationProblems",
+          "toolErrorDetails",
           "toolOutput",
           "toolkitOf",
           "toolsDigest",
@@ -1073,7 +1075,7 @@
         "knowledge.d.ts": "3227583a1011192946ac625b6503ced18e1b43afd0df6fb804f23dffe55aaae6",
         "mandates.d.ts": "3962c56b620f17b60af97dae437471ce861cd53aaf32e3b9ed5bb8adb163c7bf",
         "manifest.d.ts": "838514b863c7da70c0869ed272e0c158d732feb83193e0c7757be9226599d29e",
-        "mcp.d.ts": "283c40a8a49a2c3dd437f43550ab651326f18e5b4623e15f04d15eb3959a87bc",
+        "mcp.d.ts": "a062e8e5903d55d99797240658b514aec93a5da1e019e557c1d0f3e43a3b4f66",
         "messaging.d.ts": "b140284369bf07da368807c96949e2486f0b65634504fdad3110b0ebeb428f39",
         "objects.d.ts": "d042b4186f85989de107eccd6055bf7eab58fb490622a097a40173c18e3b044d",
         "outcomes.d.ts": "4f96234ca304d1cc1b5bbb4678a75a6c8fa1c50626eea598b30776dd963e7f71",
@@ -1648,7 +1650,7 @@
         "cards.d.ts": "4d132adcdcece806c5506b7e3a84bcecccca6a5172538d31dc985cfcab1c9663",
         "connections.d.ts": "9547f9361f3b470d682e3522bc607db0e86c0ed97c903d0c80a2591a62f7130a",
         "context.d.ts": "4c88671e9ffbb8cb07bcadda7bcc3c926c86f810bfaea252f4a50dc005aed830",
-        "definition.d.ts": "2d57059300148f20a616df733780c7a26564fd9235c20c18d561545b8a0d53dd",
+        "definition.d.ts": "c91f608478bcb9fe655a7a5b4b6f4345fa9863a2f793be09bf92b19a241ab705",
         "directory.d.ts": "f8fd0b722f904e8e6be43a5e3679ff8eab8dd5fb9c2e20fd8ad66a19d4e8b7b6",
         "discovery.d.ts": "6dc83e728563fdcf93ff64f8d775fbe5bac587e709bf001c99d8bce29a1920f3",
         "effects.d.ts": "43787e29a9e84101ceb5afc28a4cecf0df6c87b8ffc2c78e368f0b9e9fe3dc61",
@@ -1813,6 +1815,12 @@
           "compareAppContracts",
           "formatAppContract",
           "readAppContract"
+        ],
+        "@admetos/conformance/stdio": [
+          "LocalAgentHost",
+          "StdioAgentOptions",
+          "StdioChannel",
+          "serveStdioAgent"
         ]
       },
       "bin": {
@@ -1836,7 +1844,8 @@
         "ratelimit.d.ts": "61afe2e70961a31c6f953e0e01954d942dee1be4672579035a8c99a902657ed4",
         "review.d.ts": "13fa37c0f1e506187fdec3dc361f7245932a168b21c41df3b8a8387e3f8a805b",
         "run.d.ts": "01cc647c0f5f0c62a1f63cf6d004e4f7211bc7860df006c35a6267c55a794c9f",
-        "shape-inclusion.d.ts": "4d9075d5ff91fef65fc5621a4404b249df0eb7a39dd834982651244f4d6fd668"
+        "shape-inclusion.d.ts": "4d9075d5ff91fef65fc5621a4404b249df0eb7a39dd834982651244f4d6fd668",
+        "stdio.d.ts": "974d79939f1d858a39ffb6ff2f7a9bfda9956bc48a5681b5a375541d593f2bbe"
       }
     }
   }

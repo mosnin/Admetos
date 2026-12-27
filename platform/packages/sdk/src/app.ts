@@ -1,7 +1,7 @@
 import {
   ETAG_META, GrantRevision, IDEMPOTENCY_META, IF_MATCH_META, MANIFEST_WELL_KNOWN_PATH,
-  MCP_PROTOCOL_VERSIONS, OperationKey, RECEIPT_ID_HEADER, ReceiptId, acceptableOrigin,
-  argumentsHash, floorRules, parseUrn, strongEtag, toolAction, type PolicyAction,
+  MCP_PROTOCOL_VERSIONS, MCP_TOOL_ERROR_META, OperationKey, RECEIPT_ID_HEADER, ReceiptId, acceptableOrigin,
+  argumentsHash, floorRules, parseUrn, strongEtag, toolAction, toolErrorDetails, type PolicyAction,
 } from "@admetos/contracts";
 import type { z } from "zod";
 import { liveReports, type AgentEventOptions, type AgentFact } from "./agent-events.js";
@@ -127,7 +127,7 @@ function answer(id: unknown, fields: object): Response {
 
 function refused(id: unknown, code: RefusalCode): Response {
   return answer(id, { result: {
-    isError: true, content: [{ type: "text", text: code }], structuredContent: { error: { code } },
+    isError: true, content: [{ type: "text", text: code }], _meta: { [MCP_TOOL_ERROR_META]: { error: { code } } },
   } });
 }
 
@@ -340,12 +340,13 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
             rpc.error !== undefined || !Array.isArray(rpc.result.content)) return empty(502);
         const { isError, structuredContent, _meta: meta } = rpc.result;
         if (isError === true) {
-          const e = isObject(structuredContent) && structuredContent.error;
+          const e = toolErrorDetails(rpc.result)?.error;
           const code = isObject(e) && e.code;
           const reason = refusalCodes.find((candidate) => candidate === code);
           return reason ? refused(id, reason) : empty(502);
         }
-        if (isError !== undefined && isError !== false) return empty(502);
+        if ((isError !== undefined && isError !== false) ||
+            (isObject(meta) && MCP_TOOL_ERROR_META in meta)) return empty(502);
         const value = validateShape(tools[action.tool]!.output, structuredContent);
         const tag = isObject(meta) ? strongEtag(meta[ETAG_META]) : undefined;
         return value ? success(id, value, tag) : empty(502);

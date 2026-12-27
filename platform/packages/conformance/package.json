@@ -19,7 +19,8 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./review": "./src/review.ts"
+    "./review": "./src/review.ts",
+    "./stdio": "./src/stdio.ts"
   },
   "files": [
     "dist",
@@ -37,6 +38,10 @@
       "./review": {
         "types": "./dist/review.d.ts",
         "default": "./dist/review.js"
+      },
+      "./stdio": {
+        "types": "./dist/stdio.d.ts",
+        "default": "./dist/stdio.js"
       }
     },
     "bin": {

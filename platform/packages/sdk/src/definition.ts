@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  AppManifest, CLIENT_TOOL_NAME, MCP_TOOL_SCOPES_META, PERSON_SCOPES, Scope,
+  AppManifest, CLIENT_TOOL_NAME, MCP_TOOL_ERROR_META, MCP_TOOL_SCOPES_META, PERSON_SCOPES, Scope,
   ToolPolicyDeclaration, canonicalJson, declaredArguments, federatedToolName, isIrreversibleEffect,
 } from "@admetos/contracts";
 import { freezeJson } from "./freeze.js";
@@ -33,7 +33,7 @@ export interface ListedTool {
   readonly inputSchema: Record<string, unknown>;
   readonly outputSchema: Record<string, unknown>;
   readonly annotations: { readOnlyHint: boolean; destructiveHint: boolean; openWorldHint: boolean };
-  readonly _meta: { [MCP_TOOL_SCOPES_META]: readonly Scope[] };
+  readonly _meta: { [MCP_TOOL_SCOPES_META]: readonly Scope[]; [MCP_TOOL_ERROR_META]?: 1 };
 }
 
 export interface Application<T extends ToolDefinitions = ToolDefinitions> {
@@ -93,7 +93,7 @@ function validateTool(app: AppManifest, d: ToolPolicyDeclaration, spec: ToolDefi
       destructiveHint: isIrreversibleEffect(effect) || d.irreversible === true,
       openWorldHint: effect === "external",
     },
-    _meta: { [MCP_TOOL_SCOPES_META]: [...spec.scopes] },
+    _meta: { [MCP_TOOL_SCOPES_META]: [...spec.scopes], [MCP_TOOL_ERROR_META]: 1 },
   };
 }
 

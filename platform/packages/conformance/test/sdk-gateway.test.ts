@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
-  ETAG_META, IDEMPOTENCY_META, INDETERMINATE_META, JOURNAL_META, MANDATE_META, PENDING_APPROVAL_META,
+  ETAG_META, IDEMPOTENCY_META, INDETERMINATE_META, JOURNAL_META, MANDATE_META, MCP_TOOL_ERROR_META, PENDING_APPROVAL_META,
   UNTRUSTED_INPUT_META, UNTRUSTED_OUTPUT_META, argumentsHash,
 } from "@admetos/contracts";
 import { connectGateway, type GatewayOptions, type RequestMetric } from "@admetos/sdk/gateway";
@@ -107,7 +107,12 @@ describe("typed gateway", () => {
     expect(result).toEqual({ kind: "tool_error", rpcCode: -32603, content: [], untrusted: label });
   });
 
-  it("separates a hold, a read of its status, an explicit resume and an unknown outcome", async () => {
+  it.each([false, true])("distinguishes holds, explicit resume and uncertain action (error metadata %s)", async metadata => {
+    const failure = (detail: object, marker: string) => ({
+      isError: true, content,
+      ...(metadata ? { _meta: { [marker]: true, [MCP_TOOL_ERROR_META]: detail } }
+        : { _meta: { [marker]: true }, structuredContent: detail }),
+    });
     const argumentsDigest = await argumentsHash(change);
     const fields = { tool: "demo_remove", argumentsHash: argumentsDigest, traceId };
     const reason = "floor.irreversible_two_agents";
@@ -127,9 +132,9 @@ describe("typed gateway", () => {
       }
       if (msg.params.name === "admetos_approval") {
         expect(msg.params.arguments).toEqual({ id });
-        return reply(msg, { content, isError: true, structuredContent: { ...fields, status: "indeterminate", effect: "destructive" }, _meta: { [INDETERMINATE_META]: true } });
+        return reply(msg, failure({ ...fields, status: "indeterminate", effect: "destructive" }, INDETERMINATE_META));
       }
-      return reply(msg, { content, isError: true, structuredContent: pending, _meta: { [PENDING_APPROVAL_META]: true } });
+      return reply(msg, failure(pending, PENDING_APPROVAL_META));
     }, { mode: "all" });
     const held = await gateway.call(app, "remove", change, { idempotencyKey: "one" });
     expect(held).toMatchObject({ kind: "pending_approval", pending });
@@ -142,6 +147,19 @@ describe("typed gateway", () => {
     expect((await gateway.call(app, "remove", change, { idempotencyKey: "two" })).kind).toBe("indeterminate");
   });
 
+  it("reads either wire format without relying on human text, carrying the label in both", async () => {
+    const detail = { error: { code: "conflict" } };
+    for (const metadata of [true, false]) {
+      const { gateway } = await open(msg => reply(msg, {
+        content, isError: true, ...(!metadata && { structuredContent: detail }),
+        _meta: { [UNTRUSTED_OUTPUT_META]: label, ...(metadata && { [MCP_TOOL_ERROR_META]: detail }) },
+      }));
+      expect(await gateway.call(app, "write", change, { idempotencyKey: "key" })).toEqual({
+        kind: "tool_error", content, code: "conflict", untrusted: label,
+      });
+    }
+  });
+
   it("never retries a POST or mistakes a mismatched, missing or malformed reply for a commit", async () => {
     const cases: ((m: Args) => Response)[] = [
       () => { throw new Error("lost reply"); },
@@ -151,6 +169,9 @@ describe("typed gateway", () => {
       () => new Response("", { headers: { "content-length": "9999999" } }),
       () => new Response("invalid json"),
       (m) => reply(m, body),
+      (m) => reply(m, { content, isError: true, _meta: { [MCP_TOOL_ERROR_META]: "bad" } }),
+      (m) => reply(m, { content, isError: true, structuredContent: {}, _meta: { [MCP_TOOL_ERROR_META]: {} } }),
+      (m) => reply(m, { content, structuredContent: { version: 1 }, _meta: { [MCP_TOOL_ERROR_META]: {} } }),
       (m) => reply(m, { content, structuredContent: { version: 1 }, _meta: { [UNTRUSTED_OUTPUT_META]: false } }),
       (m) => reply(m, { content, structuredContent: { version: 1 }, _meta: { [INDETERMINATE_META]: true } }),
     ];

@@ -291,6 +291,54 @@ def connectors():
     return dict(clients=list(checks), callsPerClient=9, acceptedPerClient=1, eventsPerClient=1)
 
 
+def local_clients():
+    # Recompute the request from the independently known actor and intent.
+    def ref(value):
+        wire = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        return "sha256:" + sha256(wire.encode()).hexdigest()
+
+    subject = "urn:admetos:field-notes:note:welcome"
+    args = dict(urn=subject, requestId="local-1", version=0, value=dict(text="Αθήνα · 東京 · 📝\nsecond line"))
+    fields = dict(orgId="org_test0001", subject=subject, tool="save",
+                  principal=dict(kind="agent", id="agt_test0001"), argumentsHash=ref(args), version=1)
+    expected = ref(dict(**fields, idempotencyKey=args["requestId"], ifMatch=None,
+                        protocol="admetos.record.request.v1"))
+    sessions = calls = 0
+    for name, language, choices in (
+        ("stdio-typescript", "typescript", [("1.32.2", "default"), ("2.3.1", "default"), ("2.3.1", "auto")]),
+        ("stdio-python-1.30.0", "python", [("1.30.0", "default")]),
+        ("stdio-python-2.4.1", "python", [("2.4.1", "default"), ("2.4.1", "legacy")]),
+    ):
+        row = load(name)
+        check((row["experiment"], row["app"], row["language"]) == (1, "field-notes", language), "local client")
+        check(row["fields"] == fields and row["requestHash"] == expected, "local intent")
+        check([(v["version"], v["mode"]) for v in row["results"]] == choices, "local versions")
+        for v in row["results"]:
+            protocol = None if v["version"] == "1.32.2" else "2025-11-25"
+            check(v["sessions"] == [
+                dict(stage=stage, tools=["get", "receipt"] + ["save"] * edit, protocol=protocol, calls=2 + 6*edit)
+                for stage, edit in [("default", 0), ("edit", 1), ("restart", 0)]], "local sessions")
+            sessions += len(v["sessions"])
+            calls += sum(s["calls"] for s in v["sessions"])
+
+    matrix = load("result-matrix")
+    check(matrix["experiment"] == 1 and set(matrix["clients"]) == {"1.32.2", "2.3.1"}, "tool validators")
+    outcomes = 0
+    for client, rows in matrix["clients"].items():
+        check(set(rows) == {"initial", "omit", "union", "metadata"}, "result formats")
+        for mode, row in rows.items():
+            valid = "accepted"
+            bad = valid if mode == "omit" else "schema_error"
+            mixed = valid if mode in ("omit", "union") else bad
+            err = "schema_error" if mode == "initial" and client == "1.32.2" else "tool_error"
+            check(row["outcomes"] == dict(success=valid, invalid=bad, conflict=err, approval=err, uncertain=err,
+                                           falseSuccess=mixed, falseApproval=mixed), "result classification")
+            check(row["toolBytes"] == dict(initial=191, omit=50, union=472, metadata=191)[mode] and
+                  row["totalBytes"] == (925 if mode == "metadata" else 900), "result bytes")
+            outcomes += len(row["outcomes"])
+    return dict(sessions=sessions, calls=calls, requestHash=expected, validatorCases=outcomes)
+
+
 def retirement():
     """Recreate all retained payload lengths and the exact ordered record bytes."""
     n, subjects, hold, step = 8192, 32, 1024, 128
@@ -916,7 +964,7 @@ def compatibility(name="compatibility-history-light", additions=29, canonical=10
           "separate installations")
     # The earlier builds reordered enum properties in declarations for two event maps.
     changes = [] if name in ("compatibility-discovery", "compatibility-model",
-                             "compatibility-history", "compatibility-history-light") else [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]]
+                             "compatibility-history", "compatibility-history-light", "compatibility-stdio") else [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]]
     check(r["changedDeclarations"] == changes, "changed declarations")
     check(r["examples"] == dict(urn=11, hash=8, canonical=canonical, manifest=2, event=2, trace=5, publish=14),
           "observations")
@@ -927,18 +975,18 @@ def compatibility(name="compatibility-history-light", additions=29, canonical=10
 def bundles():
     final = {}
     for name in ("bundles", "bundles-offline", "bundles-compact", "bundles-position", "bundles-review", "bundles-fleet",
-                 "bundles-discovery", "bundles-model", "bundles-history-control", "bundles-history"):
+                 "bundles-discovery", "bundles-model", "bundles-history-control", "bundles-history", "bundles-stdio"):
         r = load(name)
         check((r["esbuild"], r["platform"], r["target"]) == ("0.28.2", "browser", "es2022"), "bundle toolchain")
         rows = {row["name"]: row for row in r["results"]}
         expected = {"home", "routing", "app", "agent", "gateway"}
-        if name in ("bundles-discovery", "bundles-model", "bundles-history-control", "bundles-history"):
+        if name in ("bundles-discovery", "bundles-model", "bundles-history-control", "bundles-history", "bundles-stdio"):
             expected.add("discovery")
-        if name in ("bundles-model", "bundles-history-control", "bundles-history"):
+        if name in ("bundles-model", "bundles-history-control", "bundles-history", "bundles-stdio"):
             expected.add("model")
-        if name in ("bundles-history-control", "bundles-history"):
+        if name in ("bundles-history-control", "bundles-history", "bundles-stdio"):
             expected.update(("history", "lab"))
-            portable = name == "bundles-history"
+            portable = name != "bundles-history-control"
             for k in ("history", "lab"):
                 check((rows[k]["nonAdmetosSources"] == 0) == portable and
                       (rows[k]["minifiedBytes"] <= 16384) == portable, "history runtime cost")
@@ -965,9 +1013,10 @@ def main():
     compatibility("compatibility-discovery")
     compatibility("compatibility-model")
     compatibility("compatibility-history")
+    compatibility("compatibility-history-light")
     data = dict(evidenceVersion=1, placement=placement(), directory=access(), owners=owners(), delivery=delivery(),
-                handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility(),
-                pythonMcp=connectors(), jointReview=workload(), routing=routing(), retirement=retirement(), alarms=alarms(),
+                handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility("compatibility-stdio", 31, 10, 39),
+                pythonMcp=connectors(), localClients=local_clients(), jointReview=workload(), routing=routing(), retirement=retirement(), alarms=alarms(),
                 applicationReview=application_review(), fleet=fleet(), history=layout_history(), discovery=discovery(), publication=publication())
     path = BASE / "summary.json"
     output = json.dumps(data, indent=2, sort_keys=True) + "\n"
@@ -975,7 +1024,7 @@ def main():
         check(path.read_text() == output, "summary drift")
     else:
         path.write_text(output)
-    print("Verified three SDK censuses, independent counts, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, six capacity histories, workspace discovery, 136 SQLite publication runs, membership, physical subdivision, bundles, compatibility, two Python clients, nine delivery trials, six receipt bindings and four paired trials.")
+    print("Verified three SDK censuses, independent counts, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, six capacity histories, workspace discovery, 136 SQLite publication runs, membership, physical subdivision, bundles, compatibility, two Python HTTP clients, 18 stdio sessions, 56 validator outcomes, nine delivery trials, six receipt bindings and four paired trials.")
 
 
 if __name__ == "__main__":

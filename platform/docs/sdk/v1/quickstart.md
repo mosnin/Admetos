@@ -25,6 +25,8 @@ The kit builds all three packages, checks their API and wire schemas, packs them
 
 The test prints `One saved note, one receipt and one event.` The local issuer supplies app tokens for a person and an agent. The second identical save returns the first receipt. A test bus records one notification. The suite runs the real handlers against signed deliveries, removal, role changes and erasure. It also drives a scheduled publisher through controlled outages, rejection and redrive. The 422 and 503 log records are intentional fixtures. The final manifest check reads `dist/admetos-app.json`.
 
+To [try the app interactively](local.md), run `npm run dev`. Use `/schema get` and try the example read. Start again with `npm run dev -- --edit` for a writable test workspace. An MCP host can launch `node dev.mjs --stdio` after the build.
+
 Run `npm run demo:agent` to block an unreviewed edit and a late model reply, lose a successful save response and reconcile after reopening a private SQLite file. The script uses the SDK client, host, service and record store with a local gateway fixture. It needs no external model or credential.
 
 Run `npm run test:owners` to exercise five notes on one physical writer, subdivide it, reopen the files and verify original receipts and events. [Physical owners](owners.md) covers the file and recovery requirements.
@@ -48,7 +50,8 @@ Pick a non-reserved lowercase slug, an HTTPS origin you control and a new direct
 | `src/server.ts` | Implement `permit` with your current product permissions. Bind a durable store and a secret lookup. Enroll only verified users or agents. |
 | `src/client.ts` | Use typed gateway calls. Keep the caller's store private and stable for a workflow. |
 | `src/agent.ts` | Review the host's rule for one exact agent edit, including the target, version, content and operation id. |
-| `src/smoke.ts` | Keep the in-process issuer, synthetic enrollment and test permissions confined here. Adapt each conformance rule to the resulting app. |
+| `src/smoke.ts` | Keep the in-process issuer, synthetic enrollment and test permissions in the test harness. Adapt each conformance rule to the resulting app. |
+| `src/local.ts` · `dev.mjs` | Set test agent scopes and local policy. Inspect named tools from the terminal or through an MCP client. |
 | `agent-demo.mjs` · `owners.mjs` | Keep these offline fixtures out of production. Adapt the expected outcomes when changing the product contract. |
 | `manifest.mjs` | Run `npm run build` after each change. Deploy only the discovery file `dist/admetos-app.json`. Protect the unfiltered `.admetos/contract.v1.json` as a private build artifact. |
 

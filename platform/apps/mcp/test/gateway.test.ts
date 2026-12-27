@@ -14,6 +14,8 @@ import {
   EVENTS_AUDIENCE,
   MCP_AUDIENCE,
   MCP_TOOL_SCOPES_META,
+  MCP_TOOL_ERROR_META,
+  toolErrorDetails,
   PENDING_APPROVAL_META,
   RECEIPT_ID_HEADER,
   PendingApproval,
@@ -137,7 +139,7 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
   };
 }
 
-function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint?: TaintLabels; decisions?: boolean } = {}) {
+function world(opts: { strictOutput?: boolean; hold?: boolean; meters?: { budget?: ShadowBudget }; taint?: TaintLabels; decisions?: boolean } = {}) {
   const seen: Seen[] = [];
   const logs: Record<string, unknown>[] = [];
   const modes: Record<string, Mode> = { operate: "ok", stored: "sse", down: "down", slow: "slow" };
@@ -168,13 +170,21 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
   const fitnessAsked: string[] = [];
   const appGate: { call?: Promise<void>; forgetSession?: boolean; errorData?: unknown } = {};
 
+  function output(scopes?: string[]) {
+    const meta = scopes ? { [MCP_TOOL_SCOPES_META]: scopes } : {};
+    if (!opts.strictOutput) return scopes ? { _meta: meta } : {};
+    return {
+      outputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+      _meta: { ...meta, [MCP_TOOL_ERROR_META]: 1 },
+    };
+  }
   const apps: Record<string, (req: Request) => Promise<Response>> = {
     "operate.test": fakeApp(
       "operate",
       [
-        { name: "create_task", description: "Create a task", inputSchema: { type: "object" }, _meta: { [MCP_TOOL_SCOPES_META]: ["context:read"] } },
+        { name: "create_task", description: "Create a task", inputSchema: { type: "object" }, ...output(["context:read"]) },
         { name: "charge_wallet", inputSchema: { type: "object" }, _meta: { [MCP_TOOL_SCOPES_META]: ["wallet:charge"] } },
-        { name: "fail", inputSchema: { type: "object" } },
+        { name: "fail", inputSchema: { type: "object" }, ...output() },
         { name: "bad name!", inputSchema: { type: "object" } },
         // ADR 0058: legal for MCP, refused by Claude's and OpenAI's tool-name limits.
         { name: "dotted.name", inputSchema: { type: "object" } },
@@ -1664,6 +1674,30 @@ describe("the service token at Govern (ADR 0026)", () => {
     const refused = accountsServiceToken({ issuer: ISSUER, clientId: "x", clientSecret: "y", fetch: async () => Response.json({ error: "invalid_target" }, { status: 400 }) });
     await expect(refused.bearer(signal)).rejects.toThrow("invalid_target");
   });
+});
+
+it("keeps pending and uncertain outcomes outside opted-in success schemas, including their original markers", async () => {
+  const host = world({ strictOutput: true, hold: true });
+  const agent = await agentToken();
+  const { json } = await host.rpc(agent, "tools/call", { name: "operate_fail", arguments: { id: 1 } });
+  expect(json.result).toMatchObject({ isError: true, _meta: { [PENDING_APPROVAL_META]: true } });
+  expect(json.result).not.toHaveProperty("structuredContent");
+  const pending = PendingApproval.parse(toolErrorDetails(json.result));
+  expect(pending).toMatchObject({
+    status: "pending_approval", tool: "operate_fail", argumentsHash: await argumentsHash({ id: 1 }),
+    approval: { id: expect.stringMatching(/^apr_/) },
+  });
+  const called = () => host.seen.filter(s => s.host === "operate.test" && s.body.includes('"tools/call"'));
+  expect(called()).toHaveLength(0);
+  host.modes.operate = "call-garbled";
+  const args = { title: "Only once" };
+  const uncertain = await host.rpc(await personToken(), "tools/call", { name: "operate_create_task", arguments: args });
+  expect(isIndeterminate(uncertain.json.result)).toBe(true);
+  expect(uncertain.json.result).not.toHaveProperty("structuredContent");
+  expect(IndeterminateCall.parse(toolErrorDetails(uncertain.json.result))).toMatchObject({
+    status: "indeterminate", tool: "operate_create_task", effect: "write", argumentsHash: await argumentsHash(args),
+  });
+  expect(called()).toHaveLength(1);
 });
 
 describe("a call that left and got no answer (ADR 0038)", () => {
