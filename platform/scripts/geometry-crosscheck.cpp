@@ -1,5 +1,6 @@
 // Independent streaming census of the ASCII population in geometry.mjs.
-// Output two raw little-endian uint32 histograms on stdout, for the Python verifier.
+// Default output: two raw little-endian uint32 histograms for the Python verifier.
+// --detail takes one byte per home on stdin and emits matching (home, profile) pairs.
 #include <algorithm>
 #include <charconv>
 #include <cstdint>
@@ -22,13 +23,24 @@ struct Lanes {
   }
 };
 
-int main() {
+int main(int argc, char** argv) {
+  uint32_t population = 1'000'000'000u;
+  bool detail = false;
+  for (int i=1; i<argc; i++) {
+    const std::string_view arg(argv[i]);
+    if (arg == "--million") population = 1'000'000u;
+    else if (arg == "--detail") detail = true;
+    else return 1;
+  }
   const uint32_t one = 1;
   if (*reinterpret_cast<const unsigned char*>(&one) != 1) return 2;
-  std::vector<uint32_t> all(1u << 24), popular(1u << 24);
+  const auto entries = detail ? 0u : 1u << 24;
+  std::vector<uint32_t> all(entries), popular(entries);
+  std::vector<uint8_t> selected(detail ? 1u << 24 : 0u);
+  if (detail && std::fread(selected.data(), 1, selected.size(), stdin) != selected.size()) return 5;
   Lanes prefix;
   for (char c : std::string_view(R"(["org_example1","urn:admetos:demo:profile:)")) prefix.append(c);
-  for (uint32_t i = 0; i < 1'000'000'000u; ++i) {
+  for (uint32_t i = 0; i < population; ++i) {
     Lanes point = prefix;
     char digits[10];
     const auto end = std::to_chars(digits, digits + sizeof digits, i);
@@ -37,9 +49,17 @@ int main() {
     point.append('"');
     point.append(']');
     const auto home = point.home();
-    ++all[home];
-    if (i < 1'000'000u) ++popular[home];
+    if (detail) {
+      if (selected[home]) {
+        const uint32_t pair[] = {home, i};
+        if (std::fwrite(pair, sizeof(uint32_t), 2, stdout) != 2) return 4;
+      }
+    } else {
+      ++all[home];
+      if (i < population / 1000) ++popular[home];
+    }
   }
+  if (detail) return 0;
   for (const auto* counts : {&all, &popular}) {
     if (std::fwrite(counts->data(), sizeof(uint32_t), counts->size(), stdout) != counts->size()) return 4;
   }
