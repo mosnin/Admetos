@@ -165,6 +165,26 @@ add("principal-query.v1", PrincipalQuery, "reversed token interval", { ...query,
 add("principal-decision.v1", PrincipalDecision, "bound directory observation", answer);
 add("principal-decision.v1", PrincipalDecision, "invalid query reference", { ...answer, queryHash: "missing" }, false);
 add("principal-decision.v1", PrincipalDecision, "five seconds plus one millisecond", { ...answer, validUntil: now + 5001 }, true, false);
+const agentQuery = { ...query, nonce: "467f8422-0f45-4414-a973-d215996c110e", actor: { kind: "agent", id: "agt_test0001" } };
+const requestGroup = { batchVersion: 1, appId, orgId, layoutRevision: 8, cell: "", questions: [query, agentQuery] };
+const grouped = (...args) => add("principal-batch.v1", contracts.PrincipalBatch, ...args);
+grouped("private questions with independent lifetimes", requestGroup);
+grouped("empty directory request", { ...requestGroup, questions: [] }, false);
+grouped("nonbinary directory cell", { ...requestGroup, cell: "01o" }, false);
+grouped("unexpected directory field", { ...requestGroup, action: "read" }, false);
+grouped("shared question nonce", { ...requestGroup, questions: [query, { ...agentQuery, nonce: query.nonce }] }, true, false);
+grouped("misbound workspace", { ...requestGroup, orgId: "org_example2" }, true, false);
+grouped("another application", { ...requestGroup, appId: "other" }, true, false);
+grouped("entry with a reversed interval", { ...requestGroup, questions: [{ ...query, issuedAt: query.expiresAt }] }, true, false);
+
+const returned = (...args) => add("principal-batch-result.v1", contracts.PrincipalBatchResult, ...args);
+const groupResult = { batchVersion: 1, answers: [answer, null] };
+returned("one affirmative and one negative answer", groupResult);
+returned("all principals denied", { ...groupResult, answers: [null, null] });
+returned("too many answers", { ...groupResult, answers: Array(33).fill(null) }, false);
+returned("unsupported directory result", { ...groupResult, batchVersion: 2 }, false);
+returned("repeated directory decision", { ...groupResult, answers: [answer, answer] }, true, false);
+returned("decision too old at issue", { ...groupResult, answers: [{ ...answer, validUntil: now }] }, true, false);
 add("owner-binding.v1", OwnerBinding, "root writer", parent);
 add("owner-binding.v1", OwnerBinding, "nonbinary owner prefix", { ...left, prefix: "2" }, false);
 add("owner-binding.v1", OwnerBinding, "a child claims the root identity", { ...parent, prefix: "0" }, true, false);

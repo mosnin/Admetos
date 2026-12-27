@@ -1,0 +1,359 @@
+{
+  "experiment": 1,
+  "node": "v22.24.0",
+  "capacity": 32,
+  "rows": [
+    {
+      "count": 5,
+      "actors": "agent",
+      "workspaces": 1,
+      "width": 5,
+      "costs": [
+        {
+          "depth": 0,
+          "calls": 1,
+          "singletons": 0,
+          "largest": 5
+        },
+        {
+          "depth": 6,
+          "calls": 1,
+          "singletons": 0,
+          "largest": 5
+        },
+        {
+          "depth": 12,
+          "calls": 1,
+          "singletons": 0,
+          "largest": 5
+        },
+        {
+          "depth": 24,
+          "calls": 1,
+          "singletons": 0,
+          "largest": 5
+        }
+      ]
+    },
+    {
+      "count": 5,
+      "actors": "people",
+      "workspaces": 1,
+      "width": 5,
+      "costs": [
+        {
+          "depth": 0,
+          "calls": 1,
+          "singletons": 0,
+          "largest": 5
+        },
+        {
+          "depth": 6,
+          "calls": 4,
+          "singletons": 3,
+          "largest": 2
+        },
+        {
+          "depth": 12,
+          "calls": 5,
+          "singletons": 5,
+          "largest": 1
+        },
+        {
+          "depth": 24,
+          "calls": 5,
+          "singletons": 5,
+          "largest": 1
+        }
+      ]
+    },
+    {
+      "count": 5,
+      "actors": "people",
+      "workspaces": 5,
+      "width": 5,
+      "costs": [
+        {
+          "depth": 0,
+          "calls": 5,
+          "singletons": 5,
+          "largest": 1
+        },
+        {
+          "depth": 6,
+          "calls": 5,
+          "singletons": 5,
+          "largest": 1
+        },
+        {
+          "depth": 12,
+          "calls": 5,
+          "singletons": 5,
+          "largest": 1
+        },
+        {
+          "depth": 24,
+          "calls": 5,
+          "singletons": 5,
+          "largest": 1
+        }
+      ]
+    },
+    {
+      "count": 4096,
+      "actors": "agent",
+      "workspaces": 1,
+      "width": 16,
+      "costs": [
+        {
+          "depth": 0,
+          "calls": 256,
+          "singletons": 0,
+          "largest": 16
+        },
+        {
+          "depth": 6,
+          "calls": 256,
+          "singletons": 0,
+          "largest": 16
+        },
+        {
+          "depth": 12,
+          "calls": 256,
+          "singletons": 0,
+          "largest": 16
+        },
+        {
+          "depth": 24,
+          "calls": 256,
+          "singletons": 0,
+          "largest": 16
+        }
+      ]
+    },
+    {
+      "count": 4096,
+      "actors": "agent",
+      "workspaces": 1,
+      "width": 256,
+      "costs": [
+        {
+          "depth": 0,
+          "calls": 128,
+          "singletons": 0,
+          "largest": 32
+        },
+        {
+          "depth": 6,
+          "calls": 128,
+          "singletons": 0,
+          "largest": 32
+        },
+        {
+          "depth": 12,
+          "calls": 128,
+          "singletons": 0,
+          "largest": 32
+        },
+        {
+          "depth": 24,
+          "calls": 128,
+          "singletons": 0,
+          "largest": 32
+        }
+      ]
+    },
+    {
+      "count": 4096,
+      "actors": "people",
+      "workspaces": 1,
+      "width": 16,
+      "costs": [
+        {
+          "depth": 0,
+          "calls": 256,
+          "singletons": 0,
+          "largest": 16
+        },
+        {
+          "depth": 6,
+          "calls": 3657,
+          "singletons": 3247,
+          "largest": 3
+        },
+        {
+          "depth": 12,
+          "calls": 4089,
+          "singletons": 4082,
+          "largest": 2
+        },
+        {
+          "depth": 24,
+          "calls": 4096,
+          "singletons": 4096,
+          "largest": 1
+        }
+      ]
+    },
+    {
+      "count": 4096,
+      "actors": "people",
+      "workspaces": 1,
+      "width": 256,
+      "costs": [
+        {
+          "depth": 0,
+          "calls": 128,
+          "singletons": 0,
+          "largest": 32
+        },
+        {
+          "depth": 6,
+          "calls": 1001,
+          "singletons": 66,
+          "largest": 16
+        },
+        {
+          "depth": 12,
+          "calls": 3972,
+          "singletons": 3852,
+          "largest": 3
+        },
+        {
+          "depth": 24,
+          "calls": 4096,
+          "singletons": 4096,
+          "largest": 1
+        }
+      ]
+    },
+    {
+      "count": 4096,
+      "actors": "people",
+      "workspaces": 128,
+      "width": 16,
+      "costs": [
+        {
+          "depth": 0,
+          "calls": 4096,
+          "singletons": 4096,
+          "largest": 1
+        },
+        {
+          "depth": 6,
+          "calls": 4096,
+          "singletons": 4096,
+          "largest": 1
+        },
+        {
+          "depth": 12,
+          "calls": 4096,
+          "singletons": 4096,
+          "largest": 1
+        },
+        {
+          "depth": 24,
+          "calls": 4096,
+          "singletons": 4096,
+          "largest": 1
+        }
+      ]
+    },
+    {
+      "count": 4096,
+      "actors": "people",
+      "workspaces": 128,
+      "width": 256,
+      "costs": [
+        {
+          "depth": 0,
+          "calls": 2048,
+          "singletons": 0,
+          "largest": 2
+        },
+        {
+          "depth": 6,
+          "calls": 4070,
+          "singletons": 4044,
+          "largest": 2
+        },
+        {
+          "depth": 12,
+          "calls": 4096,
+          "singletons": 4096,
+          "largest": 1
+        },
+        {
+          "depth": 24,
+          "calls": 4096,
+          "singletons": 4096,
+          "largest": 1
+        }
+      ]
+    },
+    {
+      "count": 4096,
+      "actors": "people",
+      "workspaces": 4096,
+      "width": 16,
+      "costs": [
+        {
+          "depth": 0,
+          "calls": 4096,
+          "singletons": 4096,
+          "largest": 1
+        },
+        {
+          "depth": 6,
+          "calls": 4096,
+          "singletons": 4096,
+          "largest": 1
+        },
+        {
+          "depth": 12,
+          "calls": 4096,
+          "singletons": 4096,
+          "largest": 1
+        },
+        {
+          "depth": 24,
+          "calls": 4096,
+          "singletons": 4096,
+          "largest": 1
+        }
+      ]
+    },
+    {
+      "count": 4096,
+      "actors": "people",
+      "workspaces": 4096,
+      "width": 256,
+      "costs": [
+        {
+          "depth": 0,
+          "calls": 4096,
+          "singletons": 4096,
+          "largest": 1
+        },
+        {
+          "depth": 6,
+          "calls": 4096,
+          "singletons": 4096,
+          "largest": 1
+        },
+        {
+          "depth": 12,
+          "calls": 4096,
+          "singletons": 4096,
+          "largest": 1
+        },
+        {
+          "depth": 24,
+          "calls": 4096,
+          "singletons": 4096,
+          "largest": 1
+        }
+      ]
+    }
+  ]
+}

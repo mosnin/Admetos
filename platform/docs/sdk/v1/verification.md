@@ -451,7 +451,7 @@ From `platform/` set `KIT` to the absolute directory of an installed developer k
 
 `specs/tla/SdkWake.tla` explored 1,031 distinct states. It checks coverage across a single interruption and eventual quiescence separately. Progress requires finite work, fair execution, lease expiry and resumed delivery. Six negative controls remove the guard before entry, protection for overlapping producers, ordering of timer changes, visibility of erasure, preservation of an earlier timer or the runtime retry. Five reachability checks include an interrupted claim and a firing while a timer decision is outstanding.
 
-[Wire examples](interop.json) record structural and runtime verdicts separately. Eighty of 169 cases have valid shape and fail the semantic check. Eleven canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises all 29 exported schemas on the same corpus. A separate reader evaluates interval ordering, placement, parent and child relations and counts on 39 structurally admissible examples. It does not implement every application policy. The [API inventory](api.json) includes all 49 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. A separate Node 20.20.2 run imported every entry and passed the compiled starter's 57 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
+[Wire examples](interop.json) record structural and runtime verdicts separately. Eighty-six of 183 cases have valid shape and fail the semantic check. Eleven canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises all 31 exported schemas on the same corpus, including the batch identity, nonce and answer checks. A separate reader evaluates interval ordering, placement, parent and child relations and counts on 39 structurally admissible examples. It does not implement every application policy. The [API inventory](api.json) includes all 49 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. A separate Node 20.20.2 run imported every entry and passed the compiled starter's 57 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
 
 ### Pull consumers
 
@@ -729,13 +729,18 @@ An independent bounded scheduling study also tried arriving requests in order. W
 
 Use the same million and billion counters as in the placement study, this time with a different synthetic workspace for each record. The installed scan uses workspace order and the C++ check uses numerical order. Both build the full histogram of 4,096 cells. For the [first million](evidence/gate-demand-million-independent.json) all 4,096 counts agreed across the independent scan, [Node 22](evidence/gate-demand-million-node22.json) and [Node 24](evidence/gate-demand-million-node24.json). The smallest cell held 192 and the largest 306. A separate aggregate control uses the earlier one-workspace [population](evidence/workload-ranges.json). Another concentrates the same total at one record.
 
+The [billion-row C++ run](evidence/gate-demand-billion-independent.json) also agreed on the full histogram with [Node 22](evidence/gate-demand-billion-node22.json) and [Node 24](evidence/gate-demand-billion-node24.json). The smallest cell held 242,491 and the largest 246,192. The SDK scans took 3,570 and 2,745 seconds of wall time on a shared Linux machine. The processes peaked at 104,428 and 188,260 KiB of resident memory respectively. Each scan generated and placed every row. Both use `org_` followed by an unpadded integer to preserve the original trial. These synthetic routing labels are valid geometry inputs. Those below 10,000,000 are shorter than a registered Accounts workspace id. No enrollment, credential check or actual service call takes place.
+
 Assume 1,024 identical copies with 24 unavailable, a million total reservations per copy, 1,000 per workspace and 244 per cell. These are illustrative arithmetic limits well outside any measured service level.
 
 | Synthetic snapshot | Needed by total | By workspace | By cell | Minimum |
 |---|---:|---:|---:|---:|
 | One million requests, distinct workspaces | 1 | 1 | 2 | 2 |
+| One billion requests, distinct workspaces | 1,000 | 1 | 1,009 | 1,009 |
 | One billion requests, one workspace | 1,000 | 1,000,000 | 1,008 | 1,000,000 |
 | One billion requests, one workspace and record | 1,000 | 1,000,000 | 4,098,361 | 4,098,361 |
+
+With a billion separate workspaces the **total** fits exactly. The busiest cell still needs nine more gates. In this example, increasing the allowance for every cell from 244 to 247 per copy would also suffice arithmetically. This spends more of the cell budget. Check available headroom at the actual destination first.
 
 The final row exceeds the supported fleet size. Increasing stateless gate counts would still leave that one ordered record with one writer. A product must manage contention there. Keep the number of simultaneous reservations, the user population and the number of ordered records distinct. Use [the kit checks](kit.md) to repeat the assignment tests and count exercise.
 
@@ -797,7 +802,7 @@ bash scripts/sdk-alarms.sh > alarms.json
 bash scripts/sdk-owners.sh > owners.json
 ```
 
-`pnpm sdk:check` rebuilds the packages, checks the 29 schemas, both API inventories, Python profile, base Python tests, wire examples and independent vectors and recalculates the retained [summary](evidence/summary.json). It does not rerun the billion or the load tests. For an additional independent structural check install `jsonschema==4.26.0` in a Python environment, then run `python3 -IB scripts/sdk-schema-interop.py`. Pass a kit directory as the final argument to check the extracted files.
+`pnpm sdk:check` rebuilds the packages, checks the 31 schemas, both API inventories, Python profile, base Python tests, wire examples and independent vectors and recalculates the retained [summary](evidence/summary.json). It does not rerun the billion or the load tests. For an additional independent structural check install `jsonschema==4.26.0` in a Python environment, then run `python3 -IB scripts/sdk-schema-interop.py`. Pass a kit directory as the final argument to check the extracted files.
 
 Use an otherwise idle host for comparisons. The independent census uses a little-endian machine and a C++17 compiler. Budget at least 1 GiB for the full SDK census, additional space for package builds and enough local storage for temporary databases. Keep each output separate.
 

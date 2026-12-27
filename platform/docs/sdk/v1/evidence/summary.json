@@ -102,6 +102,69 @@
     "lookups": 40000,
     "memberships": 10000
   },
+  "directoryBatches": {
+    "services": {
+      "node22": {
+        "byMode": {
+          "microtask": {
+            "approved": 11760,
+            "bytesBack": 3195780,
+            "bytesOut": 4414380,
+            "denied": 588,
+            "envelopes": 12348,
+            "total": 12348
+          },
+          "single": {
+            "approved": 11760,
+            "bytesBack": 2812992,
+            "bytesOut": 3000984,
+            "denied": 588,
+            "envelopes": 12348,
+            "total": 12348
+          },
+          "timer": {
+            "approved": 11760,
+            "bytesBack": 2968530,
+            "bytesOut": 3565986,
+            "denied": 588,
+            "envelopes": 4773,
+            "total": 12348
+          }
+        },
+        "trials": 180
+      },
+      "node24": {
+        "byMode": {
+          "microtask": {
+            "approved": 11760,
+            "bytesBack": 3195780,
+            "bytesOut": 4414380,
+            "denied": 588,
+            "envelopes": 12348,
+            "total": 12348
+          },
+          "single": {
+            "approved": 11760,
+            "bytesBack": 2812992,
+            "bytesOut": 3000984,
+            "denied": 588,
+            "envelopes": 12348,
+            "total": 12348
+          },
+          "timer": {
+            "approved": 11760,
+            "bytesBack": 2972640,
+            "bytesOut": 3581300,
+            "denied": 588,
+            "envelopes": 4910,
+            "total": 12348
+          }
+        },
+        "trials": 180
+      }
+    },
+    "waveCases": 44
+  },
   "discovery": {
     "directAdapterReads": 2,
     "first": {
@@ -214,6 +277,21 @@
       }
     ],
     "distinctWorkspaces": {
+      "billion": {
+        "available": 1000,
+        "kind": "shortfall",
+        "minimum": 1009,
+        "peak": {
+          "perCell": 246192,
+          "perWorkspace": 1,
+          "total": 1000000000
+        },
+        "required": {
+          "perCell": 1009,
+          "perWorkspace": 1,
+          "total": 1000
+        }
+      },
       "million": {
         "available": 1000,
         "kind": "fits",
@@ -526,6 +604,104 @@
       ]
     },
     "validatorCases": 56
+  },
+  "locality": {
+    "five": {
+      "agents": 1,
+      "cuts": [
+        {
+          "groups": 4096,
+          "identity": 0,
+          "links": 10,
+          "local": 5,
+          "moved": 10,
+          "steps": 11
+        },
+        {
+          "groups": 512,
+          "identity": 0,
+          "links": 10,
+          "local": 5,
+          "moved": 10,
+          "steps": 11
+        },
+        {
+          "groups": 64,
+          "identity": 0,
+          "links": 10,
+          "local": 5,
+          "moved": 10,
+          "steps": 12
+        },
+        {
+          "groups": 4,
+          "identity": 1,
+          "links": 7,
+          "local": 4,
+          "moved": 3,
+          "steps": 4
+        },
+        {
+          "groups": 1,
+          "identity": 10,
+          "links": 1,
+          "local": 10,
+          "moved": 0,
+          "steps": 0
+        }
+      ],
+      "peak": 1,
+      "people": 5,
+      "sharedHomes": 0
+    },
+    "million": {
+      "agents": 10000,
+      "cuts": [
+        {
+          "groups": 4096,
+          "identity": 494,
+          "links": 1874572,
+          "local": 10598,
+          "moved": 4087,
+          "steps": 4093
+        },
+        {
+          "groups": 512,
+          "identity": 3854,
+          "links": 261960,
+          "local": 8662,
+          "moved": 511,
+          "steps": 514
+        },
+        {
+          "groups": 64,
+          "identity": 31407,
+          "links": 4096,
+          "local": 34466,
+          "moved": 64,
+          "steps": 69
+        },
+        {
+          "groups": 4,
+          "identity": 499125,
+          "links": 16,
+          "local": 501336,
+          "moved": 4,
+          "steps": 6
+        },
+        {
+          "groups": 1,
+          "identity": 2000000,
+          "links": 1,
+          "local": 2000000,
+          "moved": 0,
+          "steps": 0
+        }
+      ],
+      "peak": 4,
+      "people": 1000000,
+      "sharedHomes": 557
+    }
   },
   "metrics": {
     "binaryBytes": 77540,

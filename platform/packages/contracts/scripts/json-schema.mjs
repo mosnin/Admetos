@@ -1,7 +1,7 @@
 // Use the very same emitted module that ships to consumers.
 import { readFileSync, writeFileSync } from "node:fs";
 import { z } from "zod";
-import { AppContract, AppManifest, ArchivedRecord, RecordArchive, RecordInventory, CatalogObservation, CatalogSelection, CellLayout, ConsumerBatch, ConsumerBinding, ConsumerRequest, EventEnvelope, FleetWindow, InstallationSnapshot, LayoutEntry, OwnerBinding, OwnerSplit, RangeBinding, RangePartition, RangeSplit, WriterJoin, PrincipalQuery, PrincipalDecision, RecordHold, RecordReceipt, RecordView, WorkloadWindow, WorkloadReport, PreparedOperationKey } from "../dist/index.js";
+import { AppContract, AppManifest, ArchivedRecord, RecordArchive, RecordInventory, CatalogObservation, CatalogSelection, CellLayout, ConsumerBatch, ConsumerBinding, ConsumerRequest, EventEnvelope, FleetWindow, InstallationSnapshot, LayoutEntry, OwnerBinding, OwnerSplit, RangeBinding, RangePartition, RangeSplit, WriterJoin, PrincipalBatch, PrincipalBatchResult, PrincipalQuery, PrincipalDecision, RecordHold, RecordReceipt, RecordView, WorkloadWindow, WorkloadReport, PreparedOperationKey } from "../dist/index.js";
 
 const out = new URL("../../../schemas/", import.meta.url);
 const check = process.argv.includes("--check");
@@ -35,6 +35,8 @@ for (const [name, schema] of Object.entries({
   "installation-snapshot.v1.schema.json": InstallationSnapshot,
   "principal-query.v1.schema.json": PrincipalQuery,
   "principal-decision.v1.schema.json": PrincipalDecision,
+  "principal-batch.v1.schema.json": PrincipalBatch,
+  "principal-batch-result.v1.schema.json": PrincipalBatchResult,
 })) {
   const text = JSON.stringify(z.toJSONSchema(schema, { io: schema === RecordView ? "output" : "input", unrepresentable: "any" }), null, 2) + "\n";
   const path = new URL(name, out);

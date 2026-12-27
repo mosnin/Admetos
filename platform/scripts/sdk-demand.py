@@ -116,7 +116,7 @@ def review():
         require(report["node"].startswith(f"v{version}."), "assignment version")
         verify(report, search, cases)
     measurements = {}
-    for label, n in (("million",10**6),):
+    for label, n in (("million",10**6), ("billion",10**9)):
         control = load(f"gate-demand-{label}-independent")
         data = control["outcome"]
         lo, hi = data["smallest"], data["largest"]

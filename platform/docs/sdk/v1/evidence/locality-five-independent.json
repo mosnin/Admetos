@@ -1,0 +1,274 @@
+{
+  "assignments": [
+    {
+      "cycles": 1,
+      "depth": 12,
+      "greedy": 1,
+      "identity": 0,
+      "moved": 10,
+      "optimum": 5,
+      "proof": "d13433c3740bfaf8a12f9d1dc152efc14985419f85ab656feb059f69c938ea60",
+      "score": 24571,
+      "steps": 11
+    },
+    {
+      "cycles": 1,
+      "depth": 9,
+      "greedy": 1,
+      "identity": 0,
+      "moved": 10,
+      "optimum": 5,
+      "proof": "1a4bd1c05edc3cfce575bbdf620957597e279230ae39e9451a4b2e840834eb57",
+      "score": 3067,
+      "steps": 11
+    },
+    {
+      "cycles": 2,
+      "depth": 6,
+      "greedy": 1,
+      "identity": 0,
+      "moved": 10,
+      "optimum": 5,
+      "proof": "6285fa09b4c094b5c3d139efb9edc48885091609278a40763ff5fe8a84a7963f",
+      "score": 379,
+      "steps": 12
+    },
+    {
+      "cycles": 1,
+      "depth": 2,
+      "greedy": 1,
+      "identity": 1,
+      "moved": 3,
+      "optimum": 4,
+      "proof": "1164a8921faf07acae26ceec557dcea5cfc38892c6c8b083be888db1c6ba4505",
+      "score": 21,
+      "steps": 4
+    },
+    {
+      "cycles": 0,
+      "depth": 0,
+      "greedy": 10,
+      "identity": 10,
+      "moved": 0,
+      "optimum": 10,
+      "proof": "2c132caa6f36701422764c51af8e2a3d89256c72c51bbd9a48c707db102c566e",
+      "score": 21,
+      "steps": 0
+    }
+  ],
+  "controls": {
+    "beatsGreedy": 142,
+    "beatsIdentity": 335,
+    "binary": 528,
+    "cases": 533,
+    "invalid": 3
+  },
+  "experiment": 1,
+  "profiles": 5,
+  "result": {
+    "agents": {
+      "digest": "3c8cf7b9845224fcf6ff57ba5dfb1941ed0883a542b1e6dac30e3800c9535517",
+      "empty": 16777215,
+      "largest": 1,
+      "smallest": 0,
+      "total": 1
+    },
+    "cuts": [
+      {
+        "delegated": {
+          "bound": 1,
+          "columnBound": 5,
+          "diagonal": 0,
+          "links": 5,
+          "maxFrom": 5,
+          "maxTo": 1,
+          "peak": 1,
+          "rowBound": 1
+        },
+        "depth": 12,
+        "personal": {
+          "bound": 5,
+          "columnBound": 5,
+          "diagonal": 0,
+          "links": 5,
+          "maxFrom": 1,
+          "maxTo": 1,
+          "peak": 1,
+          "rowBound": 5
+        },
+        "total": {
+          "bound": 5,
+          "columnBound": 5,
+          "diagonal": 0,
+          "links": 10,
+          "maxFrom": 5,
+          "maxTo": 2,
+          "peak": 1,
+          "rowBound": 6
+        }
+      },
+      {
+        "delegated": {
+          "bound": 1,
+          "columnBound": 5,
+          "diagonal": 0,
+          "links": 5,
+          "maxFrom": 5,
+          "maxTo": 1,
+          "peak": 1,
+          "rowBound": 1
+        },
+        "depth": 9,
+        "personal": {
+          "bound": 5,
+          "columnBound": 5,
+          "diagonal": 0,
+          "links": 5,
+          "maxFrom": 1,
+          "maxTo": 1,
+          "peak": 1,
+          "rowBound": 5
+        },
+        "total": {
+          "bound": 5,
+          "columnBound": 5,
+          "diagonal": 0,
+          "links": 10,
+          "maxFrom": 5,
+          "maxTo": 2,
+          "peak": 1,
+          "rowBound": 6
+        }
+      },
+      {
+        "delegated": {
+          "bound": 1,
+          "columnBound": 5,
+          "diagonal": 0,
+          "links": 5,
+          "maxFrom": 5,
+          "maxTo": 1,
+          "peak": 1,
+          "rowBound": 1
+        },
+        "depth": 6,
+        "personal": {
+          "bound": 4,
+          "columnBound": 5,
+          "diagonal": 0,
+          "links": 5,
+          "maxFrom": 2,
+          "maxTo": 1,
+          "peak": 1,
+          "rowBound": 4
+        },
+        "total": {
+          "bound": 5,
+          "columnBound": 5,
+          "diagonal": 0,
+          "links": 10,
+          "maxFrom": 5,
+          "maxTo": 2,
+          "peak": 1,
+          "rowBound": 5
+        }
+      },
+      {
+        "delegated": {
+          "bound": 2,
+          "columnBound": 5,
+          "diagonal": 0,
+          "links": 3,
+          "maxFrom": 5,
+          "maxTo": 2,
+          "peak": 2,
+          "rowBound": 2
+        },
+        "depth": 2,
+        "personal": {
+          "bound": 3,
+          "columnBound": 4,
+          "diagonal": 1,
+          "links": 4,
+          "maxFrom": 4,
+          "maxTo": 2,
+          "peak": 2,
+          "rowBound": 3
+        },
+        "total": {
+          "bound": 5,
+          "columnBound": 5,
+          "diagonal": 1,
+          "links": 7,
+          "maxFrom": 5,
+          "maxTo": 4,
+          "peak": 2,
+          "rowBound": 5
+        }
+      },
+      {
+        "delegated": {
+          "bound": 5,
+          "columnBound": 5,
+          "diagonal": 5,
+          "links": 1,
+          "maxFrom": 5,
+          "maxTo": 5,
+          "peak": 5,
+          "rowBound": 5
+        },
+        "depth": 0,
+        "personal": {
+          "bound": 5,
+          "columnBound": 5,
+          "diagonal": 5,
+          "links": 1,
+          "maxFrom": 5,
+          "maxTo": 5,
+          "peak": 5,
+          "rowBound": 5
+        },
+        "total": {
+          "bound": 10,
+          "columnBound": 10,
+          "diagonal": 10,
+          "links": 1,
+          "maxFrom": 10,
+          "maxTo": 10,
+          "peak": 10,
+          "rowBound": 10
+        }
+      }
+    ],
+    "delegated": {
+      "digest": "c3564f8523fafd015ab05f17a9ae1af622c4c190e94ac29a11c8bd5a97ed7ff9",
+      "empty": 16777211,
+      "largest": 1,
+      "smallest": 0,
+      "total": 5
+    },
+    "peak": 1,
+    "people": {
+      "digest": "3b1137ac878c19c2e026a471f1f3995869ad2dda595a7bbfe49a07464d0b8dce",
+      "empty": 16777211,
+      "largest": 1,
+      "smallest": 0,
+      "total": 5
+    },
+    "personal": {
+      "digest": "5fc674e70315adad3abc1e07ecc15dd2f7ccb2486253cedc7ee089d8e085faef",
+      "empty": 16777211,
+      "largest": 1,
+      "smallest": 0,
+      "total": 5
+    },
+    "profiles": {
+      "digest": "ac75e94f637d066bfd8e13ec5aac1e61fe9e5709d570f806c6e3a1501c2c1c8b",
+      "empty": 4091,
+      "largest": 1,
+      "smallest": 0,
+      "total": 5
+    },
+    "sharedHomes": 0
+  }
+}
