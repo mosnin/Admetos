@@ -15,7 +15,9 @@ const before = "56af48e75180add0f03b5ec154139a50f8ef11c2b8cbe4d6ce67790e6a9b4e6d
 const original = hash(source)===before;
 if (values.prior) assert(original,"Supply the reviewed original admission code");
 const freshSchema = !original || !!values.upgrade;
-const ddl = migrations.filter(sql=>freshSchema || !sql.includes("delivery_claim"));
+const marker = migrations.findIndex(sql=>sql.includes("ADD COLUMN delivery_claim"));
+assert(marker>=0);
+const ddl = freshSchema ? migrations : migrations.slice(0,marker);
 const worker = String.raw`
 import { admit, hold, finish, pump, MAX_HELD } from "./src/backpressure.ts";
 
@@ -208,8 +210,27 @@ async function seed(test) {
     await run(serial+add+" SELECT ?2,?2||'-0','pending'||i,1,NULL FROM nums",kind==="last"?9999:10000,org);
   }
   if(kind==="mixed") {
-    await run(serial+add+" SELECT ?2,?2||'-'||(i/?3*4+2),'f'||(i%?3),1,2 FROM nums",n/4*cap,org,cap);
+    await run(serial+add+" SELECT ?2,?2||'-'||(i/CAST(?3 AS INTEGER)*4+2),'f'||(i%CAST(?3 AS INTEGER)),1,2 FROM nums",n/4*cap,org,cap);
     await run(serial+add+" SELECT ?2,?2||'-'||(i/3*4+3),'w'||(i%3),1,NULL FROM nums",n/4*3,org);
+    // Both SQLite adapters bind JS numbers as REAL. A suffix like '2.0'
+    // silently misses '2'. Verify the actual join and every seeded group.
+    const labels=await raw.prepare(
+      "SELECT subscription_id AS sub,event_id AS id FROM held_deliveries WHERE orgid=? AND inflight_at IS NOT NULL"+
+      " ORDER BY seq").bind(org).all();
+    assert.deepEqual(labels.results.map(t=>[t.sub,t.id]),Array.from({length:n/4*cap},(_,j)=>
+      [org+"-"+(Math.floor(j/cap)*4+2),"f"+(j%cap)]));
+    const state=await raw.prepare(
+      "SELECT s.id,s.paused_until AS paused,count(h.seq) AS total,count(h.inflight_at) AS active"+
+      " FROM subscriptions s LEFT JOIN held_deliveries h ON h.subscription_id=s.id AND h.orgid=s.orgid"+
+      " WHERE s.orgid=? GROUP BY s.id").bind(org).all();
+    assert.equal(state.results.length,n);
+    for(let j=0;j<n;j++){
+      const row=state.results.find(r=>r.id===org+"-"+j);
+      assert(row);
+      assert.equal(row.active,j%4===2?cap:0);
+      assert.equal(row.total,j%4===3?3:row.active);
+      assert.equal(row.paused,j%4===1?3000000:null);
+    }
   }
   await run(add+" VALUES ('org_other',?1||'-0','now',0,NULL)",org);
 }
@@ -256,7 +277,10 @@ try {
     assert.equal(check.results[0].n,i+1);
     rows.push({kind,n,cap,...summary(result),elapsed});
   }
-  console.log(JSON.stringify({experiment:1,node:process.version,implementation:hash(source),upgrade:freshSchema,
+  const migration=freshSchema && hash(readFileSync("apps/events/migrations/0019_delivery_claim.sql"));
+  const claims=!original && hash(readFileSync("apps/events/src/delivery-claim.ts"));
+  console.log(JSON.stringify({experiment:2,node:process.version,implementation:hash(source),upgrade:freshSchema,
+    ...(migration && {migration}),...(claims && {claims}),
     runtime:mf?localVersions():null,sqlite:mf?null:sqlite.prepare("SELECT sqlite_version() AS v").get().v,rows},null,2));
 }finally{
   sqlite.close();

@@ -9,15 +9,26 @@ import { compileEvents, localEvents, localVersions, migrate, migrations } from "
 import { EventEnvelope, TypeFilter, matchesFilter, accountsUrn } from "../packages/contracts/dist/index.js";
 
 const { values } = parseArgs({ options: {
-  worker: {type:"boolean"}, prior: {type:"string"}, legacy: {type:"boolean"}, missingFinal: {type:"boolean"},
+  worker: {type:"boolean"}, prior: {type:"string"}, admission: {type:"string"}, legacy: {type:"boolean"}, missingFinal: {type:"boolean"},
 } });
 const digest = text => createHash("sha256").update(text).digest("hex");
 const control = "59bae1a1f42a6ef5c30d34100fc6564c38f3282ba1ed9f29c5cce535d59dac9c";
 const entry = readFileSync(values.prior ?? "apps/events/src/queue.ts", "utf8");
-if (values.prior) assert.equal(digest(entry), control, "Use the reviewed previous queue");
+const indexed = "637eac7ee550593c16a048405df33c1e8d8c9aead1e31402f0f800dbefd72fc7";
+if (values.prior) assert([control,indexed].includes(digest(entry)), "Use a reviewed previous queue");
+const admission = readFileSync(values.admission ?? "apps/events/src/backpressure.ts", "utf8");
+if (values.admission) {
+  assert(values.prior, "Use the earlier admission code with its queue");
+  assert.equal(digest(admission), "56af48e75180add0f03b5ec154139a50f8ef11c2b8cbe4d6ce67790e6a9b4e6d");
+}
 if (values.missingFinal && values.legacy) throw Error("Choose one database layout");
 const current = digest(entry)!==control;
+// A retired import occurs only in the old consumer's probe path. Keep the
+// original selection and new admission source intact, fail on any probe.
+const adapter = values.prior && !values.admission
+  ? '\nexport function settleProbe() { throw Error("Probe outside fanout comparison"); }' : "";
 const options = {plugins:[{name:"review", setup(build) {
+  build.onLoad({filter:/\/events\/src\/backpressure\.ts$/}, () => ({contents:admission+adapter, loader:"ts"}));
   build.onLoad({filter:/\/events\/src\/queue\.ts$/}, () => ({contents:entry, loader:"ts"}));
 }}]};
 const source = String.raw`
@@ -28,12 +39,17 @@ export async function exercise(raw, {org, id, now, unavailable}) {
   let calls = 0;
   let attempts = 0;
   const db = {
+    async batch(items) {
+      calls++;
+      return raw.batch(items.map(t=>t.item));
+    },
     prepare(sql) {
       const selecting = /^\s*SELECT\b/i.test(sql) && /\bFROM subscriptions\b/i.test(sql);
       if (selecting) attempts++;
       return {bind(...params) {
         const statement = raw.prepare(sql).bind(...params);
         return {
+          item:statement,
           async all() {
             const result = await statement.all();
             calls++;
@@ -107,7 +123,20 @@ function local(sql) {
   }
   return bind();
 }
-const raw = mf ? await mf.getD1Database("DB") : {prepare:local};
+const raw = mf ? await mf.getD1Database("DB") : {
+  prepare:local,
+  batch(statements) {
+    sqlite.exec("BEGIN");
+    try {
+      const results=statements.map(s=>s.run());
+      sqlite.exec("COMMIT");
+      return results;
+    } catch (error) {
+      sqlite.exec("ROLLBACK");
+      throw error;
+    }
+  },
+};
 const now = 2_000_000;
 const type = "com.admetos.notes.note.changed";
 const removal = "com.admetos.accounts.installation.removed";
@@ -116,7 +145,10 @@ const approval = "com.admetos.govern.call_approval.requested";
 const all = "com.admetos.*";
 const run = (sql,...params)=>raw.prepare(sql).bind(...params).run();
 const watch = {after_seconds:120,match:{}};
-const ddl = migrations.filter(sql => (!values.legacy || !sql.includes("subscription_filter")) &&
+const claims = migrations.findIndex(s=>s.includes("ADD COLUMN delivery_claim"));
+assert(claims>=0);
+const schema = values.admission ? migrations.slice(0,claims) : migrations;
+const ddl = schema.filter(sql => (!values.legacy || !sql.includes("subscription_filter")) &&
   (!values.missingFinal || !sql.includes("subscription_filter_final")));
 const ids = new Map();
 const choices = [
@@ -274,7 +306,8 @@ try {
     rows.push(verify(fixture,detail));
   }
   console.log(JSON.stringify({experiment:1, node:process.version, sqlite:sqlite.prepare("SELECT sqlite_version() AS v").get().v,
-    runtime:mf?localVersions():null, implementation:digest(entry), index:ddl.some(s=>s.includes("subscription_filter")),
+    runtime:mf?localVersions():null, implementation:digest(entry),
+    ...(!values.admission && { admission:digest(admission) }), index:ddl.some(s=>s.includes("subscription_filter")),
     ...(current && {
       finalIndex:ddl.some(s=>s.includes("subscription_filter_final")),
       selection:digest(readFileSync("apps/events/src/webhook-selection.ts")),

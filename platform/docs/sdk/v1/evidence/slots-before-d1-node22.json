@@ -1,5 +1,5 @@
 {
-  "experiment": 1,
+  "experiment": 2,
   "node": "v22.24.0",
   "implementation": "56af48e75180add0f03b5ec154139a50f8ef11c2b8cbe4d6ce67790e6a9b4e6d",
   "upgrade": false,
@@ -45,7 +45,7 @@
       },
       "lengths": [],
       "failed": 0,
-      "elapsed": 24.00182700000005
+      "elapsed": 18.022065999999995
     },
     {
       "kind": "broadcast",
@@ -96,7 +96,7 @@
         1
       ],
       "failed": 0,
-      "elapsed": 14.112896000000092
+      "elapsed": 14.398844000000281
     },
     {
       "kind": "broadcast",
@@ -158,7 +158,7 @@
         1
       ],
       "failed": 0,
-      "elapsed": 16.192237000000205
+      "elapsed": 22.416393999999855
     },
     {
       "kind": "broadcast",
@@ -297,7 +297,7 @@
         1
       ],
       "failed": 0,
-      "elapsed": 38.85705300000018
+      "elapsed": 113.00674700000036
     },
     {
       "kind": "broadcast",
@@ -447,7 +447,7 @@
         1
       ],
       "failed": 0,
-      "elapsed": 55.143865000000005
+      "elapsed": 104.43856400000004
     },
     {
       "kind": "broadcast",
@@ -489,7 +489,7 @@
         "1": 11
       },
       "failed": 0,
-      "elapsed": 50.80115500000011
+      "elapsed": 96.93263099999967
     },
     {
       "kind": "broadcast",
@@ -531,7 +531,7 @@
         "1": 32
       },
       "failed": 0,
-      "elapsed": 166.49167899999975
+      "elapsed": 395.80273099999977
     },
     {
       "kind": "broadcast",
@@ -573,7 +573,7 @@
         "1": 48
       },
       "failed": 0,
-      "elapsed": 245.6622500000003
+      "elapsed": 675.1748599999996
     },
     {
       "kind": "broadcast",
@@ -615,7 +615,7 @@
         "1": 49
       },
       "failed": 0,
-      "elapsed": 197.67707699999983
+      "elapsed": 470.9885199999999
     },
     {
       "kind": "broadcast",
@@ -657,7 +657,7 @@
         "1": 50
       },
       "failed": 0,
-      "elapsed": 200.5927969999998
+      "elapsed": 558.1674360000006
     },
     {
       "kind": "broadcast",
@@ -699,7 +699,7 @@
         "1": 98
       },
       "failed": 0,
-      "elapsed": 376.86872399999993
+      "elapsed": 915.3014910000002
     },
     {
       "kind": "broadcast",
@@ -741,7 +741,7 @@
         "1": 99
       },
       "failed": 0,
-      "elapsed": 378.09084299999995
+      "elapsed": 886.7196489999997
     },
     {
       "kind": "broadcast",
@@ -783,7 +783,7 @@
         "1": 100
       },
       "failed": 0,
-      "elapsed": 368.7411460000003
+      "elapsed": 854.8968260000001
     },
     {
       "kind": "broadcast",
@@ -825,7 +825,7 @@
         "1": 101
       },
       "failed": 0,
-      "elapsed": 404.7854099999995
+      "elapsed": 849.2666679999984
     },
     {
       "kind": "broadcast",
@@ -867,7 +867,7 @@
         "1": 256
       },
       "failed": 0,
-      "elapsed": 979.4132909999998
+      "elapsed": 2091.3811720000012
     },
     {
       "kind": "broadcast",
@@ -909,7 +909,7 @@
         "1": 1024
       },
       "failed": 0,
-      "elapsed": 4024.724222
+      "elapsed": 7752.293749
     },
     {
       "kind": "replay",
@@ -1039,7 +1039,7 @@
         1
       ],
       "failed": 0,
-      "elapsed": 20.053171999999904
+      "elapsed": 30.463371000001644
     },
     {
       "kind": "competing",
@@ -1094,7 +1094,7 @@
         1
       ],
       "failed": 0,
-      "elapsed": 9.173984999999448
+      "elapsed": 18.119989999999234
     },
     {
       "kind": "last",
@@ -1135,7 +1135,7 @@
       },
       "lengths": [],
       "failed": 0,
-      "elapsed": 45.36067000000003
+      "elapsed": 85.80163600000014
     },
     {
       "kind": "full",
@@ -1181,7 +1181,7 @@
       },
       "lengths": [],
       "failed": 0,
-      "elapsed": 49.43566000000101
+      "elapsed": 71.48088999999891
     },
     {
       "kind": "order",
@@ -1284,7 +1284,7 @@
         1
       ],
       "failed": 0,
-      "elapsed": 22.015846999998757
+      "elapsed": 33.90168400000039
     },
     {
       "kind": "many",
@@ -1326,7 +1326,7 @@
         100
       ],
       "failed": 0,
-      "elapsed": 258.4871409999996
+      "elapsed": 461.435168
     },
     {
       "kind": "many",
@@ -1370,7 +1370,7 @@
         1
       ],
       "failed": 0,
-      "elapsed": 245.76089599999978
+      "elapsed": 401.0008400000006
     },
     {
       "kind": "paused",
@@ -1438,7 +1438,7 @@
         1
       ],
       "failed": 0,
-      "elapsed": 12.726220999998986
+      "elapsed": 21.444887000001472
     },
     {
       "kind": "completed",
@@ -1498,7 +1498,7 @@
         1
       ],
       "failed": 0,
-      "elapsed": 14.911406999999599
+      "elapsed": 20.991070000000036
     },
     {
       "kind": "decline",
@@ -1634,7 +1634,7 @@
         1
       ],
       "failed": 1,
-      "elapsed": 38.66464199999973
+      "elapsed": 59.07175500000085
     },
     {
       "kind": "ambiguous",
@@ -1774,7 +1774,7 @@
         1
       ],
       "failed": 1,
-      "elapsed": 35.13454300000012
+      "elapsed": 54.09638900000209
     },
     {
       "kind": "reclaimed",
@@ -1835,7 +1835,7 @@
         1
       ],
       "failed": 1,
-      "elapsed": 14.560347000000547
+      "elapsed": 33.9333000000006
     },
     {
       "kind": "mixed",
@@ -1843,21 +1843,21 @@
       "cap": 1,
       "offers": [
         {
-          "sent": 24,
+          "sent": 16,
           "shed": 0
         }
       ],
       "states": [
         {
-          "active": 32,
-          "waiting": 32,
+          "active": 24,
+          "waiting": 40,
           "errors": [],
-          "digest": "467259ec6517a8b8a845940688a5370c8771b86caa49e537306423f819dbb6a2"
+          "digest": "43c140dedeb0d510fcda61a5eff5fbd2596f48694398dee6ca9894b832cae2e6"
         }
       ],
       "sent": {
-        "length": 24,
-        "digest": "8d75c09c05c41909097e7274d20d8b6514ca888eadfe0075d7d0f958baa43759"
+        "length": 16,
+        "digest": "4f38fd8cee31c1f0fcad0b832fd93901cd7a75fc7d20498d52881f08a9920e89"
       },
       "metrics": {
         "calls": 128,
@@ -1866,18 +1866,18 @@
         "maxBatch": 0,
         "maxBinds": 5,
         "maxText": 522,
-        "read": 352,
-        "written": 176,
-        "sends": 24,
+        "read": 344,
+        "written": 160,
+        "sends": 16,
         "largest": 1,
-        "bytes": 2409,
+        "bytes": 1603,
         "maxBytes": 101
       },
       "lengths": {
-        "1": 24
+        "1": 16
       },
       "failed": 0,
-      "elapsed": 113.25309699999889
+      "elapsed": 181.113357000002
     },
     {
       "kind": "mixed",
@@ -1885,21 +1885,21 @@
       "cap": 2,
       "offers": [
         {
-          "sent": 32,
+          "sent": 24,
           "shed": 0
         }
       ],
       "states": [
         {
-          "active": 48,
-          "waiting": 24,
+          "active": 40,
+          "waiting": 32,
           "errors": [],
-          "digest": "907cd1a9983327a1e3d017f24f560e6b255700058e955f64444dddaadd317c1e"
+          "digest": "e968b0d9f55df0684d2fc85ee7f223217b9b6c0dd2db7ec9f951259df46e26a7"
         }
       ],
       "sent": {
-        "length": 32,
-        "digest": "04ea53ceb8b7f510c270513591d2808983441babe8947a676ba328fa3edd0af2"
+        "length": 24,
+        "digest": "b644e6f685d01e3d3c7230c4c4006049624e36bf712f3a62d9c2a70d1d8c8564"
       },
       "metrics": {
         "calls": 128,
@@ -1909,18 +1909,18 @@
         "maxBinds": 5,
         "maxText": 522,
         "read": 416,
-        "written": 192,
-        "sends": 24,
+        "written": 176,
+        "sends": 16,
         "largest": 2,
-        "bytes": 3199,
+        "bytes": 2393,
         "maxBytes": 199
       },
       "lengths": {
-        "1": 16,
+        "1": 8,
         "2": 8
       },
       "failed": 0,
-      "elapsed": 132.96383699999933
+      "elapsed": 174.94195400000172
     },
     {
       "kind": "mixed",
@@ -1928,21 +1928,21 @@
       "cap": 10,
       "offers": [
         {
-          "sent": 48,
+          "sent": 40,
           "shed": 0
         }
       ],
       "states": [
         {
-          "active": 128,
-          "waiting": 8,
+          "active": 120,
+          "waiting": 16,
           "errors": [],
-          "digest": "de2f66f621cfc8bbddd49c12247c80ffb595d2c4837dc09ffc6c7e64a9467ce7"
+          "digest": "952d08edd6c84954d83b8ca25791661566fae566620332ca22396dc587c3c410"
         }
       ],
       "sent": {
-        "length": 48,
-        "digest": "caa9a8d5e94f80a09b96c118fb1a53d3d95e0920c7d38b96f4b46052f8015c95"
+        "length": 40,
+        "digest": "3cda7343df2b40d027a3375a80713b0fdb3705ea1007219660a269174549a572"
       },
       "metrics": {
         "calls": 128,
@@ -1951,19 +1951,19 @@
         "maxBatch": 0,
         "maxBinds": 5,
         "maxText": 522,
-        "read": 520,
-        "written": 224,
-        "sends": 24,
+        "read": 648,
+        "written": 208,
+        "sends": 16,
         "largest": 4,
-        "bytes": 4787,
+        "bytes": 3981,
         "maxBytes": 398
       },
       "lengths": {
-        "1": 16,
+        "1": 8,
         "4": 8
       },
       "failed": 0,
-      "elapsed": 109.02077400000053
+      "elapsed": 155.5927010000014
     },
     {
       "kind": "mixed",
@@ -1971,21 +1971,21 @@
       "cap": 100,
       "offers": [
         {
-          "sent": 48,
+          "sent": 40,
           "shed": 0
         }
       ],
       "states": [
         {
-          "active": 848,
-          "waiting": 8,
+          "active": 840,
+          "waiting": 16,
           "errors": [],
-          "digest": "614a1382c99373f8315714846e3a0fd4ea822c390915ea11935547de59677c16"
+          "digest": "7410b52a1a2acd8c45c6fc46a36d6a4f5d4744f6aa188c5599e6db3baf32b2a2"
         }
       ],
       "sent": {
-        "length": 48,
-        "digest": "a73cc942af93b43ca0b5db486684aead121ad1cc77a2f8361089b30497073c4b"
+        "length": 40,
+        "digest": "86a519d12b7c0d258900603a42e3dbf5af4e7e52841f463989ab3e196d37e07e"
       },
       "metrics": {
         "calls": 128,
@@ -1994,19 +1994,19 @@
         "maxBatch": 0,
         "maxBinds": 5,
         "maxText": 522,
-        "read": 520,
-        "written": 224,
-        "sends": 24,
+        "read": 2088,
+        "written": 208,
+        "sends": 16,
         "largest": 4,
-        "bytes": 4787,
+        "bytes": 3981,
         "maxBytes": 398
       },
       "lengths": {
-        "1": 16,
+        "1": 8,
         "4": 8
       },
       "failed": 0,
-      "elapsed": 100.4569960000008
+      "elapsed": 152.8476929999997
     }
   ]
 }

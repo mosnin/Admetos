@@ -98,7 +98,13 @@ def handler(report, layout, worker, strict=True):
     for i, (name, total, original, relevant, calls) in enumerate(FIXTURES):
         row = rows[i]
         seen = original if old or name == "old shape" else relevant
-        expected = dict(name=name, subscriptions=total, candidates=seen, relevant=relevant, calls=calls, **outcome(i,name))
+        decision = outcome(i,name)
+        if "admission" in report:
+            # Read the event and candidates. At most one page can take the
+            # initial fan-out here. The mixed case also disables two filters,
+            # offers the paused destination and checks its send window.
+            calls = 1 if name=="gone" else 2 + int(decision["held"]>0) + (4 if name=="mixed" else 0)
+        expected = dict(name=name, subscriptions=total, candidates=seen, relevant=relevant, calls=calls, **decision)
         if not old:
             final = name == "final" or name.endswith("history")
             missing = not active or (final and not complete)
