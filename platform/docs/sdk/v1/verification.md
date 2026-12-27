@@ -440,6 +440,8 @@ A finite model separately compared two identical client observations. A lost res
 
 ## What an existing server can tell you
 
+**Source boundary for live-v6.** This checkout contains Drive, Cards, Messaging and Research. Its source replay covers those four products and two generated projects in ten observations. Candor exists on the primary line. Its fifth product row below belongs to the retained primary experiment. A live-v6 run must not imply testing an absent product.
+
 We compared local product declarations at `fb2f03c` with two SDK builds under the [adoption protocol](experiments.md). Three authored inventories, six caller views and two generated inventories reached the workspace library and the installed command and library. [Node 22](evidence/adoption-node22.json) and [Node 24](evidence/adoption-node24.json) agreed including every source digest. The table counts the broadest tested listing once for each product.
 
 | Product | Visible counts | Closed inputs | Success schemas | Different hint sets |

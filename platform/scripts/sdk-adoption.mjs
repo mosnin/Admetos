@@ -53,7 +53,8 @@ try {
 
 if (samples) {
   const trials = [];
-  for (const name of ["drive","cards","candor","messaging-person","messaging-read","messaging-both",
+  // Match the live-v6 exporter. The historical primary report also includes Candor.
+  for (const name of ["drive","cards","messaging-person","messaging-read","messaging-both",
                       "research-none","research-read","research-all","jobdesk","fieldnotes"]) {
     const path = suffix => join(samples,name+"."+suffix+".json");
     const coverage = name.includes("-") ? "view" : "inventory";

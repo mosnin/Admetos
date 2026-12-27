@@ -6,6 +6,12 @@
 
 Status is proposed for internal development and pilot review. No package release, listing or change in production authority is implied. The three packages move together. The wire and storage rules have their own lifetimes.
 
+## Applying the primary design to live-v6
+
+The launch review starts from `4f5607e36116`. Retain its two Poggle scopes, workspace audit type and Accounts migration 0018. The architecture history and release measurements below refer to the primary development source. Do not mix its packages with a launch build under the same preview version. Rebuild the three packages and schemas together from this checkout.
+
+On 27 December 2026 the local catalog replay was aligned with the four products available here. Importing the primary line’s Candor test source prevented the test suite from loading. The launch exporter and installed CLI now compare ten observations from this branch. The [historical study](verification.md) retains all eleven primary observations. This amendment changes the local test input set and guide only. No public contract, placement rule, feature or migration changed.
+
 ## What has a version
 
 | Surface | Current identity | Compatibility obligation |

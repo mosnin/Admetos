@@ -4,7 +4,6 @@ import { expect, it } from "vitest";
 import { captureAppContract, formatAppContract, reviewCatalog, type CatalogSource } from "@admetos/conformance/review";
 import { listTools as drive } from "../../apps/drive/src/mcp.js";
 import { listTools as cards } from "../../apps/cards/src/mcp.js";
-import { listedTools as candor } from "../../apps/candor/src/tools.js";
 import { messagingManifest } from "../../apps/messaging/src/manifest.js";
 import { listTools as messaging } from "../../apps/messaging/src/mcp.js";
 import { handleMcp as research } from "../../apps/research/src/mcp.js";
@@ -29,12 +28,13 @@ async function check(name: string, source: CatalogSource, candidate?: ReturnType
   return report;
 }
 
-it("reviews authored product inventories without loading a handler or asking for credentials", async () => {
-  for (const [id, file, listing] of [
-    ["drive", "drive/admetos.app.json", drive()],
-    ["cards", "cards/admetos.app.json", cards()],
-    ["candor", "candor/admetos-app.json", { tools: candor() }],
+it("reviews the two authored inventories in live-v6 without invoking product handlers", async () => {
+  // This checkout has Drive and Cards. The primary comparison also includes Candor.
+  for (const [id, file, listing, expected] of [
+    ["drive", "drive/admetos.app.json", drive(), 21],
+    ["cards", "cards/admetos.app.json", cards(), 4],
   ] as const) {
+    expect(listing.tools).toHaveLength(expected);
     const result = await check(id, { manifest: manifest(file), listing, coverage: "inventory" });
     expect(result.appId).toBe(id);
     expect(result.tools).toHaveLength(listing.tools.length);
