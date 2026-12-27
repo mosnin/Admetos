@@ -29,7 +29,7 @@ For a working app, start with the [Field Notes quickstart](../../docs/sdk/v1/qui
 | `/owners` | Initialize, verify and subdivide a dedicated SQLite record writer. [Price and recover a return to fewer writers](../../docs/sdk/v1/contraction.md) during a maintenance window. |
 | `/ranges` | Route by exact key inside a home. Review boundary accuracy, peak load, migration budgets and local concurrency against [ordered ranges](../../docs/sdk/v1/ranges.md). |
 | `/range-pages` | Index an immutable dense activity source in a private Node maintenance worker. Keep this synchronous import off the request path. |
-| `/fleet` | Review one hard budget across independent deployments. Plan an intermediate cut or hold the change, then bind and retire an inventoried gate. See [fleet admission](../../docs/sdk/v1/fleet.md). |
+| `/fleet` | [Size a batch](../../docs/sdk/v1/demand.md) of unassigned work across identical gates. Review one hard budget across independent deployments. Plan an intermediate cut or hold the change, then bind and retire an inventoried gate. See [fleet admission](../../docs/sdk/v1/fleet.md). |
 | `/geometry` · `/capacity` · `/layouts` | Choose a permanent address, review resource ceilings across disjoint ranges, [compare costs over time](../../docs/sdk/v1/history.md), check admission and retain reviewed changes. |
 
 ```ts

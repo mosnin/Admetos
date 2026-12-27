@@ -74,6 +74,8 @@ To repeat at full size, replace `million` in the command and output path with `b
 4. **Compare the cost of returning.** Reuse the histogram and popular ranks on 65,536 identical regions in two different histories. `sdk-range-shrink.mjs` asks the installed SDK for each plan. `sdk-range-shrink.py` considers only eligible active siblings in a priority queue and checks the ordered steps, price, depth and reference digests for both trees.
 5. **Vary every weight.** `sdk-dense-recount.py` generates the bytes with `sdk-dense.cpp`. The independent reader stores one total every 250 ranks, uses short linear scans, prices the original writers and resolves selected keys. The SDK verifies the input byte by byte and uses 4,096-entry pages. Every neighboring weight differs. Both free plans and 16 retained-boundary requests are compared.
 
+The [retained comparisons](verification.md) include complete directory and peak results on Node 22 and Node 24, with a repeated run for one runtime in each case. Compare the whole `outcomes` object. Execution times, worker counts and memory observations can differ. The separate [demand exercise](demand.md) varies both the workspace and record id. Keep that population distinct from the one-workspace ordering input used here.
+
 To repeat just the planner against the saved observations, point `dir` to the completed output. These checks do not re-enumerate every original profile.
 
 ```sh

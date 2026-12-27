@@ -435,6 +435,7 @@
   setupReturn({ $, all, el, set, count, assets });
   setupWeb({ $, assets, el, set });
   setupFirstRead({ $, assets, el, set, homeOf, count });
+  setupDemand({ $, el, set, count, homeOf });
   setupPressure({ $, all, el, set });
   setupTransfer({ $, el, set, count, assets, homeOf, HOME_BITS });
 

@@ -12,6 +12,7 @@ const results = [];
 for (const [name, code, ceiling, portable] of [
   ["home", 'export {homeOf} from "@admetos/sdk/geometry";', 4 * 1024, true],
   ["routing", 'export * from "@admetos/sdk/geometry"; export * from "@admetos/sdk/capacity";', 16 * 1024, true],
+  ["demand", 'export {reviewGateDemand,planGateBatch} from "@admetos/sdk/fleet";', 16 * 1024, true],
   ["metrics", 'export * from "@admetos/sdk/metrics";', 16 * 1024, true],
   ["rangeDirectory", 'export {rangeDirectory} from "@admetos/sdk/ranges";', 8 * 1024, true],
   ["ranges", 'export * from "@admetos/sdk/ranges";', 16 * 1024, true],

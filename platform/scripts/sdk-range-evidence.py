@@ -34,7 +34,7 @@ def both(name):
     return results[0]
 
 
-def compare(name,label,n,nodes):
+def compare(name,label,n,repeat=None):
     stem=name+"-"+label+"-"
     raw=load(stem+"independent")
     out=raw["outcomes"]
@@ -42,8 +42,11 @@ def compare(name,label,n,nodes):
     if name not in ("growth","dense"):
         body=json.dumps(out,sort_keys=True,separators=(",",":")).encode()
         require(raw["digest"]==sha256(body).hexdigest(),stem+"digest")
-    for node in nodes:
-        r=load(stem+"node"+str(node))
+    editions=[(22,""),(24,"")]
+    if repeat:
+        editions.append((repeat,"-repeat"))
+    for node,suffix in editions:
+        r=load(stem+"node"+str(node)+suffix)
         require(r["node"].startswith("v"+str(node)+".") and r["records"]==n and r["outcomes"]==out,stem+"results")
         if name=="ranges":
             require(r["checked"]==n and all(r[k]>0 for k in ("directoryMs","countMs","detailMs")),stem+"directory")
@@ -69,7 +72,7 @@ def check_pages(label,n,reference):
                 len(m["builds"])==1 and 0<m["builds"][0]<m["elapsedMs"],"page bounds")
         stats.append(s)
     require(stats[0]==stats[1],"page accesses")
-    dense=compare("dense",label,n,(22,24))
+    dense=compare("dense",label,n)
     require(dense["histogram"]==reference["histogram"] and len(bytes.fromhex(dense["weights"]))==32 and
             n<=dense["units"]<=254*n and 0<dense["homesInDetail"]<=dense["recordsInDetail"]<=n,"dense census")
     a,b,*windows=dense["windows"]
@@ -114,9 +117,9 @@ def reuse():
 
 def census(label,n):
     small=n==10**6
-    survey=compare("ranges",label,n,[22,24] if small else [22])
-    prices=compare("range-peak",label,n,[22,24] if small else [24])
-    retained=compare("growth",label,n,[22,24])
+    survey=compare("ranges",label,n,None if small else 22)
+    prices=compare("range-peak",label,n,None if small else 24)
+    retained=compare("growth",label,n)
     for field in ("hotRankDigest","hotRankDigestById"):
         require(prices[field]==retained[field],field)
     require(survey["histogram"]==prices["histogram"]==retained["histogram"],"input sample")

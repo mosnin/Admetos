@@ -1,0 +1,160 @@
+{
+  "experiment": 1,
+  "node": "v22.24.0",
+  "all": {
+    "size": 7,
+    "batches": 3432,
+    "tested": 123552,
+    "slots": 756756,
+    "byMinimum": [
+      36,
+      2350,
+      25108,
+      31442,
+      25316,
+      11592,
+      11484,
+      16224
+    ],
+    "digest": "9e47462d74842b8e97b360d2a385d3f822962ef9bbe212a16a41ccbbfefc3ed3"
+  },
+  "scenarios": {
+    "five": {
+      "review": {
+        "kind": "fits",
+        "available": 1,
+        "peak": {
+          "total": 5,
+          "perWorkspace": 5,
+          "perCell": 5
+        },
+        "required": {
+          "total": 1,
+          "perWorkspace": 1,
+          "perCell": 1
+        },
+        "minimum": 1
+      },
+      "rows": 5,
+      "used": 1,
+      "slots": 5
+    },
+    "greedy": {
+      "review": {
+        "kind": "fits",
+        "available": 2,
+        "peak": {
+          "total": 6,
+          "perWorkspace": 4,
+          "perCell": 4
+        },
+        "required": {
+          "total": 2,
+          "perWorkspace": 2,
+          "perCell": 2
+        },
+        "minimum": 2
+      },
+      "rows": 3,
+      "used": 2,
+      "slots": 6
+    },
+    "burst": {
+      "review": {
+        "kind": "fits",
+        "available": 293,
+        "peak": {
+          "total": 150000,
+          "perWorkspace": 156,
+          "perCell": 132
+        },
+        "required": {
+          "total": 293,
+          "perWorkspace": 3,
+          "perCell": 33
+        },
+        "minimum": 293
+      },
+      "rows": 12500,
+      "used": 293,
+      "slots": 150000
+    },
+    "cycle": {
+      "review": {
+        "kind": "fits",
+        "available": 2,
+        "peak": {
+          "total": 65536,
+          "perWorkspace": 2,
+          "perCell": 2
+        },
+        "required": {
+          "total": 2,
+          "perWorkspace": 2,
+          "perCell": 2
+        },
+        "minimum": 2
+      },
+      "rows": 65536,
+      "used": 2,
+      "slots": 0
+    },
+    "billion": {
+      "review": {
+        "kind": "fits",
+        "available": 1000,
+        "peak": {
+          "total": 1000000000,
+          "perWorkspace": 10000000,
+          "perCell": 20000000
+        },
+        "required": {
+          "total": 1000,
+          "perWorkspace": 1000,
+          "perCell": 200
+        },
+        "minimum": 1000
+      },
+      "rows": 100,
+      "used": 1000,
+      "slots": 0
+    }
+  },
+  "concentration": [
+    {
+      "kind": "shortfall",
+      "available": 1000,
+      "peak": {
+        "total": 1000000000,
+        "perWorkspace": 1000000000,
+        "perCell": 245818
+      },
+      "required": {
+        "total": 1000,
+        "perWorkspace": 1000000,
+        "perCell": 1008
+      },
+      "minimum": 1000000
+    },
+    {
+      "kind": "shortfall",
+      "available": 1000,
+      "peak": {
+        "total": 1000000000,
+        "perWorkspace": 1000000000,
+        "perCell": 1000000000
+      },
+      "required": {
+        "total": 1000,
+        "perWorkspace": 1000000,
+        "perCell": 4098361
+      },
+      "minimum": 4098361
+    }
+  ],
+  "observed": {
+    "checkedMs": 47389.288946999994,
+    "casesMs": 9164.038136999996,
+    "rssKiB": 250428
+  }
+}

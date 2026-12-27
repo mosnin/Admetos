@@ -1,6 +1,6 @@
 # Admetos application SDK
 
-**Architecture v1.10 · SDK preview 0.9.0 · 27 December 2026**
+**Architecture v1.11 · SDK preview 0.9.0 · 27 December 2026**
 
 An app owns a product decision, its records and its tools. Admetos supplies the workspace, identities, installation, gateway, policy, shared object names and event bus. A person and an authorized agent can use the same tool. Each uses their own identity and permissions.
 
@@ -18,7 +18,7 @@ An app owns a product decision, its records and its tools. Admetos supplies the 
 | Take product data to a new workspace | [Move product records](portability.md) · [Reproduce the file checks](range-checks.md) |
 | Find an installed tool or check a reviewed agent workflow | [Workspace discovery](discovery.md) |
 | Implement the protocol in another runtime | [Application protocol](protocol.md) · [MCP revisions](mcp.md) · [API inventory](api.json) |
-| Size a deployment or change its grouping | [Geometry and capacity](geometry.md) · [Capacity over time](history.md) · [Fleet budgets](fleet.md) · [Ordered ranges](ranges.md) · [Physical owners](owners.md) · [Return to fewer writers](contraction.md) |
+| Size a deployment or change its grouping | [Geometry and capacity](geometry.md) · [Gate demand](demand.md) · [Capacity over time](history.md) · [Fleet budgets](fleet.md) · [Ordered ranges](ranges.md) · [Physical owners](owners.md) · [Return to fewer writers](contraction.md) |
 | Prepare a pilot or diagnose an incident | [Measure a running app](metrics.md) · [Operations](operations.md) |
 | Understand what was reused and why | [Research and design decisions](research.md) · [ADR 0079](../../adr/0079-application-sdk.md) |
 | Challenge the scale and reliability claims | [Experiments](experiments.md) · [Verification and limitations](verification.md) · [Reproduce placement](range-checks.md) |
@@ -79,7 +79,7 @@ The three npm packages and the Python caller share one preview version. JavaScri
 | `@admetos/sdk/lifecycle` | Installation lifetimes, bounded installation observations, optional partitioned membership, explicit enrollment and verified withdrawal |
 | `@admetos/sdk/geometry` · `/capacity` | Fixed home, changeable prefix groups, local admission and offline refinement advice |
 | `@admetos/sdk/metrics` | Separate responses from live reservations, compare private pressure by prefix and produce a bounded OTLP collection |
-| `@admetos/sdk/fleet` | Review rolling peaks, plan an exclusive handoff through an intermediate cut, bind and retire one local gate |
+| `@admetos/sdk/fleet` | Size a fresh batch on identical gates, review rolling peaks, plan an exclusive handoff through an intermediate cut, bind and retire one local gate |
 | `@admetos/sdk/ranges` | Exact-key routing within homes, ordered load reviews, growth under movement limits and local pressure |
 | `@admetos/sdk/range-pages` | Optional Node maintenance index for a dense, immutable weight source |
 | `@admetos/sdk/owners` | Dedicated SQLite writers, guarded transactions, on-host splits, costed sibling joins and recovery from the original files |

@@ -1042,7 +1042,7 @@ def compatibility(name="compatibility-history-light", additions=29, canonical=10
                              "compatibility-history", "compatibility-history-light", "compatibility-stdio", "compatibility-modern-control", "compatibility-modern", "compatibility-negotiation", "compatibility-ranges",
                              "compatibility-growth", "compatibility-intervals", "compatibility-intervals-light",
                              "compatibility-pages", "compatibility-shared") else [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]]
-    if name in ("compatibility-consumers","compatibility-contraction","compatibility-archive","compatibility-web","compatibility-metrics"):
+    if name in ("compatibility-consumers","compatibility-contraction","compatibility-archive","compatibility-web","compatibility-metrics","compatibility-demand"):
         changes = [[trio[0], "AppManifest"], [trio[0], "TurnEventData"]]
     check(r["changedDeclarations"] == changes, "changed declarations")
     check(r["examples"] == dict(urn=11, hash=8, canonical=canonical, manifest=2, event=2, trace=5, publish=14),
@@ -1057,7 +1057,7 @@ def bundles():
     for name in ("bundles", "bundles-offline", "bundles-compact", "bundles-position", "bundles-review", "bundles-fleet",
                  "bundles-discovery", "bundles-model", "bundles-history-control", "bundles-history", "bundles-stdio",
                  "bundles-modern-control", "bundles-modern", "bundles-ranges", "bundles-growth", "bundles-intervals", "bundles-intervals-light",
-                 "bundles-pages", "bundles-metrics"):
+                 "bundles-pages", "bundles-metrics", "bundles-demand"):
         inspected.add(name)
         r = load(name)
         check((r["esbuild"], r["platform"], r["target"]) == ("0.28.2", "browser", "es2022"), "bundle toolchain")
@@ -1092,6 +1092,9 @@ def bundles():
         if "bundles-metrics" in inspected:
             expected.add("metrics")
             check(rows["metrics"]["nonAdmetosSources"] == 0 and rows["metrics"]["ceiling"] == 16384, "metric import cost")
+        if "bundles-demand" in inspected:
+            expected.add("demand")
+            check(rows["demand"]["nonAdmetosSources"] == 0 and rows["demand"]["ceiling"] == 16384, "gate demand size")
         check(set(rows) == expected and len(r["results"]) == len(expected), "bundle set")
         for key, row in rows.items():
             check(0 < row["gzipBytes"] < row["minifiedBytes"] <= row["ceiling"], "bundle size")
@@ -1224,6 +1227,8 @@ def main():
     compatibility("compatibility-contraction", 59, 11, 46)
     compatibility("compatibility-archive", 62, 11, 47)
     compatibility("compatibility-web", 64, 11, 48)
+    compatibility("compatibility-metrics", 64, 11, 49)
+    demand = runpy.run_path(str(HERE / "sdk-demand.py"))["review"]()
     pressure = runpy.run_path(str(HERE / "sdk-pressure.py"))["review"]()
     metrics = runpy.run_path(str(HERE / "sdk-metrics.py"))["review"]()
     web = runpy.run_path(str(HERE / "sdk-web.py"))["review"]()
@@ -1232,7 +1237,7 @@ def main():
     graph = runpy.run_path(str(HERE / "sdk-graph-evidence.py"))["review"]()
     data = dict(evidenceVersion=1, placement=placement(), ranges=ranges, directory=access(), owners=owners(), delivery=delivery(),
                 handoff=handoff(), offlineBundleBytes=bundles(), graph=graph, pull=pull, web=web,
-                pressure=pressure, metrics=metrics, compatibility=compatibility("compatibility-metrics", 64, 11, 49),
+                gateDemand=demand, pressure=pressure, metrics=metrics, compatibility=compatibility("compatibility-demand", 64, 11, 49),
                 generatedImports=starter_bundles(), firstRead=first_read(),
                 pythonMcp=connectors(), localClients=local_clients(), negotiation=negotiation(), jointReview=workload(), routing=routing(), retirement=retirement(), alarms=alarms(),
                 applicationReview=application_review(), fleet=fleet(), history=layout_history(), discovery=discovery(), publication=publication())
@@ -1242,7 +1247,7 @@ def main():
         check(path.read_text() == output, "summary drift")
     else:
         path.write_text(output)
-    print("Verified three SDK censuses, independent counts, ordered ranges, interval pressure, copy schedules, 625 writer trees, 1,359,020 contraction budgets, record transfers from one, eight and 512 writers, dense activity, repeated decisions, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, six capacity histories, workspace discovery, 34,992 view orders, 12,288 neighbourhoods, 12 relationship pages, 16 transfers, 136 SQLite publication runs, membership, physical subdivision, browser bundles, four languages, twelve signed browser workloads, two browser widths, three independent session populations, 16,878 admission histories, six placement samples, three OTLP snapshots on two runtimes, 16 read outcomes on two stores, starter sizes, compatibility, two Python HTTP clients, 42 stdio sessions, 384 transcript reads, nine protocol selections, 56 validator outcomes, two consumer upgrades, 420 queue observations, nine delivery trials, six receipt bindings and four paired trials.")
+    print("Verified three SDK censuses, independent counts, ordered ranges, interval pressure, copy schedules, 625 writer trees, 1,359,020 contraction budgets, record transfers from one, eight and 512 writers, dense activity, repeated decisions, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, six capacity histories, workspace discovery, 34,992 view orders, 12,288 neighbourhoods, 12 relationship pages, 16 transfers, 136 SQLite publication runs, membership, physical subdivision, browser bundles, four languages, twelve signed browser workloads, two browser widths, three independent session populations, 16,878 admission histories, six placement samples, three OTLP snapshots on two runtimes, 123,552 batch assignments and five demand examples, 16 read outcomes on two stores, starter sizes, compatibility, two Python HTTP clients, 42 stdio sessions, 384 transcript reads, nine protocol selections, 56 validator outcomes, two consumer upgrades, 420 queue observations, nine delivery trials, six receipt bindings and four paired trials.")
 
 
 if __name__ == "__main__":

@@ -44,7 +44,7 @@ try {
     }
   };
   const chapters = await page.locator("#chapters a").evaluateAll((items) => items.map((a) => a.hash.slice(1)));
-  assert.equal(chapters.length, 33);
+  assert.equal(chapters.length, 34);
   // All navigation, article cross-references and code controls must point at local resources.
   assert.deepEqual(await page.evaluate(() => {
     const problems = [];
@@ -230,6 +230,25 @@ try {
   assert.equal(await text("move-max"),"0");
   assert.equal(await text("move-peak"),"31,352,419");
   assert.equal(await text("move-replaced"),"0");
+  await go("demand");
+  for (const [key, expected] of Object.entries({
+    pairs: ["2","2","2","2"], tenant: ["2","3","2","3"], cell: ["2","2","3","3"],
+    five: ["1","1","1","1"], compressed: ["1,000","1,000","200","1,000"],
+  })) {
+    await page.selectOption("#demand-case", key);
+    assert.deepEqual(await Promise.all(["total","org","cell","min"].map(k => text("demand-" + k))), expected);
+    if (key === "pairs") assert.match(await text("demand-shares"), /A0A1B0.*A0A1B0/);
+    if (key === "compressed") assert.match(await text("demand-shares"), /1,000,000 units in 100 rows/);
+    if (expected[3] === "3") {
+      assert.match(await text("demand-result"), /Short by 1 gate/);
+      await page.selectOption("#demand-available","3");
+      assert.match(await text("demand-result"), /Fits on 3 gates/);
+    }
+    await page.selectOption("#demand-available","0");
+    assert.equal(await text("demand-shares"), "");
+    assert.match(await text("demand-result"), /No distribution/);
+  }
+  await page.selectOption("#demand-case","pairs");
   await go("first-read");
   assert.equal(await page.locator("#read-case option").count(), 16);
   const readCases = await page.evaluate(() => {
@@ -402,7 +421,7 @@ try {
   }
   assert.deepEqual(errors, []);
   assert.deepEqual(accessibility, []);
-  console.log("Verified sixteen first reads, eight browser outcomes, geometry, capacity controls, joint census map, live interval pricing, archived movement budgets, deployment peaks, six temporal histories, search, copying, types, downloads, history and offline isolation.");
+  console.log("Verified five gate assignments, sixteen first reads, eight browser outcomes, geometry, capacity controls, joint census map, live interval pricing, archived movement budgets, deployment peaks, six temporal histories, search, copying, types, downloads, history and offline isolation.");
 } finally {
   await browser.close();
 }

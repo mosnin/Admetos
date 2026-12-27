@@ -1,6 +1,6 @@
 # Admetos application developer kit
 
-Preview 0.9.0 · Architecture v1.10 · 27 December 2026
+Preview 0.9.0 · Architecture v1.11 · 27 December 2026
 
 Use Node 22.24 or Node 24 and npm. Start in the extracted directory. Verify the files before editing them. Both projects work offline.
 
@@ -58,6 +58,17 @@ python3 -IBS checks/sdk-pressure.py --check pressure.json
 ```
 
 Omit `--small` to include the million-record streams. Use `python3 -IBS checks/sdk-pressure.py --generate` to reconstruct the full independent reference. To check interoperability in a separate environment with `opentelemetry-proto==1.46.2` and `protobuf==7.37.1` installed, run `python -IB checks/sdk-metrics.py metrics.json --protobuf`. No exporter or network listener is needed.
+
+## Rehearse a fresh assignment
+
+The [gate demand guide](demand.md) compares a fixed batch with the capacity left when a number of identical gateways are unavailable. From the kit root after installing Field Notes, use Node and Python 3.11+ to compare the packaged solver with direct enumeration of legal placements.
+
+```sh
+node checks/sdk-demand.mjs field-notes --small > assignments.json
+python3 -IBS checks/sdk-demand.py --check assignments.json
+```
+
+Omit `--small` for the full assignment check, including 150,000 actual local gate reservations, an even cycle of 65,536 input rows and a billion units represented by 100 counts. For the separate one-row-per-workspace check, use a little-endian machine with a C++17 compiler. Run `node checks/sdk-demand-population.mjs field-notes > census.json` followed by `python3 -IBS checks/sdk-demand-population.py census.json`. The default is one million workspaces. To request a billion, add `--billion` to both commands. Allow hours for that full scan. No real tenant, server or gateway is created.
 
 ## Review a release
 

@@ -4,6 +4,8 @@
 
 A caller gets a timeout. The delay chart recovers, yet the next caller gets a busy reply. The first handler may still be writing. **Count requests waiting for a response separately from reservations still doing work.** Then look at where the gate turned work away. This page shows both views in the installed Field Notes app.
 
+For [a gate count](demand.md), obtain one complete, simultaneous private observation with workspace and placement. This meter deliberately omits workspace identifiers. It cannot reconstruct that observation from cumulative totals or independent peaks.
+
 ## Add one observer
 
 Start with one gate and one meter per long-lived app instance. Keep the same principal verifier, installation, product policy and store. These excerpts compile together as `src/metrics.ts` in the generated project. Only the first two belong in a service. The third is an offline test.

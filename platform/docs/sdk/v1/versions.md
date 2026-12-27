@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Evidence](verification.md) · [Research](research.md)
 
-**Architecture 1.10 · SDK 0.9.0 preview · 27 December 2026**
+**Architecture 1.11 · SDK 0.9.0 preview · 27 December 2026**
 
 Status is proposed for internal development and pilot review. No package release, listing or change in production authority is implied. The three packages move together. The wire and storage rules have their own lifetimes.
 
@@ -10,7 +10,7 @@ Status is proposed for internal development and pilot review. No package release
 
 | Surface | Current identity | Compatibility obligation |
 |---|---|---|
-| This decision record | `docs/sdk/v1/`, revision 1.10 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
+| This decision record | `docs/sdk/v1/`, revision 1.11 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
 | Python caller | `admetos-agent` 0.9.0, profile 1 | Compare the [Python API](python-api.json), credential checks, selected tools, generated types and [journal handoff](evidence/python.json). Live deployments pin the whole private app contract. |
 | JavaScript packages | `@admetos/contracts`, `@admetos/sdk`, `@admetos/conformance` 0.9.0 | Pin the same release and run a packed consumer. Review the [entry points and declarations](api.json), CLI, defaults and observable behavior. |
 | Platform protocols | Manifest v1, Accounts, shared model, negotiated MCP versions, application events | Their owning specifications govern compatibility. The SDK cannot upgrade an issuer, change policy or add permission by itself. |
@@ -45,6 +45,14 @@ Status is proposed for internal development and pilot review. No package release
 | Fixtures and results | [Interop cases](interop.json), [evidence](evidence/summary.json) and [test protocol](experiments.md) | Preserve negative examples, original workloads and raw observations. Record an amended experiment before changing its success conditions. |
 
 Independent versions prevent an application deploy from quietly changing the address of a receipt or treating a stale grant as current.
+
+## From architecture 1.10 to 1.11
+
+The 1.10 checkpoint is `f9eaf78`. Revision 1.11 adds optional, offline [gate demand](demand.md) functions to `@admetos/sdk/fleet`. The JavaScript and Python previews remain 0.9.0. The 49 JavaScript entry points, live controllers, stored data, service protocols, rollout windows and credential requirements are unchanged.
+
+1. In a separate review, prepare a private snapshot of simultaneous requests at one boundary, ordered by workspace for `reviewGateDemand`. Keep the gate capacities, lost copies and expected stage totals explicit. Never send row keys or observations to an external model.
+2. Compare the result with the actual permitted destinations. `planGateBatch` can rehearse a fresh distribution, including across fewer surviving gates. A live placement can still be impossible. Preserve each ticket until release and authorize any change separately.
+3. Stop the review to roll back. Keep any independent decision and source observation in the operator's approved evidence store. No gate needs to restart.
 
 ## From architecture 1.9 to 1.10
 
@@ -189,7 +197,25 @@ A tool added or removed appears in the policy results. For a shared tool, the co
 
 ## What was checked across versions
 
-The [first comparison](evidence/compatibility.json) uses the default branch at `7b600ce`, a second install of those packages and the preview trio built at `1f1aadc`. The [second](evidence/compatibility-compact.json) uses the same base and the joint planner and router built at `443e490`. The [prepared-key comparison](evidence/compatibility-position.json) applies the same controls to `444f808`. The [owner alarm comparison](evidence/compatibility-alarms.json) covers all 35 imports after adding the actor timer. The [private review comparison](evidence/compatibility-review.json) covers all 36 on `a2d10c4`. The [fleet comparison](evidence/compatibility-fleet.json) covers 37 on `7e096b7`. The [discovery comparison](evidence/compatibility-discovery.json) covers 38 on `18ab6f9`. The [model comparison](evidence/compatibility-model.json) covers the same paths after extending `/agent` in `66a66a8`. The [history comparison](evidence/compatibility-history.json) covers `9b6f468` and the [portable build](evidence/compatibility-history-light.json) covers `66416a1`. Both keep 38 paths. The [local client comparison](evidence/compatibility-stdio.json) checks `31551b6` with 39 paths. The [first per-request build](evidence/compatibility-modern-control.json) checks `74f5e8b` with 40. The [isolated wire helpers](evidence/compatibility-modern.json) check `e35f636` with 41. The [profile check](evidence/compatibility-negotiation.json) covers the same paths at `e8b1747`. The [first range build](evidence/compatibility-ranges.json) and [growth review](evidence/compatibility-growth.json) cover 42 paths. The [interval contracts](evidence/compatibility-intervals.json) and [isolated coordinate](evidence/compatibility-intervals-light.json) retain those paths. The [page index build](evidence/compatibility-pages.json) adds the 43rd. The [shared-record build](evidence/compatibility-shared.json) at `1c20482` covers the Graph and HTTP helpers, bringing the total to 45. The [consumer build](evidence/compatibility-consumers.json) at `320ee7b` adds `@admetos/sdk/consumers` for a total of 46. The [contraction build](evidence/compatibility-contraction.json) retains those entry points and expands the physical writer API. The [archive build](evidence/compatibility-archive.json) adds the 47th path. The [web build](evidence/compatibility-web.json) adds the 48th. The [metrics build](evidence/compatibility-metrics.json) adds the 49th. Node 22.24.0 loaded all public paths. TypeScript 5.9.3 checked the declarations with strict mode and library checking enabled. Both builds used Zod 4.6.7 and jose 6.3.0.
+Use the [latest packed comparison](evidence/compatibility-demand.json) for the current surface. Every trial compares against `7b600ce` on the main development branch and a second installation of those original packages. Node 22.24.0 loaded all paths. TypeScript 5.9.3 checked declarations in strict mode with library checking enabled. Both sides used Zod 4.6.7 and jose 6.3.0.
+
+| Change under review | Paths after change | Retained comparisons |
+|---|---:|---|
+| Initial surface | 34 | [First](evidence/compatibility.json) at `1f1aadc` |
+| Joint review and compiled router | 34 | [Compact](evidence/compatibility-compact.json) at `443e490` |
+| Prepared positions | 34 | [Prepared keys](evidence/compatibility-position.json) at `444f808` |
+| Durable timers | 35 | [Owner alarms](evidence/compatibility-alarms.json) |
+| Private release review | 36 | [Application comparison](evidence/compatibility-review.json) at `a2d10c4` |
+| Fleet limits | 37 | [Fleet](evidence/compatibility-fleet.json) at `7e096b7` |
+| Discovery, bounded model decisions and history | 38 | [Discovery](evidence/compatibility-discovery.json) at `18ab6f9`, [model](evidence/compatibility-model.json) at `66a66a8`, [history](evidence/compatibility-history.json) at `9b6f468` and [portable build](evidence/compatibility-history-light.json) at `66416a1` |
+| Local terminal and standard streams | 39 | [Local client](evidence/compatibility-stdio.json) at `31551b6` |
+| Per-request protocol, shared names and negotiation | 40 to 41 | [First build](evidence/compatibility-modern-control.json) at `74f5e8b`, [wire helpers](evidence/compatibility-modern.json) at `e35f636` and [profile](evidence/compatibility-negotiation.json) at `e8b1747` |
+| Ordered ranges and admission | 42 | [Ranges](evidence/compatibility-ranges.json), [growth](evidence/compatibility-growth.json), [intervals](evidence/compatibility-intervals.json) and [isolated coordinate](evidence/compatibility-intervals-light.json) |
+| Dense weight source | 43 | [Page index](evidence/compatibility-pages.json) |
+| Graph and HTTP readers | 45 | [Shared records](evidence/compatibility-shared.json) at `1c20482` |
+| Leased consumption and on-disk consolidation | 46 | [Pull worker](evidence/compatibility-consumers.json) at `320ee7b` and [contraction](evidence/compatibility-contraction.json) |
+| Data transfer and confidential sessions | 47 to 48 | [Archive](evidence/compatibility-archive.json) and [web](evidence/compatibility-web.json) |
+| Service observations and two new functions with five types on the fleet path | 49 | [Metrics](evidence/compatibility-metrics.json) and [gate demand](evidence/compatibility-demand.json) |
 
 | Check | Result |
 |---|---|
@@ -383,6 +409,15 @@ Commit references follow the development line based on `7b600ce`. A port may hav
 | `2362a4c` | Define an existing-product read, the release boundary, wrong-row controls, measurements and failure cases before implementation. |
 | `d7707bd` | Generate one job lookup. Check both principal kinds through the workspace gateway and recheck each product observation on memory and SQLite. |
 | `7b3f44f` | Ship both projects offline, check custom generation and measure the two installed starters with the same compiler. |
+
+### Revision 1.11
+
+| Checkpoint | Change and reason |
+|---|---|
+| `0e94710`, `1d1160b` | Set the capacity, integer assignment and distinct-workspace comparisons before measurement. |
+| `267d119` | Provide a one-pass count plus a bounded construction with exact integer shares. Leave live routing unchanged. |
+| `0ff68c4` | Compare 123,552 minima, replay every unit at a real gate, verify a large alternating cycle and independently count a million workspaces. |
+| `1f35c04` | Record two more billion-profile directory and two more peak comparisons with complete independent outcomes. |
 
 ## Graduation criteria
 

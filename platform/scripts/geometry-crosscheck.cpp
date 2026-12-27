@@ -1,6 +1,7 @@
 // Independent streaming census of the ASCII population in geometry.mjs.
 // Default output: two raw little-endian uint32 histograms for the Python verifier.
 // --detail takes one byte per home on stdin and emits matching (home, profile) pairs.
+// --dispersed emits 4096 group counts, one different workspace per profile.
 // --order takes the first histogram and emits each popular profile's ordinal by id.
 #include <algorithm>
 #include <charconv>
@@ -26,17 +27,37 @@ struct Lanes {
 
 int main(int argc, char** argv) {
   uint32_t population = 1'000'000'000u;
-  bool detail = false, order = false;
+  bool detail = false, order = false, dispersed = false;
   for (int i=1; i<argc; i++) {
     const std::string_view arg(argv[i]);
     if (arg == "--million") population = 1'000'000u;
     else if (arg == "--detail") detail = true;
     else if (arg == "--order") order = true;
+    else if (arg == "--dispersed") dispersed = true;
     else return 1;
   }
-  if (detail && order) return 1;
+  if (int(detail) + int(order) + int(dispersed) > 1) return 1;
   const uint32_t one = 1;
   if (*reinterpret_cast<const unsigned char*>(&one) != 1) return 2;
+  if (dispersed) {
+    // Traverse by integer id, independently of the ordered JS scan.
+    std::vector<uint32_t> groups(4096);
+    Lanes open;
+    for (char c : std::string_view(R"(["org_)")) open.append(c);
+    for (uint32_t id = 0; id < population; ++id) {
+      char digits[10];
+      const auto end = std::to_chars(digits, digits + sizeof digits, id);
+      if (end.ec != std::errc{}) return 3;
+      Lanes row = open;
+      for (auto d = digits; d != end.ptr; ++d) row.append(*d);
+      for (char c : std::string_view(R"(","urn:admetos:demo:profile:)")) row.append(c);
+      for (auto d = digits; d != end.ptr; ++d) row.append(*d);
+      row.append('"');
+      row.append(']');
+      ++groups[row.home() >> 12u];
+    }
+    return std::fwrite(groups.data(), sizeof(uint32_t), groups.size(), stdout) == groups.size() ? 0 : 4;
+  }
   const auto entries = detail ? 0u : 1u << 24;
   std::vector<uint32_t> all(entries), popular(entries);
   std::vector<uint8_t> selected(detail ? 1u << 24 : 0u);

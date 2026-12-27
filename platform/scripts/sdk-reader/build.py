@@ -36,6 +36,7 @@ GROUPS = [
     ]),
     ("Scale and operate", [
         ("geometry", "Geometry and capacity", "geometry.md"), ("lab", "Placement lab", None),
+        ("demand", "Size a batch of requests", "demand.md"),
         ("history", "Capacity over time", "history.md"), ("fleet", "Fleet budgets", "fleet.md"),
         ("ranges", "Split a busy home", "ranges.md"), ("owners", "Physical owners", "owners.md"),
         ("contraction", "Return to fewer writers", "contraction.md"),
@@ -114,6 +115,8 @@ def chapter(key, path, assets):
         soup.find("pre").replace_with(html(read(HERE / "save.html")))
     if key == "geometry":
         soup.find("p").insert_after(html('<p class="screen"><a href="#lab">Try your own record in the placement lab →</a></p>'))
+    if key == "demand":
+        soup.find("h2", string="Review the count").insert_before(html(read(HERE / "demand.html")))
     if key == "first-read":
         section = soup.find("h2", string="When access or the row changes")
         section.find_next_sibling("p").insert_after(html(read(HERE / "first-read.html")))
@@ -255,7 +258,7 @@ def render(consumer):
     code = "\n".join([read(ASSETS / "assets/squircles.js"), lib["bundle"], read(HERE / "history.js"),
                      read(HERE / "ranges.js"), read(HERE / "contraction.js"),
                      read(HERE / "portability.js"), read(HERE / "web.js"), read(HERE / "metrics.js"),
-                     read(HERE / "first-read.js"), read(HERE / "reader.js")])
+                     read(HERE / "first-read.js"), read(HERE / "demand.js"), read(HERE / "reader.js")])
     if re.search("</script", code, re.I):
         raise ValueError("Unexpected script end")
     markup = read(HERE / "reader.html")
