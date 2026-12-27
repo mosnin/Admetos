@@ -9,7 +9,7 @@ import { compileEvents, localEvents, migrate, migrations } from "./sdk-worker-sq
 import { EventEnvelope, dataBytes, matchesFilter, mayReceiveEvent } from "../packages/contracts/dist/index.js";
 
 const { values } = parseArgs({ options: {
-  worker: { type: "boolean" }, control: { type: "string" }, noIndex: { type: "boolean" },
+  worker: { type: "boolean" }, control: { type: "string" }, noIndex: { type: "boolean" }, noActive: { type: "boolean" },
   runs: { type: "string", default: "5" },
 } });
 const runs = Number(values.runs);
@@ -115,6 +115,12 @@ const groups = [
   ["one", 500],
   ["hidden", 500],
   ["mixed", 1_500],
+  ["four", 12_500],
+  ["five", 12_500],
+  ["six", 12_500],
+  ["sixteen", 12_500],
+  ["seventeen", 12_500],
+  ["broad", 13_010],
 ];
 const workloads = [
   { group: "empty" },
@@ -139,12 +145,23 @@ const workloads = [
   { group: "hidden", max: 100 },
   { group: "mixed", max: 100 },
   { group: "mixed", name: "back", skip: 1000, back: 500, max: 100 },
+  { group: "many", name: "waiting", skip: 12_000, back: 12_000 },
+  { group: "many", name: "oneDense", filter: "com.admetos.notes.*" },
+  { group: "four", filter: "com.admetos.notes.*" },
+  { group: "five", filter: "com.admetos.notes.*" },
+  { group: "six", filter: "com.admetos.notes.*" },
+  { group: "sixteen", filter: "com.admetos.notes.note.*" },
+  { group: "seventeen", filter: "com.admetos.notes.note.*" },
+  { group: "broad", filter: "com.admetos.*.note.*" },
 ];
 const sets = new Map();
 let base = 0;
 for (const [name, n, bytes = 0] of groups) {
   const org = "org_sample_" + name;
-  const type = name === "sparse" ? `CASE WHEN n <= 30000 THEN '${other}' ELSE '${target}' END` :
+  const fan = { four: 4, five: 5, six: 6, sixteen: 16, seventeen: 17 }[name];
+  const type = fan ? `'com.admetos.notes.note.verb' || CAST(n%${fan} AS TEXT)` :
+    name === "broad" ? `CASE WHEN n<=13000 THEN 'com.admetos.notes.item.verb' || CAST(n%130 AS TEXT) ELSE '${target}' END` :
+    name === "sparse" ? `CASE WHEN n <= 30000 THEN '${other}' ELSE '${target}' END` :
     name === "hidden" ? `'${hidden}'` : `'${target}'`;
   const key = name === "one" ? "'one'" : name === "mixed" ? "CASE WHEN n%3=0 THEN NULL ELSE CAST(n%25 AS TEXT) END" : "CAST(n AS TEXT)";
   const subject = `'urn:admetos:notes:note:' || (${key})`;
@@ -153,6 +170,7 @@ for (const [name, n, bytes = 0] of groups) {
 }
 const run = async (db, sql, ...params) => db.prepare(sql).bind(...params).run();
 async function seed(db) {
+  let written = 0;
   for (const { n, subject, org, type, bytes } of sets.values()) {
     if (!n) continue;
     const sql = `WITH RECURSIVE numbers(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM numbers WHERE n < ?1),
@@ -164,8 +182,10 @@ async function seed(db) {
                   'specversion','1.0','source','adm://'||app,'actortype','system','actorid',app,
                   'datacontenttype','application/json','data',json_object('text',?3)), json_object('subject',subject)),
                 n,subject FROM batch ORDER BY n`;
-    await run(db, sql, n, org, "x".repeat(bytes));
+    const reply = await run(db, sql, n, org, "x".repeat(bytes));
+    written += reply.meta.rows_written ?? 0;
   }
+  return written;
 }
 async function reset(db, job) {
   const { group, filter = all, skip = 0, delay = 0, expire = 0, back = 0 } = job;
@@ -210,10 +230,19 @@ const report = [];
 try {
   const ddl = migrations.filter(sql => {
     if (values.control && /ALTER TABLE consumers|pull_/i.test(sql)) return false;
+    if (values.noActive && /CREATE INDEX pull_active/i.test(sql)) return false;
     return !(values.noIndex && /CREATE (?:UNIQUE )?INDEX pull_/i.test(sql));
   });
   for (const sql of ddl) sqlite.exec(sql);
+  function size() {
+    const read = name => Number(sqlite.prepare("PRAGMA " + name).get()[name]);
+    return (read("page_count") - read("freelist_count")) * read("page_size");
+  }
+  const empty = size();
+  const before = process.hrtime.bigint();
   await seed(local);
+  const seedNs = Number(process.hrtime.bigint() - before);
+  const allocation = { events: base, empty, withLog: size(), seedNs, rowsWritten: null };
   for (const { org, bytes } of sets.values()) {
     const row = sqlite.prepare("SELECT envelope FROM events WHERE orgid=? LIMIT 1").get(org);
     if (row) {
@@ -225,13 +254,15 @@ try {
   if (mf) {
     db = await mf.getD1Database("DB");
     await migrate(db, ddl);
-    await seed(db);
+    allocation.rowsWritten = await seed(db);
   }
   for (const job of workloads) {
     const name = job.name ?? job.group;
     const max = job.max ?? 10;
     const desired = oracle(job);
     await reset(local, job);
+    if (name === "waiting") allocation.withWaiting = size();
+    if (name === "full") allocation.withFull = size();
     explain = true;
     const { stats, ...result } = await read(local, id, max);
     explain = false;
@@ -266,7 +297,8 @@ try {
       digest: createHash("sha256").update(JSON.stringify(result)).digest("hex"), ...store, ...visits, ns });
   }
   console.log(JSON.stringify({ runtime: process.version, sqlite: process.versions.sqlite, workerd: !!mf,
-    control: !!values.control, indexes: !values.control && !values.noIndex, report, plans: [...plans] }, null, 2));
+    control: !!values.control, topics: !values.control && !values.noIndex,
+    active: !values.control && !values.noIndex && !values.noActive, allocation, report, plans: [...plans] }, null, 2));
 } catch (error) {
   console.error("After " + report.length + " completed cases", String(error).slice(0, 1500));
   process.exitCode = 1;

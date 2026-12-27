@@ -1,9 +1,12 @@
 import type { Context, Hono } from "hono";
 import { z } from "zod";
-import { TypeFilter, mayReceiveEvent, parseAppWildcard, type EventEnvelope, type InstallationGrant, type Scope } from "@admetos/contracts";
+import { TypeFilter, mayReceiveEvent, type EventEnvelope, type InstallationGrant, type Scope } from "@admetos/contracts";
+import { logRange } from "./consumer-log.js";
 import { grantCovers } from "./installations.js";
 import type { AuditRedelivery, BusClaims } from "./app.js";
 import { notePullReceipts } from "./receipts.js";
+
+export { filterSql } from "./consumer-log.js";
 
 /**
  * Pull consumers (ADR 0024, specs/events.md "Pull consumers"): a named,
@@ -83,28 +86,6 @@ type Candidate = {
   attempts: number | null; leased_until: number | null; acked_at: number | null;
 };
 
-/** SQL matching `type` against subscription filters, and its parameters. Empty for `com.admetos.*`. */
-export function filterSql(filters: readonly string[]): { sql: string; params: (string | number)[] } {
-  if (filters.includes("com.admetos.*")) return { sql: "", params: [] };
-  const clauses: string[] = [];
-  const params: (string | number)[] = [];
-  for (const filter of filters) {
-    if (parseAppWildcard(filter)) {
-      // Types have five segments and no `*`, so GLOB's `*` here stands for exactly one app.
-      clauses.push("type GLOB ?");
-      params.push(filter);
-    } else if (filter.endsWith(".*")) {
-      const prefix = filter.slice(0, -1);
-      clauses.push("substr(type, 1, ?) = ?");
-      params.push(prefix.length, prefix);
-    } else {
-      clauses.push("type = ?");
-      params.push(filter);
-    }
-  }
-  return { sql: ` AND (${clauses.join(" OR ")})`, params };
-}
-
 function randomHex(bytes: number): string {
   return [...crypto.getRandomValues(new Uint8Array(bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -113,7 +94,7 @@ function randomHex(bytes: number): string {
  * covers the active leases, earlier put-backs and the next log window.
  * A pull rechecks the position and the floor before writing its decision. */
 async function candidates(db: D1Database, c: ConsumerRow, now: number) {
-  const f = filterSql([c.filter]);
+  const pageOfEvents = await logRange(db, c, "seq, type, subject", SCAN);
   const [active, back, next] = await db.batch<Candidate>([
     db
       .prepare(
@@ -131,10 +112,10 @@ async function candidates(db: D1Database, c: ConsumerRow, now: number) {
     db
       .prepare(
         `SELECT e.seq, e.type, e.subject, p.attempts, p.leased_until, p.acked_at
-         FROM (SELECT seq, type, subject FROM events WHERE orgid = ? AND seq > ?${f.sql} ORDER BY seq LIMIT ?) e
+         FROM (${pageOfEvents.sql}) e
          LEFT JOIN consumer_pending p ON p.consumer_id = ? AND p.seq = e.seq ORDER BY e.seq`,
       )
-      .bind(c.orgid, c.ack_floor, ...f.params, SCAN, c.id),
+      .bind(...pageOfEvents.params, c.id),
   ]);
   // An older put-back outside the window could block any later subject.
   // Never jump over the unexamined suffix to a newer event.
@@ -151,14 +132,14 @@ function forgetSettled(db: D1Database, c: ConsumerRow): D1PreparedStatement {
 
 /** Move the floor over every acknowledged event at its head, and forget the pending rows under it. */
 export async function advanceFloor(db: D1Database, c: ConsumerRow): Promise<number> {
-  const f = filterSql([c.filter]);
+  const page = await logRange(db, c, "seq", SCAN);
   const { results } = await db
     .prepare(
       `SELECT e.seq, p.acked_at
-       FROM (SELECT seq FROM events WHERE orgid = ? AND seq > ?${f.sql} ORDER BY seq LIMIT ?) e
+       FROM (${page.sql}) e
        LEFT JOIN consumer_pending p ON p.consumer_id = ? AND p.seq = e.seq ORDER BY e.seq`,
     )
-    .bind(c.orgid, c.ack_floor, ...f.params, SCAN, c.id)
+    .bind(...page.params, c.id)
     .all<{ seq: number; acked_at: number | null }>();
   let floor = c.ack_floor;
   for (const row of results) {
@@ -377,39 +358,42 @@ export async function redeliverDeadLetters(
 /** How far behind the consumer is: the lag signal a worker (or an autoscaler) reads. */
 export async function lagOf(db: D1Database, c: ConsumerRow, now: number) {
   now = Math.max(now, c.claim_time);
-  const f = filterSql([c.filter]);
-  const [count, pending, oldest, dead, back] = await db.batch<Record<string, number | null>>([
-    db
-      .prepare(`SELECT count(*) AS n FROM (SELECT 1 FROM events WHERE orgid = ? AND seq > ?${f.sql} LIMIT ?)`)
-      .bind(c.orgid, c.ack_floor, ...f.params, LAG_CAP + 1),
-    db
-      .prepare(
-        `SELECT sum(seq > ?1 AND acked_at IS NOT NULL) AS acked, sum(acked_at IS NULL AND lease_id IS NOT NULL AND leased_until > ?2) AS inflight,
-                sum(acked_at IS NULL AND lease_id IS NULL AND leased_until > ?2) AS delayed, sum(seq <= ?1 AND acked_at IS NULL) AS putback
-         FROM consumer_pending WHERE consumer_id = ?3 AND (seq > ?1 OR acked_at IS NULL)`,
-      )
-      .bind(c.ack_floor, now, c.id),
+  const range = await logRange(db, c, "seq");
+  // Count after excluding settled work. Applying the cap first would
+  // subtract a full page of already-successful events from a large backlog.
+  const [count, pending, dead, back] = await db.batch<Record<string, number | null>>([
     db
       .prepare(
-        `SELECT min(received_at) AS at FROM (SELECT received_at FROM events WHERE orgid = ? AND seq > ?${f.sql}
-           AND seq NOT IN (SELECT seq FROM consumer_pending WHERE consumer_id = ? AND acked_at IS NOT NULL) ORDER BY seq LIMIT 1)`,
+        `SELECT q.n, e.received_at AS at FROM (
+           SELECT count(*) AS n, min(seq) AS first FROM (
+             SELECT log.seq FROM (${range.sql}) log
+             WHERE NOT EXISTS (SELECT 1 FROM consumer_pending p
+               WHERE p.consumer_id = ? AND p.seq = log.seq AND p.acked_at IS NOT NULL)
+             ORDER BY log.seq LIMIT ?
+           )
+         ) q LEFT JOIN events e ON e.seq = q.first AND e.orgid = ?`,
       )
-      .bind(c.orgid, c.ack_floor, ...f.params, c.id),
+      .bind(...range.params, c.id, LAG_CAP + 1, c.orgid),
+    db
+      .prepare(
+        `SELECT sum(lease_id IS NOT NULL) AS inflight, sum(lease_id IS NULL) AS delayed
+         FROM consumer_pending WHERE consumer_id = ? AND acked_at IS NULL AND leased_until > 0 AND leased_until > ?`,
+      )
+      .bind(c.id, now),
     db.prepare("SELECT count(*) AS n FROM dead_letters WHERE orgid = ? AND subscription_id = ? AND redelivered_at IS NULL").bind(c.orgid, c.id),
     db
       .prepare(
-        `SELECT min(e.received_at) AS at FROM consumer_pending p JOIN events e ON e.seq = p.seq AND e.orgid = ?
+        `SELECT count(*) AS n, min(e.received_at) AS at FROM consumer_pending p JOIN events e ON e.seq = p.seq AND e.orgid = ?
          WHERE p.consumer_id = ? AND p.seq <= ? AND p.acked_at IS NULL`,
       )
       .bind(c.orgid, c.id, c.ack_floor),
   ]);
   const total = Number(count!.results[0]?.n ?? 0);
-  const acked = Number(pending!.results[0]?.acked ?? 0);
-  const putback = Number(pending!.results[0]?.putback ?? 0);
-  const ats = [oldest!.results[0]?.at, back!.results[0]?.at].filter((x): x is number => x != null).map(Number);
+  const putback = Number(back!.results[0]?.n ?? 0);
+  const ats = [count!.results[0]?.at, back!.results[0]?.at].filter((x): x is number => x != null).map(Number);
   const at = ats.length ? Math.min(...ats) : null;
   return {
-    pending: Math.max(0, Math.min(total, LAG_CAP) - acked) + putback,
+    pending: Math.min(total, LAG_CAP) + putback,
     capped: total > LAG_CAP,
     inFlight: Number(pending!.results[0]?.inflight ?? 0),
     delayed: Number(pending!.results[0]?.delayed ?? 0),
