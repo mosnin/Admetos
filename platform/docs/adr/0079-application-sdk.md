@@ -1,6 +1,6 @@
 # 0079 Application SDK, ordered records and stable placement
 
-**Proposed on 26 December 2026.** Amended 27 December. Design [v1.8](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
+**Proposed on 26 December 2026.** Amended 27 December. Design [v1.9](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
 
 ## Context
 
@@ -45,6 +45,8 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 
 27. **End browser access by exact sign-in.** Use an optional [web session](../sdk/v1/web.md) with an independent browser handle and one private end marker for the issuer, client, person and Accounts session within the app. Verify the live product grant at use. Bound the lifetime even when best-effort logout never arrives. Keep agent identities, permissions and browser credentials separate.
 
+28. **Observe the lifetime of the reservation.** An [optional observer](../sdk/v1/metrics.md) follows the matched request and response separately from the underlying work. Keep OTLP dimensions finite, instance identity fresh and shipment in the host. Measure local placement at a fixed prefix depth, including busy outcomes and actual joint peaks. Never attach a prefix, subject, workspace or trace id to a metrics series.
+
 ## Alternatives considered
 
 - A new identity, authorization system or agent runtime would duplicate an existing authority and create different paths for first- and third-party products.
@@ -61,6 +63,8 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 - A second read or write SDK built only from JSON Schema would lack process ownership, durable claims, label propagation and receipt comparison. A separate remote broker would add another privileged service and a new availability boundary. The caller uses a narrow, executable projection and tests both hosts against the same record and gateway.
 
 - A database copy would move unrelated workspaces and private access. Concatenating writers would change output order when ownership changed. A new grant plus matching product rows can agree with more than one valid snapshot. Keep a private digest of the accepted plan and access lifetime in the destination transaction.
+
+- Counting successful calls omits demand at capacity. Counting only unanswered calls loses work after deadlines. Adding the maxima of two adjacent cells assumes that those peaks coincided. Retain distinct measurements for each question.
 
 ## Consequences and tests
 

@@ -4,6 +4,7 @@ import { serveApp, withEtag, type AccessRequest, type AdmissionPort, type Handle
 import { records, type RecordOptions } from "@admetos/sdk/records";
 import { lifecycle, type Enrollment } from "@admetos/sdk/lifecycle";
 import { webhookInbox, type InboxOptions } from "@admetos/sdk/inbox";
+import type { ServiceMetric } from "@admetos/sdk/metrics";
 import { outbox, type OutboxOptions } from "@admetos/sdk/outbox";
 import type { AtomicStore, StoreReader, Transaction } from "@admetos/sdk/storage";
 import { Note, notes, webhook } from "./contract.js";
@@ -26,6 +27,8 @@ export interface Host extends VerifierOptions {
   store: AtomicStore;
   /** One local gate shared by every MCP request in this process. */
   admission?: AdmissionPort;
+  /** Optional synchronous observer. Do not block on export during a request. */
+  onService?: (event: ServiceMetric) => void;
   /** One coordinator shared by the authenticated webhook and tool handlers on this store. */
   alarms?: OwnerAlarms;
   /** Optional. Only prepared saves become eligible for explicit receipt cleanup. */

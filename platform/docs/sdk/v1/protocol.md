@@ -201,6 +201,12 @@ New clients cap requests at 256 KiB by default. The MCP app caps incoming bodies
 
 `toolErrorDetails(result)` returns a single object from metadata or the earlier structured error format. It returns nothing for success, missing or invalid data, or two simultaneous payloads. Treat the returned object as untrusted and check its schema and binding. The SDK gateway client treats a reserved detail key on success, two payloads or a malformed detail as an invalid reply. A write can then be indeterminate. A valid approval or uncertainty still needs its own marker and request checks. See the [mixed-build order](versions.md) before rolling out.
 
+### Local observation
+
+`onService` records one local request and response at the matched MCP URL. A reserved request also records reserve and release in that order. Release may follow the response. A caller's deadline or cancellation leaves the real work charged until it settles. A forwarded HTTP 504 has different attribution from a local deadline. Count the public and private roles separately. An HTTP 200 can still carry an RPC error or explicit refusal. Only the product's transaction and verified receipt can establish a committed edit.
+
+The [measurement profile](metrics.md) uses OTLP JSON for explicit private export, with cumulative sums and histograms, instantaneous gauges and a fixed attribute vocabulary. No public endpoint, placement metric label, grant, policy fact or retry hint follows from observing an event. The host controls collection and export. A trace id stays out of the metric set.
+
 ## 6. Commit one record
 
 `records` requires an app, a declared kind, a record schema, a positive storage schema version, one local `AtomicStore` and a synchronous `current(tx, ctx)` callback. It can enqueue a declared version-only event. A new record reads as version zero with a null value. Every successful change advances exactly one version. A later null value is a tombstone. A deletion requires a destructive declaration. An external side effect cannot use this transaction as evidence of delivery.

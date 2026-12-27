@@ -1,0 +1,29 @@
+{
+  "experiment": 1,
+  "node": "v22.24.0",
+  "reader": {
+    "opentelemetry-proto": "1.46.2",
+    "protobuf": "7.37.1"
+  },
+  "early": {
+    "instruments": 7,
+    "points": 7,
+    "bytes": 2462,
+    "digest": "244038bf8d0a716f5dac12f28b5020e7d0a5cf12fde7b8a01e72c8e779a98b10",
+    "binaryBytes": 1194
+  },
+  "full": {
+    "instruments": 10,
+    "points": 426,
+    "bytes": 148027,
+    "digest": "99d60bc272cfaad14582cdf1a0b93d85a98200366248d9b15cdfb321f34cb071",
+    "binaryBytes": 77540
+  },
+  "restart": {
+    "instruments": 1,
+    "points": 1,
+    "bytes": 588,
+    "digest": "5b0e387e63552e8044bdc2e505c8477694d8897bfa0b271f69890ef61b0c495f",
+    "binaryBytes": 237
+  }
+}

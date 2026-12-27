@@ -1,0 +1,32 @@
+<figure class="screen survey" id="pressure-lab" data-squircle aria-label="Try two admission cells">
+  <label>How should the requests arrive?
+    <select id="pressure-order" data-squircle>
+      <option value="ABa">B starts while A is running</option>
+      <option value="AaB">B starts after A finishes</option>
+      <option value="AABa">A is busy when A is requested again</option>
+      <option value="AB?ab">A and B run during an unplaced request</option>
+      <option value="">Start with empty cells</option>
+      <option value="custom" disabled>Custom order</option>
+    </select>
+  </label>
+  <div id="pressure-sequence" aria-hidden="true"></div>
+  <div role="status" aria-atomic="true" id="pressure-stats">
+    <dl class="stats">
+      <div><dt>Placed now</dt><dd id="pressure-now"></dd></div>
+      <div><dt>Peak placed</dt><dd id="pressure-peak"></dd></div>
+      <div><dt>Peak reserved</dt><dd id="pressure-high"></dd></div>
+      <div><dt>Busy</dt><dd id="pressure-busy"></dd></div>
+    </dl>
+    <div id="pressure-history"></div>
+    <div id="pressure-reading"></div>
+  </div>
+  <div class="pressure-controls">
+    <button type="button" data-step="A" data-squircle>Start A</button>
+    <button type="button" data-step="B" data-squircle>Start B</button>
+    <button type="button" data-step="?" data-squircle>Unplaced</button>
+    <button type="button" data-step="a" data-squircle>End A</button>
+    <button type="button" data-step="b" data-squircle>End B</button>
+    <button type="button" data-step="back" data-squircle>Undo step</button>
+  </div>
+  <figcaption>Try up to seven steps. Each cell holds one placement. A busy request uses a reservation briefly. An unplaced request releases it before choosing a cell. This exercise runs the installed SDK in your browser using fictional records.</figcaption>
+</figure>

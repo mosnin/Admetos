@@ -97,12 +97,23 @@ A bounded separate review with two callbacks, a second sign-in, a lost answer an
 
 The generated website uses a dedicated HTTPS origin with a same-origin referrer policy for the HTML forms. A private redirect and a form page serve different purposes. With a fully suppressed referrer a browser can send a null Origin on POST. The app requires an exact Origin as well as the form proof. The site exercise submits the generated HTML with a real browser, separate from the local Accounts integration test.
 
+### Why a response counter can miss a full gate
+
+ADRs 0021 and 0029, `packages/sdk/src/trace.ts` and `transport.ts` already cover distributed context, spans and client attempts. A client callback ends at a deadline even if the application must keep the reservation until its real work settles. A successful HTTP transport can also carry a tool refusal. Ordinary transport instrumentation cannot resolve either question. Use four local events at the existing MCP endpoint, with separate outcomes and a private count of demand at the gate. Keep application facts, ledger reads, publisher lag and export failure in the host's operational plan.
+
+An independent review of two requests sharing one or two slots reached 70 and 64 states, with 174 and 346 complete orders. Grouping states by future observations left 41 and 45 distinguishable classes. With one slot a five-step witness suffices. A starts, reserves and expires without releasing. B starts and gets a busy answer. Nobody is waiting for a response and the gate is still full. The [installed checks](verification.md) hold real handler promises open in both cancellation and timeout cases.
+
+A second review used 16,878 histories of two cells up to seven steps. Of 428 summaries that included the per-cell peaks, 144 could have more than one joint peak. Histories `ABa` and `AaB` are a minimal illustration, where uppercase starts and lowercase finishes work. The two cells each see a peak of one. The joint peak can be one or two. The [observer](metrics.md) therefore updates ancestors during the reservation instead of retrospectively adding child maxima. A private 12-bit observation cut bounds storage. It does not reconstruct activity inside a hot prefix, correlate peaks between instances or expose identifiers.
+
 ## External references and choices
 
 The sources below informed the profile. Conformance is measured against Admetos' own executable contracts. Using a design principle does not imply certification by its author.
 
 | Primary reference | Application to Admetos |
 |---|---|
+| Google SRE, [Monitoring Distributed Systems](https://sre.google/sre-book/monitoring-distributed-systems/) | Measure latency, traffic, errors and saturation separately. A local reservation after a reply is a concrete form of pressure here. |
+| OpenTelemetry 1.64.0 [metrics data model](https://opentelemetry.io/docs/specs/otel/metrics/data-model/) and [metrics SDK](https://opentelemetry.io/docs/specs/otel/metrics/sdk/) | Keep a single cumulative writer per instance. Restrict dimensions at observation. Use explicit histograms, instantaneous gauges and monotone sums. The adapter emits one data model and implements no general provider or export scheduler. |
+| [OTLP 1.12.0](https://opentelemetry.io/docs/specs/otlp/) and semantic conventions 1.46.0 for [metrics](https://opentelemetry.io/docs/specs/semconv/general/metrics/), [service identity](https://opentelemetry.io/docs/specs/semconv/resource/service/) and [HTTP](https://opentelemetry.io/docs/specs/semconv/http/http-metrics/) | Preserve OTLP JSON field names, integer temporality, string-encoded 64-bit values and seconds. Keep application measurements in `admetos.sdk.`. Ordinary HTTP metrics have different timing boundaries and outcomes. |
 | Google [AIP-121](https://google.aip.dev/121) and [AIP-122](https://google.aip.dev/122) | Make resources explicit and names durable. Keep the existing URN format, app-local kind and org dimension. Preserve the same identity from tool through event and receipt. |
 | Google [AIP-155](https://google.aip.dev/155) and [AIP-158](https://google.aip.dev/158) | Surface request ids and bounded pagination. Retain the platform's wider operation-key alphabet. Cursors are opaque to consumers. Keep continuation and mutation policy distinct. |
 | Google [AIP-180](https://google.aip.dev/180) and [AIP-181](https://google.aip.dev/181) | Track source, wire and semantic compatibility separately. Declare preview maturity, an explicit inventory and graduation criteria. |

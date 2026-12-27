@@ -1,5 +1,6 @@
 import { ownerAlarms, type AlarmPort } from "@admetos/sdk/alarms";
 import { serveApp, type AdmissionPort, type VerifierOptions } from "@admetos/sdk/app";
+import type { ServiceMetric } from "@admetos/sdk/metrics";
 import type { OutboxOptions } from "@admetos/sdk/outbox";
 import type { AtomicStore } from "@admetos/sdk/storage";
 import { notes } from "./contract.js";
@@ -9,6 +10,8 @@ interface OwnerHost extends VerifierOptions {
   store: AtomicStore;
   /** If supplied, budget the private owner independently of public ingress. */
   admission?: AdmissionPort;
+  /** Optional synchronous observer. Do not block on export during a request. */
+  onService?: (event: ServiceMetric) => void;
   /** Exclusive durable timer for this actor. Use the same instance for every producer and alarm. */
   timer: AlarmPort;
   /** Verify the actual service binding identity. Only reachable behind routeApp. */
