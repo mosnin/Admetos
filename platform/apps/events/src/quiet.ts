@@ -1,5 +1,6 @@
 import { QUIET_TYPE, QuietWatch, quietNoticeId, type QuietNotice } from "@admetos/contracts";
 import type { QueueMessage } from "./app.js";
+import { disableAppSubscriptions, disableUngranted, grantCovers, type InstallationDirectory } from "./installations.js";
 import { announce } from "./failures.js";
 import { createLogger, errorFields } from "@admetos/sdk/trace";
 
@@ -64,13 +65,22 @@ export type FireOutcome = { kind: "published" } | { kind: "early"; at: number } 
  * grant checks of every delivery apply. Throws when the store cannot be read
  * or written, so the alarm retries; the id makes the retry publish nothing new.
  */
-export async function fireQuiet(db: D1Database, queue: Queue<QueueMessage>, s: QuietState, now: number): Promise<FireOutcome> {
+export async function fireQuiet(db: D1Database, queue: Queue<QueueMessage>, s: QuietState, now: number, directory?: InstallationDirectory): Promise<FireOutcome> {
   const row = await db
-    .prepare("SELECT app, quiet FROM subscriptions WHERE id = ? AND orgid = ? AND disabled_at IS NULL")
+    .prepare("SELECT app, filter, webhook_installation AS instance, quiet FROM subscriptions WHERE id = ? AND orgid = ? AND disabled_at IS NULL")
     .bind(s.subscriptionId, s.orgid)
-    .first<{ app: string; quiet: string | null }>();
+    .first<{ app: string; filter: string; instance: string | null; quiet: string | null }>();
   const watch = row?.quiet ? QuietWatch.safeParse(JSON.parse(row.quiet)) : null;
   if (!row || !watch?.success) return { kind: "gone" };
+  if (row.instance !== null) {
+    if (!directory) throw new Error("Installation check unavailable");
+    const grant = await directory.grant(s.orgid, row.app);
+    if (!grant || !grantCovers(grant, row.filter, row.instance)) {
+      if (grant) await disableUngranted(db, s.orgid, s.subscriptionId, now);
+      else await disableAppSubscriptions(db, s.orgid, row.app, now);
+      return { kind: "gone" };
+    }
+  }
   const due = s.lastMatchAt + s.afterSeconds * 1000;
   if (now < due) return { kind: "early", at: due };
   const data: QuietNotice = {
@@ -87,7 +97,7 @@ export async function fireQuiet(db: D1Database, queue: Queue<QueueMessage>, s: Q
  * Timers in one process, for tests and local runs. `fire(now)` runs every
  * timer whose window has passed, as the Durable Object alarms would.
  */
-export function memoryQuietTimers(): QuietTimers & {
+export function memoryQuietTimers(directory?: InstallationDirectory): QuietTimers & {
   states: Map<string, QuietState>;
   fire(db: D1Database, queue: Queue<QueueMessage>, now: number): Promise<number>;
 } {
@@ -107,7 +117,7 @@ export function memoryQuietTimers(): QuietTimers & {
       for (const [k, s] of [...states]) {
         const due = dueAt(s);
         if (due === null || due > now) continue;
-        const out = await fireQuiet(db, queue, s, now);
+        const out = await fireQuiet(db, queue, s, now, directory);
         if (out.kind === "gone") states.delete(k);
         else if (out.kind === "published") {
           states.set(k, { ...s, firedFor: s.lastMatchAt });
@@ -137,7 +147,7 @@ type TimerOp = { op: "arm"; arm: QuietArm } | { op: "disarm" };
 export class QuietTimer {
   constructor(
     private readonly state: { storage: TimerStorage },
-    private readonly env: { DB: D1Database; EVENTS_QUEUE: Queue<QueueMessage> },
+    private readonly env: { DB: D1Database; EVENTS_QUEUE: Queue<QueueMessage>; ACCOUNTS?: InstallationDirectory },
   ) {}
 
   async fetch(request: Request): Promise<Response> {
@@ -168,7 +178,7 @@ export class QuietTimer {
     const storage = this.state.storage;
     const s = await storage.get<QuietState>("state");
     if (!s || dueAt(s) === null) return;
-    const out = await fireQuiet(this.env.DB, this.env.EVENTS_QUEUE, s, Date.now());
+    const out = await fireQuiet(this.env.DB, this.env.EVENTS_QUEUE, s, Date.now(), this.env.ACCOUNTS);
     if (out.kind === "gone") await storage.deleteAll();
     else if (out.kind === "early") await storage.setAlarm(out.at);
     else {

@@ -2,6 +2,7 @@
 from hashlib import sha256
 import json
 from pathlib import Path
+from urllib.parse import urlsplit
 import runpy
 import sys
 
@@ -41,7 +42,26 @@ def verify(path=FIXTURES, schemas=ROOT / "schemas"):
         else:
             rejected.add(name)
     require(covered == rejected == validators.keys(), "missing accept or reject case")
-    require(len(runtime) == 86, "missing semantic controls")
+    require(len(runtime) == 89, "missing semantic controls")
+    for row in data["contracts"]:
+        if not row["schema"].startswith("webhook-") or not row["structural"]:
+            continue
+        # Verify the HTTPS name, authority, port and explicit path covered by
+        # these fixtures. Use a full WHATWG URL implementation in a client.
+        item = row["value"]
+        binding = item.get("binding", item)
+        uri = urlsplit(binding["endpoint"])
+        host = uri.hostname or ""
+        authority = ("[" + host + "]" if ":" in host else host)
+        if uri.port is not None and uri.port != 443:
+            authority += ":" + str(uri.port)
+        valid = bool(uri.scheme == "https" and host and uri.netloc == authority and uri.path.startswith("/")
+                     and not uri.query and not uri.fragment and uri.geturl() == binding["endpoint"])
+        if item.get("state") == "prepared":
+            valid &= item["expiresAt"] == binding["createdAt"] + 900_000
+        if "secret" in item:
+            require(item["secret"] == "whsec_"+"0"*64, "only inert webhook example keys")
+        require(valid == row["runtime"], row["name"])
     for row in data["contracts"]:
         if not row["structural"]:
             continue

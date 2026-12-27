@@ -83,6 +83,7 @@ const PURGES: readonly string[] = [
     "dead_letters",
     "held_deliveries",
     "subscriptions",
+    "pending_webhooks",
     "objects",
     "links",
     "receipts",

@@ -7,6 +7,7 @@ type Candidate = {
   disabledAt: number | null;
   disabledReason: string | null;
   quiet: string | null;
+  instance: string | null;
 };
 
 /**
@@ -17,7 +18,7 @@ type Candidate = {
 export async function webhookCandidates(db: D1Database, org: string, type: string, removedApp?: string) {
   const keys = filtersForEventType(type);
   const byType = keys ? ` AND filter IN (${keys.map(() => "?").join(",")})` : "";
-  const select = "SELECT id, app, filter, disabled_at AS disabledAt, disabled_reason AS disabledReason, quiet FROM subscriptions";
+  const select = "SELECT id, app, filter, disabled_at AS disabledAt, disabled_reason AS disabledReason, quiet, webhook_installation AS instance FROM subscriptions";
   const values = [org, ...(keys ?? [])];
   if (removedApp !== undefined) values.push(org, removedApp, ...(keys ?? []));
 

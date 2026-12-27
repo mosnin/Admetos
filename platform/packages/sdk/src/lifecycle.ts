@@ -75,6 +75,13 @@ export function lifecycle(app: Application) {
     return bound && (!scope || bound.scopes.includes(scope)) ? bound.grant : null;
   }
 
+  /** A current generation-aware Events grant from the trusted local directory. */
+  function webhookAuthority(tx: StoreReader, orgId: string) {
+    const row = active(tx, orgId);
+    if (!row?.accountsGeneration || !row.scopes.includes("events:subscribe")) return null;
+    return { grant: row.grant, installation: { id: row.accountsId, generation: row.accountsGeneration } };
+  }
+
   function install(tx: Transaction, input: InstallationInput): GrantRevision {
     const { orgId, accountsId, scopes, expectedRevision } = input;
     const previous = state(tx, orgId);
@@ -132,7 +139,7 @@ export function lifecycle(app: Application) {
       if (old.accountsGeneration !== undefined && (incoming.accountsGeneration === undefined ||
           sameRow && (incoming.accountsGeneration < old.accountsGeneration ||
             old.status === "removed" && incoming.status === "active" && incoming.accountsGeneration === old.accountsGeneration))) return false;
-      if ((!sameRow || old.accountsGeneration !== incoming.accountsGeneration) &&
+      if (incoming.status === "active" && (!sameRow || old.accountsGeneration !== incoming.accountsGeneration) &&
           old.grant.installationId === incoming.grant.installationId) return false;
       if (old.status !== "active" && incoming.status === "active" && old.grant.installationId === incoming.grant.installationId) return false;
       if (incoming.grant.revision === old.grant.revision &&
@@ -290,5 +297,5 @@ export function lifecycle(app: Application) {
     return erasePage(tx, id, limit, (org, person) => stored(tx, org, person)?.erased === true);
   }
 
-  return { state, grant, install, snapshot, applySnapshot, enroll, member, admitAgent, authorize, apply, eraseReceipts, checkPrincipal, directory };
+  return { state, grant, webhookAuthority, install, snapshot, applySnapshot, enroll, member, admitAgent, authorize, apply, eraseReceipts, checkPrincipal, directory };
 }

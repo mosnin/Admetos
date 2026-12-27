@@ -72,6 +72,36 @@ add("event", EventEnvelope, "saved record notification", event);
 add("event", EventEnvelope, "unsupported event version", { ...event, specversion: "9.0" }, false);
 
 {
+  const request = { webhookVersion: 1, appId, orgId, filter: "com.admetos.demo.*", endpoint: "https://demo.example.org/events" };
+  const binding = { ...request, id: "sub_" + "2".repeat(32), installation: { id: "inst_sample", generation: 3 }, createdAt: now };
+  const prepared = { state: "prepared", binding, expiresAt: now + 900_000 };
+  // All zeroes, never a key from a registration. Only this response has the secret field.
+  const offer = { ...prepared, secret: "whsec_" + "0".repeat(64) };
+  const setup = (...row) => add("webhook-request.v1", contracts.WebhookRequest, ...row);
+  setup("an exact webhook destination", request);
+  setup("a one minute quiet watch", { ...request, quiet: { after_seconds: 60, match: {} } });
+  setup("no query in a webhook registration", { ...request, endpoint: request.endpoint + "?extra" }, false);
+  setup("no private properties on a target", { ...request, extra: 1 }, false);
+  setup("no noncanonical webhook port", { ...request, endpoint: "https://demo.example.org:443/events" }, true, false);
+  const bind = (...row) => add("webhook-binding.v1", contracts.WebhookBinding, ...row);
+  bind("a staged webhook binding", binding);
+  bind("a subscription id cannot contain a path", { ...binding, id: binding.id + "/another" }, false);
+  bind("a webhook needs the installation generation", { ...binding, installation: { id: "inst_sample" } }, false);
+  const prepare = (...row) => add("webhook-preparation.v1", contracts.WebhookPreparation, ...row);
+  prepare("private preparation response with a zero placeholder", offer);
+  prepare("no private answer without the key", prepared, false);
+  prepare("the preparation has a fixed lifetime", { ...offer, expiresAt: now + 1 }, true, false);
+  const status = (...row) => add("webhook-status.v1", contracts.WebhookStatus, ...row);
+  status("pending webhook without its key", prepared);
+  status("active webhook", { binding, state: "active" });
+  status("paused webhook", { binding, state: "paused", pausedUntil: now + 60_000 });
+  status("a turned off webhook", { binding, state: "disabled", disabledAt: now, reason: "uninstalled" });
+  status("a webhook status cannot contain a key", offer, false);
+  status("a paused webhook needs a date", { binding, state: "paused" }, false);
+  status("a prepared webhook expired at creation", { ...prepared, expiresAt: now }, true, false);
+}
+
+{
   const policy = { consumerVersion: 1, orgId, appId, maxAttempts: 3, leaseSeconds: 60, filter: "com.admetos.demo.*" };
   const binding = { ...policy, name: "profile", id: "con_" + "b".repeat(32), createdAt: now };
   const createConsumer = (...row) => add("consumer-request.v1", contracts.ConsumerRequest, ...row);
@@ -155,6 +185,12 @@ add("layout-entry.v1", LayoutEntry, "reviewed grouping", entry);
 add("layout-entry.v1", LayoutEntry, "invalid review reference", { ...entry, reference: "free text" }, false);
 add("layout-entry.v1", LayoutEntry, "entry with a missing ancestor", { ...entry, layout: { ...layout, splits: ["01"] } }, true, false);
 add("installation-snapshot.v1", InstallationSnapshot, "sixty second installation observation", snapshot);
+add("installation-snapshot.v1", InstallationSnapshot, "installation generation", {
+  ...snapshot, installation: { ...snapshot.installation, accountsGeneration: 2 },
+});
+add("installation-snapshot.v1", InstallationSnapshot, "invalid installation generation", {
+  ...snapshot, installation: { ...snapshot.installation, accountsGeneration: 0 },
+}, false);
 add("installation-snapshot.v1", InstallationSnapshot, "unknown installation version", { ...snapshot, snapshotVersion: 2 }, false);
 add("installation-snapshot.v1", InstallationSnapshot, "expired at issue", { ...snapshot, expiresAt: now }, true, false);
 add("installation-snapshot.v1", InstallationSnapshot, "sixty seconds plus one millisecond", { ...snapshot, expiresAt: now + 60_001 }, true, false);

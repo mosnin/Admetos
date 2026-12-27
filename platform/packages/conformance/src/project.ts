@@ -20,7 +20,7 @@ export const templateFiles = (template: "read" | "notes") => {
   if (!reader) source.push(
     "src/owner.ts", "src/client.ts", "src/agent.ts", "src/graph.ts", "src/worker.ts", "src/web.ts",
     "src/local-web.ts", "src/local.ts", "dev.mjs", "owners.mjs", "ranges.mjs", "agent-demo.mjs",
-    "graph-demo.mjs", "worker-demo.mjs", "web-demo.mjs", "src/mailbox.ts", "inbox-demo.mjs",
+    "graph-demo.mjs", "worker-demo.mjs", "web-demo.mjs", "src/mailbox.ts", "inbox-demo.mjs", "webhook-demo.mjs",
   );
   return source.map(file => template + "/" + file);
 };
@@ -159,6 +159,7 @@ async function prepare(release: ProjectRelease, root: string, options: ReturnTyp
         "demo:agent": "npm run build && node agent-demo.mjs",
         "demo:graph": "npm run build && node graph-demo.mjs",
         "demo:worker": "npm run build && node worker-demo.mjs",
+        "demo:webhook": "npm run build && node webhook-demo.mjs",
         "demo:inbox": "npm run build && node inbox-demo.mjs",
         "demo:web": "npm run build && node web-demo.mjs",
       }),

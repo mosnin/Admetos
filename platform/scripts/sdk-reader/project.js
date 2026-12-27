@@ -1,8 +1,7 @@
-function setupProject({ $, set, el, assets, project }) {
+function setupProject({ $, set, el, project }) {
   const id = $("project-id");
   const template = $("project-template");
   const pin = $("project-pin");
-  const stats = JSON.parse(assets["evidence/summary.json"]).starters;
   const slug = new RegExp(project.pattern);
   function render() {
     const name = id.value;
@@ -16,7 +15,7 @@ function setupProject({ $, set, el, assets, project }) {
     pin.setAttribute("aria-invalid", String(Boolean(expected && !pinned)));
     $("project-copy").disabled = !ready;
     set("project-meaning", valid
-      ? stats[app].portableFiles + " files in ../" + name + " · https://" + name + ".example.com"
+      ? project.portableFiles[app] + " files in ../" + name + " · https://" + name + ".example.com"
       : reserved ? "That id belongs to a platform service. Choose a different id."
         : "Use 2 to " + project.max + " lowercase letters, digits and hyphens. Start with a letter and end with a letter or digit.");
     set("project-step", !valid ? "Check the app id" : !ready ? "Use sha256: and 64 lowercase hex digits"

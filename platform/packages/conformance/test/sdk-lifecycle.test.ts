@@ -5,6 +5,7 @@ import { ownerAlarms } from "@admetos/sdk/alarms";
 import { lifecycle } from "@admetos/sdk/lifecycle";
 import { eventReader, webhookInbox } from "@admetos/sdk/inbox";
 import { memoryStore } from "@admetos/sdk/storage";
+import { webhookLookup, type WebhookKey } from "@admetos/sdk/subscriptions";
 import { type AccessRequest } from "@admetos/sdk/app";
 import { app, urn } from "./sdk-fixture.js";
 
@@ -57,6 +58,66 @@ describe("signed transactional inbox", () => {
     expect(responses.every((r) => r.status === 204)).toBe(true);
     expect((await inbox.fetch(await signed({ ...item, data: { version: 2 } }))).status).toBe(409);
     expect(store.transaction((tx) => tx.get("app/count"))).toBe("1");
+  });
+
+  it("chooses one of two overlapping keys at a shared URL and verifies the envelope before opening a transaction", async () => {
+    const store = memoryStore(), item = event(), manifest = structuredClone(app.manifest);
+    manifest.events.subscribes.push({ filter: item.type, endpoint });
+    const entries: WebhookKey[] = [filter, item.type].map((selected, n) => ({
+      binding: {
+        webhookVersion: 1, orgId, appId: manifest.id, id: "sub_" + String(n + 1).repeat(32),
+        endpoint, filter: selected, installation: { id: accountsId, generation: 1 }, createdAt: 1,
+      },
+      grant, secret: "whsec_" + String(n + 1).repeat(64),
+    }));
+    const [a, b] = entries as [WebhookKey, WebhookKey];
+    let reads = 0, transactions = 0, admissions = 0, applied = 0;
+    const lookup = webhookLookup({ manifest, endpoint, vault: {
+      read(ref) {
+        reads++;
+        expect(Object.keys(ref).sort()).toEqual(["appId", "id", "orgId"]);
+        return entries.find(e => e.binding.orgId === ref.orgId && e.binding.appId === ref.appId && e.binding.id === ref.id) ?? null;
+      },
+    } });
+    const receive = webhookInbox({
+      store: { transaction(operation) { transactions++; return store.transaction(operation); } }, manifest, endpoint, lookup,
+      current() { admissions++; return grant; },
+      apply() { applied++; },
+    });
+    async function send(who: WebhookKey, hint?: string, value = item) {
+      const request = await signed(value, who.secret);
+      if (hint) request.headers.set("admetos-subscription", hint);
+      return (await receive.fetch(request)).status;
+    }
+    expect(await send(a)).toBe(401);
+    expect(await send(a, "/not-an-id")).toBe(401);
+    expect(await send(a, a.binding.id + "," + b.binding.id)).toBe(401);
+    expect(await send(a, a.binding.id, { ...item, type: "com.admetos.demo.task.changed" })).toBe(401);
+    expect(reads).toBe(0);
+    expect(await send(a, b.binding.id)).toBe(401);
+    expect(await send(a, a.binding.id, { ...item, orgid: "org_other001" })).toBe(401);
+    expect(await send(b, "sub_" + "3".repeat(32))).toBe(401);
+    expect([reads, transactions]).toEqual([3, 0]);
+    expect(await send(a, a.binding.id)).toBe(204);
+    expect(await send(b, b.binding.id)).toBe(204);
+    // A duplicate checks its existing digest inside a transaction. Only
+    // new work checks authority and enters the product reducer.
+    expect([reads, transactions, admissions, applied]).toEqual([5, 2, 1, 1]);
+    const returned = await lookup({ orgId, type: item.type, subscriptionId: a.binding.id, signal: new AbortController().signal });
+    const req = await signed(item, a.secret);
+    expect(returned?.appId).toBe(manifest.id);
+    for (const key of [returned, { ...returned!, endpoint: endpoint + "/elsewhere" }, { ...returned!, appId: "other" }]) {
+      const strict = webhookInbox({ store, manifest, endpoint, lookup: () => key, current: () => grant, apply: vi.fn() });
+      expect((await strict.fetch(req.clone())).status).toBe(401);
+      const withId = req.clone();
+      withId.headers.set("admetos-subscription", b.binding.id);
+      expect((await strict.fetch(withId)).status).toBe(401);
+      if (key !== returned) {
+        const sameId = req.clone();
+        sameId.headers.set("admetos-subscription", a.binding.id);
+        expect((await strict.fetch(sameId)).status).toBe(401);
+      }
+    }
   });
 
   it("arms only authenticated producers, redelivers safely and can finish local work without a caller", async () => {
@@ -178,7 +239,11 @@ describe("owner lifecycle", () => {
     });
     const update = (expectedRevision: number, accountsGeneration?: number) =>
       authority.transaction(tx => registry.install(tx, { ...bind, expectedRevision, accountsGeneration }));
+    expect(authority.transaction(tx => registry.webhookAuthority(tx, orgId))).toBeNull();
     const first = update(0, 1);
+    expect(authority.transaction(tx => registry.webhookAuthority(tx, orgId))).toEqual({
+      grant: first, installation: { id: accountsId, generation: 1 },
+    });
     const old = sync();
     expect(update(1, 1).installationId).toBe(first.installationId);
     authority.transaction(tx => registry.enroll(tx, who));

@@ -1,4 +1,4 @@
-import { CALL_APPROVAL_PUBLISHER, isRestrictedEvent, mayReceiveEvent, QuietWatch, WEBHOOK_SIGNATURE_HEADER, matchesFilter, matchesQuiet, type CallApprovalReactor, type EventEnvelope } from "@admetos/contracts";
+import { CALL_APPROVAL_PUBLISHER, isRestrictedEvent, mayReceiveEvent, QuietWatch, WebhookId, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_SUBSCRIPTION_HEADER, matchesFilter, matchesQuiet, type CallApprovalReactor, type EventEnvelope } from "@admetos/contracts";
 import { webhookCandidates } from "./webhook-selection.js";
 import { publishEvent, type RealtimePublisher } from "@admetos/sdk/realtime";
 import { signWebhook } from "@admetos/sdk/webhooks";
@@ -14,6 +14,7 @@ import {
   finalDeliveryAllowed,
   grantCovers,
   memoDirectory,
+  removalMatches,
   removalOf,
   type InstallationDirectory,
 } from "./installations.js";
@@ -212,13 +213,14 @@ async function fanout(m: Extract<QueueMessage, { kind: "fanout" }>, deps: Consum
   const targets: typeof matching = [];
   const finals: typeof matching = [];
   for (const s of matching) {
+    if (removal?.appId === s.app && !removalMatches(removal, s.instance)) continue;
     const grant = await deps.installations.grant(m.orgid, s.app);
     if (removal && s.app === removal.appId && !grant) {
       if (await finalDeliveryAllowed(deps.installations, m.orgid, removal, s)) finals.push(s);
       else if (s.disabledAt === null) await disableAppSubscriptions(deps.db, m.orgid, s.app, now);
     } else if (s.disabledAt !== null) continue; // read only for a removed app's final delivery
     else if (!grant) await disableAppSubscriptions(deps.db, m.orgid, s.app, now);
-    else if (!grantCovers(grant, s.filter)) await disableUngranted(deps.db, m.orgid, s.id, now);
+    else if (!grantCovers(grant, s.filter, s.instance)) await disableUngranted(deps.db, m.orgid, s.id, now);
     else targets.push(s);
   }
   // A matching event ends the quiet window of each subscription it reaches (ADR 0039). Armed with the time the bus stored
@@ -272,10 +274,10 @@ async function deliver(m: Extract<QueueMessage, { kind: "deliver" }>, attemptNo:
   // A delayed duplicate can outlive a newer claim of the same row.
   const claim = deliveryClaim(m);
   const sub = await deps.db.prepare(
-    `SELECT app, filter, endpoint, secret, paused_until AS pausedUntil FROM subscriptions
+    `SELECT app, filter, endpoint, secret, webhook_installation AS instance, paused_until AS pausedUntil FROM subscriptions
      WHERE id = ? AND orgid = ? AND disabled_at IS NULL AND ${claim.exists}`,
   ).bind(m.subscriptionId, m.orgid, ...claim.args)
-    .first<{ app: string; filter: string; endpoint: string; secret: string; pausedUntil: number | null }>();
+    .first<{ app: string; filter: string; endpoint: string; secret: string; instance: string | null; pausedUntil: number | null }>();
   if (!sub) return { kind: "dropped" }; // unsubscribed or turned off since fan-out
   // Checked on every attempt, not only at subscribe time: a removed app gets nothing more, queued or not.
   const grant = await deps.installations.grant(m.orgid, sub.app);
@@ -284,12 +286,14 @@ async function deliver(m: Extract<QueueMessage, { kind: "deliver" }>, attemptNo:
     await disableAppSubscriptions(deps.db, m.orgid, sub.app, now);
     return { kind: "dropped" };
   }
-  if (!grantCovers(grant, sub.filter)) {
+  if (!grantCovers(grant, sub.filter, sub.instance)) {
     await disableUngranted(deps.db, m.orgid, m.subscriptionId, now);
     return { kind: "dropped" };
   }
   const loaded = await loadEvent(deps.db, m.orgid, m.eventId);
   if (!loaded || !mayReceiveEvent(sub.app, loaded.event.type)) return { kind: "dropped" };
+  const removal = removalOf(loaded.event, loaded.publisherApp, m.orgid);
+  if (removal?.appId === sub.app && !removalMatches(removal, sub.instance)) return { kind: "dropped" };
   // Paused since this delivery was queued (or a redelivery asked for meanwhile): it waits with the backlog.
   if (sub.pausedUntil !== null && !m.probe) {
     await hold(deps.db, m);
@@ -320,9 +324,9 @@ async function deliver(m: Extract<QueueMessage, { kind: "deliver" }>, attemptNo:
  */
 async function deliverFinal(m: Extract<QueueMessage, { kind: "deliver" }>, attemptNo: number, deps: ConsumerDeps): Promise<Outcome> {
   const sub = await deps.db
-    .prepare("SELECT app, filter, endpoint, secret, disabled_at AS disabledAt, disabled_reason AS disabledReason FROM subscriptions WHERE id = ? AND orgid = ?")
+    .prepare("SELECT app, filter, endpoint, secret, webhook_installation AS instance, disabled_at AS disabledAt, disabled_reason AS disabledReason FROM subscriptions WHERE id = ? AND orgid = ?")
     .bind(m.subscriptionId, m.orgid)
-    .first<{ app: string; filter: string; endpoint: string; secret: string; disabledAt: number | null; disabledReason: string | null }>();
+    .first<{ app: string; filter: string; endpoint: string; secret: string; instance: string | null; disabledAt: number | null; disabledReason: string | null }>();
   if (!sub) return { kind: "dropped" }; // its final delivery already ended
   const loaded = await loadEvent(deps.db, m.orgid, m.eventId);
   const removal = loaded ? removalOf(loaded.event, loaded.publisherApp, m.orgid) : null;
@@ -400,6 +404,7 @@ async function sendAttempt(
       headers: {
         "content-type": "application/cloudevents+json",
         [WEBHOOK_SIGNATURE_HEADER]: signature,
+        ...(WebhookId.safeParse(m.subscriptionId).success && { [WEBHOOK_SUBSCRIPTION_HEADER]: m.subscriptionId }),
       },
       body: loaded.raw,
       redirect: "manual",

@@ -26,7 +26,7 @@ describe("webhook candidates", () => {
       const ordinary = await webhookCandidates(d1, "here", type);
       expect(ordinary.map((s) => s.id).sort()).toEqual(["a", "b", "c"]);
       expect(ordinary.find((s) => s.id === "b")).toEqual({ id: "b", app: "a", filter: type,
-        quiet: "{}", disabledAt: null, disabledReason: null });
+        quiet: "{}", instance: null, disabledAt: null, disabledReason: null });
       const removal = await webhookCandidates(d1, "here", type, "removed");
       expect(removal.map((s) => s.id).sort()).toEqual(["a", "b", "c", "d"]);
       // Unknown event shapes must still reach the service's forward test.

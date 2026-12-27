@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createLocalJWKSet, decodeJwt, type JSONWebKeySet } from "jose";
-import { ACCOUNTS_EVENT_TYPES, EVENTS_AUDIENCE, accountsUrn, type EventEnvelope } from "@admetos/contracts";
+import { ACCOUNTS_EVENT_TYPES, EVENTS_AUDIENCE, WebhookPreparation, accountsUrn, type EventEnvelope } from "@admetos/contracts";
 import { admetosVerifier, appToken, createEvent, memoryProvider, TokenRequestError } from "@admetos/sdk";
 import { createApp as createEventsApp, type QueueMessage } from "../../events/src/app.js";
 import { testD1 } from "../../events/test/d1.js";
@@ -458,8 +458,8 @@ describe("a machine token on the event bus", () => {
       return new Response("ok");
     }) as typeof globalThis.fetch;
     /** Run the queue consumer until nothing is left on the queue. */
-    const drain = async () => {
-      while (sent.length) {
+    const drain = async (batches = Infinity) => {
+      while (sent.length && batches-- > 0) {
         const messages = sent.splice(0).map((body, i) => ({ id: String(i), timestamp: new Date(), body, attempts: 1, ack() {}, retry() {} })) as unknown as Message<QueueMessage>[];
         await handleQueue({ messages }, { db: d1, queue, realtime: memoryProvider(), fetch, resolve: async () => ["93.184.216.34"], secretKey, installations });
       }
@@ -559,6 +559,68 @@ describe("a machine token on the event bus", () => {
       data: { org: acme.id, userId: acme.member.id, role: "member", reason: "removed" },
     });
     expect(b.raw.prepare("SELECT publisher_app FROM events WHERE id = ?").get(event!.id)).toEqual({ publisher_app: "accounts" });
+  });
+
+  it("checks the original lifetime of an already queued webhook after an unobserved removal", async () => {
+    const env = await setup();
+    const filter = "com.admetos.notes.*";
+    const app = await register(env, manifest({ scopes: MACHINE, subscribes: [filter] }));
+    const acme = await org(env, "acme");
+    const install = async () => {
+      await installThroughPages(acme.owner.browser, "notes", acme.id);
+      return (await sdkAppToken(env, app, { org: acme.id, resource: EVENTS_AUDIENCE })).access_token;
+    };
+    const first = await install(), b = await bus(env, { sealing: true });
+    const target = { webhookVersion: 1, orgId: acme.id, appId: "notes", filter, endpoint: "https://notes.example.com/first" };
+    const saved = WebhookPreparation.parse((await b.call("POST", "/v1/webhooks/prepare", first, target)).json);
+    const spare = WebhookPreparation.parse((await b.call("POST", "/v1/webhooks/prepare", first, target)).json);
+    expect((await b.call("POST", `/v1/webhooks/${saved.binding.id}/activate`, first, saved.binding)).status).toBe(200);
+    const publish = (token: string) => b.call("POST", "/v1/events", token, {
+      events: [ev("notes", acme.id, { actortype: "system", actorid: "notes" })],
+    });
+    expect((await publish(first)).status).toBe(200);
+    await b.drain(1);
+    expect(b.raw.prepare("SELECT count(*) AS n FROM held_deliveries").get()).toEqual({ n: 1 });
+    await acme.owner.browser.post("/orgs/acme/apps/remove", { app: "notes" });
+    const second = await install();
+    expect((await b.call("POST", "/v1/webhooks/prepare", first, target)).status).toBe(403);
+    for (const token of [first, second]) {
+      expect((await b.call("POST", `/v1/webhooks/${spare.binding.id}/activate`, token, spare.binding)).status).toBe(403);
+    }
+    await b.drain();
+    expect(b.posts).toHaveLength(0);
+    expect(b.raw.prepare("SELECT disabled_reason FROM subscriptions").get()).toEqual({ disabled_reason: "not_granted" });
+    expect((await b.call("POST", `/v1/subscriptions/${saved.binding.id}/enable`, second, {})).status).toBe(403);
+    const endpoint = "https://notes.example.com/second";
+    const fresh = WebhookPreparation.parse((await b.call("POST", "/v1/webhooks/prepare", second, { ...target, endpoint })).json);
+    expect(fresh.binding.installation).toEqual({ id: saved.binding.installation.id, generation: 2 });
+    expect((await b.call("POST", `/v1/webhooks/${fresh.binding.id}/activate`, second, fresh.binding)).status).toBe(200);
+    expect((await publish(second)).status).toBe(200);
+    await b.drain();
+    expect(b.posts.map(p => p.url)).toEqual([endpoint]);
+  });
+
+  it("keeps two delayed final notices distinct when both name the same Accounts row", async () => {
+    const env = await setup(), filter = "com.admetos.accounts.*";
+    const app = await register(env, manifest({ scopes: MACHINE, subscribes: [filter] }));
+    const acme = await org(env, "acme"), b = await bus(env, { sealing: true });
+    for (const generation of [1, 2]) {
+      await installThroughPages(acme.owner.browser, "notes", acme.id);
+      const token = (await sdkAppToken(env, app, { org: acme.id, resource: EVENTS_AUDIENCE })).access_token;
+      const config = { webhookVersion: 1, orgId: acme.id, appId: "notes", filter, endpoint: "https://notes.example.com/" + generation };
+      const { binding } = WebhookPreparation.parse((await b.call("POST", "/v1/webhooks/prepare", token, config)).json);
+      expect(binding.installation.generation).toBe(generation);
+      expect((await b.call("POST", `/v1/webhooks/${binding.id}/activate`, token, binding)).status).toBe(200);
+      await acme.owner.browser.post("/orgs/acme/apps/remove", { app: "notes" });
+    }
+    const publisher = httpBusPublisher({
+      eventsUrl: "https://events.admetos.test",
+      token: async o => (await env.auth.api.platformBusToken({ body: { org: o } })).token,
+      fetch: (input, init) => Promise.resolve(b.app.request(String(input), init)),
+    });
+    expect(await env.auth.security.outbox.drain(publisher)).toBe(2);
+    await b.drain();
+    expect(b.posts.map(p => [p.url, JSON.parse(p.body).data.generation])).toEqual([["https://notes.example.com/2", 2]]);
   });
 
   it("sends the removed app its own installation.removed once, then nothing", async () => {

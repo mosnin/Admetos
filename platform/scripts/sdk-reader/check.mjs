@@ -85,7 +85,7 @@ try {
   assert.equal(await text("project-command"), "");
   await page.fill("#project-id", "a1");
   await page.selectOption("#project-template", "notes");
-  assert.match(await text("project-meaning"), /33 files/);
+  assert.match(await text("project-meaning"), /34 files/);
   await page.fill("#project-pin", "sha256:01");
   assert(await page.isDisabled("#project-copy"));
   const digest = "sha256:" + "0a".repeat(32);

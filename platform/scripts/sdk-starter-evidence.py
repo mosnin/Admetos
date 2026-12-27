@@ -23,6 +23,9 @@ def products(report, before):
     expected = [("weather-status", "read", ["status"], 8), ("team-log", "notes", ["get", "receipt", "save"], 25)]
     for row, (app, template, tools, count) in zip(report["rows"], expected, strict=True):
         require(row["template"] == template and row["app"] == app, "application")
+        if "webhook" in row:
+            require(not before and template == "notes" and row["webhook"] == "activated and retired", "webhook exercise")
+            count += 1
         require(row["generated"] == count + (0 if before else 8) and row["dependencies"] == 6, "dependencies")
         build = row["original"]
         require(build["tools"] == tools and all(identity(build[k]) for k in ("manifest", "contract")), "product")
