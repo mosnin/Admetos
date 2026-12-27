@@ -1,0 +1,25 @@
+<figure class="screen survey" id="attachment-cost" data-squircle aria-label="Recover an interrupted upload">
+  <div class="writer-inputs">
+    <label>Source size
+      <select id="att-source" data-squircle></select>
+    </label>
+    <label>Upload progress
+      <select id="att-case" data-squircle></select>
+    </label>
+  </div>
+  <div role="status" aria-atomic="true">
+    <p id="att-finding"></p>
+    <div id="att-legend">
+      <span>Already on Drive</span><span>To send</span>
+    </div>
+    <div id="att-map" role="img"></div>
+    <dl class="stats">
+      <div><dt>Parts sent</dt><dd id="att-parts"></dd></div>
+      <div><dt>Advances</dt><dd id="att-calls"></dd></div>
+      <div><dt>Requests</dt><dd id="att-requests"></dd></div>
+      <div><dt>Permission checks</dt><dd id="att-checks"></dd></div>
+    </dl>
+    <p id="att-detail"></p>
+  </div>
+  <figcaption>One mark per part, in file order. These <a href="#data~evidence/attachment-node22.json">32 measured transfers</a> use a counting service and an installed client. Preparation reads every byte of the source before any upload.</figcaption>
+</figure>

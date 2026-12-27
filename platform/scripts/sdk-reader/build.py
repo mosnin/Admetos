@@ -32,6 +32,7 @@ GROUPS = [
         ("discovery", "Discover workspace tools", "discovery.md"),
         ("residents", "Let an agent read one record", "residents.md"),
         ("shared", "Share a record", "shared.md"),
+        ("attachments", "Attach a file", "attachments.md"),
         ("portability", "Move product records", "portability.md"),
         ("approvals", "Continue a held change", "approvals.md"),
         ("registration", "Set up a webhook", "registration.md"),
@@ -138,6 +139,9 @@ def chapter(key, path, assets):
     if key == "first-read":
         section = soup.find("h2", string="When access or the row changes")
         section.find_next_sibling("p").insert_after(html(read(HERE / "first-read.html")))
+    if key == "attachments":
+        cost = soup.find("h2", string="Cost of recovering an upload")
+        cost.find_next_sibling("p").insert_after(html(read(HERE / "attachment.html")))
     if key == "reads":
         work = soup.find("h2", string="Compare the work")
         work.find_next_sibling("p").insert_after(html(read(HERE / "group-work.html")))
@@ -307,7 +311,7 @@ def render(consumer):
     code = "\n".join([read(ASSETS / "assets/squircles.js"), lib["bundle"], read(HERE / "history.js"),
                      read(HERE / "ranges.js"), read(HERE / "contraction.js"), read(HERE / "writer.js"),
                      read(HERE / "portability.js"), read(HERE / "web.js"), read(HERE / "metrics.js"),
-                     read(HERE / "directory.js"), read(HERE / "first-read.js"), read(HERE / "group-reads.js"), read(HERE / "adoption.js"), read(HERE / "demand.js"), read(HERE / "gate-pair.js"), read(HERE / "interruptions.js"),
+                     read(HERE / "directory.js"), read(HERE / "first-read.js"), read(HERE / "group-reads.js"), read(HERE / "attachment.js"), read(HERE / "adoption.js"), read(HERE / "demand.js"), read(HERE / "gate-pair.js"), read(HERE / "interruptions.js"),
                      read(HERE / "residents.js"), read(HERE / "registration.js"), read(HERE / "webhooks.js"), read(HERE / "project.js"), read(HERE / "reader.js")])
     if re.search("</script", code, re.I):
         raise ValueError("Unexpected script end")

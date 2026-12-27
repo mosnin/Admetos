@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Evidence](verification.md) · [Research](research.md)
 
-**Architecture 1.21 · SDK 0.9.0 preview · 27 December 2026**
+**Architecture 1.22 · SDK 0.9.0 preview · 27 December 2026**
 
 Status is proposed for internal development and pilot review. No package release, listing or change in production authority is implied. The three packages move together. The wire and storage rules have their own lifetimes.
 
@@ -10,13 +10,14 @@ Status is proposed for internal development and pilot review. No package release
 
 | Surface | Current identity | Compatibility obligation |
 |---|---|---|
-| This decision record | `docs/sdk/v1/`, revision 1.21 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
+| This decision record | `docs/sdk/v1/`, revision 1.22 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
 | [Project generator](project.md) | `projectVersion: 1` for local CLI results | Preserve file digest order, no-overwrite behavior, exit codes and plan comparison. Changes to generated code require new review. |
 | Python caller | `admetos-agent` 0.9.0, profile 1 | Compare the [Python API](python-api.json), credential checks, selected tools, generated types and [journal handoff](evidence/python.json). Live deployments pin the whole private app contract. |
 | JavaScript packages | `@admetos/contracts`, `@admetos/sdk`, `@admetos/conformance` 0.9.0 | Pin the same release and run a packed consumer. Review the [entry points and declarations](api.json), CLI, defaults and observable behavior. |
 | Platform protocols | Manifest v1, Accounts, shared model, negotiated MCP versions, application events | Their owning specifications govern compatibility. The SDK cannot upgrade an issuer, change policy or add permission by itself. |
 | [Catalog review](adoption.md) | `catalogReviewVersion: 1` in `@admetos/conformance/review` | Preserve coverage, source ordering, separate request and result directions, and the meaning of unresolved observations. No authority or upgrade decision comes from this report. |
 | [Service measurements](metrics.md) | `@admetos/sdk/metrics` in preview 0.9.0 · OTLP JSON | Keep names, units, upper bounds, role semantics, labels and cumulative temporality stable. A new meter starts a new writer. Private prefix observations have no wire consumer. |
+| [Product files](attachments.md) | Private `AttachmentReservation` format 1 with the current Drive HTTP API | Preserve the original grant, source, organization, app, canonical base URL and ticket. A ticket is a secret. Reconcile old lifetimes before removing a reader. |
 | [Browser sessions](web.md) | `webVersion: 1`, `adm_web1_`, `adm_form1_` | Preserve exact issuer, client, subject and Accounts session routing, current grant checks, end marker retention, handle digest and separate registered origins across upgrades. |
 | [Prepared webhook](registration.md) | `webhookVersion: 1`, Accounts migration 0021 and Events migration 0020 | Keep the exact destination, filter, id, generation, one-time key, expiry and body signature rules. Preserve older subscriptions and permit staged delivery only after upgrading all workers. |
 | [Pull worker](consumers.md) | `consumerVersion: 1`, Events migrations 0016 and 0017 | Preserve the complete binding, original lease handle, reviewed grant and durable inbox. Identity, position and local reduction have separate lifetimes. |
@@ -54,9 +55,17 @@ Status is proposed for internal development and pilot review. No package release
 
 Independent versions prevent an application deploy from quietly changing the address of a receipt or treating a stale grant as current.
 
+## From architecture 1.21 to 1.22
+
+The 1.21 checkpoint is `4712ab8`. The preview now exposes 54 paths. [Product attachments](attachments.md) use the existing Drive service and an additional Accounts link. The application wire protocol, gateway, record placement and 40 application schemas are unchanged.
+
+1. Deploy the reviewed Accounts changes as one unit. Test a separate Drive sign-in. An existing product must redeclare or retain `drive:app`, register its confidential client again to provision the link and obtain a current grant. Adding a declaration alone does not extend an existing installation.
+2. Keep the file client, private source and reservations inside the backend. Test the product's current permission for every request. Isolate a workflow by installation id, revision, exact target and product operation. Match the final Drive version before committing a product binding. Retain a reader for the exact saved format during upgrades.
+3. Before reversing, refuse new reservations. Drain, cancel or reconcile each original upload. Track uncertain openings and issued tickets through expiry. Disable the client link and withdraw the product grant as needed. Old product code cannot resume a format 1 reservation. No downgrade can recall delivered file bytes, revoke a ticket by itself or move existing files to another installation.
+
 ## From architecture 1.20 to 1.21
 
-The 1.20 checkpoint is `5e8ec02`. This revision adds the optional [grouped read handler](reads.md). The preview now exposes 53 paths. Existing calls keep their wire format, layout, storage version and labels. The server owns the queue. It never changes which principal a request represents.
+The 1.20 checkpoint is `5e8ec02`. This revision adds the optional [grouped read handler](reads.md). That build exposed 53 paths. Existing calls keep their wire format, layout, storage version and labels. The server owns the queue. It never changes which principal a request represents.
 
 1. Keep the direct handler for personalized, conditional or effectful operations. Measure overlap by exact job and compare occupied gate positions with and without waiting.
 2. To adopt, review the server changes in the generated [read project](first-read.md) or register `group.read` on its own tool. Use one installed copy of the SDK. Recheck the changed project plan. No registration update follows from this implementation choice alone.
@@ -289,7 +298,7 @@ A tool added or removed appears in the policy results. For a shared tool, the co
 
 ## What was checked across versions
 
-Use the [latest packed comparison](evidence/compatibility-group.json) for the current surface. Every trial compares against `7b600ce` on the main development branch and a second installation of those original packages. Node 22.24.0 loaded all paths. TypeScript 5.9.3 checked declarations in strict mode with library checking enabled. Both sides used Zod 4.6.7 and jose 6.3.0.
+Use the [latest packed comparison](evidence/compatibility-attachments.json) for the current surface. Every trial compares against `7b600ce` on the main development branch and a second installation of those original packages. Node 22.24.0 loaded all paths. TypeScript 5.9.3 checked declarations in strict mode with library checking enabled. Both sides used Zod 4.6.7 and jose 6.3.0.
 
 | Change under review | Paths after change | Retained comparisons |
 |---|---:|---|
@@ -310,6 +319,7 @@ Use the [latest packed comparison](evidence/compatibility-group.json) for the cu
 | Service observations and two new functions with five types on the fleet path | 49 | [Metrics](evidence/compatibility-metrics.json) and [gate demand](evidence/compatibility-demand.json) |
 | Existing catalog review on the release review path | 49 | [Catalog review](evidence/compatibility-adoption.json) at `fb2f03c` |
 | Two admission layouts | 49 | [Packed comparison](evidence/compatibility-pair.json) changes the SDK fingerprint. [Bundle check](evidence/bundles-pair.json) includes both new functions. |
+| Product attachments | 54 | [Installed comparison](evidence/compatibility-attachments.json), [entry costs](evidence/bundles-attachments.json) and [maximum transfer](evidence/attachment-node24.json) |
 | One busy record | 53 | [Packed comparison](evidence/compatibility-group.json), [entry costs](evidence/bundles-group.json) and [generated projects](evidence/starter-group.json) at `d0dce92` |
 | Private writer movement | 52 | [Installed comparison](evidence/compatibility-transfer.json) and [browser import costs](evidence/bundles-transfer.json) at `4415663`. The generated projects kept the previous bundle sizes. |
 | Prepared webhook registration | 50 | [Installed compatibility](evidence/compatibility-registration.json), [browser target](evidence/bundles-registration.json) and [generated starters](evidence/starter-registration.json) |
@@ -320,7 +330,7 @@ Use the [latest packed comparison](evidence/compatibility-group.json) for the cu
 
 | Check | Result |
 |---|---|
-| Entry points and exports | Retained 20 paths, 1,122 runtime names with matching JavaScript kinds and 1,373 declared names. The first preview added 14 paths and 17 names on the retained paths. The pull comparison adds 26 paths and 56 names to the baseline. The contraction comparison adds 26 paths and 59 names to the baseline. The archive comparison adds 27 paths and 62 names to the baseline. The web comparison adds 28 paths and 64 names. The metrics comparison adds 29 paths and 64 names. The directory comparison adds 29 paths and 67 names. The webhook lookup adds a 68th name. Prepared registration brings the totals to 30 additional paths and 77 new names on retained paths. Writer transfer adds two paths and the grouped handler adds one, leaving the 77 additions on earlier paths unchanged. The reports above preserve intermediate builds. Counts include re-exports per path. |
+| Entry points and exports | Retained 20 paths, 1,122 runtime names with matching JavaScript kinds and 1,373 declared names. The first preview added 14 paths and 17 names on the retained paths. The pull comparison adds 26 paths and 56 names to the baseline. The contraction comparison adds 26 paths and 59 names to the baseline. The archive comparison adds 27 paths and 62 names to the baseline. The web comparison adds 28 paths and 64 names. The metrics comparison adds 29 paths and 64 names. The directory comparison adds 29 paths and 67 names. The webhook lookup adds a 68th name. Prepared registration brings the totals to 30 additional paths and 77 new names on retained paths. Writer transfer adds two paths, the grouped handler adds one and product attachments add one. That gives 34 additional paths with the 77 additions on earlier paths unchanged. The reports above preserve intermediate builds. Counts include re-exports per path. |
 | Source shape | Compared new values to prior value types and exposed types both ways. Checked ten generic types with a shared type parameter and nine generic callables. No prior top-level export had an unconstrained `any` type. |
 | Controls | Detected a removed declaration, a changed function result, a changed field type and a generic result independent of its input. Nine other comparisons failed identically with two original installs and unchanged declarations. |
 | Inspection | The earlier fleet comparison recorded property order changes in two inferred Zod enums. Both passed the type check. Keeping the existing order in the declaration build removed all differences in the compared bodies on `18ab6f9`. The pull build adds optional `AppManifest.events.consumes`. In `TurnEventData.wake` the emitted enum keys `answer` and `event` exchanged order. Both changes passed the assignment tests. Generation-aware registration also changes the declaration text of the org claim, access, ID and agent claims, installation grant, removal data and Accounts event descriptors. All passed the assignment checks. Test any closed readers separately. |
@@ -642,6 +652,17 @@ This amendment adds a local `demo:inbox` to new Field Notes projects. Existing i
 | `611bd2a`, `bcbd1fc`, `70a71f3` | Compare installed readers, protect denied callers during a failed load and separate the queue import from the default server. |
 | `76b97c1`, `b2509f3`, `d0dce92` | Check Accounts and both gateway profiles. Reproduce and repair the bound resident call. |
 | `f9522f9` | Retain overlap, timing, compatibility and independent scheduling checks. |
+
+### Revision 1.22
+
+| Primary checkpoint | Evidence and change |
+|---|---|
+| `d7d346e`, `fb87b43` | Reproduce the missing attachment audience and restore the authorized machine grant. |
+| `362105c`, `7797ad7`, `93d3ac7` | Implement the optional backend client, exercise empty and interrupted uploads and adopt it in Candor. |
+| `ad13d9a`, `fc9714a` | Check the installed export and a product and Drive running in separate native Workers. |
+| `ed0c874`, `8440ecb` | Reproduce premature reuse of a busy ticket. Keep its bounded place through transport settlement. |
+| `279d2a2`, `837cfb6` | Reconstruct generated input, request counts and checksums on both runtimes. Set the local storage trial before running it. |
+| `dcf39e0` | Drive all 640 parts through a local Worker and verify the whole download after two dropped replies. |
 
 ## Graduation criteria
 

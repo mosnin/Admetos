@@ -52,6 +52,12 @@ For a confidential product, [`webSessions`](web.md) owns a separate pending name
 - Accept a single `logout_token` field in a bounded URL-encoded POST at the exact endpoint. Verify the Accounts ES256 `logout+jwt`, issuer, single client audience, event, no nonce, issued-at time, expiry within 120 seconds of issuance, `jti`, `sid` and `sub`. Persist the exact end marker once even before a browser exists. Return 200 after commit or a duplicate, 400 for unverifiable input and 503 for a failed store operation. A marker is scheduled for cleanup 930 seconds from receipt. This needs a 30-second clock bound and no new issuance for an ended Accounts session.
 - Keep browser state separate from product records, gateway credentials, actor permissions, API scopes and application events. A server cannot observe a missed notification here. The finite cap remains mandatory even with monitoring.
 
+### Product attachments
+
+The [Drive binding](attachments.md) uses an existing OAuth resource. The confidential backend requests `urn:admetos:app:drive` with `drive:app` as the sole granted scope in one active installation. It identifies the installing organization and application. Retain the original user's or agent's identity inside the product and recheck report permission independently. The machine grant has no delegation to act as that person or agent.
+
+`POST /v1/uploads` returns the private upload token. Status, part, completion and cancellation requests authenticate with only that token. Observe `GET /v1/uploads/{id}` before resuming. Parts are one-based, ordered by position, 8 MiB except the tail, with one empty part for zero bytes. For completion compare the file and version reported by the ticket with the current authorized metadata. A later current version leaves the original superseded. A missing ticket gives no evidence of absence. File reads obtain a signed, version-specific URL for internal consumption. Request its content without either bearer. Never use a file name, a ticket or a successful scan as product authorization.
+
 ## 3. Establish and end access
 
 `lifecycle(app)` materializes the application's local view. Its privileged mutators accept facts the host has already verified. None is an HTTP endpoint. Keep directory and record owner clocks synchronized.

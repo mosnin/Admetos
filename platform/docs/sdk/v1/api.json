@@ -1334,6 +1334,20 @@
           "RecordInventory",
           "portableRecords"
         ],
+        "@admetos/sdk/attachments": [
+          "ATTACHMENT_GRANT",
+          "AttachmentBody",
+          "AttachmentDescription",
+          "AttachmentFile",
+          "AttachmentOptions",
+          "AttachmentReader",
+          "AttachmentReservation",
+          "AttachmentSource",
+          "AttachmentSpace",
+          "AttachmentState",
+          "attachmentSpace",
+          "prepareAttachment"
+        ],
         "@admetos/sdk/auth": [
           "AdmetosAuthOptions",
           "AgentTokens",
@@ -1991,6 +2005,9 @@
         "archive-read.d.ts": "32cf4acf20644a50a5c2c54e76afce091fae4c677fd3367d0909d9b8709065c1",
         "archive-wire.d.ts": "133193b99df0866f7d4df9141eb02bed5a674aac2cc5f138d9e2d7fa15ef12bd",
         "archive.d.ts": "808c88ca4a12c29780d37c1ca9bcb69fafc082fee03b71fceb8ddd835a407c5d",
+        "attachment-http.d.ts": "cd7881ca92bfa61ed84dcd86048982a386523d4e47540799ece3c247d4cf8683",
+        "attachment-source.d.ts": "393113faec1037bf69ebc2b34f45527bffb9681f3b1538f3c88378af15435836",
+        "attachments.d.ts": "145b97cde503120bd43cc8f498aae3ea83ceb19ef1163f6288666ea801a15937",
         "attempts.d.ts": "0dbfe3e01cfa02f66415f309f5dcc17f92c1e47bc2c7375df4e234f76dcd6c59",
         "auth.d.ts": "4ac5d64a916fd80a24f0b93442a41fd8d01d2f638653788ee93054c5938d42de",
         "capacity.d.ts": "3ae008935e8401db1b3d8011c34c4bde7ae4f8207c74ce9503d9b92c557f9bcc",

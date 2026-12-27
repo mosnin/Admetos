@@ -14,6 +14,9 @@ import { createLocalJWKSet, type JSONWebKeySet, type JWTVerifyGetKey } from "jos
 import {
   AGENT_LAYER_APP,
   AGENT_TOKEN_GRANT,
+  DRIVE_APP,
+  DRIVE_APP_SCOPE,
+  DRIVE_AUDIENCE,
   MCP_AUDIENCE,
   MCP_CLIENT_SCOPES,
   MCP_GATEWAY_APP,
@@ -737,6 +740,16 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
                 // The app the token was issued to, by manifest id: resource servers
                 // shared across apps (the event bus) know apps by it, not by client id.
                 const app = clientAppMetadata(input.client.metadata)?.appId;
+                // A product link for attachments grants no access as a person or at a second audience.
+                // Drive's own clients and the independent gateway exchange retain their usual grants.
+                if (app !== DRIVE_APP && input.resources?.includes(DRIVE_AUDIENCE)) {
+                  if (!app || input.grantType !== "client_credentials" || input.resources.length !== 1) {
+                    throw new APIError("BAD_REQUEST", { error: "invalid_target", error_description: "attachment space requires one machine audience" });
+                  }
+                  if (input.scopes.length !== 1 || input.scopes[0] !== DRIVE_APP_SCOPE) {
+                    throw new APIError("BAD_REQUEST", { error: "invalid_scope", error_description: "request drive:app alone" });
+                  }
+                }
                 // A machine token: no user; the org is the installation's (checked after client authentication).
                 if (input.grantType === "client_credentials") {
                   // The gateway's service token at the policy decision point names no org (bus.ts machineGrant, ADR 0026).

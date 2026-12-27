@@ -16,6 +16,8 @@ import {
   BILLING_SCOPES,
   CONNECTIONS_AUDIENCE,
   CONNECTIONS_SCOPES,
+  DRIVE_APP_SCOPE,
+  DRIVE_AUDIENCE,
   MCP_AUDIENCE,
   MCP_GATEWAY_APP,
   POLICY_AUDIENCE,
@@ -66,6 +68,8 @@ export interface RegisteredApp {
   researchAudience?: string;
   /** `MESSAGING_AUDIENCE` when the manifest requests a messaging scope: the clients may then ask for a messaging token (ADR 0037). */
   messagingAudience?: string;
+  /** An installed product's confidential backend may request only its attachment space at Drive. */
+  driveAudience?: string;
   /** `ACCOUNTS_AUDIENCE` for the Admetos app's web client: setup as JSON for a person (ADR 0051). */
   accountsAudience?: string;
   created: boolean;
@@ -160,8 +164,15 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   const db = (await auth.$context).adapter;
 
   const headers = opts.headers;
-  if (!(await db.findOne({ model: "oauthResource", where: [{ field: "identifier", value: audience }] }))) {
-    await auth.api.adminCreateOAuthResource({ headers, body: { identifier: audience, name: manifest.name } });
+  // Drive is itself an installed product. Its OAuth resource must also serve Drive's own
+  // sign-in. Never replace that resource's allowed scopes with an attachment-only ceiling.
+  const attachments = audience !== DRIVE_AUDIENCE && scopes.includes(DRIVE_APP_SCOPE);
+  const products = [{ identifier: audience, name: manifest.name }];
+  if (attachments) products.push({ identifier: DRIVE_AUDIENCE, name: "Admetos Drive" });
+  for (const product of products) {
+    if (!(await db.findOne({ model: "oauthResource", where: [{ field: "identifier", value: product.identifier }] }))) {
+      await auth.api.adminCreateOAuthResource({ headers, body: product });
+    }
   }
   const bus = needsEventsAudience(scopes);
   if (bus) await ensureEventsResource(auth, db, headers);
@@ -205,7 +216,7 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   // The gateway asks the policy decision point with a service token of its own (ADR 0026): its web client is linked to that audience.
   // The agent layer's web client is linked to the agents audience, to Govern's specialists audience and to the
   // gateway's, where it reads as the person who summoned a specialist (ADR 0027, bus.ts agentsGatewayRefresh); its native client to none.
-  const webResources = [...resources, ...(webApp || agentLayer ? [ACCOUNTS_AUDIENCE] : []), ...(mcpGateway ? [POLICY_AUDIENCE] : []), ...(agentLayer ? [AGENTS_AUDIENCE, SPECIALISTS_AUDIENCE, MCP_AUDIENCE] : [])];
+  const webResources = [...resources, ...(attachments ? [DRIVE_AUDIENCE] : []), ...(webApp || agentLayer ? [ACCOUNTS_AUDIENCE] : []), ...(mcpGateway ? [POLICY_AUDIENCE] : []), ...(agentLayer ? [AGENTS_AUDIENCE, SPECIALISTS_AUDIENCE, MCP_AUDIENCE] : [])];
   const web = await upsertClient(auth, db, headers, manifest.id, webResources, "web", {
     ...fields,
     grant_types: opts.signInOnly ? (scopes.includes("offline_access") ? fields.grant_types : ["authorization_code"]) : [
@@ -256,6 +267,7 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
     ...(connections ? { connectionsAudience: CONNECTIONS_AUDIENCE } : {}),
     ...(research ? { researchAudience: RESEARCH_AUDIENCE } : {}),
     ...(messaging ? { messagingAudience: MESSAGING_AUDIENCE } : {}),
+    ...(attachments ? { driveAudience: DRIVE_AUDIENCE } : {}),
     ...(webApp ? { accountsAudience: ACCOUNTS_AUDIENCE } : {}),
     created: web.created,
     ...(rotated ? { rotated: true } : {}),
@@ -331,8 +343,10 @@ async function upsertClient(
     for (const identifier of resources) {
       if (!linked.has(identifier)) await auth.api.adminLinkClientResource({ headers, params: { identifier, client_id: clientId } });
     }
-    // Only the bus, billing, research and messaging links are managed here; links an operator added by hand stay.
-    for (const identifier of SHARED_AUDIENCES) {
+    // Drive's own client always keeps its product audience. Manage a contributor's
+    // attachment link only on its confidential client. Other manual links stay.
+    const managed = applicationType === "web" ? [...SHARED_AUDIENCES, DRIVE_AUDIENCE] : SHARED_AUDIENCES;
+    for (const identifier of managed) {
       if (linked.has(identifier) && !resources.includes(identifier)) {
         await auth.api.adminUnlinkClientResource({ headers, params: { identifier, client_id: clientId } });
       }

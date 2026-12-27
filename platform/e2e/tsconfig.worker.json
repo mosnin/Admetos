@@ -1,5 +1,5 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": { "lib": ["ES2022"], "types": ["@cloudflare/workers-types"] },
-  "include": ["test/sdk-owner.worker.ts", "test/sdk-portable.worker.ts", "test/sdk-resident.worker.ts"]
+  "include": ["test/sdk-owner.worker.ts", "test/sdk-portable.worker.ts", "test/sdk-resident.worker.ts", "test/sdk-drive.worker.ts", "test/sdk-attachments.worker.ts"]
 }

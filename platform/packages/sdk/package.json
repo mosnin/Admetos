@@ -32,6 +32,7 @@
     "./connections": "./src/connections.ts",
     "./agents": "./src/agents.ts",
     "./messaging": "./src/messaging.ts",
+    "./attachments": "./src/attachments.ts",
     "./logs": "./src/logs.ts",
     "./owners": "./src/owners.ts",
     "./writer-transfer": "./src/writer-transfer.ts",
@@ -140,6 +141,10 @@
       "./messaging": {
         "types": "./dist/messaging.d.ts",
         "default": "./dist/messaging.js"
+      },
+      "./attachments": {
+        "types": "./dist/attachments.d.ts",
+        "default": "./dist/attachments.js"
       },
       "./logs": {
         "types": "./dist/logs.d.ts",

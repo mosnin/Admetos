@@ -442,6 +442,7 @@
   setupTurnReplay({ $, assets, el, set });
   setupFirstRead({ $, assets, el, set, homeOf, count });
   setupGroupedReads({ $, assets, set, count, el, bars });
+  setupAttachment({ $, assets, set, count, el });
   setupAdoption({ $, assets, el, set });
   setupDirectory({ $, assets, set, count, bars });
   setupInterruptions({ $, assets, el, set });

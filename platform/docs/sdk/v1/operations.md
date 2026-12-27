@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Geometry](geometry.md) · [Version policy](versions.md)
 
-**Decision for v1.21** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
+**Decision for v1.22** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
 
 ## Minimum deployment
 
@@ -31,6 +31,13 @@ For [overlapping reads of one job](reads.md), measure per-owner demand by the ex
 Implement `AtomicStore` only on a synchronous, serializable owner. Never make network calls, perform external side effects or return a Promise inside the callback. A throw must roll back all operations. The adapter should invalidate captured handles at return. UTF-8 keys are nonempty, at most 4,096 bytes. Values are at most 256 KiB. All times in `Schedule` are nonnegative safe integer epoch milliseconds. A row has zero or one schedule. Overwriting without a schedule removes the old one. `due` returns 1–500 results at most, ordered by time then binary UTF-8 key, strictly after its optional cursor. Test ties across supplementary Unicode characters.
 
 The SQLite implementation stores rows in `admetos_sdk_v1` with a partial index on `(queue, at, k)`. JSON array keys beginning with `["admetos",1,…]` are reserved. Use a separate product prefix such as `app/`. A scheduled row can represent a pending event, a dead letter, a pending sign-in, an erasure job or a receipt index. Count by queue purpose. A count of all scheduled rows is not an event backlog.
+
+## Before attaching product files
+
+1. Test [Drive](attachments.md) with a confidential product in an isolated workspace. Re-register older clients that lack the Drive link. Verify the app id, exact resource, one scope, granted installation and effect of removing that installation. Keep the file workflow and access decisions inside the product.
+2. Measure preparation reads separately from actual transfers. Limit active preparations, reservations, changes, status calls and streams at the host across processes. The SDK's per-client bound applies to advance and cancel only. Track open reservations, reserved bytes, unknown opening outcomes, time to completion, held scans, superseded versions and recovery by category. Omit file names, URLs, stable user identifiers, source bytes, secrets and ticket bodies from metrics.
+3. Store the source immutably and privately for as long as a retry is allowed. Run a single durable driver per reservation. Test lost replies, short reads, denied content, canceled clients and a transport ignoring abort. Review pending and orphaned uploads with the Drive operator. Preserve evidence of the original report decision. Deletion or replacement needs a separate authorization.
+4. To stop, refuse new uploads, withdraw the product workflow and close or reconcile in-flight transfers. Account for issued tokens and tickets through expiry. Remove the grant and client link as appropriate. Reconcile existing records before a reinstall. An older SDK cannot resume a managed reservation. Keep its compatible reader in the authorized recovery process until reconciliation is complete.
 
 ## Installation checklist
 

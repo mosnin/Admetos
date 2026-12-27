@@ -5,6 +5,9 @@ import {
   AGENTS_AUDIENCE,
   AGENTS_GATEWAY_SCOPE,
   BILLING_AUDIENCE,
+  DRIVE_APP,
+  DRIVE_APP_SCOPE,
+  DRIVE_AUDIENCE,
   EVENTS_AUDIENCE,
   MCP_AUDIENCE,
   MESSAGING_AUDIENCE,
@@ -73,6 +76,9 @@ export async function tokenGrant(auth: Auth, req: Request, params: URLSearchPara
   const resources = params.getAll("resource").map((r) => ((r === personalResource || gatewayResource(r, mcpOrigin)) ? MCP_AUDIENCE : r));
   params.delete("resource");
   for (const r of resources) params.append("resource", r);
+  if (resources.includes(DRIVE_AUDIENCE) && (await appForClient(auth, clientId))?.metadata.appId !== DRIVE_APP) {
+    return tokenError("invalid_target", "attachment space requires the installed product's machine token");
+  }
   if (resources.includes(MCP_AUDIENCE) && (await isAgentLayerClient(auth, clientId))) return agentsGatewayRefresh(auth, req, params, clientId, resources);
   if (resources.includes(AGENTS_AUDIENCE)) return agentsAudience(auth, req, params, clientId, resources);
   const shared = SHARED_AUDIENCES.find((a) => resources.includes(a));
@@ -321,6 +327,17 @@ async function machineGrant(auth: Auth, req: Request, params: URLSearchParams, c
     if (!(MEMBER_ROLE_READERS as readonly string[]).includes(app.metadata.appId) || !app.metadata.firstParty) return tokenError("invalid_target", "this app does not read members' roles");
     if (params.has("scope") && params.get("scope") !== "org:read") return tokenError("invalid_scope", "the accounts audience carries org:read alone");
     params.set("scope", "org:read");
+    return forward(auth, req, params);
+  }
+  // ADR 0053. This product audience is distinct from the shared refresh grants above.
+  // The provider still checks the link and client ceiling. The claim hook separately
+  // checks the requested audience, exact scope and current installation after authentication.
+  if (own !== DRIVE_AUDIENCE && resources.includes(DRIVE_AUDIENCE)) {
+    if (resources.length !== 1) return tokenError("invalid_target", "request the Drive audience on its own");
+    if (params.has("scope") && params.get("scope") !== DRIVE_APP_SCOPE) {
+      return tokenError("invalid_scope", "the attachment grant carries drive:app alone");
+    }
+    params.set("scope", DRIVE_APP_SCOPE);
     return forward(auth, req, params);
   }
   const shared = SHARED_AUDIENCES.find((a) => a === resources[0]);
