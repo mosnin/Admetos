@@ -677,3 +677,7 @@ The pull control in `0ec719b` reports 120,046 D1 row reads for ten matches after
 
 - Compare workerd reads, writes, SQLite allocated pages and paired local timings. Use the same log, grants, clock and caller, then vary type cardinality, density, filter shape, queued replay count and range of subjects. Release no automatic throughput claim.
 - Check that the count cap applies to unresolved work, including holes left by a slow earlier subject. Test arrivals between enumeration and selection, and recovery across pages with a concurrent release. Bound separate query size and number of indexed branches. Keep the original direct scan when no useful bound applies.
+
+### Subscribing without an HTTP endpoint
+
+At `edadd64` a team must supply a webhook URL to ask for an event type, even if it will only use the log or pull. Add an optional manifest declaration for the same existing receive grant. Verify an unchanged manifest keeps the same parsed shape and webhook checks. Examine installation review, registration, grant, removal and unsupported versions. Distinguish the type grant from choice of delivery transport. Do not retrofit a new filter onto an installation without a recorded subscription decision. Include a workspace installed before individual filters were recorded. Keep the existing scope, quiet watches, filter count ceiling and controls on restricted recipients. Check grant withdrawal between request and local commit.
