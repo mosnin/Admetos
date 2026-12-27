@@ -1843,6 +1843,13 @@
           "tracedFetch",
           "withTrace"
         ],
+        "@admetos/sdk/web": [
+          "WebSessionAddress",
+          "WebSessionOptions",
+          "WebViewer",
+          "webSessionHome",
+          "webSessions"
+        ],
         "@admetos/sdk/webhooks": [
           "signWebhook",
           "verifyWebhook"
@@ -1865,6 +1872,7 @@
         "auth.d.ts": "4ac5d64a916fd80a24f0b93442a41fd8d01d2f638653788ee93054c5938d42de",
         "capacity.d.ts": "3ae008935e8401db1b3d8011c34c4bde7ae4f8207c74ce9503d9b92c557f9bcc",
         "cards.d.ts": "4d132adcdcece806c5506b7e3a84bcecccca6a5172538d31dc985cfcab1c9663",
+        "compare.d.ts": "822b775776789dee8267bf22f885f116d839ee98196ff7d27821887a058d62a5",
         "connections.d.ts": "9547f9361f3b470d682e3522bc607db0e86c0ed97c903d0c80a2591a62f7130a",
         "consumer-client.d.ts": "d3837b04bf4c97f6f5d6ccb670d10d9c877247fc41897b184d663cd2949dbf2f",
         "consumer-worker.d.ts": "6a8890756f252299ae6f3d18707c1fdfe643e32e105f021ad84aa96226e8d2fc",
@@ -1928,7 +1936,8 @@
         "refinement.d.ts": "3c230c7fdc8ebfcccb45992fb54677f5b01bd94c0c174d6e29d8d2bf9a4434eb",
         "retirement.d.ts": "d23ecda4fbb0923f940cfaab4dad817d764d6b9c88be9dcb4edac2f2c3fb9c8a",
         "safety.d.ts": "2c97d9d4f1b5ab2d7167a1cb88731f6baa9011d21a829523be073dbfd67176b2",
-        "signin.d.ts": "0fc66821ea61ff13e885a43bd959a48c0ffc1e2f5717def41813aeb6637ed51b",
+        "signin-flow.d.ts": "3cd45e90817ccdbd1bc3b94ef0d2559b9664d64c4808a28d41cf405d15326f33",
+        "signin.d.ts": "06dd06995f54faa120e71269d47469ecf276b2df64c6f4b37a6bb9d61d78472d",
         "spans.d.ts": "97467684fadc0f865d947a716bf457ef8e78acb9edda0a4284f2353a448aa781",
         "sqlite-schema.d.ts": "df59d7c6294ad68208cc9576c4e6202427839684dec0460c6b6cb69ccb31fd9e",
         "ssrf.d.ts": "625884193e3c531875c7eda91a3137dc0a784541f2d883f81252398efe0e6d07",
@@ -1936,6 +1945,8 @@
         "trace.d.ts": "84cb4d8f54a8b6e523b9abc848e726ce69368a297eec2d260b9f48665fe1d438",
         "transport.d.ts": "f89fc650320f7496f389f724a1dabb3ee2c3cbed2a1d8fdbca00002e9e383e44",
         "version.d.ts": "11b77ff0388876e8fe45b9e353581715b6ee3b5073cd9c25d601826833d24b4b",
+        "web-binding.d.ts": "2ccef759445450f2eef444bca064ec8a719e207d9994e2bd5b6a9804acff27cb",
+        "web.d.ts": "07d590e2e6bd8b3976dcbd3cc20d71fcf77122e384d02f87e97571f3765e7d55",
         "webhooks.d.ts": "23b0dba8a0b5bc6505178a8987d5588507206414d783adb8a3b2e4f4493ffd44",
         "workload.d.ts": "154aedfe022092c37091da8a2f1881dab738bcb6d1adedc9d1f4f90d3b447019"
       }
@@ -2011,6 +2022,7 @@
           "TEST_AGENT",
           "TEST_ORG",
           "TOKEN_RULES",
+          "WebIdentity",
           "agentHoldNotice",
           "authorizationResponseProblems",
           "byCausation",
@@ -2045,7 +2057,8 @@
           "runConformance",
           "settleDelivery",
           "touchesRuntime",
-          "untracedRequests"
+          "untracedRequests",
+          "webFixture"
         ],
         "@admetos/conformance/review": [
           "AppContract",
@@ -2078,8 +2091,8 @@
         "create.d.ts": "43e818adf60173644896298637f47b01d5819b17eda46eaa32d0c7d64724d012",
         "delivery.d.ts": "a7e14377ecbac07d4ba2ece7fe3af203927ff0ce790c8332dbeedcab72bf1136",
         "inbound.d.ts": "edbbef958e652543d724ce903ce1f9996a676313e37d4d47d78aa19c4d0553d2",
-        "index.d.ts": "1e70640f4f65ff8ab4ae0f93f74956c71306aad3196ae4be815f23e1e0c044c6",
-        "issuer.d.ts": "dabb7a7b81104b9f6ca7ea6dc19acea4f9d9bb2a744cb32b5f7cb6d593694f6d",
+        "index.d.ts": "42307f63b34f9264218df0c02a90f5e2dfa593c9b2754833025fafe56b13158a",
+        "issuer.d.ts": "39147c37fe5eeb29b126ea811f1b219e4c8672ad15635e6c440e385bad52d35b",
         "messaging.d.ts": "b4711dd3b88290437c05734ca96d0e42dbe2eb8a333ae61177aba09353679d5b",
         "outbound.d.ts": "919fcb1cd32b669e4e5657dc6e502354b8cd63fb4657833af3dd6bcb0111346e",
         "policy.d.ts": "63e8a8b3e68eb4eb092c621f834556abf520e3458379d6533c742ab70fb30600",
@@ -2087,7 +2100,8 @@
         "review.d.ts": "13fa37c0f1e506187fdec3dc361f7245932a168b21c41df3b8a8387e3f8a805b",
         "run.d.ts": "01cc647c0f5f0c62a1f63cf6d004e4f7211bc7860df006c35a6267c55a794c9f",
         "shape-inclusion.d.ts": "4d9075d5ff91fef65fc5621a4404b249df0eb7a39dd834982651244f4d6fd668",
-        "stdio.d.ts": "77a4f62438cc796b8f148565e4e55935696a070f5dd2037ab808483ba86f7786"
+        "stdio.d.ts": "77a4f62438cc796b8f148565e4e55935696a070f5dd2037ab808483ba86f7786",
+        "web.d.ts": "7628c52f79b4b4e4df718b5bcfe8af6de6fb882cbbbfaa8b42088f47a8d1f865"
       }
     }
   }

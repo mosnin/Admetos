@@ -23,6 +23,7 @@ import { OUTBOUND_CHECKS } from "./outbound.js";
 import { POLICY_CHECKS } from "./policy.js";
 import { CLIENT_CHECKS, CLIENT_PROFILES, type ClientProfileId, type McpEndpoint } from "./clients.js";
 
+export { webFixture, type WebIdentity } from "./web.js";
 export { mockIssuer, orgClaim, RETIRING_KID, TEST_AGENT, TEST_ORG, type MockIssuer } from "./issuer.js";
 export { FAKE_TOKEN_TTL_SECONDS, recordingBus, untracedRequests, type BusMode, type FakeSubscription, type IssuedToken, type RecordedRequest, type RecordingBus } from "./bus.js";
 export { DELIVERY_TRACEPARENT, ENVELOPE_TRACEPARENT, SIGNATURE_WINDOW_SECONDS } from "./check.js";
