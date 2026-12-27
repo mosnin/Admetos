@@ -509,6 +509,38 @@
   "ranges": {
     "archive": {
       "bytes": 9718,
+      "groups": [
+        {
+          "depth": 0,
+          "occupied": 1,
+          "peak": 104
+        },
+        {
+          "depth": 4,
+          "occupied": 16,
+          "peak": 10
+        },
+        {
+          "depth": 8,
+          "occupied": 82,
+          "peak": 3
+        },
+        {
+          "depth": 12,
+          "occupied": 101,
+          "peak": 2
+        },
+        {
+          "depth": 16,
+          "occupied": 104,
+          "peak": 1
+        },
+        {
+          "depth": 24,
+          "occupied": 104,
+          "peak": 1
+        }
+      ],
       "homes": 104,
       "observed": [
         1,
@@ -517,6 +549,44 @@
       ],
       "prefixes": 101,
       "records": 104,
+      "streams": [
+        {
+          "bytes": 1377061,
+          "firstFields": 196608,
+          "memory": [
+            {
+              "heapLimit": 62914560,
+              "maxRSSKiB": 100772,
+              "node": 22
+            },
+            {
+              "heapLimit": 62914560,
+              "maxRSSKiB": 83724,
+              "node": 24
+            }
+          ],
+          "rows": 8,
+          "writers": 1
+        },
+        {
+          "bytes": 704974469,
+          "firstFields": 100663296,
+          "memory": [
+            {
+              "heapLimit": 62914560,
+              "maxRSSKiB": 250564,
+              "node": 22
+            },
+            {
+              "heapLimit": 62914560,
+              "maxRSSKiB": 228732,
+              "node": 24
+            }
+          ],
+          "rows": 4096,
+          "writers": 512
+        }
+      ],
       "writers": [
         1,
         8

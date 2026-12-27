@@ -4,6 +4,8 @@
 
 **Use a maintenance window.** The optional `@admetos/sdk/owners` adapter moves one dedicated SQLite record store into two files on the same host. It is designed for the first physical subdivisions of a small deployment. If a process just needs different concurrency limits, [change the admission groups](geometry.md) and leave its files alone.
 
+To move current product data into a different, empty workspace, follow [Move product records](portability.md). A logical import adds one shared record of the accepted decision. Include this row in split, join and recovery budgets. A migration host must understand it before the first import.
+
 ## Try it locally
 
 In the installed Field Notes project, run `npm run test:owners` on Node 22.13+ or 24. This creates temporary databases, a test issuer and an in-process event recorder. An agent and a person create five notes. A second connection moves them and retires the first writer. The exercise reopens the parent, recovers its decision and checks the two new owners. A repeat of each original request returns its original receipt. A person reads the notes. The private maintenance clock advances, four prepared receipts retire and their keys cannot be spent again. One ordinary receipt survives. All five queued events reach the test bus exactly once in this run. The fixture removes its own files when finished.

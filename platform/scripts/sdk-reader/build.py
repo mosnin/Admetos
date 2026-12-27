@@ -27,6 +27,7 @@ GROUPS = [
         ("python", "Call from Python", "python.md"),
         ("discovery", "Discover workspace tools", "discovery.md"),
         ("shared", "Share a record", "shared.md"),
+        ("portability", "Move product records", "portability.md"),
         ("approvals", "Continue a held change", "approvals.md"),
         ("consumers", "Run a pull worker", "consumers.md"),
         ("kit", "Developer kit", "kit.md"), ("protocol", "Application protocol", "protocol.md"),
@@ -109,6 +110,8 @@ def chapter(key, path, assets):
         soup.find("pre").replace_with(html(read(HERE / "save.html")))
     if key == "geometry":
         soup.find("p").insert_after(html('<p class="screen"><a href="#lab">Try your own record in the placement lab →</a></p>'))
+    if key == "portability":
+        soup.find("p").insert_after(html(read(HERE / "portability.html")))
     if key == "contraction":
         soup.find("p").insert_after(html(read(HERE / "contraction.html")))
     if key == "history":
@@ -239,7 +242,8 @@ def render(consumer):
     data = json.dumps({"api": lib["api"], "assets": assets}, ensure_ascii=True, separators=(",", ":"))
     # The only executable code is local and covered by an exact CSP hash.
     code = "\n".join([read(ASSETS / "assets/squircles.js"), lib["bundle"], read(HERE / "history.js"),
-                     read(HERE / "ranges.js"), read(HERE / "contraction.js"), read(HERE / "reader.js")])
+                     read(HERE / "ranges.js"), read(HERE / "contraction.js"),
+                     read(HERE / "portability.js"), read(HERE / "reader.js")])
     if re.search("</script", code, re.I):
         raise ValueError("Unexpected script end")
     markup = read(HERE / "reader.html")

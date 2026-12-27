@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Evidence](verification.md) · [Research](research.md)
 
-**Architecture 1.6 · SDK 0.9.0 preview · 27 December 2026**
+**Architecture 1.7 · SDK 0.9.0 preview · 27 December 2026**
 
 Status is proposed for internal development and pilot review. No package release, listing or change in production authority is implied. The three packages move together. The wire and storage rules have their own lifetimes.
 
@@ -10,12 +10,13 @@ Status is proposed for internal development and pilot review. No package release
 
 | Surface | Current identity | Compatibility obligation |
 |---|---|---|
-| This decision record | `docs/sdk/v1/`, revision 1.6 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
+| This decision record | `docs/sdk/v1/`, revision 1.7 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
 | Python caller | `admetos-agent` 0.9.0, profile 1 | Compare the [Python API](python-api.json), credential checks, selected tools, generated types and [journal handoff](evidence/python.json). Live deployments pin the whole private app contract. |
 | JavaScript packages | `@admetos/contracts`, `@admetos/sdk`, `@admetos/conformance` 0.9.0 | Pin the same release and run a packed consumer. Review the [entry points and declarations](api.json), CLI, defaults and observable behavior. |
 | Platform protocols | Manifest v1, Accounts, shared model, negotiated MCP versions, application events | Their owning specifications govern compatibility. The SDK cannot upgrade an issuer, change policy or add permission by itself. |
 | [Pull worker](consumers.md) | `consumerVersion: 1`, Events migrations 0016 and 0017 | Preserve the complete binding, original lease handle, reviewed grant and durable inbox. Identity, position and local reduction have separate lifetimes. |
 | [Held edits](approvals.md) | `holdVersion: 1`, `admetos.record.hold.v1`, caller `attemptVersion` 1 or 2 | Never substitute retained tool output for a decision, weaken an expiry or reset an uncertain claim. |
+| [Product records](portability.md) | `archiveVersion: 1`, private `importVersion: 1` | Keep full subject order, Unicode and number spelling, final LF, deletions, both digests, private grant evidence and separate authorization. |
 | [Record views](shared.md) | `viewVersion: 1` and `record-view.v1.schema.json` | Require a matching event envelope, owner, subject, event id, permanent revision and complete link set. Keep the adoption position through reinstall, backup, split and delete. |
 | Workspace Graph | Existing core tools, optional `view=brief` and `view=related` on the Events read endpoints | Accept regular responses throughout rollout. Require agreement on root aliases, visible identity, source labels, cursor direction and wire budgets. |
 | [Workspace discovery](discovery.md) | `catalogVersion: 1`, `com.admetos/catalog` | Preserve strict request echo, one-page membership and digest inputs. Keep the original MCP discovery tools usable without this extension. |
@@ -42,6 +43,15 @@ Status is proposed for internal development and pilot review. No package release
 | Fixtures and results | [Interop cases](interop.json), [evidence](evidence/summary.json) and [test protocol](experiments.md) | Preserve negative examples, original workloads and raw observations. Record an amended experiment before changing its success conditions. |
 
 Independent versions prevent an application deploy from quietly changing the address of a receipt or treating a stale grant as current.
+
+## From architecture 1.6 to 1.7
+
+The 1.6 checkpoint is `17d1ccd`. Revision 1.7 adds an optional offline Node import path at `@admetos/sdk/archive`. Existing apps can skip it. There is no automatic export route, product conversion, new gateway permission or Accounts migration.
+
+1. Pin all three packages together. Review the [inventory](../../../schemas/record-inventory.v1.schema.json), [product row](../../../schemas/archived-record.v1.schema.json) and [detached descriptor](../../../schemas/record-archive.v1.schema.json). Reuse each declared kind's exact record schema. Use `npm run test:owners` in a fresh starter to exercise both sides.
+2. Update every writer maintenance host first. A successful import creates **one private shared row for the imported workspace at each active writer**. It follows that workspace during split and join. A pre-1.7 mover cannot classify this row and must stop. Preserve it during future storage upgrades. Ordinary registrations, record keys and service protocols are unchanged.
+3. Test the [full transfer](portability.md) with independent approval, a new workspace, an empty database and separate access. Record the exact plan before the transaction. Rehearse loss on either side of commit and inspect the isolated file before enrollment. Check the product through ordinary tools.
+4. Before activation, an operator may quarantine the new destination and keep the source unchanged. After activation, protect new edits and external effects. An old snapshot cannot roll back a live app. Plan any future reversal as a separate migration.
 
 ## From architecture 1.5 to 1.6
 
@@ -153,11 +163,11 @@ A tool added or removed appears in the policy results. For a shared tool, the co
 
 ## What was checked across versions
 
-The [first comparison](evidence/compatibility.json) uses the default branch at `7b600ce`, a second install of those packages and the preview trio built at `1f1aadc`. The [second](evidence/compatibility-compact.json) uses the same base and the joint planner and router built at `443e490`. The [prepared-key comparison](evidence/compatibility-position.json) applies the same controls to `444f808`. The [owner alarm comparison](evidence/compatibility-alarms.json) covers all 35 imports after adding the actor timer. The [private review comparison](evidence/compatibility-review.json) covers all 36 on `a2d10c4`. The [fleet comparison](evidence/compatibility-fleet.json) covers 37 on `7e096b7`. The [discovery comparison](evidence/compatibility-discovery.json) covers 38 on `18ab6f9`. The [model comparison](evidence/compatibility-model.json) covers the same paths after extending `/agent` in `66a66a8`. The [history comparison](evidence/compatibility-history.json) covers `9b6f468` and the [portable build](evidence/compatibility-history-light.json) covers `66416a1`. Both keep 38 paths. The [local client comparison](evidence/compatibility-stdio.json) checks `31551b6` with 39 paths. The [first per-request build](evidence/compatibility-modern-control.json) checks `74f5e8b` with 40. The [isolated wire helpers](evidence/compatibility-modern.json) check `e35f636` with 41. The [profile check](evidence/compatibility-negotiation.json) covers the same paths at `e8b1747`. The [first range build](evidence/compatibility-ranges.json) and [growth review](evidence/compatibility-growth.json) cover 42 paths. The [interval contracts](evidence/compatibility-intervals.json) and [isolated coordinate](evidence/compatibility-intervals-light.json) retain those paths. The [page index build](evidence/compatibility-pages.json) adds the 43rd. The [shared-record build](evidence/compatibility-shared.json) at `1c20482` covers the Graph and HTTP helpers, bringing the total to 45. The [consumer build](evidence/compatibility-consumers.json) at `320ee7b` adds `@admetos/sdk/consumers` for a total of 46. The [contraction build](evidence/compatibility-contraction.json) retains those entry points and expands the physical writer API. Node 22.24.0 loaded all public paths. TypeScript 5.9.3 checked the declarations with strict mode and library checking enabled. Both builds used Zod 4.6.7 and jose 6.3.0.
+The [first comparison](evidence/compatibility.json) uses the default branch at `7b600ce`, a second install of those packages and the preview trio built at `1f1aadc`. The [second](evidence/compatibility-compact.json) uses the same base and the joint planner and router built at `443e490`. The [prepared-key comparison](evidence/compatibility-position.json) applies the same controls to `444f808`. The [owner alarm comparison](evidence/compatibility-alarms.json) covers all 35 imports after adding the actor timer. The [private review comparison](evidence/compatibility-review.json) covers all 36 on `a2d10c4`. The [fleet comparison](evidence/compatibility-fleet.json) covers 37 on `7e096b7`. The [discovery comparison](evidence/compatibility-discovery.json) covers 38 on `18ab6f9`. The [model comparison](evidence/compatibility-model.json) covers the same paths after extending `/agent` in `66a66a8`. The [history comparison](evidence/compatibility-history.json) covers `9b6f468` and the [portable build](evidence/compatibility-history-light.json) covers `66416a1`. Both keep 38 paths. The [local client comparison](evidence/compatibility-stdio.json) checks `31551b6` with 39 paths. The [first per-request build](evidence/compatibility-modern-control.json) checks `74f5e8b` with 40. The [isolated wire helpers](evidence/compatibility-modern.json) check `e35f636` with 41. The [profile check](evidence/compatibility-negotiation.json) covers the same paths at `e8b1747`. The [first range build](evidence/compatibility-ranges.json) and [growth review](evidence/compatibility-growth.json) cover 42 paths. The [interval contracts](evidence/compatibility-intervals.json) and [isolated coordinate](evidence/compatibility-intervals-light.json) retain those paths. The [page index build](evidence/compatibility-pages.json) adds the 43rd. The [shared-record build](evidence/compatibility-shared.json) at `1c20482` covers the Graph and HTTP helpers, bringing the total to 45. The [consumer build](evidence/compatibility-consumers.json) at `320ee7b` adds `@admetos/sdk/consumers` for a total of 46. The [contraction build](evidence/compatibility-contraction.json) retains those entry points and expands the physical writer API. The [archive build](evidence/compatibility-archive.json) adds the 47th path. Node 22.24.0 loaded all public paths. TypeScript 5.9.3 checked the declarations with strict mode and library checking enabled. Both builds used Zod 4.6.7 and jose 6.3.0.
 
 | Check | Result |
 |---|---|
-| Entry points and exports | Retained 20 paths, 1,122 runtime names with matching JavaScript kinds and 1,373 declared names. The first preview added 14 paths and 17 names on the retained paths. The pull comparison adds 26 paths and 56 names to the baseline. The contraction comparison adds 26 paths and 59 names to the baseline. The reports above preserve intermediate builds. Counts include re-exports per path. |
+| Entry points and exports | Retained 20 paths, 1,122 runtime names with matching JavaScript kinds and 1,373 declared names. The first preview added 14 paths and 17 names on the retained paths. The pull comparison adds 26 paths and 56 names to the baseline. The contraction comparison adds 26 paths and 59 names to the baseline. The archive comparison adds 27 paths and 62 names to the baseline. The reports above preserve intermediate builds. Counts include re-exports per path. |
 | Source shape | Compared new values to prior value types and exposed types both ways. Checked ten generic types with a shared type parameter and nine generic callables. No prior top-level export had an unconstrained `any` type. |
 | Controls | Detected a removed declaration, a changed function result, a changed field type and a generic result independent of its input. Nine other comparisons failed identically with two original installs and unchanged declarations. |
 | Inspection | The earlier fleet comparison recorded property order changes in two inferred Zod enums. Both passed the type check. Keeping the existing order in the declaration build removed all differences in the compared bodies on `18ab6f9`. The pull build adds optional `AppManifest.events.consumes`. In `TurnEventData.wake` the emitted enum keys `answer` and `event` exchanged order. Both changes passed the assignment tests. |
@@ -312,6 +322,16 @@ Commit references follow the development line based on `7b600ce`. A port may hav
 | `6cbb09d`, `83d3b23`, `b0f60b7`, `1de85be` | Share bounded raw scans and recover each file once. Exercise the starter and the 65,535-level limit. |
 | `b2a282f`, `bc45ec6`, `781823d`, `2b2343f` | Measure stopped files, price every prefix and challenge the planner on small cuts and two histories of the same billion keys. |
 | `e13d848`, `5130f7c`, `179c09f`, `40f24db` | Verify actual copy totals and grant refresh prices. Reject an unexpected count under lock or after a lost result. |
+
+### Revision 1.7
+
+| Checkpoint | Change and reason |
+|---|---|
+| `c9c231a`, `1b98aed`, `351dec7` | Register product portability, specify canonical lines and verify against an independently approved description. |
+| `1b8af56`, `325b7fb` | Challenge observation with equal product states. Bind the accepted source and actual grant atomically. |
+| `82a1e95`, `7247b64` | Exercise one and eight writers, recover after three process stops, and import actual notes in the generated project. |
+| `4e16a0a`, `ab9f979` | Register a 512-writer merge under a heap limit. Compare each pass with a separate file and database reader. |
+| `fc86c26` | Refuse invalid plans before opening files. Exercise deletion, recreation and independent edits across two local kinds. |
 
 ## Graduation criteria
 

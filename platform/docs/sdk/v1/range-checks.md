@@ -11,15 +11,16 @@ These checks run against an **installed consumer**. Use a fresh [developer kit](
 | See two workspaces share a home | `npm --prefix field-notes run test:ranges` |
 | Cross-check the archived results | `python3 -IBS checks/sdk-range-evidence.py` |
 | Recalculate all small plans, compare the two index types and interrupt disposable writers on Linux | `python3 -IBS checks/sdk-range-suite.py` |
+| Repeat a transfer with 512 open SQLite sources on Linux | `python3 -IBS checks/sdk-range-suite.py --scale archive` |
 | Rebuild a population and verify its routing | Use `--scale million` or `--scale billion` with a new output directory as below. |
 
-Use recent Node 22 or 24, Python 3.12 and a little-endian host. The complete procedure was exercised on Linux x64. The small suite skips the forced-stop exercise on other systems. The optional independent schema check uses `jsonschema==4.26.0`. The population procedures additionally use `g++` with C++17 support.
+Use recent Node 22 or 24, Python 3.12 and a little-endian host. The complete procedure was exercised on Linux x64. The small suite skips the archive and forced-stop exercises on other systems. The optional independent schema check uses `jsonschema==4.26.0`. The population procedures additionally use `g++` with C++17 support.
 
 From the source checkout, substitute `scripts/` for `checks/` and supply the absolute path to a separately installed `field-notes` project as the suite's first argument. Neither location needs a local TypeScript build to repeat the calculations.
 
 ## Check the small examples
 
-The main interval suite handles both index choices, every return order through eight writers, a small cost grid and three disposable migrations. To investigate one result separately, run the relevant command.
+The main interval suite handles both index choices, every return order through eight writers, a small cost grid, one narrow archive and four disposable migrations on Linux. To investigate one result separately, run the relevant command.
 
 ```sh
 ev=architecture/evidence
@@ -37,13 +38,24 @@ node checks/sdk-range-price.mjs field-notes --small --check "$ev/contraction-pri
 - `python3 -IB checks/sdk-schema-interop.py` with the optional dependency checks the [partition](../../../schemas/range-partition.v1.schema.json), [writer](../../../schemas/owner-binding.v2.schema.json) [split](../../../schemas/owner-split.v2.schema.json) and [join](../../../schemas/owner-join.v1.schema.json) alongside the other SDK schemas. The separate interval reader checks the 39 fixtures that passed structural validation, including semantic refusals.
 - `node checks/sdk-range-move.mjs field-notes` on Linux uses the 104 synthetic ids of the busiest home in [this census](evidence/ranges-billion-independent.json). It stops three of its own disposable child processes during copy, immediately before commit and immediately after commit. A Python reader reconstructs the permanent decisions, old files, new files and schedules without the SDK. Compare the `outcomes` field to [the retained run](evidence/growth-move-node22.json). This exercises process loss under SQLite's rollback journal. Power loss, unreliable devices, restoration, network storage and regional failover need separate tests.
 
-- On Linux run that last command with `--join` for a fixed return and `--plan` for the priced return. Each adds four forced stops to the original three. Compare `outcomes` with [fixed](evidence/contraction-node22.json) or [priced](evidence/contraction-plan-node22.json) recovery. All three trials use only their own temporary files and processes.
+- On Linux run that last command with `--join` for a fixed return and `--plan` for the priced return. Each adds four forced stops to the original three. Compare `outcomes` with [fixed](evidence/contraction-node22.json) or [priced](evidence/contraction-plan-node22.json) recovery. Every trial uses only its own temporary files and processes.
+- Use `--archive` to compare the one-writer and eight-writer [file](portability.md) from the same records. Check the independent Python file, interrupt three destination imports and run ordinary person and agent reads. Compare `outcomes` to [the retained transfer](evidence/archive-move-node22.json).
 - Remove `--small` on the cost grid to run the complete 172,440-case comparison. The deepest histories have their own optional check below. Allow several GiB of memory. Both modes use synthetic decisions in memory.
 
 ```sh
 node checks/sdk-range-price.mjs field-notes --check "$ev/contraction-prices-node22.json"
 node --max-old-space-size=4096 checks/sdk-range-depth.mjs field-notes --max --check "$ev/contraction-depth-node22.json"
 ```
+
+## Read a file larger than the process
+
+The small suite runs the [single writer](evidence/archive-size-one-node22.json) case. The separate [wide trial](evidence/archive-size-wide-node22.json) uses one process with 512 open source files, at least 3 GiB of free space in a temporary directory and an independent Python reader. Use Linux with enough descriptors. The harness limits V8 to a 48 MiB old space and a 4 MiB semi-space. It checks the measured heap limit separately. Allow time for several passes over the full file.
+
+```sh
+python3 -IBS checks/sdk-range-suite.py --scale archive --output ../archive-results
+```
+
+Use a fresh output directory. The command checks `outcomes` against the retained result. Inspect `observed` in `archive-size-wide.json` for the local process peak in KiB and samples in bytes. Timing, memory consumption and the Node version may vary. The database files and synthetic records are temporary.
 
 ## Recalculate the population
 

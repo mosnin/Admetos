@@ -12,6 +12,8 @@ For a labelled cross-product read, use [`workspaceGraph`](../sdk/v1/shared.md) w
 
 For deployment geometry, see [prefix groups](../sdk/v1/geometry.md), [ordered records within a home](../sdk/v1/ranges.md) and [reviewed writer migration](../sdk/v1/owners.md). The mixed reader supports v1 and v2 writer decisions on the same v1 coordinate system. The SDK's optional Node page index belongs in a maintenance worker.
 
+For product portability, [`@admetos/sdk/archive`](../sdk/v1/portability.md) carries current records and deletions into a separately approved, empty workspace. This optional offline Node profile preserves logical names, recomputes placement and keeps access, operations and events private to their original installation.
+
 | Package | What it is |
 |---|---|
 | `@admetos/contracts` | The shared types and zod schemas: ids, scopes, tokens, events, the app manifest, the shared model. |

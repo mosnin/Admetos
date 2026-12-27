@@ -1,7 +1,7 @@
 """Check the archived observations for agreement without rescanning any population.
 Larger comparisons include the bindings selected by the independent implementation.
 """
-from collections import defaultdict
+from collections import Counter, defaultdict
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -194,6 +194,50 @@ def check_movement(windows,n,optimum,baselines,expected):
     return configs
 
 
+def archive_size(name,depth):
+    result=both("archive-size-"+name)
+    facts=result["outcomes"]
+    width=2**depth
+    raw=192*1024
+    n=8*width
+    present=7*width
+    require(result["experiment"]==1 and result["platform"]=="linux" and result["arch"]=="x64" and
+            result["sdk"]=="0.9.0" and facts["depth"]==depth and facts["rows"]==n and
+            facts["field"]==raw and facts["raw"]==present*raw and facts["firstFields"]==width*raw and
+            facts["passes"]==5 and facts["byteCeiling"] is True and n<=facts["candidates"]<=10**10 and
+            facts["reads"]==dict(keys=n,values=n,peakHeads=width),"size controls "+name)
+    file=facts["archive"]
+    header=dict(archiveVersion=1,appId="sheets",orgId="org_original",snapshotId="size-1",
+                kinds=[{"kind":"page","is":"document","schemaVersion":3,"live":present,"deleted":width}])
+    def length(row):
+        return len(json.dumps(row,sort_keys=True,separators=(",",":")).encode())+1
+    # The generated identifiers have ten ASCII digits. Bodies are printable ASCII without escapes.
+    size=length(header)+present*raw+sum(length(dict(subject="urn:admetos:sheets:page:0000000000",
+        version=2+i%31,value=dict(body="") if i<present else None)) for i in range(n))
+    require(file["inventory"]==header and file["bytes"]==size and
+            facts["independent"]==dict(bytes=size,rows=n,deleted=width,values=present,writers=width) and
+            all(file[k].startswith("sha256:") and len(bytes.fromhex(file[k][7:]))==32
+                for k in ("digest","recordsDigest")),"stream accounting "+name)
+    memory=[]
+    for ver in (22,24):
+        o=load("archive-size-"+name+"-node"+str(ver))["observed"]
+        rows=o["measurements"]
+        stages=["start","seeded"]
+        for step in ("inspected","exported","verified","committed","reopened"):
+            stages.extend("row-"+str(i) for i in range(512,n+1,512))
+            stages.append(step)
+        peak=o["maxRSSKiB"]
+        heap=o["heapLimit"]
+        require([x["stage"] for x in rows]==stages+["confirmed"] and
+                all(0<x["heapUsed"]<=heap and x["external"]>0 and 0<x["rss"]<=1024*x["maxRSSKiB"]
+                    for x in rows) and [r["maxRSSKiB"] for r in rows]==sorted(r["maxRSSKiB"] for r in rows)
+                and rows[-1]["maxRSSKiB"]<=peak,"memory observations "+name)
+        if depth:
+            require(peak*1024<size and heap<raw*width,"archive working set")
+        memory.append(dict(node=ver,maxRSSKiB=peak,heapLimit=heap))
+    return dict(writers=width,rows=n,bytes=size,firstFields=width*raw,memory=memory)
+
+
 def archive():
     sample=load("ranges-billion-independent")["outcomes"]["mostPopulated"]
     observed=both("archive-move")["outcomes"]
@@ -204,6 +248,11 @@ def archive():
     require(len(subjects)==104 and all(HOME("org_example1",s)==sample["home"] for s in subjects),"archive source")
     require(len(homes)==copied["homeCount"]==104 and
             len({n>>12 for n in homes})==copied["prefixCount"]==101,"archive destination")
+    groups=[]
+    for depth,occupied,peak in [(0,1,104),(4,16,10),(8,82,3),(12,101,2),(16,104,1),(24,104,1)]:
+        sizes=Counter(n>>(24-depth) for n in homes)
+        require(len(sizes)==occupied and max(sizes.values())==peak,"transfer cell counts")
+        groups.append(dict(depth=depth,occupied=occupied,peak=peak))
     def line(value):
         return (json.dumps(value,sort_keys=True,separators=(",",":"))+"\n").encode()
     def digest(value):
@@ -220,7 +269,8 @@ def archive():
     require(copied["stops"]==[dict(phase=p,copied=n,committed=m>1,rows=m)
             for p,n,m in [("copy",51,1),("before",104,1),("after",104,107)]],"import interruptions")
     return dict(records=104,bytes=len(content),writers=copied["writers"],homes=len(homes),prefixes=101,
-                observed=[r["rows"] for r in copied["stops"]])
+                groups=groups,observed=[r["rows"] for r in copied["stops"]],
+                streams=[archive_size("one",0),archive_size("wide",9)])
 
 
 def reunification():

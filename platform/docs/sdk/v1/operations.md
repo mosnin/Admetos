@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Geometry](geometry.md) · [Version policy](versions.md)
 
-**Decision for v1.6** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
+**Decision for v1.7** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
 
 ## Minimum deployment
 
@@ -249,6 +249,12 @@ When several resources limit service, run a [joint review](geometry.md) over the
 3. Stage the complete immutable cut over authenticated control channels. Check application and domain. Verify the new process starts on a current head. Pin a global ceiling outside the process so a partial rollout, restart or extra replica cannot multiply the allowed load.
 4. Apply to a small cohort and observe. For a drained gate call `reconfigure`. For active gates ask `regroup` to project outstanding charges and hold unsafe combinations. A hold keeps the old revision. Wait for enough completions or drain the process intentionally. Do not reset counters to force adoption.
 5. Expand while workload, correctness and authority checks hold. Reconcile each process against the desired revision. For reversal, copy the last good cut into a new next revision and repeat the review. A rollback of grouping cannot undo a record mutation.
+
+## Transfer current records to a different workspace
+
+Use the [offline import procedure](portability.md) only after product and data owners approve the precise contents, recipients, retention and erasure plan. Both deployments must have current authority throughout. Keep all artifacts private. Track approvals by an opaque maintenance reference. Keep durable associations to the original files and the approved descriptor.
+
+Check storage capacity, journal space, cold recovery time, file descriptor limits, the combined per-file SQLite cache, worker heap and external memory. Rehearse power failure and backup restoration separately. Set an expiry and stop work when the decision changes. After a lost response recover the original database and run `inspectImport` before any exposure. Quarantine any uncertain result. Enroll members and agents only after validation and reconstruct derived state under a separate plan. Coordinate activation with any existing work at the source to avoid double execution.
 
 ## Move a physical writer or storage schema
 

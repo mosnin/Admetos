@@ -1,6 +1,6 @@
 # 0079 Application SDK, ordered records and stable placement
 
-**Proposed on 26 December 2026.** Amended 27 December. Design [v1.6](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
+**Proposed on 26 December 2026.** Amended 27 December. Design [v1.7](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
 
 ## Context
 
@@ -41,6 +41,8 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 
 25. **Return to fewer writers without reusing identities.** Recover [actual siblings](../sdk/v1/contraction.md) from both retired and live files. Price each possible join by its destination bytes under explicit step ceilings. Preserve two matching retirement decisions. Use a fresh root and require the full current authority image to agree before reopening service.
 
+26. **Separate product records from authority.** Provide an optional [canonical stream](../sdk/v1/portability.md) with closed kind inventory, current values, deletion markers and a detached description. Require a fresh destination and a new grant. Reconstruct exactly one decision before admission. Keep private receipts, approvals and events at their source.
+
 ## Alternatives considered
 
 - A new identity, authorization system or agent runtime would duplicate an existing authority and create different paths for first- and third-party products.
@@ -55,6 +57,8 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 - Automatic splitting on instantaneous demand can oscillate and cannot rescue a single hot ordered record. The current planner offers advice against a closed window with stated limits.
 
 - A second read or write SDK built only from JSON Schema would lack process ownership, durable claims, label propagation and receipt comparison. A separate remote broker would add another privileged service and a new availability boundary. The caller uses a narrow, executable projection and tests both hosts against the same record and gateway.
+
+- A database copy would move unrelated workspaces and private access. Concatenating writers would change output order when ownership changed. A new grant plus matching product rows can agree with more than one valid snapshot. Keep a private digest of the accepted plan and access lifetime in the destination transaction.
 
 ## Consequences and tests
 
