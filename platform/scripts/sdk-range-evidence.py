@@ -194,6 +194,35 @@ def check_movement(windows,n,optimum,baselines,expected):
     return configs
 
 
+def archive():
+    sample=load("ranges-billion-independent")["outcomes"]["mostPopulated"]
+    observed=both("archive-move")["outcomes"]
+    copied=observed.pop("archive")
+    require(observed==both("growth-move")["outcomes"] and copied["writers"]==[1,8],"archive physical cut")
+    subjects=sorted("urn:admetos:demo:profile:"+str(i) for i in sample["ids"])
+    homes={HOME("org_example2",urn) for urn in subjects}
+    require(len(subjects)==104 and all(HOME("org_example1",s)==sample["home"] for s in subjects),"archive source")
+    require(len(homes)==copied["homeCount"]==104 and
+            len({n>>12 for n in homes})==copied["prefixCount"]==101,"archive destination")
+    def line(value):
+        return (json.dumps(value,sort_keys=True,separators=(",",":"))+"\n").encode()
+    def digest(value):
+        return "sha256:"+sha256(value).hexdigest()
+    inventory=dict(archiveVersion=1,appId="demo",orgId="org_example1",snapshotId="population-104",
+                   kinds=[{"kind":"profile","is":"document","schemaVersion":1,"live":104,"deleted":0}])
+    rows=b"".join(line(dict(subject=s,version=1,value=dict(title=f"Profile {i}"))) for i,s in enumerate(subjects))
+    content=line(inventory)+rows
+    require(copied["archive"]==dict(inventory=inventory,bytes=len(content),digest=digest(content),
+                                    recordsDigest=digest(rows)),"archive content")
+    require(copied["checked"]==dict(rows=107,profiles=104,importedAccess=0,importedOperations=0,events=0) and
+            copied["reads"]==copied["absent"]==104 and copied["oldWorkspace"]==copied["unadmitted"]==2,
+            "logical import")
+    require(copied["stops"]==[dict(phase=p,copied=n,committed=m>1,rows=m)
+            for p,n,m in [("copy",51,1),("before",104,1),("after",104,107)]],"import interruptions")
+    return dict(records=104,bytes=len(content),writers=copied["writers"],homes=len(homes),prefixes=101,
+                observed=[r["rows"] for r in copied["stops"]])
+
+
 def reunification():
     fixed=both("contraction")["outcomes"]
     priced=both("contraction-plan")["outcomes"]
@@ -346,7 +375,7 @@ def review():
     return dict(cases=cuts["cases"],minimumPeakChecks=cert["checked"],liveChanges=pressure["changes"],
                 installationWindows=grid["windows"],copiesSaved=before["copies"]-grid["copies"],
                 jointFilesChecked=files["files"]["checks"],recordsCopied=records,committedRowCopies=rows,
-                reuse=reuse(),contraction=reunification(),**populations)
+                reuse=reuse(),contraction=reunification(),archive=archive(),**populations)
 
 
 if __name__=="__main__":

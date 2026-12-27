@@ -507,6 +507,21 @@
     "eventsPerClient": 1
   },
   "ranges": {
+    "archive": {
+      "bytes": 9718,
+      "homes": 104,
+      "observed": [
+        1,
+        1,
+        107
+      ],
+      "prefixes": 101,
+      "records": 104,
+      "writers": [
+        1,
+        8
+      ]
+    },
     "billion": {
       "dense": {
         "access": {
