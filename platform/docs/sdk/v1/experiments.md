@@ -374,3 +374,14 @@ The implementation must retain the same address function and portable layout.
 - Repeat the packed joint recount. Report startup or memory regressions as
   well as gains. Exclude synthetic routing time from throughput or latency
   claims about service, persistence, networking or account creation.
+
+## Follow-up protocol · receipt retention · 27 December 2026
+
+A local operation row currently stays until explicit erasure. A general TTL would let an old key represent a different record change once the original intent is gone. Test a narrower contract. A prepared key carries a random nonce and a binding to the original organization, record, principal, installation lifetime, grant revision and exact predecessor version. The current writer must validate the binding on every such change, even when cleanup is disabled. Only keys explicitly using the new convention and recorded with a retention policy may be scheduled. Ordinary operations keep their current behavior.
+
+Before adopting the option, require all of the following.
+
+- Independent state enumeration must include a new installation at version zero, changed intent, an ordinary competing write, a deleted record, a lost response and maintenance. Removing the lifetime or version guard, dropping a tombstone, treating an absent receipt as failure or forgetting the guard on rollback must produce counterexamples. The method relies on never restoring an earlier version in the same lifetime.
+- A committed result must be readable and replayable before its scheduled time subject to continuing authority. After cleanup, any old key must fail to change state even with a different tool, arguments, tag, expected version or current grant. Reusing the same text in a new scope must fail as well. A missing result remains indeterminate after successful retirement.
+- Reject malformed inputs, early or inconsistent maintenance, unsupported storage rows and invalid time ranges. Exercise access withdrawal and erasure, failed commits, both principal kinds, restart, concurrent scheduling, duplicate work, owner subdivision, ordinary permanent receipts and pending events. Retain publication and caller-side evidence independently.
+- Compare the storage cost against ordinary receipts on the same SQLite workload. Record total rows and bytes before and after maintenance, peak work per page, any extra indexes, the unchanged ordered state and the consequences of delayed cleanup. State the limits on reclaiming actual files and on an authorization or backup rollback. Recheck installed clients, wire examples and the original app.
