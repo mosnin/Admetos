@@ -14,6 +14,9 @@ import { httpAccounts } from "@admetos/mcp/src/accounts.js";
 import { createGateway, gatewayTokenVerifier } from "@admetos/mcp/src/gateway.js";
 import { httpGraph } from "@admetos/mcp/src/graph.js";
 import { memoryPolicy } from "@admetos/mcp/src/policy.js";
+import { memoryApprovals } from "@admetos/mcp/src/govern.js";
+import { memoryWaitpoints } from "@admetos/mcp/src/waitpoint.js";
+import { heldNotes, approvalExample } from "./sdk-approvals.js";
 import { serveApp } from "@admetos/sdk/app";
 import { records } from "@admetos/sdk/records";
 import { linkedExample } from "./sdk-graph.js";
@@ -184,6 +187,9 @@ async function world(modern = false) {
   const gatewayLog: Record<string, unknown>[] = [];
   const appsByHost: Record<string, (req: Request) => Promise<Response>> = { "operate.example.com": operateMcp, "stored.example.com": storedMcp };
   const graphReads: { app: string; orgId: string; role: string; scope: string }[] = [];
+  const policy = memoryPolicy();
+  const decisions = memoryApprovals();
+  const waitpoints = memoryWaitpoints();
   const gateway = createGateway({
     ...(modern ? { mcp: mcp20260728 } : {}),
     origin: MCP_ORIGIN,
@@ -206,7 +212,7 @@ async function world(modern = false) {
     // Both apps' hosts resolve to a public address (the gateway checks on every call).
     resolve: async () => ["93.184.216.34"],
     // The floor rules in process; deployed, the gateway asks Govern.
-    policy: memoryPolicy(),
+    policy, approvals: decisions, waitpoints,
     log: (e) => gatewayLog.push(e),
   });
   async function rpc(token: string, slug: string, method: string, params: Record<string, unknown> = {}) {
@@ -225,7 +231,7 @@ async function world(modern = false) {
     mintAgentToken({ issuer: ISSUER, clientId: govern.clientId, clientSecret: govern.clientSecret!, org, agent: AGENT, resource, fetch: accountsFetch });
 
   return { env, bus, realtime, queued, drainQueue, publishAs, operate, stored, operateLog, storedState, storedSubscribes, gatewayLog, rpc, governMints,
-    register, appsByHost, gateway, jwks, busFetch, accountsFetch, webhooks, graphReads };
+    register, appsByHost, gateway, jwks, busFetch, accountsFetch, webhooks, graphReads, policy, decisions, waitpoints };
 }
 
 /** Beat 1: sign up with email, follow the emailed link, create the org from the console. */
@@ -424,6 +430,16 @@ describe("the demo", () => {
 export type DemoWorld = Awaited<ReturnType<typeof world>>;
 
 describe("application SDK", () => {
+  it.each([false, true])("continues a held record after an independent decision and fresh checks (per-request MCP %s)", async modern => {
+    const w = await world(modern);
+    const product = await w.register(heldNotes.manifest);
+    const owner = await signUpAndCreateOrg(w.env, { name: "Ada", email: "ada@acme.example", org: "Acme", slug: "acme" });
+    await installApp(owner.browser, "govern", "Govern", owner.orgId);
+    await installApp(owner.browser, product.appId, heldNotes.manifest.name, owner.orgId);
+    const installation = await activeInstallation((await w.env.auth.$context).adapter, owner.orgId, product.appId);
+    await approvalExample(w, { modern, orgId: owner.orgId, agentId: AGENT.id, installation: installation! });
+  }, 30_000);
+
   it.each([false, true])("uses a task from another product for one reviewed note and shares only a card (per-request MCP %s)", async modern => {
     const w = await world(modern);
     const product = await w.register(linkedNotes.manifest);
