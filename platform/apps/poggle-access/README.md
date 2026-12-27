@@ -67,3 +67,17 @@ Use the actual organization slug. The shared base reserves `apps` for the catalo
 For a project runner, open Poggle Settings → Agent setup, select Admetos team and Node and choose the project. Set the team token in the host secret store as `ADMETOS_MCP_TOKEN` and keep the authorized grant actor in `POGGLE_ACTOR`. Check the workspace key fingerprint in a trusted session. Set `POGGLE_KEY_PIN` separately on the host. Run `node --env-file=runner.env poggle/scripts/poggle.mjs doctor` in the downloaded kit. A successful read checks that route and grant. Individual writes still go through Govern. `approval HANDLE` reads state and never invokes `admetos_approval`, which can execute a held call. Keep the original request, receipt key and trace for reconciliation.
 
 The local integration test uses isolated identities, a real Accounts consent flow, the shared-path router, the gateway, in-memory approval state, the packaged Node client and the compiled Poggle Worker. It checks a read batch, a submitted assignment, preflight with the public key, a verify call held under the two-approver floor, read-only status before and after the votes, and revocation. It cannot confirm a live installation.
+
+### Poggle incident monitoring
+
+Deploy this receiver first. It accepts five additional integer counters for open, acknowledgement, recovery, resolution and disabling a rule with a live incident. No schema migration is needed. The public Worker computes each transition from its closed UTC minutes or indexed workspace state, irrespective of a transient receiver failure. Rules, incident IDs, reviewers, dispositions and workspace payloads stay in the originating object.
+
+Only a manager with fresh workspace authorization can request a report. The 60-minute range includes per-minute channel counters and histograms with monitor reads excluded. Six-hour and day reports omit the fine slices. Missing minutes have no service verdict. Acknowledging an incident does not clear a breach or change an output decision.
+
+Exercise the browser, Accounts consent, a Durable Object alarm with the workspace closed, the D1 acknowledgement and explicit shutdown locally.
+
+```sh
+POGGLE_RUNTIME=/path/to/markdown/workers/platform POGGLE_INCIDENT_E2E=1 pnpm exec vitest run test/worker.test.ts
+```
+
+On sender rollback leave this receiver active until its 30-day replay window expires or all compatible outboxes have drained. Verify the Worker remains private, invocation logs are disabled, and the existing browser namespace and three D1 bindings are unchanged.

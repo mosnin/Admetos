@@ -128,3 +128,67 @@ it('monitors processor submissions separately from blocked attempts without acce
   )
   expect((await monitor(env, 'org_unrelated', 60)).signals).toEqual({})
 })
+
+it('counts incident transitions once and previews only service traffic in private minute history', async () => {
+  const db = new Database(':memory:')
+  for (const file of ['0001_poggle_windows.sql', '0002_poggle_receipts.sql'])
+    db.exec(readFileSync(new URL('../telemetry/' + file, import.meta.url), 'utf-8'))
+  const env = { METRICS: d1(db) } as Env
+  const start = Math.floor(Date.now() / 60000) * 60000 - 120000,
+    org = 'org_incidents'
+  const signals = {
+    incidentsOpened: 5,
+    incidentsAcknowledged: 3,
+    incidentsResolved: 1,
+    incidentsRecovered: 2,
+    incidentsStopped: 1,
+  }
+  const b = {
+    channel: 'agent',
+    operation: 'read',
+    calls: 6,
+    denied: 1,
+    conflicts: 0,
+    errors: 1,
+    replays: 0,
+    elapsed: 900,
+    peak: 250,
+    histogram: [0, 0, 1, 5, 0, 0, 0, 0, 0, 0],
+  }
+  const bins = [
+    b,
+    { ...b, operation: 'dispatch' },
+    { ...b, channel: 'mcp' },
+    { ...b, channel: 'browser', operation: 'monitor' },
+  ]
+  const frame = { org, id: 'a'.repeat(32), start, signals, bins }
+  const proof = await ingest(env, frame)
+  expect(await ingest(env, frame)).toEqual(proof)
+  const view = await monitor(env, org, 60)
+  expect(view.summary.calls).toBe(24)
+  expect(view.signals).toEqual(signals)
+  expect(view.series[0]?.objectives).toEqual([
+    {
+      channel: 'agent',
+      calls: 12,
+      denied: 2,
+      conflicts: 0,
+      errors: 2,
+      histogram: [0, 0, 2, 10, 0, 0, 0, 0, 0, 0],
+    },
+    { channel: 'mcp', calls: 6, denied: 1, conflicts: 0, errors: 1, histogram: b.histogram },
+  ])
+  expect((await monitor(env, org, 360)).series[0]).not.toHaveProperty('objectives')
+  expect((await monitor(env, 'org_another', 60)).series).toEqual([])
+  for (const extra of [
+    { incidentId: 1 },
+    { objective: 1 },
+    { incidentsOpened: 'token' },
+    { incidentsResolved: -1 },
+  ]) {
+    await expect(ingest(env, { ...frame, signals: { ...signals, ...extra } as any })).rejects.toThrow(
+      'invalid_signals',
+    )
+  }
+  db.close()
+})

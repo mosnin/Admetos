@@ -95,6 +95,11 @@ const acceptedSignals = new Set([
   'receiverReports',
   'busConfirmed',
   'deliveryRetries',
+  'incidentsOpened',
+  'incidentsAcknowledged',
+  'incidentsResolved',
+  'incidentsRecovered',
+  'incidentsStopped',
 ])
 const bounded = (x: unknown, max: number) => Number.isSafeInteger(x) && Number(x) >= 0 && Number(x) <= max
 function cleanSignals(signals?: Signals): Signals | undefined {
@@ -234,6 +239,10 @@ export async function monitor(env: Env, org: string, minutes: number, now = Date
     history: Record<string, Counters> = {}
   const signals: Signals = {},
     byTime: Record<string, Signals> = {}
+  // Preview uses the same complete minute bins as Poggle. Coarse ranges
+  // cannot reconstruct consecutive minutes. Never include dashboard reads
+  // or expose routes, actors, embedded identifiers or rule definitions.
+  const slices: Record<string, Record<string, Counters>> = {}
   let lastReceipt = 0
   const group = minutes === 60 ? 1 : minutes === 360 ? 5 : 15
   // Read bounded pages in the period index's order. Include rowid so
@@ -264,6 +273,10 @@ export async function monitor(env: Env, org: string, minutes: number, now = Date
         history[time] ??= empty()
       }
       for (const b of frame.bins) {
+        if (group === 1 && b.operation !== 'monitor') {
+          const slice = (slices[time] ??= {})
+          add((slice[b.channel] ??= empty()), b)
+        }
         add(summary, b)
         add((channels[b.channel] ??= empty()), b)
         add((operations[b.operation] ??= empty()), b)
@@ -303,7 +316,24 @@ export async function monitor(env: Env, org: string, minutes: number, now = Date
     windows: total,
     series: map(history)
       .reverse()
-      .map((x) => ({ ...x, signals: byTime[x.name] || {} })),
+      .map((x) => ({
+        ...x,
+        signals: byTime[x.name] || {},
+        ...(group === 1
+          ? {
+              objectives: Object.entries(slices[x.name] ?? {}).map(
+                ([channel, { calls, errors, conflicts, denied, histogram }]) => ({
+                  channel,
+                  calls,
+                  errors,
+                  conflicts,
+                  denied,
+                  histogram,
+                }),
+              ),
+            }
+          : {}),
+      })),
     warnings,
   }
 }

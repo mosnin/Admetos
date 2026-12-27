@@ -604,6 +604,64 @@ it.skipIf(!project)(
       expect(JSON.stringify(responses)).not.toContain(products.privateText)
       expect([...products.called].sort()).toEqual(labels.sort())
       expect(sourceHost.remaining).toBe(0)
+      if (process.env.POGGLE_INCIDENT_E2E) {
+        const configured = await command('objective.save', {
+          action: 'save',
+          expected: 0,
+          rule: { kind: 'reviews', limit: 1 },
+        })
+        expect(configured.status).toBe(200)
+        const rule = configured.body.data
+        // Leave the workspace completely idle. The alarm owns the deadline.
+        await new Promise((resolve) => setTimeout(resolve, 63500))
+        const view = (await command('incidents')).body.data
+        const incident = view.open[0]
+        expect(incident).toMatchObject({
+          kind: 'reviews',
+          revision: rule.version,
+          ending: null,
+          first: { state: 'breach' },
+        })
+        const ack = (
+          await command('incident.answer', {
+            action: 'acknowledge',
+            id: incident.id,
+            expected: incident.version,
+          })
+        ).body.data
+        expect(
+          (
+            await command('objective.save', {
+              action: 'disable',
+              expected: rule.version,
+              kind: 'reviews',
+              incident: { id: incident.id, expected: ack.version },
+            })
+          ).status,
+        ).toBe(200)
+        const past = (await command('incidents')).body.data
+        expect(past.open).toHaveLength(0)
+        expect(past.history[0]).toMatchObject({ ending: 'disabled', id: incident.id })
+        const until = Date.now() + 84000
+        for (;;) {
+          const r = await monitor()
+          if (r.signals.incidentsStopped === 1) {
+            expect(r.signals).toMatchObject({
+              incidentsOpened: 1,
+              incidentsAcknowledged: 1,
+              incidentsStopped: 1,
+            })
+            expect(r.signals.incidentsRecovered).toBeUndefined()
+            expect(r.series.some((row: { objectives: unknown[] }) => row.objectives?.length > 0)).toBe(true)
+            expect(JSON.stringify(r)).not.toContain(incident.id)
+            expect(JSON.stringify(r)).not.toContain(past.history[0].acknowledger)
+            expect(r.queue.lastDigest).toBeTruthy()
+            break
+          }
+          if (Date.now() > until) throw Error('Incident transition counts were not received')
+          await new Promise((resolve) => setTimeout(resolve, 3000))
+        }
+      }
       const closed = await api.post('/auth/logout', {}, null, team.id, headers)
       expect(closed.status).toBe(200)
       expect((await command('workspace')).status).toBe(401)
@@ -671,7 +729,7 @@ it.skipIf(!project)(
       bus.raw.close()
     }
   },
-  process.env.POGGLE_METRICS_E2E ? 130000 : 40000,
+  process.env.POGGLE_INCIDENT_E2E ? 295000 : process.env.POGGLE_METRICS_E2E ? 130000 : 40000,
 )
 
 // One approved verdict crosses both compiled Workers and the actual Events
