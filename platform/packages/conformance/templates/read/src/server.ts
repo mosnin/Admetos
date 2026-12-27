@@ -4,6 +4,7 @@ import { webhookInbox, type InboxOptions } from "@admetos/sdk/inbox";
 import { lifecycle } from "@admetos/sdk/lifecycle";
 import type { mcp20260728 } from "@admetos/sdk/mcp";
 import type { ServiceMetric } from "@admetos/sdk/metrics";
+import { groupReads } from "@admetos/sdk/reads";
 import { sameGrant } from "@admetos/sdk/records";
 import type { AtomicStore, StoreReader, Transaction } from "@admetos/sdk/storage";
 import { jobs, Status, webhook } from "./contract.js";
@@ -15,6 +16,8 @@ export type Job = JobKey & output<typeof Status>;
 export interface Host extends VerifierOptions {
   store: AtomicStore;
   admission?: AdmissionPort;
+  /** Opt in only if every permitted reader sees precisely the same fields. */
+  grouping?: { capacity: number; size?: number; waitMs: number };
   mcp?: typeof mcp20260728;
   onService?: (event: ServiceMetric) => void;
   lookup: InboxOptions["lookup"];
@@ -26,16 +29,21 @@ export interface Host extends VerifierOptions {
   erase(tx: Transaction, orgId: string, userId: string): undefined;
 }
 
-export function createService({ store, lookup, permit, read, erase, ...options }: Host) {
+export function createService({ store, lookup, permit, read, erase, grouping, ...options }: Host) {
   const current = (tx: StoreReader, request: AccessRequest) => {
     const grant = access.authorize(tx, request);
     return grant && permit(tx, request) === true ? grant : null;
   };
+  const group = grouping && groupReads({
+    ...grouping, app: jobs, tool: "status", kind: "job", store, current, load: read,
+    project: row => ({ urn: row.urn, state: row.state, version: row.version }),
+  });
   const app = serveApp(jobs, {
     ...options,
     authorize: request => store.transaction(tx => current(tx, request)),
     handlers: {
       status(ctx, { urn }) {
+        if (group) return group.read(ctx);
         return store.transaction(tx => {
           if (!sameGrant(ctx.grant, current(tx, ctx))) throw new ToolRefusal("forbidden");
           function checkTime() {
@@ -69,6 +77,7 @@ export function createService({ store, lookup, permit, read, erase, ...options }
   });
   return {
     ...app,
+    reads: group && { stats: group.stats, close: group.close },
     fetch: (req: Request) => req.url === webhook ? inbox.fetch(req) : app.fetch(req),
   };
 }
