@@ -63,6 +63,7 @@ import { createLogger, errorFields, setSpanAttributes, startTrace } from "@admet
 import { cronMatches, nextFire, parseCron } from "./cron.js";
 import type { EffectEntry, GatewayOutcome, ResidentReadStep, HostDeps, ModelMessage, OpenAsk, PendingWake, ResidentRecord, SkillProposalEntry, ToolSpec, TurnRecord } from "./ports.js";
 import { ESCALATE, MAX_VERSIONS_KEPT, PROPOSE_SKILL, READ_SKILL, REFLECTION_PROMPT, answerOpenCalls, expireProposals, liveOffers, proposalEvent, pruneProposals, readSkillText, skillProposal, skillsText, startingTier, tiersText } from "./skills.js";
+import { MAX_PENDING } from "./ledger.js";
 import { HomeNotSent } from "./adapters.js";
 import {
   HOME_SOURCE,
@@ -85,7 +86,7 @@ import {
 const log = createLogger("residents");
 
 /** Wakes a resident may have waiting. Past this the oldest is dropped and counted, never the newest. */
-export const MAX_PENDING = 16;
+export { MAX_PENDING };
 /** Dedupe keys remembered per resident. A redelivery older than this still finds its turn by id. */
 export const MAX_SEEN = 256;
 /** What a resident may keep in memory between turns. */
@@ -938,32 +939,19 @@ export class ResidentHost {
     }
     this.transcripts.delete(turn);
     // A failed turn that sent nothing gives its wakes back, once: one bad turn must not lose sixteen wakes.
-    const givesBack = outcome === "failed" && !lead.retried && (await this.d.store.effects(turn.id)).length === 0;
-    if (givesBack) await this.giveBack(r.id, turn, batch);
+    const retry = outcome === "failed" && !lead.retried ? batch : undefined;
     // The one place home messages leave its inbox (ADR 0076): `turn.home`, the ones it does not hear, the ones it
     // answered (added as each reply went) and the ones an hour old, whichever way the turn ended, even by a throw after
     // a reply; unless its wakes run again and read them again, which happens only when nothing was sent.
-    else if (turn.home?.length && this.d.home && r.governAgentId) {
+    if (turn.home?.length && this.d.home && r.governAgentId && (!retry || (await this.d.store.getTurn(turn.id))?.hasEffects)) {
       await this.d.home.acknowledge(r.org, r.governAgentId, turn.home, this.signal()).catch((err) => log.warn("home messages not acknowledged", { event: "residents.home_unacknowledged", resident: r.id, turn: turnId, ...errorFields(err) }));
     }
-    if (!await this.finish(turn, outcome)) return true;
+    if (!await this.finish(turn, outcome, false, retry)) return true;
     if (claimed.recentStarts.length > RUNAWAY_TURNS) {
       log.warn("resident paused: runaway", { event: "residents.runaway", resident: r.id, turns: claimed.recentStarts.length });
       await this.transition(r.id, r.org, "pause", { kind: "platform", reason: "runaway" });
     }
     return true;
-  }
-
-  private async giveBack(id: string, turn: TurnRecord, batch: PendingWake[]): Promise<void> {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const r = await this.d.store.get(id);
-      if (!r || r.state !== "active" || r.running?.turn !== turn.id || r.epoch !== turn.epoch) return;
-      const back = batch.map((w) => ({ ...w, retried: true }));
-      if (await this.d.store.put({ ...r, pending: bounded(id, [...back, ...r.pending]), version: r.version + 1 }, r.version)) {
-        turn.note = `${turn.note ?? "the turn failed"}; its wakes run once more`;
-        return;
-      }
-    }
   }
 
   /** Is the resident still running the epoch this turn started in? Read fresh before every model call and every effect. */
@@ -1560,11 +1548,14 @@ export class ResidentHost {
     }
   }
 
-  private async finish(local: TurnRecord, requested: TurnOutcome, recovery = false): Promise<boolean> {
+  private async finish(local: TurnRecord, requested: TurnOutcome, recovery = false, retry?: readonly PendingWake[]): Promise<boolean> {
     const now = this.d.clock();
-    const committed = await this.d.store.settleTurn(local, requested, now, recovery);
+    const committed = await this.d.store.settleTurn(local, requested, now, recovery, retry);
     if (!committed) return false;
     const { turn, resident } = committed;
+    for (const kind of committed.dropped ?? []) {
+      log.warn("resident wake dropped: queue full", { event: "residents.wake_dropped", resident: turn.resident, kind });
+    }
     const outcome = turn.state;
     if (outcome === "running") throw new Error("Resident store did not close the turn");
     if (turn.holdId) await this.d.wallet.release({ org: turn.org, holdId: turn.holdId }).catch((err) => log.warn("turn hold not released; it lapses", { event: "residents.hold_unreleased", turn: turn.id, ...errorFields(err) }));

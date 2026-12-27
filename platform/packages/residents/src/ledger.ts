@@ -1,14 +1,17 @@
 import { addTiers, emptyTiers, type TurnOutcome } from "@admetos/contracts";
-import type { EffectEntry, EffectState, ResidentRecord, ResidentStore, TurnRecord } from "./ports.js";
+import type { EffectEntry, EffectState, PendingWake, ResidentRecord, ResidentStore, TurnRecord, WakeKind } from "./ports.js";
+
+/** The oldest excess wakes are dropped first. */
+export const MAX_PENDING = 16;
 
 /** The same pure transitions back both resident stores. No model, wallet, bus or clock inside a retryable transaction. */
 export type Change =
   | { kind: "claim"; turn: TurnRecord; resident: ResidentRecord; expected: number }
   | { kind: "progress"; turn: TurnRecord }
   | { kind: "effect"; next: EffectEntry; from: EffectState | null; toolCalls?: number }
-  | { kind: "settle"; turn: TurnRecord; outcome: TurnOutcome; now: number; recovery: boolean };
+  | { kind: "settle"; turn: TurnRecord; outcome: TurnOutcome; now: number; recovery: boolean; retry?: readonly PendingWake[] };
 
-type Writes = { resident?: ResidentRecord; turn?: TurnRecord; effect?: EffectEntry };
+type Writes = { resident?: ResidentRecord; turn?: TurnRecord; effect?: EffectEntry; dropped?: WakeKind[] };
 export function keys(change: Change) {
   return change.kind === "effect"
     ? { resident: change.next.resident, turn: change.next.turn }
@@ -30,7 +33,7 @@ export function decide(
     if (saved || current.running || current.state !== "active" || current.version !== expected ||
         next.version !== expected + 1 || next.id !== current.id || next.org !== current.org || next.epoch !== current.epoch ||
         next.running?.turn !== turn || next.running.startedAt !== initial.startedAt || initial.state !== "running" ||
-        initial.org !== current.org || initial.epoch !== current.epoch || initial.sending) return null;
+        initial.org !== current.org || initial.epoch !== current.epoch || initial.specHash !== current.specHash || initial.sending || initial.hasEffects) return null;
     return { resident: next, turn: { ...initial, ledgerVersion: 1 } };
   }
   if (current.running?.turn !== turn || (saved && (saved.state !== "running" || saved.resident !== resident ||
@@ -40,10 +43,11 @@ export function decide(
     if (update.state !== "running" || update.org !== current.org || update.startedAt !== current.running.startedAt ||
         (saved && (saved.steps > update.steps || saved.micros > update.micros || saved.toolCalls > update.toolCalls ||
                    saved.epoch !== update.epoch))) return null;
-    const { sending: _pointer, ledgerVersion: _version, ...rest } = update;
+    const { sending: _pointer, ledgerVersion: _version, hasEffects: _effects, ...rest } = update;
     return { turn: {
       ...rest, ...(saved?.ledgerVersion && { ledgerVersion: saved.ledgerVersion }),
       ...(saved?.sending && { sending: saved.sending }),
+      ...(saved?.hasEffects && { hasEffects: true }),
     } };
   }
   if (!saved) return null;
@@ -53,7 +57,7 @@ export function decide(
     if (from === null) {
       if (current.state !== "active" || current.epoch !== saved.epoch || saved.sending ||
           (next.state !== "sending" && next.state !== "proposed")) return null;
-      const updated = { ...saved, toolCalls };
+      const updated: TurnRecord = { ...saved, toolCalls, hasEffects: true };
       if (next.state === "sending") updated.sending = next.key;
       return { turn: updated, effect: next };
     }
@@ -76,6 +80,7 @@ export function decide(
     ended.state = "indeterminate";
   }
   if (saved.ledgerVersion) ended.ledgerVersion = saved.ledgerVersion;
+  if (saved.hasEffects) ended.hasEffects = true;
   delete ended.sending;
   let effect: EffectEntry | undefined;
   if (saved.sending) {
@@ -95,7 +100,21 @@ export function decide(
     ...(ended.tiers ? { tiersToday: addTiers(current.tiersToday ?? emptyTiers(), ended.tiers) } : {}),
   };
   delete after.running;
-  return { resident: after, turn: ended, effect };
+  const { retry } = change;
+  let dropped: WakeKind[] | undefined;
+  if (ended.state === "failed" && saved.ledgerVersion === 1 && !saved.hasEffects && retry?.length &&
+      !retry[0]!.retried && current.state === "active" && current.epoch === saved.epoch) {
+    // The host supplies the claimed wake inputs. Verify that they correspond to the saved turn.
+    if (retry.length !== saved.wakes?.length ||
+        retry.some((w, i) => w.key !== saved.wakes![i]!.key || w.kind !== saved.wakes![i]!.kind)) {
+      throw new Error("Mismatched resident wakes");
+    }
+    const queue = [...retry.map(w => ({ ...w, retried: true })), ...current.pending];
+    after.pending = queue.slice(-MAX_PENDING);
+    dropped = queue.slice(0, -MAX_PENDING).map(w => w.kind);
+    ended.note = `${ended.note ?? "the turn failed"}. Its wakes were returned to the queue.`;
+  }
+  return { resident: after, turn: ended, effect, dropped };
 }
 
 export function turnWriter(write: (change: Change) => Promise<Writes | null>):
@@ -104,9 +123,9 @@ export function turnWriter(write: (change: Change) => Promise<Writes | null>):
     claimTurn: async (resident, expected, turn) => !!await write({ kind: "claim", resident, expected, turn }),
     putTurn: async turn => !!await write({ kind: "progress", turn }),
     casEffect: async (next, from, toolCalls) => !!await write({ kind: "effect", next, from, toolCalls }),
-    async settleTurn(turn, outcome, now, recovery) {
-      const rows = await write({ kind: "settle", turn, outcome, now, recovery });
-      return rows?.resident && rows.turn ? { resident: rows.resident, turn: rows.turn } : null;
+    async settleTurn(turn, outcome, now, recovery, retry) {
+      const rows = await write({ kind: "settle", turn, outcome, now, recovery, retry });
+      return rows?.resident && rows.turn ? { resident: rows.resident, turn: rows.turn, dropped: rows.dropped } : null;
     },
   };
 }

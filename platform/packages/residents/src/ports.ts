@@ -156,6 +156,8 @@ export interface TurnRecord {
   ledgerVersion?: 1;
   /** Live only between claiming an effect and committing its result or closing the turn. */
   sending?: string;
+  /** Whether any effect was ever recorded. A failed turn may retry only with an empty ledger. */
+  hasEffects?: true;
   id: string;
   resident: string;
   org: string;
@@ -197,9 +199,9 @@ export interface ResidentStore {
   claimTurn(resident: ResidentRecord, expected: number, turn: TurnRecord): Promise<boolean>;
   /** Progress is conditional on this turn still being open. A terminal row cannot be replaced. */
   putTurn(t: TurnRecord): Promise<boolean>;
-  /** Close an open turn, its unresolved effect and its budget once. Only the winner receives the committed pair. */
-  settleTurn(turn: TurnRecord, outcome: TurnOutcome, now: number, recovery: boolean):
-    Promise<{ resident: ResidentRecord; turn: TurnRecord } | null>;
+  /** Close a turn and any outstanding effect once. Give back eligible failed wakes in the same commit. */
+  settleTurn(turn: TurnRecord, outcome: TurnOutcome, now: number, recovery: boolean, retry?: readonly PendingWake[]):
+    Promise<{ resident: ResidentRecord; turn: TurnRecord; dropped?: WakeKind[] } | null>;
   turns(resident: string, limit: number): Promise<TurnRecord[]>;
   getEffect(key: string): Promise<EffectEntry | null>;
   /** Conditional on the active turn and prior state. A new send also needs the current epoch. */
