@@ -115,6 +115,7 @@ class App:
                     for t in tools:
                         check(t["inputSchema"]["type"] == t["outputSchema"]["type"] == "object", "tool shape")
                         check(t["annotations"]["readOnlyHint"] == (t["name"] != "save"), "effect")
+                        check(t["_meta"]["com.admetos/tool-error"] == 1, "success schema profile")
                     yield session
 
 

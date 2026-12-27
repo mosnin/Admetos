@@ -25,6 +25,7 @@ function examples() {
 // A small interactive client for the exact same messages an MCP host sends.
 function terminal() {
   let next = 0, last;
+  const listed = new Map();
   const rpc = (method, params, id = ++next) => {
     last = method;
     return Buffer.from(JSON.stringify({ jsonrpc: "2.0", method, params, ...(id === null ? {} : { id }) }) + "\n");
@@ -44,7 +45,10 @@ function terminal() {
         const line = raw.trim();
         if (line === "/quit") break;
         if (line === "/help") await write(examples());
-        else if (line === "/tools" || line.startsWith("/tools ")) {
+        else if (line === "/schema" || line.startsWith("/schema ")) {
+          const tool = listed.get(line.slice(7).trim());
+          await write(tool ? JSON.stringify(tool, null, 2) + "\n" : "Try /schema get or list more tools with /tools.\n");
+        } else if (line === "/tools" || line.startsWith("/tools ")) {
           const cursor = line.slice(6).trim();
           yield rpc("tools/list", cursor ? { cursor } : {});
         } else if (line) {
@@ -68,10 +72,13 @@ function terminal() {
       await write("Field Notes · Local test agent · " + (edit ? "Edits enabled" : "Read only") + "\n");
       await write("Use test data. Closing the process discards this workspace.\n");
       if (!edit) await write("For local saves, start a new session with npm run dev -- --edit.\n");
-      return write("/tools lists tools, /help shows example calls and /quit ends the session.\n\n");
+      return write("Use /tools, /schema get, /help or /quit.\n\n");
     }
     if (last === "tools/list") {
-      for (const tool of result.tools) await write(tool.name + "  " + tool.description + "\n");
+      for (const tool of result.tools) {
+        listed.set(tool.name, tool);
+        await write(tool.name + "  " + tool.description + "\n");
+      }
       if (result.nextCursor) await write("Next page with /tools " + result.nextCursor + "\n");
       return write("\n");
     }
