@@ -74,9 +74,14 @@ export interface ConsumerRouteDeps {
   audit: AuditRedelivery;
 }
 
-type ConsumerRow = { id: string; orgid: string; app: string; name: string; filter: string; ack_floor: number; max_attempts: number; lease_ms: number; created_at: number };
-type PendingRow = { seq: number; subject: string | null; attempts: number; leased_until: number; lease_id: string | null; acked_at: number | null };
-type Candidate = { seq: number; id: string; subject: string | null; envelope: string };
+type ConsumerRow = {
+  id: string; orgid: string; app: string; name: string; filter: string; ack_floor: number;
+  max_attempts: number; lease_ms: number; created_at: number; position_token: string; claim_time: number;
+};
+type Candidate = {
+  seq: number; type: string; subject: string | null;
+  attempts: number | null; leased_until: number | null; acked_at: number | null;
+};
 
 /** SQL matching `type` against subscription filters, and its parameters. Empty for `com.admetos.*`. */
 export function filterSql(filters: readonly string[]): { sql: string; params: (string | number)[] } {
@@ -104,34 +109,37 @@ function randomHex(bytes: number): string {
   return [...crypto.getRandomValues(new Uint8Array(bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function scan(db: D1Database, c: ConsumerRow, after: number): Promise<{ seq: number; id: string; subject: string | null; envelope: string }[]> {
+/** Only the candidate metadata crosses the D1 boundary. A single snapshot
+ * covers the active leases, earlier put-backs and the next log window.
+ * A pull rechecks the position and the floor before writing its decision. */
+async function candidates(db: D1Database, c: ConsumerRow, now: number) {
   const f = filterSql([c.filter]);
-  const { results } = await db
-    .prepare(`SELECT seq, id, subject, envelope FROM events WHERE orgid = ? AND seq > ?${f.sql} ORDER BY seq LIMIT ?`)
-    .bind(c.orgid, after, ...f.params, SCAN)
-    .all<{ seq: number; id: string; subject: string | null; envelope: string }>();
-  return results;
-}
-
-/** Pending rows above the floor, and dead letters put back below it (the only unacknowledged rows there can be). */
-async function pendingOf(db: D1Database, c: ConsumerRow): Promise<Map<number, PendingRow>> {
-  const { results } = await db
-    .prepare("SELECT seq, subject, attempts, leased_until, lease_id, acked_at FROM consumer_pending WHERE consumer_id = ? AND (seq > ? OR acked_at IS NULL)")
-    .bind(c.id, c.ack_floor)
-    .all<PendingRow>();
-  return new Map(results.map((r) => [r.seq, r]));
-}
-
-/** Dead letters put back whose events lie below the floor, in log order: they come before everything above it. */
-async function putBack(db: D1Database, c: ConsumerRow): Promise<Candidate[]> {
-  const { results } = await db
-    .prepare(
-      `SELECT e.seq, e.id, e.subject, e.envelope FROM consumer_pending p JOIN events e ON e.seq = p.seq AND e.orgid = ?
-       WHERE p.consumer_id = ? AND p.seq <= ? AND p.acked_at IS NULL ORDER BY p.seq LIMIT ?`,
-    )
-    .bind(c.orgid, c.id, c.ack_floor, SCAN)
-    .all<Candidate>();
-  return results;
+  const [active, back, next] = await db.batch<Candidate>([
+    db
+      .prepare(
+        `SELECT subject FROM consumer_pending
+         WHERE consumer_id = ? AND acked_at IS NULL AND leased_until > 0 AND leased_until > ? LIMIT ?`,
+      )
+      .bind(c.id, now, MAX_UNACKED),
+    db
+      .prepare(
+        `SELECT e.seq, e.type, e.subject, p.attempts, p.leased_until, p.acked_at
+         FROM consumer_pending p JOIN events e ON e.seq = p.seq AND e.orgid = ?
+         WHERE p.consumer_id = ? AND p.seq <= ? AND p.acked_at IS NULL ORDER BY p.seq LIMIT ?`,
+      )
+      .bind(c.orgid, c.id, c.ack_floor, SCAN + 1),
+    db
+      .prepare(
+        `SELECT e.seq, e.type, e.subject, p.attempts, p.leased_until, p.acked_at
+         FROM (SELECT seq, type, subject FROM events WHERE orgid = ? AND seq > ?${f.sql} ORDER BY seq LIMIT ?) e
+         LEFT JOIN consumer_pending p ON p.consumer_id = ? AND p.seq = e.seq ORDER BY e.seq`,
+      )
+      .bind(c.orgid, c.ack_floor, ...f.params, SCAN, c.id),
+  ]);
+  // An older put-back outside the window could block any later subject.
+  // Never jump over the unexamined suffix to a newer event.
+  const page = back!.results.length > SCAN ? back!.results.slice(0, SCAN) : [...back!.results, ...next!.results];
+  return { active: active!.results, page };
 }
 
 /** Forget settled rows at or below the floor (a dead letter put back and then acknowledged or dead again). */
@@ -143,19 +151,28 @@ function forgetSettled(db: D1Database, c: ConsumerRow): D1PreparedStatement {
 
 /** Move the floor over every acknowledged event at its head, and forget the pending rows under it. */
 export async function advanceFloor(db: D1Database, c: ConsumerRow): Promise<number> {
-  const pending = await pendingOf(db, c);
+  const f = filterSql([c.filter]);
+  const { results } = await db
+    .prepare(
+      `SELECT e.seq, p.acked_at
+       FROM (SELECT seq FROM events WHERE orgid = ? AND seq > ?${f.sql} ORDER BY seq LIMIT ?) e
+       LEFT JOIN consumer_pending p ON p.consumer_id = ? AND p.seq = e.seq ORDER BY e.seq`,
+    )
+    .bind(c.orgid, c.ack_floor, ...f.params, SCAN, c.id)
+    .all<{ seq: number; acked_at: number | null }>();
   let floor = c.ack_floor;
-  for (const ev of await scan(db, c, c.ack_floor)) {
-    if (pending.get(ev.seq)?.acked_at == null) break;
-    floor = ev.seq;
+  for (const row of results) {
+    if (row.acked_at == null) break;
+    floor = row.seq;
   }
-  if (floor > c.ack_floor) {
-    await db.batch([
+  // Only replay can reopen a settled event. If replay raced this read, the
+  // now-unacknowledged row stays below the floor and is scanned first.
+  await db.batch([
+    ...(floor > c.ack_floor ? [
       db.prepare("UPDATE consumers SET ack_floor = ? WHERE id = ? AND ack_floor < ?").bind(floor, c.id, floor),
-      // Unacknowledged rows under the floor are dead letters put back: they stay until settled.
-      db.prepare("DELETE FROM consumer_pending WHERE consumer_id = ? AND seq <= ? AND acked_at IS NOT NULL").bind(c.id, floor),
-    ]);
-  }
+    ] : []),
+    forgetSettled(db, c),
+  ]);
   return floor;
 }
 
@@ -172,102 +189,120 @@ export interface Pulled {
  * whose lease lapsed after its last attempt is dead-lettered here. Dead
  * letters put back below the floor come first, in log order.
  */
-export async function pull(db: D1Database, c: ConsumerRow, max: number, leaseMs: number, now: number): Promise<{ events: Pulled[]; deadLettered: number; full: boolean }> {
-  const pending = await pendingOf(db, c);
-  // Out means leased or waiting out a nack. A lapsed lease is not out: it is handed out again. Nor is a
-  // dead letter put back and not yet handed out: counting either could leave the consumer full for good.
-  let out = 0;
-  const blocked = new Set<string>();
-  for (const p of pending.values()) {
-    if (p.acked_at !== null || p.leased_until <= now) continue;
-    out++;
-    if (p.subject !== null) blocked.add(p.subject);
-  }
-  if (out >= MAX_UNACKED) return { events: [], deadLettered: 0, full: true };
-
-  const picks: { seq: number; id: string; subject: string | null; envelope: string; attempt: number; lease: string }[] = [];
-  const dead: { seq: number; id: string; attempts: number }[] = [];
-  // Events only other apps may receive (EVENT_RECEIVERS) are acknowledged here unseen, so the floor moves past them.
-  const unseen: { seq: number; id: string; subject: string | null }[] = [];
-  const room = Math.min(max, MAX_UNACKED - out);
-  for (const ev of [...(await putBack(db, c)), ...(await scan(db, c, c.ack_floor))]) {
+export async function pull(
+  db: D1Database, c: ConsumerRow, max: number, leaseMs: number, now: number,
+): Promise<{ events: Pulled[]; deadLettered: number; full: boolean; contended?: boolean }> {
+  now = Math.max(now, c.claim_time);
+  const { active, page } = await candidates(db, c, now);
+  // Leases and delayed nacks consume room. Expired leases and queued
+  // put-backs must be eligible even when there are a thousand of them.
+  if (active.length >= MAX_UNACKED) return { events: [], deadLettered: 0, full: true };
+  const blocked = new Set(active.map(r => r.subject));
+  const room = Math.min(max, MAX_UNACKED - active.length);
+  const picks: [number, string][] = [];
+  const dead: number[] = [];
+  const unseen: number[] = [];
+  for (const ev of page) {
     if (picks.length >= room) break;
-    const p = pending.get(ev.seq);
-    if (p && p.acked_at !== null) continue;
-    if (!mayReceiveEvent(c.app, (JSON.parse(ev.envelope) as { type: string }).type)) {
-      unseen.push(ev);
+    if (ev.acked_at !== null) continue;
+    if (!mayReceiveEvent(c.app, ev.type)) {
+      unseen.push(ev.seq);
       continue;
     }
-    if (p && p.leased_until > now) {
-      if (ev.subject !== null) blocked.add(ev.subject);
+    if ((ev.leased_until ?? 0) > now || (ev.subject !== null && blocked.has(ev.subject))) continue;
+    if ((ev.attempts ?? 0) >= c.max_attempts) {
+      dead.push(ev.seq);
       continue;
     }
-    if (ev.subject !== null && blocked.has(ev.subject)) continue;
-    if (p && p.attempts >= c.max_attempts) {
-      dead.push({ seq: ev.seq, id: ev.id, attempts: p.attempts });
-      continue;
-    }
-    picks.push({ ...ev, attempt: (p?.attempts ?? 0) + 1, lease: randomHex(8) });
+    picks.push([ev.seq, randomHex(8)]);
     if (ev.subject !== null) blocked.add(ev.subject);
   }
 
+  // An acknowledgement can commit even if the subsequent floor move is
+  // interrupted. A later pull must be able to clear a settled head.
+  const repair = page.find(row => row.seq > c.ack_floor)?.acked_at != null;
+  if (!picks.length && !dead.length && !unseen.length) {
+    if (repair) await advanceFloor(db, c);
+    return { events: [], deadLettered: 0, full: false };
+  }
+
+  // D1 executes a batch in one transaction. Only the winner of this
+  // compare-and-set can apply *any* part of its snapshot. An extension,
+  // acknowledgement, requeue or competing pull invalidates the whole plan,
+  // including the room estimate and which subjects were free.
+  const token = randomHex(16);
+  const writes = [
+    db.prepare("UPDATE consumers SET position_token = ?, claim_time = ? WHERE id = ? AND position_token = ? AND ack_floor = ?")
+      .bind(token, now, c.id, c.position_token, c.ack_floor),
+  ];
   if (dead.length) {
-    await db.batch(
-      dead.flatMap((d) => [
-        db
-          .prepare("UPDATE consumer_pending SET acked_at = ?, dead_lettered_at = ?, lease_id = NULL WHERE consumer_id = ? AND seq = ? AND acked_at IS NULL")
-          .bind(now, now, c.id, d.seq),
-        db
-          .prepare(
-            `INSERT INTO dead_letters (orgid, subscription_id, event_id, attempts, status, error, failed_at)
-             VALUES (?, ?, ?, ?, NULL, ?, ?)
-             ON CONFLICT (orgid, subscription_id, event_id) DO UPDATE SET attempts = excluded.attempts, error = excluded.error, failed_at = excluded.failed_at,
-               redelivered_at = NULL`,
-          )
-          .bind(c.orgid, c.id, d.id, d.attempts, `not acknowledged after ${d.attempts} attempts`, now),
-      ]),
+    const set = JSON.stringify(dead);
+    writes.push(
+      db
+        .prepare(
+          `INSERT INTO dead_letters (orgid, subscription_id, event_id, attempts, status, error, failed_at)
+           SELECT c.orgid, c.id, p.event_id, p.attempts, NULL, 'not acknowledged after ' || p.attempts || ' attempts', ?
+           FROM consumers c JOIN consumer_pending p ON p.consumer_id = c.id
+           WHERE c.id = ? AND c.position_token = ? AND p.seq IN (SELECT value FROM json_each(?))
+           ON CONFLICT (orgid, subscription_id, event_id) DO UPDATE SET
+             attempts = excluded.attempts, error = excluded.error, failed_at = excluded.failed_at, redelivered_at = NULL`,
+        )
+        .bind(now, c.id, token, set),
+      db
+        .prepare(
+          `UPDATE consumer_pending SET acked_at = ?1, dead_lettered_at = ?1, lease_id = NULL
+           WHERE consumer_id = ?2 AND EXISTS (SELECT 1 FROM consumers WHERE id = ?2 AND position_token = ?3)
+             AND seq IN (SELECT value FROM json_each(?4))`,
+        )
+        .bind(now, c.id, token, set),
     );
   }
-
   if (unseen.length) {
-    await db.batch(
-      unseen.map((u) =>
-        db
-          .prepare(
-            `INSERT INTO consumer_pending (consumer_id, seq, event_id, subject, attempts, leased_until, lease_id, acked_at)
-             VALUES (?, ?, ?, ?, 0, 0, NULL, ?)
-             ON CONFLICT (consumer_id, seq) DO UPDATE SET acked_at = excluded.acked_at, lease_id = NULL WHERE consumer_pending.acked_at IS NULL`,
-          )
-          .bind(c.id, u.seq, u.id, u.subject, now),
-      ),
-    );
+    writes.push(db
+      .prepare(
+        `INSERT INTO consumer_pending (consumer_id, seq, event_id, subject, attempts, leased_until, lease_id, acked_at)
+         SELECT c.id, e.seq, e.id, e.subject, 0, 0, NULL, ?
+         FROM consumers c JOIN events e ON e.orgid = c.orgid
+         WHERE c.id = ? AND c.position_token = ? AND e.seq IN (SELECT value FROM json_each(?))
+         ON CONFLICT (consumer_id, seq) DO UPDATE SET acked_at = excluded.acked_at, lease_id = NULL`,
+      )
+      .bind(now, c.id, token, JSON.stringify(unseen)));
   }
-
-  let granted: typeof picks = [];
   if (picks.length) {
-    // Conditional on the row being free, so two pulls racing for one event hand it out once.
-    const res = await db.batch(
-      picks.map((p) =>
-        db
-          .prepare(
-            `INSERT INTO consumer_pending (consumer_id, seq, event_id, subject, attempts, leased_until, lease_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT (consumer_id, seq) DO UPDATE SET attempts = excluded.attempts, leased_until = excluded.leased_until, lease_id = excluded.lease_id
-             WHERE consumer_pending.acked_at IS NULL AND consumer_pending.leased_until <= ?`,
-          )
-          .bind(c.id, p.seq, p.id, p.subject, p.attempt, now + leaseMs, p.lease, now),
-      ),
+    // Keep the small choice set on the outside of the join. SQLite can
+    // otherwise loop over the entire org once for each grant.
+    const choices = `FROM consumers c CROSS JOIN json_each(?) choice
+                     CROSS JOIN events e ON e.seq = json_extract(choice.value, '$[0]') AND e.orgid = c.orgid`;
+    const guard = "WHERE c.id = ? AND c.position_token = ?";
+    const params = [JSON.stringify(picks), c.id, token];
+    writes.push(
+      db
+        .prepare(
+          `INSERT INTO consumer_pending (consumer_id, seq, event_id, subject, attempts, leased_until, lease_id)
+           SELECT c.id, e.seq, e.id, e.subject, 1, ?, json_extract(choice.value, '$[1]')
+           ${choices} ${guard}
+           ON CONFLICT (consumer_id, seq) DO UPDATE SET
+             attempts = consumer_pending.attempts + 1, leased_until = excluded.leased_until, lease_id = excluded.lease_id`,
+        )
+        .bind(now + leaseMs, ...params),
     );
-    granted = picks.filter((_, i) => (res[i]?.meta.changes ?? 0) > 0);
+    const grants = {
+      sql: `${choices}
+            CROSS JOIN consumer_pending p ON p.consumer_id = c.id AND p.seq = e.seq
+              AND p.lease_id = json_extract(choice.value, '$[1]') ${guard}`,
+      params,
+    };
+    writes.push(
+      notePullReceipts(db, grants, now),
+      db.prepare(`SELECT e.seq, p.lease_id, p.attempts, e.envelope ${grants.sql} ORDER BY e.seq`).bind(...grants.params),
+    );
   }
-  if (dead.length || unseen.length) {
-    await advanceFloor(db, c);
-    await forgetSettled(db, c).run();
-  }
-  const events = granted.map((p) => ({ id: `${p.seq}.${p.lease}`, attempt: p.attempt, event: JSON.parse(p.envelope) as EventEnvelope }));
-  // The app was handed these: the receipts unlinked follow-ups are checked against (receipts.ts).
-  const receipts = notePullReceipts(db, c.orgid, c.app, events.map((p) => p.event), now);
-  if (receipts.length) await db.batch(receipts);
+  const result = await db.batch<{ seq: number; lease_id: string; attempts: number; envelope: string }>(writes);
+  if (!result[0]?.meta.changes) return { events: [], deadLettered: 0, full: false, contended: true };
+  if (dead.length || unseen.length || repair) await advanceFloor(db, c);
+  const events = picks.length ? result[result.length - 1]!.results.map(p => ({
+    id: `${p.seq}.${p.lease_id}`, attempt: p.attempts, event: JSON.parse(p.envelope) as EventEnvelope,
+  })) : [];
   return { events, deadLettered: dead.length, full: false };
 }
 
@@ -279,21 +314,22 @@ export async function pull(db: D1Database, c: ConsumerRow, max: number, leaseMs:
  * pending row again with fresh attempts (only if it is still dead-lettered),
  * writes the audit row (`audit`, given the candidate seqs) and reads back the
  * seqs this batch marked. A dead letter already put back is not marked again,
- * so a repeated request changes nothing. Returns the marked seqs in log order.
+ * so a repeated request changes nothing. Returns the marked seqs in log order
+ * or null if another operation changed this position during selection.
  */
 export async function redeliverDeadLetters(
   db: D1Database,
   c: ConsumerRow,
   which: number | null,
   now: number,
-  audit: (among: number[]) => D1PreparedStatement,
-): Promise<number[]> {
+  audit: (among: number[], token: string) => D1PreparedStatement,
+): Promise<number[] | null> {
   let sql = `SELECT d.seq FROM dead_letters d JOIN events e ON e.orgid = d.orgid AND e.id = d.event_id
              WHERE d.orgid = ? AND d.subscription_id = ? AND d.redelivered_at IS NULL`;
   const params: (string | number | null)[] = [c.orgid, c.id];
   if (which !== null) {
     const target = await db
-      .prepare("SELECT e.seq, e.subject FROM dead_letters d JOIN events e ON e.orgid = d.orgid AND e.id = d.event_id WHERE d.orgid = ? AND d.subscription_id = ? AND d.seq = ?")
+      .prepare("SELECT e.seq, e.subject FROM dead_letters d JOIN events e ON e.orgid = d.orgid AND e.id = d.event_id WHERE d.orgid = ? AND d.subscription_id = ? AND d.seq = ? AND d.redelivered_at IS NULL")
       .bind(c.orgid, c.id, which)
       .first<{ seq: number; subject: string | null }>();
     if (!target) return [];
@@ -305,38 +341,42 @@ export async function redeliverDeadLetters(
   const { results } = await db.prepare(sql).bind(...params).all<{ seq: number }>();
   if (!results.length) return [];
   const among = results.map((r) => r.seq);
+  // Match the exact snapshot that determined the per-subject prefix. The
+  // timestamp is evidence for the operator. Two requests can share a clock
+  // tick, so it cannot identify which request actually marked these rows.
   const set = JSON.stringify(among);
+  const token = randomHex(16);
+  const eligible = `d.orgid = ? AND d.subscription_id = ? AND d.redelivered_at IS NULL
+    AND d.seq IN (SELECT value FROM json_each(?))
+    AND EXISTS (SELECT 1 FROM consumers WHERE id = d.subscription_id AND position_token = ?)`;
+  const match = [c.orgid, c.id, set, token];
   const out = await db.batch<{ seq: number }>([
-    db
-      .prepare(
-        `UPDATE dead_letters SET redelivered_at = ? WHERE orgid = ? AND subscription_id = ? AND redelivered_at IS NULL
-           AND seq IN (SELECT value FROM json_each(?))`,
-      )
-      .bind(now, c.orgid, c.id, set),
+    db.prepare("UPDATE consumers SET position_token = ? WHERE id = ? AND position_token = ?")
+      .bind(token, c.id, c.position_token),
+    db.prepare(
+      `SELECT d.seq FROM dead_letters d JOIN events e ON e.orgid = d.orgid AND e.id = d.event_id
+       WHERE ${eligible} ORDER BY e.seq`,
+    ).bind(...match),
+    audit(among, token),
     db
       .prepare(
         `INSERT INTO consumer_pending (consumer_id, seq, event_id, subject, attempts, leased_until, lease_id, redelivered_at)
-         SELECT ?1, e.seq, e.id, e.subject, 0, 0, NULL, ?2
+         SELECT d.subscription_id, e.seq, e.id, e.subject, 0, 0, NULL, ?
          FROM dead_letters d JOIN events e ON e.orgid = d.orgid AND e.id = d.event_id
-         WHERE d.orgid = ?3 AND d.subscription_id = ?1 AND d.redelivered_at = ?2 AND d.seq IN (SELECT value FROM json_each(?4))
+         WHERE ${eligible}
          ON CONFLICT (consumer_id, seq) DO UPDATE SET
            acked_at = NULL, dead_lettered_at = NULL, attempts = 0, leased_until = 0, lease_id = NULL, redelivered_at = excluded.redelivered_at
          WHERE consumer_pending.dead_lettered_at IS NOT NULL`,
       )
-      .bind(c.id, now, c.orgid, set),
-    audit(among),
-    db
-      .prepare(
-        `SELECT d.seq FROM dead_letters d JOIN events e ON e.orgid = d.orgid AND e.id = d.event_id
-         WHERE d.orgid = ? AND d.subscription_id = ? AND d.redelivered_at = ? AND d.seq IN (SELECT value FROM json_each(?)) ORDER BY e.seq`,
-      )
-      .bind(c.orgid, c.id, now, set),
+      .bind(now, ...match),
+    db.prepare(`UPDATE dead_letters AS d SET redelivered_at = ? WHERE ${eligible}`).bind(now, ...match),
   ]);
-  return (out[3]?.results ?? []).map((r) => r.seq);
+  return out[0]?.meta.changes ? out[1]!.results.map(r => r.seq) : null;
 }
 
 /** How far behind the consumer is: the lag signal a worker (or an autoscaler) reads. */
 export async function lagOf(db: D1Database, c: ConsumerRow, now: number) {
+  now = Math.max(now, c.claim_time);
   const f = filterSql([c.filter]);
   const [count, pending, oldest, dead, back] = await db.batch<Record<string, number | null>>([
     db
@@ -427,6 +467,8 @@ export function consumerRoutes(app: Hono<Env>, d: ConsumerRouteDeps): void {
       name: name.data,
       filter: body.data.filter,
       ack_floor: head,
+      position_token: "",
+      claim_time: 0,
       max_attempts: body.data.maxAttempts,
       lease_ms: body.data.leaseSeconds * 1000,
       created_at: clock(),
@@ -490,40 +532,52 @@ export function consumerRoutes(app: Hono<Env>, d: ConsumerRouteDeps): void {
     if (!body.success) return c.json({ error: "body must be {ids: [1..100]}", issues: body.error.issues }, 400);
     const now = clock();
     const data = body.data as { ids: string[]; delaySeconds?: number; leaseSeconds?: number };
-    const stmts = data.ids.map((h) => {
-      const [seq, lease] = h.split(".") as [string, string];
-      if (kind === "ack") {
-        return db
-          .prepare("UPDATE consumer_pending SET acked_at = ?, lease_id = NULL WHERE consumer_id = ? AND seq = ? AND lease_id = ? AND acked_at IS NULL")
-          .bind(now, row.id, Number(seq), lease);
-      }
-      // A nack gives the lease up and holds the event (and so its subject) until the delay passes.
-      if (kind === "nack") {
-        return db
-          .prepare("UPDATE consumer_pending SET leased_until = ?, lease_id = NULL WHERE consumer_id = ? AND seq = ? AND lease_id = ? AND acked_at IS NULL")
-          .bind(now + (data.delaySeconds ?? 0) * 1000, row.id, Number(seq), lease);
-      }
-      return db
-        .prepare("UPDATE consumer_pending SET leased_until = ? WHERE consumer_id = ? AND seq = ? AND lease_id = ? AND acked_at IS NULL")
-        .bind(now + (data.leaseSeconds ?? row.lease_ms / 1000) * 1000, row.id, Number(seq), lease);
+    // Match and update in one D1 transaction. Looking up each supplied
+    // (sequence, lease) pair avoids scanning every outstanding put-back.
+    const pairs = data.ids.map(h => {
+      const [seq, lease] = h.split(".");
+      return [Number(seq), lease] as const;
     });
-    const res = await db.batch(stmts);
-    const done = data.ids.filter((_, i) => (res[i]?.meta.changes ?? 0) > 0);
-    // A handle that changed nothing is stale: already acknowledged, or its lease went to another pull.
-    const stale = data.ids.filter((_, i) => (res[i]?.meta.changes ?? 0) === 0);
-    if (kind === "ack" && done.length) {
-      // A dead letter put back and now acknowledged is settled: it leaves the dead-letter list.
-      await db.batch([
-        db
-          .prepare(
-            `DELETE FROM dead_letters WHERE orgid = ? AND subscription_id = ? AND event_id IN
-               (SELECT event_id FROM consumer_pending WHERE consumer_id = ? AND acked_at IS NOT NULL AND dead_lettered_at IS NULL AND redelivered_at IS NOT NULL)`,
-          )
-          .bind(row.orgid, row.id, row.id),
-        forgetSettled(db, row),
-      ]);
-      await advanceFloor(db, row);
+    const values = JSON.stringify(pairs);
+    // An expired handle can still settle an unreassigned event. Only a
+    // live lease can consume room again by extension or a delayed nack.
+    // Compare to the last *committed* claim in SQL too. An earlier request
+    // may have waited while another worker reused the room or the subject.
+    const live = kind === "ack" ? "" :
+      " AND p.leased_until > max(?, (SELECT claim_time FROM consumers WHERE id = p.consumer_id))";
+    const match = kind === "ack" ? [values, row.id] : [values, row.id, now];
+    const matches = `FROM json_each(?) h CROSS JOIN consumer_pending p
+                     ON p.consumer_id = ? AND p.seq = json_extract(h.value, '$[0]')
+                       AND p.lease_id = json_extract(h.value, '$[1]') AND p.acked_at IS NULL${live}`;
+    const until = "leased_until = max(?, (SELECT claim_time FROM consumers WHERE id = consumer_id)) + ?";
+    const action = kind === "ack" ? "acked_at = ?, lease_id = NULL" :
+      kind === "nack" ? until + ", lease_id = NULL" : until;
+    const at = kind === "ack" ? [now] : [now, kind === "nack" ? (data.delaySeconds ?? 0) * 1000 :
+      data.leaseSeconds === undefined ? row.lease_ms : data.leaseSeconds * 1000];
+    const [result] = await db.batch<{ seq: number; lease_id: string }>([
+      db.prepare(`SELECT p.seq, p.lease_id ${matches}`).bind(...match),
+      db.prepare(`UPDATE consumers SET position_token = ? WHERE id = ? AND EXISTS (SELECT 1 ${matches})`)
+        .bind(randomHex(16), row.id, ...match),
+      ...(kind === "ack" ? [
+        // Only this acknowledgement can retire a redelivery. Never clear
+        // its pending row in a different transaction before this deletion.
+        db.prepare(
+          `DELETE FROM dead_letters WHERE orgid = ? AND subscription_id = ?
+           AND event_id IN (SELECT p.event_id ${matches} WHERE p.redelivered_at IS NOT NULL)`,
+        ).bind(row.orgid, row.id, ...match),
+      ] : []),
+      db.prepare(`UPDATE consumer_pending SET ${action} WHERE rowid IN (SELECT p.rowid ${matches})`)
+        .bind(...at, ...match),
+      ...(kind === "ack" ? [forgetSettled(db, row)] : []),
+    ]);
+    const accepted = new Set(result!.results.map(r => `${r.seq}.${r.lease_id}`));
+    const done: string[] = [], stale: string[] = [];
+    for (const [i, [seq, lease]] of pairs.entries()) {
+      const key = `${seq}.${lease}`;
+      (accepted.has(key) ? done : stale).push(data.ids[i]!);
+      if (kind !== "extend") accepted.delete(key);
     }
+    if (kind === "ack" && done.length) await advanceFloor(db, row);
     return c.json({ [kind === "ack" ? "acked" : kind === "nack" ? "nacked" : "extended"]: done, stale });
   };
   app.post("/v1/consumers/:name/ack", d.requires("events:subscribe"), d.consuming, settle("ack"));
@@ -564,7 +618,9 @@ export function consumerRoutes(app: Hono<Env>, d: ConsumerRouteDeps): void {
     if (!grantCovers(grant, row.filter)) return d.notGranted(c, row.app, row.filter, grant);
     const claims = c.get("claims");
     const now = clock();
-    const marked = await redeliverDeadLetters(db, row, which, now, (among) => d.audit(db, claims, { kind: "consumer", id: row.id }, { markedAt: now, among }, now));
+    const marked = await redeliverDeadLetters(db, row, which, now, (among, positionToken) =>
+      d.audit(db, claims, { kind: "consumer", id: row.id }, { positionToken, among }, now));
+    if (marked === null) return c.json({ error: "consumer changed, read the dead letters again" }, 409);
     return c.json({ redelivered: marked.map((seq) => `dl_${seq}`) }, 202);
   };
   app.post("/v1/consumers/:name/redeliver", d.requires("events:subscribe"), d.managing, (c) => redeliver(c, null));
