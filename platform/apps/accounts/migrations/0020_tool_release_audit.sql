@@ -54,8 +54,8 @@ begin
     where "appId" = new."appId" and "status" = 'active'
     on conflict ("releaseId", "pin") do nothing;
 
-  insert into "toolReleaseGroup" ("releaseId", "pin", "members")
-    select new."id", (select "tools" from "appInstallation" where rowid = "pinId"), "addresses"
+  insert into "toolReleaseGroup" ("releaseId", "members")
+    select new."id", "addresses"
     from (
       select "pinId", json_group_array(json_array("organizationId", "id")) as "addresses"
       from (
@@ -69,6 +69,11 @@ begin
     );
 
   delete from "toolReleasePin" where "releaseId" = new."id";
+
+  -- Reuse the transient pages before copying one original per group.
+  update "toolReleaseGroup" set "pin" = (
+    select "tools" from "appInstallation" where "id" = json_extract("members", '$[0][1]')
+  ) where "releaseId" = new."id";
 
   delete from "toolRelease" where "id" = new."id"
     and not exists (select 1 from "toolReleaseGroup" where "releaseId" = new."id");
