@@ -1,14 +1,17 @@
 // Test-only identity and storage. Never import this module into the deployed server.
-import { mockIssuer, orgClaim, TEST_AGENT, TEST_ORG, formatResults, runConformance, recordingBus, checkDelivery, type FakePlatform } from "@admetos/conformance";
+import { orgClaim, TEST_AGENT, TEST_ORG, formatResults, runConformance, recordingBus, checkDelivery, type FakePlatform } from "@admetos/conformance";
 import { ACCOUNTS_EVENT_TYPES, RecordReceipt, accountsUrn, formatUrn, parseUrn } from "@admetos/contracts";
 import { createEvent } from "@admetos/sdk/events";
 import { appAudience } from "@admetos/sdk/auth";
 import { memoryStore } from "@admetos/sdk/storage";
 import { notes, webhook } from "./contract.js";
 import { createPublisher, createService, enrollMember, registry } from "./server.js";
+import { localWebsite } from "./local-web.js";
 
-const issuer = await mockIssuer();
 const store = memoryStore();
+const browser = await localWebsite(store);
+const issuer = browser.fixture.authority;
+const sessions = new Map<string, string>();
 const secret = (org: string, type: string) => "offline-only." + org + "." + type;
 const accountsId = "ins_conformance_" + notes.manifest.id.replace(/[^A-Za-z0-9]/g, "_");
 function install(orgId: string) {
@@ -106,7 +109,6 @@ const suite = await runConformance({
   notApplicable: {
     CLIENT_PROFILE_RULES: "People and agents connect at the workspace gateway. This endpoint is a downstream app.",
     REACTION_RULES: "Access events update local permissions only. This app emits events only for saved notes.",
-    "logout.backchannel-accepted": "The sample serves bearer calls only and has no session or logout endpoint.",
   },
   publish: async (platform) => {
     const host = fresh();
@@ -134,6 +136,8 @@ const suite = await runConformance({
       store.transaction((tx) => {
         if (!enrollMember(tx, { orgId: org, userId, role }, name)) throw new Error("Enrollment failed");
       });
+      const cookie = await browser.signIn({ subject: userId, sessionId: crypto.randomUUID(), org: orgClaim(org, role) });
+      sessions.set(JSON.stringify([org, userId]), cookie);
       const bearer = await issuer.accessToken({ audience, scope, sub: userId, org: orgClaim(org, role) });
       const work = { ...args, requestId: crypto.randomUUID(), urn: formatUrn(notes.manifest.id, "note", crypto.randomUUID()) };
       RecordReceipt.parse((await request(bearer, "tools/call", { name: "save", arguments: work }))?.structuredContent);
@@ -145,7 +149,16 @@ const suite = await runConformance({
     }).length,
   },
   teams: async (org, user) => lookup(org, user)?.teams ?? null,
-  sessionLive: async (org, user) => lookup(org, user) !== null,
+  async sessionLive(org, user) {
+    const cookie = sessions.get(JSON.stringify([org, user]));
+    return !!cookie && (await (await browser.page(cookie)).text()).includes('action="/sign-out"');
+  },
+  async receiveLogout(logout_token) {
+    const response = await browser.site.fetch(new Request(notes.manifest.auth.backchannelLogoutUri!, {
+      method: "POST", body: new URLSearchParams({ logout_token }),
+    }));
+    return response.status;
+  },
   seedAgent: async (org, a) => { store.transaction((tx) => registry.admitAgent(tx, org, a.id)); },
   snapshot: async () => {
     const entries = store.snapshotForTests();

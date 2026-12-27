@@ -167,7 +167,8 @@ function world(opts: { noObserve?: boolean; conditional?: boolean; metadata?: bo
     waitpoints,
     approvals,
     newHandle: () => `apr_${String(++handles).padStart(26, "0")}`,
-    timeouts: { accounts: 1000, list: 200, call: 500 },
+    // Match the gateway fixture's full discovery budget, including cold stream setup.
+    timeouts: { accounts: 1000, list: 1500, call: 500 },
     sessionCacheMs: 0,
     listCacheMs: 0,
     now: () => clock,

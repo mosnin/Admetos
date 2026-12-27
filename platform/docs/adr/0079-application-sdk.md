@@ -1,6 +1,6 @@
 # 0079 Application SDK, ordered records and stable placement
 
-**Proposed on 26 December 2026.** Amended 27 December. Design [v1.7](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
+**Proposed on 26 December 2026.** Amended 27 December. Design [v1.8](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
 
 ## Context
 
@@ -42,6 +42,8 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 25. **Return to fewer writers without reusing identities.** Recover [actual siblings](../sdk/v1/contraction.md) from both retired and live files. Price each possible join by its destination bytes under explicit step ceilings. Preserve two matching retirement decisions. Use a fresh root and require the full current authority image to agree before reopening service.
 
 26. **Separate product records from authority.** Provide an optional [canonical stream](../sdk/v1/portability.md) with closed kind inventory, current values, deletion markers and a detached description. Require a fresh destination and a new grant. Reconstruct exactly one decision before admission. Keep private receipts, approvals and events at their source.
+
+27. **End browser access by exact sign-in.** Use an optional [web session](../sdk/v1/web.md) with an independent browser handle and one private end marker for the issuer, client, person and Accounts session within the app. Verify the live product grant at use. Bound the lifetime even when best-effort logout never arrives. Keep agent identities, permissions and browser credentials separate.
 
 ## Alternatives considered
 

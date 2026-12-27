@@ -125,14 +125,18 @@ JS
 node --input-type=module - "$guide" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-for (const [name, count] of [["quickstart", 7], ["mcp", 1], ["discovery", 3], ["shared", 6], ["portability", 3], ["approvals", 4], ["geometry", 5], ["history", 2], ["fleet", 3], ["operations", 2], ["owners", 3], ["contraction", 3], ["ranges", 6]]) {
+for (const [name, count] of [["quickstart", 7], ["web", 3], ["mcp", 1], ["discovery", 3], ["shared", 6], ["portability", 3], ["approvals", 4], ["geometry", 5], ["history", 2], ["fleet", 3], ["operations", 2], ["owners", 3], ["contraction", 3], ["ranges", 6]]) {
   const doc = readFileSync(process.argv[2] + "/" + name + ".md", "utf8");
   const examples = [...doc.matchAll(/^```ts\n([\s\S]*?)^```$/gm)];
   assert(examples.length >= count, "Missing examples in " + name);
-  writeFileSync("src/" + name + ".ts", examples.map(m => m[1]).join("\n"), { flag: "wx" });
+  const destination = name === "web" ? "web-guide" : name;
+  writeFileSync("src/" + destination + ".ts", examples.map(m => m[1]).join("\n"), { flag: "wx" });
 }
 JS
 npx --no-install tsc -p .
+node dist/web-guide.js
+node "$guide/../../../scripts/sdk-web-flow.mjs" "$work/field-notes" > "$work/web-flow.json"
+cmp "$work/web-flow.json" "$guide/evidence/web-flow.json"
 node dist/geometry.js
 node dist/history.js
 node dist/fleet.js
@@ -163,5 +167,6 @@ npm run test:ranges
 npm run demo:agent
 npm run demo:graph
 npm run demo:worker
+npm run demo:web
 node "$guide/../../../scripts/sdk-local.mjs" "$work/offline-notes"
 echo "consumer smoke passed"

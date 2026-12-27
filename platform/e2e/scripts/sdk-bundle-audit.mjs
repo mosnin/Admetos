@@ -18,6 +18,7 @@ const samples = {
   server: 'export * from "./dist/server.js";',
   client: 'export * from "./dist/client.js"; export {connectGateway} from "@admetos/sdk/gateway";',
   agent: 'export * from "./dist/agent.js";',
+  web: 'export * from "./dist/web.js";',
 };
 async function bundle(name, contents) {
   const result = await build({
@@ -27,6 +28,9 @@ async function bundle(name, contents) {
   const bytes = result.outputFiles[0].contents;
   const output = Object.values(result.metafile.outputs)[0];
   assert.equal(output.imports.length, 0);
+  // An application must not ship the offline issuer or test permissions.
+  if (name === "web") assert(!Object.keys(output.inputs).some(path =>
+    path.includes("/@admetos/conformance/") || /\/(?:local-web|smoke)\.js$/.test(path)));
   const locales = Object.entries(output.inputs)
     .filter(([k,v]) => /\/zod\/v4\/locales\/[^/]+\.js$/.test(k) && v.bytesInOutput)
     .map(([k]) => k.split("/").at(-1).slice(0, -3)).sort();
@@ -72,7 +76,7 @@ assert.equal(new Set(native.locales.map(cases => cases[0][0].message)).size, lan
 assert.deepEqual(run(await bundle("localized", probe)), native);
 const digest = createHash("sha256").update(JSON.stringify(native)).digest("hex");
 if (process.argv.includes("--check")) {
-  for (const row of results.filter(r => ["server", "client", "contract", "agent"].includes(r.name))) {
+  for (const row of results.filter(r => ["server", "client", "contract", "agent", "web"].includes(r.name))) {
     assert.deepEqual(row.selected, ["en"]);
     assert(row.minified < 384 * 1024);
   }

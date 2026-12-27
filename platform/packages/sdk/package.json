@@ -51,6 +51,7 @@
     "./consumers": "./src/consumers.ts",
     "./lifecycle": "./src/lifecycle.ts",
     "./signin": "./src/signin.ts",
+    "./web": "./src/web.ts",
     "./capacity": "./src/capacity.ts",
     "./agent": "./src/agent.ts",
     "./alarms": "./src/alarms.ts",
@@ -211,6 +212,10 @@
       "./signin": {
         "types": "./dist/signin.d.ts",
         "default": "./dist/signin.js"
+      },
+      "./web": {
+        "types": "./dist/web.d.ts",
+        "default": "./dist/web.js"
       },
       "./capacity": {
         "types": "./dist/capacity.d.ts",

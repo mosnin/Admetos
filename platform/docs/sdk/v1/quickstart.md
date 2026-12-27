@@ -27,6 +27,8 @@ The kit also builds a Python caller from source using the pinned wheels in `pyth
 
 The test prints `One saved note, one receipt and one event.` The local issuer supplies app tokens for a person and an agent. The second identical save returns the first receipt. A test bus records one notification. The suite runs the real handlers against signed deliveries, removal, role changes and erasure. It also drives a scheduled publisher through controlled outages, rejection and redrive. The 422 and 503 log records are intentional fixtures. The final manifest check reads `dist/admetos-app.json`.
 
+Run `npm run demo:web` to [sign in on the web](web.md) with an offline issuer. A person chooses a reading preference in one browser and sees the choice in a second. The example checks local sign-out and a signed end notice from Accounts.
+
 To [try the app interactively](local.md), run `npm run dev`. Use `/schema get` and try the example read. Start again with `npm run dev -- --edit` for a writable test workspace. An MCP host can launch `node dev.mjs --stdio` after the build.
 
 Run `npm run demo:agent` to block an unreviewed edit and a late model reply, lose a successful save response and reconcile after reopening a private SQLite file. The second edit waits for a simulated workspace decision. A separate host can [continue the held change](approvals.md) with a fresh review. The script uses the SDK client, host, service and record store with a local gateway fixture. It needs no external model or credential.
@@ -58,6 +60,8 @@ Pick a non-reserved lowercase slug, an HTTPS origin you control and a new direct
 |---|---|
 | `src/contract.ts` | Replace the example object, title, publisher, URLs and scope set. Name one required target argument for every routed tool. |
 | `src/server.ts` | Implement `permit` with your current product permissions. Bind a durable store and a secret lookup. Enroll only verified users or agents. |
+| `src/web.ts` | Bind the server-rendered site to the same current access policy and protected owner. Replace the example preference with a permitted local action. |
+| `src/local-web.ts` · `web-demo.mjs` | Keep synthetic sign-in, identities, automatic consent and test enrollment offline. |
 | `src/client.ts` | Use typed gateway calls. Keep the caller's store private and stable for a workflow. |
 | `src/agent.ts` | Review the host's rule for one exact agent edit, including the target, version, content and operation id. |
 | `src/smoke.ts` | Keep the in-process issuer, synthetic enrollment and test permissions in the test harness. Adapt each conformance rule to the resulting app. |
@@ -229,6 +233,10 @@ Pass a dedicated `node:sqlite` `DatabaseSync` or compatible connection. A Worker
 
 ## 5. Add Sign in with Admetos for a web UI
 
+For a new site, mount the six [generated web routes](web.md). `createWebsite` uses the `@admetos/sdk/web` session owner for a confidential client, a short server session, same-origin changes, expiry and signed logout. Connect the current permission lookup, HTTPS origin, client settings and a durable scheduler before a pilot.
+
+If the product already manages its own sessions and logout, use the existing callback interface below.
+
 ```ts
 import { signIn } from "@admetos/sdk/signin";
 import type { AtomicStore } from "@admetos/sdk/storage";
@@ -242,7 +250,7 @@ export function webLogin(store: AtomicStore, clientId: string, clientSecret: str
 }
 ```
 
-Return `await login.begin({ expectedOrgId })` from the login route. Choose the expected org from your trusted context, or omit it when workspace choice is open. At the exact callback use `await login.finish(request)`. Verify current access before creating an application session. Issue an opaque server session id and return `login.clearCookie` as a separate `Set-Cookie` header. Keep tokens, code, PKCE verifier and identity details out of browser logs and URLs. Implement session expiration, local logout and back-channel logout before adding a session to the starter. Use the existing `/auth` port for native flows.
+Return `await login.begin({ expectedOrgId })` from the login route. Choose the expected org from your trusted context, or omit it when workspace choice is open. At the exact callback use `await login.finish(request)`. Verify current access before creating an application session. Issue an opaque server session id and return `login.clearCookie` as a separate `Set-Cookie` header. Avoid logging headers or callback queries. Keep identity data, tokens and the PKCE verifier on the server. The application owns expiration, local sign-out and back-channel logout when it uses this lower-level interface. Use the existing `/auth` port for native flows.
 
 ## 6. Pilot an installation
 

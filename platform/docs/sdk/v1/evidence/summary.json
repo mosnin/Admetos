@@ -876,5 +876,115 @@
       40916,
       11438
     ]
+  },
+  "web": {
+    "databaseFiles": [
+      1,
+      8
+    ],
+    "endReads": 1,
+    "endWrites": 1,
+    "flowCases": 8,
+    "gzipBytes": 70474,
+    "handlesPerRun": 274,
+    "people": {
+      "cells": [
+        {
+          "depth": 0,
+          "min": 1000000,
+          "occupied": 1,
+          "p99": 1000000,
+          "peak": 1000000
+        },
+        {
+          "depth": 3,
+          "min": 124476,
+          "occupied": 8,
+          "p99": 125566,
+          "peak": 125566
+        },
+        {
+          "depth": 12,
+          "min": 178,
+          "occupied": 4096,
+          "p99": 282,
+          "peak": 303
+        }
+      ],
+      "n": 1000000,
+      "occupied": 970896,
+      "pairs": 29689,
+      "pattern": "people",
+      "peak": 5,
+      "sha256": "76ffc70d5b281ac2fdca317a037fd743f8f0e78f25a3064e71b879c4cbd42470"
+    },
+    "repeated": {
+      "cells": [
+        {
+          "depth": 0,
+          "min": 1000000,
+          "occupied": 1,
+          "p99": 1000000,
+          "peak": 1000000
+        },
+        {
+          "depth": 3,
+          "min": 0,
+          "occupied": 1,
+          "p99": 1000000,
+          "peak": 1000000
+        },
+        {
+          "depth": 12,
+          "min": 0,
+          "occupied": 1,
+          "p99": 0,
+          "peak": 1000000
+        }
+      ],
+      "n": 1000000,
+      "occupied": 1,
+      "pairs": 499999500000,
+      "pattern": "one-session",
+      "peak": 1000000,
+      "sha256": "9000cdcce03fea52afe43c5d1e557d1c6c12d0205c80f86803a91df58a7051be"
+    },
+    "serverBytes": 225200,
+    "sessions": {
+      "cells": [
+        {
+          "depth": 0,
+          "min": 1000000,
+          "occupied": 1,
+          "p99": 1000000,
+          "peak": 1000000
+        },
+        {
+          "depth": 3,
+          "min": 124643,
+          "occupied": 8,
+          "p99": 125481,
+          "peak": 125481
+        },
+        {
+          "depth": 12,
+          "min": 183,
+          "occupied": 4096,
+          "p99": 283,
+          "peak": 301
+        }
+      ],
+      "n": 1000000,
+      "occupied": 970860,
+      "pairs": 29730,
+      "pattern": "sessions",
+      "peak": 4,
+      "sha256": "58bee365c18eaa1e622ce2ab992905b74037f1df03df6c52f881f966c2117c4a"
+    },
+    "signedReplays": 12,
+    "widths": [
+      1280,
+      390
+    ]
   }
 }
