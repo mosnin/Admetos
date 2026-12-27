@@ -1147,8 +1147,14 @@ def first_read():
     for key, value in read["results"].items():
         check(all(value[metric] < notes["results"][key][metric] for metric in ("gzip", "minified")),
               "read entry sizes")
+    inbox = load("inbox-bundles")
+    current = dict(sizes, notes=dict(notes, files=23, sources=12, lines=2167))
+    check(inbox == current, "inbox demo must leave installation, permissions and entry bundles unchanged")
+    check(home("org_test0001", "urn:admetos:messaging:message:msg_" + str(94).zfill(26)) ==
+          home("org_test0001", "urn:admetos:messaging:message:msg_" + str(360).zfill(26)) ==
+          8150285, "message home pair")
     return dict(cases=len(results), trials=len(trials), home=r["home"], jobs=r["jobs"],
-                sourceLines=read["lines"], notesLines=notes["lines"], readBundles=read["results"])
+                sourceLines=read["lines"], notesLines=inbox["notes"]["lines"], readBundles=read["results"])
 
 
 def starter_bundles():

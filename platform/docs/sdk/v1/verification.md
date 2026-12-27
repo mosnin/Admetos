@@ -416,6 +416,16 @@ For two possible scalar values we compared all three nonempty sets on both sides
 
 Recheck `e2e/test/sdk-adoption.test.ts` on the source tree and `python3 -IBS scripts/sdk-adoption.py` on the retained counts. Setting `ADMETOS_LOCAL_CATALOGS` to a fresh private directory in that test exports the authored samples. Run `node scripts/sdk-adoption.mjs /path/to/built/field-notes /path/to/samples` to repeat the installed command comparison. Omit the directory to try the two starter cases in the [guide](adoption.md).
 
+### A product read that acknowledges
+
+In `apps/messaging/test/sdk-inbox.test.ts` a proposed two-tool SDK declaration for Messaging matched the old manifest including both policies, descriptions and scopes. The inbox request fit both directions. The earlier output description was missing. We checked the proposed inbox result against the real local endpoint with no provider. No outbound send or production call ran.
+
+Across three reader roles, one or two synthetic items and three first-call outcomes we checked 18 cases. The caller requests one item at a time. With a missing request every next read saw the first item. After losing the **response**, the agent MCP tool returned zero items or the second item. The installed product and hosted agent layer both saw the first item until the separate acknowledgement. Each role used only its own destination.
+
+A separate finite comparison enumerated 6,176 histories for two workers on one retained input, followed by an uninterrupted recovery attempt. The simplest losing case for the one-call protocol has one missed request, one successful selection and mark, then a lost response. In the split protocol, acknowledging first also admitted loss. Applying first without a local marker allowed duplication. With an atomic marker and local reduction all 2,014 histories for that alternative ended with one application. The enumerated histories have no probability weights.
+
+The [local example](adoption.md) ran against the two explicit-acknowledgement readers on memory and SQLite. We interrupted the read, the transaction and both sides of the acknowledgement. With the uninterrupted control that makes 20 cases. Four more cases forced both workers to receive the same item before either proceeded. Only one committed the local effect. Two controls omitted the local commit or the marker. Separate tests covered message ids 94 and 360 in the same home 8,150,285, stale access, a different installation, amended content, an overlarge result, cancellation and a full store. `npm run demo:inbox` in Field Notes closes and reopens an on-disk SQLite file. No test established a guarantee of delivery after source expiry or simultaneous external side effects.
+
 ## Application changes across a release
 
 The [Node 22](evidence/app-review-node22.json) and [Node 24](evidence/app-review-node24.json) runs each installed the preview and compared Field Notes builds through its local CLI. Disabling agent access, dropping the conditional-write check and removing the operation key declaration left the policy digest unchanged. The private comparison identified all three changes. An identical pair exited 0, a changed pair exited 1 and an invalid pair exited 2.
@@ -680,14 +690,14 @@ The [read-only starter](first-read.md) and the full notebook used the same packe
 
 | Measure | Field Notes | Job Desk |
 |---|---:|---:|
-| Template files · TypeScript sources | 21 · 11 | 6 · 3 |
-| All template lines · contract and server | 2,022 · 152 | 301 · 119 |
+| Template files · TypeScript sources | 23 · 12 | 6 · 3 |
+| All template lines · contract and server | 2,167 · 152 | 301 · 119 |
 | Tools · outbound events · access subscriptions | 3 · 1 · 8 | 1 · 0 · 8 |
 | Contract bytes · gzip | 166,041 · 49,117 | 161,502 · 47,774 |
 | Server bytes · gzip | 255,702 · 80,920 | 237,006 · 74,544 |
 | Typed caller with gateway bytes · gzip | 197,212 · 59,794 | 182,436 · 55,239 |
 
-[Bundle observations](evidence/first-read-bundles.json) use esbuild 0.28.2, ES2022, browser platform, bundled minified ESM, no externals, gzip level 9. The caller exports its typed helpers plus `connectGateway`. The bundles exclude the project's local hosts and test harness. Node 22.24 and 24.22 produced identical results. A reduction in template lines includes many demos and tests. The 18,696-byte server difference is far smaller proportionally. No developer time or remote latency was measured.
+The [original measurements](evidence/first-read-bundles.json) cover 21 notebook files. The [additional inbox example](evidence/inbox-bundles.json) adds two files, including a TypeScript source. The three measured notebook entry sizes are unchanged. Both comparisons use esbuild 0.28.2, ES2022, browser platform, bundled minified ESM, no externals, gzip level 9. The caller exports its typed helpers plus `connectGateway`. The bundles exclude the project's local hosts and test harness. Node 22.24 and 24.22 produced identical results. A reduction in template lines includes many demos and tests. The 18,696-byte server difference is far smaller proportionally. No developer time or remote latency was measured.
 
 For the timing question a separate finite model starts after entry. It considers withdrawal, expiry, installation changes, grant refresh, target and unrelated updates, and five source bindings around the second check, capture and reply. Of 210,395 short ordered histories, 192,140 must avoid a source lookup. A further 10,953 encounter a mismatched source and 3,651 find no row. Only 3,651 return a matching value. An independent count grouped by relative order agreed. These counts come from a bounded research model, separate from the installed checks. It assumes serializable local observation. The study cannot establish roster freshness, distributed consistency or the rate of any case in production.
 
