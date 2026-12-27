@@ -151,112 +151,131 @@ async function installed() {
   const local = world();
   const server = createDrive({
     drive: local.drive,
-    verifyAccess: t => access.verifyAccessToken(t),
-    verifyAgent: async () => { throw new Error("Unexpected agent token"); },
+    verifyAccess: (t) => access.verifyAccessToken(t),
+    verifyAgent: async () => {
+      throw new Error("Unexpected agent token");
+    },
   });
   const calls: string[] = [];
-  const control = { lose:"", active:true };
+  const control = { lose: "", active: true };
   const host = {
-    baseUrl: local.drive.publicUrl, appId:app.appId, orgId: acme.id,
-    now: local.drive.now, active:()=>control.active,
-    token: async (signal:AbortSignal) => (await token(signal)).access_token,
-    fetch: (async (input:RequestInfo|URL, init?:RequestInit) => {
-      const url=new URL(String(input));
-      const action=init?.method+" "+url.pathname.replace(/upl_[a-z0-9]+/gi,"upload");
+    baseUrl: local.drive.publicUrl,
+    appId: app.appId,
+    orgId: acme.id,
+    now: local.drive.now,
+    installation: { grant: { installationId: crypto.randomUUID(), revision: 1 }, current: () => control.active },
+    token: async (signal: AbortSignal) => (await token(signal)).access_token,
+    fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      const action = init?.method + " " + url.pathname.replace(/upl_[a-z0-9]+/gi, "upload");
       calls.push(action);
-      const reply=await server.request(url.toString(),init);
-      if (control.lose===action && reply.ok) {
-        control.lose="";
+      const reply = await server.request(url.toString(), init);
+      if (control.lose === action && reply.ok) {
+        control.lose = "";
         await reply.body?.cancel();
         throw new Error("Lost the reply");
       }
       return reply;
     }) as typeof fetch,
   };
-  return { local, host, calls, control, server, db, grant, files:attachmentSpace(host) };
+  return { local, host, calls, control, server, db, grant, files: attachmentSpace(host) };
 }
 
 describe("Accounts → installed application → Drive HTTP", () => {
   it("recovers an accepted part and lost completion, then detects a later version of the original file", async () => {
-    const { local,host,files,control,server,calls } = await installed();
-    const data=new Uint8Array(DRIVE_PART_BYTES+3);
-    data.set([4,5,6],DRIVE_PART_BYTES);
-    const source=await prepareAttachment(data);
-    const reservation=await files.reserve({name:"figures.bin"},source);
-    const retained=JSON.stringify(reservation);
-    const path="/v1/uploads/upload";
-    control.lose="PUT "+path+"/parts/1";
-    await expect(files.advance(reservation,source)).rejects.toMatchObject({code:"unavailable",sent:true});
-    const next=attachmentSpace(host), saved=JSON.parse(retained);
-    expect(await next.inspect(saved)).toMatchObject({state:"open",missing:[2]});
-    control.active=false;
-    const at=calls.length;
-    await expect(next.advance(saved,source)).rejects.toMatchObject({code:"forbidden",sent:false});
+    const { local, host, files, control, server, calls } = await installed();
+    const data = new Uint8Array(DRIVE_PART_BYTES + 3);
+    data.set([4, 5, 6], DRIVE_PART_BYTES);
+    const source = await prepareAttachment(data);
+    const reservation = await files.reserve({ name: "figures.bin" }, source);
+    const retained = JSON.stringify(reservation);
+    const path = "/v1/uploads/upload";
+    control.lose = "PUT " + path + "/parts/1";
+    await expect(files.advance(reservation, source)).rejects.toMatchObject({ code: "unavailable", sent: true });
+    const next = attachmentSpace(host),
+      saved = JSON.parse(retained);
+    expect(await next.inspect(saved)).toMatchObject({ state: "open", missing: [2] });
+    const at = calls.length;
+    for (const grant of [
+      { ...host.installation.grant, revision: 2 },
+      { installationId: crypto.randomUUID(), revision: 1 },
+    ]) {
+      const replaced = attachmentSpace({ ...host, installation: { ...host.installation, grant } });
+      await expect(replaced.inspect(saved)).rejects.toMatchObject({ sent: false, code: "precondition_failed" });
+      await expect(replaced.advance(saved, source)).rejects.toMatchObject({ sent: false, code: "precondition_failed" });
+    }
+    control.active = false;
+    await expect(next.advance(saved, source)).rejects.toMatchObject({ code: "forbidden", sent: false });
     expect(calls).toHaveLength(at);
-    control.active=true;
-    control.lose="POST "+path+"/complete";
-    await expect(next.advance(saved,await prepareAttachment(data))).rejects.toMatchObject({code:"unavailable",sent:true});
-    const restarted=attachmentSpace(host);
-    const outcome=await restarted.inspect(JSON.parse(retained));
-    if(outcome.state!=="completed") throw new Error("missing original completion");
-    const {urn,versionId}=outcome.file;
-    expect(outcome.file).toMatchObject({scan:"clean",bytes:data.byteLength,trashed:false});
-    expect(calls.filter(s=>s.startsWith("PUT"))).toEqual(["PUT "+path+"/parts/1","PUT "+path+"/parts/2"]);
-    expect(calls.filter(s=>s.startsWith("POST"))).toEqual(["POST /v1/uploads","POST "+path+"/complete"]);
-    const bytes=await restarted.read(urn,versionId);
-    const observed=new Uint8Array(await new Response(bytes.body).arrayBuffer());
+    control.active = true;
+    control.lose = "POST " + path + "/complete";
+    await expect(next.advance(saved, await prepareAttachment(data))).rejects.toMatchObject({ code: "unavailable", sent: true });
+    const restarted = attachmentSpace(host);
+    const outcome = await restarted.inspect(JSON.parse(retained));
+    if (outcome.state !== "completed") throw new Error("missing original completion");
+    const { urn, versionId } = outcome.file;
+    expect(outcome.file).toMatchObject({ scan: "clean", bytes: data.byteLength, trashed: false });
+    expect(calls.filter((s) => s.startsWith("PUT"))).toEqual(["PUT " + path + "/parts/1", "PUT " + path + "/parts/2"]);
+    expect(calls.filter((s) => s.startsWith("POST"))).toEqual(["POST /v1/uploads", "POST " + path + "/complete"]);
+    const bytes = await restarted.read(urn, versionId);
+    const observed = new Uint8Array(await new Response(bytes.body).arrayBuffer());
     expect(observed.byteLength).toBe(data.byteLength);
-    expect(observed.slice(-3)).toEqual(new Uint8Array([4,5,6]));
-    expect(local.usageRow(host.orgId)).toMatchObject({used_bytes:data.byteLength,reserved_bytes:0});
+    expect(observed.slice(-3)).toEqual(new Uint8Array([4, 5, 6]));
+    expect(local.usageRow(host.orgId)).toMatchObject({ used_bytes: data.byteLength, reserved_bytes: 0 });
     expect(local.outbox()).toHaveLength(1);
 
     // The file belongs to this product. Use its ordinary interactive upload route to add a later version.
-    const replacement=await files.startUpload({name:"figures.bin",bytes:3,replace:urn});
-    const headers={authorization:"Bearer "+replacement.token};
-    const part=await server.request(replacement.url+"/parts/1",{method:"PUT",body:"new",headers});
+    const replacement = await files.startUpload({ name: "figures.bin", bytes: 3, replace: urn });
+    const headers = { authorization: "Bearer " + replacement.token };
+    const part = await server.request(replacement.url + "/parts/1", { method: "PUT", body: "new", headers });
     expect(part.status).toBe(200);
-    const changed=await server.request(replacement.url+"/complete",{method:"POST",headers});
-    const latest=await changed.json() as DriveFile;
+    const changed = await server.request(replacement.url + "/complete", { method: "POST", headers });
+    const latest = (await changed.json()) as DriveFile;
     expect(latest.version).toBe(2);
     expect(latest.urn).toBe(urn);
     expect(latest.versionId).not.toBe(versionId);
     // Drive's documented repeat follows the file. The ticket status identifies the original version.
-    const repeated=await server.request(saved.ticket.url+"/complete",{method:"POST",headers:{authorization:"Bearer "+saved.ticket.token}});
-    expect(await repeated.json()).toMatchObject({urn,version:2,versionId:latest.versionId});
-    const callsBefore=calls.length;
-    expect(await restarted.inspect(saved)).toEqual({state:"superseded",urn,versionId});
-    expect(await restarted.advance(saved,source)).toEqual({state:"superseded",urn,versionId});
-    await expect(restarted.read(urn,versionId)).rejects.toMatchObject({code:"conflict"});
-    expect(calls.slice(callsBefore).every(s=>s.startsWith("GET "))).toBe(true);
+    const repeated = await server.request(saved.ticket.url + "/complete", {
+      method: "POST",
+      headers: { authorization: "Bearer " + saved.ticket.token },
+    });
+    expect(await repeated.json()).toMatchObject({ urn, version: 2, versionId: latest.versionId });
+    const callsBefore = calls.length;
+    expect(await restarted.inspect(saved)).toEqual({ state: "superseded", urn, versionId });
+    expect(await restarted.advance(saved, source)).toEqual({ state: "superseded", urn, versionId });
+    await expect(restarted.read(urn, versionId)).rejects.toMatchObject({ code: "conflict" });
+    expect(calls.slice(callsBefore).every((s) => s.startsWith("GET "))).toBe(true);
     expect(local.outbox()).toHaveLength(2);
-    const now=await files.read(urn,latest.versionId);
+    const now = await files.read(urn, latest.versionId);
     expect(await new Response(now.body).text()).toBe("new");
     await files.remove(urn);
-    expect(await files.file(urn)).toMatchObject({trashed:true});
-    await expect(files.read(urn,latest.versionId)).rejects.toMatchObject({code:"forbidden"});
+    expect(await files.file(urn)).toMatchObject({ trashed: true });
+    await expect(files.read(urn, latest.versionId)).rejects.toMatchObject({ code: "forbidden" });
   });
 
   it("handles one empty part, releases an unneeded reservation and stops when an installation ends", async () => {
-    const { local,files,db,grant,host,calls,control }=await installed();
-    const empty=await prepareAttachment(new Uint8Array());
-    const upload=await files.reserve({name:"empty.txt",mediaType:"text/plain"},empty);
+    const { local, files, db, grant, host, calls, control } = await installed();
+    const empty = await prepareAttachment(new Uint8Array());
+    const upload = await files.reserve({ name: "empty.txt", mediaType: "text/plain" }, empty);
     expect(upload.ticket.parts).toBe(1);
-    const first=await files.advance(upload,empty);
-    if(first.state!=="completed") throw new Error("missing empty file");
+    const first = await files.advance(upload, empty);
+    if (first.state !== "completed") throw new Error("missing empty file");
     expect(first.file.bytes).toBe(0);
-    const read=await files.read(first.file.urn,first.file.versionId);
+    const read = await files.read(first.file.urn, first.file.versionId);
     expect(await new Response(read.body).text()).toBe("");
-    const unneeded=await files.reserve({name:"draft.txt"},await prepareAttachment(new Uint8Array([9])));
-    expect(await files.cancel(unneeded)).toEqual({state:"aborted"});
+    const unneeded = await files.reserve({ name: "draft.txt" }, await prepareAttachment(new Uint8Array([9])));
+    expect(await files.cancel(unneeded)).toEqual({ state: "aborted" });
     expect(local.usageRow(host.orgId)?.reserved_bytes).toBe(0);
-    control.lose="POST /v1/uploads";
-    const count=calls.length;
-    await expect(files.reserve({name:"lost.txt"},await prepareAttachment(new Uint8Array([1,2])))).rejects.toMatchObject({sent:true});
+    control.lose = "POST /v1/uploads";
+    const count = calls.length;
+    await expect(files.reserve({ name: "lost.txt" }, await prepareAttachment(new Uint8Array([1, 2])))).rejects.toMatchObject({
+      sent: true,
+    });
     expect(calls.slice(count)).toEqual(["POST /v1/uploads"]);
     expect(local.usageRow(host.orgId)?.reserved_bytes).toBe(2);
-    await removeInstallation(db,grant);
-    const before=calls.length;
-    await expect(files.file(first.file.urn)).rejects.toMatchObject({sent:false});
+    await removeInstallation(db, grant);
+    const before = calls.length;
+    await expect(files.file(first.file.urn)).rejects.toMatchObject({ sent: false });
     expect(calls).toHaveLength(before);
   });
 });
