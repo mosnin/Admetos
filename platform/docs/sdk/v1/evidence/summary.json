@@ -284,7 +284,7 @@
     "mcp": 4069,
     "model": 180507,
     "rangeDirectory": 3114,
-    "ranges": 15612,
+    "ranges": 16071,
     "routing": 6808,
     "wire": 1270
   },
@@ -467,6 +467,41 @@
   },
   "ranges": {
     "billion": {
+      "dense": {
+        "access": {
+          "cacheLimitBytes": 8388608,
+          "cachedBytes": 8388608,
+          "cachedPages": 256,
+          "directoryBytes": 9765648,
+          "failed": false,
+          "hits": 20874,
+          "pageSize": 4096,
+          "pages": 244141,
+          "rereads": 183160
+        },
+        "additional512": {
+          "affectedPositions": 512,
+          "affectedRecords": 125387777,
+          "byOrderedPosition": 997803637,
+          "digest": "737d17ec2c1ba2ca2afbe658150a02c63a9642a34de95d92f6287f1711b91ac5",
+          "fixedSplits": 0,
+          "internal": 505,
+          "maxAffectedRecords": 1000000000,
+          "maxDepth": 1,
+          "maxPositions": 4608,
+          "peak": 31202606,
+          "positions": 4608,
+          "recordCopies": "125387777",
+          "rejected": "positions",
+          "runs": 1000000000,
+          "weighted": true
+        },
+        "deployedPeak": 31352419,
+        "growthWindows": 16,
+        "peak4096": 31126172,
+        "peak4097": 31118573,
+        "units": 127492449952
+      },
       "growthWindows": 54,
       "localRecords": 104,
       "profiles": 1000000000,
@@ -515,6 +550,41 @@
     "jointFilesChecked": 19,
     "liveChanges": 47872,
     "million": {
+      "dense": {
+        "access": {
+          "cacheLimitBytes": 8388608,
+          "cachedBytes": 8000000,
+          "cachedPages": 245,
+          "directoryBytes": 9808,
+          "failed": false,
+          "hits": 189421,
+          "pageSize": 4096,
+          "pages": 245,
+          "rereads": 245
+        },
+        "additional512": {
+          "affectedPositions": 512,
+          "affectedRecords": 136984,
+          "byOrderedPosition": 997074,
+          "digest": "8c27cd62669b9c72912327d07234ee4bd20925fbb5692c25c9401b5175bde9c9",
+          "fixedSplits": 0,
+          "internal": 19,
+          "maxAffectedRecords": 1000000,
+          "maxDepth": 1,
+          "maxPositions": 4608,
+          "peak": 33629,
+          "positions": 4608,
+          "recordCopies": "136984",
+          "rejected": "positions",
+          "runs": 1000000,
+          "weighted": true
+        },
+        "deployedPeak": 38590,
+        "growthWindows": 16,
+        "peak4096": 31215,
+        "peak4097": 31209,
+        "units": 127505572
+      },
       "growthWindows": 53,
       "localRecords": 4,
       "profiles": 1000000,
@@ -557,7 +627,13 @@
       "weightedPeak4096": 8991
     },
     "minimumPeakChecks": 174752,
-    "recordsCopied": 312
+    "recordsCopied": 312,
+    "reuse": {
+      "decisions": 54,
+      "freshReadRuns": 53973621,
+      "processes": 8,
+      "reusedReadRuns": 1999023
+    }
   },
   "retirement": {
     "beforePayloadBytes": {

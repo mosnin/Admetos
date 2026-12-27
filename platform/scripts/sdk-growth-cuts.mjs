@@ -1,18 +1,20 @@
 // Exhaustive independent comparison. Preserve every original cut and enumerate
 // every further subset of gaps for each request. No service or database.
-// node scripts/sdk-growth-cuts.mjs <kit>/field-notes [--check REPORT]
+// node scripts/sdk-growth-cuts.mjs <kit>/field-notes [--pages] [--check REPORT]
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const [project, action, report] = process.argv.slice(2);
+const pages = process.argv.includes("--pages");
+const [project, action, report] = process.argv.slice(2).filter(arg => arg!=="--pages");
 assert(project && (!action || action==="--check" && report));
 const req=createRequire(resolve(project,"package.json"));
 const load=name=>import(pathToFileURL(req.resolve("@admetos/sdk/"+name)));
 const {address}=await load("geometry");
 const {rangeDirectory,planRangeGrowth}=await load("ranges");
+const {indexRangePages}=pages?await load("range-pages"):{};
 const at=(i,org="org_example1")=>address(org,"urn:admetos:demo:profile:"+i);
 const keys=[at(195558),at(200003,"org_水"),at(136335),at(165658),at(29029)];
 
@@ -130,6 +132,9 @@ for (const seq of cases()) {
   grid.vectors++;
   const n=seq.length, units=seq.reduce((a,b)=>a+b);
   const sample={appId:"demo",domain:"ordered",prefix:"",snapshot:"controls",records:n,units};
+  const index=pages?indexRangePages(sample,{
+    pageSize:2,cachePages:1,read:(i,length)=>seq.slice(i,i+length),
+  }):null;
   const rows=seq.map((units,i)=>({...keys[i],units}));
   const runs=seq.map(weight=>({records:1,weight}));
   for (let mask=0;mask<2**(n-1);mask++) {
@@ -139,7 +144,8 @@ for (const seq of cases()) {
     const occupancy=loads(seq,prior);
     for (let k=occupancy.length;k<=n+1;k++) for (let m=0;m<=n;m++) {
       const best=choices.find(a=>a.affected<=m && a.parts.length<=k);
-      const result=planRangeGrowth(sample,{current,occupancy,maxPositions:k,maxAffectedRecords:m},runs);
+      const config={current,occupancy,maxPositions:k,maxAffectedRecords:m};
+      const result=pages?index.planGrowth(config):planRangeGrowth(sample,config,runs);
       assert.equal(result.peak,best.peak);
       assert.equal(result.affectedRecords,best.affected);
       assert.equal(result.affectedPositions,best.writers);

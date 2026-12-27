@@ -6,12 +6,14 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { readFileSync } from "node:fs";
 
-const peakCheck = process.argv.includes("--peak");
-const [project, check, file] = process.argv.slice(2).filter(a => a !== "--peak");
+const pages = process.argv.includes("--pages");
+const peakCheck = pages || process.argv.includes("--peak");
+const [project, check, file] = process.argv.slice(2).filter(a => a !== "--peak" && a !== "--pages");
 assert(project && (!check || check === "--check" && file), "Supply an installed project and optionally --check FILE");
 const req = createRequire(resolve(project, "package.json"));
 const load = name => import(pathToFileURL(req.resolve("@admetos/sdk/" + name)));
 const { address } = await load("geometry");
+const { indexRangePages } = pages?await load("range-pages"):{};
 const { rangeSurvey, rangeDirectory, minimizeRangePeak } = await load("ranges");
 const key = (i, org="org_example1") => address(org,"urn:admetos:demo:profile:"+i);
 // Three occupied homes, including a mixed workspace and lexical vs numeric order.
@@ -74,8 +76,8 @@ function* vectors(n, prefix = []) {
 }
 const certificate = { checked: 0, fewerPositions: 0,
   singleRecordExceedsLimit: 0, budgetReached: 0, maximumReduction: 0, confirmedEdges: 0 };
-function confirmPeak(rows, sample, k, best, positions, snapped) {
-  const proposal = minimizeRangePeak(sample, k, rows.map(r=>({records:1, weight:r.units})));
+function confirmPeak(rows, sample, k, best, positions, snapped, index) {
+  const proposal = pages ? index.minimizePeak(k) : minimizeRangePeak(sample, k, rows.map(r=>({records:1, weight:r.units})));
   assert.equal(proposal.peak, best);
   assert.equal(proposal.loads.length, positions);
   let units = 0, rank = 0;
@@ -125,6 +127,9 @@ for (let n=1;n<=points.length;n++) for (const values of vectors(n)) {
     homes.at(-1).units += units;
   }
   const sample = { appId:"demo", prefix:"", domain:"primary", snapshot:"ordered", records:n, units:values.reduce((a,b)=>a+b) };
+  const index=pages?indexRangePages(sample,{
+    pageSize:2,cachePages:1,read:(i,length)=>values.slice(i,i+length),
+  }):null;
   for (let k=1;k<=8;k++) {
     const scan = rangeSurvey(sample,k,homes);
     const detail = rows.filter(r => scan.detail.some(item => item.home === r.home));
@@ -135,7 +140,7 @@ for (let n=1;n<=points.length;n++) for (const values of vectors(n)) {
     assert(exact.maximumError <= whole.maximumError);
     const { best, witness } = optimum(rows,k);
     assert(exact.peakLowerBound <= best && best <= exact.peak);
-    if (peakCheck) confirmPeak(rows, sample, k, best, witness.length, exact);
+    if (peakCheck) confirmPeak(rows, sample, k, best, witness.length, exact, index);
     const explain = () => ({ values, k, whole: whole.loads.map(r=>r.units), exact: exact.loads.map(r=>r.units), optimum:witness });
     if (whole.peak < exact.peak) {
       regressed++;

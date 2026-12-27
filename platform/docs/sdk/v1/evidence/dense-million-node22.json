@@ -1,0 +1,400 @@
+{
+  "experiment": 1,
+  "mode": "dense",
+  "node": "v22.24.0",
+  "platform": "linux",
+  "arch": "x64",
+  "records": 1000000,
+  "outcomes": {
+    "histogram": "8611f1f9b254203b146cfc4a6a025a7fd56ccc42979cdfaf85cf3bf40746408e",
+    "weights": "e2d470c80d4e9825e41359de729e8af700cc3a8422becc71e7a951c8ea2bd1b7",
+    "units": 127505572,
+    "recordsInDetail": 17854,
+    "homesInDetail": 17087,
+    "windows": [
+      {
+        "weighted": true,
+        "runs": 1000000,
+        "maxPositions": 4096,
+        "peak": 31215,
+        "positions": 4096,
+        "internal": 132,
+        "digest": "5bf06b647046b0e8a8f830caa140cfe2240a332154fc6c4956992b1c564affbc"
+      },
+      {
+        "weighted": true,
+        "runs": 1000000,
+        "maxPositions": 4097,
+        "peak": 31209,
+        "positions": 4097,
+        "internal": 123,
+        "digest": "497cd4a0f8c27ea10d99198f51f0a20ae40fbe773e629766d52c85f538aac38d"
+      },
+      {
+        "weighted": true,
+        "runs": 1000000,
+        "maxPositions": 4096,
+        "maxAffectedRecords": 0,
+        "peak": 38590,
+        "rejected": "movement",
+        "positions": 4096,
+        "affectedRecords": 0,
+        "affectedPositions": 0,
+        "byOrderedPosition": 0,
+        "maxDepth": 0,
+        "recordCopies": "0",
+        "fixedSplits": 0,
+        "internal": 0,
+        "digest": "199e88f0877469a7f66034cd645fa9648ff84570193388bac63f671a434f8e60"
+      },
+      {
+        "weighted": true,
+        "runs": 1000000,
+        "maxPositions": 4096,
+        "maxAffectedRecords": 1000,
+        "peak": 38590,
+        "rejected": "positions",
+        "positions": 4096,
+        "affectedRecords": 0,
+        "affectedPositions": 0,
+        "byOrderedPosition": 0,
+        "maxDepth": 0,
+        "recordCopies": "0",
+        "fixedSplits": 0,
+        "internal": 0,
+        "digest": "35abc3bd65b28226221047a4a18bba7372fd77b1cc0219b0a2a852f4a344a16a"
+      },
+      {
+        "weighted": true,
+        "runs": 1000000,
+        "maxPositions": 4096,
+        "maxAffectedRecords": 10000,
+        "peak": 38590,
+        "rejected": "positions",
+        "positions": 4096,
+        "affectedRecords": 0,
+        "affectedPositions": 0,
+        "byOrderedPosition": 0,
+        "maxDepth": 0,
+        "recordCopies": "0",
+        "fixedSplits": 0,
+        "internal": 0,
+        "digest": "35abc3bd65b28226221047a4a18bba7372fd77b1cc0219b0a2a852f4a344a16a"
+      },
+      {
+        "weighted": true,
+        "runs": 1000000,
+        "maxPositions": 4096,
+        "maxAffectedRecords": 1000000,
+        "peak": 38590,
+        "rejected": "positions",
+        "positions": 4096,
+        "affectedRecords": 0,
+        "affectedPositions": 0,
+        "byOrderedPosition": 0,
+        "maxDepth": 0,
+        "recordCopies": "0",
+        "fixedSplits": 0,
+        "internal": 0,
+        "digest": "35abc3bd65b28226221047a4a18bba7372fd77b1cc0219b0a2a852f4a344a16a"
+      },
+      {
+        "weighted": true,
+        "runs": 1000000,
+        "maxPositions": 4097,
+        "maxAffectedRecords": 0,
+        "peak": 38590,
+        "rejected": "movement",
+        "positions": 4096,
+        "affectedRecords": 0,
+        "affectedPositions": 0,
+        "byOrderedPosition": 0,
+        "maxDepth": 0,
+        "recordCopies": "0",
+        "fixedSplits": 0,
+        "internal": 0,
+        "digest": "199e88f0877469a7f66034cd645fa9648ff84570193388bac63f671a434f8e60"
+      },
+      {
+        "weighted": true,
+        "runs": 1000000,
+        "maxPositions": 4097,
+        "maxAffectedRecords": 295,
+        "peak": 38590,
+        "rejected": "movement",
+        "positions": 4096,
+        "affectedRecords": 0,
+        "affectedPositions": 0,
+        "byOrderedPosition": 0,
+        "maxDepth": 0,
+        "recordCopies": "0",
+        "fixedSplits": 0,
+        "internal": 0,
+        "digest": "199e88f0877469a7f66034cd645fa9648ff84570193388bac63f671a434f8e60"
+      },
+      {
+        "weighted": true,
+        "runs": 1000000,
+        "maxPositions": 4097,
+        "maxAffectedRecords": 296,
+        "peak": 38444,
+        "rejected": "movement",
+        "positions": 4097,
+        "affectedRecords": 296,
+        "affectedPositions": 1,
+        "byOrderedPosition": 759029,
+        "maxDepth": 1,
+        "recordCopies": "296",
+        "fixedSplits": 0,
+        "internal": 0,
+        "digest": "2a7ca24968a180d30d2fff561cc8476bc09e19a488376d8688c45739dd86c9ce"
+      },
+      {
+        "weighted": true,
+        "runs": 1000000,
+        "maxPositions": 4097,
+        "maxAffectedRecords": 1000,
+        "peak": 38444,
+        "rejected": "positions",
+        "positions": 4097,
+        "affectedRecords": 296,
+        "affectedPositions": 1,
+        "byOrderedPosition": 759029,
+        "maxDepth": 1,
+        "recordCopies": "296",
+        "fixedSplits": 0,
+        "internal": 0,
+        "digest": "9dbaf446de75314a6820ec03b91defcbc6d26666459a05510c0c4524cb1e10a4"
+      },
+      {
+        "weighted": true,
+        "runs": 1000000,
+        "maxPositions": 4097,
+        "maxAffectedRecords": 10000,
+        "peak": 38444,
+        "rejected": "positions",
+        "positions": 4097,
+        "affectedRecords": 296,
+        "affectedPositions": 1,
+        "byOrderedPosition": 759029,
+        "maxDepth": 1,
+        "recordCopies": "296",
+        "fixedSplits": 0,
+        "internal": 0,
+        "digest": "9dbaf446de75314a6820ec03b91defcbc6d26666459a05510c0c4524cb1e10a4"
+      },
+      {
+        "weighted": true,
+        "runs": 1000000,
+        "maxPositions": 4097,
+        "maxAffectedRecords": 1000000,
+        "peak": 38444,
+        "rejected": "positions",
+        "positions": 4097,
+        "affectedRecords": 296,
+        "affectedPositions": 1,
+        "byOrderedPosition": 759029,
+        "maxDepth": 1,
+        "recordCopies": "296",
+        "fixedSplits": 0,
+        "internal": 0,
+        "digest": "9dbaf446de75314a6820ec03b91defcbc6d26666459a05510c0c4524cb1e10a4"
+      },
+      {
+        "weighted": true,
+        "runs": 1000000,
+        "maxPositions": 4608,
+        "maxAffectedRecords": 0,
+        "peak": 38590,
+        "rejected": "movement",
+        "positions": 4096,
+        "affectedRecords": 0,
+        "affectedPositions": 0,
+        "byOrderedPosition": 0,
+        "maxDepth": 0,
+        "recordCopies": "0",
+        "fixedSplits": 0,
+        "internal": 0,
+        "digest": "199e88f0877469a7f66034cd645fa9648ff84570193388bac63f671a434f8e60"
+      },
+      {
+        "weighted": true,
+        "runs": 1000000,
+        "maxPositions": 4608,
+        "maxAffectedRecords": 1000,
+        "peak": 38052,
+        "rejected": "movement",
+        "positions": 4099,
+        "affectedRecords": 868,
+        "affectedPositions": 3,
+        "byOrderedPosition": 863003,
+        "maxDepth": 1,
+        "recordCopies": "868",
+        "fixedSplits": 0,
+        "internal": 0,
+        "digest": "98250cd1d5bc0440b4a54282c970ed66f84d4f0b80f3a84b84d8c5bc5629e657"
+      },
+      {
+        "weighted": true,
+        "runs": 1000000,
+        "maxPositions": 4608,
+        "maxAffectedRecords": 10000,
+        "peak": 36505,
+        "rejected": "movement",
+        "positions": 4131,
+        "affectedRecords": 9952,
+        "affectedPositions": 35,
+        "byOrderedPosition": 957968,
+        "maxDepth": 1,
+        "recordCopies": "9952",
+        "fixedSplits": 0,
+        "internal": 3,
+        "digest": "88be24fb7f9bb82c2b2c363713f23061ebe77b8c9f0f3498bc9230c33d9b9812"
+      },
+      {
+        "weighted": true,
+        "runs": 1000000,
+        "maxPositions": 4608,
+        "maxAffectedRecords": 136983,
+        "peak": 33632,
+        "rejected": "movement",
+        "positions": 4606,
+        "affectedRecords": 136451,
+        "affectedPositions": 510,
+        "byOrderedPosition": 997074,
+        "maxDepth": 1,
+        "recordCopies": "136451",
+        "fixedSplits": 0,
+        "internal": 18,
+        "digest": "f6bf6a4fa246b915c9280864852469f38742f3070cd3dba89895dacbbd1a2820"
+      },
+      {
+        "weighted": true,
+        "runs": 1000000,
+        "maxPositions": 4608,
+        "maxAffectedRecords": 136984,
+        "peak": 33629,
+        "rejected": "movement",
+        "positions": 4608,
+        "affectedRecords": 136984,
+        "affectedPositions": 512,
+        "byOrderedPosition": 997074,
+        "maxDepth": 1,
+        "recordCopies": "136984",
+        "fixedSplits": 0,
+        "internal": 19,
+        "digest": "ce9315772b07ab60627d3692d47b219bb5ef83cd4bc6b7f178e5b5e4f79f8594"
+      },
+      {
+        "weighted": true,
+        "runs": 1000000,
+        "maxPositions": 4608,
+        "maxAffectedRecords": 1000000,
+        "peak": 33629,
+        "rejected": "positions",
+        "positions": 4608,
+        "affectedRecords": 136984,
+        "affectedPositions": 512,
+        "byOrderedPosition": 997074,
+        "maxDepth": 1,
+        "recordCopies": "136984",
+        "fixedSplits": 0,
+        "internal": 19,
+        "digest": "8c27cd62669b9c72912327d07234ee4bd20925fbb5692c25c9401b5175bde9c9"
+      }
+    ]
+  },
+  "observed": {
+    "elapsedMs": 1396.952,
+    "rssKiB": 197940,
+    "stats": {
+      "pageSize": 4096,
+      "pages": 245,
+      "directoryBytes": 9808,
+      "cacheLimitBytes": 8388608,
+      "cachedBytes": 8000000,
+      "cachedPages": 245,
+      "hits": 189421,
+      "rereads": 245,
+      "failed": false
+    },
+    "readPages": 490,
+    "builds": [
+      26.795
+    ],
+    "planAndBindMs": [
+      [
+        101.181,
+        59.399
+      ],
+      [
+        28.261,
+        41.061
+      ],
+      [
+        31.847,
+        7.891
+      ],
+      [
+        8.896,
+        2.596
+      ],
+      [
+        24.175,
+        1.941
+      ],
+      [
+        29.241,
+        3.989
+      ],
+      [
+        13.36,
+        1.248
+      ],
+      [
+        5.814,
+        2.096
+      ],
+      [
+        10.664,
+        1.599
+      ],
+      [
+        19.691,
+        2.142
+      ],
+      [
+        9.858,
+        2.101
+      ],
+      [
+        19.232,
+        2.585
+      ],
+      [
+        12.884,
+        2.655
+      ],
+      [
+        24.277,
+        8.909
+      ],
+      [
+        10.668,
+        1.745
+      ],
+      [
+        17.5,
+        5.667
+      ],
+      [
+        25.125,
+        10.192
+      ],
+      [
+        24.35,
+        10.807
+      ]
+    ]
+  }
+}
