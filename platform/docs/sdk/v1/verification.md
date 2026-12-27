@@ -54,6 +54,24 @@ The packed SDK routed every home through each proposed layout. The direct joint 
 
 The [child histograms](evidence/workload-ranges.json) give counts at depth 13. Python adds siblings and checks their hashes against the independent census, checks that all children fit, reconstructs each ordered report and verifies both reduction and layout hashes. `packages/sdk/test/workload.test.ts` compares the cut and actual peaks with the best of 26 partitions across 65,536 small demand vectors. It also checks 200 irregular covers and 250 single-column cases against the earlier planner.
 
+### Routing cost and equivalence
+
+The [Node 22](evidence/router-node22.json) and [Node 24](evidence/router-node24.json) comparisons used the same installed before and after builds. The placement module digest and `homeOf` body were identical. Each comparison checked the returned string at **every address** of four cuts, a root control, 256 full routes per layout, the number of leaves and the sum of path lengths. Tests also compare against a literal walk for 160 generated cases at every initial depth and exercise all 4,096 exceptions.
+
+| Lookup and access pattern | Node 22 before → after, ns | Node 24 before → after, ns |
+|---|---:|---:|
+| One group, dispersed | 79 → 80 | 37 → 35 |
+| Uniform 12 bits, dispersed | 415 → 106 | 342 → 42 |
+| Joint cut, sequential | 423 → 148 | 354 → 90 |
+| Joint cut, dispersed | 527 → 153 | 449 → 91 |
+| Joint cut, same home | 352 → 159 | 363 → 111 |
+| All 24 bits, dispersed | 390 → 160 | 373 → 104 |
+| Same 24-step branch | 1,746 → 255 | 1,812 → 200 |
+
+Entries are the median trial time divided by 262,144 lookups, rounded. After warming both versions, eight trials alternated the first implementation. A loop consumed each result. Python independently replays the access patterns and checksums. The [repeated Node 22 recount](evidence/workload-compact.json) took 11,438 ms versus 40,916 ms for the three passes including aggregation. All non-timing fields matched exactly. The host was shared. These are local measurements on one processor core, excluding identity hashing, network, policy, persistence and service overhead.
+
+Construction and residency matter too. The first joint construction took 7.95 → 2.11 ms on Node 22 and 10.79 → 7.25 ms on Node 24 with modules already loaded. Median repeated construction took 520 → 628 μs and 603 → 454 μs respectively. Batch estimates of retained heap and array buffers fell from about 102 KB to 24 KB per joint router on both runtimes. The deep chain went from 1.5 KB to 5.5 KB. Its repeated construction took 6.2 → 12.6 μs on Node 22. These estimates exclude the already populated, shared dictionary of up to 4,096 spellings. Treat differences on tiny layouts and single cold samples as indicative only.
+
 ## Writes, duplicates and interruption
 
 Four worker threads opened independent SQLite connections with WAL, FULL synchronous commits and a 15 s busy timeout. One configuration used one file. The other used four, selected by the top two home bits for the whole trial. Each worker started behind a barrier. The workload used real transaction, record, receipt, erasure index and outbox code. Validation, digest computation, contention and persistence count toward the timings. Gateway, directory, network, replicas and event publication are outside this measurement.
@@ -119,7 +137,7 @@ Each client made nine tool calls across four sessions. After reading an empty no
 
 [Wire examples](interop.json) record structural and runtime verdicts separately. Seventeen of 43 cases have valid shape and fail the semantic check. Seven canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises the exported schemas on the same corpus. It does not implement every application policy. The [API inventory](api.json) includes all 34 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. A separate Node 20.20.2 run imported every entry and passed the compiled starter's 56 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
 
-[Early bundle measurements](evidence/bundles.json) use esbuild 0.28.2 with a browser ES2022 target and the installed tarballs. The home calculation took 729 minified bytes. Routing, local admission and planning together took 5,953 bytes, 2,711 gzipped, without third-party sources. The gateway, app and agent surfaces took 490,850, 570,314 and 521,151 minified bytes respectively. The [offline kit measurement](evidence/bundles-offline.json) after staged admission and the lockfile install gave 748 bytes for `homeOf` and 6,369 for routing, 2,897 gzipped. The gateway, app and agent yielded 490,850, 571,557 and 521,117 minified bytes. These are isolated imports. Measure the actual application bundle before shipping.
+[Early bundle measurements](evidence/bundles.json) use esbuild 0.28.2 with a browser ES2022 target and the installed tarballs. The home calculation took 729 minified bytes. Routing, local admission and planning together took 5,953 bytes, 2,711 gzipped, without third-party sources. The gateway, app and agent surfaces took 490,850, 570,314 and 521,151 minified bytes respectively. The [offline kit measurement](evidence/bundles-offline.json) after staged admission and the lockfile install gave 748 bytes for `homeOf` and 6,369 for routing, 2,897 gzipped. The gateway, app and agent yielded 490,850, 571,557 and 521,117 minified bytes. The [compact router](evidence/bundles-compact.json) kept `homeOf` at 748 bytes. Routing reached 6,808 bytes, 3,086 gzipped, and the app reached 571,947. The other two imports were unchanged. These are isolated imports. Measure the actual application bundle before shipping.
 
 ## Reproduce
 
@@ -154,5 +172,7 @@ bash scripts/sdk-owners.sh --full --reverse > trial-4.json
 ```
 
 To reuse a census, compile `scripts/geometry-crosscheck.cpp` with C++17 and optimization, capture its binary standard output and pass the file path as the final argument to either capacity command. `python3 -IB scripts/workload-ranges.py histograms.bin` emits the portable child counts from that file.
+
+For the routing comparison, build an additional kit from `f528da4` in its own worktree. Its router matches `4314bc9` and its API inventory includes the type-only import correction. Set `BASE` and `KIT` to absolute directories of installed kits, then run `node --expose-gc scripts/sdk-router.mjs "$BASE/field-notes" "$KIT/field-notes" > router.json` once on each runtime. Keep both kits on local disk.
 
 Compare integer counts, digest values, reasons for holds and receipt bindings before comparing times. Preserve raw runs, including failures. Follow [the pilot gates](operations.md) before making a capacity or availability commitment. A billion real people would also require measured sign-in, installation, membership propagation, gateway and policy capacity, physical placement, data volume, fan-out, recovery, cost and abuse controls.

@@ -290,8 +290,90 @@ def connectors():
     return dict(clients=list(checks), callsPerClient=9, acceptedPerClient=1, eventsPerClient=1)
 
 
-def compatibility():
-    r = load("compatibility")
+def routing():
+    """Cross-check all router shapes and replay each timed access sequence independently."""
+    before, after = load("workload-joint"), load("workload-compact")
+    times = [r.pop("timings") for r in (before, after)]
+    check(before == after and all(n > 0 for t in times for n in t.values()), "joint recount changed")
+    data = load("workload-ranges")
+    depths = []
+    for start in range(0, 8192, 2):
+        n = sum(data["population"][start:start+2])
+        w = n + 8990*sum(data["popular"][start:start+2])
+        depths.append(13 if n > 244_300 or w > 2_500_000 else 12)
+    groups = len(depths) + depths.count(13)
+    space = 1 << 24
+    spec = {
+        # initial depth, refinements, tested addresses, total path length
+        "root": (0, 0, 1, 0),
+        "uniform": (12, 0, space, space*12),
+        "joint": (12, groups-4096, space, sum(depths)*4096),
+        "singleton": (24, 0, space, space*24),
+        "chain": (0, 24, space, sum(n*2**(24-n) for n in range(1, 25))+24),
+    }
+    draws, rounds = 2**18, 8
+    hashes = {}
+
+    def replay(shape, start, stride):
+        key = (shape, start, stride)
+        if key not in hashes:
+            home, checksum = start, 0
+            for _ in range(draws):
+                depth = depths[home >> 12] if shape == "joint" else spec[shape][0]
+                if shape == "chain":
+                    depth = min(24, 25-home.bit_length())
+                last = 48 + ((home >> (24-depth)) & 1) if depth else 0
+                checksum = (checksum*257 + 5*depth + last) & 0xffffffff
+                home = (home + stride) & 0xffffff
+            hashes[key] = checksum if checksum < 2**31 else checksum - 2**32
+        return hashes[key]
+
+    cases = [("root", "dispersed"), ("uniform", "dispersed"), ("joint", "sequential"),
+             ("joint", "dispersed"), ("joint", "concentrated"), ("singleton", "dispersed"),
+             ("chain", "concentrated")]
+    sources = None
+    results = {}
+    for version in ("v22.24.0", "v24.22.3"):
+        r = load("router-node" + version[1:3])
+        check((r["experiment"], r["node"], r["platform"], r["arch"], r["draws"], r["rounds"]) ==
+              (1, version, "linux", "x64", draws, rounds), "router toolchain")
+        old, new = r["sources"]
+        check(old["placement"] == new["placement"] and old["geometry"] != new["geometry"] and
+              all(len(bytes.fromhex(v)) == 32 for row in r["sources"] for v in row.values()), "router builds")
+        check(sources is None or r["sources"] == sources, "runtime build differences")
+        sources = r["sources"]
+        for name, (depth, splits, count, bits) in spec.items():
+            config = r["configurations"][name]
+            check(r["comparisons"][name] == dict(count=count, bits=bits, leaves=2**depth + splits),
+                  "router address coverage " + name)
+            check((config["depth"], config["splits"], config["copies"]) ==
+                  (depth, splits, 96 if name == "joint" else 4096), "router creation " + name)
+            check(len(config["firstNs"]) == 2 and min(config["firstNs"]) > 0 and
+                  all(len(config[k]) == 2 and all(len(t) == 3 and median(t) > 0 for t in config[k])
+                      for k in ("buildNs", "retained")), "router cost observations")
+        check([(t["shape"], t["mode"]) for t in r["trials"]] == cases, "router workload")
+        ratios = {}
+        for trial in r["trials"]:
+            shape, mode = trial["shape"], trial["mode"]
+            stride = {"sequential": 1, "dispersed": 7777777, "concentrated": 0}[mode]
+            rows = trial["rows"]
+            check(len(rows) == rounds and stride == trial["stride"], "trial count")
+            for i, row in enumerate(rows):
+                offset = (0x600000 + i*0x200000) % space if stride else 0
+                check(row["first"] == i%2 and row["offset"] == offset and
+                      len(row["ns"]) == 2 and min(row["ns"]) > 0, "trial ordering or time")
+                check(row["checksum"] == replay(shape, offset, stride), "router result checksum")
+            pair = [median(row["ns"][side] for row in rows)/draws for side in (0, 1)]
+            ratio = pair[0]/pair[1]
+            check(trial["nsPerLookup"] == pair and trial["ratio"] == ratio, "router medians")
+            ratios[shape + "/" + mode] = round(ratio, 3)
+        results[version] = ratios
+    return dict(lookupRatios=results, comparisonsPerRuntime=sum(v[2] for v in spec.values()),
+                recountMs=[t["recountThreeRoutersMs"] for t in times])
+
+
+def compatibility(name="compatibility-compact", additions=19):
+    r = load(name)
     trio = ["@admetos/" + name for name in ("contracts", "sdk", "conformance")]
     check(r["experiment"] == 1 and (r["compiler"], r["node"]) == ("5.9.3", "v22.24.0"), "comparison tools")
     deps = dict(jose="6.3.0", zod="4.6.7")
@@ -306,7 +388,7 @@ def compatibility():
     check(entries["old"] == len(prior) == 20 and len(added) == len(entries["added"]) == 14, "compared paths")
     check(not set(prior).intersection(added) and len(prior) + len(added) == entries["current"] == 34, "new paths")
     check(set(prior).issuperset(trio), "missing package")
-    check(total == dict(runtime=1122, declarations=1373, values=1122, types=498, generic=19, any=0, added=17),
+    check(total == dict(runtime=1122, declarations=1373, values=1122, types=498, generic=19, any=0, added=additions),
           "original interface")
     for field in total:
         check(total[field] == sum(row[field] for row in prior.values()), "comparison total " + field)
@@ -332,7 +414,7 @@ def compatibility():
 
 def bundles():
     final = {}
-    for name in ("bundles", "bundles-offline"):
+    for name in ("bundles", "bundles-offline", "bundles-compact"):
         r = load(name)
         check((r["esbuild"], r["platform"], r["target"]) == ("0.28.2", "browser", "es2022"), "bundle toolchain")
         rows = {row["name"]: row for row in r["results"]}
@@ -350,16 +432,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
+    compatibility("compatibility", 17)
     data = dict(evidenceVersion=1, placement=placement(), directory=access(), owners=owners(), delivery=delivery(),
                 handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility(),
-                pythonMcp=connectors(), jointReview=workload())
+                pythonMcp=connectors(), jointReview=workload(), routing=routing())
     path = BASE / "summary.json"
     output = json.dumps(data, indent=2, sort_keys=True) + "\n"
     if args.check:
         check(path.read_text() == output, "summary drift")
     else:
         path.write_text(output)
-    print("Verified three SDK censuses, independent counts, capacity, 4,096 joint reports, membership, physical subdivision, bundles, compatibility, two Python clients, nine delivery trials, six receipt bindings and four paired trials.")
+    print("Verified three SDK censuses, independent counts, capacity, 4,096 joint reports, two router comparisons, membership, physical subdivision, bundles, compatibility, two Python clients, nine delivery trials, six receipt bindings and four paired trials.")
 
 
 if __name__ == "__main__":

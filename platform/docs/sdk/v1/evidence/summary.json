@@ -91,10 +91,10 @@
   },
   "offlineBundleBytes": {
     "agent": 521117,
-    "app": 571557,
+    "app": 571947,
     "gateway": 490850,
     "home": 748,
-    "routing": 6369
+    "routing": 6808
   },
   "owners": {
     "calls": 224000,
@@ -172,5 +172,32 @@
       "2.4.1"
     ],
     "eventsPerClient": 1
+  },
+  "routing": {
+    "comparisonsPerRuntime": 67108865,
+    "lookupRatios": {
+      "v22.24.0": {
+        "chain/concentrated": 6.839,
+        "joint/concentrated": 2.212,
+        "joint/dispersed": 3.453,
+        "joint/sequential": 2.863,
+        "root/dispersed": 0.983,
+        "singleton/dispersed": 2.434,
+        "uniform/dispersed": 3.922
+      },
+      "v24.22.3": {
+        "chain/concentrated": 9.064,
+        "joint/concentrated": 3.287,
+        "joint/dispersed": 4.92,
+        "joint/sequential": 3.942,
+        "root/dispersed": 1.063,
+        "singleton/dispersed": 3.597,
+        "uniform/dispersed": 8.159
+      }
+    },
+    "recountMs": [
+      40916,
+      11438
+    ]
   }
 }

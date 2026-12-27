@@ -78,6 +78,12 @@ if (!gate.reconfigure(1, next)) throw new Error("Lost the expected revision");
 
 `geometry()` starts with revision 1, depth zero and no exceptions. It can represent all 16,777,216 singleton cells with depth 24 and zero exceptions. Metadata scales with the explicit split count. Lookup cost depends on the input lengths and the fixed 24-bit path. Admission counters exist only for active requests. A cut can change the cell for a record. Its durable home and the data key stay fixed.
 
+### How the fast path works
+
+The prefix walk above is normative. The reference implementation compiles an immutable cut once and looks up prefix lengths. A uniform cut needs no table. With explicit splits in the first 12 bits, a table of at most 4,096 bytes stores the depth reached in each interval. Process parents first. Each child overwrites only its own subinterval. Deeper internal nodes use the integer represented by `1` followed by the bits of the prefix, so leading zeroes survive. Continue the walk from the table's depth or the uniform depth until that integer is absent.
+
+The router formats a label from at most two 12-bit pieces. One lazy dictionary per module keeps at most 4,096 binary spellings. A root lookup never populates it. No label depends on a user or a previous routing decision. Share a router across calls and replace it only when adopting a reviewed layout. Repeated construction can cost more than walking an occasional long path. See [the comparison](verification.md).
+
 ### Reserve capacity before you know the target
 
 `serveApp` and `routeApp` reserve from the same total before token verification, attach the verified workspace before consuming its body and charge a cell once the subject is known. A timeout can finish the HTTP reply while unfinished work still holds capacity. This keeps a slow lookup from disappearing from the budget. An installation with one shared endpoint still needs edge protection and the platform's rate limits. A local process cannot guarantee fair allocation among unknown callers.
