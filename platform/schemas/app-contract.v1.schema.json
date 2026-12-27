@@ -224,6 +224,15 @@
                 ]
               }
             },
+            "consumes": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 200,
+                "pattern": "^com\\.admetos\\.(([a-z0-9_.-]+|\\*)(\\.\\*)?|\\*\\.[a-z][a-z0-9_]*\\.([a-z][a-z0-9_]*|\\*))$"
+              }
+            },
             "subscribes": {
               "default": [],
               "maxItems": 50,

@@ -1007,14 +1007,14 @@ function subscriptionView(r: SubscriptionRow, lag: PushLag = { held: 0, oldestHe
  * target and which dead letters, under which trace. Goes in the batch that
  * marks the dead letters redelivered. `deadLetters` is the list, or, when the
  * batch marks them conditionally, the dead letters among `among` (seqs) that
- * this batch marked at `markedAt`: then a request that marked none writes no
- * row.
+ * remain eligible under this batch's position token. Audit before marking
+ * in the same transaction. A request that marked none writes no row.
  */
 export type AuditRedelivery = (
   db: D1Database,
   claims: BusClaims,
   target: { kind: "subscription" | "consumer"; id: string },
-  deadLetters: string[] | { markedAt: number; among: number[] },
+  deadLetters: string[] | { positionToken: string; among: number[] },
   now: number,
 ) => D1PreparedStatement;
 
@@ -1033,10 +1033,12 @@ export const auditRedelivery: AuditRedelivery = (db, claims, target, deadLetters
     .prepare(
       `INSERT INTO redelivery_audit (orgid, app, target_kind, target_id, principal, actor, dead_letters, trace_id, at)
        SELECT ?, ?, ?, ?, ?, ?, json_group_array('dl_' || seq), ?, ? FROM
-         (SELECT seq FROM dead_letters WHERE orgid = ? AND subscription_id = ? AND redelivered_at = ? AND seq IN (SELECT value FROM json_each(?)) ORDER BY seq)
+         (SELECT seq FROM dead_letters WHERE orgid = ? AND subscription_id = ? AND redelivered_at IS NULL
+           AND EXISTS (SELECT 1 FROM consumers WHERE id = dead_letters.subscription_id AND position_token = ?)
+           AND seq IN (SELECT value FROM json_each(?)) ORDER BY seq)
        HAVING count(*) > 0`,
     )
-    .bind(...who, trace, now, claims.org.id, target.id, deadLetters.markedAt, JSON.stringify(deadLetters.among));
+    .bind(...who, trace, now, claims.org.id, target.id, deadLetters.positionToken, JSON.stringify(deadLetters.among));
 };
 
 /** The refusal when a filter lies outside the grant: names the filter and what was granted. */

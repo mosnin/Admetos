@@ -27,6 +27,7 @@ GROUPS = [
         ("discovery", "Discover workspace tools", "discovery.md"),
         ("shared", "Share a record", "shared.md"),
         ("approvals", "Continue a held change", "approvals.md"),
+        ("consumers", "Run a pull worker", "consumers.md"),
         ("kit", "Developer kit", "kit.md"), ("protocol", "Application protocol", "protocol.md"),
     ]),
     ("Scale and operate", [
@@ -43,6 +44,7 @@ GROUPS = [
         ("experiments", "Test protocols", "experiments.md"), ("verification", "Verification", "verification.md"),
         ("range-checks", "Replay placement decisions", "range-checks.md"),
         ("graph-checks", "Verify Graph reads", "graph-checks.md"),
+        ("pull-checks", "Verify pull delivery", "pull-checks.md"),
         ("versions", "Version history", "versions.md"),
     ]),
 ]
@@ -107,6 +109,8 @@ def chapter(key, path, assets):
         soup.find("p").insert_after(html('<p class="screen"><a href="#lab">Try your own record in the placement lab →</a></p>'))
     if key == "history":
         soup.find("p").insert_after(html(read(HERE / "history.html")))
+    if key == "pull-checks":
+        soup.find("h2", string="Compare database work").insert_after(html(read(HERE / "pull.html")))
     if key == "ranges":
         soup.find("p").insert_after(html(read(HERE / "ranges.html")))
         soup.find("h2", string="Price an installation").insert_after(html(read(HERE / "migration.html")))

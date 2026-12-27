@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Geometry](geometry.md) · [Version policy](versions.md)
 
-**Decision for v1.3** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
+**Decision for v1.4** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
 
 ## Minimum deployment
 
@@ -64,6 +64,16 @@ Readers and publishers can adopt the [shared record profile](shared.md) independ
 6. **Operate and withdraw.** Monitor conflict and refusal counts, oldest pending and dead entry age, delivery lag, projected response sizes, SQL work, cut flags and host refusals. On a permissions incident stop reads and sends at the authority. Reconcile subscribers independently. A delayed deletion cannot retract previous deliveries. To withdraw the feature, pause writers, preserve revisions and retain the upgraded bus and recovery paths. Reverting an adopted subject to legacy ownership requires its own reviewed migration.
 
 See [local measurements](graph-checks.md) for adverse cases. Profile the actual graph sizes and publication volume. A split at a product's owner does not distribute work inside the event log or the Graph database.
+
+### Roll out pull consumers
+
+1. Rehearse the upgrade on copies. Preserve the log, pending rows, positions, active leases, dead letters, receipts and audit. Disable **all** writers of pull state during the transition, including old clients of name-only routes and background jobs. A process running the old store code cannot invalidate a later writer's position token.
+2. Apply Events migrations `0016_pull_positions.sql` and `0017_event_topics.sql` in order on top of 0015. Confirm the two new columns, defaults for existing positions, `pull_active` and `pull_topic` with the real database and its query plans. Budget for building the log index and its ongoing writes. The missing-index fallback avoids recursive sorts, but the ordinary log can still be costly. A missing required migration is a rollout failure.
+3. Use the updated service on every writer. Check a lease from before the change, prior pending and replay work, the first new lease, split settlements and name reuse. A pre-upgrade lease can be settled after the change. Keep rollback data. A rollback needs another drain and reconciliation of outstanding work. Never let two generations of writer race or restore an older floor over later effects.
+4. Deploy the Accounts readers and administration pages before accepting `events.consumes`. Compare registry, effective service grant and installation. New form comparisons cover the observed declarations. A 409 requires renewed review. Refresh the local projection on each owner. Neither discovery nor an unexpired machine token is sufficient authority.
+5. Approve and pin each [worker position](consumers.md). Start with a small batch, a dedicated store and one scheduler. Observe pull contention, leased and delayed counts, oldest unresolved age, settlement uncertainty, local withdrawal, conflicts, dead letters and cost per committed event. Account separately for logs, selection, active leases and replay. Limit idle polls and the total number of workers. The ordinary workspace quotas still apply.
+
+For a webhook migration, use the same event identity and local inbox on both paths throughout the overlap. Confirm delivery under the new grant. Turn off the earlier channel only after checking gaps, old outstanding work and the product's recovery horizon. The API for removing a position also clears pending and failed work. A new position at the head would skip its backlog.
 
 ### Publish a reviewed tool policy
 

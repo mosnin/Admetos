@@ -8,6 +8,14 @@ const events = createRequire(new URL("../apps/events/package.json", import.meta.
 const wrangler = createRequire(events.resolve("wrangler"));
 const { Miniflare, convertV4MiniflareOptions } = wrangler("miniflare");
 const { build } = wrangler("esbuild");
+
+export function localVersions() {
+  return {
+    wrangler: wrangler("wrangler/package.json").version,
+    miniflare: wrangler("miniflare/package.json").version,
+    workerd: createRequire(wrangler.resolve("miniflare"))("workerd/package.json").version,
+  };
+}
 const migrations = JSON.parse(execFileSync("python3", ["-IBS", "-c", `
 from pathlib import Path
 import sqlite3, json
@@ -38,13 +46,17 @@ export async function compileEvents(source, extra = {}) {
   return bundle.outputFiles[0];
 }
 
-export function localEvents(script) {
+export function eventOptions(script) {
   const options = {
     modules: true, script,
     compatibilityDate: "2026-12-01", compatibilityFlags: ["nodejs_compat", "fetch_redirect_error"],
     cf: false, d1Databases: ["DB"], host: "127.0.0.1", port: 0,
   };
-  return new Miniflare(convertV4MiniflareOptions ? convertV4MiniflareOptions(options) : options);
+  return convertV4MiniflareOptions ? convertV4MiniflareOptions(options) : options;
+}
+
+export function localEvents(script) {
+  return new Miniflare(eventOptions(script));
 }
 
 export async function migrate(db, statements = migrations) {

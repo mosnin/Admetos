@@ -1,14 +1,15 @@
 # Admetos application SDK
 
-**Architecture v1.3 · TypeScript preview 0.9.0 · 27 December 2026**
+**Architecture v1.4 · TypeScript preview 0.9.0 · 27 December 2026**
 
 An app owns a product decision, its records and its tools. Admetos supplies the workspace, identities, installation, gateway, policy, shared object names and event bus. A person and an authorized agent can use the same tool. Each uses their own identity and permissions.
 
-**Start with [Field Notes](quickstart.md).** One installable example defines three typed tools, uses a test issuer, handles an interrupted save and checks delivery across restarts. `npm run demo:agent` exercises a model proposal, trusted review, a separate workspace approval and recovery after a lost reply. `npm run demo:graph` uses a task from another app to draft a note. `npm run test:owners` exercises a two-file split and optional receipt retirement. `npm run test:ranges` separates two workspaces at the same home. Use `npm run dev` to try calls interactively. The same contract runs through the real in-process Accounts, MCP and Events services. The starter uses a shared notebook to make ownership, concurrency and recovery visible.
+**Start with [Field Notes](quickstart.md).** One installable example defines three typed tools, uses a test issuer, handles an interrupted save and checks delivery across restarts. `npm run demo:agent` exercises a model proposal, trusted review, a separate workspace approval and recovery after a lost reply. `npm run demo:graph` uses a task from another app to draft a note. `npm run demo:worker` counts task completions across interrupted deliveries. `npm run test:owners` exercises a two-file split and optional receipt retirement. `npm run test:ranges` separates two workspaces at the same home. Use `npm run dev` to try calls interactively. The same contract runs through the real in-process Accounts, MCP and Events services. The starter uses a shared notebook to make ownership, concurrency and recovery visible.
 
 | If you need to… | Open |
 |---|---|
 | Build an app, connect an agent or generate another project | [Quickstart](quickstart.md) · [Try a local agent](local.md) · [Kit instructions](kit.md) |
+| Process events with a durable worker or migrate from a webhook | [Run a pull worker](consumers.md) · [Verify delivery](pull-checks.md) |
 | Check an approval, continue a held edit or recover the result | [Continue a held change](approvals.md) |
 | Connect records across products or use a task title in an agent proposal | [Share a record](shared.md) · [Check Graph reads](graph-checks.md) |
 | Find an installed tool or check a reviewed agent workflow | [Workspace discovery](discovery.md) |
@@ -44,7 +45,7 @@ Gateway ── policy ──► app ingress ── one address ──► record 
 3. The gateway validates its own credential and applies the existing Admetos policy and approval rules. It exchanges for an app-specific credential. The receiving service authenticates that credential independently, validates the same declaration and consults current product policy.
 4. The product can serve the call locally or use `routeApp` to invoke one private owner. A duplicate is authorized again. A new change checks its expected version, optional conditional tag and current grant within one synchronous transaction.
 5. A record version, evidence of that exact change and any queued event commit together. The immediate reply can still be lost. An authenticated receipt read can recover that evidence. A missing receipt leaves the outcome open.
-6. A scheduled publisher drains the outbox using its own installation grant. The bus can deliver a notification more than once. A receiver authenticates the exact body and commits its local reduction and duplicate marker together.
+6. A scheduled publisher drains the outbox using its own installation grant. The bus can deliver a notification more than once. A receiver validates the authenticated delivery and commits its local reduction and duplicate marker together. A named worker acknowledges the lease only after the commit.
 
 ## The unit of scale
 
@@ -78,6 +79,7 @@ All three packages are versioned together. JavaScript and TypeScript consumers c
 | `@admetos/sdk/layouts` | Joint capacity review, costs over time, private layout history and forward-only changes |
 | `@admetos/sdk/storage` · `/records` | Transaction port, in-memory fixture, SQLite adapters, versions, complete record views, receipts, `commitLog`, prepared keys and bounded retirement |
 | `@admetos/sdk/outbox` · `/inbox` | Durable publish attempts, dead letters, authenticated webhooks and paged log reads |
+| `@admetos/sdk/consumers` | Named positions, leased pull, atomic reductions shared with webhooks, explicit settlements and replay |
 | `@admetos/sdk/alarms` | One alarm per active owner, guarded saves, signed deliveries, bounded maintenance and repair after transfer |
 | Existing SDK entry points | Auth, events, agents, cards, connections, messaging, objects, realtime, safety, tracing, rate limits and other platform clients |
 | `@admetos/conformance` | `admetos-create`, `admetos-conformance`, mock issuer, test bus and executable rules |

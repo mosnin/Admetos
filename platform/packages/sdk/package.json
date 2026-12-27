@@ -47,6 +47,7 @@
     "./records": "./src/records.ts",
     "./outbox": "./src/outbox.ts",
     "./inbox": "./src/inbox.ts",
+    "./consumers": "./src/consumers.ts",
     "./lifecycle": "./src/lifecycle.ts",
     "./signin": "./src/signin.ts",
     "./capacity": "./src/capacity.ts",
@@ -193,6 +194,10 @@
       "./inbox": {
         "types": "./dist/inbox.d.ts",
         "default": "./dist/inbox.js"
+      },
+      "./consumers": {
+        "types": "./dist/consumers.d.ts",
+        "default": "./dist/consumers.js"
       },
       "./lifecycle": {
         "types": "./dist/lifecycle.d.ts",

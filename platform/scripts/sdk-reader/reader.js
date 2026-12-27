@@ -181,11 +181,44 @@
     $(target).replaceChildren(...rows.map(([label, value, text]) => {
       const row = el("div", null, "bar-row"), track = el("span", null, "track"), fill = el("i");
       fill.style.width = (value * 100 / max) + "%";
+      if (!value) fill.style.display = "none";
       track.append(fill);
       row.append(el("span", label, "bar-label"), track, el("span", text ?? count(value), "bar-value"));
       return row;
     }));
   }
+  // The bars use retained observations. No service, credentials or request
+  // timings are needed to compare the costs of two query strategies.
+  function preparePullReview() {
+    const variants = JSON.parse(assets["evidence/pull-node22.json"]).variants;
+    const cases = {
+      exact: "Ten matching events", app: "App prefix", entity: "Entity prefix",
+      cross: "Any app, same verb", anyVerb: "Any app or verb", absent: "No matching type",
+      later: "Five remaining", empty: "Empty queue", large: "One large item",
+      ten: "Ten large items", hundred: "100 large items", stalled: "All large items delayed",
+      expired: "250 final attempts", capped: "Over 10,000 waiting", delayed: "500 delayed",
+      full: "1,000 outstanding", middle: "4,000 remaining", hot: "One subject",
+      blocked: "One blocked subject", hidden: "Hidden events", mixed: "Mixed subjects",
+      back: "500 replays", waiting: "12,000 replays", oneDense: "One dense type",
+      four: "Four dense types", five: "Five dense types", six: "Six dense types",
+      sixteen: "16 dense types", seventeen: "17 dense types", broad: "130 unrelated types",
+    };
+    for (const [value, label] of Object.entries(cases)) $("pull-case").add(new Option(label, value));
+    function compare() {
+      const name = $("pull-case").value, metric = $("pull-metric").value;
+      const [first, second] = $("pull-pair").value.split(" ").map(v => variants[v].report.find(row => row.name === name));
+      const a = first[metric], b = second[metric];
+      bars("pull-bars", [["First", a], ["Second", b]], Math.max(1, a, b));
+      const difference = !a || !b ? "" : " (" + (100 * Math.abs(b - a) / a).toLocaleString("en-US", { maximumFractionDigits: 2 }) + "%)";
+      const change = a === b ? "Equal for this measure" :
+        count(Math.abs(b - a)) + (b > a ? " more" : " fewer") + difference + " in the second case";
+      set("pull-result", change + ". Both issued " + count(first.grants) + (first.grants === 1 ? " lease" : " leases") +
+        " and created " + count(first.receipts) + (first.receipts === 1 ? " receipt." : " receipts."));
+    }
+    for (const id of ["pull-case", "pull-pair", "pull-metric"]) $(id).addEventListener("change", compare);
+    compare();
+  }
+  preparePullReview();
   function survey() {
     const mode = $("workload").value, limit = $("capacity").valueAsNumber;
     if (!$("capacity").checkValidity() || !Number.isSafeInteger(limit)) {

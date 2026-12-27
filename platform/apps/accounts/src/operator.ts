@@ -115,7 +115,10 @@ export function manifestSummary(m: AppManifest): ManifestSummary {
     agentScopes: m.auth.agents?.scopes ?? [],
     ...(m.mcp ? { mcpUrl: m.mcp.url } : {}),
     publishes: m.events.publishes.map((p) => p.type),
-    subscribes: m.events.subscribes.map((s) => `${s.filter} ${s.endpoint}`),
+    subscribes: [
+      ...m.events.subscribes.map((s) => `${s.filter} ${s.endpoint}`),
+      ...(m.events.consumes ?? []).map(filter => `${filter} (no webhook endpoint declared)`),
+    ],
     objects: m.objects.map((o) => `${o.kind} is ${o.is} ${o.url}`),
   };
 }

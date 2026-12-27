@@ -16,7 +16,8 @@ const MACHINE = ["openid", "profile", "email", "offline_access", "org:read", "or
 
 async function installThroughPages(browser: Browser, appId: string, orgId: string) {
   const page = await browser.fetch(`/install?app=${appId}`);
-  const res = await browser.post("/install", { app: appId, organizationId: orgId });
+  const reviewedGrant = /name="reviewedGrant" value="([^"]+)"/.exec(await page.clone().text())?.[1];
+  const res = await browser.post("/install", { app: appId, organizationId: orgId, ...(reviewedGrant ? { reviewedGrant } : {}) });
   return { page, res };
 }
 
@@ -150,6 +151,83 @@ describe("what an installation grants on the bus", () => {
 
     await acme.owner.browser.post("/orgs/acme/apps/remove", { app: "notes" });
     expect(await grant(env, acme.id)).toBeNull();
+  });
+
+  it("makes a receive-only filter visible on review and records it only at installation", async () => {
+    const env = await setup();
+    const standard = manifest({ scopes: MACHINE }) as Record<string, unknown>;
+    const receive = (consumes: string[]) => register(env, { ...standard, events: { consumes } });
+    await receive([SUBSCRIBES[0]!]);
+    const acme = await org(env, "acme");
+    const { page } = await installThroughPages(acme.owner.browser, "notes", acme.id);
+    expect(await page.text()).toContain(SUBSCRIBES[0]);
+    expect((await grant(env, acme.id))?.subscribes).toEqual(SUBSCRIBES.slice(0, 1));
+    await receive(SUBSCRIBES);
+    expect((await grant(env, acme.id))?.subscribes).toEqual(SUBSCRIBES.slice(0, 1));
+    await installThroughPages(acme.owner.browser, "notes", acme.id);
+    expect((await grant(env, acme.id))?.subscribes).toEqual(SUBSCRIBES);
+    await receive([]);
+    expect((await grant(env, acme.id))?.subscribes).toEqual([]);
+  });
+
+  it("shows changed permissions again and leaves the previous installation and audit alone until reviewed", async () => {
+    const env = await setup();
+    const standard = manifest({ scopes: MACHINE }) as Record<string, unknown>;
+    await register(env, standard);
+    const acme = await org(env, "acme");
+    const browser = acme.owner.browser;
+    const view = async () => (await browser.fetch("/install?app=notes")).text();
+    const submit = (review?: string) => browser.post("/install", {
+      app: "notes", organizationId: acme.id, ...(review ? { reviewedGrant: review } : {}),
+    });
+    const stamp = (page: string) => {
+      const match = /name="reviewedGrant" value="(sha256:[0-9a-f]{64})"/.exec(page);
+      expect(match).toBeTruthy();
+      return match![1]!;
+    };
+    const audits = () => env.sqlite.prepare(`SELECT seq FROM auditLog WHERE action='installation.created' AND organizationId=?`).all(acme.id);
+    const old = stamp(await view());
+    await register(env, { ...standard, events: { consumes: SUBSCRIBES } });
+    expect((await submit()).status).toBe(409);
+    const changed = await submit(old);
+    expect(changed.status).toBe(409);
+    const replacement = await changed.text();
+    expect(replacement).toContain("Review the current permissions");
+    expect(replacement).toContain(SUBSCRIBES[1]);
+    expect(installations(env)).toHaveLength(0);
+    expect(audits()).toHaveLength(0);
+
+    const current = stamp(replacement);
+    expect(current).not.toBe(old);
+    expect((await submit(current)).status).toBe(303);
+    expect(audits()).toHaveLength(1);
+    expect((await grant(env, acme.id))?.subscribes).toEqual(SUBSCRIBES);
+    const previouslyGranted = installations(env);
+    await register(env, manifest({ scopes: [...MACHINE, "context:write"], subscribes: ["com.admetos.*"] }));
+    const stale = await submit(current);
+    expect(stale.status).toBe(409);
+    expect(installations(env)).toEqual(previouslyGranted);
+    expect((await grant(env, acme.id))?.subscribes).toEqual(SUBSCRIBES);
+    expect(audits()).toHaveLength(1);
+    const updated = stamp(await stale.text());
+    expect((await submit(updated)).status).toBe(303);
+    expect(audits()).toHaveLength(2);
+    expect((await grant(env, acme.id))?.subscribes).toEqual(["com.admetos.*"]);
+    // Earlier direct requests still work for standard subscription manifests.
+    expect((await submit()).status).toBe(303);
+  });
+
+  it("keeps endpoint-free additions out of the legacy implicit filter set", async () => {
+    const env = await setup();
+    const standard = manifest({ scopes: MACHINE, subscribes: [SUBSCRIBES[0]!] }) as { events: object };
+    await register(env, { ...standard, events: { ...standard.events, consumes: SUBSCRIBES } });
+    const acme = await org(env, "acme");
+    await installThroughPages(acme.owner.browser, "notes", acme.id);
+    expect((await grant(env, acme.id))?.subscribes).toEqual(SUBSCRIBES);
+    env.sqlite.prepare(`update "appInstallation" set "subscribes" = null`).run();
+    expect((await grant(env, acme.id))?.subscribes).toEqual([SUBSCRIBES[0]]);
+    await installThroughPages(acme.owner.browser, "notes", acme.id);
+    expect((await grant(env, acme.id))?.subscribes).toEqual(SUBSCRIBES);
   });
 
   it("narrows at once when the manifest narrows, and widens only when the workspace installs again", async () => {

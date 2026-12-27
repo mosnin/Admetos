@@ -1,11 +1,12 @@
 import {
   EventEnvelope, TypeFilter, WEBHOOK_SIGNATURE_HEADER, appFromType, argumentsHash,
-  assertPublisherOwnsEvent, filterCovers, matchesFilter, type AppManifest, type GrantRevision,
+  assertPublisherOwnsEvent, filterCovers, matchesFilter, mayReceiveEvent, type AppManifest, type GrantRevision,
 } from "@admetos/contracts";
 import type { OwnerAlarms } from "./alarms.js";
-import { freezeJson } from "./definition.js";
+import { locateInbox, reduceEvent, synchronous, type InboxRouter } from "./inbox-reduction.js";
+export type { InboxAddress, InboxOwner, InboxRouter } from "./inbox-reduction.js";
 import { SECURITY_HEADERS } from "./headers.js";
-import { storeKey, type AtomicStore, type StoreReader, type Transaction } from "./storage.js";
+import type { AtomicStore, StoreReader, Transaction } from "./storage.js";
 import {
   AdmetosError, boundedInteger, deadline, isObject, parseJson, readBody, requestJson, serviceBase,
   type CallOptions, type ClientOptions,
@@ -49,10 +50,12 @@ function shape(raw: unknown): EventEnvelope | undefined {
   return event.data;
 }
 
+export type RoutedInboxOptions = Omit<InboxOptions, "store" | "alarms"> & InboxRouter;
+
 /** At-least-once delivery, one transaction per (app, consumer, workspace, event). */
-export function webhookInbox(options: InboxOptions) {
-  const { store, manifest, lookup, current, apply, alarms } = options;
-  if (alarms !== undefined && typeof alarms?.protect !== "function") throw new TypeError("Invalid owner alarm");
+export function webhookInbox(options: InboxOptions | RoutedInboxOptions) {
+  const { manifest, lookup, current, apply } = options;
+  const locate = locateInbox(options);
   const endpoint = new URL(options.endpoint).href;
   const consumer = options.consumer ?? "app";
   const filters = manifest.events.subscribes.filter((s) => new URL(s.endpoint).href === endpoint);
@@ -86,24 +89,17 @@ export function webhookInbox(options: InboxOptions) {
     catch { return reply(401); }
     const event = shape(message);
     if (!event) return reply(400);
+    if (!mayReceiveEvent(manifest.id, event.type)) return reply(403);
     const digest = await argumentsHash(message);
-    const row = storeKey("inbox", manifest.id, consumer, event.orgid, event.id);
     signal.throwIfAborted();
-    const commit = () => store.transaction((tx) => {
-      signal.throwIfAborted();
-      const seen = tx.get(row);
-      if (seen !== undefined) return seen === digest ? 204 : 409;
-      if (current(tx, event.orgid)?.installationId !== installationId) return 403;
-      const result: unknown = apply(tx, freezeJson(event));
-      if (result && typeof (result as { then?: unknown }).then === "function") {
-        void Promise.resolve(result).catch(() => {});
-        throw new TypeError("Apply must finish in the transaction");
-      }
-      signal.throwIfAborted();
-      tx.put(row, digest);
-      return 204;
-    });
-    return reply(alarms ? await alarms.protect(commit) : commit());
+    const { store, alarms } = locate(event);
+    const commit = () => store.transaction(tx => reduceEvent(
+      tx, manifest.id, consumer, event, digest,
+      () => synchronous(current(tx, event.orgid))?.installationId === installationId,
+      apply, signal,
+    ));
+    const result = alarms ? await alarms.protect(commit) : commit();
+    return reply(result === "conflict" ? 409 : result === "withdrawn" ? 403 : 204);
   }
 
   return {

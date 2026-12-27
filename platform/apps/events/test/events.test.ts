@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { SECURITY_HEADERS } from "@admetos/sdk/headers";
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
-import { CALL_APPROVAL_EVENT_TYPES, MAX_QUIET_SECONDS, QUIET_TYPE, type CallApprovalReactor, QuietNotice, ACCOUNTS_EVENT_TYPES, AGENT_TOKEN_HEADER, EVENTS_AUDIENCE, accountsUrn, EventEnvelope as Envelope, WEBHOOK_SIGNATURE_HEADER, type ActClaim, type EventEnvelope, type InstallationGrant, type OrgClaim } from "@admetos/contracts";
+import { ConsumerBatch, ConsumerBinding, CALL_APPROVAL_EVENT_TYPES, MAX_QUIET_SECONDS, QUIET_TYPE, type CallApprovalReactor, QuietNotice, ACCOUNTS_EVENT_TYPES, AGENT_TOKEN_HEADER, EVENTS_AUDIENCE, accountsUrn, EventEnvelope as Envelope, WEBHOOK_SIGNATURE_HEADER, type ActClaim, type EventEnvelope, type InstallationGrant, type OrgClaim } from "@admetos/contracts";
 import { admetosVerifier, appAudience, createEvent, memoryProvider, verifyAgentToken, verifyWebhook } from "@admetos/sdk";
 import { createApp, type QueueMessage } from "../src/app.js";
 import { OUTBOX_LEASE_MS, OUTBOX_RETENTION_MS, drainOutbox, pruneOutbox } from "../src/outbox.js";
@@ -2714,6 +2714,96 @@ describe("event safety (ADR 0024)", () => {
       expect(r.status).toBe(200);
       return r.json as { events: Pulled[]; full: boolean; lag: Record<string, unknown> };
     };
+
+    const request = {
+      consumerVersion: 1, appId: "operate", orgId: ORG_A.id, start: "beginning",
+      maxAttempts: 2, leaseSeconds: 30, filter: "com.admetos.operate.*",
+    };
+    const position = "/v1/consumers/work/instance";
+    it("checks the intended caller before creation and preserves the exact active settings", async () => {
+      const auth = await subTok();
+      for (const mismatch of [{ appId: "stored" }, { orgId: ORG_B.id }]) {
+        expect((await h.call("PUT", position, auth, { ...request, ...mismatch })).status).toBe(403);
+      }
+      expect((await h.call("PUT", position, auth, { ...request, consumerVersion: 2 })).status).toBe(400);
+      expect((await h.call("GET", position, auth)).status).toBe(404);
+      const created = await h.call("PUT", position, auth, request);
+      expect(created.status).toBe(201);
+      const binding = ConsumerBinding.parse(created.json.binding);
+      expect(created.json.created).toBe(true);
+      const again = await h.call("PUT", position, auth, { ...request, start: "now" });
+      expect(again).toMatchObject({ status: 200, json: { binding, created: false } });
+      const list = await h.call("GET", "/v1/consumers?view=bindings", auth);
+      expect(list.json).toEqual({ consumerVersion: 1, appId: request.appId, orgId: request.orgId, bindings: [binding] });
+      for (const changed of [{ maxAttempts: 3 }, { leaseSeconds: 31 }, { filter: "com.admetos.accounts.*" }]) {
+        expect((await h.call("PUT", position, auth, { ...request, ...changed })).status).toBe(409);
+      }
+      const record = await h.call("GET", position, auth);
+      expect(record.json.binding).toEqual(binding);
+      expect(await h.call("GET", position + "/" + binding.id, auth)).toEqual(record);
+    });
+
+    it("cannot settle, read, replay, pull or delete a replacement that reuses a name", async () => {
+      const auth = await subTok();
+      const init = async () => ConsumerBinding.parse((await h.call("PUT", position, auth, request)).json.binding);
+      const original = await init(), old = position + "/" + original.id;
+      const event = agentEv("agt_alpha00001", "task.created", "urn:a");
+      await publishAs("agt_alpha00001", [event]);
+      const batch = ConsumerBatch.parse((await h.call("POST", old + "/pull", auth, {})).json);
+      expect(batch.binding).toEqual(original);
+      expect(batch.events[0]?.event.id).toBe(event.id);
+      const ids = batch.events.map(l => l.id);
+      expect((await h.call("DELETE", old, auth)).json).toEqual({ removed: original });
+      const next = await init(), fresh = position + "/" + next.id;
+      expect(next.id).not.toBe(original.id);
+      for (const [method, suffix, body] of [
+        ["GET", ""], ["GET", "/dead-letters"], ["POST", "/pull", {}], ["POST", "/ack", { ids }],
+        ["POST", "/nack", { ids }], ["POST", "/extend", { ids }], ["POST", "/redeliver", {}],
+        ["POST", "/dead-letters/dl_1/redeliver", {}], ["DELETE", ""],
+      ] as const) expect((await h.call(method, old + suffix, auth, body)).status).toBe(404);
+      expect((await h.call("GET", fresh, await subTok("stored"))).status).toBe(404);
+      expect((await h.call("GET", fresh, await subTok("operate", ORG_B))).status).toBe(404);
+      const leases = ConsumerBatch.parse((await h.call("POST", fresh + "/pull", auth, {})).json);
+      expect(leases.events[0]?.event.id).toBe(event.id);
+      expect((await h.call("POST", fresh + "/ack", auth, { ids })).json).toEqual({ binding: next, acked: [], stale: ids });
+      const mine = leases.events.map(l => l.id);
+      expect((await h.call("POST", fresh + "/ack", auth, { ids: mine })).json).toEqual({ binding: next, acked: mine, stale: [] });
+    });
+
+    it("binds the complete failure and redelivery cycle and stops on withdrawal", async () => {
+      const auth = await subTok();
+      const binding = ConsumerBinding.parse((await h.call("PUT", position, auth, { ...request, maxAttempts: 1 })).json.binding);
+      const path = position + "/" + binding.id;
+      await publishAs("agt_alpha00001", [agentEv("agt_alpha00001", "task.created", "urn:a")]);
+      const grab = async () => ConsumerBatch.parse((await h.call("POST", path + "/pull", auth, {})).json);
+      const ids = (await grab()).events.map(e => e.id);
+      expect((await h.call("POST", path + "/extend", auth, { ids })).json).toEqual({ binding, extended: ids, stale: [] });
+      expect((await h.call("POST", path + "/nack", auth, { ids })).json).toEqual({ binding, nacked: ids, stale: [] });
+      expect((await grab()).lag.deadLettered).toBe(1);
+      const dead = await h.call("GET", path + "/dead-letters?limit=1", auth);
+      expect(dead.json).toMatchObject({ binding, failures: [{ id: "dl_1", attempts: 1 }], next: "dl_1" });
+      expect((await h.call("POST", path + "/dead-letters/dl_1/redeliver", auth, {})).json)
+        .toEqual({ binding, redelivered: ["dl_1"] });
+      expect((await h.call("POST", path + "/redeliver", auth, {})).json).toEqual({ binding, redelivered: [] });
+      const back = (await grab()).events[0]!;
+      expect(back.attempt).toBe(1);
+      h.state.installs.set(`${ORG_A.id}/operate`, { scopes: ["events:subscribe"], subscribes: ["com.admetos.other.*"] });
+      for (const verb of ["pull", "ack", "nack", "extend", "redeliver"]) {
+        expect((await h.call("POST", path + "/" + verb, auth, { ids: [back.id] })).status).toBe(403);
+      }
+      expect((await h.call("GET", path + "/dead-letters", auth)).status).toBe(403);
+      expect((await h.call("GET", "/v1/consumers?view=bindings", auth)).json.bindings).toEqual([]);
+    });
+
+    it("admits at most one creator per name and twenty distinct positions even across races", async () => {
+      const auth = await subTok();
+      const competing = await Promise.all([request, { ...request, maxAttempts: 4 }].map(r => h.call("PUT", position, auth, r)));
+      expect(competing.map(r => r.status).sort()).toEqual([201, 409]);
+      const many = await Promise.all(Array.from({ length: 21 }, (_, i) => h.call("PUT", `/v1/consumers/job-${i}/instance`, auth, request)));
+      expect(many.filter(r => r.status === 201)).toHaveLength(19);
+      expect(many.filter(r => r.status === 409)).toHaveLength(2);
+      expect((await h.call("GET", "/v1/consumers?view=bindings", auth)).json.bindings).toHaveLength(20);
+    });
 
     it("hands out one event per subject at a time, in order, and acks move the floor", async () => {
       expect((await h.call("PUT", "/v1/consumers/work", await subTok(), { filter: "com.admetos.operate.*", maxAttempts: 2, leaseSeconds: 30 })).status).toBe(201);

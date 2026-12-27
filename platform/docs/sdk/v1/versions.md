@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Evidence](verification.md) · [Research](research.md)
 
-**Architecture 1.3 · SDK 0.9.0 preview · 27 December 2026**
+**Architecture 1.4 · SDK 0.9.0 preview · 27 December 2026**
 
 Status is proposed for internal development and pilot review. No package release, listing or change in production authority is implied. The three packages move together. The wire and storage rules have their own lifetimes.
 
@@ -10,9 +10,10 @@ Status is proposed for internal development and pilot review. No package release
 
 | Surface | Current identity | Compatibility obligation |
 |---|---|---|
-| This decision record | `docs/sdk/v1/`, revision 1.3 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
+| This decision record | `docs/sdk/v1/`, revision 1.4 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
 | JavaScript packages | `@admetos/contracts`, `@admetos/sdk`, `@admetos/conformance` 0.9.0 | Pin the same release and run a packed consumer. Review the [entry points and declarations](api.json), CLI, defaults and observable behavior. |
 | Platform protocols | Manifest v1, Accounts, shared model, negotiated MCP versions, application events | Their owning specifications govern compatibility. The SDK cannot upgrade an issuer, change policy or add permission by itself. |
+| [Pull worker](consumers.md) | `consumerVersion: 1`, Events migrations 0016 and 0017 | Preserve the complete binding, original lease handle, reviewed grant and durable inbox. Identity, position and local reduction have separate lifetimes. |
 | [Held edits](approvals.md) | `holdVersion: 1`, `admetos.record.hold.v1`, caller `attemptVersion` 1 or 2 | Never substitute retained tool output for a decision, weaken an expiry or reset an uncertain claim. |
 | [Record views](shared.md) | `viewVersion: 1` and `record-view.v1.schema.json` | Require a matching event envelope, owner, subject, event id, permanent revision and complete link set. Keep the adoption position through reinstall, backup, split and delete. |
 | Workspace Graph | Existing core tools, optional `view=brief` and `view=related` on the Events read endpoints | Accept regular responses throughout rollout. Require agreement on root aliases, visible identity, source labels, cursor direction and wire budgets. |
@@ -39,6 +40,15 @@ Status is proposed for internal development and pilot review. No package release
 | Fixtures and results | [Interop cases](interop.json), [evidence](evidence/summary.json) and [test protocol](experiments.md) | Preserve negative examples, original workloads and raw observations. Record an amended experiment before changing its success conditions. |
 
 Independent versions prevent an application deploy from quietly changing the address of a receipt or treating a stale grant as current.
+
+## From architecture 1.3 to 1.4
+
+The 1.3 checkpoint is `cf90ec7` on the primary development line. Revision 1.4 adds [leased pull delivery](consumers.md), `events.consumes` and the `admetos.installation.review.v1` form comparison. The ordinary Field Notes manifest, webhook signature, existing grant scope, inbox key and cursor API stay unchanged. The previous reader can ignore a new manifest field. The new reader still accepts an old manifest.
+
+1. Follow the [service upgrade](operations.md) before using consumer v1. Drain earlier Events workers, apply migrations 0016 and 0017, and deploy Accounts readers and install forms. Existing names keep their id and floor. A rollback must preserve work done after the upgrade.
+2. Review every effective filter against the recorded installation. Endpoint-free requests require a current form. A changed permission set produces a fresh review with HTTP 409. Older direct submissions for products without these new filters still work. Neither a failed request nor a successful registration confers a wider installation grant.
+3. Inspect the intended position, approve the exact identity and policy, and keep the local commit marker across delivery paths. Earlier services cannot settle through the new instance routes. Preserve that refusal. On older name-only endpoints an expired extension or delayed negative acknowledgement now reports a stale lease. After a competing replay, refresh the failure list on HTTP 409.
+4. A generated project gains `src/worker.ts` and `npm run demo:worker`. Merge examples in a separate directory, without overwriting production policy or local state. Run a restart test with a committed change and a lost reply.
 
 ## From architecture 1.2 to 1.3
 
@@ -123,15 +133,15 @@ A tool added or removed appears in the policy results. For a shared tool, the co
 
 ## What was checked across versions
 
-The [first comparison](evidence/compatibility.json) uses the default branch at `7b600ce`, a second install of those packages and the preview trio built at `1f1aadc`. The [second](evidence/compatibility-compact.json) uses the same base and the joint planner and router built at `443e490`. The [prepared-key comparison](evidence/compatibility-position.json) applies the same controls to `444f808`. The [owner alarm comparison](evidence/compatibility-alarms.json) covers all 35 imports after adding the actor timer. The [private review comparison](evidence/compatibility-review.json) covers all 36 on `a2d10c4`. The [fleet comparison](evidence/compatibility-fleet.json) covers 37 on `7e096b7`. The [discovery comparison](evidence/compatibility-discovery.json) covers 38 on `18ab6f9`. The [model comparison](evidence/compatibility-model.json) covers the same paths after extending `/agent` in `66a66a8`. The [history comparison](evidence/compatibility-history.json) covers `9b6f468` and the [portable build](evidence/compatibility-history-light.json) covers `66416a1`. Both keep 38 paths. The [local client comparison](evidence/compatibility-stdio.json) checks `31551b6` with 39 paths. The [first per-request build](evidence/compatibility-modern-control.json) checks `74f5e8b` with 40. The [isolated wire helpers](evidence/compatibility-modern.json) check `e35f636` with 41. The [profile check](evidence/compatibility-negotiation.json) covers the same paths at `e8b1747`. The [first range build](evidence/compatibility-ranges.json) and [growth review](evidence/compatibility-growth.json) cover 42 paths. The [interval contracts](evidence/compatibility-intervals.json) and [isolated coordinate](evidence/compatibility-intervals-light.json) retain those paths. The [page index build](evidence/compatibility-pages.json) adds the 43rd. The [shared-record build](evidence/compatibility-shared.json) at `1c20482` covers the Graph and HTTP helpers, bringing the total to 45. Node 22.24.0 loaded all public paths. TypeScript 5.9.3 checked the declarations with strict mode and library checking enabled. Both builds used Zod 4.6.7 and jose 6.3.0.
+The [first comparison](evidence/compatibility.json) uses the default branch at `7b600ce`, a second install of those packages and the preview trio built at `1f1aadc`. The [second](evidence/compatibility-compact.json) uses the same base and the joint planner and router built at `443e490`. The [prepared-key comparison](evidence/compatibility-position.json) applies the same controls to `444f808`. The [owner alarm comparison](evidence/compatibility-alarms.json) covers all 35 imports after adding the actor timer. The [private review comparison](evidence/compatibility-review.json) covers all 36 on `a2d10c4`. The [fleet comparison](evidence/compatibility-fleet.json) covers 37 on `7e096b7`. The [discovery comparison](evidence/compatibility-discovery.json) covers 38 on `18ab6f9`. The [model comparison](evidence/compatibility-model.json) covers the same paths after extending `/agent` in `66a66a8`. The [history comparison](evidence/compatibility-history.json) covers `9b6f468` and the [portable build](evidence/compatibility-history-light.json) covers `66416a1`. Both keep 38 paths. The [local client comparison](evidence/compatibility-stdio.json) checks `31551b6` with 39 paths. The [first per-request build](evidence/compatibility-modern-control.json) checks `74f5e8b` with 40. The [isolated wire helpers](evidence/compatibility-modern.json) check `e35f636` with 41. The [profile check](evidence/compatibility-negotiation.json) covers the same paths at `e8b1747`. The [first range build](evidence/compatibility-ranges.json) and [growth review](evidence/compatibility-growth.json) cover 42 paths. The [interval contracts](evidence/compatibility-intervals.json) and [isolated coordinate](evidence/compatibility-intervals-light.json) retain those paths. The [page index build](evidence/compatibility-pages.json) adds the 43rd. The [shared-record build](evidence/compatibility-shared.json) at `1c20482` covers the Graph and HTTP helpers, bringing the total to 45. The [consumer build](evidence/compatibility-consumers.json) at `320ee7b` adds `@admetos/sdk/consumers` for a total of 46. Node 22.24.0 loaded all public paths. TypeScript 5.9.3 checked the declarations with strict mode and library checking enabled. Both builds used Zod 4.6.7 and jose 6.3.0.
 
 | Check | Result |
 |---|---|
-| Entry points and exports | Retained 20 paths, 1,122 runtime names with matching JavaScript kinds and 1,373 declared names. The first preview added 14 paths and 17 names on the retained paths. The shared-record comparison adds 25 paths and 46 names to the baseline. The reports above preserve intermediate builds. Counts include re-exports per path. |
+| Entry points and exports | Retained 20 paths, 1,122 runtime names with matching JavaScript kinds and 1,373 declared names. The first preview added 14 paths and 17 names on the retained paths. The pull comparison adds 26 paths and 56 names to the baseline. The reports above preserve intermediate builds. Counts include re-exports per path. |
 | Source shape | Compared new values to prior value types and exposed types both ways. Checked ten generic types with a shared type parameter and nine generic callables. No prior top-level export had an unconstrained `any` type. |
 | Controls | Detected a removed declaration, a changed function result, a changed field type and a generic result independent of its input. Nine other comparisons failed identically with two original installs and unchanged declarations. |
-| Inspection | The earlier fleet comparison recorded property order changes in two inferred Zod enums. Both passed the type check. Keeping the existing order in the declaration build removed all differences in the compared bodies on `18ab6f9`. |
-| Behavior | Matched all 49 original cases and three additional serializations for prepared positions, fleet budgets and catalog observation across URN parsing, hashing, canonical JSON, manifests, event validation, trace parsing and publishing verdicts. |
+| Inspection | The earlier fleet comparison recorded property order changes in two inferred Zod enums. Both passed the type check. Keeping the existing order in the declaration build removed all differences in the compared bodies on `18ab6f9`. The pull build adds optional `AppManifest.events.consumes`. In `TurnEventData.wake` the emitted enum keys `answer` and `event` exchanged order. Both changes passed the assignment tests. |
+| Behavior | Matched all 49 original cases and four additional serializations including prepared positions, fleet budgets and catalog observation across URN parsing, hashing, canonical JSON, manifests, event validation, trace parsing and publishing verdicts. |
 
 Keep a **single installed SDK instance** for symbols, private classes and values using them. Even two copies of the same release can have distinct identities. The report lists each case and the affected direction. This check cannot prove compatibility for all generic instantiations, defaults or consumers. Test the application and heed the transport and held-operation changes above.
 
@@ -251,6 +261,17 @@ Commit references follow the development line based on `7b600ce`. A port may hav
 | `b8dc216`, `d01d74f` | Read the authenticated receipt before review, then claim the continuation in the caller log. Reverify the original agent on every request. |
 | `0d51bcf` | Compare a successful continuation, lost reply, policy refusal and local floor under both MCP profiles. |
 | `7db95c0` | Detect a changed deadline, retain the original proposal label alongside later provenance and block execution of an unversioned expiry. |
+
+### Revision 1.4
+
+| Checkpoint | Change and reason |
+|---|---|
+| `ba2d0c7`, `0ec719b`, `84317e9` | Measure candidate selection and put room, subject order and receipts in a guarded batch. |
+| `be1e31b`, `edadd64`, `0b0a185`, `f5f51f2` | Bound type enumeration, index the log and let an installation review a type without declaring a delivery URL. |
+| `b01fc03`, `73a4cac`, `c01f45e` | Pin a position instance in the schema, HTTP handlers and package client. |
+| `c1ffb67`, `320ee7b` | Share an inbox across delivery paths and interrupt acknowledgements in a generated application. |
+| `6b24d1b`, `6325344`, `0a27e09` | Upgrade local D1 with a working lease and avoid repeated sorts during an incomplete rollout. |
+| `e5d8e39`, `d0be2e9` | Compare reviewed installation terms on submission before writing the grant. |
 
 ## Graduation criteria
 

@@ -18,6 +18,7 @@ For a working app, start with the [Field Notes quickstart](../../docs/sdk/v1/qui
 | `/signin` · `/auth` | Complete user sign-in with PKCE. Validate tokens and obtain server credentials. |
 | `/lifecycle` | Maintain current installation and enrollment. Enforce product-specific access in addition to the registry. |
 | `/storage` · `/records` | Commit one ordered record with receipt and outbox. Optionally publish a complete view. Use `commitLog` in a separate trusted caller to recover uncertain replies. |
+| `/consumers` | [Run a pull worker](../../docs/sdk/v1/consumers.md), pin the exact position and share a durable inbox with webhooks. Try `npm run demo:worker`. |
 | `/outbox` · `/inbox` | Publish on a durable schedule and apply verified deliveries atomically at the consumer. |
 | `/alarms` | Cover local producers with one durable timer per active actor. Use `wake` for bounded maintenance and `repair` after a move. The host must deliver alarms and monitor exhausted retries. |
 | `/owners` | Initialize, verify and subdivide a dedicated SQLite record writer during a maintenance window. |

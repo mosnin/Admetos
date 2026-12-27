@@ -128,8 +128,11 @@ function waitForRetry(delay: number, signal: AbortSignal): Promise<void> {
 interface RequestSpec extends CallOptions {
   url: string;
   operation: RequestMetric["operation"];
-  /** Only GETs get one bounded retry. A POST, including a tool call, is sent at most once. */
+  /** Only GET reads get one bounded retry. Each mutation is sent at most once. */
+  method?: "PUT" | "DELETE";
   body?: string;
+  /** Services with a versioned response can require an exact success code. */
+  statuses?: readonly number[];
   headers?: Record<string, string>;
   maxBytes?: number;
 }
@@ -145,7 +148,7 @@ export async function requestJson(opts: ClientOptions, spec: RequestSpec): Promi
   const ms = spec.timeoutMs ?? opts.timeoutMs ?? 10_000;
   const stopAt = Date.now() + ms;
   const doFetch = opts.fetch ?? fetch;
-  const method = spec.body === undefined ? "GET" : "POST";
+  const method = spec.method ?? (spec.body === undefined ? "GET" : "POST");
   const trace = startTrace(spec.traceparent ?? activeTraceparent());
   const { traceId } = trace;
   let sent = false;
@@ -169,7 +172,7 @@ export async function requestJson(opts: ClientOptions, spec: RequestSpec): Promi
           if (!bearer || typeof bearer !== "string" || /[^\x21-\x7e]/.test(bearer)) throw new AdmetosError("unauthenticated");
           const headers = {
             accept: "application/json",
-            ...(method === "POST" ? { "content-type": "application/json" } : {}),
+            ...(spec.body !== undefined ? { "content-type": "application/json" } : {}),
             ...spec.headers,
             authorization: `Bearer ${bearer}`,
             traceparent: formatTraceparent(attempt === 1 ? trace : startTrace(formatTraceparent(trace))),
@@ -182,6 +185,10 @@ export async function requestJson(opts: ClientOptions, spec: RequestSpec): Promi
           if (!response.ok) {
             void response.body?.cancel().catch(() => {});
             throw new AdmetosError(httpCode(status), true, status, retryAfter(response.headers.get("retry-after")), traceId);
+          }
+          if (spec.statuses && !spec.statuses.includes(status)) {
+            void response.body?.cancel().catch(() => {});
+            throw new AdmetosError("invalid_response", true, status, undefined, traceId);
           }
           if (spec.operation === "initialized") {
             void response.body?.cancel().catch(() => {});

@@ -7,6 +7,7 @@ import {
   PERSON_SCOPES,
   SCOPES,
   ToolPolicyDeclaration,
+  argumentsHash,
   effectiveTools,
   filterCovers,
   isPlatformMeter,
@@ -42,7 +43,7 @@ export interface Installation {
   appId: string;
   /** Granted at install: the app's machine scopes as declared then. Never wider than its manifest. */
   scopes: Scope[];
-  /** Granted at install: the event types the app may receive, its manifest's subscribes then. Null on older rows. */
+  /** Granted at install: the event types the app may receive, both kinds of receive filter at the time. Null on older rows. */
   subscribes?: string[] | null;
   /**
    * Granted at install: the manifest's tool declarations then (ADR 0026), the
@@ -90,6 +91,7 @@ export async function findApp(
       clientId: string;
       scopes: string[];
       subscribes: string[];
+      legacySubscribes?: string[];
       firstParty: boolean;
       agentScopes?: Scope[];
       mcpUrl?: string;
@@ -116,12 +118,26 @@ function webApp(appId: string, client?: WebClient | null) {
     name: client.name ?? appId,
     clientId: client.clientId,
     scopes: list(client.scopes),
-    subscribes: meta.subscribes ?? [],
+    subscribes: [...new Set([...(meta.subscribes ?? []), ...(meta.consumes ?? [])])],
+    ...(meta.consumes?.length ? { legacySubscribes: meta.subscribes ?? [] } : {}),
     firstParty: meta.firstParty,
     ...(agentScopes ? { agentScopes } : {}),
     ...(meta.mcpUrl ? { mcpUrl: meta.mcpUrl } : {}),
     ...(meta.mcpTools ? { mcpTools: meta.mcpTools } : {}),
   };
+}
+
+/** Bind a browser's review to the same declarations that will be passed
+ * to install(). This is a public comparison value, never authorization. */
+export async function installationTerms(known: NonNullable<Awaited<ReturnType<typeof findApp>>>) {
+  const { appId, name: appName, clientId, subscribes: events, firstParty, mcpTools = [] } = known;
+  const scopes = machineScopes(known.scopes);
+  const reviewedGrant = await argumentsHash({
+    domain: "admetos.installation.review.v1", appId, appName, clientId, firstParty, scopes, events,
+    tools: mcpTools, webhooks: known.legacySubscribes ?? events,
+  });
+  const tools = mcpTools.filter(t => t.effect !== "read").map(t => ({ name: t.name, effect: t.effect }));
+  return { appId, appName, scopes, events, tools, reviewedGrant };
 }
 
 /** An org by id or slug. */
@@ -307,15 +323,16 @@ export async function isPlatformPublisherApp(db: Db, appId: string): Promise<boo
 
 async function installedGrant(db: Db, orgId: string, appId: string): Promise<InstallationGrant | null> {
   const [installation, app] = await Promise.all([activeInstallation(db, orgId, appId), findApp(db, appId)]);
-  return installation && app ? grantOf(installation, app.subscribes) : null;
+  return installation && app ? grantOf(installation, app.subscribes, app.legacySubscribes) : null;
 }
 
 /** What an installation row grants on the bus, given the filters its app's manifest declares now. */
-function grantOf(installation: Installation, declared: readonly string[]): InstallationGrant {
+function grantOf(installation: Installation, declared: readonly string[], legacy = declared): InstallationGrant {
   const scopes: string[] = installation.scopes;
   if (!scopes.includes("events:subscribe")) return { scopes, subscribes: [] };
-  // Rows installed before grants were recorded grant what the manifest declares now.
-  const granted = installation.subscribes ?? declared;
+  // Preserve the old rule only for endpoint declarations supported then.
+  // New receive filters need a recorded installation decision.
+  const granted = installation.subscribes ?? legacy;
   return { scopes, subscribes: granted.filter((g) => declared.some((d) => filterCovers(d, g))) };
 }
 
@@ -331,7 +348,7 @@ function grantOf(installation: Installation, declared: readonly string[]): Insta
 export async function removedInstallationGrant(db: Db, orgId: string, appId: string, installationId: string): Promise<RemovedInstallationGrant | null> {
   const [installation, app] = await Promise.all([findInstallation(db, orgId, appId), findApp(db, appId)]);
   if (!installation || !app || installation.id !== installationId || installation.status !== INSTALLATION_STATUS.removed || !installation.removedAt) return null;
-  return { ...grantOf(installation, app.subscribes), removedAt: new Date(installation.removedAt).getTime() };
+  return { ...grantOf(installation, app.subscribes, app.legacySubscribes), removedAt: new Date(installation.removedAt).getTime() };
 }
 
 /**
