@@ -281,7 +281,7 @@ function pause() {
 it("keeps submitted keys and the per-mode bound until an uncancellable transport settles", async () => {
   const started = pause(),
     finish = pause(),
-    done = pause();
+    discarded = pause();
   let writes = 0;
   const c = client({
     maxPending: 1,
@@ -290,7 +290,17 @@ it("keeps submitted keys and the per-mode bound until an uncancellable transport
       if (++writes === 1) {
         started.resume();
         await finish.promise;
-        done.resume();
+        // The caller has stopped waiting. Signal when the SDK actually discards
+        // this late response, after the asynchronous receipt binding completes.
+        const late = await receipt(init!, line, 201);
+        const bytes = new Uint8Array(await late.arrayBuffer());
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(bytes);
+          },
+          cancel: discarded.resume,
+        });
+        return new Response(body, { status: late.status, headers: late.headers });
       }
       return receipt(init!, line, 201);
     },
@@ -308,9 +318,9 @@ it("keeps submitted keys and the per-mode bound until an uncancellable transport
   await expect(c.inspect(plan)).resolves.toEqual({ state: "unseen" });
   expect(writes).toBe(1);
   finish.resume();
-  await done.promise;
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await discarded.promise;
   await expect(c.submit(plan)).resolves.toMatchObject({ state: "recorded" });
+  expect(writes).toBe(2);
 });
 
 it("gates simultaneous writes on both request key and hold, independently of call capacity", async () => {
