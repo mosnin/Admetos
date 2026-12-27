@@ -81,6 +81,18 @@ The [MCP Apps test](../../e2e/test/mcp-app.test.ts) bundles an official AppBridg
 
 ## Package testing
 
+From a frozen workspace install, run the [source command](../../packages/conformance/workspace.mjs) before building packages. These invocations should both return a JSON review for one Notes tool with `listingChecked: true`. The first resolves the CLI from `platform`. The second exercises an actual workspace bin link.
+
+```sh
+pnpm --silent mcp:conformance --mcp packages/conformance/test/fixtures/mcp-app.json \
+  --listing packages/conformance/test/fixtures/mcp-listing.json
+pnpm --silent --filter @admetos/e2e exec admetos-conformance \
+  --mcp ../packages/conformance/test/fixtures/mcp-app.json \
+  --listing ../packages/conformance/test/fixtures/mcp-listing.json
+```
+
+The [process tests](../../packages/conformance/test/workspace-cli.test.ts) check the bin target from a separate working directory, relative paths, template reads, overwrite refusal and exit status. Source packages point at TypeScript. Their development bin uses the locked `tsx` loader with automatic project config and its disk cache disabled. The workspace launcher and dependencies must come from the trusted checkout. Published packages use the compiled entry selected by `publishConfig`.
+
 Build the three packages from the same checkout. A packed install catches errors hidden by TypeScript source exports, including missing executable entry points and unresolved workspace dependencies.
 
 ```sh

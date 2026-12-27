@@ -37,7 +37,7 @@ npx --no-install admetos-conformance --mcp review-1/admetos.app.json \
   --listing review-1/tools-list.json
 ```
 
-To run the CLI from source, use `pnpm build:packages` in `platform`, then `node packages/conformance/dist/cli.js` in place of `admetos-conformance`. Run the generated project's installation in its own directory. For an unpublished candidate, install the three matching tarballs together instead of resolving their names from a public registry. See [package testing](../testing/mcp.md).
+For a source checkout, run `pnpm install --frozen-lockfile` in `platform`. Use `pnpm --silent mcp:conformance` or `node packages/conformance/workspace.mjs` in place of `admetos-conformance`. The [workspace launcher](../../packages/conformance/workspace.mjs) resolves the local TypeScript packages. Keep `--silent` when redirecting JSON. The published binary uses the compiled packages. Run the generated project's installation in its own directory. For an unpublished candidate, install the three matching tarballs together instead of resolving their names from a public registry. See [package testing](../testing/mcp.md).
 
 The starter contains a private package, product module, test, export script and instructions. It does not start an HTTP listener. Implement the `authorize` and `read` ports, supply the trusted issuer and JWKS configuration, wire the application database, and publish only at the approved endpoint. Provide working app callback and logout routes appropriate to your product. Replace all example labels and domains before review.
 

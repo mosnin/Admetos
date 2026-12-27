@@ -830,11 +830,15 @@ Separate frozen checkouts on Node 22.24.0 and 24.22.3, pnpm 10.28.0 and Wrangler
 
 | Artifact | Digest |
 | --- | --- |
-| Worker inventory, CycloneDX 1.6 | `00a2f8f42764e2c5384c1bfae76b1585b8cf1be1aca9f782ff596610fe3cb22d` |
+| Worker inventory, CycloneDX 1.6 | `8c0573362f1316ac324f3f0073323c26044737b619ee49a5bc18609c399d3455` |
 | `admetos-contracts-0.9.0-rc.1.tgz` | `99727323686ca06460e5301a48d0a495dd59277fcaea8116317543d017547157` |
 | `admetos-sdk-0.9.0-rc.1.tgz` | `b057b41178dbdc27f58205703dcc630c4ee1dd12c6ff2caace31ff90abf4b051` |
-| `admetos-conformance-0.9.0-rc.1.tgz` | `e577eb7e95e155753dbddf9d119e792552f6b1608a0e64e5cc34255adace024a` |
+| `admetos-conformance-0.9.0-rc.1.tgz` | `4f5b438dbf199394aca1dd14f13806ac7a124c26c3c94d5349f35619536ff166` |
 | `admetos_mcp-0.9.0rc1-py3-none-any.whl` | `caae8107ae5178d9ee04756826c43dad10b3d8eeae1e913c9e0785665f10736f` |
+
+The [workspace launcher checks](mcp.md#package-testing) cover a distinct path. A clean install originally changed the mode of the TypeScript bin. Running the compiled entry directly inside a workspace also failed because the SDK still exported TypeScript. An executable workspace launcher now loads the CLI from the trusted source tree. Both Node versions checked it from a separate working directory. In the conformance tarball only the development dependency metadata changed. The compiled bin and runtime dependencies are unchanged.
+
+The frozen lockfile change also changed two pnpm directory identifiers embedded in the Accounts bundle, across 247 lines. Comparing the two files after substituting those identifiers gave identical bytes. All other Worker file digests, contributor edges and byte counts stayed the same. The inventory still records the exact new digest of Accounts and the lockfile.
 
 The graph has 11 JavaScript files and 39 contributing packages, 14 from the workspace and 25 installed dependencies. Each file lists the packages with positive output bytes. Counts per Worker overlap. The remainder of 236,407 bytes includes bundler overhead. Sizes are uncompressed.
 
