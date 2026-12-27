@@ -1,0 +1,32 @@
+<figure id="slot-review" class="screen survey" data-squircle aria-label="Compare the recorded queue operations">
+  <div class="demand-inputs">
+    <label>Workload
+      <select id="slot-case" data-squircle></select>
+    </label>
+    <label>Compare
+      <select id="slot-cost" data-squircle>
+        <option value="calls">Database calls</option>
+        <option value="statements">SQL statements</option>
+        <option value="read">D1 rows read</option>
+        <option value="written">D1 rows written</option>
+        <option value="sends">Queue batch sends</option>
+        <option value="bytes">Bytes in all sends</option>
+        <option value="maxBytes">Largest send in bytes</option>
+        <option value="active">Active at end</option>
+        <option value="waiting">Waiting at end</option>
+        <option value="dead">Dead letters</option>
+      </select>
+    </label>
+  </div>
+  <div role="status" aria-atomic="true">
+    <div id="slot-bars"></div>
+    <dl class="stats">
+      <div><dt>Active</dt><dd id="slot-active"></dd></div>
+      <div><dt>Waiting</dt><dd id="slot-waiting"></dd></div>
+      <div><dt>Batch sends</dt><dd id="slot-sends"></dd></div>
+      <div><dt>Dead letters</dt><dd id="slot-dead"></dd></div>
+    </dl>
+    <p id="slot-summary" class="lab-result"></p>
+  </div>
+  <figcaption>The middle bar runs the previous Worker on the new schema. Totals below the chart use the new Worker. The local queue includes failed sends in the cost.</figcaption>
+</figure>

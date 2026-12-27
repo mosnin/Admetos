@@ -1,6 +1,6 @@
 # Admetos application SDK
 
-**Architecture v1.17 · SDK preview 0.9.0 · 27 December 2026**
+**Architecture v1.18 · SDK preview 0.9.0 · 27 December 2026**
 
 An app owns a product decision, its records and its tools. Admetos supplies the workspace, identities, installation, gateway, policy, shared object names and event bus. A person and an authorized agent can use the same tool. Each uses their own identity and permissions.
 
@@ -15,7 +15,7 @@ An app owns a product decision, its records and its tools. Admetos supplies the 
 | Build an app, connect an agent or generate another project | [Quickstart](quickstart.md) · [Try a local agent](local.md) · [Kit instructions](kit.md) |
 | Sign people in, authorize a form or handle Accounts logout | [Sign in on the web](web.md) |
 | Call selected tools from Python or check a lost reply across languages | [Python agent](python.md) · [Python surface](python-api.json) |
-| Route an event to the interested endpoints | [Select webhook subscribers](webhooks.md) |
+| Route an event, keep its place and replay it safely | [Select webhook subscribers](webhooks.md) |
 | Process events with a durable worker or migrate from a webhook | [Run a pull worker](consumers.md) · [Verify delivery](pull-checks.md) |
 | Check an approval, continue a held edit or recover the result | [Continue a held change](approvals.md) |
 | Connect records across products or use a task title in an agent proposal | [Share a record](shared.md) · [Check Graph reads](graph-checks.md) |

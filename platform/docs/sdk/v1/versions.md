@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Evidence](verification.md) · [Research](research.md)
 
-**Architecture 1.17 · SDK 0.9.0 preview · 27 December 2026**
+**Architecture 1.18 · SDK 0.9.0 preview · 27 December 2026**
 
 Status is proposed for internal development and pilot review. No package release, listing or change in production authority is implied. The three packages move together. The wire and storage rules have their own lifetimes.
 
@@ -10,7 +10,7 @@ Status is proposed for internal development and pilot review. No package release
 
 | Surface | Current identity | Compatibility obligation |
 |---|---|---|
-| This decision record | `docs/sdk/v1/`, revision 1.17 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
+| This decision record | `docs/sdk/v1/`, revision 1.18 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
 | [Project generator](project.md) | `projectVersion: 1` for local CLI results | Preserve file digest order, no-overwrite behavior, exit codes and plan comparison. Changes to generated code require new review. |
 | Python caller | `admetos-agent` 0.9.0, profile 1 | Compare the [Python API](python-api.json), credential checks, selected tools, generated types and [journal handoff](evidence/python.json). Live deployments pin the whole private app contract. |
 | JavaScript packages | `@admetos/contracts`, `@admetos/sdk`, `@admetos/conformance` 0.9.0 | Pin the same release and run a packed consumer. Review the [entry points and declarations](api.json), CLI, defaults and observable behavior. |
@@ -50,6 +50,14 @@ Status is proposed for internal development and pilot review. No package release
 | Fixtures and results | [Interop cases](interop.json), [evidence](evidence/summary.json) and [test protocol](experiments.md) | Preserve negative examples, original workloads and raw observations. Record an amended experiment before changing its success conditions. |
 
 Independent versions prevent an application deploy from quietly changing the address of a receipt or treating a stale grant as current.
+
+## From architecture 1.17 to 1.18
+
+The 1.17 checkpoint is `62d2347`. Revision 1.18 changes the implementation of [webhook delivery](webhooks.md). The SDK surface, contract version, signed event and record address stay the same. Queue ownership is internal to Events.
+
+1. Rehearse [Events migration 0019](operations.md) on a copy. Install the schema before activating new consumers. Prevent the previous generation from returning or settling new work.
+2. Read `redelivered` as the ids admitted to the delivery queue. The response may omit some or all of the requested failures. A full queue leaves them unmarked. For an uncertain response, check status before deciding whether to repeat a request.
+3. Retain the receiver's durable event markers through upgrades, replays and changes in transport. To revert, fence queue writers, account for current claims and return to the earlier release with the added columns and indexes still present.
 
 ## From architecture 1.16 to 1.17
 
@@ -566,6 +574,14 @@ This amendment adds a local `demo:inbox` to new Field Notes projects. Existing i
 | `c678b3f` | Register the two-layout comparison and boundary conditions. |
 | `616d374` | Add the interval, conflict checker, joint assignment and shared bounded circulation. |
 | `26c34c9` | Replay both installed packages, independent assignment masks, single losses and a minimum change construction. |
+
+### Revision 1.18
+
+| Primary checkpoint | Evidence and change |
+|---|---|
+| `c2e1ef4`, `72c75e3` | Record the repeated offer and last-place controls. Four mixed fixtures are superseded below. |
+| `cfc5ea6` | Fence sends, probes, replay and terminal mutations. Add the ordered lookup, measured waiting count and transaction tests. |
+| `87ae5cf` | Correct the numeric fixture identifiers. Recheck all queue outcomes independently. Switch Workers with messages in progress and drive a signed inbox on disk. |
 
 ## Graduation criteria
 

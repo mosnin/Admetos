@@ -784,6 +784,41 @@ Omit `--worker` to run the same comparison with Node SQLite. The [original worke
 
 The installed test used `node scripts/sdk-filter-keys.mjs "$KIT/job-desk"` after a clean install. Node 20, 22 and 24 each matched [the same report](evidence/webhooks-keys.json). Of 1,728 subsets, only 27 preserved all endpoints across their respective inputs. Each of 162 single omissions had a concrete counterexample.
 
+## Who still owns a delivery?
+
+[Webhook delivery](webhooks.md) compares three admission configurations, four subscriber lookup paths, six physical layouts and two installed receiver tests. The scripts use local storage only. Use the repository command from `platform/`, after building the workspace and the installed Field Notes app. Set `KIT` to the installed kit root. Repeat with Node 22 and 24.
+
+```sh
+work=$(mktemp -d)
+for unit in app backpressure failures queue; do
+  git show "62d2347:platform/apps/events/src/$unit.ts" > "$work/$unit.ts"
+done
+node scripts/sdk-slot-check.mjs --worker \
+  --prior "$work/backpressure.ts" > "$work/original.json"
+node scripts/sdk-slot-check.mjs --worker --upgrade \
+  --prior "$work/backpressure.ts" > "$work/migrated.json"
+node scripts/sdk-slot-check.mjs --worker > "$work/claimed.json"
+node scripts/sdk-queue-pressure.mjs > "$work/physical.json"
+node scripts/sdk-inbox-replay.mjs "$KIT/field-notes" > "$work/inbox.json"
+node scripts/sdk-inbox-replay.mjs --control "$work" \
+  "$KIT/field-notes" > "$work/transition.json"
+python3 -IBS scripts/sdk-slot-evidence.py \
+  --observe "$work/original.json" --observe "$work/migrated.json" \
+  --observe "$work/claimed.json" --observe "$work/physical.json" \
+  --observe "$work/inbox.json" --observe "$work/transition.json"
+pnpm --filter @admetos/events test
+```
+
+Omit `--worker` on the three admission commands to use Node SQLite. The trial with the old service on the new schema isolates migration overhead. Each of the 32 schedules checks the rows by workspace and subscription, waiting order, active ownership, dead letters, queue results and transport bounds. The checker accepts either winner in the last-place race. It compares logical results independently of time measurements. The [two runtimes](evidence/slots-current-d1-node24.json) and both stores agree. The [pressure runs](evidence/slots-pressure-node24.json) vary cap and initial backlog while holding the program constant.
+
+**Correction to the first controls.** At `72c75e3` four mixed schedules used a bound number in a SQLite division. It rendered a subscription suffix like `2.0`, leaving the intended `2` empty. The replacement fixtures cast the divisor to integer and assert the joined count, stored labels and pause status for every group. The original 28 other results were unchanged apart from elapsed time. Use experiment 2 of the admission reports.
+
+The earlier selection commands now use the current admission code in each case. The original queue imports a retired probe helper. The comparison fails if that path is reached. To repeat the historical 1.16 run exactly, supply `--admission "$work/backpressure.ts"` with `--prior` for each of the four paths. Use `8f3a2db` for the first queue source and `62d2347` for the other three. All 16 historical reports reproduced byte for byte. Compare the [current combined handler](evidence/slots-handlers-current-d1-node24.json) with [the earlier decisions](evidence/webhooks-current-d1-node24.json).
+
+The [receiver](evidence/slots-inbox-node24.json) and [upgrade](evidence/slots-transition-node24.json) checks use the installed SDK and a service binding to the local inbox. Each test opens a temporary SQLite database and removes it afterwards. A queue refusal and two lost replies are deliberate. A database trigger changed local D1's affected row count from one to two on a successful probe. Checking for a positive result and reflecting trigger changes in the test adapter fixed a missed resume during the upgrade.
+
+The standalone kit carries `checks/sdk-slot-evidence.py` and the retained reports. It can repeat the independent reconstruction. Worker execution and service fixtures require the repository. Neither run models a production provider's throughput, delivery delay or cost.
+
 ## What moves with a new project?
 
 The [original Node 22](evidence/starter-before-node22.json) and [Node 24](evidence/starter-before-node24.json) runs used a kit built at `f922554`. Both needed a sample install to reach its local project creator. Each shared starter built and passed in its first location. After a move with its generated lock but without the sibling packages, all four fresh installs failed with a missing file. This is the intended boundary of relative dependencies.

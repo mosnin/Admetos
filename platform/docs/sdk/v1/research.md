@@ -165,6 +165,16 @@ The finite study used the private research workbench to vary eight independent s
 
 The worker still needs a delivery decision per real endpoint. The [registered controls](experiments.md) include a full broadcast, overlapping permissions and a large retained history. In those cases, a genuinely popular filter can overwhelm a single worker even when the cost of identifying unrelated rows is small. A small workspace also pays a few more reads for the six lookups.
 
+## A delivery needs more than a queue position
+
+The private geometry and hierarchy study assigned four destinations one of three conditions each. An offer could send only to an open destination. Across 162 states the study found 17 distinct behaviors. Nine of the 15 possible totals for open, paused and busy hid differences. With A busy and then with B busy, the same total left a different recipient out. The service therefore batches communication while retaining every destination's eligibility and remaining capacity.
+
+A small model of two destinations found a four-step failure with a timestamp check. The queue accepted a batch, A returned to waiting during a pause, A took the same position at the same millisecond, then the old failure reply arrived. Both position alone and time allowed the return to undo later work. With a distinct claim, none of the 160 reachable states in this model had that error. An accepted send followed by an error remained possible.
+
+We then replayed the examples with the [service code](verification.md). An early compound query exceeded local D1's five-term SQL limit. Restricting each group to five endpoints took 226 database calls at 1,024 destinations. A recursive seek kept the per-subscription order with two query terms. An empty flowing destination could bypass that search in one conditional insert. The [measured layouts](webhooks.md) retain both the original index and the new order, so older readers can run during a controlled migration. Counting waiting work in a trigger costs writes, especially with a long queue of events for one destination.
+
+The ordinary send and the probe use separate ownership checks. The local SDK still needs its own marker. The service and an app cannot commit one transaction across HTTP, and a duplicate can already have reached the receiver before the service observes a result.
+
 ## Why placement needs the same row in both cuts
 
 `packages/sdk/src/gate-balance.ts` can divide a fresh assignment on identical gates because workspace and cell counts can be rounded together. During a rollout even the name of a cell can change. Summing budgets or computing an independent count for each resource misses the [three-request example](gate-pair.md). The useful property of this geometry is that two prefixes containing one home are always comparable. A bounded circulation can check both leaf counts along the same path, even when the two layouts refine different regions.
