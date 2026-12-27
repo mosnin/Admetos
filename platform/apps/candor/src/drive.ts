@@ -1,4 +1,6 @@
-import { DRIVE_APP_SCOPE, DRIVE_AUDIENCE, DRIVE_PART_BYTES, DriveFile, driveFileIdOf, driveUrn, type DriveUploadTicket, type Scope } from "@admetos/contracts";
+import { DRIVE_PART_BYTES, DriveFileId, driveFileIdOf, driveUrn, type DriveUploadTicket, type Scope } from "@admetos/contracts";
+import { ATTACHMENT_GRANT, attachmentSpace, prepareAttachment, type AttachmentFile, type AttachmentSpace } from "@admetos/sdk/attachments";
+import { AdmetosError } from "@admetos/sdk/http";
 import { CANDOR_APP } from "./ids.js";
 
 /**
@@ -53,23 +55,16 @@ export interface DrivePort {
 }
 
 /** The only scope Candor's Drive token ever carries. */
-export const DRIVE_SCOPES: Scope[] = [DRIVE_APP_SCOPE as Scope];
+export const DRIVE_SCOPES: Scope[] = [...ATTACHMENT_GRANT.scopes];
+export const DRIVE_TOKEN = { audience: ATTACHMENT_GRANT.resource, scopes: DRIVE_SCOPES } as const;
 
 /** The file id in a Drive file URN, or null. Candor stores URNs, never ids or URLs. */
 export const fileIdOf = driveFileIdOf;
 export const fileUrn = (id: string) => driveUrn("file", id);
 
-function info(f: DriveFile): DriveFileInfo {
-  return {
-    id: f.id,
-    urn: f.urn,
-    versionId: f.versionId,
-    scan: f.scan,
-    trashed: f.trashedAt !== null,
-    inCandorSpace: f.space.kind === "app" && f.space.appId === CANDOR_APP,
-    mediaType: f.mediaType,
-    bytes: f.bytes,
-  };
+function info(file: AttachmentFile): DriveFileInfo {
+  // The SDK checks the exact workspace, file binding and app space before returning metadata.
+  return { ...file, id: fileIdOf(file.urn)!, inCandorSpace: true };
 }
 
 function failure(status: number | null, message: string): { ok: false; code: DriveFailure; message: string } {
@@ -80,124 +75,49 @@ function failure(status: number | null, message: string): { ok: false; code: Dri
   return { ok: false, code: "refused", message };
 }
 
-const TIMEOUT_MS = 10_000;
-
-/** Drive over HTTP, with Candor's `drive:app` machine token for the workspace (ADR 0010). */
-export function httpDrive(opts: { baseUrl: string; tokenFor: (org: string) => Promise<string>; fetch: typeof fetch }): DrivePort {
-  const base = opts.baseUrl.replace(/\/+$/, "");
-  const origin = new URL(base).origin;
-
-  async function call<T>(org: string, method: string, path: string, body?: unknown): Promise<DriveOutcome<T>> {
-    let res: Response;
-    try {
-      res = await opts.fetch(`${base}${path}`, {
-        method,
-        headers: { authorization: `Bearer ${await opts.tokenFor(org)}`, ...(body !== undefined ? { "content-type": "application/json" } : {}) },
-        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-        redirect: "manual",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
-    } catch {
-      return failure(null, "Drive did not answer");
-    }
-    if (res.status === 204) return { ok: true, value: null as T };
-    let json: unknown = null;
-    try {
-      json = await res.json();
-    } catch {
-      // an empty or non-JSON answer
-    }
-    if (!res.ok) return failure(res.status, `Drive answered ${res.status}`);
-    return { ok: true, value: json as T };
-  }
-
-  async function sendParts(ticket: DriveUploadTicket, data: Uint8Array): Promise<DriveOutcome<null>> {
-    const auth = { authorization: `Bearer ${ticket.token}` };
-    for (let n = 1; n <= ticket.parts; n++) {
-      const part = data.slice((n - 1) * ticket.partBytes, Math.min(n * ticket.partBytes, data.length)) as Uint8Array<ArrayBuffer>;
-      try {
-        const res = await opts.fetch(`${ticket.url}/parts/${n}`, { method: "PUT", headers: auth, body: part, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
-        if (!res.ok) return failure(res.status, `Drive refused part ${n}`);
-      } catch {
-        return failure(null, "Drive did not answer");
-      }
-    }
-    return { ok: true, value: null };
-  }
-
-  const port: DrivePort = {
-    startUpload(org, input) {
-      // A machine token always lands in its own app space; Drive ignores any other space it names.
-      return call<DriveUploadTicket>(org, "POST", "/v1/uploads", { name: input.name, bytes: input.bytes, ...(input.mediaType ? { mediaType: input.mediaType } : {}), ...(input.replace ? { replace: input.replace } : {}) });
-    },
-
-    async upload(org, input) {
-      const started = await port.startUpload(org, { name: input.name, bytes: input.data.length, ...(input.mediaType ? { mediaType: input.mediaType } : {}) });
-      if (!started.ok) return started;
-      const ticket = started.value;
-      if (new URL(ticket.url).origin !== origin) return failure(400, "Drive named an upload elsewhere");
-      const sent = await sendParts(ticket, input.data);
-      if (!sent.ok) return sent;
-      let res: Response;
-      try {
-        res = await opts.fetch(`${ticket.url}/complete`, { method: "POST", headers: { authorization: `Bearer ${ticket.token}` }, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
-      } catch {
-        return failure(null, "Drive did not answer");
-      }
-      if (!res.ok) return failure(res.status, `Drive answered ${res.status}`);
-      // Completing answers the file itself (Drive's `completeUpload`).
-      const parsed = DriveFile.safeParse(await res.json().catch(() => null));
-      if (!parsed.success) return failure(502, "Drive's answer did not parse");
-      return { ok: true, value: info(parsed.data) };
-    },
-
-    async file(org, fileId) {
-      if (!/^fil_[A-Za-z0-9]{16,40}$/.test(fileId)) return failure(404, "not a Drive file");
-      const r = await call<{ file?: unknown }>(org, "GET", `/v1/files/${fileId}`);
-      if (!r.ok) return r;
-      const parsed = DriveFile.safeParse(r.value?.file);
-      if (!parsed.success) return failure(502, "Drive's answer did not parse");
-      return { ok: true, value: info(parsed.data) };
-    },
-
-    async read(org, fileId, versionId) {
-      if (!/^fil_[A-Za-z0-9]{16,40}$/.test(fileId)) return failure(404, "not a Drive file");
-      const signed = await call<{ url?: unknown }>(org, "POST", `/v1/files/${fileId}/url`, {});
-      if (!signed.ok) return signed;
-      const raw = typeof signed.value?.url === "string" ? signed.value.url : "";
-      let url: URL;
-      try {
-        url = new URL(raw);
-      } catch {
-        return failure(502, "Drive's signed URL did not parse");
-      }
-      // Only Drive's own origin, and only the exact file and version Candor confirmed: a newer version is not served.
-      if (url.origin !== origin) return failure(502, "Drive signed a URL on another origin");
-      const m = /^\/c\/([^/]+)\/([^/]+)$/.exec(url.pathname);
-      if (!m || m[1] !== fileId) return failure(502, "Drive signed a URL for another file");
-      if (m[2] !== versionId) return failure(409, "the file has a newer version than the one confirmed");
-      let res: Response;
-      try {
-        res = await opts.fetch(url.toString(), { redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
-      } catch {
-        return failure(null, "Drive did not answer");
-      }
-      if (!res.ok || !res.body) return failure(res.status, `Drive answered ${res.status}`);
-      const len = Number(res.headers.get("content-length"));
-      return { ok: true, value: { body: res.body, mediaType: res.headers.get("content-type") ?? "application/octet-stream", bytes: Number.isFinite(len) && len >= 0 ? len : null, versionId } };
-    },
-
-    async remove(org, fileId, forever = false) {
-      if (!/^fil_[A-Za-z0-9]{16,40}$/.test(fileId)) return failure(404, "not a Drive file");
-      const r = await call<null>(org, "DELETE", `/v1/files/${fileId}${forever ? "?forever=1" : ""}`);
-      return r.ok ? { ok: true, value: null } : r;
-    },
-  };
-  return port;
+function urn(id: string): string {
+  if (!DriveFileId.safeParse(id).success) throw new AdmetosError("not_found", false, 404);
+  return fileUrn(id);
 }
 
-/** Where Candor's Drive token is minted: Drive's audience, `drive:app` alone. */
-export const DRIVE_TOKEN = { audience: DRIVE_AUDIENCE, scopes: DRIVE_SCOPES } as const;
+/** Each already-authorized product request uses one workspace. No ticket is restored between requests. */
+export function httpDrive(opts: { baseUrl: string; tokenFor: (org: string) => Promise<string>; fetch: typeof fetch }): DrivePort {
+  async function call<T>(org: string, work: (client: AttachmentSpace) => Promise<T>): Promise<DriveOutcome<T>> {
+    try {
+      const client = attachmentSpace({
+        appId: CANDOR_APP, orgId: org, baseUrl: opts.baseUrl,
+        token: () => opts.tokenFor(org), fetch: opts.fetch, timeoutMs: 10_000,
+      });
+      return { ok: true, value: await work(client) };
+    } catch (e) {
+      if (!(e instanceof AdmetosError)) return failure(null, "Drive did not answer");
+      if (e.code === "conflict") return failure(409, "the file has a newer version than the one confirmed");
+      if (e.code === "invalid_argument") return failure(400, "Drive could not use this input");
+      if (e.code === "forbidden" && !e.status) return failure(403, "Drive cannot serve this file");
+      const status = e.status && e.status >= 400 ? e.status : null;
+      return failure(status, status ? `Drive answered ${status}` : "Drive did not confirm the request");
+    }
+  }
+  return {
+    startUpload: (org, input) => call(org, (client) => client.startUpload(input)),
+    upload: (org, { name, data, mediaType }) => call(org, async (client) => {
+      // Member uploads and watermarked renditions are bounded by the product. Use
+      // the same private reservation until this call ends and never retry a lost reply.
+      if (data.byteLength > 16 * DRIVE_PART_BYTES) throw new AdmetosError("invalid_argument");
+      const source = await prepareAttachment(data);
+      const upload = await client.reserve({ name, mediaType }, source);
+      const result = await client.advance(upload, source, { maxParts: 16 });
+      if (result.state !== "completed") throw new AdmetosError("unavailable", true);
+      return info(result.file);
+    }),
+    file: (org, id) => call(org, async (client) => info(await client.file(urn(id)))),
+    read: (org, id, version) => call(org, (client) => client.read(urn(id), version)),
+    remove: (org, id, forever = false) => call(org, async (client) => {
+      await client.remove(urn(id), { forever });
+      return null;
+    }),
+  };
+}
 
 /** A Drive that is not configured: every call is `unavailable`, so nothing is served and nothing is guessed. */
 export const unavailableDrive: DrivePort = {

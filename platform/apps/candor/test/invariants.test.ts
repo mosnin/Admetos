@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { DRIVE_TOKEN, httpDrive } from "../src/drive.js";
+import { http, ORG, world } from "../../drive/test/harness.js";
 
 /**
  * ADR 0078 decision 4, as tests: Candor's Worker has no R2 binding, its
@@ -72,34 +73,34 @@ describe("no Drive share (decision 4)", () => {
   });
 
   it("reaches only the upload, file, signed-URL and trash routes of Drive", async () => {
+    // Run the actual Worker route handlers, SQLite migrations and blob store. The former
+    // two-byte mock ticket and a made-up version could not establish Drive's real contract.
     const seen: string[] = [];
-    const fileId = "fil_0000000000000000abcd";
-    const version = "ver_0000000000000000abcd";
-    const file = { id: fileId, urn: `urn:admetos:drive:file:${fileId}`, orgId: "org_a", space: { kind: "app", appId: "candor" }, folderId: null, name: "r.pdf", mediaType: "application/pdf", bytes: 3, sha256: "a".repeat(64), version: 1, versionId: version, scan: "clean", trashedAt: null, createdBy: { type: "app", id: "candor" }, createdAt: "2026-12-19T00:00:00.000Z", updatedAt: "2026-12-19T00:00:00.000Z", excerpt: null };
-    const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      const u = new URL(String(input));
-      seen.push(`${init?.method ?? "GET"} ${u.pathname}`);
-      if (u.pathname === "/v1/uploads") return Response.json({ uploadId: "upl_1", url: "https://drive.test/v1/uploads/upl_00000000000000000001", token: `dut_${"a".repeat(32)}`, partBytes: 2, parts: 2, expiresAt: "2026-12-20T00:00:00.000Z" }, { status: 201 });
-      if (u.pathname.endsWith("/complete")) return Response.json(file);
-      if (u.pathname.includes("/parts/")) return Response.json({ ok: true });
-      if (u.pathname === `/v1/files/${fileId}/url`) return Response.json({ url: `https://drive.test/c/${fileId}/${version}?exp=1&d=i&sig=s`, expiresAt: "x" });
-      if (u.pathname === `/v1/files/${fileId}` && init?.method === "DELETE") return new Response(null, { status: 204 });
-      if (u.pathname === `/v1/files/${fileId}`) return Response.json({ file, versions: [], shares: [] });
-      if (u.pathname.startsWith("/c/")) return new Response("abc", { headers: { "content-type": "application/pdf", "content-length": "3" } });
-      return new Response(null, { status: 404 });
-    }) as typeof fetch;
-    const port = httpDrive({ baseUrl: "https://drive.test", tokenFor: async () => "t", fetch: fetcher });
-    expect((await port.upload("org_a", { name: "r.pdf", data: new Uint8Array([1, 2, 3]) })).ok).toBe(true);
-    expect((await port.file("org_a", fileId)).ok).toBe(true);
-    const read = await port.read("org_a", fileId, version);
+    const local = world();
+    local.clock.t = Date.now();
+    const service = await http(local);
+    const port = httpDrive({
+      baseUrl: local.drive.publicUrl, tokenFor: (org) => service.appToken("candor", org),
+      fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const u = new URL(String(input));
+        seen.push(`${init?.method ?? "GET"} ${u.pathname}`);
+        if (u.pathname.startsWith("/c/")) expect(new Headers(init?.headers).has("authorization")).toBe(false);
+        return service.app.request(u.href, init);
+      }) as typeof fetch,
+    });
+    const file = await port.upload(ORG, { name: "r.pdf", data: new Uint8Array([1, 2, 3]) });
+    if (!file.ok) throw new Error(file.code);
+    const { id: fileId, versionId: version } = file.value;
+    expect(file.value.inCandorSpace).toBe(true);
+    expect(await port.file(ORG, fileId)).toEqual(file);
+    const read = await port.read(ORG, fileId, version);
     expect(read.ok).toBe(true);
     if (read.ok) {
-      expect(await new Response(read.value.body).text()).toBe("abc");
-      // What the caller gets holds no URL: the signed one stays inside this call.
+      expect(new Uint8Array(await new Response(read.value.body).arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
       expect(Object.keys(read.value).sort()).toEqual(["body", "bytes", "mediaType", "versionId"]);
     }
-    expect((await port.remove("org_a", fileId, true)).ok).toBe(true);
-    for (const s of seen) expect(s).toMatch(/^(POST \/v1\/uploads|PUT \/v1\/uploads\/upl_\w+\/parts\/\d|POST \/v1\/uploads\/upl_\w+\/complete|GET \/v1\/files\/fil_\w+|POST \/v1\/files\/fil_\w+\/url|GET \/c\/fil_\w+\/ver_\w+|DELETE \/v1\/files\/fil_\w+)$/);
+    expect((await port.remove(ORG, fileId, true)).ok).toBe(true);
+    for (const s of seen) expect(s).toMatch(/^(POST \/v1\/uploads|PUT \/v1\/uploads\/upl_\w+\/parts\/\d|GET \/v1\/uploads\/upl_\w+|POST \/v1\/uploads\/upl_\w+\/complete|GET \/v1\/files\/fil_\w+|POST \/v1\/files\/fil_\w+\/url|GET \/c\/fil_\w+\/ver_\w+|DELETE \/v1\/files\/fil_\w+)$/);
     expect(seen.some((s) => /share|\/l\/|\/r\//.test(s))).toBe(false);
   });
 
@@ -107,20 +108,28 @@ describe("no Drive share (decision 4)", () => {
     const fileId = "fil_0000000000000000abcd";
     const v1 = "ver_0000000000000000aaaa";
     const fetched: string[] = [];
-    const answer = (url: string) =>
+    const expiresAt = "2099-01-01T00:00:00.000Z";
+    const query = `?exp=${Date.parse(expiresAt) / 1000}&d=i&sig=${"a".repeat(64)}`;
+    const answer = (path: string) =>
       httpDrive({
         baseUrl: "https://drive.test",
         tokenFor: async () => "t",
         fetch: (async (input: RequestInfo | URL) => {
           const u = String(input);
-          if (u.endsWith("/url")) return Response.json({ url });
+          if (u.endsWith("/url")) return Response.json({ url: path + query, expiresAt });
+          if (u === `https://drive.test/v1/files/${fileId}`) return Response.json({ file: {
+            id: fileId, urn: `urn:admetos:drive:file:${fileId}`, orgId: "org_a", space: { kind: "app", appId: "candor" },
+            folderId: null, name: "r.pdf", mediaType: "application/pdf", bytes: 3, sha256: "a".repeat(64), version: 1,
+            versionId: v1, scan: "clean", trashedAt: null, createdBy: { type: "app", id: "candor" },
+            createdAt: "2026-12-19T00:00:00.000Z", updatedAt: "2026-12-19T00:00:00.000Z", excerpt: null,
+          }});
           fetched.push(u);
           return new Response("bytes");
         }) as typeof fetch,
       });
-    expect(await answer(`https://evil.test/c/${fileId}/${v1}?sig=x`).read("org_a", fileId, v1)).toMatchObject({ ok: false, code: "unavailable" });
-    expect(await answer(`https://drive.test/c/fil_0000000000000000ffff/${v1}?sig=x`).read("org_a", fileId, v1)).toMatchObject({ ok: false, code: "unavailable" });
-    expect(await answer(`https://drive.test/c/${fileId}/ver_0000000000000000bbbb?sig=x`).read("org_a", fileId, v1)).toMatchObject({ ok: false, code: "conflict" });
+    expect(await answer(`https://evil.test/c/${fileId}/${v1}`).read("org_a", fileId, v1)).toMatchObject({ ok: false, code: "unavailable" });
+    expect(await answer(`https://drive.test/c/fil_0000000000000000ffff/${v1}`).read("org_a", fileId, v1)).toMatchObject({ ok: false, code: "unavailable" });
+    expect(await answer(`https://drive.test/c/${fileId}/ver_0000000000000000bbbb`).read("org_a", fileId, v1)).toMatchObject({ ok: false, code: "conflict" });
     expect(fetched).toEqual([]);
   });
 
@@ -131,7 +140,7 @@ describe("no Drive share (decision 4)", () => {
       tokenFor: async () => "t",
       fetch: (async (input: RequestInfo | URL) => {
         const u = String(input);
-        if (u.endsWith("/v1/uploads")) return Response.json({ uploadId: "upl_1", url: "https://evil.test/v1/uploads/upl_1", token: `dut_${"a".repeat(32)}`, partBytes: 8, parts: 1, expiresAt: "x" }, { status: 201 });
+        if (u.endsWith("/v1/uploads")) return Response.json({ uploadId: "upl_00000000000000000001", url: "https://evil.test/v1/uploads/upl_00000000000000000001", token: `dut_${"a".repeat(32)}`, partBytes: 8388608, parts: 1, expiresAt: "2099-01-01T00:00:00.000Z" }, { status: 201 });
         sent.push(u);
         return Response.json({});
       }) as typeof fetch,
