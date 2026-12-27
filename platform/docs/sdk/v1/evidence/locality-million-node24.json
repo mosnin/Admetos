@@ -1,0 +1,218 @@
+{
+  "experiment": 1,
+  "node": "v24.22.3",
+  "platform": "linux",
+  "arch": "x64",
+  "profiles": 1000000,
+  "result": {
+    "profiles": {
+      "total": 1000000,
+      "smallest": 185,
+      "largest": 296,
+      "empty": 0,
+      "digest": "8297915953ea366f92e1f757d922687b45cbb24939307867224987ff2a56e59b"
+    },
+    "people": {
+      "total": 1000000,
+      "smallest": 0,
+      "largest": 4,
+      "empty": 15806310,
+      "digest": "09b977a36e682ab520c26c066d0ad2c9fb5a65c9273e68bba00b54de3f76a50d"
+    },
+    "agents": {
+      "total": 10000,
+      "smallest": 0,
+      "largest": 2,
+      "empty": 16767220,
+      "digest": "9ab77c23f656235c6c93d7e607e91103ffcb0be1d6204be1055158f63ce262c3"
+    },
+    "personal": {
+      "total": 1000000,
+      "smallest": 0,
+      "largest": 4,
+      "empty": 15806006,
+      "digest": "ccdffcffe526be6e36d0cf5a0e3cb87c05027446a41eec157d4f6643f868ea81"
+    },
+    "delegated": {
+      "total": 1000000,
+      "smallest": 0,
+      "largest": 4,
+      "empty": 15818193,
+      "digest": "32248b728f328cce850f32909c49a48653b49bf26bd2395edbde632600a25d71"
+    },
+    "sharedHomes": 557,
+    "peak": 4,
+    "cuts": [
+      {
+        "depth": 12,
+        "personal": {
+          "links": 971210,
+          "peak": 4,
+          "maxTo": 296,
+          "maxFrom": 302,
+          "diagonal": 247,
+          "rowBound": 8698,
+          "columnBound": 8710,
+          "bound": 8698
+        },
+        "delegated": {
+          "links": 959023,
+          "peak": 4,
+          "maxTo": 296,
+          "maxFrom": 1000,
+          "diagonal": 247,
+          "rowBound": 8059,
+          "columnBound": 9312,
+          "bound": 8059
+        },
+        "total": {
+          "links": 1874572,
+          "peak": 5,
+          "maxTo": 592,
+          "maxFrom": 1272,
+          "diagonal": 494,
+          "rowBound": 10823,
+          "columnBound": 11396,
+          "bound": 10823
+        }
+      },
+      {
+        "depth": 9,
+        "personal": {
+          "links": 256406,
+          "peak": 15,
+          "maxTo": 2138,
+          "maxFrom": 2111,
+          "diagonal": 1990,
+          "rowBound": 5584,
+          "columnBound": 5591,
+          "bound": 5584
+        },
+        "delegated": {
+          "links": 254152,
+          "peak": 20,
+          "maxTo": 2138,
+          "maxFrom": 3300,
+          "diagonal": 1864,
+          "rowBound": 5597,
+          "columnBound": 6138,
+          "bound": 5597
+        },
+        "total": {
+          "links": 261960,
+          "peak": 25,
+          "maxTo": 4276,
+          "maxFrom": 5361,
+          "diagonal": 3854,
+          "rowBound": 8889,
+          "columnBound": 9237,
+          "bound": 8889
+        }
+      },
+      {
+        "depth": 6,
+        "personal": {
+          "links": 4096,
+          "peak": 304,
+          "maxTo": 15896,
+          "maxFrom": 15855,
+          "diagonal": 15891,
+          "rowBound": 18041,
+          "columnBound": 18079,
+          "bound": 18041
+        },
+        "delegated": {
+          "links": 4096,
+          "peak": 320,
+          "maxTo": 15896,
+          "maxFrom": 17700,
+          "diagonal": 15516,
+          "rowBound": 17945,
+          "columnBound": 18902,
+          "bound": 17945
+        },
+        "total": {
+          "links": 4096,
+          "peak": 579,
+          "maxTo": 31792,
+          "maxFrom": 33382,
+          "diagonal": 31407,
+          "rowBound": 34762,
+          "columnBound": 35408,
+          "bound": 34762
+        }
+      },
+      {
+        "depth": 2,
+        "personal": {
+          "links": 16,
+          "peak": 63001,
+          "maxTo": 250461,
+          "maxFrom": 251100,
+          "diagonal": 249135,
+          "rowBound": 251139,
+          "columnBound": 251373,
+          "bound": 251139
+        },
+        "delegated": {
+          "links": 16,
+          "peak": 63386,
+          "maxTo": 250461,
+          "maxFrom": 252600,
+          "diagonal": 249990,
+          "rowBound": 250891,
+          "columnBound": 253077,
+          "bound": 250891
+        },
+        "total": {
+          "links": 16,
+          "peak": 126318,
+          "maxTo": 500922,
+          "maxFrom": 503200,
+          "diagonal": 499125,
+          "rowBound": 501452,
+          "columnBound": 503384,
+          "bound": 501452
+        }
+      },
+      {
+        "depth": 0,
+        "personal": {
+          "links": 1,
+          "peak": 1000000,
+          "maxTo": 1000000,
+          "maxFrom": 1000000,
+          "diagonal": 1000000,
+          "rowBound": 1000000,
+          "columnBound": 1000000,
+          "bound": 1000000
+        },
+        "delegated": {
+          "links": 1,
+          "peak": 1000000,
+          "maxTo": 1000000,
+          "maxFrom": 1000000,
+          "diagonal": 1000000,
+          "rowBound": 1000000,
+          "columnBound": 1000000,
+          "bound": 1000000
+        },
+        "total": {
+          "links": 1,
+          "peak": 2000000,
+          "maxTo": 2000000,
+          "maxFrom": 2000000,
+          "diagonal": 2000000,
+          "rowBound": 2000000,
+          "columnBound": 2000000,
+          "bound": 2000000
+        }
+      }
+    ]
+  },
+  "observed": {
+    "countMs": 7853.362237,
+    "elapsedMs": 10428.330086,
+    "peakKiB": 346576
+  }
+}
