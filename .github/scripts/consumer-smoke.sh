@@ -81,11 +81,22 @@ test ! -e "$work/bad"
 cd "$work/field-notes"
 npm install --no-audit --no-fund --ignore-scripts >/dev/null
 npm test
+# Compare the installed CLI with all retained finite reader outcomes.
+node "$guide/../../../scripts/sdk-contract-review.mjs" "$work/field-notes" > "$work/review.json"
+node --input-type=module - "$guide/evidence/app-review-node22.json" "$work/review.json" <<'JS'
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const replay = file => {
+  const { node, ...result } = JSON.parse(readFileSync(file, "utf8"));
+  return result;
+};
+assert.deepEqual(replay(process.argv[2]), replay(process.argv[3]));
+JS
 # Compile the examples readers copy from the guide using only the packed declarations.
 node --input-type=module - "$guide" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-for (const [name, count] of [["quickstart", 5], ["geometry", 5], ["operations", 2], ["owners", 3]]) {
+for (const [name, count] of [["quickstart", 6], ["geometry", 5], ["operations", 2], ["owners", 3]]) {
   const doc = readFileSync(process.argv[2] + "/" + name + ".md", "utf8");
   const examples = [...doc.matchAll(/^```ts\n([\s\S]*?)^```$/gm)];
   assert(examples.length >= count, "Missing examples in " + name);

@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 from hashlib import sha256
+from itertools import product
 import struct
 import json
 from pathlib import Path
@@ -490,7 +491,38 @@ def alarms():
                 submissions=sum(r["handled"] for r in rows), page=page, distributed=rows[3:6])
 
 
-def compatibility(name="compatibility-alarms", additions=22, canonical=8, paths=35):
+def application_review():
+    """Independent finite object oracle, without SDK code or inferred schema relations."""
+    alphabet = (None, "a", "b")  # None represents a missing property in this finite test
+    domain = tuple(product(alphabet, repeat=2))
+    fields = ((None,), (None, "a"), (None, "b"), alphabet, ("a",), ("b",), ("a", "b"))
+    accepted = [{item for item in domain if item[0] in x and item[1] in y} for x, y in product(fields, repeat=2)]
+    check(len(set(map(frozenset, accepted))) == 49, "wire test coverage")
+    matrix = ["".join("=" if a == b else ">" if a < b else "<" if b < a else "!" for b in accepted) for a in accepted]
+    counts = Counter("".join(matrix))
+    check(counts == {"=": 49, ">": 312, "<": 312, "!": 1728}, "reader relationships")
+    expected = None
+    for node in ("22.24.0", "24.22.3"):
+        run = load("app-review-node" + node[:2])
+        check((run["node"], run["sdk"], run["experiment"]) == ("v"+node, "0.9.0", 1), "review environment")
+        check(run["commands"] == [0, 1, 2] and run["matrix"] == matrix, "installed comparison")
+        report = run["change"]
+        check((report["appId"], report["reviewVersion"], report["status"]) == ("field-notes", 1, "changed"),
+              "generated change status")
+        old, new = report["baseline"], report["candidate"]
+        check(old["toolsDigest"] == new["toolsDigest"] and old["contractDigest"] != new["contractDigest"],
+              "declaration and tool identities")
+        check(report["changes"] == [
+            dict(area="tool", tool="save", field=field, kind=kind)
+            for field, kind in (("agents", "disabled"), ("acceptsIfMatch", "disabled"), ("keyArgument", "removed"))
+        ], "same-pin changes")
+        check(expected is None or report == expected, "different application review")
+        expected = report
+    return dict(readerPairs=sum(counts.values()), equivalent=counts["="], upgradeOnly=counts[">"],
+                rollbackOnly=counts["<"], neither=counts["!"], samePinChanges=3)
+
+
+def compatibility(name="compatibility-review", additions=23, canonical=8, paths=36):
     r = load(name)
     trio = ["@admetos/" + name for name in ("contracts", "sdk", "conformance")]
     check(r["experiment"] == 1 and (r["compiler"], r["node"]) == ("5.9.3", "v22.24.0"), "comparison tools")
@@ -532,7 +564,7 @@ def compatibility(name="compatibility-alarms", additions=22, canonical=8, paths=
 
 def bundles():
     final = {}
-    for name in ("bundles", "bundles-offline", "bundles-compact", "bundles-position"):
+    for name in ("bundles", "bundles-offline", "bundles-compact", "bundles-position", "bundles-review"):
         r = load(name)
         check((r["esbuild"], r["platform"], r["target"]) == ("0.28.2", "browser", "es2022"), "bundle toolchain")
         rows = {row["name"]: row for row in r["results"]}
@@ -553,16 +585,18 @@ def main():
     compatibility("compatibility", 17, 7, 34)
     compatibility("compatibility-compact", 19, 7, 34)
     compatibility("compatibility-position", 22, 8, 34)
+    compatibility("compatibility-alarms", 22, 8, 35)
     data = dict(evidenceVersion=1, placement=placement(), directory=access(), owners=owners(), delivery=delivery(),
                 handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility(),
-                pythonMcp=connectors(), jointReview=workload(), routing=routing(), retirement=retirement(), alarms=alarms())
+                pythonMcp=connectors(), jointReview=workload(), routing=routing(), retirement=retirement(), alarms=alarms(),
+                applicationReview=application_review())
     path = BASE / "summary.json"
     output = json.dumps(data, indent=2, sort_keys=True) + "\n"
     if args.check:
         check(path.read_text() == output, "summary drift")
     else:
         path.write_text(output)
-    print("Verified three SDK censuses, independent counts, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, membership, physical subdivision, bundles, compatibility, two Python clients, nine delivery trials, six receipt bindings and four paired trials.")
+    print("Verified three SDK censuses, independent counts, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, membership, physical subdivision, bundles, compatibility, two Python clients, nine delivery trials, six receipt bindings and four paired trials.")
 
 
 if __name__ == "__main__":

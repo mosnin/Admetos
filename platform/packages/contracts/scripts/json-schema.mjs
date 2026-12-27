@@ -1,12 +1,13 @@
 // Use the very same emitted module that ships to consumers.
 import { readFileSync, writeFileSync } from "node:fs";
 import { z } from "zod";
-import { AppManifest, CellLayout, EventEnvelope, InstallationSnapshot, LayoutEntry, OwnerBinding, OwnerSplit, PrincipalQuery, PrincipalDecision, RecordReceipt, WorkloadWindow, WorkloadReport, PreparedOperationKey } from "../dist/index.js";
+import { AppContract, AppManifest, CellLayout, EventEnvelope, InstallationSnapshot, LayoutEntry, OwnerBinding, OwnerSplit, PrincipalQuery, PrincipalDecision, RecordReceipt, WorkloadWindow, WorkloadReport, PreparedOperationKey } from "../dist/index.js";
 
 const out = new URL("../../../schemas/", import.meta.url);
 const check = process.argv.includes("--check");
 for (const [name, schema] of Object.entries({
   "admetos.app.schema.json": AppManifest,
+  "app-contract.v1.schema.json": AppContract,
   "event.schema.json": EventEnvelope,
   "cell-layout.v1.schema.json": CellLayout,
   "layout-entry.v1.schema.json": LayoutEntry,

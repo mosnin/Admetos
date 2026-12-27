@@ -178,15 +178,32 @@ The official Python MCP clients [1.30.0](evidence/mcp-python-1.30.0.json) and [2
 
 Each client made nine tool calls across four sessions. After reading an empty note, the Python host computed the expected request hash including the read tag. The transport dropped the successful save reply. Neither client resent it automatically. A new agent session confirmed the receipt and a deliberate replay returned exactly the same evidence. The changed command failed with `conflict`. A fresh key and correct next version carrying the old tag failed with `precondition_failed`. A person could read the shared note and saw no agent receipt. A read-only caller saw two tools. The withdrawn agent received HTTP 403 at the fifth initialization. Two publisher drains yielded one event. Repeat with the [kit](kit.md) to check a build. This study covers one direct app, a fixed JSON subset and two client releases.
 
+## Application changes across a release
+
+The [Node 22](evidence/app-review-node22.json) and [Node 24](evidence/app-review-node24.json) runs each installed the preview and compared Field Notes builds through its local CLI. Disabling agent access, dropping the conditional-write check and removing the operation key declaration left the policy digest unchanged. The private comparison identified all three changes. An identical pair exited 0, a changed pair exited 1 and an invalid pair exited 2.
+
+For each of two fields we chose absence, optional or required with one of three nonempty sets of two possible values. This gives seven choices per field and 49 closed object languages. An independent Python check enumerated all nine objects and compared every ordered pair to the recorded table.
+
+| Satisfied directions | Pairs |
+|---|---:|
+| Both | 49 |
+| Old to new only | 312 |
+| New to old only | 312 |
+| Neither | 1,728 |
+
+All 2,401 comparisons agreed. The reply checks reverse the request direction. A changed unsupported keyword gave an unresolved result. Two validators with identical JSON Schemas and a different hidden refinement produced an unchanged comparison while disagreeing on a real input. Keep behavior tests in the [release process](versions.md).
+
+From `platform/` set `KIT` to the absolute directory of an installed developer kit. Run `node scripts/sdk-contract-review.mjs "$KIT/field-notes" > review.json` and compare against the report for your Node release. The fixture needs no live registration, developer token or network.
+
 ## Model and transport checks
 
 `specs/tla/SdkCommit.tla` explored 56,601 distinct states with the checked configuration. Removing the current-grant, version, operation-key, stable-owner or atomic-event guard gave the five intended counterexamples. Four reachability checks exercised races, old work, a reversal and a lost reply. The model describes a bounded state machine. It cannot certify the implementation or the scheduling and liveness of a production system.
 
 `specs/tla/SdkWake.tla` explored 1,031 distinct states. It checks coverage across a single interruption and eventual quiescence separately. Progress requires finite work, fair execution, lease expiry and resumed delivery. Six negative controls remove the guard before entry, protection for overlapping producers, ordering of timer changes, visibility of erasure, preservation of an earlier timer or the runtime retry. Five reachability checks include an interrupted claim and a firing while a timer decision is outstanding.
 
-[Wire examples](interop.json) record structural and runtime verdicts separately. Seventeen of 47 cases have valid shape and fail the semantic check. Eight canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises the exported schemas on the same corpus. It does not implement every application policy. The [API inventory](api.json) includes all 34 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. A separate Node 20.20.2 run imported every entry and passed the compiled starter's 56 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
+[Wire examples](interop.json) record structural and runtime verdicts separately. Twenty-one of 53 cases have valid shape and fail the semantic check. Eight canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises the exported schemas on the same corpus. It does not implement every application policy. The [API inventory](api.json) includes all 36 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. A separate Node 20.20.2 run imported every entry and passed the compiled starter's 56 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
 
-[Early bundle measurements](evidence/bundles.json) use esbuild 0.28.2 with a browser ES2022 target and the installed tarballs. The home calculation took 729 minified bytes. Routing, local admission and planning together took 5,953 bytes, 2,711 gzipped, without third-party sources. The gateway, app and agent surfaces took 490,850, 570,314 and 521,151 minified bytes respectively. The [offline kit measurement](evidence/bundles-offline.json) after staged admission and the lockfile install gave 748 bytes for `homeOf` and 6,369 for routing, 2,897 gzipped. The gateway, app and agent yielded 490,850, 571,557 and 521,117 minified bytes. The [compact router](evidence/bundles-compact.json) kept `homeOf` at 748 bytes. Routing reached 6,808 bytes, 3,086 gzipped, and the app reached 571,947. The other two imports were unchanged. With [prepared keys](evidence/bundles-position.json), placement sizes stayed the same. The gateway, app and agent measured 491,120, 572,217 and 521,387 bytes respectively. These are isolated imports. Measure the actual application bundle before shipping.
+[Early bundle measurements](evidence/bundles.json) use esbuild 0.28.2 with a browser ES2022 target and the installed tarballs. The home calculation took 729 minified bytes. Routing, local admission and planning together took 5,953 bytes, 2,711 gzipped, without third-party sources. The gateway, app and agent surfaces took 490,850, 570,314 and 521,151 minified bytes respectively. The [offline kit measurement](evidence/bundles-offline.json) after staged admission and the lockfile install gave 748 bytes for `homeOf` and 6,369 for routing, 2,897 gzipped. The gateway, app and agent yielded 490,850, 571,557 and 521,117 minified bytes. The [compact router](evidence/bundles-compact.json) kept `homeOf` at 748 bytes. Routing reached 6,808 bytes, 3,086 gzipped, and the app reached 571,947. The other two imports were unchanged. With [prepared keys](evidence/bundles-position.json), placement sizes stayed the same. The gateway, app and agent measured 491,120, 572,217 and 521,387 bytes respectively. In the [release comparison build](evidence/bundles-review.json) the app measured 572,237 minified bytes, 130,476 gzipped. The other four measurements were unchanged. These are isolated imports. Measure the actual application bundle before shipping.
 
 ## Reproduce
 
@@ -208,7 +225,7 @@ bash scripts/sdk-alarms.sh > alarms.json
 bash scripts/sdk-owners.sh > owners.json
 ```
 
-`pnpm sdk:check` rebuilds the packages, checks the thirteen schemas, declaration inventory, wire examples and independent vectors and recalculates the retained [summary](evidence/summary.json). It does not rerun the billion or the load tests. For an additional independent structural check install `jsonschema==4.26.0` in a Python environment, then run `python3 -IB scripts/sdk-schema-interop.py`. Pass a kit directory as the final argument to check the extracted files.
+`pnpm sdk:check` rebuilds the packages, checks the fourteen schemas, declaration inventory, wire examples and independent vectors and recalculates the retained [summary](evidence/summary.json). It does not rerun the billion or the load tests. For an additional independent structural check install `jsonschema==4.26.0` in a Python environment, then run `python3 -IB scripts/sdk-schema-interop.py`. Pass a kit directory as the final argument to check the extracted files.
 
 Use an otherwise idle host for comparisons. The independent census uses a little-endian machine and a C++17 compiler. Budget at least 1 GiB for the full SDK census, additional space for package builds and enough local storage for temporary databases. Keep each output separate.
 

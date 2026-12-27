@@ -15,6 +15,10 @@ The optional `npm run test:owners` exercise uses SQLite on Node 22.13+ or 24. A 
 - Supply confidential client credentials to `createPublisher` only on the server. Run its drain from a durable alarm or cron on every owner. Authorize operator access to dead letters separately.
 - `src/client.ts` accepts a client from `connectGateway` in `@admetos/sdk/gateway`. Provide a gateway token for the workspace. Use a distinct request id for each new operation. After an interruption read the original receipt. An absent receipt can also mean access changed or the operation is still running.
 
+## Reviewing a build
+
+`npm run build` also writes `.admetos/contract.v1.json`. Keep this unfiltered catalog private. Protect a copy of each accepted build and compare it with the next candidate using `npx --no-install admetos-conformance --compare ../reviewed-v1.json .admetos/contract.v1.json`. The exit codes are 0 for identical declarations, 1 for any change and 2 for invalid comparisons. Exercise the real clients and handlers too. See `architecture/versions.md` in the kit for policy pins and rollback checks.
+
 ## Running a private owner
 
 For a routed deployment, use `routeApp` at ingress and `createRecordOwner` in `src/owner.ts` inside each private record actor. Bind `owns` to the actual actor ID and the expected name on the trusted namespace. Supply a live installation projection, local access policy, `registry.directory` checking the correct private membership owner and a publisher with server credentials. A service binding alone does not grant note access. The public webhook terminates at the lifecycle service. Reconcile withdrawals, erasure and grant expiry at all affected owners.

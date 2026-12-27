@@ -17,6 +17,17 @@ The generator claims a fresh directory and writes sources. It does no installati
 
 See the [quickstart](../../docs/sdk/v1/quickstart.md) or `architecture/quickstart.md` in the kit. Keep the checks below wired to your own handlers as the app changes.
 
+## Check the next build
+
+Keep the generated `.admetos/contract.v1.json` in private release storage. It describes the complete catalog, including tools individual callers cannot see. Use a reviewed baseline from the same application.
+
+```sh
+npm run build
+npx --no-install admetos-conformance --compare ../reviewed-v1.json .admetos/contract.v1.json --json
+```
+
+This offline command returns 0 for identical declarations, 1 for any change, 2 for unreadable or incomparable inputs. `@admetos/conformance/review` exports `captureAppContract`, `formatAppContract`, `readAppContract` and `compareAppContracts` for build tools. The [review guide](../../docs/sdk/v1/versions.md) explains policy pins, directional schema checks and unresolved cases. Check grants, handlers and old clients separately before rollout.
+
 ## Run it in your tests
 
 Give `runConformance` your manifest and thin adapters over your real handlers. Every rule the adapters let it run gives one result, `ok` or a failure that says what to fix. A rule your manifest promises (a back-channel logout URI, an MCP endpoint, a subscription to Accounts lifecycle events) fails when its adapter is missing; anything else without an adapter is skipped, unless you supply `notApplicable` (below).
@@ -258,6 +269,7 @@ It needs no adapter and no network, so it runs offline in any product's tests. `
 0.9.0 preview
 
 - `admetos-create` scaffolds a typed app with a server, recoverable caller, bounded agent host and offline test. A real publisher exercises ten delivery rules. Strict conformance accounts for each inapplicable manifest feature explicitly.
+- `--compare` and the new `/review` import expose local contract v1 comparisons. The starter keeps its private file outside the discovery directory.
 - The conformance CLI and prior adapter APIs remain available. The packages are aligned at one preview version. The [protocol guide](../../docs/sdk/v1/protocol.md) explains the product responsibilities outside a conformance run.
 
 0.8.0

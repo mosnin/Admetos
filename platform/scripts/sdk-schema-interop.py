@@ -39,7 +39,7 @@ def verify(path=FIXTURES, schemas=ROOT / "schemas"):
         else:
             rejected.add(name)
     require(covered == rejected == validators.keys(), "missing accept or reject case")
-    require(len(runtime) == 17, "missing semantic controls")
+    require(len(runtime) == 21, "missing semantic controls")
     by_name = {row["name"]: row["value"] for row in data["contracts"]}
     window = {"protocol": "admetos.workload.window.v1", "window": by_name["joint demand interval"]}
     # This case is ASCII with only integer quantities and an already sorted layout.

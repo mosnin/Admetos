@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Quickstart](quickstart.md) · [Operations](operations.md)
 
-This profile defines the SDK's supported path through manifest v1, Admetos OAuth, JSON-RPC over MCP Streamable HTTP and the existing event bus. It adds ten versioned data structures. `CellLayout` controls grouping, `LayoutEntry` records a reviewed change, `RecordReceipt` identifies an observed commit and `InstallationSnapshot`, `PrincipalQuery` and `PrincipalDecision` carry private access information. `WorkloadWindow` and `WorkloadReport` bind a private [joint capacity review](geometry.md) to one source interval. `OwnerBinding` and `OwnerSplit` describe [physical SQLite placement](owners.md) and the confirmed transition to two children. The index in [api.json](api.json) covers the TypeScript surface. Wire behavior lives in `@admetos/contracts` and the service specifications under `platform/docs/specs/`.
+This profile defines the SDK's supported path through manifest v1, Admetos OAuth, JSON-RPC over MCP Streamable HTTP and the existing event bus. It adds eleven versioned data structures. `AppContract` captures private application declarations for build comparison. `CellLayout` controls grouping, `LayoutEntry` records a reviewed change, `RecordReceipt` identifies an observed commit and `InstallationSnapshot`, `PrincipalQuery` and `PrincipalDecision` carry private access information. `WorkloadWindow` and `WorkloadReport` bind a private [joint capacity review](geometry.md) to one source interval. `OwnerBinding` and `OwnerSplit` describe [physical SQLite placement](owners.md) and the confirmed transition to two children. The index in [api.json](api.json) covers the TypeScript surface. Wire behavior lives in `@admetos/contracts` and the service specifications under `platform/docs/specs/`.
 
 ## 1. Declare once
 
@@ -13,6 +13,14 @@ This profile defines the SDK's supported path through manifest v1, Admetos OAuth
 - Require at least one installation scope and list it once. Agent tools require an explicit app-wide grantable agent scope set and a per-tool opt-in. The app cannot grant a scope by advertising it.
 - Declare the true effect, irreversible operations, sensitive areas, environmental facts, spend, affected recipients and any inverse. Default tool output is untrusted. Promote output only under the platform's reviewed trusted-output policy.
 - Expose `GET /.well-known/admetos-app.json` at the homepage origin. A successful discovery request is public and grants no tool access. Register and install through Accounts. A change to the live catalog needs matching registration and grant review.
+
+### Compare builds in private
+
+`AppContract` v1 holds the normalized manifest with MCP and one entry per tool in ascending name order. Each entry records its description, input and output JSON Schemas, ordered scopes, `agents`, `acceptsIfMatch` and optional `keyArgument`. Both schemas describe closed objects. The validator checks coverage, applicable scopes, required fields, key placement and declared links. It does not evaluate every schema keyword. Use `captureAppContract` with the reviewed `defineApp` output. Do not derive a baseline from a caller-filtered catalog.
+
+`formatAppContract` emits stable UTF-8 JSON with sorted object keys. `readAppContract` accepts the emitted spelling or compact `canonicalJson` with an optional final newline. CRLF converts to LF. Array order counts. The reader requires exact normalized content, a maximum of 16 MiB and at most 64 levels below the root. Duplicate keys, unsupported versions and files that would silently gain defaults or drop fields fail. Keep the full unfiltered catalog private. Serve only the manifest on the well-known route.
+
+The [review procedure](versions.md) separates a digest over this whole declaration from the workspace policy digest. Neither digest attests to executable behavior. The comparator runs offline and leaves controls, grants, tool selection and installation review with their existing owners.
 
 ## 2. Authenticate at every boundary
 
