@@ -41,6 +41,7 @@
     "./gateway": "./src/gateway.ts",
     "./mcp": "./src/mcp.ts",
     "./discovery": "./src/discovery.ts",
+    "./graph": "./src/graph.ts",
     "./storage": "./src/storage.ts",
     "./records": "./src/records.ts",
     "./outbox": "./src/outbox.ts",
@@ -167,6 +168,10 @@
       "./discovery": {
         "types": "./dist/discovery.d.ts",
         "default": "./dist/discovery.js"
+      },
+      "./graph": {
+        "types": "./dist/graph.d.ts",
+        "default": "./dist/graph.js"
       },
       "./storage": {
         "types": "./dist/storage.d.ts",

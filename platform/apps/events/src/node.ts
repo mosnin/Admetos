@@ -1,4 +1,4 @@
-import { ActivityItem, ObjectCard, parseUrn } from "@admetos/contracts";
+import { ActivityItem, ObjectCard, compareGraphNames, parseUrn } from "@admetos/contracts";
 import { READABLE_SQL, RESTRICTED_ARGS, RESTRICTED_SQL, hiddenAmong, mayRead, readableArgs, readableSql, type Reader } from "./audience.js";
 
 /**
@@ -77,13 +77,8 @@ export interface Neighbourhood {
   truncated: boolean;
 }
 
-function canonicalRank(urn: string): number {
-  const app = parseUrn(urn)?.app;
-  return app === "govern" ? 0 : app === "agents" ? 1 : 2;
-}
-
 export function canonical(urns: readonly string[]): string {
-  return [...urns].sort((a, b) => canonicalRank(a) - canonicalRank(b) || (a < b ? -1 : a > b ? 1 : 0))[0]!;
+  return [...urns].sort(compareGraphNames)[0]!;
 }
 
 const placeholders = (n: number) => Array.from({ length: n }, () => "?").join(", ");
