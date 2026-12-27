@@ -20,11 +20,11 @@
     "before": {
       "@admetos/contracts": "7d1d955a45338e80807e9f02dd3319e6b02613d83aa95c666b1ad72f71061ea9",
       "@admetos/sdk": "bf8e521d1699d1679948830eb629ae3b53e1c85c7efd6f1edaaee112026f9093",
-      "@admetos/conformance": "36c279228eeaad3d15994ab217ab2fb921f72402a4c7c91ba5ea90ee2ab16a67"
+      "@admetos/conformance": "72085a47300e84b6d7957bd22cc6969ef8a00b7927f303e62f046b89ff50024b"
     },
     "after": {
       "@admetos/contracts": "165f7e0300bd5611e02bec824840dfe799c9d15ea49cc258bd48e12fba2e13b0",
-      "@admetos/sdk": "9d86e5e288bfefc9f217aa26c3e3807665b0b663f2229d41f151130df351b243",
+      "@admetos/sdk": "5cad9eb4de656da4993e479ffba475f4b9cf0ab1ffd578388b14f705567445cb",
       "@admetos/conformance": "bb6c815c3dc538ea477b1cfaa7867c79d78c4ffe088cff53c905b66816512b85"
     }
   },

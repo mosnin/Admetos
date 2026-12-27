@@ -228,6 +228,10 @@ These checks apply to one controller. A fleet can temporarily contain several re
 
 A split never copies data. A move from one SQLite database to several, or a change of physical binding for a home, **is** a data migration. Fence the old writer, drain pending work, capture a complete consistent image, verify versions, receipts, inbox, schedules and grants, cut over once and deny writes at the old owner. Never dual-write or fall back to a second writer on timeout. See [the migration runbook](operations.md). A [dedicated SQLite owner](owners.md) can perform this subdivision on one host in a single attached transaction. The directory of physical prefixes has a separate history from admission groups.
 
+### Count active owners as well as occupied homes
+
+One durable timer per active physical owner can cover publication and maintenance without waking every possible home. Fix the binding before committing any rows. Retain an independent repair path for exhausted runtime retries. In the [scheduling experiment](verification.md) a burst of 65,536 distinct profiles needed 4,097 pages under a fixed 12-bit binding and 65,406 under 24 bits. The busiest owner needed two pages in the first case and one in the second. A single hot record needed 2,048 pages either way. The tradeoff is between parallelism, work per owner and timer cost. Measure active jobs and oldest pending age at real service rates before choosing.
+
 ### Apply the same principle to access
 
 For a small team, keep the roster with the records. Replicating every person's membership into every record partition would make the number of rows grow as the product of those counts. The [optional private directory](protocol.md) places each full principal once in a separate namespace. Record owners retain their own installation and local product rules. A large workspace still needs distribution of installation observations, withdrawal, key retirement and erasure. Limit refreshes to active owners and refuse a cold start without fresh authority.

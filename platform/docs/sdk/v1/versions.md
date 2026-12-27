@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Evidence](verification.md) · [Research](research.md)
 
-**Architecture 1.0 · SDK 0.9.0 preview · 26 December 2026**
+**Architecture 1.0 · SDK 0.9.0 preview · 27 December 2026**
 
 Status is proposed for internal development and pilot review. No package release, listing or change in production authority is implied. The three packages move together. The wire and storage rules have their own lifetimes.
 
@@ -20,6 +20,7 @@ Status is proposed for internal development and pilot review. No package release
 | Access | `snapshotVersion`, `queryVersion`, `decisionVersion` all 1 | Reject incompatible shapes. Match the installed lifetime, revision, source and freshness. Membership and token issuance have separate ordering. |
 | A committed record | `receiptVersion: 1` and the record's increasing `version` | Preserve operation scope, canonical input and receipt interpretation across upgrades and tombstones for the supported retention period. |
 | Prepared operation keys | `adm.r1.` and `admetos.record.position.v1` | Enforce the lifetime and predecessor binding on every writer regardless of receipt retention. Carry eligibility schedules with the record and old tombstones across migrations. |
+| Owner scheduling | `AlarmPort` in preview 0.9.0 | One actor, one timer writer and retry ownership through handler return. Quiesce both producer and scheduler before changing the binding. Reconcile imported queues before reopening access. |
 | Stored rows | SDK private versioned keys and product data schemas | Only one current writer. Product owners control migration, backup, retention, compatible readers and restoration. A package reinstall cannot migrate stored rows. |
 | Fixtures and results | [Interop cases](interop.json), [evidence](evidence/summary.json) and [test protocol](experiments.md) | Preserve negative examples, original workloads and raw observations. Record an amended experiment before changing its success conditions. |
 
@@ -41,11 +42,11 @@ The runtime manifests keep `node >=20`. The checked project and full development
 
 ## What was checked across versions
 
-The [first comparison](evidence/compatibility.json) uses the default branch at `7b600ce`, a second install of those packages and the preview trio built at `1f1aadc`. The [second](evidence/compatibility-compact.json) uses the same base and the joint planner and router built at `443e490`. The [prepared-key comparison](evidence/compatibility-position.json) applies the same controls to `444f808`. Node 22.24.0 loaded all public paths. TypeScript 5.9.3 checked the declarations with strict mode and library checking enabled. Both builds used Zod 4.6.7 and jose 6.3.0.
+The [first comparison](evidence/compatibility.json) uses the default branch at `7b600ce`, a second install of those packages and the preview trio built at `1f1aadc`. The [second](evidence/compatibility-compact.json) uses the same base and the joint planner and router built at `443e490`. The [prepared-key comparison](evidence/compatibility-position.json) applies the same controls to `444f808`. The [owner alarm comparison](evidence/compatibility-alarms.json) covers all 35 imports after adding the actor timer. Node 22.24.0 loaded all public paths. TypeScript 5.9.3 checked the declarations with strict mode and library checking enabled. Both builds used Zod 4.6.7 and jose 6.3.0.
 
 | Check | Result |
 |---|---|
-| Entry points and exports | Retained 20 paths, 1,122 runtime names with matching JavaScript kinds and 1,373 declared names. The preview added 14 paths and initially 17 names on existing paths. The workload schemas brought the latter count to 19, and the prepared key raised it to 22. Counts include re-exports per path. |
+| Entry points and exports | Retained 20 paths, 1,122 runtime names with matching JavaScript kinds and 1,373 declared names. The preview initially added 14 paths and 17 names on existing paths. The alarm coordinator added a fifteenth path. The workload schemas brought additions on existing paths to 19, and the prepared key raised that count to 22. Counts include re-exports per path. |
 | Source shape | Compared new values to prior value types and exposed types both ways. Checked ten generic types with a shared type parameter and nine generic callables. No prior top-level export had an unconstrained `any` type. |
 | Controls | Detected a removed declaration, a changed function result, a changed field type and a generic result independent of its input. Nine other comparisons failed identically with two original installs and unchanged declarations. |
 | Inspection | The only two edited declaration bodies were property order in inferred Zod enums in `CARDS_EVENT_DATA` and `DRIVE_EVENT_DATA`. Both passed the type check. |
@@ -115,6 +116,7 @@ Commit references follow the development line based on `7b600ce`. A port may hav
 | `dd015a9`, `f528da4`, `443e490` | Specified the lookup experiment, aligned the type-only import inventory, then bounded prefix search and reused labels while preserving v1 coordinates. |
 | `6cdf53f`, `11cd7cc` | Cross-checked four complete cuts, retained both runtime trials and added the joint evidence viewer. |
 | `c3e59da`, `07097d8`, `338b2c3`, `444f808` | Registered receipt controls, separated position safety from evidence lifetime, measured delayed and rolling cleanup and exercised a bounded agent on an installed project. |
+| `2248084`, `298ef41`, `380b3fb`, `4fdc4f9`, `312308d` | Specified one-actor alarm coverage, tested the generated worker in Miniflare, checked safety and quiescence in TLC, interrupted a real SQLite writer and added a login expiry selector. |
 
 ## Graduation criteria
 

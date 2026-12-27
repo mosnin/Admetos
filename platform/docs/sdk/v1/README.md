@@ -1,6 +1,6 @@
 # Admetos application SDK
 
-**Architecture v1.0 · TypeScript preview 0.9.0 · 26 December 2026**
+**Architecture v1.0 · TypeScript preview 0.9.0 · 27 December 2026**
 
 An app owns a product decision, its records and its tools. Admetos supplies the workspace, identities, installation, gateway, policy, shared object names and event bus. A person and an authorized agent can use the same tool. Each uses their own identity and permissions.
 
@@ -66,6 +66,7 @@ All three packages are versioned together. JavaScript and TypeScript consumers c
 | `@admetos/sdk/layouts` | Joint capacity review across disjoint ranges, private layout history and forward-only changes |
 | `@admetos/sdk/storage` · `/records` | Transaction port, in-memory fixture, SQLite adapters, versions, receipts, `commitLog`, prepared keys and bounded retirement |
 | `@admetos/sdk/outbox` · `/inbox` | Durable publish attempts, dead letters, authenticated webhooks and paged log reads |
+| `@admetos/sdk/alarms` | One alarm per active owner, guarded saves, signed deliveries, bounded maintenance and repair after transfer |
 | Existing SDK entry points | Auth, events, agents, cards, connections, messaging, objects, realtime, safety, tracing, rate limits and other platform clients |
 | `@admetos/conformance` | `admetos-create`, `admetos-conformance`, mock issuer, test bus and executable rules |
 

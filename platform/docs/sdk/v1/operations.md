@@ -67,7 +67,55 @@ export async function maintainOwner(
 }
 ```
 
-Persist a near-term wake when `continueCleanup` is true. Respect `nextPublish` even after a timeout. An empty pass cannot rule out a new write arriving after the check. A periodic sweep or a wake committed with the new work closes the scheduling gap. Test process loss between the owner commit and scheduling. The SDK does not run an always-on scheduler.
+With a periodic scheduler, repeat promptly while `continueCleanup` is true. Respect `nextPublish` even after a timeout. An empty pass cannot rule out a write arriving just after the check. Starting a timer only after commit can also strand a job on process loss. The SDK supplies a coordinator for the single-actor case below. The host supplies durable execution.
+
+## One alarm for an active owner
+
+Use `@admetos/sdk/alarms` when a single actor owns the store, a durable replaceable timer and **all** writes to that timer. Construct the coordinator once per actor instance. In a SQLite-backed Durable Object pass `durableObjectStore(state.storage)` and `timer: state.storage`. Leave default durability on. The Field Notes starter's `src/owner.ts` shows a private record actor behind `routeApp`. Its `fetch` handler verifies the caller and binding again. Keep maintenance and operator functions off public routes.
+
+This example extends the preceding pass on one actor. It includes pending sign-ins for one callback binding. A separate login service should schedule those on its own store. Keep startup read-only until an explicit import or repair. Calling `repair()` unconditionally in the constructor can interfere with a firing alarm.
+
+```ts
+import { ownerAlarms, type AlarmPort } from "@admetos/sdk/alarms";
+import { createService, type Host } from "./server.js";
+
+export function scheduledService(
+  host: Omit<Host, "alarms">, timer: AlarmPort, login: ReturnType<typeof signIn>,
+  publisher: Outbox, retirementApproved = false,
+) {
+  const alarms = ownerAlarms({
+    appId: notes.manifest.id, store: host.store, timer,
+    includeRetirement: retirementApproved,
+    additional: login.nextExpiry,
+  });
+  const service = createService({ ...host, alarms });
+  return {
+    fetch: service.fetch,
+    beginLogin: () => alarms.protect(() => login.begin()),
+    alarm: () => alarms.wake(() => maintainOwner(
+      host.store, login, publisher, AbortSignal.timeout(25_000), retirementApproved,
+    )),
+    repair: alarms.repair,
+    redrive: (org: string, id: string) =>
+      alarms.protect(() => publisher.redrive(org, id)),
+  };
+}
+```
+
+Await `alarm()` in the runtime handler. Apply ingress limits before starting a login. Authorize each operator before repair or redrive. Attach the same coordinator to every producer. The generated `createService` covers saves inside authenticated tool handlers and gives `webhookInbox` the guard for verified deliveries. Wrap other changes that enqueue or move work in `protect`, including erasure triggered by reconciliation. Never put a network call in a storage transaction.
+
+| Observation | What a host can conclude |
+|---|---|
+| `AlarmError` with phase `busy` or `arm` | This wrapper did not enter the callback. Apply backpressure. A previous attempt can still have committed. |
+| Callback error | A change may have happened. The original error propagates. Preserve the alarm and reconcile against the original receipt or inbox entry. |
+| Phase `settle` | The callback returned. Timer reconciliation failed. Treat effects as possible, check the timer and repair the owner. Never issue a replacement write from this error. |
+| Phase `repair` | No reliable conclusion about the timer. Alert, inspect delivery and retry the private repair. |
+
+Before a callback, the coordinator confirms an alarm at most `recoveryMs` ahead, default 30 seconds and maximum one day. It keeps an earlier wake. A firing handler installs cover again because the runtime can report no future alarm during delivery. The coordinator serializes timer changes and a bounded local read. Application work and publication may overlap. It admits at most `maxActive` producers, including waiters, default 64 and maximum 4,096. One handler slot is separate.
+
+After success the next wake follows the earliest local pending publication, erasure, approved retirement or optional synchronous `additional` deadline. Due work yields up to `yieldMs` before another page, default one second or the recovery interval if shorter. A ready queue retains a nearer wake under pressure. An empty pass keeps cover while a producer is active and cancels the timer once idle. `next()` observes queue deadlines only. It does not include in-flight work, dead letters or the host's timer.
+
+**Delivery assumptions.** The host must preserve a confirmed alarm or its replacement across a failed write, and complete or retry an invocation once it takes the timer. Cloudflare documents a finite retry budget. No SDK code runs after the host loses the last wake. Monitor overdue work and failed invocations independently. Retain a way to address affected owners for repair, including owners whose only producer stopped during cutover. After a move, fence the old writer and timer, validate every destination and run `repair()` on each before opening traffic. Reconcile all affected owners from a trusted inventory after a gap in host evidence. Keep a periodic scheduler for stores with multiple writers or without this runtime contract.
 
 ### Before retiring prepared receipts
 
@@ -94,6 +142,7 @@ Use `onRequest` for client request metrics and the existing SDK tracing, logging
 |---|---|---|
 | Invalid, refused and indeterminate outcomes by broad reason, service and principal kind | Grant state, token scope and expiry, decision references, rate limits and dependency health | Withhold unclear effects. Reconcile the original key. Never redeliver a tool POST automatically. |
 | Caller intentions without an answer, oldest unresolved time and receipt discrepancies | Compare the original full scope and expected digest with the authenticated owner's response | Isolate discrepancies. An absent receipt can mean an unreceived request, loss of access, pending work or a missing record. Require a new business decision to supersede it. |
+| Alarm arm and settlement failures, handler duration, overdue age and remaining host retries | Inspect owner delivery, pending leases, expired state and the last confirmed timer. Repair privately after checking writer identity. |
 | Withdrawal lag, key age, missing membership versions, lease expiry and directory holds | Authoritative roster, subscription health, retired keys and clock offset on each owner | Suspend the affected scope and refresh from an authenticated source. Do not extend an expired copy locally. |
 | Queued age, claim expiry, dead-letter counts, duplicate rate and recipient lag | Scheduled wake, machine grant, bus acknowledgement, event identity and subscription health | Reconcile the receiver before authorized redrive. Do not change an event's actor to obtain delivery. |
 | Request latency, writer lock duration, concurrency, denial reason and CPU | Compare saturation by process, workspace, cell and home. Look at the top few in a restricted sample. | Shed optional work at the bottleneck. Protect control traffic. Split only when multiple independent homes are responsible. |

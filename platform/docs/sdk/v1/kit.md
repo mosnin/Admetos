@@ -1,6 +1,6 @@
 # Admetos application developer kit
 
-Preview 0.9.0 · Architecture v1 · 26 December 2026
+Preview 0.9.0 · Architecture v1 · 27 December 2026
 
 Use Node 22.24 or Node 24 and npm. Start in the extracted directory. Verify the files before editing them.
 
@@ -16,6 +16,8 @@ Keep `packs/` next to `field-notes/`. The three Admetos tarballs and their three
 A successful run prints `One saved note, one receipt and one event.`, checks the app and its publisher, and validates `dist/admetos-app.json`. The delivery tests deliberately cause failed requests to a local test bus. Look for the ten passing `delivery.` lines at the end.
 
 Run `npm run demo:agent` to watch a bounded agent submit one reviewed change. The example blocks two unreviewed actions before dispatch. A test gateway loses a successful reply. The trusted caller reopens its own SQLite file and matches the receipt without a second save.
+
+For a private Workers deployment, `field-notes/src/owner.ts` connects the typed save handler to a durable actor timer. The service host supplies private storage, policy, a current directory and a publisher. Read `architecture/operations.md` before connecting a real tenant.
 
 Run `npm run test:owners` for an on-disk example. Five notes move from one writer to two within a temporary directory. The test uses the built-in SQLite driver. It checks person and agent access, recovers the five receipts and refuses the old writer. Four prepared receipts retire while the ordinary one and all five queued events survive. See `architecture/owners.md` for the operating limits.
 

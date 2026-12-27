@@ -19,6 +19,7 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 7. **Retire physical writers explicitly.** The [local SQLite procedure](../sdk/v1/owners.md) checks the exact binding on every transaction. It moves only a closed set of supported rows and commits the child copies and permanent parent decision together. Remote storage requires its own ownership protocol.
 8. **Require executable compatibility evidence.** Preserve the versioned wire structures, placement vectors, receipt examples, schema checks, declaration inventory, negative controls, load runs and the bounded transition model with the release. [Compatibility and history](../sdk/v1/versions.md) records the version policy and migration obligations.
 9. **Make receipt retirement explicit.** Allow a nonce and predecessor binding under a reserved operation-key prefix. Retain ordinary keys by default. Every writer must reject reuse of a prepared key at another installation, grant or position even if its detailed evidence has been removed. A lost result can remain unknown forever.
+10. **Cover local delivery before committing work.** On an exclusive actor, confirm a durable recovery alarm before a producer can write. Serialize only the timer adjustments and their local checks. Preserve a wake across overlapping work, bound each maintenance pass and disarm an idle owner. Keep private recovery for host retry exhaustion. Other deployments need an independent durable scheduler.
 
 ## Alternatives considered
 
