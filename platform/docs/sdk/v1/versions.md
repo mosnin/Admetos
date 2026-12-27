@@ -41,15 +41,15 @@ The runtime manifests keep `node >=20`. The checked project and full development
 
 ## What was checked across versions
 
-The [first comparison](evidence/compatibility.json) uses the default branch at `7b600ce`, a second install of those packages and the preview trio built at `1f1aadc`. The [second](evidence/compatibility-compact.json) uses the same base and the joint planner and router shipped in `443e490`. Node 22.24.0 loaded all public paths. TypeScript 5.9.3 checked the declarations with strict mode and library checking enabled. Both builds used Zod 4.6.7 and jose 6.3.0.
+The [first comparison](evidence/compatibility.json) uses the default branch at `7b600ce`, a second install of those packages and the preview trio built at `1f1aadc`. The [second](evidence/compatibility-compact.json) uses the same base and the joint planner and router built at `443e490`. The [prepared-key comparison](evidence/compatibility-position.json) applies the same controls to `444f808`. Node 22.24.0 loaded all public paths. TypeScript 5.9.3 checked the declarations with strict mode and library checking enabled. Both builds used Zod 4.6.7 and jose 6.3.0.
 
 | Check | Result |
 |---|---|
-| Entry points and exports | Retained 20 paths, 1,122 runtime names with matching JavaScript kinds and 1,373 declared names. The preview added 14 paths and initially 17 names on existing paths. The two workload schemas brought the latter count to 19. Counts include re-exports per path. |
+| Entry points and exports | Retained 20 paths, 1,122 runtime names with matching JavaScript kinds and 1,373 declared names. The preview added 14 paths and initially 17 names on existing paths. The workload schemas brought the latter count to 19, and the prepared key raised it to 22. Counts include re-exports per path. |
 | Source shape | Compared new values to prior value types and exposed types both ways. Checked ten generic types with a shared type parameter and nine generic callables. No prior top-level export had an unconstrained `any` type. |
 | Controls | Detected a removed declaration, a changed function result, a changed field type and a generic result independent of its input. Nine other comparisons failed identically with two original installs and unchanged declarations. |
 | Inspection | The only two edited declaration bodies were property order in inferred Zod enums in `CARDS_EVENT_DATA` and `DRIVE_EVENT_DATA`. Both passed the type check. |
-| Behavior | Matched all 49 selected cases across URN parsing, hashing, canonical JSON, manifests, event validation, trace parsing and publishing verdicts. |
+| Behavior | Matched all 49 original cases and the additional prepared position serialization across URN parsing, hashing, canonical JSON, manifests, event validation, trace parsing and publishing verdicts. |
 
 Keep a **single installed SDK instance** for symbols, private classes and values using them. Even two copies of the same release can have distinct identities. The report lists each case and the affected direction. This check cannot prove compatibility for all generic instantiations, defaults or consumers. Test the application and heed the transport and held-operation changes above.
 

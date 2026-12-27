@@ -452,7 +452,7 @@ def routing():
                 recountMs=[t["recountThreeRoutersMs"] for t in times])
 
 
-def compatibility(name="compatibility-compact", additions=19):
+def compatibility(name="compatibility-position", additions=22, canonical=8):
     r = load(name)
     trio = ["@admetos/" + name for name in ("contracts", "sdk", "conformance")]
     check(r["experiment"] == 1 and (r["compiler"], r["node"]) == ("5.9.3", "v22.24.0"), "comparison tools")
@@ -486,7 +486,7 @@ def compatibility(name="compatibility-compact", additions=19):
           "separate installations")
     check(r["changedDeclarations"] == [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]],
           "changed declarations")
-    check(r["examples"] == dict(urn=11, hash=8, canonical=7, manifest=2, event=2, trace=5, publish=14),
+    check(r["examples"] == dict(urn=11, hash=8, canonical=canonical, manifest=2, event=2, trace=5, publish=14),
           "observations")
     return dict(previousEntries=len(prior), declarations=total["declarations"], runtime=total["runtime"],
                 duplicateInstallControls=len(identities), observations=sum(r["examples"].values()))
@@ -494,7 +494,7 @@ def compatibility(name="compatibility-compact", additions=19):
 
 def bundles():
     final = {}
-    for name in ("bundles", "bundles-offline", "bundles-compact"):
+    for name in ("bundles", "bundles-offline", "bundles-compact", "bundles-position"):
         r = load(name)
         check((r["esbuild"], r["platform"], r["target"]) == ("0.28.2", "browser", "es2022"), "bundle toolchain")
         rows = {row["name"]: row for row in r["results"]}
@@ -512,7 +512,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    compatibility("compatibility", 17)
+    compatibility("compatibility", 17, 7)
+    compatibility("compatibility-compact", 19, 7)
     data = dict(evidenceVersion=1, placement=placement(), directory=access(), owners=owners(), delivery=delivery(),
                 handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility(),
                 pythonMcp=connectors(), jointReview=workload(), routing=routing(), retirement=retirement())
