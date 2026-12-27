@@ -4,6 +4,10 @@ import { freezeJson } from "./definition.js";
 import { HOME_BITS, admission, geometry, type AdmissionController, type AdmissionLimits, type Geometry } from "./geometry.js";
 
 export { FleetWindow };
+export {
+  reviewGateDemand, planGateBatch,
+  type GateDemandRow, type GateDemandInput, type GateDemandReview, type GateBatch, type GateAssignment,
+} from "./gate-demand.js";
 
 type Immutable<T> = { readonly [K in keyof T]: Immutable<T[K]> };
 /** Accept snapshots from geometry() without requiring mutable layout arrays. */

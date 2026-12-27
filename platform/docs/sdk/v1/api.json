@@ -1411,9 +1411,16 @@
           "FleetReview",
           "FleetStage",
           "FleetWindow",
+          "GateAssignment",
+          "GateBatch",
+          "GateDemandInput",
+          "GateDemandReview",
+          "GateDemandRow",
           "openFleetGate",
           "planFleetTransition",
-          "reviewFleet"
+          "planGateBatch",
+          "reviewFleet",
+          "reviewGateDemand"
         ],
         "@admetos/sdk/gateway": [
           "AdmetosError",
@@ -1901,7 +1908,9 @@
         "erasure.d.ts": "a569c8f6c1532124d62fa0282776b5161fdae93a0c9bdf5e1676be7414fc3858",
         "events.d.ts": "820c411c85d84b70aa1dabfa0e74a9a281a8737f16a9fecf3a78f130e3c2d571",
         "fleet-bridge.d.ts": "7e8c627edb9dfebab0c605c643d557facbf94262a0da06b22b3b989c1149c11a",
-        "fleet.d.ts": "5c3acd69cd5d7936bf454e40908cfdf6dc0ff8e3901bf199e0a4dd0066d85db3",
+        "fleet.d.ts": "8769720dde503bba8cb4b9b2c99e8731dda97bf7780455da67ba4c5b7140488e",
+        "gate-balance.d.ts": "7f57f595eba7ebc7ba8e962235908f5065be642f49e67a93364f0468904ce0f7",
+        "gate-demand.d.ts": "86410da698ece8f86c4e06b30420c56509420aa68ebaa4d5638a7a0d1226c6ac",
         "gateway.d.ts": "02ed2cbae550e4e9033d1358984fda0a8adb1b19c91088eefb39c7635aed0802",
         "geometry.d.ts": "c984182ecea7ad30d25114310f90a9e5a12cef718e50d66bd2726c51dc344ca1",
         "graph.d.ts": "7a01b9f660aa7f26d020826a8f8efe2c83be8feb7371feb6049c361dac73bb5d",
