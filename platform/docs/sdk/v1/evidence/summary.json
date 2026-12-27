@@ -59,6 +59,17 @@
     "samePinChanges": 3,
     "upgradeOnly": 312
   },
+  "catalogAdoption": {
+    "broadestProductViews": {
+      "closedInputs": 45,
+      "differentHints": 28,
+      "missingOutputs": 53,
+      "products": 5,
+      "tools": 53
+    },
+    "catalogs": 11,
+    "starterTools": 4
+  },
   "compatibility": {
     "declarations": 1373,
     "duplicateInstallControls": 9,

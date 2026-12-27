@@ -3,9 +3,11 @@ import {
   type ToolChange, type ToolPolicyDeclaration,
 } from "@admetos/contracts";
 import type { Application } from "@admetos/sdk/app";
+import { catalogInputs, catalogRows, type CatalogReview, type CatalogSource } from "./adoption.js";
 import { readerDirections, type Inclusion } from "./shape-inclusion.js";
 
 export type { AppContract } from "@admetos/contracts";
+export type { CatalogEntryReview, CatalogReview, CatalogSource } from "./adoption.js";
 export type { Inclusion } from "./shape-inclusion.js";
 
 export const MAX_CONTRACT_BYTES = 16 * 1024 * 1024;
@@ -126,6 +128,46 @@ async function identity(value: AppContract) {
   return { contractDigest: await argumentsHash(value), toolsDigest: await toolsDigest(value.manifest.mcp.tools) };
 }
 
+function declarations(a: AppContract["manifest"], b: AppContract["manifest"]) {
+  const changes: NonNullable<CatalogReview["candidate"]>["declarationChanges"] = [];
+  const before = manifestFields(a), after = manifestFields(b);
+  for (const field of changedKeys(before, after)) {
+    changes.push({ area: "manifest", field, kind: edit(before[field], after[field]) });
+  }
+  const pinned = a.mcp.tools, proposed = b.mcp.tools;
+  const pending = new Set(pendingToolChanges(pinned, proposed).map((c) => c.tool));
+  for (const { tool, kind, from, to } of toolChanges(pinned, proposed)) {
+    changes.push({ area: "policy", tool, kind, fields: policyFields(from, to), pendingIfPinned: pending.has(tool) });
+  }
+  return changes;
+}
+
+/**
+ * Inventory questions for a hand-written server or compare one with a proposed
+ * SDK build. Local inputs only. No part of this report grants an installation.
+ */
+export async function reviewCatalog(source: CatalogSource, candidate?: unknown): Promise<CatalogReview> {
+  const { manifest: raw, listing: tools, coverage = "view" } = source;
+  if (coverage !== "view" && coverage !== "inventory") throw new TypeError("Expected an inventory or one view");
+  json(raw);
+  json(tools);
+  const { manifest, listing } = catalogInputs(
+    JSON.parse(bounded(canonicalJson(raw))), JSON.parse(bounded(canonicalJson(tools))),
+  );
+  const proposal = candidate === undefined ? undefined : checked(candidate);
+  if (proposal && manifest.id !== proposal.manifest.id) throw new TypeError("Expected the same application");
+  const report: CatalogReview = {
+    catalogReviewVersion: 1, appId: manifest.id, coverage,
+    sourceDigest: await argumentsHash({ catalogReviewVersion: 1, coverage, manifest, listing }),
+    manual: ["agents", "acceptsIfMatch", "keyArgument", "handlers"],
+    tools: catalogRows(manifest, listing.tools, coverage, proposal),
+  };
+  if (proposal) report.candidate = {
+    contractDigest: await argumentsHash(proposal), declarationChanges: declarations(manifest, proposal.manifest),
+  };
+  return report;
+}
+
 /**
  * Directional review of two normalized local descriptions. A workspace's
  * real pin can differ from either build. This function never moves a pin.
@@ -133,16 +175,7 @@ async function identity(value: AppContract) {
 export async function compareAppContracts(baseline: unknown, candidate: unknown): Promise<ContractReview> {
   const a = checked(baseline), b = checked(candidate);
   if (a.manifest.id !== b.manifest.id) throw new TypeError("Expected the same application");
-  const changes: ContractChange[] = [];
-  const before = manifestFields(a.manifest), after = manifestFields(b.manifest);
-  for (const field of changedKeys(before, after)) {
-    changes.push({ area: "manifest", field, kind: edit(before[field], after[field]) });
-  }
-  const pinned = a.manifest.mcp.tools, proposed = b.manifest.mcp.tools;
-  const pending = new Set(pendingToolChanges(pinned, proposed).map((c) => c.tool));
-  for (const { tool, kind, from, to } of toolChanges(pinned, proposed)) {
-    changes.push({ area: "policy", tool, kind, fields: policyFields(from, to), pendingIfPinned: pending.has(tool) });
-  }
+  const changes: ContractChange[] = declarations(a.manifest, b.manifest);
   const existing = new Map(a.tools.map((t) => [t.name, t]));
   for (const next of b.tools) {
     const tool = next.name;

@@ -127,6 +127,12 @@ A separate finite model crossed zero, one or two deliveries with two receipt obs
 
 The [service rehearsal](verification.md) tests that distinction in the installed app. Keep separate caller, owner and bus evidence. Show “unconfirmed” at the relevant step. A later recovery reuses the original intended change only to compare the receipt. A scheduled publisher uses the original event identity.
 
+### What can a product verify before migrating?
+
+Read `apps/{drive,cards,messaging,research}/src/mcp.ts`, `apps/candor/src/tools.ts` and their manifests against the generated projects. The same Messaging manifest can produce empty, one-tool and two-tool lists. Research exposes zero, four or eight. A comparison that treats an empty caller view as the current product would call existing tools additions.
+
+The [catalog review](adoption.md) takes an explicit coverage statement and keeps the raw request and result questions independent. Every one of the 53 existing product descriptors in the broadest tested lists lacked a success schema. A code generator would have to guess or silently weaken the caller's expectations. For example, two old clients may send the same request but one reads only `"open"` while the other reads both `"open"` and `"closed"`. They see the same listing. Introducing `"closed"` can break one. A [finite check](verification.md) found both outcomes under identical public observations. Require the product owner to supply evidence about the old reader.
+
 ## External references and choices
 
 The sources below informed the profile. Conformance is measured against Admetos' own executable contracts. Using a design principle does not imply certification by its author.

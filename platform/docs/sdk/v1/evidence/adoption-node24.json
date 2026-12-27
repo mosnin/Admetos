@@ -1,0 +1,134 @@
+{
+  "experiment": 1,
+  "node": "v24.22.3",
+  "trials": [
+    {
+      "name": "drive",
+      "sourceDigest": "sha256:978353b78c6c70fd8889179c7fefe182967b531b7526e1624bd391cc6b632e28",
+      "coverage": "inventory",
+      "declared": 21,
+      "listed": 21,
+      "missingOutput": 21,
+      "needs": {
+        "outputShape": 21,
+        "errorProfile": 21,
+        "annotations": 10
+      }
+    },
+    {
+      "name": "cards",
+      "sourceDigest": "sha256:9cddcf0067f58b8a4598e8d2863d831be1cc4a0d9dd6db79e8b283c7ce740d8f",
+      "coverage": "inventory",
+      "declared": 4,
+      "listed": 4,
+      "missingOutput": 4,
+      "needs": {
+        "outputShape": 4,
+        "errorProfile": 4,
+        "annotations": 4
+      }
+    },
+    {
+      "name": "candor",
+      "sourceDigest": "sha256:1a4c6d8b766ad8312b949683aca5e9c0c5e976c6adb74b96feefa11636faa31c",
+      "coverage": "inventory",
+      "declared": 18,
+      "listed": 18,
+      "missingOutput": 18,
+      "needs": {
+        "outputShape": 18,
+        "errorProfile": 18,
+        "annotations": 5
+      }
+    },
+    {
+      "name": "messaging-person",
+      "sourceDigest": "sha256:1d989cbe0a44cdbb76f97c16fab851ce965394fc2fbc8d76d0407c23f35b25ff",
+      "coverage": "view",
+      "declared": 2,
+      "listed": 0,
+      "missingOutput": 0,
+      "needs": {}
+    },
+    {
+      "name": "messaging-read",
+      "sourceDigest": "sha256:4d02c1ff3c3b391460d3ff83b3bc53621e389f173dc3098c4d4e59bee288dd37",
+      "coverage": "view",
+      "declared": 2,
+      "listed": 1,
+      "missingOutput": 1,
+      "needs": {
+        "outputShape": 1,
+        "errorProfile": 1
+      }
+    },
+    {
+      "name": "messaging-both",
+      "sourceDigest": "sha256:9cd3e7b803491373a9393f6de47bd26915ea9961a0d2d3edf2d3a5afdb6e3bc4",
+      "coverage": "view",
+      "declared": 2,
+      "listed": 2,
+      "missingOutput": 2,
+      "needs": {
+        "outputShape": 2,
+        "errorProfile": 2,
+        "annotations": 1
+      }
+    },
+    {
+      "name": "research-none",
+      "sourceDigest": "sha256:3290792bd3ba31ec0be26351f1b932ea8d14ad69d74b3a562ebfd7c25a5afb38",
+      "coverage": "view",
+      "declared": 8,
+      "listed": 0,
+      "missingOutput": 0,
+      "needs": {}
+    },
+    {
+      "name": "research-read",
+      "sourceDigest": "sha256:ef095801e79b0a9026ef57e3086702bf4135b1e3de48f12f8dd5ab677569360d",
+      "coverage": "view",
+      "declared": 8,
+      "listed": 4,
+      "missingOutput": 4,
+      "needs": {
+        "inputShape": 4,
+        "outputShape": 4,
+        "errorProfile": 4,
+        "annotations": 4
+      }
+    },
+    {
+      "name": "research-all",
+      "sourceDigest": "sha256:a06ea363987b9db3b2ae5644f4b6c819ddeb4acd66f781d7445a1fdf6e7705f7",
+      "coverage": "view",
+      "declared": 8,
+      "listed": 8,
+      "missingOutput": 8,
+      "needs": {
+        "inputShape": 8,
+        "outputShape": 8,
+        "errorProfile": 8,
+        "annotations": 8
+      }
+    },
+    {
+      "name": "jobdesk",
+      "sourceDigest": "sha256:5af9755fd55b935fcede4066066289c1024eeb55f394a583ac38136b5de4b904",
+      "coverage": "inventory",
+      "declared": 1,
+      "listed": 1,
+      "missingOutput": 0,
+      "needs": {}
+    },
+    {
+      "name": "fieldnotes",
+      "sourceDigest": "sha256:790efc43d374aa8b10464853f37c325298845ff069bc3d7edd3c5556aaaca9d0",
+      "coverage": "inventory",
+      "declared": 3,
+      "listed": 3,
+      "missingOutput": 0,
+      "needs": {}
+    }
+  ]
+}

@@ -44,7 +44,7 @@ try {
     }
   };
   const chapters = await page.locator("#chapters a").evaluateAll((items) => items.map((a) => a.hash.slice(1)));
-  assert.equal(chapters.length, 34);
+  assert.equal(chapters.length, 35);
   // All navigation, article cross-references and code controls must point at local resources.
   assert.deepEqual(await page.evaluate(() => {
     const problems = [];
@@ -265,6 +265,24 @@ try {
     if (key === "other job") assert.match(await text("read-explanation"), /3183.*5305.*6,461,956/);
   }
   await page.selectOption("#read-case", "withdrawal before capture");
+  await go("adoption");
+  assert.equal(await page.locator("#catalog-source option").count(), 11);
+  const catalogs = await page.evaluate(() => {
+    const { assets } = JSON.parse(document.getElementById("materials").textContent);
+    return JSON.parse(assets["evidence/adoption-node24.json"]).trials;
+  });
+  for (const r of catalogs) {
+    await page.selectOption("#catalog-source", r.name);
+    const totals = await Promise.all(["declared", "listed", "remaining", "outputs"].map(k => text("catalog-" + k)));
+    assert.deepEqual(totals.map(Number), [r.declared, r.listed, r.declared-r.listed, r.listed-r.missingOutput]);
+    assert.equal(await text("catalog-gap"), r.coverage === "view" ? "Unobserved" : "Unlisted");
+    const why = await text("catalog-explanation");
+    assert(why.length > 45);
+    if (r.listed < r.declared) assert.match(why, /cannot establish/);
+    if (r.needs.inputShape) assert.match(why, /extra fields/);
+    if (r.missingOutput) assert.match(why, /older readers/);
+  }
+  await page.selectOption("#catalog-source", "messaging-person");
   await go("operations");
   const saves = await page.evaluate(() => {
     const { assets } = JSON.parse(document.getElementById("materials").textContent);
@@ -437,7 +455,7 @@ try {
   }
   assert.deepEqual(errors, []);
   assert.deepEqual(accessibility, []);
-  console.log("Verified five gate assignments, sixteen first reads, eight browser outcomes, geometry, capacity controls, joint census map, live interval pricing, archived movement budgets, deployment peaks, six temporal histories, search, copying, types, downloads, history and offline isolation.");
+  console.log("Verified eleven catalog views, 38 service histories, five gate assignments, sixteen first reads, eight browser outcomes, geometry, capacity controls, joint census map, live interval pricing, archived movement budgets, deployment peaks, six temporal histories, search, copying, types, downloads, history and offline isolation.");
 } finally {
   await browser.close();
 }

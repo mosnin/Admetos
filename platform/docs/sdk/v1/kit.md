@@ -1,6 +1,6 @@
 # Admetos application developer kit
 
-Preview 0.9.0 · Architecture v1.11 · 27 December 2026
+Preview 0.9.0 · Architecture v1.12 · 27 December 2026
 
 Use Node 22.24 or Node 24 and npm. Start in the extracted directory. Verify the files before editing them. Both projects work offline.
 
@@ -71,6 +71,10 @@ python3 -IBS checks/sdk-demand.py --check assignments.json
 ```
 
 Omit `--small` for the full assignment check, including 150,000 actual local gate reservations, an even cycle of 65,536 input rows and a billion units represented by 100 counts. For the separate one-row-per-workspace check, use a little-endian machine with a C++17 compiler. Run `node checks/sdk-demand-population.mjs field-notes > census.json` followed by `python3 -IBS checks/sdk-demand-population.py census.json`. The default is one million workspaces. To request a billion, add `--billion` to both commands. Allow hours for that full scan. No real tenant, server or gateway is created.
+
+## Compare an existing product
+
+After installing and building Field Notes, run `node checks/sdk-adoption.mjs field-notes` from the kit root. It compares a complete local catalog and a filtered example with the command-line reports. Run `python3 -IBS checks/sdk-adoption.py` to check the eleven archived product and starter observations. Follow `architecture/adoption.md` to substitute your own local files. No network access or credentials are needed.
 
 ## Review a release
 
