@@ -218,6 +218,17 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  .demand-inputs{grid-template-columns:minmax(0,1fr)}
  #demand-shares b{width:100%}
 }
+#hook-review .stats{grid-template-columns:repeat(4,minmax(0,1fr));margin:1.25rem 0 .75rem}
+#hook-review .lab-result{font-size:.9375rem;margin-bottom:.5rem}
+#hook-bars .bar-value,#hook-review dd{font-variant-numeric:tabular-nums}
+#hook-bars .bar-row{grid-template-columns:7.25rem minmax(0,1fr) 4.625rem}
+#hook-bars .bar-row+ .bar-row:not(:last-child) i{background:var(--edge)}
+@media(max-width:54rem){
+ #hook-review .demand-inputs{grid-template-columns:minmax(0,1fr)}
+ #hook-review .stats{grid-template-columns:1fr 1fr}
+ #hook-bars .bar-row{grid-template-columns:1fr auto;gap:.25rem .5rem}
+ #hook-bars .track{grid-column:1/-1;grid-row:2}
+}
 #project-maker .fields{grid-template-columns:1fr 1fr;margin:0}
 #project-meaning{font-size:.875rem;margin:1rem 0;overflow-wrap:anywhere}
 #project-pin{font:.8125rem/1.5 var(--mono)}
@@ -484,7 +495,10 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  #columns{padding:0}
  .chapter{break-before:page}
  #geometry,#experiments,#verification,#overview,#history,#research{line-height:1.42}
- #research td,#research th{padding:4pt}
+ #research{line-height:1.39}
+ #research td,#research th{padding:3.8pt}
+ #experiments{line-height:1.40}
+ #consumers{line-height:1.45}
  #overview{font-size:9.6pt;line-height:1.35}
  #overview p,#overview li,#overview ol{margin-top:5pt;margin-bottom:5pt}
  #overview table{line-height:1.32}
@@ -502,11 +516,18 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  :is(#first-read,#geometry,#range-checks) li{margin-top:4pt;margin-bottom:4pt}
  #geometry{line-height:1.335}
  #geometry table{line-height:1.35}
- #decision{line-height:1.405}
+ #decision{line-height:1.345}
+ #decision p{margin:5pt 0}
  #decision li{margin:5pt 0}
  #range-checks{line-height:1.47}
- #versions{line-height:1.455}
- #versions td,#versions th{padding:4.5pt}
+ #webhooks{line-height:1.37}
+ #webhooks p,#webhooks li{margin-top:5pt;margin-bottom:5pt}
+ #webhooks h2{margin:12pt 0 6pt}
+ #webhooks td,#webhooks th{padding:3.5pt}
+ #webhooks .snippet{margin:6pt 0;break-inside:avoid}
+ #webhooks .snippet pre{line-height:1.33}
+ #versions{line-height:1.415}
+ #versions td,#versions th{padding:4.25pt}
  #first-read p{margin-top:5pt;margin-bottom:5pt}
  #first-read .snippet{margin:6pt 0}
  #first-read td,#first-read th{padding:3pt}

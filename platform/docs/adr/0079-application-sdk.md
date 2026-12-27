@@ -1,6 +1,6 @@
 # 0079 Application SDK, ordered records and stable placement
 
-**Proposed on 26 December 2026.** Amended 27 December. Design [v1.15](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
+**Proposed on 26 December 2026.** Amended 27 December. Design [v1.16](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
 
 ## Context
 
@@ -57,6 +57,8 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 
 33. **Bind a read before showing its result.** Keep the [read operation key and result comparison](../sdk/v1/residents.md) in the host. Leave enrollment and product access with their existing authorities. A private resident can select this interface instead of its general gateway. Claim the turn and resolve the current effect with the local budget in conditional transactions. Recover from the committed information only. A still-authorized call in transit can outlive a turn.
 
+34. **Select every matching webhook in the workspace.** Invert the existing v1 [event filter](../sdk/v1/webhooks.md) into six names. Index active and potentially final subscriptions separately and read them together. Keep the forward matcher, installation decisions, audience, quiet timers and delivery ordering with Events. Unknown stored type shapes retain forward selection.
+
 ## Alternatives considered
 
 - A new identity, authorization system or agent runtime would duplicate an existing authority and create different paths for first- and third-party products.
@@ -79,6 +81,8 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 - Requiring a read-only product to model its own writes and outbound events obscures its first integration. A generic row wrapper could release private fields or apply the caller's identifiers to an unrelated row. Keep the example specific and check the source binding inside the product.
 
 - A general gateway showed a model the identifier and version of a job even when the operator wanted to share only its state. Trimming the transcript after a reply would still allow the provider to choose the job. Claiming a turn and updating its counters separately also allowed concurrent hosts to count the same turn up to three times in the local control.
+
+- A single target per filter lost overlapping subscriptions. Sorting every endpoint across a workspace made dense broadcasts more expensive. A planner without explicit index selection sometimes scanned all the retained history after collecting statistics. Two targeted indexes cost space and additional writes.
 
 ## Consequences and tests
 

@@ -760,6 +760,30 @@ A million visits in one cell can produce no concurrency issue, or one active rec
 
 Use the [kit commands](kit.md) to repeat the wire and placement checks. The TypeScript excerpts in the metrics chapter are compiled together and run against an external installation. The short pressure check uses all release histories and the five-record streams. Use the full replay for population results.
 
+## What crosses into a webhook worker?
+
+[Webhook selection](webhooks.md) compares the old queue, an updated worker before its migration, one index only and the fully indexed path. For each configuration, 17 fixtures ran on both Node 22 and 24, first with Node SQLite and then with the worker on local D1. The 272 outcomes include a missing event, an unknown stored type, one directory outage, an approval and restricted visibility. An independent Python program reconstructs the exact expected grants, disables, held rows, timers, notices, sends and queue settlements. It sorts different destinations by name. The service tests check each subscription's backlog order separately.
+
+To rerun from `platform/`, use a checkout containing the primary control commit. The program deliberately records one simulated directory outage per invocation. All directories, transports and event rows are local fixtures. The commands below use the installed workspace packages and no service credentials.
+
+```sh
+pnpm build:packages
+work=$(mktemp -d)
+git show 8f3a2db:platform/apps/events/src/queue.ts > "$work/prior.ts"
+node scripts/sdk-fanout-check.mjs --worker --legacy --prior "$work/prior.ts" > "$work/before.json"
+node scripts/sdk-fanout-check.mjs --worker --legacy > "$work/fallback.json"
+node scripts/sdk-fanout-check.mjs --worker --missingFinal > "$work/rolling.json"
+node scripts/sdk-fanout-check.mjs --worker > "$work/current.json"
+python3 -IBS scripts/sdk-fanout-evidence.py \
+  --observe before "$work/before.json" --observe fallback "$work/fallback.json" \
+  --observe rolling "$work/rolling.json" --observe current "$work/current.json"
+python3 -IBS scripts/sdk-fanout-sql.py --check
+```
+
+Omit `--worker` to run the same comparison with Node SQLite. The [original worker source identity](evidence/webhooks-before-node24.json) is checked before loading it. The [new report](evidence/webhooks-current-d1-node24.json) also identifies the selection and contract sources. Confirm the application version and lockfile before comparing runtime measurements. The SQLite benchmark checks normalized SQL and binding counts against the worker reports. Its optional `--exact` requires an identical SQLite execution profile. The portable `--check` verifies candidate membership across different builds.
+
+The installed test used `node scripts/sdk-filter-keys.mjs "$KIT/job-desk"` after a clean install. Node 20, 22 and 24 each matched [the same report](evidence/webhooks-keys.json). Of 1,728 subsets, only 27 preserved all endpoints across their respective inputs. Each of 162 single omissions had a concrete counterexample.
+
 ## What moves with a new project?
 
 The [original Node 22](evidence/starter-before-node22.json) and [Node 24](evidence/starter-before-node24.json) runs used a kit built at `f922554`. Both needed a sample install to reach its local project creator. Each shared starter built and passed in its first location. After a move with its generated lock but without the sibling packages, all four fresh installs failed with a missing file. This is the intended boundary of relative dependencies.

@@ -60,6 +60,8 @@ for (const part of ["contracts", "sdk", "conformance"]) {
 console.log("Resolved", index, "published entry points");
 JS
 node "$guide/../../../e2e/scripts/sdk-size.mjs" "$work/consumer"
+node "$guide/../../../scripts/sdk-filter-keys.mjs" "$work/consumer" > "$work/filters.json"
+cmp "$guide/evidence/webhooks-keys.json" "$work/filters.json"
 # Real MCP gateway bundled against the installed client. All directory and product transports are local.
 node "$guide/../../../e2e/scripts/sdk-discovery.mjs" "$work/consumer" > "$work/discovery.json"
 cmp "$guide/evidence/discovery.json" "$work/discovery.json"
@@ -134,7 +136,7 @@ JS
 node --input-type=module - "$guide" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-for (const [name, count] of [["quickstart", 7], ["adoption", 1], ["web", 3], ["metrics", 3], ["mcp", 1], ["discovery", 3], ["shared", 6], ["portability", 3], ["approvals", 4], ["geometry", 5], ["directory", 3], ["history", 2], ["demand", 3], ["fleet", 3], ["operations", 2], ["owners", 3], ["contraction", 3], ["ranges", 6]]) {
+for (const [name, count] of [["quickstart", 7], ["adoption", 1], ["web", 3], ["metrics", 3], ["mcp", 1], ["discovery", 3], ["shared", 6], ["portability", 3], ["approvals", 4], ["geometry", 5], ["directory", 3], ["history", 2], ["demand", 3], ["fleet", 3], ["operations", 2], ["owners", 3], ["contraction", 3], ["ranges", 6], ["webhooks", 1]]) {
   const doc = readFileSync(process.argv[2] + "/" + name + ".md", "utf8");
   const examples = [...doc.matchAll(/^```ts\n([\s\S]*?)^```$/gm)];
   assert(examples.length >= count, "Missing examples in " + name);
