@@ -328,6 +328,37 @@ describe("private streaming and cancellation", () => {
     await expect(client.advance(grant, after)).rejects.toMatchObject({ code: "forbidden" });
     expect(calls.map((c) => c.method)).toEqual(["POST", "GET"]);
   });
+  it("caps independent uploads while allowing a read of the last known state", async () => {
+    for (const maxTransfers of [0, 1.5, 17]) expect(() => fixture({ maxTransfers })).toThrow();
+    const { client, calls, replies, reserved } = fixture({ maxTransfers: 2 });
+    const { grant, source } = await reserved();
+    const ticketFor = (name: string) => {
+      const uploadId = "upl_" + name.repeat(24);
+      return { ...grant, ticket: { ...ticket, uploadId, url: service + "/v1/uploads/" + uploadId } };
+    };
+    let release!: () => void;
+    const wait = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const waitForStatus = async () => {
+      await wait;
+      return json({ ...open, status: "completing" });
+    };
+    replies.push(waitForStatus, waitForStatus, json(open));
+    const a = client.advance(grant, source);
+    const b = client.advance(ticketFor("b"), source);
+    try {
+      await expect(client.advance(ticketFor("c"), source)).rejects.toMatchObject({ code: "capacity_exhausted", sent: false });
+      await expect(client.inspect(grant)).resolves.toMatchObject({ state: "open" });
+    } finally {
+      release();
+    }
+    expect(await Promise.all([a, b])).toEqual([{ state: "completing" }, { state: "completing" }]);
+    expect(calls).toHaveLength(4);
+    replies.push(json({ ...open, status: "aborted" }));
+    expect(await client.advance(ticketFor("c"), source)).toEqual({ state: "aborted" });
+  });
+
   it("retains a busy ticket until its transport has actually stopped", async () => {
     const { client, calls, replies, reserved } = fixture();
     const { grant, source } = await reserved();

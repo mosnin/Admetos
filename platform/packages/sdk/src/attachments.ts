@@ -37,6 +37,8 @@ export interface AttachmentOptions extends Omit<AttachmentTransport, "active"> {
   /** Immutable organization identifier. Do not pass a workspace slug. */
   orgId: string;
   now?: () => number;
+  /** Local advance/cancel operations at once. Default 1, maximum 16. A pending transport keeps its place after caller timeout. */
+  maxTransfers?: number;
   /** Without this binding, a managed ticket can only resume on the original client.
    * Bind it to one installation and workflow to survive process restarts. */
   installation?: {
@@ -185,6 +187,9 @@ export function attachmentSpace(options: AttachmentOptions): AttachmentSpace {
     timeoutMs: options.timeoutMs,
     active: current ? (signal) => current(grant, signal) : undefined,
   });
+  const maxTransfers = options.maxTransfers ?? 1;
+  if (!Number.isInteger(maxTransfers) || maxTransfers < 1 || maxTransfers > 16) rejected();
+  const busy = new Set<string>();
   const path = (id: string) => "/v1/uploads/" + id;
   const matches = (ticket: DriveUploadTicket, bytes: number) =>
     ticket.url === baseUrl + path(ticket.uploadId) && ticket.parts === partCount(bytes);
@@ -300,6 +305,26 @@ export function attachmentSpace(options: AttachmentOptions): AttachmentSpace {
     return current;
   }
 
+  // Inside the deadline so an ignored abort cannot release a permit early. This
+  // protects one instance. A durable workflow needs a single driver across hosts.
+  function change(
+    r: AttachmentReservation,
+    opts: CallOptions | undefined,
+    work: (c: DriveCall, pinned: AttachmentReservation) => Promise<AttachmentState>
+  ) {
+    return run(opts, async (c) => {
+      const pinned = snapshot(r);
+      const id = pinned.ticket.uploadId;
+      if (busy.has(id) || busy.size >= maxTransfers) throw new AdmetosError("capacity_exhausted");
+      busy.add(id);
+      try {
+        return await work(c, pinned);
+      } finally {
+        busy.delete(id);
+      }
+    });
+  }
+
   return {
     startUpload: (input, opts) => run(opts, (c) => start(c, input, input.bytes, input.replace)),
     reserve: (input, source, opts) =>
@@ -311,10 +336,9 @@ export function attachmentSpace(options: AttachmentOptions): AttachmentSpace {
         return { format: 1, grant, baseUrl, appId, orgId, name, bytes, checksum, ticket };
       }),
     inspect: (r, opts) => run(opts, (c) => observe(c, snapshot(r))),
-    advance: (r, source, opts) => run(opts, (c) => advance(c, snapshot(r), source, opts?.maxParts ?? 1)),
-    cancel: (grant, opts) =>
-      run(opts, async (c) => {
-        const r = snapshot(grant);
+    advance: (r, source, opts) => change(r, opts, (c, pinned) => advance(c, pinned, source, opts?.maxParts ?? 1)),
+    cancel: (reservation, opts) =>
+      change(reservation, opts, async (c, r) => {
         const { uploadId, token } = r.ticket;
         await c.json(path(uploadId), "DELETE", undefined, token, 204);
         return observe(c, r);
