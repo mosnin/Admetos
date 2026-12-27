@@ -10,7 +10,7 @@ import runpy
 
 HERE=Path(__file__).resolve().parent
 HOME=runpy.run_path(str(HERE/"geometry-vectors.py"))["home"]
-SCHEMAS={"range-partition.v1.schema.json","owner-binding.v2.schema.json","owner-split.v2.schema.json"}
+SCHEMAS={"range-partition.v1.schema.json","owner-binding.v2.schema.json","owner-split.v2.schema.json","owner-join.v1.schema.json"}
 
 
 def require(ok,detail):
@@ -90,6 +90,40 @@ def transition(row):
         require(counts[side]-shared>=cut[side+"Records"],"distinct records")
 
 
+def contraction(row):
+    parent,left,right=(row["pair"][k] for k in ("parent","left","right"))
+    target=row["target"]
+    a,b=binding(parent)
+    x,y=binding(left)
+    u,v=binding(right)
+    require(x==a and y==u and v==b and binding(target)==(a,b),"exact spans")
+    rows=parent,left,right,target
+    names={r["ownerId"] for r in rows}
+    require(len(names)==4 and all(t==t.lower() for r in rows for t in (r["ownerId"],r["treeId"])),"fresh ids")
+    require(all(r["appId"]==parent["appId"] for r in rows),"workspace tree")
+    require(parent["treeId"]==left["treeId"]==right["treeId"],"different trees")
+    require(target["ownerId"]!=parent["treeId"],"old tree")
+    require(left["ownerVersion"]==right["ownerVersion"],"mixed children")
+    if left["ownerVersion"]==1:
+        require(parent["ownerVersion"]==1 and left["prefix"]==parent["prefix"]+"0" and
+                right["prefix"]==parent["prefix"]+"1","binary children")
+    else:
+        require(left["prefix"]==right["prefix"]==parent["prefix"],"interval prefix")
+        require(left["anchorId"]==right["anchorId"]==parent.get("anchorId",parent["ownerId"]),"interval anchor")
+    expected=parent | {"ownerId":target["ownerId"]}
+    if parent["ownerId"]==parent["treeId"]:
+        expected["treeId"]=target["ownerId"]
+    require(target==expected,"wrong replacement")
+    c,r=row["counts"],row["review"]
+    n,common=c["left"]+c["right"],c["shared"]
+    fresh,overlap,output=(c[k] for k in ("sourceBytes","sharedBytes","targetBytes"))
+    require(n<=r["maxRows"] and 2*r["maxSharedRows"]<=r["maxRows"] and
+            common<=min(c["left"],c["right"],r["maxSharedRows"]),"row limits")
+    require(c["target"]+common==n and output+overlap==fresh<=r["maxBytes"],"balance")
+    for amount,size in ((common,overlap),(n-2*common,fresh-2*overlap)):
+        require(size>=amount and bool(size)==bool(amount),"row byte accounting")
+
+
 def verify(rows):
     accepted={}
     evaluated=0
@@ -102,6 +136,8 @@ def verify(rows):
                 partition(case["value"])
             elif case["schema"].startswith("owner-binding"):
                 binding(case["value"])
+            elif case["schema"].startswith("owner-join"):
+                contraction(case["value"])
             else:
                 transition(case["value"])
         except ValueError:
@@ -119,7 +155,12 @@ def verify(rows):
     a,b=collision["boundaries"][1:]
     require(a["orgId"]>b["orgId"] and word(a["orgId"])<word(b["orgId"]),"UTF-16 control")
     require([bisect_right(marks,key(collision["appId"],p))-1 for p in (a,b)]==[2,3],"rank")
-    require(b==later["cut"]["at"] and evaluated==24 and len(accepted)==5,"coverage")
+    inner=accepted["two sides of a shared home"]
+    prefix=accepted["two intervals back to a prefix"]
+    root=accepted["two prefix siblings to a fresh tree"]
+    require(inner["pair"]=={k:later[k] for k in ("parent","left","right")},"initial pair")
+    require(prefix["pair"]["right"]==inner["target"] and root["pair"]["right"]==prefix["target"],"return order")
+    require(b==later["cut"]["at"] and evaluated==39 and len(accepted)==8,"coverage")
     return evaluated
 
 

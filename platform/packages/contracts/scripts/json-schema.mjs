@@ -1,7 +1,7 @@
 // Use the very same emitted module that ships to consumers.
 import { readFileSync, writeFileSync } from "node:fs";
 import { z } from "zod";
-import { AppContract, AppManifest, CatalogObservation, CatalogSelection, CellLayout, ConsumerBatch, ConsumerBinding, ConsumerRequest, EventEnvelope, FleetWindow, InstallationSnapshot, LayoutEntry, OwnerBinding, OwnerSplit, RangeBinding, RangePartition, RangeSplit, PrincipalQuery, PrincipalDecision, RecordHold, RecordReceipt, RecordView, WorkloadWindow, WorkloadReport, PreparedOperationKey } from "../dist/index.js";
+import { AppContract, AppManifest, CatalogObservation, CatalogSelection, CellLayout, ConsumerBatch, ConsumerBinding, ConsumerRequest, EventEnvelope, FleetWindow, InstallationSnapshot, LayoutEntry, OwnerBinding, OwnerSplit, RangeBinding, RangePartition, RangeSplit, WriterJoin, PrincipalQuery, PrincipalDecision, RecordHold, RecordReceipt, RecordView, WorkloadWindow, WorkloadReport, PreparedOperationKey } from "../dist/index.js";
 
 const out = new URL("../../../schemas/", import.meta.url);
 const check = process.argv.includes("--check");
@@ -28,6 +28,7 @@ for (const [name, schema] of Object.entries({
   "range-partition.v1.schema.json": RangePartition,
   "owner-binding.v2.schema.json": RangeBinding,
   "owner-split.v2.schema.json": RangeSplit,
+  "owner-join.v1.schema.json": WriterJoin,
   "installation-snapshot.v1.schema.json": InstallationSnapshot,
   "principal-query.v1.schema.json": PrincipalQuery,
   "principal-decision.v1.schema.json": PrincipalDecision,
