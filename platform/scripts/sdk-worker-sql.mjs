@@ -1,0 +1,57 @@
+// Optional local workerd + D1 integration. No Cloudflare account or network credentials.
+import { createRequire } from "node:module";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const events = createRequire(new URL("../apps/events/package.json", import.meta.url));
+const wrangler = createRequire(events.resolve("wrangler"));
+const { Miniflare, convertV4MiniflareOptions } = wrangler("miniflare");
+const { build } = wrangler("esbuild");
+const migrations = JSON.parse(execFileSync("python3", ["-IBS", "-c", `
+from pathlib import Path
+import sqlite3, json
+out=[]
+for f in sorted(Path('apps/events/migrations').glob('*.sql')):
+    sql=''
+    for line in f.read_text().splitlines(keepends=True):
+        if line.lstrip().startswith('--'):
+            continue
+        for i,c in enumerate(line):
+            sql+=c
+            if c==';' and sqlite3.complete_statement(sql):
+                out.append(sql.strip())
+                sql=''
+                if line[i+1:].lstrip().startswith('--'):
+                    break
+    if sql.strip():
+        raise RuntimeError(str(f))
+print(json.dumps(out))
+`], { cwd: root, encoding: "utf8" }));
+
+export async function compileEvents(source, extra = {}) {
+  const bundle = await build({
+    stdin: { contents: source, resolveDir: root + "apps/events" },
+    platform: "browser", conditions: ["workerd", "worker", "browser"], format: "esm", target: "es2022",
+    bundle: true, write: false, external: ["node:*"], logLevel: "error", ...extra,
+  });
+  return bundle.outputFiles[0];
+}
+
+export function localEvents(script) {
+  const options = {
+    modules: true, script,
+    compatibilityDate: "2026-12-01", compatibilityFlags: ["nodejs_compat", "fetch_redirect_error"],
+    cf: false, d1Databases: ["DB"], host: "127.0.0.1", port: 0,
+  };
+  return new Miniflare(convertV4MiniflareOptions ? convertV4MiniflareOptions(options) : options);
+}
+
+export async function migrate(db, statements = migrations) {
+  for (const sql of statements) {
+    try { await db.prepare(sql).run(); }
+    catch (error) { throw new Error("Local migration failed at " + sql.slice(0, 100), { cause: error }); }
+  }
+}
+
+export { migrations };

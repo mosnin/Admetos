@@ -1,15 +1,8 @@
 // Optional local workerd + D1 integration. No Cloudflare account or network credentials.
-import { createRequire } from "node:module";
-import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { RECORD_VIEW_PATH, RECORD_VIEW_SCHEMA } from "../packages/contracts/dist/index.js";
+import { compileEvents, localEvents, migrate, migrations } from "./sdk-worker-sql.mjs";
 
-const root = fileURLToPath(new URL("../", import.meta.url));
-const events = createRequire(new URL("../apps/events/package.json", import.meta.url));
-const wrangler = createRequire(events.resolve("wrangler"));
-const { Miniflare, convertV4MiniflareOptions } = wrangler("miniflare");
-const { build } = wrangler("esbuild");
 const source = `
 import { createApp } from "./src/app.ts";
 import { memoryProvider } from "@admetos/sdk/realtime";
@@ -31,37 +24,8 @@ export default {
   },
 };
 `;
-const bundle = await build({
-  stdin: { contents: source, resolveDir: root + "apps/events" },
-  platform: "browser", conditions: ["workerd", "worker", "browser"], format: "esm", target: "es2022",
-  bundle: true, write: false, external: ["node:*"], logLevel: "error",
-});
-const migrations = JSON.parse(execFileSync("python3", ["-IBS", "-c", `
-from pathlib import Path
-import sqlite3, json
-out=[]
-for f in sorted(Path('apps/events/migrations').glob('*.sql')):
-    sql=''
-    for line in f.read_text().splitlines(keepends=True):
-        if line.lstrip().startswith('--'):
-            continue
-        for i,c in enumerate(line):
-            sql+=c
-            if c==';' and sqlite3.complete_statement(sql):
-                out.append(sql.strip())
-                sql=''
-                if line[i+1:].lstrip().startswith('--'):
-                    break
-    if sql.strip():
-        raise RuntimeError(str(f))
-print(json.dumps(out))
-`], { cwd: root, encoding: "utf8" }));
-const options = {
-  modules: true, script: bundle.outputFiles[0].text,
-  compatibilityDate: "2026-12-01", compatibilityFlags: ["nodejs_compat", "fetch_redirect_error"],
-  cf: false, d1Databases: ["DB"], host: "127.0.0.1", port: 0,
-};
-const mf = new Miniflare(convertV4MiniflareOptions ? convertV4MiniflareOptions(options) : options);
+const bundle = await compileEvents(source);
+const mf = localEvents(bundle.text);
 
 const subject = "urn:admetos:notes:note:1";
 const link = { rel: "mentions", urn: "urn:admetos:sales:lead:7", title: "A lead" };
@@ -98,10 +62,7 @@ const relations = async (expected, reader = "mcp") => {
 
 try {
   const db = await mf.getD1Database("DB");
-  for (const sql of migrations) {
-    try { await db.prepare(sql).run(); }
-    catch (error) { throw new Error("Local migration failed at " + sql.slice(0, 100), { cause: error }); }
-  }
+  await migrate(db);
   await send([change(2), change(1, [link])]);
   await relations([]);
   await send([change(3, [link]), change(3, [link])]);
@@ -121,7 +82,7 @@ try {
   const log = await db.prepare("SELECT COUNT(*) AS n FROM events").first();
   assert.equal(log.n, 6);
   console.log(JSON.stringify({ engine: "local workerd", statements: migrations.length,
-    accepted: log.n, finalRevision: current.view_revision, workerBytes: bundle.outputFiles[0].contents.length }));
+    accepted: log.n, finalRevision: current.view_revision, workerBytes: bundle.contents.length }));
 } finally {
   await mf.dispose();
 }
