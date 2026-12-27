@@ -1628,7 +1628,7 @@
         "refinement.d.ts": "3c230c7fdc8ebfcccb45992fb54677f5b01bd94c0c174d6e29d8d2bf9a4434eb",
         "retirement.d.ts": "d23ecda4fbb0923f940cfaab4dad817d764d6b9c88be9dcb4edac2f2c3fb9c8a",
         "safety.d.ts": "2c97d9d4f1b5ab2d7167a1cb88731f6baa9011d21a829523be073dbfd67176b2",
-        "signin.d.ts": "44bc2be400bc9bbe21fc49ca890380dde272bafe31462fc50a385d7385259252",
+        "signin.d.ts": "0fc66821ea61ff13e885a43bd959a48c0ffc1e2f5717def41813aeb6637ed51b",
         "spans.d.ts": "97467684fadc0f865d947a716bf457ef8e78acb9edda0a4284f2353a448aa781",
         "sqlite-schema.d.ts": "00d7553c235dd082fa485de6e8b17eb125ab7719e57664fb2a38da0ffc5fc659",
         "ssrf.d.ts": "625884193e3c531875c7eda91a3137dc0a784541f2d883f81252398efe0e6d07",

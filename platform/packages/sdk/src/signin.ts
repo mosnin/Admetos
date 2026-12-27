@@ -10,7 +10,7 @@ import { SECURITY_HEADERS } from "./headers.js";
 import { sharedIssuerKeys } from "./jwks.js";
 import { appAccessAudience } from "./principal.js";
 import { basicAuth } from "./oauth.js";
-import { storeKey, type AtomicStore } from "./storage.js";
+import { storeKey, type AtomicStore, type StoreReader } from "./storage.js";
 import {
   AdmetosError, boundedInteger, deadline, postOnce, serviceBase, type CallOptions, type ClientOptions,
 } from "./transport.js";
@@ -95,6 +95,11 @@ export function signIn(options: SignInOptions) {
   const cookieName = "__Host-admetos-" + id + "-login";
   const cookie = (value: string, age: number) =>
     cookieName + "=" + value + "; Max-Age=" + age + "; Path=/; Secure; HttpOnly; SameSite=Lax";
+
+  /** Same owner only. Pass as ownerAlarms.additional to schedule local cleanup. */
+  function nextExpiry(tx: StoreReader): number | undefined {
+    return tx.due(queue, Number.MAX_SAFE_INTEGER, 1)[0]?.at;
+  }
 
   function clearExpired(limit = 100) {
     return store.transaction((tx) => {
@@ -184,5 +189,5 @@ export function signIn(options: SignInOptions) {
     });
   }
 
-  return { begin, finish, clearExpired, clearCookie: cookie("", 0), forget: verifier.forget, verifyLogoutToken: verifier.verifyLogoutToken };
+  return { begin, finish, nextExpiry, clearExpired, clearCookie: cookie("", 0), forget: verifier.forget, verifyLogoutToken: verifier.verifyLogoutToken };
 }

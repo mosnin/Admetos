@@ -1,5 +1,6 @@
 import { beforeAll, expect, it, vi } from "vitest";
 import { base64url, createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
+import { ownerAlarms } from "@admetos/sdk/alarms";
 import { appAudience } from "@admetos/sdk/auth";
 import { principalVerifier } from "@admetos/sdk/app";
 import { signIn, type SignInOptions } from "@admetos/sdk/signin";
@@ -130,6 +131,41 @@ it("consumes a callback before sending and never replays the code after an inter
   await expect(login.finish(request())).rejects.toMatchObject({ code: "unavailable", sent: true });
   await expect(login.finish(request())).rejects.toMatchObject({ code: "unauthenticated" });
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+it("wakes for abandoned sign-ins on this binding only and catches up in bounded pages", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const start = Date.now();
+    const store = memoryStore();
+    const { login, begin } = setup({ ttlMs: 10_000, store });
+    const other = setup({ ttlMs: 1_000, store, clientId: "other" });
+    let at: number | null = null;
+    const alarms = ownerAlarms({
+      appId: app.manifest.id, store, additional: login.nextExpiry,
+      timer: {
+        async getAlarm() { return at; },
+        async setAlarm(when) { at = when; },
+        async deleteAlarm() { at = null; },
+      },
+    });
+    await other.begin();
+    expect(await alarms.repair()).toBeUndefined();
+    await alarms.protect(() => begin());
+    await alarms.protect(() => begin());
+    expect(at).toBe(start + 10_000);
+    vi.setSystemTime(start + 10_000);
+    at = null;
+    expect(await alarms.wake(() => login.clearExpired(1))).toBe(1);
+    expect(at).toBe(start + 11_000);
+    vi.setSystemTime(start + 11_000);
+    at = null;
+    expect(await alarms.wake(() => login.clearExpired(1))).toBe(1);
+    expect(at).toBeNull();
+    expect(alarms.next()).toBeUndefined();
+    expect(other.login.clearExpired()).toBe(1);
+    expect(store.stats().rows).toBe(0);
+  } finally { vi.useRealTimers(); }
 });
 
 it("sweeps only expired state and refuses unregistered settings", async () => {
