@@ -15,7 +15,7 @@ Keep `packs/` next to `field-notes/`. The three Admetos tarballs and their three
 
 A successful run prints `One saved note, one receipt and one event.`, checks the app and its publisher, and validates `dist/admetos-app.json`. The delivery tests deliberately cause failed requests to a local test bus. Look for the ten passing `delivery.` lines at the end.
 
-Run `npm run demo:agent` to watch a bounded agent submit one reviewed change. The first setup stops when the second descriptor changes on the app's page. After restoring the local fixture, the example blocks two unreviewed actions before dispatch. A test gateway loses a successful reply. The trusted caller reopens its own SQLite file and matches the receipt without a second save.
+Run `npm run demo:agent` to watch a bounded agent submit one reviewed change. The first setup stops when the second descriptor changes on the app's page. After restoring the local fixture, the example blocks two unreviewed actions before dispatch. A second turn rejects the first turn's late reply. The model fixture receives a projected read and proposes text for the host to check. A test gateway loses a successful reply. The trusted caller reopens its own SQLite file and matches the receipt without a second save.
 
 For a private Workers deployment, `field-notes/src/owner.ts` connects the typed save handler to a durable actor timer. The service host supplies private storage, policy, a current directory and a publisher. Read `architecture/operations.md` before connecting a real tenant.
 

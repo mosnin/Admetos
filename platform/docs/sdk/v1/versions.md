@@ -25,6 +25,7 @@ Status is proposed for internal development and pilot review. No package release
 | A committed record | `receiptVersion: 1` and the record's increasing `version` | Preserve operation scope, canonical input and receipt interpretation across upgrades and tombstones for the supported retention period. |
 | Prepared operation keys | `adm.r1.` and `admetos.record.position.v1` | Enforce the lifetime and predecessor binding on every writer regardless of receipt retention. Carry eligibility schedules with the record and old tombstones across migrations. |
 | Owner scheduling | `AlarmPort` in preview 0.9.0 | One actor, one timer writer and retry ownership through handler return. Quiesce both producer and scheduler before changing the binding. Reconcile imported queues before reopening access. |
+| Model offers | `openModelTurn` in preview 0.9.0 | Provider-facing fields are selected by the host per tool. A step is single use and expires with the turn. Keep existing app and gateway contracts unchanged. |
 | Stored rows | SDK private versioned keys and product data schemas | Only one current writer. Product owners control migration, backup, retention, compatible readers and restoration. A package reinstall cannot migrate stored rows. |
 | Fixtures and results | [Interop cases](interop.json), [evidence](evidence/summary.json) and [test protocol](experiments.md) | Preserve negative examples, original workloads and raw observations. Record an amended experiment before changing its success conditions. |
 
@@ -77,7 +78,7 @@ A tool added or removed appears in the policy results. For a shared tool, the co
 
 ## What was checked across versions
 
-The [first comparison](evidence/compatibility.json) uses the default branch at `7b600ce`, a second install of those packages and the preview trio built at `1f1aadc`. The [second](evidence/compatibility-compact.json) uses the same base and the joint planner and router built at `443e490`. The [prepared-key comparison](evidence/compatibility-position.json) applies the same controls to `444f808`. The [owner alarm comparison](evidence/compatibility-alarms.json) covers all 35 imports after adding the actor timer. The [private review comparison](evidence/compatibility-review.json) covers all 36 on `a2d10c4`. The [fleet comparison](evidence/compatibility-fleet.json) covers 37 on `7e096b7`. The [discovery comparison](evidence/compatibility-discovery.json) covers 38 on `18ab6f9`. Node 22.24.0 loaded all public paths. TypeScript 5.9.3 checked the declarations with strict mode and library checking enabled. Both builds used Zod 4.6.7 and jose 6.3.0.
+The [first comparison](evidence/compatibility.json) uses the default branch at `7b600ce`, a second install of those packages and the preview trio built at `1f1aadc`. The [second](evidence/compatibility-compact.json) uses the same base and the joint planner and router built at `443e490`. The [prepared-key comparison](evidence/compatibility-position.json) applies the same controls to `444f808`. The [owner alarm comparison](evidence/compatibility-alarms.json) covers all 35 imports after adding the actor timer. The [private review comparison](evidence/compatibility-review.json) covers all 36 on `a2d10c4`. The [fleet comparison](evidence/compatibility-fleet.json) covers 37 on `7e096b7`. The [discovery comparison](evidence/compatibility-discovery.json) covers 38 on `18ab6f9`. The [model comparison](evidence/compatibility-model.json) covers the same paths after extending `/agent` in `66a66a8`. Node 22.24.0 loaded all public paths. TypeScript 5.9.3 checked the declarations with strict mode and library checking enabled. Both builds used Zod 4.6.7 and jose 6.3.0.
 
 | Check | Result |
 |---|---|
@@ -161,6 +162,8 @@ Commit references follow the development line based on `7b600ce`. A port may hav
 | `0948df0`, `949e920`, `ee29b79`, `07d4b80` | Forced a later step to fail after policy publication. Moved capture into the declaration update and checked both form and database revisions. |
 | `50dd7eb`, `bab1146`, `eefa899`, `a02c207` | Measured the cost of sorting wide declarations and required an all-distinct control with database space accounting. |
 | `74e96b4`, `3e8a7c2`, `c76528e` | Compared three compact alternatives. Retained the one that frees temporary pages before copying the policy of each group. |
+| `4de955f` | Recorded all four capture plans and surfaced partial provider failure to the operator. |
+| `c0a0624`, `66a66a8` | Gave the host a one-use tool offer with explicit field selection. Exercised the resident adapter against a local provider, the gateway and a real app handler. |
 
 ## Graduation criteria
 

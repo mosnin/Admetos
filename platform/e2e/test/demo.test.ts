@@ -21,6 +21,7 @@ import { memoryStore } from "@admetos/sdk/storage";
 import { Note, notes, webhook } from "../../packages/conformance/templates/notes/src/contract.js";
 import { createService, createPublisher, registry } from "../../packages/conformance/templates/notes/src/server.js";
 import { openNoteTurn } from "../../packages/conformance/templates/notes/src/agent.js";
+import { reviewedModelEdit } from "./sdk-model.js";
 import { saveNote, recoverNote } from "../../packages/conformance/templates/notes/src/client.js";
 
 /**
@@ -553,13 +554,8 @@ describe("application SDK", () => {
     const denied = await openNoteTurn(agentHost, edit);
     await expect(denied.submit("save", { ...edit, value: { text: "Different" } }, second)).rejects.toMatchObject({ code: "forbidden" });
     expect(saves).toBe(1);
-    const turn = await openNoteTurn(agentHost, edit);
-    expect(await turn.read("get", { urn })).toMatchObject({ kind: "result", value: { version: 1 } });
-    expect(turn.status().untrusted).toMatchObject({ app: "fieldnotes", tool: "get" });
-    expect(await turn.submit("save", edit, second)).toMatchObject({
-      kind: "attempted", outcome: { kind: "result", value: { version: 2, principal: { kind: "agent", id: AGENT.id } } },
-    });
-    expect(turn.status().phase).toBe("closed");
+    await reviewedModelEdit(agentHost, { urn, version: 1, requestId: edit.requestId }, edit.value.text,
+      [token, beforeRemoval, registered.clientId, registered.clientSecret!, secret]);
     const again = await openNoteTurn(agentHost, edit);
     expect(await again.submit("save", edit, second)).toMatchObject({ kind: "observe" });
     expect(saves).toBe(2);

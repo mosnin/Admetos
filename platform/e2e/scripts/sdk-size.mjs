@@ -16,6 +16,7 @@ for (const [name, code, ceiling, portable] of [
   ["discovery", 'export {connectGateway} from "@admetos/sdk/gateway"; export * from "@admetos/sdk/discovery";', 640 * 1024, false],
   ["app", 'export {defineApp,serveApp,routeApp} from "@admetos/sdk/app";', 640 * 1024, false],
   ["agent", 'export {openAgentTurn} from "@admetos/sdk/agent";', 640 * 1024, false],
+  ["model", 'export {openModelTurn} from "@admetos/sdk/agent";', 640 * 1024, false],
 ]) {
   const bundle = await build({
     stdin: { contents: code, resolveDir }, platform: "browser", format: "esm", target: "es2022",

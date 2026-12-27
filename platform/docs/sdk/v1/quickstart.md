@@ -25,7 +25,7 @@ The kit builds all three packages, checks their API and wire schemas, packs them
 
 The test prints `One saved note, one receipt and one event.` The local issuer supplies app tokens for a person and an agent. The second identical save returns the first receipt. A test bus records one notification. The suite runs the real handlers against signed deliveries, removal, role changes and erasure. It also drives a scheduled publisher through controlled outages, rejection and redrive. The 422 and 503 log records are intentional fixtures. The final manifest check reads `dist/admetos-app.json`.
 
-Run `npm run demo:agent` to block an unreviewed edit, lose a successful reply and reconcile after reopening a private SQLite file. The script uses the SDK client, host, service and record store with a local gateway fixture. It needs no external model or credential.
+Run `npm run demo:agent` to block an unreviewed edit and a late model reply, lose a successful save response and reconcile after reopening a private SQLite file. The script uses the SDK client, host, service and record store with a local gateway fixture. It needs no external model or credential.
 
 Run `npm run test:owners` to exercise five notes on one physical writer, subdivide it, reopen the files and verify original receipts and events. [Physical owners](owners.md) covers the file and recovery requirements.
 
@@ -141,6 +141,44 @@ export async function runReviewedEdit(
 ```
 
 The host needs an agent-private persistent `store`, `token(signal)`, `orgId`, `slug`, `agentId` and `durationMs`. Include `untrusted` whenever previous inputs such as external text or memory already carry a label. Set `catalogCheck: "page"` to require a [match on one page](discovery.md) before a turn on a gateway that supports it. Keep the request id across interruptions. After an uncertain result use `recoverNote` with the same trusted caller scope and store. Read [the agent protocol](protocol.md) before delegating a tool.
+
+### Let a model propose text
+
+Use `openModelTurn` to give a provider one choice at a time. The generated `openNoteModel` keeps the selected note, version and operation key private. It exposes only the note value on a read and accepts only replacement content on a draft. The last parameter is the trusted host's synchronous decision on that text. A provider receives a description and JSON Schema for each offered tool, including a required `step` field. It returns the complete list of decoded calls. Only a successful read yields a message for the model.
+
+```ts
+import { openNoteModel } from "./agent.js";
+import type { ModelOffer } from "@admetos/sdk/agent";
+
+type Provider = (request: {
+  tools: ModelOffer["tools"];
+  signal: AbortSignal;
+  previous?: { calls: unknown; message: { role: "tool"; toolCallId: string; content: string } };
+}) => Promise<unknown>;
+
+export async function proposeEdit(
+  [host, selected, review]: Parameters<typeof openNoteModel>,
+  provider: Provider,
+) {
+  const turn = await openNoteModel(host, selected, review);
+  try {
+    const first = turn.offer(["get"]);
+    const calls = await provider({ tools: first.tools, signal: turn.signal });
+    const read = await first.respond(calls);
+    if (read.kind !== "read") return read;
+    const next = turn.offer(["save"]);
+    const draft = await provider({
+      tools: next.tools, signal: turn.signal,
+      previous: { calls, message: read.message },
+    });
+    return await next.respond(draft);
+  } finally {
+    turn.close();
+  }
+}
+```
+
+Implement `provider` with the host's model adapter. Return an array of `{ id, name, arguments }` with a decoded object for `arguments`. Preserve the exact step reference from the model response. Never insert a missing one. An empty list stops. Keep the returned write result with the host, even if the provider asks for a receipt. Call `recoverNote` independently when the outcome is uncertain. See the runnable `agent-demo.mjs` and the [model step rules](protocol.md).
 
 ### Compare the same declarations from TypeScript
 
