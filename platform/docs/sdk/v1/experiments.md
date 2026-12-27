@@ -685,3 +685,9 @@ At `edadd64` a team must supply a webhook URL to ask for an event type, even if 
 ### A topic index missing at rollout
 
 On the first 30-workload matrix, the control without either new index answered correctly. On a broad wildcard with 130 unrelated types and ten matches it caused 5,088,619 local D1 row reads. Successor seeks became repeated sorts. Preserve that control. Compare a same-query check for the index with requiring the index in both successor seeks. Without the index, the service should revert to the ordinary ordered log or report the migration problem before beginning the expensive walk. Avoid an extra catalog scan on every call where possible. Recheck real local D1 and the queue oracle, including failure handling and work on a fully provisioned database. A fallback is no reason to enable the new service without the prescribed migrations.
+
+### Matching the installation to the displayed declaration
+
+The installation page and its handler independently load the current registration. Add a consistency check between display and submit. In particular a new endpoint-free receive declaration should never be accepted from an earlier form that omitted it. Compare product, display name, client, machine scopes, reviewed event filters and tools. If those inputs change, show the current page for a new decision, preserve the prior installation and write no success audit. The value carried by the form is public comparison data. It must confer no right to install.
+
+Keep existing direct submissions for registrations without endpoint-free filters. Test this compatibility path, installation by an administrator, an unchanged submit, a stale first install, a stale update, and the active grant after a new review. Other first-party provisioning paths already use their own trusted decisions. This check cannot make the registration and the installation one transaction.
