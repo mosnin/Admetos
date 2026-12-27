@@ -1,6 +1,6 @@
 # 0079 Application SDK, ordered records and stable placement
 
-**Proposed on 26 December 2026.** Amended 27 December. Design [v1.4](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
+**Proposed on 26 December 2026.** Amended 27 December. Design [v1.5](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
 
 ## Context
 
@@ -37,6 +37,8 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 
 23. **Bind work to a durable position.** Use [consumer v1](../sdk/v1/consumers.md) for competing workers. Compare the exact instance and live local grant, share the inbox with authenticated webhooks where intended and distinguish the app commit from settlement. Record [query work and rollout costs](../sdk/v1/pull-checks.md) alongside the protocol. An endpoint-free declaration uses the existing type grant. A changed installation review requires a new decision.
 
+24. **Share a claim across caller languages.** Generate [Python bindings](../sdk/v1/python.md) from the reviewed application contract. Keep agent policy in a trusted host. Perform a new verification at each request and reserve each write in the same private record log used by TypeScript. Retain a hold across restarts. Keep voting and continuation out of the Python caller. Reuse the current MCP handshake and record receipt.
+
 ## Alternatives considered
 
 - A new identity, authorization system or agent runtime would duplicate an existing authority and create different paths for first- and third-party products.
@@ -48,6 +50,8 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 - A timestamp cannot order complete replacements in the presence of skew or out-of-order publication. A revision limited to one installation can restart at an existing name. Retain a durable subject counter across installations.
 - Hiding a node after resolving all identities can still reveal a relationship through that node. Apply visibility before traversal and preserve bare references. A current observation never proves that a principal may act.
 - Automatic splitting on instantaneous demand can oscillate and cannot rescue a single hot ordered record. The current planner offers advice against a closed window with stated limits.
+
+- A second read or write SDK built only from JSON Schema would lack process ownership, durable claims, label propagation and receipt comparison. A separate remote broker would add another privileged service and a new availability boundary. The caller uses a narrow, executable projection and tests both hosts against the same record and gateway.
 
 ## Consequences and tests
 

@@ -1,6 +1,6 @@
 # Admetos application developer kit
 
-Preview 0.9.0 · Architecture v1.4 · 27 December 2026
+Preview 0.9.0 · Architecture v1.5 · 27 December 2026
 
 Use Node 22.24 or Node 24 and npm. Start in the extracted directory. Verify the files before editing them.
 
@@ -49,6 +49,18 @@ npm test
 ```
 
 The generator writes a private project with the same three packages. It never registers or hosts your app. Use the `field-notes/README.md` guide in your copy to adapt the contract, permissions, storage, agent client and delivery schedule.
+
+## Try the native Python caller
+
+To try the [Python agent](python.md) on its own, use Python 3.11+ with `venv` and `sqlite3`. Run from the kit root with an unused environment path.
+
+```sh
+python3 -m venv ../agent-env
+../agent-env/bin/python -IB -m pip install --no-index --no-deps python/*.whl
+../agent-env/bin/python -B python/notes.py
+```
+
+The synthetic service saves once and loses its reply. The agent reopens its journal and matches the receipt. The base wheel works offline. After `npm test` in `field-notes/`, you can compare both callers with `../agent-env/bin/python -IB checks/sdk-python-cross.py field-notes --check` from the kit root. Keep your own product contract and generated bindings private.
 
 ## Optional test with a Python MCP client
 

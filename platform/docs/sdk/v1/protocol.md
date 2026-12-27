@@ -120,6 +120,14 @@ Admission begins before credential verification. If the total or authenticated w
 - `permit` receives a frozen copy of the exact validated arguments, policy action, scope, label and, for a change, the host-supplied operation key and expected receipt binding. Only literal true allows the call. Apply the host's current intent restrictions, target and budget. The local decision cannot fulfill an approval, grant or mandate.
 - A successful read can precede another call within budget. Any non-successful read or a submission ends the turn. `submit` uses the durable caller log. It can return a previous attempt without dispatch. A stopped or closed turn cannot resume approval or send another call. Reconcile with a separate, authorized client. Per-turn limits do not impose global quotas. Use the gateway, product controls and a durable host budget for those.
 
+### Python caller profile 1
+
+The [Python host](python.md) consumes the same private contract and record request v1. The profile adds no gateway method or service permission. Use the 2025-11-25 handshake, one workspace gateway, one independently verified agent and individual checks of 1–25 selected descriptors. There is no fallback to another protocol or a service URL. Treat all successful reads as labelled input, including reads whose service omits the label.
+
+Callers share an operation only when the exact workspace, URN, agent and operation key select the same private log slot. A later submission with the same expectation can observe. An altered expectation conflicts. Preserve both versions of the caller row, including the original proposal label for held changes. Only a fresh authorized receipt read can supply missing evidence. Do not convert a hold or a successful approval vote into a successful save. The Python implementation can record a hold but leaves continuation to the separately reviewed host.
+
+The [binding inventory](python-api.json) fixes this preview's Python source surface. The [paired check](evidence/python.json) exercises request bytes, placement, evidence and restarts across the two runtimes. Application declarations and tools outside the [specified projection](python.md) still require the application SDK.
+
 ### One decision from a model
 
 `openModelTurn(app, options)` is a host-side adapter for `openAgentTurn`. It uses the same identity, reviewed app, catalog check, host permission, durable submission and time and call limits. A private `tools` map supplies the selection. Its keys are local tool names. This interface changes neither the registered manifest nor the gateway protocol.

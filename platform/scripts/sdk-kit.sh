@@ -11,6 +11,8 @@ cd "$(dirname "$0")/.."
 pnpm build:packages
 node packages/contracts/scripts/json-schema.mjs --check
 node scripts/sdk-api.mjs
+node scripts/sdk-python-profile.mjs
+python3 -IBS scripts/sdk-python-api.py
 node scripts/sdk-wire.mjs --check
 mkdir "$dest/packs"
 for part in contracts sdk conformance; do
@@ -24,8 +26,13 @@ trap 'rm -rf "$bootstrap"' EXIT
   echo '{"private":true,"type":"module"}' > package.json
   npm install --offline --ignore-scripts --no-fund --no-audit "$dest"/packs/*.tgz "$dest"/packs/vendor/*.tgz
   ./node_modules/.bin/admetos-create "$dest/field-notes" --packs "$dest/packs" --origin https://notes.example.org
+  # Capture the example release in a disposable copy. Leave the kit sources clean.
+  cp -R "$dest/field-notes" "$bootstrap/field-notes"
+  cd "$bootstrap/field-notes"
+  npm run build
 )
-sed -e 's|(approvals.md)|(architecture/approvals.md)|g' -e 's|(consumers.md)|(architecture/consumers.md)|g' docs/sdk/v1/kit.md > "$dest/README.md"
+bash scripts/sdk-python-kit.sh "$bootstrap/field-notes/.admetos/contract.v1.json" "$dest/python"
+sed -e 's|(approvals.md)|(architecture/approvals.md)|g' -e 's|(consumers.md)|(architecture/consumers.md)|g' -e 's|(python.md)|(architecture/python.md)|g' docs/sdk/v1/kit.md > "$dest/README.md"
 cp -R schemas "$dest/schemas"
 cp -R docs/sdk/v1 "$dest/architecture"
 # Preserve cross-references when the versioned guide travels without the repository.
@@ -36,7 +43,7 @@ sed 's|(../sdk/v1/|(|g' docs/adr/0079-application-sdk.md > "$dest/architecture/d
 sed 's|(../../adr/0079-application-sdk.md)|(decision.md)|g' docs/sdk/v1/README.md > "$dest/architecture/README.md"
 cp scripts/verify-kit.mjs "$dest/verify.mjs"
 mkdir "$dest/checks"
-cp scripts/sdk-connector.{py,mjs} scripts/sdk-stdio.py scripts/sdk-local.mjs scripts/sdk-mcp-wire.mjs scripts/sdk-negotiation.mjs scripts/sdk-contract-review.mjs scripts/sdk-fleet.mjs scripts/sdk-history.mjs scripts/sdk-mcp-*.txt "$dest/checks/"
+cp scripts/sdk-python-cross.{py,mjs} scripts/sdk-connector.{py,mjs} scripts/sdk-stdio.py scripts/sdk-local.mjs scripts/sdk-mcp-wire.mjs scripts/sdk-negotiation.mjs scripts/sdk-contract-review.mjs scripts/sdk-fleet.mjs scripts/sdk-history.mjs scripts/sdk-mcp-*.txt "$dest/checks/"
 cp scripts/sdk-range*.mjs scripts/sdk-range*.py scripts/sdk-growth*.mjs scripts/sdk-growth*.py \
   scripts/geometry-crosscheck.cpp scripts/sdk-dense.cpp scripts/sdk-dense-recount.py scripts/geometry-vectors.py packages/sdk/test/fixtures/geometry-v1.json \
   scripts/sdk-schema-interop.py scripts/sdk-intervals.py scripts/sdk-graph-evidence.py scripts/sdk-pull-evidence.py "$dest/checks/"

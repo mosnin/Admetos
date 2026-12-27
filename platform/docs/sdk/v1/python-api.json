@@ -1,0 +1,313 @@
+{
+  "admetos_agent": {
+    "AdmetosError": {
+      "bases": [
+        "Exception"
+      ],
+      "decorators": [],
+      "fields": [
+        "code: Code"
+      ],
+      "methods": {
+        "__init__": "def __init__(self, code: Code) -> None"
+      }
+    },
+    "Agent": {
+      "bases": [],
+      "decorators": [
+        "dataclass(frozen=True, slots=True)"
+      ],
+      "fields": [
+        "org_id: str",
+        "slug: str",
+        "agent_id: str"
+      ],
+      "methods": {}
+    },
+    "AgentTurn": {
+      "bases": [],
+      "decorators": [],
+      "fields": [],
+      "methods": {
+        "__aenter__": "async def __aenter__(self) -> Self",
+        "__aexit__": "async def __aexit__(self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: TracebackType | None) -> None",
+        "__init__": "def __init__(self, app: Application, gateway: Gateway, journal: Journal, *, permit: Callable[[Review], bool], max_calls: int, duration_ms: int, untrusted: Source | None=None) -> None",
+        "app": "@property def app(self) -> Application",
+        "close": "def close(self) -> None",
+        "closed": "@property def closed(self) -> bool",
+        "read": "async def read(self, name: str, arguments: object) -> Read[dict[str, Any]]",
+        "reconcile": "async def reconcile(self, name: str, *, subject: str, operation: str, key_argument: str='requestId', receipt_field: str='receipt') -> Observation",
+        "remaining": "@property def remaining(self) -> int",
+        "submit": "async def submit(self, name: str, arguments: object, *, operation: str, expected_version: int) -> Submission",
+        "untrusted": "@property def untrusted(self) -> Source | None"
+      }
+    },
+    "Application": {
+      "bases": [],
+      "decorators": [
+        "dataclass(frozen=True, slots=True, repr=False, init=False)"
+      ],
+      "fields": [
+        "id: str",
+        "contract_digest: str",
+        "names: tuple[str, ...]"
+      ],
+      "methods": {
+        "__init__": "def __init__(self, raw: bytes | str, *, tools: Sequence[str], expected_digest: str | None=None) -> None",
+        "describe": "def describe(self, name: str) -> dict[str, object]",
+        "load": "@classmethod def load(cls, path: str | Path, *, tools: Sequence[str], expected_digest: str | None=None) -> 'Application'"
+      }
+    },
+    "Attempt": {
+      "bases": [],
+      "decorators": [
+        "dataclass(frozen=True, slots=True, repr=False)"
+      ],
+      "fields": [
+        "expected: Expected",
+        "untrusted: Source | None",
+        "hold: Hold | None = None",
+        "continued: bool = False"
+      ],
+      "methods": {}
+    },
+    "Claim": {
+      "bases": [],
+      "decorators": [
+        "dataclass(frozen=True, slots=True)"
+      ],
+      "fields": [
+        "kind: Literal['claimed', 'observe', 'conflict']",
+        "attempt: Attempt | None = None"
+      ],
+      "methods": {}
+    },
+    "Evidence": {
+      "bases": [],
+      "decorators": [
+        "dataclass(frozen=True, slots=True)"
+      ],
+      "fields": [
+        "kind: Literal['match', 'missing', 'invalid', 'mismatch']",
+        "receipt: Receipt | None = None"
+      ],
+      "methods": {}
+    },
+    "Expected": {
+      "bases": [],
+      "decorators": [
+        "dataclass(frozen=True, slots=True, repr=False)"
+      ],
+      "fields": [
+        "org_id: str",
+        "subject: str",
+        "agent_id: str",
+        "tool: str",
+        "version: int",
+        "arguments_hash: str",
+        "request_hash: str"
+      ],
+      "methods": {
+        "check_operation": "def check_operation(self, operation: str) -> None",
+        "parse": "@classmethod def parse(cls, value: object) -> 'Expected'",
+        "wire": "def wire(self) -> dict[str, object]"
+      }
+    },
+    "Gateway": {
+      "bases": [],
+      "decorators": [
+        "dataclass(frozen=True, slots=True, repr=False)"
+      ],
+      "fields": [
+        "token: Callable[[], Awaitable[str]]",
+        "verify: Callable[[str], Awaitable[VerifiedToken]]",
+        "post: Callable[[Request], Awaitable[Response]]",
+        "issuer: str = ISSUER",
+        "origin: str = ORIGIN"
+      ],
+      "methods": {}
+    },
+    "Hold": {
+      "bases": [],
+      "decorators": [
+        "dataclass(frozen=True, slots=True, repr=False)"
+      ],
+      "fields": [
+        "id: str",
+        "expires_at: str"
+      ],
+      "methods": {}
+    },
+    "Journal": {
+      "bases": [],
+      "decorators": [
+        "dataclass(frozen=True, slots=True, repr=False, init=False)"
+      ],
+      "fields": [
+        "agent: Agent"
+      ],
+      "methods": {
+        "__init__": "def __init__(self, path: str | Path, agent: Agent) -> None",
+        "claim": "def claim(self, expected: Expected, operation: str, untrusted: Source | None=None) -> Claim",
+        "create": "@classmethod def create(cls, path: str | Path, agent: Agent) -> 'Journal'",
+        "lookup": "def lookup(self, subject: str, operation: str) -> Attempt | None"
+      }
+    },
+    "Observation": {
+      "bases": [],
+      "decorators": [
+        "dataclass(frozen=True, slots=True, repr=False)"
+      ],
+      "fields": [
+        "kind: Outcome",
+        "evidence: Evidence | None",
+        "untrusted: Source | None"
+      ],
+      "methods": {}
+    },
+    "Read": {
+      "bases": [
+        "Generic[T_co]"
+      ],
+      "decorators": [
+        "dataclass(frozen=True, slots=True, repr=False)"
+      ],
+      "fields": [
+        "kind: Outcome",
+        "value: T_co | None",
+        "untrusted: Source | None"
+      ],
+      "methods": {}
+    },
+    "Receipt": {
+      "bases": [],
+      "decorators": [
+        "dataclass(frozen=True, slots=True, repr=False)"
+      ],
+      "fields": [
+        "expected: Expected",
+        "id: str",
+        "committed_at: str",
+        "event_id: str | None = None"
+      ],
+      "methods": {}
+    },
+    "Request": {
+      "bases": [],
+      "decorators": [
+        "dataclass(frozen=True, slots=True, repr=False)"
+      ],
+      "fields": [
+        "url: str",
+        "token: str",
+        "body: bytes",
+        "protocol: str | None"
+      ],
+      "methods": {}
+    },
+    "Response": {
+      "bases": [],
+      "decorators": [
+        "dataclass(frozen=True, slots=True, repr=False)"
+      ],
+      "fields": [
+        "status: int",
+        "media_type: str",
+        "body: bytes"
+      ],
+      "methods": {}
+    },
+    "Review": {
+      "bases": [],
+      "decorators": [
+        "dataclass(frozen=True, slots=True, repr=False)"
+      ],
+      "fields": [
+        "agent: Agent",
+        "app: str",
+        "contract_digest: str",
+        "tool: str",
+        "effect: Literal['read', 'write']",
+        "scopes: tuple[str, ...]",
+        "target: str | None",
+        "input_json: str",
+        "policy_json: str",
+        "untrusted: Source | None",
+        "operation: str | None",
+        "expected: Expected | None"
+      ],
+      "methods": {
+        "input": "@property def input(self) -> dict[str, Any]"
+      }
+    },
+    "Source": {
+      "bases": [],
+      "decorators": [
+        "dataclass(frozen=True, slots=True)"
+      ],
+      "fields": [
+        "app: str",
+        "tool: str",
+        "since: str"
+      ],
+      "methods": {
+        "parse": "@classmethod def parse(cls, value: object) -> 'Source'",
+        "wire": "def wire(self) -> dict[str, str]"
+      }
+    },
+    "Submission": {
+      "bases": [],
+      "decorators": [
+        "dataclass(frozen=True, slots=True, repr=False)"
+      ],
+      "fields": [
+        "kind: SubmissionKind",
+        "attempt: Attempt | None",
+        "evidence: Evidence | None = None"
+      ],
+      "methods": {}
+    },
+    "VerifiedToken": {
+      "bases": [],
+      "decorators": [
+        "dataclass(frozen=True, slots=True, repr=False)"
+      ],
+      "fields": [
+        "token_type: str",
+        "claims: dict[str, object]"
+      ],
+      "methods": {}
+    },
+    "__version__": "str",
+    "canonical": "def canonical(value: object, *, limit: int=MAX_BYTES) -> str",
+    "compare": "def compare(expected: Expected, candidate: object) -> Evidence",
+    "digest": "def digest(value: object) -> str",
+    "expect": "def expect(agent: Agent, subject: str, tool: str, arguments: object, *, operation: str, expected_version: int) -> Expected",
+    "home": "def home(org_id: str, subject: str) -> int"
+  },
+  "admetos_agent.https": {
+    "gateway": "def gateway(*, token: Callable[[], Awaitable[str]], keys: Callable[[], Awaitable[object]], issuer: str=ISSUER, origin: str=ORIGIN) -> Gateway",
+    "verifier": "def verifier(keys: Callable[[], Awaitable[object]], *, issuer: str=ISSUER) -> Callable[[str], Awaitable[VerifiedToken]]"
+  },
+  "bindings": {
+    "Code": "Literal['invalid_argument', 'invalid_response', 'unsupported_contract', 'forbidden', 'unauthenticated', 'unavailable', 'conflict', 'capacity_exhausted', 'deadline_exceeded', 'closed', 'storage', 'storage_busy']",
+    "ISSUER": "https://accounts.admetos.org",
+    "MAX_BYTES": "1 << 20",
+    "ORIGIN": "https://mcp.admetos.org",
+    "Outcome": "Literal['result', 'pending_approval', 'refused', 'indeterminate', 'tool_error']",
+    "SubmissionKind": "Literal['observe', 'conflict', 'discrepancy', 'result', 'pending_approval', 'refused', 'tool_error', 'indeterminate']",
+    "T_co": "TypeVar('T_co', covariant=True)"
+  },
+  "distribution": "admetos-agent",
+  "extras": {
+    "gateway": [
+      "httpx>=0.28.1,<1",
+      "PyJWT[crypto]>=2.13,<3"
+    ]
+  },
+  "inventoryVersion": 1,
+  "profileVersion": 1,
+  "protocolVersion": "2025-11-25",
+  "python": ">=3.11",
+  "version": "0.9.0"
+}

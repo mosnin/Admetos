@@ -2,7 +2,9 @@
 
 Start with the [v1 application SDK](../sdk/v1/README.md) and [generated app](../sdk/v1/quickstart.md). The packages below remain the shared product interfaces. The 0.9.0 preview adds typed app and gateway contracts, a bounded agent host, user sign-in, versioned records, storage, installation lifecycle, event delivery and placement. [ADR 0079](../adr/0079-application-sdk.md) records the proposal.
 
-Build the local kit from `platform/` with `pnpm install --frozen-lockfile` and `pnpm sdk:kit ../../admetos-kit` on a recent Node 22 or 24 installation. Choose a new directory. The kit includes a testable project, documentation, JSON Schemas and matching tarballs. It needs no access to GitHub Packages. Try the generated service with a [local test agent](../sdk/v1/local.md) in a terminal or MCP client.
+Build the local kit from `platform/` with `pnpm install --frozen-lockfile` and `pnpm sdk:kit ../../admetos-kit` on a recent Node 22 or 24 installation with Python 3.11+ and `venv`. Choose a new directory. The kit includes a testable project, documentation, JSON Schemas and matching tarballs. It needs no access to GitHub Packages. Try the generated service with a [local test agent](../sdk/v1/local.md) in a terminal or MCP client.
+
+The optional [Python caller](../sdk/v1/python.md) uses a reviewed private application build. It shares the record address, durable caller claims, approval handoff and receipt comparison with TypeScript. It ships as a private wheel in the kit.
 
 The [MCP revisions guide](../sdk/v1/mcp.md) describes the optional per-request tools profile, compatibility and rollout. The handshake remains the default.
 

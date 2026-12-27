@@ -24,6 +24,7 @@ GROUPS = [
     ("Guide", [
         ("overview", "Overview", "README.md"), ("quickstart", "Build an application", "quickstart.md"),
         ("local", "Try a local agent", "local.md"), ("revisions", "MCP revisions", "mcp.md"),
+        ("python", "Call from Python", "python.md"),
         ("discovery", "Discover workspace tools", "discovery.md"),
         ("shared", "Share a record", "shared.md"),
         ("approvals", "Continue a held change", "approvals.md"),
@@ -51,7 +52,7 @@ GROUPS = [
 PAGES = [(key, title, file, group) for group, items in GROUPS for key, title, file in items]
 PAGE_IDS = {(DOCS / path).resolve(): key for key, _, path, _ in PAGES if path}
 MARKDOWN = MarkdownIt("commonmark", {"html": False, "linkify": False}).enable("table")
-CODE_LABELS = {"sh": "Shell", "ts": "TypeScript", "json": "JSON", "sql": "SQL", "text": "Text"}
+CODE_LABELS = {"sh": "Shell", "ts": "TypeScript", "python": "Python", "json": "JSON", "sql": "SQL", "text": "Text"}
 
 
 def read(path):
@@ -178,6 +179,37 @@ def articles(assets):
     return "".join(contents)
 
 
+def python_reference(data, version):
+    """Expose the same public names and types as the checked, dependency-free inventory."""
+    if data["version"] != version:
+        raise ValueError("Python and TypeScript preview versions differ")
+    modules = {}
+    for module in ("admetos_agent", "admetos_agent.https"):
+        rows = []
+        for name, entry in data[module].items():
+            if name == "__version__":
+                signature = f"__version__: str = {version!r}"
+            elif isinstance(entry, str):
+                signature = entry
+            else:
+                bases = "(" + ", ".join(entry["bases"]) + ")" if entry["bases"] else ""
+                lines = ["@" + d for d in entry["decorators"]] + ["class " + name + bases + ":"]
+                lines += ["    " + text for text in entry["fields"]]
+                for method in entry["methods"].values():
+                    lines.append("    " + re.sub(r"^(@\w+) ", r"\1\n    ", method) + ": ...")
+                signature = "\n".join(lines)
+            # Only list aliases and defaults referenced by this declaration.
+            references = []
+            for key, value in data["bindings"].items():
+                if re.search(r"\b" + re.escape(key) + r"\b", signature):
+                    references.append(f"{key} = " + (repr(value) if key in ("ORIGIN", "ISSUER") else value))
+            if references:
+                signature += "\n\n" + "\n".join(references)
+            rows.append({"name": name, "python": True, "signature": signature})
+        modules[module] = rows
+    return modules
+
+
 def render(consumer):
     lib = json.loads(subprocess.check_output(["node", HERE / "collect.mjs", consumer]))
     assets = {}
@@ -200,6 +232,7 @@ def render(consumer):
         raise ValueError("Missing architecture version in the SDK overview")
     styles = styles.replace("@@ARCHITECTURE@@", heading[1])
     styles = styles.replace("FONT_DATA", encoded((ASSETS / "assets/fonts/inter-latin-opsz.woff2").read_bytes()))
+    lib["api"].update(python_reference(json.loads(assets["python-api.json"]), lib["version"]))
     data = json.dumps({"api": lib["api"], "assets": assets}, ensure_ascii=True, separators=(",", ":"))
     # The only executable code is local and covered by an exact CSP hash.
     code = "\n".join([read(ASSETS / "assets/squircles.js"), lib["bundle"], read(HERE / "history.js"),

@@ -20,6 +20,7 @@ import { heldNotes, approvalExample } from "./sdk-approvals.js";
 import { serveApp } from "@admetos/sdk/app";
 import { records } from "@admetos/sdk/records";
 import { taskExample } from "./sdk-consumers.js";
+import { pythonExample } from "./sdk-python.js";
 import { followingNotes } from "../../packages/conformance/templates/notes/src/worker.js";
 import { linkedExample } from "./sdk-graph.js";
 import { connectGateway } from "@admetos/sdk/gateway";
@@ -435,6 +436,16 @@ describe("the demo", () => {
 export type DemoWorld = Awaited<ReturnType<typeof world>>;
 
 describe("application SDK", () => {
+  it.runIf(process.env.ADMETOS_AGENT_PYTHON)("passes a held edit between Python and TypeScript over one journal", async () => {
+    const w = await world();
+    const product = await w.register(notes.manifest);
+    const owner = await signUpAndCreateOrg(w.env, { name: "Ada", email: "ada@acme.example", org: "Acme", slug: "acme" });
+    await installApp(owner.browser, "govern", "Govern", owner.orgId);
+    await installApp(owner.browser, notes.manifest.id, notes.manifest.name, owner.orgId);
+    const installation = await activeInstallation((await w.env.auth.$context).adapter, owner.orgId, product.appId);
+    await pythonExample(w, installation!, AGENT.id, process.env.ADMETOS_AGENT_PYTHON!);
+  }, 120_000);
+
   it("recovers task completions across lost acknowledgements and withdraws the installed worker", async () => {
     let now = Date.now();
     const w = await world(false, () => now);

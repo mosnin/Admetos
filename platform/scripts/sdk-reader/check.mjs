@@ -44,7 +44,7 @@ try {
     }
   };
   const chapters = await page.locator("#chapters a").evaluateAll((items) => items.map((a) => a.hash.slice(1)));
-  assert.equal(chapters.length, 27);
+  assert.equal(chapters.length, 28);
   // All navigation, article cross-references and code controls must point at local resources.
   assert.deepEqual(await page.evaluate(() => {
     const problems = [];
@@ -278,6 +278,16 @@ try {
   await page.selectOption("#module", "@admetos/sdk/geometry");
   await page.fill("#symbol", "CellLayout");
   assert.match(await text("public-import"), /import type \{ CellLayout \}/);
+  await page.selectOption("#module", "admetos_agent");
+  await page.fill("#symbol", "AgentTurn");
+  assert.equal(await text("public-import"), "from admetos_agent import AgentTurn");
+  assert.match(await text("public-type"), /async def reconcile/);
+  await page.selectOption("#module", "admetos_agent.https");
+  await page.fill("#symbol", "gateway");
+  assert.equal(await text("public-import"), "from admetos_agent.https import gateway");
+  assert.match(await text("public-type"), /https:\/\/mcp\.admetos\.org/);
+  await page.locator('#signature a[href="#python"]').click();
+  assert.equal(await page.locator(".chapter.current").getAttribute("id"), "python");
   await go("data");
   await page.selectOption("#asset", "interop.json");
   await page.waitForFunction(() => document.querySelector("#contents").textContent.includes('"fixtureVersion"'));
