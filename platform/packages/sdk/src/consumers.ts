@@ -9,3 +9,6 @@ export type {
 } from "./consumer-client.js";
 export type { ConsumerBinding, ConsumerBatch, ConsumerLag } from "@admetos/contracts";
 export { AdmetosError, type CallOptions } from "./transport.js";
+export { consumerWorker } from "./consumer-worker.js";
+export type { ConsumerWorker, ConsumerWorkerOptions, ConsumerAccess, ConsumerPass, DeliveryResult } from "./consumer-worker.js";
+export type { InboxAddress, InboxOwner, InboxRouter, Reduction } from "./inbox-reduction.js";
