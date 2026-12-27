@@ -819,3 +819,38 @@ out="$(mktemp -d)"
 pnpm mcp:practice --out "$out/practice"
 node "$out/practice/admetos-practice.mjs" --role agent --reads --summary
 ```
+
+## Build reproduction
+
+Local Linux checks on 27 December 2026. See [the commands and boundaries](../runbooks/mcp.md#build-materials) and [the decision record](../adr/0147-mcp-build-materials.md). All hashes in this section use SHA-256. Reproduce them from the same inputs before comparing.
+
+Separate frozen checkouts on Node 22.24.0 and 24.22.3, pnpm 10.28.0 and Wrangler 4.171.0 produced the same bytes for the three packaged projects and the Worker inventory. Each Node version passed the [empty consumer installation](../../../.github/scripts/consumer-smoke.sh) and the [local Worker test](../../e2e/test/mcp-workers.test.ts). The second Worker run required the first digest. The [inventory builder](../../e2e/workerd/components.mjs) measured each bundle before and after execution.
+
+| Artifact | Digest |
+| --- | --- |
+| Worker inventory, CycloneDX 1.6 | `00a2f8f42764e2c5384c1bfae76b1585b8cf1be1aca9f782ff596610fe3cb22d` |
+| `admetos-contracts-0.9.0-rc.1.tgz` | `99727323686ca06460e5301a48d0a495dd59277fcaea8116317543d017547157` |
+| `admetos-sdk-0.9.0-rc.1.tgz` | `b057b41178dbdc27f58205703dcc630c4ee1dd12c6ff2caace31ff90abf4b051` |
+| `admetos-conformance-0.9.0-rc.1.tgz` | `e577eb7e95e155753dbddf9d119e792552f6b1608a0e64e5cc34255adace024a` |
+| `admetos_mcp-0.9.0rc1-py3-none-any.whl` | `caae8107ae5178d9ee04756826c43dad10b3d8eeae1e913c9e0785665f10736f` |
+
+The graph has 11 JavaScript files and 39 contributing packages, 14 from the workspace and 25 installed dependencies. Each file lists the packages with positive output bytes. Counts per Worker overlap. The remainder of 236,407 bytes includes bundler overhead. Sizes are uncompressed.
+
+| Worker | File bytes | Bytes attributed by esbuild | Contributors |
+| --- | ---: | ---: | ---: |
+| Accounts | 4,424,200 | 4,326,260 | 21 |
+| Billing | 1,154,292 | 1,142,340 | 6 |
+| Candor | 2,335,144 | 2,304,467 | 11 |
+| Cards | 1,113,589 | 1,101,797 | 6 |
+| Collab | 1,276,247 | 1,263,916 | 8 |
+| Connections | 1,222,378 | 1,210,325 | 6 |
+| Drive | 1,288,311 | 1,276,322 | 6 |
+| Events | 1,207,808 | 1,195,526 | 6 |
+| MCP | 1,348,090 | 1,336,612 | 6 |
+| Messaging | 1,209,518 | 1,197,561 | 6 |
+| Research | 1,109,905 | 1,097,949 | 6 |
+| **Total** | **17,689,482** | **17,453,075** | **39 distinct** |
+
+Both reports passed local Draft 7 validation against the [CycloneDX schema](https://cyclonedx.org/schema/bom-1.6.schema.json) (`1ebcb88a2c845ecb6ff7bee7aeabdff9422cb0347f3d6875b241bd444b7e098f`), [SPDX dependency](https://cyclonedx.org/schema/spdx.schema.json) (`33863a360fc4d348e183d89c1ca7aa0877f481e7eb55be2d4102a30386188a10`) and [signature schema](https://cyclonedx.org/schema/jsf-0.82.schema.json) (`2faf5eb3651f2ae5f46091a131770d8d847bbd121139d19c85fc7051bfa58c46`). This was an independent schema check. [The repository tests](../../integrations/mcp/test/components.test.mjs) use local fixtures to check attribution, physical paths, output coverage, ordering, file digest changes, lock changes and write protection without loading a remote schema.
+
+Flit Core 3.12.0 generated the same 21,454-byte wheel on CPython 3.11.18, 3.12.14 and 3.13.5 using `SOURCE_DATE_EPOCH=1451606400`. The Python runner also repeated its build from a separate minimal directory on 3.12.14. Each interpreter passed 14 installed Python tests and the TypeScript test with 64 shared vectors and two signed reads. The [release verifier tests](../../integrations/mcp/test/wheel_test.py) rejected 13 independently altered copies on each version. These local measurements share a machine and dependency cache. They establish repeatability for these inputs. They do not establish the identity of a publisher, byte stability on other systems or the state of any hosted service.

@@ -1,0 +1,22 @@
+# 0147 Identify the Worker programs and packages that passed testing
+
+Branch decision, 27 December 2026. See [the release procedure](../runbooks/mcp.md#build-materials), [the measured results](../testing/mcp-evidence.md#build-reproduction) and [the Python adapter](../../integrations/mcp/python/README.md).
+
+What did the test runner actually execute? A lockfile includes development tools and unused modules. A list of service names says nothing about their bytes. An application owner also needs to know what an installer will receive after metadata generation, packaging and compilation.
+
+## Decisions
+
+| ID | Decision | Reason and cost |
+| --- | --- | --- |
+| D361 | Capture a local Wrangler metafile for each Worker in the functional integration test. Require one JavaScript output per service and verify its path, size and entry point. | The evidence describes exactly the available bundle shape. An added module, separate static artifact or new compilation strategy requires a deliberate update to this check. |
+| D362 | Identify packages by the real paths of inputs with positive output bytes. Match scoped packages, workspace roots and package manifests. Reject unexpected origins or conflicting identities. | Bundler inputs resolve through pnpm links and can have nested module metadata. Merging equal name and version pairs reduces duplication. This cannot distinguish two copies with identical package metadata. The file digests still cover the entire output. |
+| D363 | Record a CycloneDX 1.6 inclusion graph with SHA-256 per Worker, npm coordinates, occurrences, declared licenses where available, the frozen lock digest and Wrangler version. Mark the aggregate incomplete. | A reviewer can locate a dependency in a particular service. Source maps, private paths and bindings stay local. Compiler overhead and external runtime imports are represented separately. Platform internals, external services, assets and client packages are outside the graph. |
+| D364 | Recompute the inventory after the Worker test. Require exact equality with the first measurement and optionally an independently supplied digest. Create a new file only after success. | Rebuilding a second time for a report could identify different programs. This checks the two observation points in a trusted build. It cannot establish the builder's identity, prevent transient modifications or attest to deployed bytes. |
+| D365 | Keep release comparisons deterministic and separate from performance measurements. Publish only the Worker inventory as short lived CI evidence in addition to the existing Candor inventory. | Removing local paths, timestamps and volatile identifiers makes repeated measurements comparable. The benchmark avoids accounting work and never produces release evidence. Keep approved hashes with the signed release record. |
+| D366 | Use an explicit Python file set, Apache license, type marker and pure Python wheel format. Compare the source bytes, distribution metadata, published dependencies and every RECORD entry with the build inputs. | The checked artifact is the one offered for installation. Adding a module, changing packaging conventions or shipping native code requires review of the release check. |
+| D367 | Use a fixed archive epoch. Build the wheel again from a separate minimal directory with different source modification times and compare byte for byte. Run Python tests and signed TypeScript requests against the installed wheel. | Undeclared inputs and build path dependencies are easier to detect. Both builds still trust the pinned build backend, interpreter and operating system. |
+| D368 | Exercise the three packed npm projects from an empty consumer project. Compare independent builds under the supported Node runtimes and keep the artifact digests in the test record. | TypeScript project references can hide missing files or exports. The consumer check uses the actual tarballs, including the conformance executable. Recheck compatibility for other platforms, runtime versions and future releases. |
+
+## Boundaries
+
+A checksum identifies content. The organization must separately establish who approved that content, which source revision and build environment were trusted and which version reached production. Preserve a verified chain from the approved build to the installed bytes. A publisher must repeat the inventory and checks if packaging, minification, runtime bindings or deployment configuration differ. A test report cannot authorize an installation or expand access.

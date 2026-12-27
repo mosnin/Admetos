@@ -1,15 +1,24 @@
 // Use the same compiler and runtime as the Worker packages. All generated
 // bundles live under a disposable directory, never in an app or deployment.
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 import { apps } from "./stack.mjs";
+import { workerMaterials, confirmMaterials } from "./components.mjs";
 
-const mode = process.argv[2];
-if (process.argv.length > 3 || (mode !== undefined && mode !== "--load" && mode !== "--capacity" && mode !== "--keys" && mode !== "--public")) {
-  throw Error("Use --load, --keys, --public or --capacity for an optional local workload");
+const { values, tokens } = parseArgs({ tokens: true, options: {
+  load: { type: "boolean" }, capacity: { type: "boolean" }, keys: { type: "boolean" }, public: { type: "boolean" },
+  sbom: { type: "string" }, "expect-sbom": { type: "string" },
+} });
+const selected = ["load", "capacity", "keys", "public"].filter(name => values[name]);
+const mode = selected.length ? "--" + selected[0] : undefined;
+const expected = values["expect-sbom"];
+if (selected.length > 1 || tokens.length !== Object.keys(values).length || (mode && tokens.length > 1) ||
+    (expected !== undefined && !/^sha256:[a-f0-9]{64}$/.test(expected)) || values.sbom === "") {
+  throw Error("Choose --sbom <new file> and/or --expect-sbom sha256:<hex>, or one local workload");
 }
 const root = fileURLToPath(new URL("../", import.meta.url));
 const bundles = mkdtempSync(join(tmpdir(), "admetos-local-workers-"));
@@ -23,11 +32,17 @@ function run(cwd, entry, args, flags = {}) {
 }
 
 try {
-  const wrangler = join(dirname(fileURLToPath(import.meta.resolve("wrangler/package.json"))), "bin/wrangler.js");
+  const manifest = fileURLToPath(import.meta.resolve("wrangler/package.json"));
+  const wrangler = join(dirname(manifest), "bin/wrangler.js");
+  const measure = () => workerMaterials({
+    platform: join(root, ".."), bundles, apps, compiler: JSON.parse(readFileSync(manifest, "utf8")).version,
+  });
   for (const app of apps) {
     console.log("Bundling", app);
-    run(join(root, "../apps", app), wrangler, ["deploy", "--dry-run", "--env", "", "--outdir", join(bundles, app)]);
+    const flags = mode ? [] : ["--metafile", join(bundles, app + ".json")];
+    run(join(root, "../apps", app), wrangler, ["deploy", "--dry-run", "--env", "", "--outdir", join(bundles, app), ...flags]);
   }
+  const before = mode ? undefined : measure();
   const vitest = join(dirname(fileURLToPath(import.meta.resolve("vitest/package.json"))), "vitest.mjs");
   const files = ["test/mcp-workers.test.ts"];
   if (mode === "--keys") files.push("test/mcp-key-load.test.ts");
@@ -36,6 +51,10 @@ try {
   run(root, vitest, ["run", ...files, "--no-file-parallelism", "--reporter=verbose", "--silent=false"], {
     MCP_LOCAL_BUNDLES: bundles, MCP_LOCAL_LOAD_PLAN: mode === "--capacity" ? "steps" : "layout",
   });
+  if (before) {
+    confirmMaterials(before, measure(), { expected, out: values.sbom });
+    console.log("MCP_WORKER_SBOM", JSON.stringify({ id: before.id, workers: before.workers, libraries: before.libraries }));
+  }
 } finally {
   rmSync(bundles, { recursive: true, force: true });
 }

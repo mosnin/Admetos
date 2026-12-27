@@ -1,0 +1,163 @@
+import { createHash } from "node:crypto";
+import { readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { licenceOf, sbom } from "../../apps/candor/scripts/licences.ts";
+
+const digest = bytes => createHash("sha256").update(bytes).digest("hex");
+const prop = (name, value) => ({ name: "com.admetos.mcp:" + name, value: String(value) });
+const rootId = "urn:admetos:mcp:workers";
+const validName = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+const validVersion = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+function requireFact(ok, message) {
+  if (!ok) throw Error(message);
+}
+function inside(root, path) {
+  const local = relative(root, realpathSync.native(path));
+  requireFact(local && !isAbsolute(local) && !local.split(sep).includes(".."), "Input outside the build tree");
+  return local.split(sep);
+}
+
+// Resolve the actual package root reached by esbuild. A nearest ancestor
+// search would misidentify libraries with nested ESM package.json files.
+function resolver(root) {
+  const cache = new Map();
+  return (cwd, path) => {
+    const parts = inside(root, resolve(cwd, path));
+    const index = parts.lastIndexOf("node_modules");
+    const workspace = index < 0;
+    let dir, expected;
+    if (workspace) {
+      requireFact(["apps", "packages"].includes(parts[0]) && parts.length >= 3, "Unattributed workspace input");
+      dir = join(root, parts[0], parts[1]);
+    } else {
+      const end = index + (parts[index + 1]?.startsWith("@") ? 3 : 2);
+      requireFact(end < parts.length, "Missing package name");
+      dir = join(root, ...parts.slice(0, end));
+      expected = parts.slice(index + 1, end).join("/");
+    }
+    if (!cache.has(dir)) {
+      const path = join(dir, "package.json");
+      requireFact(join(root, ...inside(root, path)) === path, "Package manifest must belong to its package");
+      const pkg = JSON.parse(readFileSync(path, "utf8"));
+      const { name, version } = pkg;
+      requireFact(typeof name === "string" && validName.test(name) && (workspace || name === expected) &&
+        typeof version === "string" && validVersion.test(version), "Invalid component identity");
+      const licence = licenceOf(pkg);
+      requireFact(!licence || (licence.length <= 512 && /^[() A-Za-z0-9.+-]+$/.test(licence)), "Review package licence metadata");
+      cache.set(dir, { name, version, licence, workspace });
+    }
+    return cache.get(dir);
+  };
+}
+
+function entry(bundles, app, cwd) {
+  const folder = join(bundles, app);
+  const paths = readdirSync(folder);
+  const js = paths.filter(s => s.endsWith(".js"));
+  requireFact(js.length === 1 && /^[a-zA-Z0-9_-]+\.js$/.test(js[0]) &&
+    paths.every(s => [js[0], js[0] + ".map", "README.md"].includes(s)), "Review new Worker output type");
+  const file = join(folder, js[0]);
+  const inputs = JSON.parse(readFileSync(join(bundles, app + ".json"), "utf8"));
+  const jsOutputs = Object.entries(inputs.outputs).filter(([path]) => !path.endsWith(".map"));
+  requireFact(jsOutputs.length === 1 && realpathSync.native(resolve(cwd, jsOutputs[0][0])) === file &&
+    realpathSync.native(file) === file, "Metafile does not describe the tested Worker");
+  const output = jsOutputs[0][1];
+  const bytes = readFileSync(file);
+  requireFact(output.bytes === bytes.length && output.entryPoint && Object.hasOwn(output.inputs, output.entryPoint),
+    "Worker size or entry point mismatch");
+  const builtins = new Set();
+  for (const row of output.imports) {
+    requireFact(row.external === true && /^(node|cloudflare):[a-z0-9_/-]+$/.test(row.path), "Unaccounted runtime import");
+    builtins.add(row.path);
+  }
+  return { name: app + "/" + js[0], bytes, builtins: [...builtins].sort(), source: output.inputs };
+}
+
+/** Build a CycloneDX inclusion graph from private, freshly generated
+ * metafiles. Only publish package coordinates, counts and digests. Do
+ * not include workspace paths, sourcemaps, source text or binding data. */
+export function workerMaterials({ platform, bundles, apps, compiler }) {
+  const root = realpathSync.native(platform);
+  const output = realpathSync.native(bundles);
+  const lookup = resolver(root);
+  const ids = [...new Set(apps)].sort();
+  requireFact(ids.length && ids.length === apps.length && ids.every(id => /^[a-z][a-z0-9-]*$/.test(id)),
+    "Expected distinct Worker ids");
+  requireFact(validVersion.test(compiler), "Unknown Wrangler version");
+  const files = [];
+  const included = new Map();
+  const occurrences = new Map();
+  const packages = new Map();
+  for (const app of ids) {
+    const cwd = join(root, "apps", app);
+    const { name, bytes, builtins, source } = entry(output, app, cwd);
+    const ref = "worker:" + app;
+    const contributors = new Set();
+    let attributed = 0;
+    for (const [path, { bytesInOutput: size }] of Object.entries(source)) {
+      requireFact(Number.isSafeInteger(size) && size >= 0, "Invalid contribution size");
+      if (!size) continue;
+      const pkg = lookup(cwd, path);
+      const key = pkg.name + "@" + pkg.version;
+      const prior = packages.get(key);
+      requireFact(!prior || (prior.workspace === pkg.workspace && prior.licence === pkg.licence),
+        "Conflicting package metadata");
+      packages.set(key, pkg);
+      contributors.add(key);
+      if (!occurrences.has(key)) occurrences.set(key, new Map());
+      const counts = occurrences.get(key);
+      counts.set(name, (counts.get(name) ?? 0) + size);
+      attributed += size;
+    }
+    requireFact(attributed > 0 && attributed <= bytes.length, "Invalid attribution total");
+    included.set(ref, [...contributors].sort());
+    files.push({
+      type: "file", "bom-ref": ref, name, "mime-type": "text/javascript",
+      hashes: [{ alg: "SHA-256", content: digest(bytes) }],
+      properties: [prop("bytes", bytes.length), prop("attributedBytes", attributed), ...builtins.map(x => prop("runtimeImport", x))],
+    });
+  }
+
+  const keys = [...packages.keys()].sort();
+  // Keep Candor's npm package and licence conventions. The separate
+  // Candor dependency-tree gate still checks the wider installed graph.
+  const libraries = sbom("workers", "0.0.0", keys.map(k => packages.get(k))).components;
+  const references = new Map();
+  for (const [index, component] of libraries.entries()) {
+    const key = keys[index];
+    references.set(key, component["bom-ref"]);
+    const counts = [...occurrences.get(key)];
+    component.evidence = { occurrences: counts.map(([location]) => ({ location })) };
+    component.properties = [
+      prop("origin", packages.get(key).workspace ? "workspace" : "installed"),
+      ...counts.map(([location, size]) => prop("bytes:" + location, size)),
+    ];
+  }
+  const bom = {
+    $schema: "http://cyclonedx.org/schema/bom-1.6.schema.json",
+    bomFormat: "CycloneDX", specVersion: "1.6", version: 1,
+    metadata: {
+      lifecycles: [{ phase: "build" }],
+      tools: { components: [{ type: "application", name: "wrangler", version: compiler, purl: "pkg:npm/wrangler@" + compiler }] },
+      component: { type: "application", "bom-ref": rootId, name: "Admetos MCP Worker JavaScript" },
+      properties: [
+        prop("pnpmLockSha256", digest(readFileSync(join(root, "pnpm-lock.yaml")))),
+        prop("scope", "Local dry-run JavaScript and its nonzero esbuild inputs. Excludes source maps, static assets, the platform runtime, external services and clients."),
+      ],
+    },
+    components: [...files, ...libraries],
+    dependencies: [
+      { ref: rootId, dependsOn: [...included.keys()] },
+      ...[...included].map(([ref, names]) => ({ ref, dependsOn: names.map(k => references.get(k)) })),
+    ],
+    compositions: [{ aggregate: "incomplete", assemblies: [rootId] }],
+  };
+  const json = JSON.stringify(bom, null, 2) + "\n";
+  return { json, id: "sha256:" + digest(json), workers: files.length, libraries: libraries.length };
+}
+
+export function confirmMaterials(before, after, { expected, out } = {}) {
+  requireFact(before.json === after.json && before.id === "sha256:" + digest(after.json), "Worker inputs changed during the run");
+  requireFact(expected === undefined || expected === before.id, "Worker SBOM differs from the expected release");
+  if (out) writeFileSync(out, before.json, { flag: "wx", mode: 0o600 });
+}

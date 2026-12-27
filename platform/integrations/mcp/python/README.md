@@ -16,6 +16,8 @@ For development, start from the platform checkout with the frozen Node workspace
 pnpm mcp:check:python --out /tmp/verified-python
 ```
 
+The release check verifies two builds from different directories, including one from only the package inputs. It checks the exact source file set, the Apache license, the PEP 561 type marker and every digest and length in the wheel's `RECORD`. It uses a fixed ZIP time to remove filesystem modification dates. The printed SHA-256 identifies the tested bytes. Compare that value through the release channel before installing.
+
 Pass `--wheelhouse /path/to/approved-wheels` to keep Python dependency installation offline. It must contain wheels matching `ci.txt` for the target interpreter. Otherwise pip uses the configured index. CI requires hashes and prebuilt wheels. Regenerate the test lock deliberately from this directory and review the changes.
 
 ```sh

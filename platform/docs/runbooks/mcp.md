@@ -319,3 +319,37 @@ Retain additive D1 changes, Durable Object classes and unresolved claims through
 6. To withdraw the pilot, revoke its consent, remove the client from the workspace allowlist if applicable, stop the process and remove the profile and server entry on the desktop. Check for prior in-flight operations by their original idempotency keys. Retire the public client registration using the normal issuer process when no other approved user depends on it.
 
 An occupied loopback port is a hard stop. Confirm there is no other active sign-in. If needed, enroll a replacement with approval and retire the old registration. A new port, client ID or proof mode can require fresh review. A changed issuer or gateway requires a reviewed rebuild. Do not weaken a workspace setting to accommodate an incompatible host.
+
+## Build materials
+
+Operate from a clean, trusted checkout in `platform`. Record the revision, system, Node version, Python version and package managers. Build twice on independently provisioned machines for release approval. Review all changed outputs, the package inventory, declared licenses, dependency lock, dependency integrity and deployment settings. Do not use an unreviewed pull request to supply both the program and the approved digest.
+
+```sh
+set -eu
+pnpm install --frozen-lockfile
+evidence="$(mktemp -d)"
+pnpm mcp:workerd --sbom "$evidence/workers.cdx.json"
+pnpm mcp:check:python --out "$evidence/python"
+python3 -I -B integrations/mcp/test/wheel_test.py "$evidence"/python/*.whl
+pnpm build:packages
+mkdir "$evidence/npm"
+for p in contracts sdk conformance; do
+  (cd "packages/$p" && pnpm pack --pack-destination "$evidence/npm")
+done
+bash ../.github/scripts/consumer-smoke.sh "$evidence/npm" packages/conformance/test/fixtures
+(cd "$evidence" && sha256sum workers.cdx.json python/*.whl npm/*.tgz > SHA256SUMS)
+```
+
+The two package managers can contact the configured registries. Use the [trusted wheelhouse option](../../integrations/mcp/python/README.md#install-and-verify) for Python and a prepared package cache for offline runs. The smoke check uses an empty temporary project and installs the three packages together. The commands do not register a client, deploy or publish packages.
+
+After approval, verify the inventory against the approved digest on the intended release machine. `APPROVED_MCP_SBOM` must include `sha256:` and exactly 64 lowercase hexadecimal digits. Use an independently authenticated release record.
+
+```sh
+: "${APPROVED_MCP_SBOM:?Supply the independently approved Worker inventory digest}"
+comparison="$(mktemp -d)"
+pnpm mcp:workerd --expect-sbom "$APPROVED_MCP_SBOM" --sbom "$comparison/tested.cdx.json"
+```
+
+The functional test runs on the dry-run Worker files before the report is written. An output file must be new. The command stops on an unaccounted module, changed measurements or a mismatched digest. The performance commands are separate. CI retains its Worker inventory for seven days. Copy the reviewed file and hashes into controlled release storage before that window closes. Never retain the raw metafiles, maps, temporary credentials or test databases as release attachments.
+
+The [inventory](../adr/0147-mcp-build-materials.md) lists local JavaScript, contributing packages and runtime imports. It omits platform services, static assets, the browser and host programs and deployment bindings. A changed environment or different bundle step requires a fresh inventory of that release. Compare published content with approved artifacts using your normal authenticated deployment process. Record the deployed version IDs, configuration evidence and rollback target separately. A matching hash alone establishes neither origin nor production readiness.

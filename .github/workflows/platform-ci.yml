@@ -48,7 +48,9 @@ jobs:
       - name: Check product commands on a disposable PostgreSQL primary
         run: pnpm mcp:check:postgres
       - name: Stage a Python ASGI product and check signed reads
-        run: pnpm mcp:check:python
+        run: |
+          pnpm mcp:check:python --out "$RUNNER_TEMP/python-mcp"
+          python3 -I -B integrations/mcp/test/wheel_test.py "$RUNNER_TEMP"/python-mcp/*.whl
       - name: Validate client packages and bounded discovery
         run: |
           pnpm mcp:clients:test
@@ -67,7 +69,14 @@ jobs:
       - name: Exercise both gateway instances and the local product Workers
         env:
           WRANGLER_SEND_METRICS: "false"
-        run: pnpm mcp:workerd
+        run: pnpm mcp:workerd --sbom "$RUNNER_TEMP/mcp-workers.cdx.json"
+      - name: Keep the tested MCP Worker JavaScript inventory
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mcp-workers-sbom
+          path: ${{ runner.temp }}/mcp-workers.cdx.json
+          if-no-files-found: error
+          retention-days: 7
       # Candor's production dependencies: every licence on the allowlist (apps/candor/PROVENANCE.md), and an SBOM.
       - name: Candor licence gate and SBOM
         run: node apps/candor/scripts/licences.ts --sbom "$RUNNER_TEMP/candor-sbom.cdx.json"

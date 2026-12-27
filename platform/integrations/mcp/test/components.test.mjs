@@ -1,0 +1,116 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { confirmMaterials, workerMaterials } from "../../../e2e/workerd/components.mjs";
+
+function fixture(t) {
+  const dir = mkdtempSync(join(tmpdir(), "mcp-components-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const platform = join(dir, "platform");
+  const bundles = join(dir, "local-only");
+  const put = (folder, file, data) => {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, file), typeof data === "string" ? data : JSON.stringify(data));
+  };
+  const apps = ["notes", "tasks"];
+  put(platform, "pnpm-lock.yaml", "example lockfile\n");
+  const library = "node_modules/.pnpm/demo/node_modules/@sample/library";
+  const pkg = { name: "@sample/library", version: "2.0.0", license: "MIT" };
+  put(join(platform, library), "package.json", pkg);
+  put(join(platform, library, "dist"), "package.json", { type: "module" });
+  for (const f of ["first.js", "second.js"]) put(join(platform, library, "dist"), f, "export default 1");
+  const meta = {};
+  for (const app of apps) {
+    put(join(platform, "apps", app), "package.json", { name: "@admetos/" + app, version: "0.1.0" });
+    put(join(platform, "apps", app, "src"), "index.ts", "export default 2");
+    put(join(bundles, app), "index.js", "x".repeat(100));
+    put(join(bundles, app), "index.js.map", "no-map-in-report");
+    const inputs = {
+      "src/index.ts": { bytesInOutput: 47 },
+      ["../../" + library + "/dist/first.js"]: { bytesInOutput: 20 },
+      ["../../" + library + "/dist/second.js"]: { bytesInOutput: 22 },
+      "unused-module-from-build.ts": { bytesInOutput: 0 },
+    };
+    meta[app] = { entryPoint: "src/index.ts", inputs, imports: [{ path: "node:crypto", external: true }], bytes: 100 };
+  }
+  const measure = () => {
+    for (const app of apps) put(bundles, app + ".json", {
+      outputs: { [join(bundles, app, "index.js")]: meta[app] },
+    });
+    return workerMaterials({ platform, apps, bundles, compiler: "4.171.0" });
+  };
+  return { measure, meta, platform, apps, bundles, put, dir, pkg, library };
+}
+
+test("Worker inventory is independent of paths and record order and counts only code in the output", t => {
+  const a = fixture(t);
+  const b = fixture(t);
+  b.apps.reverse();
+  b.meta.notes.inputs = Object.fromEntries(Object.entries(b.meta.notes.inputs).reverse());
+  const report = a.measure();
+  assert.deepEqual(report, b.measure());
+  assert.equal(report.id, "sha256:" + createHash("sha256").update(report.json).digest("hex"));
+  assert.deepEqual([report.workers, report.libraries], [2, 3]);
+  assert.ok(!report.json.includes(a.dir));
+  assert.doesNotMatch(report.json, /unused-module|no-map-in-report|node_modules|local-only/);
+  const bom = JSON.parse(report.json);
+  assert.equal(bom.bomFormat, "CycloneDX");
+  assert.equal(bom.specVersion, "1.6");
+  const notes = bom.components.find(c => c.name === "notes/index.js");
+  assert.deepEqual(notes.hashes, [{ alg: "SHA-256", content: createHash("sha256").update("x".repeat(100)).digest("hex") }]);
+  assert.deepEqual(notes.properties.map(p => p.value), ["100", "89", "node:crypto"]);
+  const pkg = bom.components.find(c => c.name === "@sample/library");
+  assert.deepEqual(pkg.licenses, [{ license: { id: "MIT" } }]);
+  assert.deepEqual(pkg.properties.map(p => p.value), ["installed", "42", "42"]);
+  assert.deepEqual(pkg.evidence.occurrences.map(o => o.location), ["notes/index.js", "tasks/index.js"]);
+  const refs = new Set([bom.metadata.component["bom-ref"], ...bom.components.map(c => c["bom-ref"])]);
+  assert.equal(refs.size, 6);
+  for (const edge of bom.dependencies) {
+    assert.ok(refs.has(edge.ref));
+    for (const ref of edge.dependsOn) assert.ok(refs.has(ref));
+  }
+  assert.deepEqual(bom.dependencies[1].dependsOn, ["pkg:npm/%40admetos/notes@0.1.0", "pkg:npm/%40sample/library@2.0.0"]);
+});
+
+test("same-size changes, different inputs and a wrong release pin cannot produce a verified report", t => {
+  const f = fixture(t);
+  const first = f.measure();
+  const out = join(f.dir, "report.cdx.json");
+  f.put(join(f.bundles, "tasks"), "index.js", "y".repeat(100));
+  const second = f.measure();
+  assert.notEqual(first.id, second.id);
+  assert.throws(() => confirmMaterials(first, second, { out }), /changed/);
+  assert.throws(() => confirmMaterials(second, second, { out, expected: first.id }), /expected release/);
+  confirmMaterials(second, f.measure(), { out, expected: second.id });
+  assert.equal(readFileSync(out, "utf8"), second.json);
+  assert.throws(() => confirmMaterials(second, second, { out }), { code: "EEXIST" });
+  f.put(f.platform, "pnpm-lock.yaml", "new lock\n");
+  assert.notEqual(second.id, f.measure().id);
+  f.put(join(f.platform, f.library), "package.json", { ...f.pkg, version: "2.1.0" });
+  assert.match(f.measure().json, /library@2\.1\.0/);
+});
+
+test("unknown contributors, unmatched outputs and new runtime imports require review", t => {
+  const f = fixture(t);
+  const row = f.meta.notes;
+  row.bytes = 99;
+  assert.throws(f.measure, /size or entry/);
+  row.bytes = 100;
+  row.imports.push({ path: "external-package", external: true });
+  assert.throws(f.measure, /runtime import/);
+  row.imports.pop();
+  row.inputs["src/index.ts"].bytesInOutput = -1;
+  assert.throws(f.measure, /contribution/);
+  row.inputs["src/index.ts"].bytesInOutput = 99;
+  assert.throws(f.measure, /attribution/);
+  row.inputs["src/index.ts"].bytesInOutput = 47;
+  f.put(f.dir, "another.js", "fixture");
+  row.inputs[join(f.dir, "another.js")] = { bytesInOutput: 1 };
+  assert.throws(f.measure, /outside/);
+  delete row.inputs[join(f.dir, "another.js")];
+  f.put(join(f.bundles, "notes"), "module.wasm", "other");
+  assert.throws(f.measure, /output type/);
+});
