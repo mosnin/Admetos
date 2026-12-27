@@ -2088,6 +2088,9 @@
         ],
         "@admetos/conformance/review": [
           "AppContract",
+          "CatalogEntryReview",
+          "CatalogReview",
+          "CatalogSource",
           "ContractChange",
           "ContractReview",
           "Inclusion",
@@ -2095,7 +2098,8 @@
           "captureAppContract",
           "compareAppContracts",
           "formatAppContract",
-          "readAppContract"
+          "readAppContract",
+          "reviewCatalog"
         ],
         "@admetos/conformance/stdio": [
           "LocalAgentHost",
@@ -2109,8 +2113,9 @@
         "admetos-create": "./dist/create.js"
       },
       "declarations": {
+        "adoption.d.ts": "23344d09e0e6e97c57c12bef94e11c24f91638690bf5338382b65b22dc5aad31",
         "bus.d.ts": "30e64540d209f7d0ab4723a85fc83443ecacc4bae65d8674025764d5612a7a7b",
-        "check.d.ts": "8fa293f589b30c97089d1d4776bba2c3cf31254edb4617feac844dde91d4c857",
+        "check.d.ts": "622b38307394e6d85f37191360582a20ac6a2bb2d753b2f72d981ff25ff5d99c",
         "cli.d.ts": "43e818adf60173644896298637f47b01d5819b17eda46eaa32d0c7d64724d012",
         "clients.d.ts": "b90b197d2c51589903fbeb1c80d8d6fb6a2a1587591ad26934b2cdd71cfa7e53",
         "connections.d.ts": "d3b7ff32bd5747f5d47e1965d2b0ec92a1ab4243c9f4d8654f9f636c60e8e5a7",
@@ -2123,8 +2128,8 @@
         "outbound.d.ts": "919fcb1cd32b669e4e5657dc6e502354b8cd63fb4657833af3dd6bcb0111346e",
         "policy.d.ts": "63e8a8b3e68eb4eb092c621f834556abf520e3458379d6533c742ab70fb30600",
         "ratelimit.d.ts": "83e83d1ffbc0b209d05ae8718531773f241016b4646249945db07a92fae27797",
-        "review.d.ts": "13fa37c0f1e506187fdec3dc361f7245932a168b21c41df3b8a8387e3f8a805b",
-        "run.d.ts": "01cc647c0f5f0c62a1f63cf6d004e4f7211bc7860df006c35a6267c55a794c9f",
+        "review.d.ts": "5da84f50e6c30595e052e859cad7889b2bd79ddef43c963cbfd4b7aec861cc2f",
+        "run.d.ts": "08e1d1042f53f2af511026c929b077eca4bffcff6d7a36c0c2004e39016a898d",
         "shape-inclusion.d.ts": "4d9075d5ff91fef65fc5621a4404b249df0eb7a39dd834982651244f4d6fd668",
         "stdio.d.ts": "77a4f62438cc796b8f148565e4e55935696a070f5dd2037ab808483ba86f7786",
         "web.d.ts": "7628c52f79b4b4e4df718b5bcfe8af6de6fb882cbbbfaa8b42088f47a8d1f865"
