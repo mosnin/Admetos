@@ -2,7 +2,7 @@ import * as z from "zod";
 import {
   ApprovalHandle, CatalogSelection, CatalogObservation, CLIENT_TOOL_NAME, ETAG_META, MCP_CATALOG_META, MCP_TOOL_ERROR_META, IDEMPOTENCY_META, INDETERMINATE_META,
   IndeterminateCall, JOURNAL_META, JournalId, MANDATE_META, MCP_ORIGIN, MCP_PROTOCOL_VERSIONS,
-  MandateId, OperationKey, PENDING_APPROVAL_META, PendingApproval, PolicyReason, Sha256Ref, Slug,
+  MandateId, OperationKey, RecordHold, PENDING_APPROVAL_META, PendingApproval, PolicyReason, Sha256Ref, Slug,
   TaintLabel, TraceId, UNTRUSTED_INPUT_META, UNTRUSTED_OUTPUT_META,
   argumentsHash, canonicalJson, federatedToolName, mcpAddress, strongEtag, toolErrorDetails,
 } from "@admetos/contracts";
@@ -177,6 +177,8 @@ export interface Gateway {
   invoke(name: string, input: Message, options?: InvokeOptions & { catalogSelection?: CatalogSelection }): Promise<ToolOutcome>;
   /** Observe without running. Uses the configured origin, never a URL from tool output. */
   approval(id: string, options?: CallOptions): Promise<ApprovalStatus>;
+  /** Explicit read of a held record write. Never falls back to retained app content. */
+  recordHold?(id: string, options?: CallOptions): Promise<RecordHold>;
   /** May run a previously approved call. Only do this on explicit intent. */
   resume(id: string, options?: CallOptions): Promise<ToolOutcome | { kind: "approval"; state: ApprovalState }>;
 }
@@ -327,6 +329,14 @@ export async function connectGateway(options: GatewayOptions, init: CallOptions 
       if (!state.success) return { kind: "result_withheld" };
       if (state.data.id !== handle) invalid();
       return { kind: "approval", state: state.data };
+    },
+    async recordHold(id, call = {}) {
+      const handle = checked(ApprovalHandle, id);
+      const state = read(RecordHold, await requestJson(opts, {
+        ...common(call), url: base + "/approvals/" + handle + "/record", operation: "approval",
+      }));
+      if (state.id !== handle) invalid();
+      return state;
     },
     async resume(id, call = {}) {
       return send("admetos_approval", { id: checked(ApprovalHandle, id) }, common(call));

@@ -1,5 +1,6 @@
-import { openAgentTurn, openModelTurn, type AgentReview, type AgentTurnOptions } from "@admetos/sdk/agent";
+import { openAgentTurn, openModelTurn, resumeAgentChange, type AgentReview, type AgentTurnOptions } from "@admetos/sdk/agent";
 import type { InputOf } from "@admetos/sdk/app";
+import type { ContinuationReview } from "@admetos/sdk/records";
 import { notes } from "./contract.js";
 
 type Host = Omit<AgentTurnOptions<"get" | "save">, "allow" | "permit" | "maxCalls">;
@@ -46,5 +47,18 @@ export function openNoteModel(host: Host, selected: Selected, review: Review) {
         fixed, accept: ["value"], intent: { expectedVersion: fixed.version, idempotencyKey: fixed.requestId },
       },
     },
+  });
+}
+
+/** Outside the model. Obtain the exact edit again from private host state. */
+export function resumeNoteEdit(
+  host: Omit<Host, "mandate">, authorized: Edit, confirm: (request: ContinuationReview) => boolean,
+) {
+  const input = notes.tools.save.input.parse(authorized);
+  return resumeAgentChange(notes, {
+    ...host, tool: "save", input, idempotencyKey: input.requestId, expectedVersion: input.version,
+    receipt: { tool: "receipt", keyArgument: "requestId" },
+    permit: (request) => request.expected.subject === input.urn && request.expected.version === input.version + 1 &&
+      request.action.tool === "save" && request.operation === input.requestId && confirm(request) === true,
   });
 }

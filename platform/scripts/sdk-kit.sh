@@ -25,11 +25,11 @@ trap 'rm -rf "$bootstrap"' EXIT
   npm install --offline --ignore-scripts --no-fund --no-audit "$dest"/packs/*.tgz "$dest"/packs/vendor/*.tgz
   ./node_modules/.bin/admetos-create "$dest/field-notes" --packs "$dest/packs" --origin https://notes.example.org
 )
-cp docs/sdk/v1/kit.md "$dest/README.md"
+sed 's|(approvals.md)|(architecture/approvals.md)|g' docs/sdk/v1/kit.md > "$dest/README.md"
 cp -R schemas "$dest/schemas"
 cp -R docs/sdk/v1 "$dest/architecture"
 # Preserve cross-references when the versioned guide travels without the repository.
-for page in discovery ranges range-checks shared; do
+for page in discovery ranges range-checks shared approvals; do
   sed 's|(../../../schemas/|(../schemas/|g' "docs/sdk/v1/$page.md" > "$dest/architecture/$page.md"
 done
 sed 's|(../sdk/v1/|(|g' docs/adr/0079-application-sdk.md > "$dest/architecture/decision.md"

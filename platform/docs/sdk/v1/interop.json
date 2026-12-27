@@ -3744,6 +3744,74 @@
       }
     },
     {
+      "name": "status of an exact pending operation",
+      "schema": "record-hold.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "holdVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "binding": "sha256:67059e6d7afa7777c59d95a67ec13d915441a8bedc359c885454c1e0cad5156f",
+        "status": "approved"
+      }
+    },
+    {
+      "name": "app result in a gateway observation",
+      "schema": "record-hold.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "holdVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "binding": "sha256:67059e6d7afa7777c59d95a67ec13d915441a8bedc359c885454c1e0cad5156f",
+        "status": "approved",
+        "result": {
+          "receiptVersion": 1,
+          "id": "rec_01MAT5T7VE8QV15WQYPG4993E1",
+          "orgId": "org_example1",
+          "subject": "urn:admetos:demo:profile:1",
+          "tool": "save",
+          "principal": {
+            "kind": "person",
+            "id": "usr_0000000001"
+          },
+          "argumentsHash": "sha256:f9f15e439fce787381921b842d517a5f402af0361a082b887d0716e5695e3e8c",
+          "requestHash": "sha256:ab18a14f3ca3e9d0c0bfb7162092997c69ff5fa5709c28f1d40c30b2d819ba1d",
+          "version": 1,
+          "committedAt": "2026-12-26T21:58:51.502Z",
+          "eventId": "01MAT5T7VEHT24QBJ3PMNSR7B5"
+        }
+      }
+    },
+    {
+      "name": "status cannot prove a commit",
+      "schema": "record-hold.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "holdVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "binding": "sha256:67059e6d7afa7777c59d95a67ec13d915441a8bedc359c885454c1e0cad5156f",
+        "status": "committed"
+      }
+    },
+    {
+      "name": "unbound hold",
+      "schema": "record-hold.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "holdVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "binding": "unknown",
+        "status": "approved"
+      }
+    },
+    {
       "name": "prepared record position",
       "schema": "prepared-operation-key.v1.schema.json",
       "structural": true,
@@ -3943,6 +4011,25 @@
       },
       "canonical": "{\"appId\":\"demo\",\"protocol\":\"admetos.mcp.catalog.v1\",\"tools\":[{\"_meta\":{\"com.admetos/scopes\":[\"context:read\"]},\"description\":\"Read • 東京\",\"inputSchema\":{\"type\":\"object\"},\"name\":\"read\"},{\"annotations\":{\"readOnlyHint\":false},\"inputSchema\":{\"type\":\"object\"},\"name\":\"save\"}]}",
       "digest": "sha256:14888282e35a0c0f17dff42b6a115e1d9d3db82d9ed1cb65a454303c7977ea2b"
+    },
+    {
+      "name": "held record binding",
+      "value": {
+        "protocol": "admetos.record.hold.v1",
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "orgId": "org_example1",
+        "subject": "urn:admetos:demo:profile:1",
+        "principal": {
+          "kind": "person",
+          "id": "usr_0000000001"
+        },
+        "tool": "save",
+        "argumentsHash": "sha256:f9f15e439fce787381921b842d517a5f402af0361a082b887d0716e5695e3e8c",
+        "idempotencyKey": "original"
+      },
+      "canonical": "{\"argumentsHash\":\"sha256:f9f15e439fce787381921b842d517a5f402af0361a082b887d0716e5695e3e8c\",\"expiresAt\":\"2026-12-27T21:00:00.000Z\",\"id\":\"apr_aaaaaaaaaaaaaaaaaaaaaaaaaa\",\"idempotencyKey\":\"original\",\"orgId\":\"org_example1\",\"principal\":{\"id\":\"usr_0000000001\",\"kind\":\"person\"},\"protocol\":\"admetos.record.hold.v1\",\"subject\":\"urn:admetos:demo:profile:1\",\"tool\":\"save\"}",
+      "digest": "sha256:67059e6d7afa7777c59d95a67ec13d915441a8bedc359c885454c1e0cad5156f"
     },
     {
       "name": "prepared position",

@@ -145,7 +145,7 @@ A host may supply `brief` to `openModelTurn`. Preselect the exact source name, e
 | SDK outcome | Meaning and next action |
 |---|---|
 | `result` | Matched JSON-RPC id, usable result and, for typed calls, valid output. For a write compare the receipt with the saved expectation. |
-| `pending_approval` | Nothing ran yet. The tool and argument digest must match. An approval handle is optional. Use `approval(id)` to observe. Only an explicit authorized decision may invoke `resume(id)`. |
+| `pending_approval` | Nothing ran yet. The tool and argument digest must match. An approval handle is optional. Use `approval(id)` to observe. Only an explicit authorized decision may invoke `resume(id)`. For a record write see [the status-only path and caller claim](approvals.md). |
 | `refused` | A recognized refusal response. Check denial reasons, policy, permissions or rate limit. A new policy or business decision belongs to the caller. |
 | `indeterminate` | Delivery or reply may have failed after a commit. Record the trace and read the original operation's receipt. Never immediately resubmit. |
 | `tool_error` | The service reported a tool failure. Treat content as untrusted. Reconcile effects if their absence is uncertain. |
@@ -236,7 +236,7 @@ Use SHA-256 of the UTF-8 encoding of the platform's `canonicalJson` with lowerca
 
 The reproducible sample is in [the interrupted writer report](evidence/owners-linux-x64.json). `scripts/receipt-vectors.py` verifies the request digest independently for that fixture. For another runtime add test vectors covering all numeric and Unicode shapes used by that app.
 
-`commitLog(app, { client, store, orgId, principal })` is a caller-side option for receipt-producing tools. A single transaction reserves the attempt **before dispatch**. `submit` returns `attempted` with a gateway outcome, `observe` for the original intention, `conflict` if the key would describe different work, or `discrepancy` for inconsistent success evidence. `lookup` reconstructs the expected operation after a restart. The log stores the exact scope and key, expected digests and version, a possible untrusted label and approval handle. It stores no token, argument payload or tool result. Its identifiers and digests remain private.
+`commitLog(app, { client, store, orgId, principal })` is a caller-side option for receipt-producing tools. A single transaction reserves the attempt **before dispatch**. `submit` returns `attempted` with a gateway outcome, `observe` for the original intention, `conflict` if the key would describe different work, or `discrepancy` for inconsistent success evidence. `lookup` reconstructs the expected operation after a restart. The log stores the exact scope and key, expected digests and version and a possible untrusted label. A newly held change records its handle, expiry, original input label if any and an optional continuation claim in the [version 2 row](versions.md). `inspect` reads a bound hold and `resume` requires a separate trusted host decision. It stores no token, argument payload or tool result. Its identifiers and digests remain private.
 
 A crash between reserve and send can leave a permanently unresolved intention. The log chooses one possible dispatch over automatic progress. A fresh authorization and explicit new business decision are required before superseding such work. There is no global exactly-once execution claim.
 

@@ -27,7 +27,7 @@ The test prints `One saved note, one receipt and one event.` The local issuer su
 
 To [try the app interactively](local.md), run `npm run dev`. Use `/schema get` and try the example read. Start again with `npm run dev -- --edit` for a writable test workspace. An MCP host can launch `node dev.mjs --stdio` after the build.
 
-Run `npm run demo:agent` to block an unreviewed edit and a late model reply, lose a successful save response and reconcile after reopening a private SQLite file. The script uses the SDK client, host, service and record store with a local gateway fixture. It needs no external model or credential.
+Run `npm run demo:agent` to block an unreviewed edit and a late model reply, lose a successful save response and reconcile after reopening a private SQLite file. The second edit waits for a simulated workspace decision. A separate host can [continue the held change](approvals.md) with a fresh review. The script uses the SDK client, host, service and record store with a local gateway fixture. It needs no external model or credential.
 
 Run `npm run test:owners` to exercise five notes on one physical writer, subdivide it, reopen the files and verify original receipts and events. [Physical owners](owners.md) covers the file and recovery requirements. Try `npm run test:ranges` to divide two records at one home, recover the original person and agent receipts and route a new note. [Split a busy home](ranges.md) walks through the planning and admission APIs.
 

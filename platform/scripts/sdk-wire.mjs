@@ -221,6 +221,18 @@ const request = {
   version: owner.expectedVersion + 1, ifMatch: null,
 };
 assert.equal(await argumentsHash(request), requestHash);
+const hold = { id: "apr_" + "a".repeat(26), expiresAt: "2026-12-27T21:00:00.000Z" };
+const heldRequest = {
+  ...hold, orgId, subject: receipt.subject, principal: receipt.principal, tool: receipt.tool,
+  argumentsHash: receipt.argumentsHash, idempotencyKey: owner.operation,
+};
+const binding = await contracts.recordHoldBinding(heldRequest);
+assert.equal(binding, await argumentsHash({ protocol: "admetos.record.hold.v1", ...heldRequest }));
+const approved = { holdVersion: 1, ...hold, binding, status: "approved" };
+add("record-hold.v1", contracts.RecordHold, "status of an exact pending operation", approved);
+add("record-hold.v1", contracts.RecordHold, "app result in a gateway observation", { ...approved, result: receipt }, false);
+add("record-hold.v1", contracts.RecordHold, "status cannot prove a commit", { ...approved, status: "committed" }, false);
+add("record-hold.v1", contracts.RecordHold, "unbound hold", { ...approved, binding: "unknown" }, false);
 const position = {
   orgId, subject: receipt.subject, principal: receipt.principal, grant,
   expectedVersion: 42, nonce: "d8e90c9da01c429ebacfadd5910ab528",
@@ -252,6 +264,7 @@ for (const [name, value] of [
   ["argument snapshot", owner.requested],
   ["record request", request],
   ["catalog page", page],
+  ["held record binding", { protocol: "admetos.record.hold.v1", ...heldRequest }],
   ["prepared position", { protocol: "admetos.record.position.v1", ...position }],
   ["fleet binding", { protocol: "admetos.fleet.window.v1", window: fleet }],
   ["private principal query", query],

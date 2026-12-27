@@ -1,6 +1,6 @@
 # 0079 Application SDK, ordered records and stable placement
 
-**Proposed on 26 December 2026.** Amended 27 December. Design [v1.2](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
+**Proposed on 26 December 2026.** Amended 27 December. Design [v1.3](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
 
 ## Context
 
@@ -32,6 +32,8 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 
 20. **Share a complete view deliberately.** Keep version-only events by default. A [view publisher](../sdk/v1/shared.md) explicitly selects safe fields, an audience and the complete outgoing relationships. Commit the permanent subject revision with the product change. At the bus apply the newest revision atomically with the log insert. A viewer's Graph permissions and the audience for event delivery are separate decisions.
 21. **Use the Graph as labelled context.** Resolve identity only among visible names and bound each seed independently. Preserve the requested URN and refusal semantics across cuts. Pin model context, its source and the write target at the host. A display identity cannot route a change. Keep [query and transfer checks](../sdk/v1/graph-checks.md) alongside the record placement measurements.
+
+22. **Observe approvals separately from results.** Use the [record hold view](../sdk/v1/approvals.md), an independent receipt read, a fresh host decision and a durable reservation. Keep the original expiry. A gateway result can look like a decision. It cannot establish current approval, and even an approval cannot satisfy the SDK application's own local floor.
 
 ## Alternatives considered
 

@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Geometry](geometry.md) · [Version policy](versions.md)
 
-**Decision for v1.2** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
+**Decision for v1.3** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
 
 ## Minimum deployment
 
@@ -45,6 +45,12 @@ The SQLite implementation stores rows in `admetos_sdk_v1` with a partial index o
 4. Enable page checks on one reviewed workflow. Monitor call limits, setup duration, descriptor mismatches, unsupported peers and incomplete lists. The gateway can reuse a downstream list for 30 seconds. A full inventory still returns all visible products and makes no snapshot guarantee across chunks.
 
 To roll back, pause workflows requiring the extension before removing gateway support. Keep checks in place when they guard an operation. An intentional switch to individual descriptions requires review of mixed releases. Returning to an older Accounts reader can hide later installations again. The added index can stay during a code rollback.
+
+### Run a held edit
+
+Deploy the gateway's [status endpoint](approvals.md) before the host. Drain earlier hosts sharing a caller store. Keep the ability to read version 2 rows when rolling back. Use one durable log for a workflow and preserve erasure and backup coverage. Confirm that every gateway instance routes `/<slug>/approvals/<handle>/record` without dropping the suffix. Disable shared caching and avoid recording handles or operation keys in request logs.
+
+Track counts by reason, age of outstanding holds, time between approval and host review, refused attempts, indeterminate outcomes and time to receipt confirmation. Keep identities and arguments out of metric labels. If a write stays uncertain, stop automated execution, retain the caller log, read the authenticated receipt and reconcile the exact decision with the gateway and app operators. A rollback does not release a reservation. An operator must resolve missing evidence, withdrawn permission, partial restoration or a missing caller store before starting any replacement workflow.
 
 ### Roll out the shared Graph
 

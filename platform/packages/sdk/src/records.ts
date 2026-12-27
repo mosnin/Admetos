@@ -21,6 +21,7 @@ export { RecordReceipt, OperationKey, GrantRevision, PreparedOperationKey };
 export type { PublishView };
 export { RECORD_VIEW_SCHEMA, type RecordProjection } from "@admetos/contracts";
 export { retireReceipts, type RetirementOptions } from "./retirement.js";
+export type { HoldInspection, ContinuationReview, ContinueOptions, Continuation, ReceiptReader } from "./continuations.js";
 export { commitLog, type Attempt, type Submission, type SubmitOptions, type CommitLogOptions } from "./attempts.js";
 export { expectCommit, compareReceipt, type ExpectedCommit, type ReceiptComparison, type CommitScope } from "./receipts.js";
 

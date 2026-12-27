@@ -1,7 +1,7 @@
 // Use the very same emitted module that ships to consumers.
 import { readFileSync, writeFileSync } from "node:fs";
 import { z } from "zod";
-import { AppContract, AppManifest, CatalogObservation, CatalogSelection, CellLayout, EventEnvelope, FleetWindow, InstallationSnapshot, LayoutEntry, OwnerBinding, OwnerSplit, RangeBinding, RangePartition, RangeSplit, PrincipalQuery, PrincipalDecision, RecordReceipt, RecordView, WorkloadWindow, WorkloadReport, PreparedOperationKey } from "../dist/index.js";
+import { AppContract, AppManifest, CatalogObservation, CatalogSelection, CellLayout, EventEnvelope, FleetWindow, InstallationSnapshot, LayoutEntry, OwnerBinding, OwnerSplit, RangeBinding, RangePartition, RangeSplit, PrincipalQuery, PrincipalDecision, RecordHold, RecordReceipt, RecordView, WorkloadWindow, WorkloadReport, PreparedOperationKey } from "../dist/index.js";
 
 const out = new URL("../../../schemas/", import.meta.url);
 const check = process.argv.includes("--check");
@@ -17,6 +17,7 @@ for (const [name, schema] of Object.entries({
   "workload-window.v1.schema.json": WorkloadWindow,
   "workload-report.v1.schema.json": WorkloadReport,
   "record-receipt.v1.schema.json": RecordReceipt,
+  "record-hold.v1.schema.json": RecordHold,
   "record-view.v1.schema.json": RecordView,
   "prepared-operation-key.v1.schema.json": PreparedOperationKey,
   "owner-binding.v1.schema.json": OwnerBinding,

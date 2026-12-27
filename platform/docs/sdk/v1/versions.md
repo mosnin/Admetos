@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Evidence](verification.md) · [Research](research.md)
 
-**Architecture 1.2 · SDK 0.9.0 preview · 27 December 2026**
+**Architecture 1.3 · SDK 0.9.0 preview · 27 December 2026**
 
 Status is proposed for internal development and pilot review. No package release, listing or change in production authority is implied. The three packages move together. The wire and storage rules have their own lifetimes.
 
@@ -10,9 +10,10 @@ Status is proposed for internal development and pilot review. No package release
 
 | Surface | Current identity | Compatibility obligation |
 |---|---|---|
-| This decision record | `docs/sdk/v1/`, revision 1.2 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
+| This decision record | `docs/sdk/v1/`, revision 1.3 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
 | JavaScript packages | `@admetos/contracts`, `@admetos/sdk`, `@admetos/conformance` 0.9.0 | Pin the same release and run a packed consumer. Review the [entry points and declarations](api.json), CLI, defaults and observable behavior. |
 | Platform protocols | Manifest v1, Accounts, shared model, negotiated MCP versions, application events | Their owning specifications govern compatibility. The SDK cannot upgrade an issuer, change policy or add permission by itself. |
+| [Held edits](approvals.md) | `holdVersion: 1`, `admetos.record.hold.v1`, caller `attemptVersion` 1 or 2 | Never substitute retained tool output for a decision, weaken an expiry or reset an uncertain claim. |
 | [Record views](shared.md) | `viewVersion: 1` and `record-view.v1.schema.json` | Require a matching event envelope, owner, subject, event id, permanent revision and complete link set. Keep the adoption position through reinstall, backup, split and delete. |
 | Workspace Graph | Existing core tools, optional `view=brief` and `view=related` on the Events read endpoints | Accept regular responses throughout rollout. Require agreement on root aliases, visible identity, source labels, cursor direction and wire budgets. |
 | [Workspace discovery](discovery.md) | `catalogVersion: 1`, `com.admetos/catalog` | Preserve strict request echo, one-page membership and digest inputs. Keep the original MCP discovery tools usable without this extension. |
@@ -38,6 +39,15 @@ Status is proposed for internal development and pilot review. No package release
 | Fixtures and results | [Interop cases](interop.json), [evidence](evidence/summary.json) and [test protocol](experiments.md) | Preserve negative examples, original workloads and raw observations. Record an amended experiment before changing its success conditions. |
 
 Independent versions prevent an application deploy from quietly changing the address of a receipt or treating a stale grant as current.
+
+## From architecture 1.2 to 1.3
+
+The 1.2 checkpoint is `199d6a6` on the primary development line. Revision 1.3 adds [explicit continuation after a hold](approvals.md). The gateway's existing core tools and MCP profiles are unchanged. Neither a new granting authority nor a schema migration at the record owner is needed.
+
+1. Roll out the optional status endpoint to every gateway instance, including proxy and access rules. A missing route stops inspection. Never downgrade to the generic result endpoint. Keep the existing waitpoint store, Govern integration and policy enforcement.
+2. Upgrade all processes sharing a caller store together. Version 1 remains the default row for attempted changes. A new hold with a handle writes version 2 to the same key, retaining the original expiry and optional proposal label. Version 2 can add the irreversible local `claimed` marker. The erasure index is unchanged. The older preview's strict parser rejects these rows.
+3. A version 1 hold from an earlier preview has no original expiry. Inspect it or reconcile its receipt with current authorization. The SDK blocks continuation as `legacy`. Never manufacture a version 2 row from the current gateway view.
+4. For rollback, disable new reviews, keep a dual-version reader and leave claimed rows intact. Preserve receipt lookup until the product's recovery and retention policies permit retirement. Maintain permission checks and observation after reinstallation. Never restore a pre-claim database as a current caller log.
 
 ## From architecture 1.1 to 1.2
 
@@ -232,6 +242,15 @@ Commit references follow the development line based on `7b600ce`. A port may hav
 | `81f1b90`, `9b31f64`, `75b6085`, `d48b1fa` | Measure unrelated histories and repeated identity work. Filter before traversal and compare visible distances exhaustively on four names. |
 | `bdbaa7e`, `af09ece`, `a47c233`, `3f3dd4a` | Count streamed bytes, offer a smaller response for briefs and account for removed items once. Retain redacted transport diagnostics. |
 | `4225cae`, `74f3318`, `1c20482` | Measure late pages and switch to pair seeks, retaining the full response for ordinary readers. |
+
+### Revision 1.3
+
+| Checkpoint | Change and reason |
+|---|---|
+| `6d82c89`, `7d74476` | Define a status-only observation with a request binding. Retained app content can have the shape of a decision. |
+| `b8dc216`, `d01d74f` | Read the authenticated receipt before review, then claim the continuation in the caller log. Reverify the original agent on every request. |
+| `0d51bcf` | Compare a successful continuation, lost reply, policy refusal and local floor under both MCP profiles. |
+| `7db95c0` | Detect a changed deadline, retain the original proposal label alongside later provenance and block execution of an unversioned expiry. |
 
 ## Graduation criteria
 
