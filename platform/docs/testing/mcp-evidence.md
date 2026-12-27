@@ -854,3 +854,33 @@ The graph has 11 JavaScript files and 39 contributing packages, 14 from the work
 Both reports passed local Draft 7 validation against the [CycloneDX schema](https://cyclonedx.org/schema/bom-1.6.schema.json) (`1ebcb88a2c845ecb6ff7bee7aeabdff9422cb0347f3d6875b241bd444b7e098f`), [SPDX dependency](https://cyclonedx.org/schema/spdx.schema.json) (`33863a360fc4d348e183d89c1ca7aa0877f481e7eb55be2d4102a30386188a10`) and [signature schema](https://cyclonedx.org/schema/jsf-0.82.schema.json) (`2faf5eb3651f2ae5f46091a131770d8d847bbd121139d19c85fc7051bfa58c46`). This was an independent schema check. [The repository tests](../../integrations/mcp/test/components.test.mjs) use local fixtures to check attribution, physical paths, output coverage, ordering, file digest changes, lock changes and write protection without loading a remote schema.
 
 Flit Core 3.12.0 generated the same 21,454-byte wheel on CPython 3.11.18, 3.12.14 and 3.13.5 using `SOURCE_DATE_EPOCH=1451606400`. The Python runner also repeated its build from a separate minimal directory on 3.12.14. Each interpreter passed 14 installed Python tests and the TypeScript test with 64 shared vectors and two signed reads. The [release verifier tests](../../integrations/mcp/test/wheel_test.py) rejected 13 independently altered copies on each version. These local measurements share a machine and dependency cache. They establish repeatability for these inputs. They do not establish the identity of a publisher, byte stability on other systems or the state of any hosted service.
+
+## Fixed sample verification
+
+Local release checks on 27 December 2026. See [trial design and proof](../adr/0148-mcp-fixed-sample.md) and [the operating procedure](../runbooks/mcp-health.md#plan-a-fixed-trial). These checks concern the decisions of the planner. They do not assert that any of the load tests used independent Bernoulli requests.
+
+```sh
+node --test integrations/mcp/test/health.test.mjs integrations/mcp/test/sample.test.mjs
+python3 -I -B integrations/mcp/test/sample_grid.py
+```
+
+[The reference grid](../../integrations/mcp/test/sample_grid.py) measures the JavaScript planner from standard input. It uses 29 thresholds, 6 failure allowances, 7 risk choices and 4 comparison counts. An additional 1,000 seeded integer tuples exercise other inputs, including three comparisons. For each feasible case the reference checks the reported minimum and its predecessor. It checks infeasible cases at 1,000,000 observations.
+
+| Comparison | Result |
+| --- | ---: |
+| Planned input tuples | 5,872 |
+| Feasible minimum counts | 4,835 |
+| Beyond the record limit | 1,037 |
+| Probabilities compared | 10,707 |
+| Exact rational comparisons through 1,000 trials | 5,888 |
+| Larger comparisons with 90-digit arithmetic | 4,819 |
+| Exact ties on the risk boundary | 12 |
+| Unresolved intervals or disagreements | 0 |
+
+The compact sorted JSON representation of the ordered inputs and returned minima had SHA-256 `074c74b7c8b40ac073373a8c7099c5e5322f85aa06b4f2225c65d83c75407065`. The Python reference counts sequences with enough **good** outcomes for the small cases. For larger counts it sums the direct binomial terms and refuses a numerical conclusion within `10⁻⁶⁰` of a boundary. Repeat the grid and review the individual changed decisions before replacing a digest.
+
+Two independent local calculations supplemented the public reference. Pro's exact Bernoulli upper tail counted at least `n−k` good observations for all 5,888 comparisons in its supported range. A separate GNU MP rational implementation checked **all 10,707** boundaries exactly. With the failure rate reduced to `a/b`, it computed the rational sum of `C(n,i) × (a/(b−a))^i` for `i = 0…k`, multiplied by `((b−a)/b)^n`, then compared integers by cross multiplication. It matched every decision including all 12 equalities. Neither Pro nor GNU MP is a runtime dependency.
+
+With a 1,000 ppm ceiling, a 50,000 ppm risk and one rate, the computed minimum is 2,995 observations with no failures or 4,742 with at most one. With a single rate of 100 ppm, 64 allowed failures and the same risk it is 788,043. The latter requires independent checking of export size limits.
+
+The [file tests](../../integrations/mcp/test/sample.test.mjs) and [browser fixture](../../integrations/mcp/test/console.test.mjs) include a changed approval digest, too few or too many records, excessive bad counts that still meet the empirical rates, missing pages and an infeasible plan. Browser tests in both themes at 390 and 1,440 pixels verified the downloaded plan, the 880-request passing export, the 879-request refusal and clearing the selected targets. Both desktop and CLI reports use the exact target bytes. The file name and raw log are absent from the plan.

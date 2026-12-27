@@ -1,6 +1,6 @@
 # Review gateway health
 
-Use this guide to compare an authorized canary export with an agreed release budget. Continue to follow the [rollout and incident runbook](mcp.md). A passing sample cannot establish end-to-end correctness or authorize expansion.
+Use this guide to compare an authorized canary export with an agreed release budget. Continue to follow the [rollout and incident runbook](mcp.md). A passing sample cannot establish end-to-end correctness or authorize expansion. If a controlled independent trial is appropriate, [size it before measurement](#plan-a-fixed-trial).
 
 ## Prepare a sample
 
@@ -62,3 +62,48 @@ Each rule requires a unique operation, positive integer `minimumRequests` and at
 | `events` and `reasons` | Counts over the entire window, independent of request totals. One request can emit several events. Background delivery may emit one later. Coarse reasons such as `deadline` and `definition_mismatch` are diagnostic hints. Check actual release state and protected audit evidence before acting. |
 
 Rates use [exact integer comparisons](../adr/0103-mcp-telemetry.md#boundaries). A small number of observations can hide rare failures. Require appropriate duration, traffic mix and sample size, including independent runs for data locality, dependency failure and quota pressure. Keep deployment, policy, identity and action confirmation checks separate. For an uncertain write, use the [reconciliation procedure](../adr/0086-mcp-reconciliation.md#interpretation) and avoid resubmission.
+
+## Plan a fixed trial
+
+Use this option for a **single, predeclared population** where independent observations with a stable failure probability can be justified. Most production streams contain bursts and shared failures. Keep the ordinary version 1 report for such traffic. Consult the service owner and a statistician before making a population claim. Do not infer a service-wide reliability guarantee from local test data.
+
+An example operator wants evidence below 1,000 server failures and 2,000 rate-limited requests per million. They will accept at most zero server failures and one HTTP 429 in a trial. The maximum combined chance of falsely clearing any selected rate at or above its boundary is 50,000 per million, or 5%, under the [trial assumptions](../adr/0148-mcp-fixed-sample.md#trial-model). This risk limit is a design choice. It says nothing about the chance of accepting a healthy service. Review power and traffic cost separately.
+
+Save the approved targets before recording a trial. Use ordinary UTF-8 JSON with unescaped protocol labels, unique keys and plain decimal integers. The example is illustrative.
+
+```json
+{
+  "schema": "admetos.mcp.budget/v2",
+  "rules": [
+    { "operation": "all", "minimumRequests": 1, "maxServerFailurePpm": 1000, "maxRateLimitedPpm": 2000 }
+  ],
+  "sample": {
+    "operation": "all",
+    "riskPpm": 50000,
+    "maxBad": { "maxServerFailurePpm": 0, "maxRateLimitedPpm": 1 }
+  }
+}
+```
+
+1. Run the planner before data collection. It reads only the targets. In the offline toolkit choose **Release checks → Check a gateway log → Plan a sample**, open the targets and save the plan. Alternatively use the command below. Record the plan, approved target file, version and fingerprint in the protected change system. Confirm who approved them and when.
+2. Check `feasible`, the selected population, the exact `trials` count and the allowance for each named rate. The example requires **3,688 requests**. The rate-specific minima are 3,688 and 2,784. The larger count applies to both. Do not exceed the file and record limits. Events and unselected requests also occupy space. If a plan is infeasible, stop and review the design before collecting data.
+3. Independently fix the sampling method, workload, mix, region, time limits, missing-data procedure and release criteria. Retries or concurrent actions affected by the same incident can be dependent. Never test by replaying live business actions or by creating production traffic without approval. Never drop, duplicate, shorten or extend an export in response to the measured result.
+4. Collect one complete trial. Reconcile counts with the independent source. Include all errors and related events. Missing records, a broken assumption, a changed build or a different count make the trial unsuitable. Keep the evidence even if it fails. Treat another attempt as a new decision with its own risk review.
+5. Compare the export with the same targets. In the toolkit, keep the plan open, select **Open gateway log**, then **Check planned targets** and save the report. On the CLI supply the approved fingerprint from the independent record. Verify `evaluation.sample` against the original plan and inspect every check.
+
+```sh
+umask 077
+node integrations/mcp/health/cli.mjs --plan targets.json > plan.json
+```
+
+In the measurement step, `APPROVED_BUDGET` must contain `sha256:` and 64 lowercase hexadecimal digits from the controlled approval record. Pinning compares the file bytes, including whitespace. The CLI checks the targets and optional digest before processing log records.
+
+```sh
+: "${APPROVED_BUDGET:?Supply the approved targets digest}"
+node integrations/mcp/health/cli.mjs --input canary.ndjson --budget targets.json \
+  --expect-budget "$APPROVED_BUDGET" > health.json
+```
+
+The planner exits 0 for a count within the mathematical limit, 1 when it cannot certify a supported count and 2 for an invalid request. The evaluator uses the [usual return codes](#read-the-report). A wrong digest is an input error. `record_limit` means the tail still exceeds the allocated risk at one million observations. `precision` means no decision was taken at the available precision. Neither can pass.
+
+Choose one operation with a matching rule and one or more rate targets in `maxBad`. Each must be present in that rule with a ceiling from 1 to 999,999 ppm. Use integer counts from 0 to 64 and `riskPpm` from 1 to 100,000. The planner divides that risk among the selected rates. All request-based targets share a denominator. `maxPartialPagePpm` must be selected alone and counts directory pages. That estimate is conditional on observing a page. Separately check errors that prevent a page from being returned. `minimumRequests` also sets a floor for the planned count, including a page trial. Extra empirical rules can still block acceptance. Latency, event counts and unselected rates receive no statistical claim.

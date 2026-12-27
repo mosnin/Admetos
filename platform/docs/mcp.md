@@ -171,6 +171,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D348–D353](adr/0145-mcp-search-filter.md) | Which comparisons can search skip without changing the rank or pages? | [Ranking tests](../e2e/test/mcp-ranking.test.ts) and [filter trials](testing/mcp-evidence.md#field-comparisons-in-search) |
 | [D354–D360](adr/0146-mcp-practice.md) | How can an agent try discovery before a workspace is provisioned? | [Standalone server](../integrations/mcp/practice/README.md) and [client checks](testing/mcp-evidence.md#offline-discovery-practice) |
 | [D361–D368](adr/0147-mcp-build-materials.md) | How can we identify the exact Worker bundles and reproduce the Python wheel? | [Release checks](runbooks/mcp.md#build-materials) and [measurements](testing/mcp-evidence.md#build-reproduction) |
+| [D369–D376](adr/0148-mcp-fixed-sample.md) | When is an error-rate sample large enough for a release check? | [Fixed trials](runbooks/mcp-health.md#plan-a-fixed-trial) and [independent checks](testing/mcp-evidence.md#fixed-sample-verification) |
 
 ## Limits that affect a rollout
 

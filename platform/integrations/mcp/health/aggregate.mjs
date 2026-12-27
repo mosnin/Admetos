@@ -3,11 +3,12 @@
 import {
   gatewayEvents, gatewayCauses, gatewayOperations, MCP_LOG_SCHEMA, requestFields, requestCounts,
 } from "../../../apps/mcp/src/telemetry.ts";
+import { maxTrials, minimumTrials } from "./sample.mjs";
 
 export const maxMillis = 120_000;
 export const maxBytes = 256 * 1024 * 1024;
 const maxLine = 64 * 1024;
-const maxRecords = 1_000_000;
+const maxRecords = maxTrials;
 const categories = ["all", "unclassified", ...gatewayOperations];
 const causes = new Set(gatewayCauses);
 const eventNames = new Set(gatewayEvents);
@@ -158,21 +159,88 @@ const times = { maxP95Ms: "p95", maxP99Ms: "p99" };
 const limits = [...Object.keys(times), ...Object.keys(rates)];
 const exact = (v, keys) => object(v) && Object.keys(v).every(k => keys.includes(k));
 
-/** Targets must come from an operator. No service-wide SLO is
- * manufactured from the local fixtures. Keep rate comparisons integral. */
-export function checkBudget(report, budget) {
-  const reject = () => { throw Error("Invalid operator budget"); };
-  if (!exact(budget, ["schema", "rules", "maxEvents"]) || budget.schema !== "admetos.mcp.budget/v1" ||
+const reject = () => { throw Error("Invalid operator budget"); };
+
+// Planning and evaluation use the same predeclared targets. Nothing in
+// this step depends on a measured count, rate or other log information.
+function prepare(budget) {
+  const fixed = budget?.schema === "admetos.mcp.budget/v2";
+  if (!exact(budget, ["schema", "rules", "maxEvents", ...(fixed ? ["sample"] : [])]) ||
+      (!fixed && budget.schema !== "admetos.mcp.budget/v1") ||
       !Array.isArray(budget.rules) || !budget.rules.length || budget.rules.length > categories.length ||
       (budget.maxEvents !== undefined && !exact(budget.maxEvents, gatewayEvents))) reject();
   const seen = new Set();
-  const checks = [];
   for (const rule of budget.rules) {
     if (!exact(rule, ["operation", "minimumRequests", ...limits]) || !categories.includes(rule.operation) ||
         seen.has(rule.operation) || !number(rule.minimumRequests, maxRecords) || !rule.minimumRequests ||
         !limits.some(k => rule[k] !== undefined)) reject();
+    seen.add(rule.operation);
+    for (const name of limits) {
+      if (rule[name] !== undefined && !number(rule[name], times[name] ? maxMillis : 1_000_000)) reject();
+    }
+  }
+  for (const ceiling of Object.values(budget.maxEvents ?? {})) {
+    if (!number(ceiling, maxRecords)) reject();
+  }
+  if (!fixed) return undefined;
+  const selection = budget.sample;
+  if (!exact(selection, ["operation", "riskPpm", "maxBad"]) ||
+      !exact(selection.maxBad, Object.keys(rates))) reject();
+  const { operation, riskPpm, maxBad } = selection;
+  const rule = budget.rules.find(r => r.operation === operation);
+  const names = Object.keys(rates).filter(name => Object.hasOwn(maxBad, name));
+  if (!rule || !names.length) reject();
+  const denominator = rates[names[0]][1];
+  const targets = names.map(target => {
+    if (rates[target][1] !== denominator) reject();
+    const ceilingPpm = rule[target];
+    return { target, ceilingPpm, maxBad: maxBad[target],
+      ...minimumTrials(ceilingPpm, maxBad[target], riskPpm, names.length) };
+  });
+  const feasible = targets.every(t => t.minimumTrials !== null);
+  return {
+    schema: "admetos.mcp.sample/v1", model: "fixed_iid_bernoulli", operation, denominator, riskPpm,
+    comparisons: names.length, targets, feasible,
+    trials: feasible ? Math.max(rule.minimumRequests, ...targets.map(t => t.minimumTrials)) : null,
+  };
+}
+
+export function planBudget(budget) {
+  return prepare(budget) ?? reject();
+}
+
+/** Bind a plan and its evaluation to the exact reviewed bytes. The
+ * targets never come from the log stream and the two readers share
+ * parsing, sizing and digest checks. No file name enters the report. */
+export async function openBudget(bytes, expected) {
+  if (!(bytes instanceof Uint8Array) || bytes.length < 2 || bytes.length > 64 * 1024) reject();
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  const budget = JSON.parse(text);
+  const sample = prepare(budget);
+  // v2 has only fixed ASCII keys, protocol identifiers and integers.
+  // Permit pretty-printing, but no ambiguous duplicate keys, escapes,
+  // exponents or values that rounded into an integer during parsing.
+  if (sample && text.replace(/[ \r\n\t]/g, "") !== JSON.stringify(budget)) reject();
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  const id = "sha256:" + Array.from(digest, b => b.toString(16).padStart(2, "0")).join("");
+  if (expected !== undefined && expected !== id) reject();
+  const plan = sample ? { ...sample, budgetId: id } : undefined;
+  return {
+    plan: structuredClone(plan),
+    check: report => evaluate(report, budget, structuredClone(plan)),
+  };
+}
+
+/** Targets must come from an operator. No service-wide SLO is
+ * manufactured from the local fixtures. Keep rate comparisons integral. */
+export function checkBudget(report, budget) {
+  return evaluate(report, budget, prepare(budget));
+}
+
+function evaluate(report, budget, sample) {
+  const checks = [];
+  for (const rule of budget.rules) {
     const operation = rule.operation;
-    seen.add(operation);
     const row = report.operations.find(r => r.operation === operation);
     const count = row?.requests ?? 0;
     checks.push({ operation, target: "minimumRequests", required: rule.minimumRequests, measured: count, ok: count >= rule.minimumRequests });
@@ -180,11 +248,9 @@ export function checkBudget(report, budget) {
       const ceiling = rule[target];
       if (ceiling === undefined) continue;
       if (times[target]) {
-        if (!number(ceiling, maxMillis)) reject();
         const measured = row?.ms[times[target]] ?? null;
         checks.push({ operation, target, ceiling, measured, ok: measured !== null && measured <= ceiling });
       } else {
-        if (!number(ceiling, 1_000_000)) reject();
         const [bad, total] = rates[target];
         const numerator = row?.[bad] ?? 0;
         const denominator = row?.[total] ?? 0;
@@ -194,9 +260,20 @@ export function checkBudget(report, budget) {
     }
   }
   for (const [event, ceiling] of Object.entries(budget.maxEvents ?? {})) {
-    if (!number(ceiling, maxRecords)) reject();
     const measured = report.events[event] ?? 0;
     checks.push({ event, ceiling, measured, ok: measured <= ceiling });
   }
-  return { ok: report.clean && checks.every(c => c.ok), checks };
+  if (sample) {
+    const { operation, denominator, trials } = sample;
+    const row = report.operations.find(r => r.operation === operation);
+    const observed = row?.[denominator] ?? 0;
+    checks.push({ operation, target: "fixedTrials", denominator, planned: trials,
+      measured: observed, ok: sample.feasible && observed === trials });
+    for (const { target, maxBad } of sample.targets) {
+      const measured = row?.[rates[target][0]] ?? 0;
+      checks.push({ operation, target: "fixedBadCount", rate: target, maxBad, measured,
+        ok: sample.feasible && observed > 0 && measured <= maxBad });
+    }
+  }
+  return { ok: report.clean && checks.every(c => c.ok), checks, ...(sample ? { sample } : {}) };
 }

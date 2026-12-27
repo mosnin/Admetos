@@ -11,7 +11,7 @@ import { join } from "node:path";
 import JSZip from "jszip";
 import { build, render, version } from "../build.mjs";
 import { artifact, clients } from "../console/archive.mjs";
-import { collectHealth, checkBudget } from "../health/aggregate.mjs";
+import { collectHealth, checkBudget, openBudget } from "../health/aggregate.mjs";
 import { consoleData, consoleHtml } from "../console/build.mjs";
 
 const config = { base: "https://mcp.admetos.invalid", issuer: "https://accounts.admetos.invalid" };
@@ -122,7 +122,7 @@ test("operator page embeds the real inventory and decisions with a locked-down c
   const data = JSON.parse(/id="source" type="application\/json">([^<]+)<\/script>/.exec(html)[1]);
   assert.deepEqual(data.settings, config);
   assert.equal(new Set(data.tools.map(t => t.name)).size, data.tools.length);
-  assert.ok(data.tools.length >= 125 && data.decisions.length >= 368);
+  assert.ok(data.tools.length >= 125 && data.decisions.length >= 376);
   const choices = data.tools.filter(t => t.readList);
   assert.ok(choices.length && choices.every(t => t.effect === "read" && !t.extra.includes("credential")));
   assert.ok(choices.some(t => t.name === "drive_list_files"));
@@ -311,6 +311,50 @@ async function health(page, view, full) {
   assert.equal(await page.isVisible("#health-result"), false);
   assert.equal(await page.textContent("#health-status"), "");
   assert.equal(await page.locator("#health-group option").count(), 0);
+
+  const sample = {
+    schema: "admetos.mcp.budget/v2",
+    rules: [{ operation: "all", minimumRequests: 880, maxServerFailurePpm: 5000, maxToolErrorPpm: 10000 }],
+    sample: { operation: "all", riskPpm: 50000, maxBad: { maxServerFailurePpm: 0, maxToolErrorPpm: 1 } },
+  };
+  if (full) {
+    await load("#health-plan", targets, "#health-size", "Cannot plan");
+    await load("#health-plan", { ...sample, rules: [{ ...sample.rules[0], maxServerFailurePpm: 1 }] },
+      "#health-size", "No supported");
+    assert.equal(await page.isVisible("#health-trial"), false);
+  }
+  await load("#health-plan", sample, "#health-size", "Plan exactly 880 requests");
+  const prepared = await openBudget(Buffer.from(JSON.stringify(sample)));
+  assert.equal(await page.textContent("#health-id"), prepared.plan.budgetId);
+  assert.equal(await page.locator("#health-rates li").count(), 2);
+  assert.equal(await page.inputValue("#health-proposal"), "");
+  assert.match(await page.textContent("#health-model"), /5%/);
+  await page.locator("#health-size").evaluate(el => el.scrollIntoView({ block: "center" }));
+  await view("sample-plan");
+  const [plan] = await Promise.all([page.waitForEvent("download"), page.click("#health-export")]);
+  assert.deepEqual(JSON.parse(await readFile(await plan.path(), "utf8")), prepared.plan);
+  assert.equal(plan.suggestedFilename(), "admetos.mcp.sample.json");
+  await load("#health-open", input, "#health-status", "880 requests");
+  assert.equal(await page.textContent("#health-targets"), "Check planned targets");
+  await page.click("#health-targets");
+  assert.match(await page.textContent("#health-outcome"), /^This sample met all 6 targets/);
+  const [result] = await Promise.all([page.waitForEvent("download"), page.click("#health-save")]);
+  assert.deepEqual(JSON.parse(await readFile(await result.path(), "utf8")).evaluation, prepared.check(report));
+  await load("#health-open", rows.slice(1).join("\n"), "#health-status", "879 requests");
+  await page.click("#health-targets");
+  assert.match(await page.textContent("#health-checks"), /879 requests recorded, exactly 880 planned/);
+  assert.doesNotMatch(await page.textContent("#health"), /private-fixture/);
+  await page.click("#health-clear");
+  assert.equal(await page.textContent("#health-id"), "");
+  assert.equal(await page.textContent("#health-targets"), "Check targets");
+  assert.equal(await page.isVisible("#health-plan"), true);
+  assert.equal(await page.isVisible("#health-trial"), false);
+  if (full) {
+    const changed = { ...sample, rules: [{ ...sample.rules[0], maxServerFailurePpm: 1000 }] };
+    await load("#health-plan", changed, "#health-size", "Plan exactly 3,688 requests");
+    assert.notEqual(await page.textContent("#health-id"), prepared.plan.budgetId);
+    await page.click("#health-clear");
+  }
 }
 
 async function review(page, view, full) {

@@ -307,11 +307,22 @@
         <details id="health">
           <summary>Check a gateway log</summary>
           <p>Open an authorized export of gateway records in NDJSON format, up to 32 MiB. This page reads it locally and keeps only totals. Choose a single release and time window.</p>
+          <input id="health-proposal" type="file" accept=".json,application/json" hidden aria-label="Fixed sample targets">
           <input id="health-input" type="file" accept=".ndjson,.jsonl,application/x-ndjson" hidden aria-label="Local gateway records">
           <input id="health-budget" type="file" accept=".json,application/json" hidden aria-label="Local release targets">
           <div class="actions">
             <button type="button" id="health-open" class="secondary rounded-control">Open gateway log</button>
+            <button type="button" id="health-plan" class="plain-button">Plan a sample</button>
             <button type="button" id="health-clear" class="plain-button" hidden>Clear report</button>
+          </div>
+          <p class="meta" id="health-hint">To size an independent trial before recording requests, plan a sample with a version 2 targets file.</p>
+          <p id="health-size" role="status"></p>
+          <div id="health-trial" hidden>
+            <ul id="health-rates"></ul>
+            <p class="meta" id="health-model"></p>
+            <p class="meta">Compare the fingerprint with the approved file before testing.</p>
+            <p class="meta"><code id="health-id"></code></p>
+            <button type="button" class="secondary rounded-control" id="health-export">Save sample plan</button>
           </div>
           <p id="health-status" role="status" class="meta"></p>
           <div id="health-result" hidden>
