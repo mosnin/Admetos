@@ -22,6 +22,7 @@ import { records } from "@admetos/sdk/records";
 import { taskExample } from "./sdk-consumers.js";
 import { pythonExample } from "./sdk-python.js";
 import { jobs, firstReadExample } from "./sdk-reader.js";
+import { residentExample } from "./sdk-resident.js";
 import { saveInterruptions, type DirectoryBoundary } from "./sdk-interruptions.js";
 import { followingNotes } from "../../packages/conformance/templates/notes/src/worker.js";
 import { linkedExample } from "./sdk-graph.js";
@@ -459,6 +460,16 @@ describe("application SDK", () => {
       directory(f) { time += 60_000; fixture.directory = f; },
     });
   }, 180_000);
+
+  it("runs one Job Desk read through the resident host and its ledger", async () => {
+    const w = await world();
+    const product = await w.register(jobs.manifest);
+    const owner = await signUpAndCreateOrg(w.env, { name: "Ada", email: "ada@acme.example", org: "Acme", slug: "acme" });
+    await installApp(owner.browser, "govern", "Govern", owner.orgId);
+    await installApp(owner.browser, product.appId, jobs.manifest.name, owner.orgId);
+    const installation = await activeInstallation((await w.env.auth.$context).adapter, owner.orgId, product.appId);
+    await residentExample(w, installation!, AGENT.id);
+  }, 30_000);
 
   it.each([false, true])("reads one existing product as an installed person and agent (per-request MCP %s)", async modern => {
     const w = await world(modern);
