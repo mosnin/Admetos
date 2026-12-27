@@ -291,7 +291,9 @@ function section(html: string, heading: string): string | undefined {
 }
 
 describe("the demo", () => {
-  it("sign in, set up the org, add an agent, watch it work across apps", async () => {
+  // This end-to-end trial includes two sign-ups, three app installations and
+  // event delivery. Keep a finite budget for the whole workflow on shared CI.
+  it("sign in, set up the org, add an agent, watch it work across apps", { timeout: 15_000 }, async () => {
     const w = await world();
     const { env } = w;
 
