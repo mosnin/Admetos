@@ -39,13 +39,17 @@ def verify(path=FIXTURES, schemas=ROOT / "schemas"):
         else:
             rejected.add(name)
     require(covered == rejected == validators.keys(), "missing accept or reject case")
-    require(len(runtime) == 21, "missing semantic controls")
+    require(len(runtime) == 24, "missing semantic controls")
     by_name = {row["name"]: row["value"] for row in data["contracts"]}
     window = {"protocol": "admetos.workload.window.v1", "window": by_name["joint demand interval"]}
     # This case is ASCII with only integer quantities and an already sorted layout.
     canonical = json.dumps(window, sort_keys=True, separators=(",", ":")).encode("utf-8")
     require("sha256:" + sha256(canonical).hexdigest() == by_name["two complete demand columns"]["windowHash"],
             "workload window binding")
+    fleet = next(row for row in data["json"] if row["name"] == "fleet binding")
+    public = {"protocol": "admetos.fleet.window.v1", "window": by_name["rolling budget"]}
+    encoded = json.dumps(public, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    require(public == fleet["value"] and "sha256:" + sha256(encoded).hexdigest() == fleet["digest"], "fleet binding")
     position = next(row["value"] for row in data["json"] if row["name"] == "prepared position")
     encoded = json.dumps(position, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     require(position["protocol"] == "admetos.record.position.v1" and

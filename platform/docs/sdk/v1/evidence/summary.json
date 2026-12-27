@@ -91,6 +91,21 @@
     "memberships": 10000
   },
   "evidenceVersion": 1,
+  "fleet": {
+    "excess": {
+      "exclusive": 2405,
+      "first": 0,
+      "million": 16777216,
+      "overlap": 4096,
+      "second": 0,
+      "single": 0,
+      "sparse": 65536
+    },
+    "higherExclusive": 332,
+    "leaves": 32500,
+    "missed": 236,
+    "windows": 12500
+  },
   "handoff": {
     "accessCopies": 20,
     "compared": 12313,

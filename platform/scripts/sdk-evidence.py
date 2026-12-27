@@ -522,6 +522,130 @@ def application_review():
                 rollbackOnly=counts["<"], neither=counts["!"], samePinChanges=3)
 
 
+def fleet():
+    # Independently enumerate every legal set of occupied homes for the
+    # tiny instance. Each controller has three total slots and one per cell.
+    homes = ("00", "01", "10", "11")
+    cuts = (("",), ("0", "1"), ("00", "01", "1"), ("0", "10", "11"), homes)
+    possible = {}
+    for i, leaves in enumerate(cuts):
+        for b in set().union(*cuts):
+            rows = []
+            for occupied in product((0, 1), repeat=4):
+                used = [h for h, active in zip(homes, occupied) if active]
+                if len(used) <= 3 and all(sum(h.startswith(c) for h in used) <= 1 for c in leaves):
+                    rows.append(sum(h.startswith(b) for h in used))
+            possible[i, b] = max(rows)
+    table = sha256()
+    windows = comparisons = larger = missed = 0
+    for cut, a, b, x, y in product(cuts, range(5), range(5), range(5), range(5)):
+        for mode in range(4):
+            def peak(roles):
+                n = len(roles[0])
+                cells = [max(sum(possible[k, c] for k in row) for row in roles) for c in cut]
+                highest = max(cells)
+                return [3*n, 2*n, highest, cut[cells.index(highest)], sum(q > 3 for q in cells)]
+            schedules = [u + v for u, v in product(
+                [(a, x)] if mode & 1 else [(a,), (x,)], [(b, y)] if mode & 2 else [(b,), (y,)])]
+            old, rolling, new = peak([(a, b)]), peak(schedules), peak([(x, y)])
+            record = json.dumps([old, rolling, new], separators=(",", ":")) + "\n"
+            table.update(record.encode("ascii"))
+            if mode == 0:
+                larger += rolling[2] > max(old[2], new[2])
+                missed += old[4] == new[4] == 0 and rolling[4] > 0
+            windows += 1
+            comparisons += len(cut)
+    check((windows, comparisons) == (12_500, 32_500) and 0 < missed <= larger, "finite fleet")
+    finite = dict(windows=windows, comparisons=comparisons, excessDuringExclusive=missed,
+                  largerMixtures=larger, overlap=9_375, hash=table.hexdigest())
+
+    # Recover the exact parent prefixes from the independently checked
+    # two-column demand evidence. The rollout test exchanges their two halves.
+    ranges = load("workload-ranges")
+    selected = []
+    for i in range(4096):
+        p, h = (sum(ranges[k][2*i:2*i+2]) for k in ("population", "popular"))
+        if p > 244_300 or p+8990*h > 2_500_000:
+            selected.append(format(i, "012b"))
+    check(len(selected) == 2405, "qualified prefixes")
+    a, b = ([p for p in selected if p.startswith(c)] for c in "01")
+    phases = ("before", "rolling", "after")
+    prefixes = [format(i, "012b") for i in range(4096)]
+    kinds = ("total", "perWorkspace", "perCell")
+    def score(t, w, c, p, over=0, bad=()):
+        return dict(total=t, perWorkspace=w, perCell=c, prefix=p, excessCells=over, exceeded=list(bad))
+
+    def profile(depth, s, rev, total, org, cell):
+        return dict(layout=dict(geometryVersion=1, depth=depth, splits=s, revision=rev),
+                    limits=dict(total=total, perWorkspace=org, perCell=cell))
+
+    def group(name, n, old, new, mode="exclusive"):
+        return dict(name=name, copies=n, handoff=mode, before=old, after=new)
+
+    cases = {}
+    def add(name, before, after, budget, groups, outcomes):
+        window = dict(fleetVersion=1, appId="demo", domain="simulation", reference=name,
+                      expected=dict(before=before, after=after), budget=budget, groups=groups)
+        wire = dict(protocol="admetos.fleet.window.v1", window=window)
+        payload = json.dumps(wire, sort_keys=True, separators=(",", ":")).encode()
+        review = dict(zip(phases, outcomes))
+        cases[name] = (len(json.dumps(window, separators=(",", ":")).encode()),
+                       dict(kind="hold" if review["rolling"]["exceeded"] else "fits",
+                            cells=2 ** budget["layout"]["depth"], windowHash="sha256:"+sha256(payload).hexdigest(),
+                            **review))
+    one = profile(0, [], 1, 8, 3, 2)
+    add("single", 0, 1, one, [group("front", 1, None, one)],
+        [score(0, 0, 0, ""), score(8, 3, 2, ""), score(8, 3, 2, "")])
+    budget = profile(12, [], 1, 524_288, 131_072, 6144)
+    def member(s, rev):
+        return profile(12, s, rev, 128, 32, 1)
+    for name in ("exclusive", "overlap", "first", "second"):
+        mode = "overlap" if name == "overlap" else "exclusive"
+        groups = [group(key, 2048, member([], 2) if name == "second" else member(start, 1),
+                        member([], 2) if name == "first" else member(end, 3), mode)
+                  for key, start, end in (("east", a, b), ("west", b, a))]
+        # Explicitly evaluate the possible live sets. At most four local
+        # configurations are present. The maximum at each prefix is separate.
+        live = [set(g[side]["layout"]["splits"]) for side in ("before", "after") for g in groups]
+        orders = [(0, 1, 2, 3)] if name == "overlap" else list(product((0, 2), (1, 3)))
+        outcomes = []
+        for options in ([(0, 1)], orders, [(2, 3)]):
+            k = len(options[0]) * 2048
+            loads = [2048 * max(sum(1+(p in live[g]) for g in order) for order in options) for p in prefixes]
+            highest = max(loads)
+            over = sum(n > 6144 for n in loads)
+            bad = kinds if k > 4096 else (["perCell"] if over else [])
+            outcomes.append(score(128*k, 32*k, highest, prefixes[loads.index(highest)], over, bad))
+        add(name, 4096, 4096, budget, groups, outcomes)
+    amount, billion = 2 * 10**15, 10**9
+    huge = profile(24, [], 2, billion, billion, billion)
+    old = profile(0, [], 1, billion, billion, billion)
+    limit = profile(24, [], 1, amount, amount, amount-1)
+    full = score(10**15, 10**15, 10**15, "0"*24)
+    add("million", 10**6, 10**6, limit, [group("max", 10**6, old, huge, "overlap")],
+        [full, score(amount, amount, amount, "0"*24, 2**24, ["perCell"]), full])
+    def block(k, rev):
+        return profile(16, [format(i, "016b") for i in range(4096*k, 4096*(k+1))], rev, 4, 2, 1)
+    add("sparse", 8, 8, profile(16, [], 1, 32, 16, 8),
+        [group("pair-"+str(i), 1, block(2*i, 1), block(2*i+1, 2)) for i in range(8)],
+        [score(32, 16, 9, format(first, "016b"), over, ["perCell"])
+         for first, over in ((0, 32768), (0, 65536), (4096, 32768))])
+    for run in ("v22.24.0", "v24.22.3"):
+        r = load("fleet-node"+run[1:3])
+        check((r["experiment"], r["sdk"], r["node"]) == (1, "0.9.0", run), "fleet tools")
+        check(r["groups"] == [len(a), len(b)] and r["processMaxRssKiB"] > 0, "fleet sample")
+        check(r["finite"].pop("elapsedMs") > 0 and r["finite"] == finite, "fleet enumeration")
+        check(r["states"] == [dict(phase=state, revision=1, active=n, cells=int(n == 3), workspaces=int(n > 1))
+                              for state, n in zip(["live"]+["draining"]*3+["retired"], [3, 3, 2, 1, 0])],
+              "fleet retirement")
+        check([row["name"] for row in r["rows"]] == list(cases), "fleet controls")
+        for row in r["rows"]:
+            check(row["elapsedMs"] > 0 and (row["bytes"], row["review"]) == cases[row["name"]],
+                  "fleet " + row["name"])
+    return dict(windows=windows, leaves=comparisons, higherExclusive=larger, missed=missed,
+                excess={k: v[1]["rolling"]["excessCells"] for k, v in cases.items()})
+
+
 def compatibility(name="compatibility-review", additions=23, canonical=8, paths=36):
     r = load(name)
     trio = ["@admetos/" + name for name in ("contracts", "sdk", "conformance")]
@@ -589,14 +713,14 @@ def main():
     data = dict(evidenceVersion=1, placement=placement(), directory=access(), owners=owners(), delivery=delivery(),
                 handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility(),
                 pythonMcp=connectors(), jointReview=workload(), routing=routing(), retirement=retirement(), alarms=alarms(),
-                applicationReview=application_review())
+                applicationReview=application_review(), fleet=fleet())
     path = BASE / "summary.json"
     output = json.dumps(data, indent=2, sort_keys=True) + "\n"
     if args.check:
         check(path.read_text() == output, "summary drift")
     else:
         path.write_text(output)
-    print("Verified three SDK censuses, independent counts, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, membership, physical subdivision, bundles, compatibility, two Python clients, nine delivery trials, six receipt bindings and four paired trials.")
+    print("Verified three SDK censuses, independent counts, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, membership, physical subdivision, bundles, compatibility, two Python clients, nine delivery trials, six receipt bindings and four paired trials.")
 
 
 if __name__ == "__main__":
