@@ -6,7 +6,7 @@ For one tool on existing data, [start with a read](first-read.md). For an applic
 
 ## 1. Run it outside the repository
 
-**From a prepared kit**, open the extracted directory and follow [the kit instructions](kit.md).
+**From a prepared kit**, [create your own project](project.md) without installing either sample. To follow the Field Notes example unchanged, start with [the kit instructions](kit.md).
 
 **From source**, use a current Node 22 or 24 installation with npm, Bash, pnpm 10.28.0 and Python 3.11+ with `venv`. Start at the repository root. Choose a fresh directory outside the pnpm workspace.
 
@@ -21,7 +21,7 @@ npm ci --offline --ignore-scripts --no-fund --no-audit
 npm test
 ```
 
-The kit builds all three packages, checks their API and wire schemas, packs them and runs the installed generator. Building the kit requires the pinned third-party packages from npm or a populated cache. Their archives are checked against the workspace lockfile and included in `packs/vendor/` with licences. The generated project has a lockfile and relative `file:` dependencies on its sibling `packs/`. It installs and runs offline. Move the parent directory as a unit.
+The kit builds all three packages, checks their API and wire schemas, packs them and runs the installed generator. Building the kit requires the pinned third-party packages from npm or a populated cache. Their archives are checked against the workspace lockfile and included in `packs/vendor/` with licences. The supplied Field Notes sample has a lockfile and relative `file:` dependencies on its sibling `packs/`. It installs and runs offline. Move the parent directory as a unit.
 
 The kit also builds a Python caller from source using the pinned wheels in `python/requirements-build.txt`. Make them available through your package index or an offline wheel directory. The [Python example](python.md) runs with the resulting wheel and no third-party runtime dependencies. A TypeScript consumer of a prepared kit needs only Node and npm.
 
@@ -45,16 +45,16 @@ Run `npm run demo:worker` to [consume task completions](consumers.md) with a dur
 
 The generated project imports `defineApp` from `@admetos/sdk/app` and `* as z` from `zod`. Keep the namespace import when bundling for a browser. It lets the measured build omit unrelated translations. The SDK still exports `z` for compatibility. [See the bundle measurements](verification.md).
 
-From the installed `field-notes/` directory, generate a sibling project.
+From the extracted kit root, generate a portable project. The destination must be new. Stop on errors.
 
 ```sh
-npx --no-install admetos-create ../team-log --id team-log --origin https://log.example.org --packs ../packs
+node create.mjs ../team-log --id team-log --origin https://log.example.org
 cd ../team-log
-npm install --offline --ignore-scripts --no-audit --no-fund
+npm ci --offline --ignore-scripts --no-audit --no-fund
 npm test
 ```
 
-This command defaults to `--template notes`. Use `--template read` to generate the smaller Job Desk application. Pick a non-reserved lowercase slug, an HTTPS origin you control and a new directory. The generator writes files without installing, registering or publishing anything. With the full kit, `--packs` includes the local compiler and runtime dependencies. A packs directory with just the Admetos tarballs uses npm for external dependencies. Omitting `--packs` pins the three matching Admetos versions for an organization with a configured registry.
+This command defaults to `--template notes`. Use `--template read` to generate the smaller Job Desk application. Pick a non-reserved lowercase slug, an HTTPS origin you control and a new directory. The generator writes files without installing, registering or publishing anything. Keep the six local archives in `vendor/` with your app. [Review the generated files](project.md) to share packages, use an approved registry or create a project from an agent host.
 
 | File in the generated application | First change |
 |---|---|

@@ -2,7 +2,7 @@
 
 Start with the [v1 application SDK](../sdk/v1/README.md) and choose [one existing-product read](../sdk/v1/first-read.md) or [a full application](../sdk/v1/quickstart.md). The packages below remain the shared product interfaces. The 0.9.0 preview adds typed app and gateway contracts, a bounded agent host, user sign-in, versioned records, storage, installation lifecycle, event delivery and placement. [ADR 0079](../adr/0079-application-sdk.md) records the proposal.
 
-Build the local kit from `platform/` with `pnpm install --frozen-lockfile` and `pnpm sdk:kit ../../admetos-kit` on a recent Node 22 or 24 installation with Python 3.11+ and `venv`. Choose a new directory. The kit includes a testable project, documentation, JSON Schemas and matching tarballs. It needs no access to GitHub Packages. Try the generated service with a [local test agent](../sdk/v1/local.md) in a terminal or MCP client.
+Build the local kit from `platform/` with `pnpm install --frozen-lockfile` and `pnpm sdk:kit ../../admetos-kit` on a recent Node 22 or 24 installation with Python 3.11+ and `venv`. Choose a new directory. The kit includes a testable project, documentation, JSON Schemas and matching tarballs. [Create a portable app](../sdk/v1/project.md) directly from the kit, with an optional machine-readable plan. It needs no access to GitHub Packages. Try the generated service with a [local test agent](../sdk/v1/local.md) in a terminal or MCP client.
 
 Use [a verified agent read](../sdk/v1/residents.md) to keep product identifiers with the host and compare the result before projection. The same contract works with an independent agent or the private resident runtime.
 

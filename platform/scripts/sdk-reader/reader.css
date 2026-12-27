@@ -218,6 +218,14 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  .demand-inputs{grid-template-columns:minmax(0,1fr)}
  #demand-shares b{width:100%}
 }
+#project-maker .fields{grid-template-columns:1fr 1fr;margin:0}
+#project-meaning{font-size:.875rem;margin:1rem 0;overflow-wrap:anywhere}
+#project-pin{font:.8125rem/1.5 var(--mono)}
+.project-run{display:flex;align-items:center;justify-content:space-between;font-size:.8125rem;gap:.75rem;margin:.875rem 0 .5rem}
+#project-command{display:block;font:.8125rem/1.6 var(--mono);background:var(--soft);color:var(--accent);padding:.875rem 1rem;overflow-wrap:anywhere}
+#project-command span{display:inline-block;max-width:100%;vertical-align:top}
+#project-command[hidden]{display:none}
+@media(max-width:680px){#project-maker .fields{grid-template-columns:1fr}}
 #turn-replay .stats{grid-template-columns:.95fr 1.4fr 1fr 1fr;margin-bottom:1rem}
 #turn-steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));list-style:none;margin:1.25rem 0 1.375rem;padding:0;gap:.25rem}
 #turn-steps li{margin:0;padding:.5rem 0 0;border-top:.25rem solid var(--line);text-align:center;color:var(--muted);font-size:.8125rem}
@@ -494,19 +502,23 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  :is(#first-read,#geometry,#range-checks) li{margin-top:4pt;margin-bottom:4pt}
  #geometry{line-height:1.335}
  #geometry table{line-height:1.35}
- #versions td,#versions th{padding:4.75pt}
+ #decision{line-height:1.405}
+ #decision li{margin:5pt 0}
+ #range-checks{line-height:1.47}
+ #versions{line-height:1.455}
+ #versions td,#versions th{padding:4.5pt}
  #first-read p{margin-top:5pt;margin-bottom:5pt}
  #first-read .snippet{margin:6pt 0}
  #first-read td,#first-read th{padding:3pt}
  #first-read table{line-height:1.32}
  #overview td,#overview th{padding:2.5pt;font-size:8.5pt}
  #verification td,#verification th{padding:4pt}
- #kit{font-size:9.35pt;line-height:1.3}
+ #kit{font-size:9.8pt;line-height:1.4}
  #kit pre{line-height:1.35}
  #kit p,#kit li{margin-top:4pt;margin-bottom:4pt}
  #kit .snippet figcaption{display:none}
  #kit h2{font-size:13pt;margin:11pt 0 6pt}
- #kit .snippet pre{font-size:7.75pt;padding:7pt 8pt}
+ #kit .snippet pre{font-size:8pt;padding:7pt 8pt}
  h1{font-size:21pt}
  h2{font-size:14pt;margin:18pt 0 7pt}
  h3{font-size:11pt;margin:14pt 0 6pt}

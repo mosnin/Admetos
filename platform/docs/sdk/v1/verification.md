@@ -760,6 +760,31 @@ A million visits in one cell can produce no concurrency issue, or one active rec
 
 Use the [kit commands](kit.md) to repeat the wire and placement checks. The TypeScript excerpts in the metrics chapter are compiled together and run against an external installation. The short pressure check uses all release histories and the five-record streams. Use the full replay for population results.
 
+## What moves with a new project?
+
+The [original Node 22](evidence/starter-before-node22.json) and [Node 24](evidence/starter-before-node24.json) runs used a kit built at `f922554`. Both needed a sample install to reach its local project creator. Each shared starter built and passed in its first location. After a move with its generated lock but without the sibling packages, all four fresh installs failed with a missing file. This is the intended boundary of relative dependencies.
+
+The [revised Node 22](evidence/starter-after-node22.json) and [Node 24](evidence/starter-after-node24.json) runs used the creator recorded in `cb4c41f` on Linux x64. From a verified kit, each reviewed and generated two projects with spaces in the path and a separate app id. Each project installed and passed, then repeated the same checks from a different checkout with no adjacent kit. Every install used an empty npm cache with network resolution and dependency install scripts disabled. The plan matched every file, the independent package CLI and a second absolute path. No sample was installed.
+
+| Generated project | Shared files and bytes | Portable files and bytes | Additional bytes |
+|---|---:|---:|---:|
+| `weather-status` · one read | 8 · 17,433 | 16 · 6,280,207 | 6,262,774 |
+| `team-log` · notebook | 25 · 121,549 | 33 · 6,384,348 | 6,262,799 |
+
+The six archives with their notice used 6,259,492 bytes per portable project. The original columns exclude the lock produced later by `npm install`. The portable totals include a lock. Each app’s public manifest and private contract matched its original build byte for byte across both locations and both runtimes. A change to an archive, notice or generated file can change the totals and plan digest in another kit.
+
+In a second test, four processes chose different products for one destination. Exactly one created a project. Every file matched that process’s response. The other three reported an existing destination. Repeating the operation preserved the winner. Each runtime produced 55 JSON responses, including 49 handled errors, two information requests and three plans. The independent Python reader accepted those responses and rejected 12 altered plans per runtime. A separate unit test interrupted writing after the first file, observed `incomplete` and verified that a retry preserved the file.
+
+To repeat from the kit root, put the output outside the kit. The first pipe needs Python with `jsonschema==4.26.0`. The move and archived comparisons work without that library. The comparison intentionally allows archive sizes and review digests to change across repacks. Compare both runtimes on the **same kit** when checking those fields.
+
+```sh
+node checks/sdk-creator-check.mjs --frames | python3 -IB checks/sdk-creator-schema.py
+node checks/sdk-starter-move.mjs . > ../moved.json
+python3 -IBS checks/sdk-starter-evidence.py ../moved.json
+```
+
+These results cover the [local creator](project.md), its two included templates and this package set. They do not test arbitrary registries, operating systems, publishing rights or external service availability.
+
 ## One tool on an existing product
 
 The [read-only starter](first-read.md) and the full notebook used the same packed 0.9.0 projects and compiler. Count template files, including tests, the README, compilation config and manifest writer. Exclude the generated package descriptor, lockfile, ignore rules, declarations, output and dependencies. Count LF characters. Entry lines cover only the contract and server. In the kit both installations resolve the same local archives. On the registry path JOSE is transitive. There is no SDK runtime dependency added by this choice.

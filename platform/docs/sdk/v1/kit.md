@@ -1,8 +1,22 @@
 # Admetos application developer kit
 
-Preview 0.9.0 · Architecture v1.14 · 27 December 2026
+Preview 0.9.0 · Architecture v1.15 · 27 December 2026
 
 Use Node 22.24 or Node 24 and npm. Start in the extracted directory. Verify the files before editing them. Both projects work offline.
+
+## Create your own project
+
+From a trusted kit, use a fresh directory. No sample install is required. Stop on errors.
+
+```sh
+node verify.mjs
+node create.mjs ../reports --template read
+cd ../reports
+npm ci --offline --ignore-scripts --no-audit --no-fund
+npm test
+```
+
+Use `--template notes` for an app that saves records and can recover a lost reply. Each project carries six pinned packages, a lock and licence notices. You can move it to a different checkout. Keep `vendor/` with it. [Create a project](project.md) covers custom origins, dry runs and agent review. These commands leave the shared samples intact.
 
 ## Read one job from an existing product
 
@@ -99,7 +113,7 @@ To check a rolling deployment, run `node checks/sdk-fleet.mjs field-notes` at th
 
 Run `node checks/sdk-history.mjs field-notes` from the kit root to compare four ways of retaining or retiring capacity. The check enumerates 83,316 small histories and price combinations. It also replays six synthetic days from the archived census and checks 4,096 intervals that reach the full address depth. See `architecture/history.md` for the pricing assumptions and a case where waiting costs more.
 
-## Start another application
+## Share packages between applications
 
 From `field-notes/` after the install, choose a fresh directory and a non-reserved id.
 
@@ -110,7 +124,7 @@ npm install --offline --ignore-scripts --no-audit --no-fund
 npm test
 ```
 
-The generator writes a private project with the same three packages. It never registers or hosts your app. Use the `field-notes/README.md` guide in your copy to adapt the contract, permissions, storage, agent client and delivery schedule.
+This version uses relative paths. Keep `packs/` beside your project. Add `--portable` to the creation command to carry a private copy and a lock, then install with `npm ci` in place of `npm install`. The generator writes a private project with the same three packages. It never registers or hosts your app. Use the `field-notes/README.md` guide in your copy to adapt the contract, permissions, storage, agent client and delivery schedule.
 
 ## Try the native Python caller
 

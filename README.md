@@ -1,6 +1,6 @@
 # Admetos
 
-To build an application for the ecosystem, see the [Admetos application SDK](platform/docs/sdk/v1/README.md), [first read on existing data](platform/docs/sdk/v1/first-read.md) and [Field Notes quickstart](platform/docs/sdk/v1/quickstart.md). Code and package commands live in the independent `platform/` workspace.
+To build an application for the ecosystem, see the [Admetos application SDK](platform/docs/sdk/v1/README.md), [project creator](platform/docs/sdk/v1/project.md), [first read on existing data](platform/docs/sdk/v1/first-read.md) and [Field Notes quickstart](platform/docs/sdk/v1/quickstart.md). Code and package commands live in the independent `platform/` workspace.
 
 ## Website
 

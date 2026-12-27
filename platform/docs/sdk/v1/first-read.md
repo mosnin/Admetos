@@ -17,12 +17,12 @@ npm test
 
 Look for `A person and an enrolled agent read job demo at version 2.` The first agent attempt must fail before enrollment. The check uses an isolated issuer and product in memory. It also runs the applicable conformance checks and explains every exclusion. Keep `src/smoke.ts` and its automatic test grants out of your deployment.
 
-Open `src/contract.ts` for the public tool and typed caller. Open `src/server.ts` for the product. The other four template files handle testing, manifest generation, compilation and instructions. To generate a clean sibling with your own id and HTTPS origin, run the following in the installed `job-desk` directory.
+Open `src/contract.ts` for the public tool and typed caller. Open `src/server.ts` for the product. The other four template files handle testing, manifest generation, compilation and instructions. To [create a portable project](project.md) with your own id and HTTPS origin, run the following from the kit root. Stop on errors.
 
 ```sh
-npx --no-install admetos-create ../reports --template read --id team-reports --origin https://reports.example.org --packs ../packs
+node create.mjs ../reports --template read --id team-reports --origin https://reports.example.org
 cd ../reports
-npm install --offline --ignore-scripts --no-audit --no-fund
+npm ci --offline --ignore-scripts --no-audit --no-fund
 npm test
 ```
 

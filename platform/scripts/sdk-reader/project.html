@@ -1,0 +1,25 @@
+<figure class="screen survey" data-squircle id="project-maker" aria-label="Prepare a creator command">
+  <div class="fields">
+    <label>App id
+      <input id="project-id" type="text" value="team-reports" autocomplete="off" spellcheck="false"
+        autocapitalize="none" data-squircle aria-describedby="project-meaning">
+    </label>
+    <label>Starter
+      <select id="project-template" data-squircle>
+        <option value="read">One status lookup</option>
+        <option value="notes">Notebook with edits</option>
+      </select>
+    </label>
+  </div>
+  <p id="project-meaning" role="status" aria-atomic="true"></p>
+  <label>Reviewed digest, if available
+    <input id="project-pin" type="text" placeholder="sha256:…" autocomplete="off" spellcheck="false"
+      autocapitalize="none" data-squircle aria-describedby="project-step">
+  </label>
+  <div class="project-run">
+    <strong id="project-step" role="status" aria-atomic="true"></strong>
+    <button data-squircle id="project-copy" data-copy="project-command" type="button">Copy</button>
+  </div>
+  <code id="project-command" data-squircle></code>
+  <figcaption>Run from a verified kit. Start without a digest. After reviewing the plan, paste its complete digest above to require the same files. This page does not run the command.</figcaption>
+</figure>
