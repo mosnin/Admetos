@@ -145,7 +145,8 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
 function world(opts: { modern?: boolean; throttle?: boolean; strictOutput?: boolean; hold?: boolean; meters?: { budget?: ShadowBudget }; taint?: TaintLabels; decisions?: boolean } = {}) {
   const seen: Seen[] = [];
   const logs: Record<string, unknown>[] = [];
-  const modes: Record<string, Mode> = { operate: "ok", stored: "sse", down: "down", slow: "slow" };
+  // Keep both unavailable by default. Only the cancellation test needs an actually stalled app.
+  const modes: Record<string, Mode> = { operate: "ok", stored: "sse", down: "down", slow: "down" };
   const catalog: CatalogApp[] = [
     { id: "operate", name: "Operate", mcp: "https://operate.test/api/mcp", scopes: ["org:read", "context:read"], tools: [
         { name: "create_task", effect: "write" },
@@ -365,7 +366,8 @@ function world(opts: { modern?: boolean; throttle?: boolean; strictOutput?: bool
     policy,
     taint,
     ...(opts.hold ? { waitpoints: decisions ? loggedWaitpoints(waitpoints, decisions) : waitpoints, approvals, newHandle: () => `apr_${String(++handles).padStart(26, "0")}` } : {}),
-    timeouts: { accounts: 1000, list: 200, call: 500 },
+    // Discovery includes the exchange, cold stream setup, initialize and list, all on one test worker.
+    timeouts: { accounts: 1000, list: 1500, call: 500 },
     now: () => clock,
     log: (e) => logs.push(e),
     ...(meters ? { meters } : {}),
@@ -607,11 +609,14 @@ describe("federation", () => {
   });
 
   it("lists the rest when one app is down or slow, and logs it", async () => {
+    w.modes.slow = "slow";
     const { json } = await w.rpc(await personToken(), "tools/list");
     expect(toolNames(json)).toContain("stored_search");
     const failed = w.logs.filter((l) => l.event === "mcp.app_unavailable").map((l) => [l.app, l.reason]);
     expect(failed).toContainEqual(["down", expect.stringContaining("unreachable")]);
     expect(failed).toContainEqual(["slow", "timed out"]);
+    expect(failed).toHaveLength(2);
+    w.modes.slow = "down";
     // A redirect is never followed, so the token cannot leave for another host.
     w.modes.operate = "redirect";
     w.advance(60_000);
