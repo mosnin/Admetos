@@ -4,7 +4,7 @@
 
 An app owns a product decision, its records and its tools. Admetos supplies the workspace, identities, installation, gateway, policy, shared object names and event bus. A person and an authorized agent can use the same tool. Each uses their own identity and permissions.
 
-**Start with [Field Notes](quickstart.md).** One installable example defines three typed tools, uses a test issuer, handles an interrupted save and checks delivery across restarts. `npm run demo:agent` exercises one reviewed edit. `npm run test:owners` exercises a two-file split and optional receipt retirement. The same contract runs through the real in-process Accounts, MCP and Events services. The starter uses a shared notebook to make ownership, concurrency and recovery visible.
+**Start with [Field Notes](quickstart.md).** One installable example defines three typed tools, uses a test issuer, handles an interrupted save and checks delivery across restarts. `npm run demo:agent` exercises a model proposal, trusted review and recovery after a lost reply. `npm run test:owners` exercises a two-file split and optional receipt retirement. The same contract runs through the real in-process Accounts, MCP and Events services. The starter uses a shared notebook to make ownership, concurrency and recovery visible.
 
 | If you need to… | Open |
 |---|---|
@@ -60,7 +60,7 @@ All three packages are versioned together. JavaScript and TypeScript consumers c
 | `@admetos/sdk/app` | `defineApp`, inferred handlers, discovery, `serveApp`, `routeApp`, principal verification and typed refusals |
 | `@admetos/sdk/gateway` | Workspace discovery, typed and dynamic calls, approvals, outcome and trace handling |
 | `@admetos/sdk/discovery` | Browse installed products, search within one app, describe one tool or compare a selected set against a local contract |
-| `@admetos/sdk/agent` | `openAgentTurn` with a pinned identity, selected tools, host review, a call limit and one possible record submission |
+| `@admetos/sdk/agent` | `openAgentTurn` for a bounded host and `openModelTurn` for selected model inputs and outputs. Both require a verified agent and host review. |
 | `@admetos/sdk/signin` | Confidential web authorization code flow, PKCE, browser binding and token verification |
 | `@admetos/sdk/lifecycle` | Installation lifetimes, bounded installation observations, optional partitioned membership, explicit enrollment and verified withdrawal |
 | `@admetos/sdk/geometry` · `/capacity` | Fixed home, changeable prefix groups, local admission and offline refinement advice |

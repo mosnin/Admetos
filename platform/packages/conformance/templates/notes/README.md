@@ -41,6 +41,8 @@ Use `saveNote` with a private durable caller store and a principal and workspace
 
 `src/agent.ts` exports `openNoteTurn`. The trusted server supplies the approved edit, credential provider, caller store, workspace and agent identity. It allows one read and one exact proposed save within a bounded turn. Changed arguments, a different note or a change in principal cannot expand that decision. The gateway and product still enforce their own rules. Give a model only the reviewed action interface. Keep the host, credentials, operation keys and approval controls private.
 
+`openNoteModel` lets a model propose text without giving it the selected record, version, operation key or gateway client. The host offers `get` first and `save` after a successful read. Only send the descriptors and reviewed transcript to a provider. Return the whole list of decoded calls to that step's `respond`. Preserve its required `step` argument. Only a `read` result contains a message for the model. The host checks the proposed text, handles every write outcome privately and closes the turn. Run `npm run demo:agent` for a local provider fixture.
+
 Schedule repeated `registry.eraseReceipts` passes after erasure, including for any separate caller log. Maintain your own profile, domain, backup and event retention procedures.
 
 The example provisions test workspaces only inside `src/smoke.ts`. That fixture, its issuer and the in-memory store are for tests. Real registration, installation, access rules, retention and hosting belong to your organization.

@@ -222,7 +222,30 @@ From `platform/` set `KIT` to the absolute directory of an installed developer k
 
 [Wire examples](interop.json) record structural and runtime verdicts separately. Twenty-seven of 67 cases have valid shape and fail the semantic check. Ten canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises the exported schemas on the same corpus. It does not implement every application policy. The [API inventory](api.json) includes all 38 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. A separate Node 20.20.2 run imported every entry and passed the compiled starter's 56 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
 
-[Early bundle measurements](evidence/bundles.json) use esbuild 0.28.2 with a browser ES2022 target and the installed tarballs. The home calculation took 729 minified bytes. Routing, local admission and planning together took 5,953 bytes, 2,711 gzipped, without third-party sources. The gateway, app and agent surfaces took 490,850, 570,314 and 521,151 minified bytes respectively. The [offline kit measurement](evidence/bundles-offline.json) after staged admission and the lockfile install gave 748 bytes for `homeOf` and 6,369 for routing, 2,897 gzipped. The gateway, app and agent yielded 490,850, 571,557 and 521,117 minified bytes. The [compact router](evidence/bundles-compact.json) kept `homeOf` at 748 bytes. Routing reached 6,808 bytes, 3,086 gzipped, and the app reached 571,947. The other two imports were unchanged. With [prepared keys](evidence/bundles-position.json), placement sizes stayed the same. The gateway, app and agent measured 491,120, 572,217 and 521,387 bytes respectively. In the [release comparison build](evidence/bundles-review.json) the app measured 572,237 minified bytes, 130,476 gzipped. With [fleet membership](evidence/bundles-fleet.json) it measured 572,361 minified bytes, 130,517 gzipped. The other four measurements were unchanged. With [workspace discovery](evidence/bundles-discovery.json) the gateway measured 494,335 minified bytes, 105,903 gzipped. The gateway with all discovery helpers measured 499,148 minified bytes, 107,319 gzipped. The agent took 528,231 minified bytes, 117,485 gzipped. Placement, routing and the app stayed the same. These are isolated imports. Measure the actual application bundle before shipping.
+### Installed bundle size
+
+The measurements below use esbuild 0.28.2, an ES2022 browser target, minification and a separate consumer of the packed packages. Sizes are bytes for isolated imports. The home and routing imports contain no third-party sources. Measure the actual application bundle before shipping.
+
+| Build | Home | Routing and planning | Gateway | App | Agent |
+|---|---:|---:|---:|---:|---:|
+| [Initial](evidence/bundles.json) | 729 | 5,953 | 490,850 | 570,314 | 521,151 |
+| [Offline kit](evidence/bundles-offline.json) | 748 | 6,369 | 490,850 | 571,557 | 521,117 |
+| [Compact router](evidence/bundles-compact.json) | 748 | 6,808 | 490,850 | 571,947 | 521,117 |
+| [Prepared keys](evidence/bundles-position.json) | 748 | 6,808 | 491,120 | 572,217 | 521,387 |
+| [Release comparison](evidence/bundles-review.json) | 748 | 6,808 | 491,120 | 572,237 | 521,387 |
+| [Fleet budgets](evidence/bundles-fleet.json) | 748 | 6,808 | 491,120 | 572,361 | 521,387 |
+| [Workspace discovery](evidence/bundles-discovery.json) | 748 | 6,808 | 494,335 | 572,361 | 528,231 |
+| [Model steps](evidence/bundles-model.json) | 748 | 6,808 | 494,335 | 572,361 | 528,296 |
+
+In the last measurement the gateway including discovery helpers took 499,148 bytes, 107,319 gzipped. The model turn took 532,873 bytes, 119,013 gzipped. The narrower agent host took 117,502 gzipped. Routing took 3,086 gzipped.
+
+### From a provider reply to an authorized edit
+
+`e2e/test/sdk-model.ts` drives the resident `chatModel` adapter with a deterministic local provider through the Field Notes application test. The provider receives a read request. Its malformed arguments become `{}` in the existing adapter. That reply is rejected before dispatch. A new turn presents the same tool with a different step. The successful read yields only the selected value and its untrusted flag. The host then checks one proposed text against its separate instructions. The gateway delivers it as the verified agent. A later host observes the existing attempt.
+
+The malformed and fresh read request bodies measured 465 UTF-8 bytes each. The draft request included the preceding exchange and measured 942 bytes. Each body excluded the fixture's workspace and agent ids, app and gateway tokens, web client credentials, subscription secret, selected URN and operation key. These sizes and exclusions apply to this fixture. A selected application value may itself contain private information. No model service was called and no model performance was measured.
+
+`packages/conformance/test/sdk-agent.test.ts` checks malformed batches, field injection, stale and concurrent replies, id reuse, changed inputs, deadline, cancellation, host denial, pending approvals, refusals and uncertain responses. In the separate installed demo a committed write loses its reply. Reopening the SQLite caller log recovers the original receipt with only one save dispatch.
 
 ## Workspace discovery
 

@@ -201,11 +201,12 @@
     "reports": 4096
   },
   "offlineBundleBytes": {
-    "agent": 528231,
+    "agent": 528296,
     "app": 572361,
     "discovery": 499148,
     "gateway": 494335,
     "home": 748,
+    "model": 532873,
     "routing": 6808
   },
   "owners": {

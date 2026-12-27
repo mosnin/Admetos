@@ -765,7 +765,7 @@ def publication():
     return dict(registration=registration(), engineRuns=len(cases)*len(named)*2, capture=selected)
 
 
-def compatibility(name="compatibility-discovery", additions=29, canonical=10, paths=38):
+def compatibility(name="compatibility-model", additions=29, canonical=10, paths=38):
     r = load(name)
     trio = ["@admetos/" + name for name in ("contracts", "sdk", "conformance")]
     check(r["experiment"] == 1 and (r["compiler"], r["node"]) == ("5.9.3", "v22.24.0"), "comparison tools")
@@ -798,7 +798,7 @@ def compatibility(name="compatibility-discovery", additions=29, canonical=10, pa
           {name for entry, name, issues in r["controls"] if entry in prior and issues} == identities,
           "separate installations")
     # The earlier builds reordered enum properties in declarations for two event maps.
-    changes = [] if name == "compatibility-discovery" else [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]]
+    changes = [] if name in ("compatibility-discovery", "compatibility-model") else [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]]
     check(r["changedDeclarations"] == changes, "changed declarations")
     check(r["examples"] == dict(urn=11, hash=8, canonical=canonical, manifest=2, event=2, trace=5, publish=14),
           "observations")
@@ -808,13 +808,15 @@ def compatibility(name="compatibility-discovery", additions=29, canonical=10, pa
 
 def bundles():
     final = {}
-    for name in ("bundles", "bundles-offline", "bundles-compact", "bundles-position", "bundles-review", "bundles-fleet", "bundles-discovery"):
+    for name in ("bundles", "bundles-offline", "bundles-compact", "bundles-position", "bundles-review", "bundles-fleet", "bundles-discovery", "bundles-model"):
         r = load(name)
         check((r["esbuild"], r["platform"], r["target"]) == ("0.28.2", "browser", "es2022"), "bundle toolchain")
         rows = {row["name"]: row for row in r["results"]}
         expected = {"home", "routing", "app", "agent", "gateway"}
-        if name == "bundles-discovery":
+        if name in ("bundles-discovery", "bundles-model"):
             expected.add("discovery")
+        if name == "bundles-model":
+            expected.add("model")
         check(set(rows) == expected and len(r["results"]) == len(expected), "bundle set")
         for key, row in rows.items():
             check(0 < row["gzipBytes"] < row["minifiedBytes"] <= row["ceiling"], "bundle size")
@@ -835,6 +837,7 @@ def main():
     compatibility("compatibility-alarms", 22, 8, 35)
     compatibility("compatibility-review", 23, 8, 36)
     compatibility("compatibility-fleet", 25, 9, 37)
+    compatibility("compatibility-discovery")
     data = dict(evidenceVersion=1, placement=placement(), directory=access(), owners=owners(), delivery=delivery(),
                 handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility(),
                 pythonMcp=connectors(), jointReview=workload(), routing=routing(), retirement=retirement(), alarms=alarms(),

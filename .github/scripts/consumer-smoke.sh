@@ -108,7 +108,7 @@ JS
 node --input-type=module - "$guide" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-for (const [name, count] of [["quickstart", 6], ["discovery", 3], ["geometry", 5], ["fleet", 3], ["operations", 2], ["owners", 3]]) {
+for (const [name, count] of [["quickstart", 7], ["discovery", 3], ["geometry", 5], ["fleet", 3], ["operations", 2], ["owners", 3]]) {
   const doc = readFileSync(process.argv[2] + "/" + name + ".md", "utf8");
   const examples = [...doc.matchAll(/^```ts\n([\s\S]*?)^```$/gm)];
   assert(examples.length >= count, "Missing examples in " + name);

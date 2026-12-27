@@ -11,7 +11,7 @@ For a working app, start with the [Field Notes quickstart](../../docs/sdk/v1/qui
 | `/app` | Define the product contract once with `defineApp`. Install handlers with `serveApp`. Use `routeApp` for private owner bindings. |
 | `/gateway` | Use `connectGateway` for discovery and typed calls. Handle pending, refused, failed and uncertain outcomes explicitly. |
 | `/discovery` | Use `installedApps`, `searchAppTools` and `describeAppTool` on the default connection. `requireCatalogMatch` compares a reviewed selection with one visible page. |
-| `/agent` | Open one bounded turn for a verified agent. Review exact actions privately, keep the gateway and credential provider away from model input and submit at most one record change. |
+| `/agent` | Use `openAgentTurn` for a verified agent or `openModelTurn` for a limited model interface. Review exact calls privately and submit at most one record change. |
 | `/signin` · `/auth` | Complete user sign-in with PKCE. Validate tokens and obtain server credentials. |
 | `/lifecycle` | Maintain current installation and enrollment. Enforce product-specific access in addition to the registry. |
 | `/storage` · `/records` | Commit one ordered record with receipt and outbox. Use `commitLog` in a separate trusted caller to recover uncertain replies. |
