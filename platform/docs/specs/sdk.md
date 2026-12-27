@@ -60,6 +60,10 @@ const logout = await admetos.verifyLogoutToken(logoutToken);
 - `tierFor(policy, class, orgId)` and `parseOrgOverrides(json, classes)`: per-class caps per principal and per org, with per-org overrides from configuration.
 - `addressBucket(ip)`: the bucket an unauthenticated caller counts in, an IPv4 address as is and an IPv6 address by its /64.
 
+## Pull workers
+
+Use [`@admetos/sdk/consumers`](../sdk/v1/consumers.md) for a named position. `consumerRegistry` provisions or inspects the binding. `pullConsumer` controls leases, explicit settlements and dead letters. `consumerWorker` checks the owner's current grant and binding, commits the local change with a durable event marker and then requests settlement. It can share that marker with `webhookInbox`. An unknown acknowledgement remains unknown. See [the service checks](../sdk/v1/pull-checks.md) and [Events](events.md).
+
 ## Event safety
 
 `@admetos/sdk/safety` is what an app that reacts to events uses so its reactions cannot storm or loop (ADR 0024). The bus enforces the hop limit, cycles, idempotency keys and per-subject numbering itself; these helpers make the rest one call each.

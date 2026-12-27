@@ -1,0 +1,25 @@
+<div class="survey screen" id="pull-comparison" data-squircle>
+  <div class="fields">
+    <label>Workload<select id="pull-case"></select></label>
+    <label>Measure<select id="pull-metric">
+      <option value="rowsRead">D1 rows read</option>
+      <option value="rowsWritten">D1 rows written</option>
+      <option value="envelopeBytes">Envelope bytes</option>
+      <option value="statements">SQL statements</option>
+      <option value="calls">Database calls</option>
+    </select></label>
+  </div>
+  <label>Compare<select id="pull-pair">
+    <option value="original current">Earlier service → Current service</option>
+    <option value="noActive current">Topic index → Both indexes</option>
+    <option value="noIndex noActive">Neither index → Topic index</option>
+    <option value="unguardedWithoutIndex noIndex">Missing indexes → With fallback</option>
+    <option value="catalog current">Catalog check → Required seeks</option>
+    <option value="catalogWithoutIndex noIndex">Missing indexes, each guard</option>
+  </select></label>
+  <div id="pull-bars"></div>
+  <p class="fine" role="status" id="pull-result"></p>
+  <p class="fine">Recorded local work for one pass. Counts agree on
+    <a href="#data~evidence/pull-node22.json">Node 22</a> and
+    <a href="#data~evidence/pull-node24.json">Node 24</a>. Timings vary.</p>
+</div>

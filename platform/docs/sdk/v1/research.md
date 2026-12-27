@@ -64,6 +64,16 @@ The product goals in `docs/goal.md` ask for one account, workspace, set of agent
 
 ADR 0026 makes the gateway's follow tool an action. A successful HTTP status read on the older route can also be a retained app result without its outer labels. An agent host needs to check a decision without interpreting app output or issuing an action. The [record hold path](approvals.md) projects the waitpoint and decision state independently. It omits all app output. A fresh host can authorize one request after a receipt check. The app's independent floor remains in force. Losing a local reservation can sacrifice progress, so production recovery requires durable caller state as well as the gateway and the app.
 
+### Evidence at a delivery boundary
+
+ADR 0024 already specified pull leases. The SDK's cursor reader left applications to build their own competing workers. The original consumer API identified an application position by a reusable name. Review and delivery could therefore concern different lifetimes. [Consumer v1](consumers.md) separates the name lookup from the instance-bound operation and compares a second, local installation lifetime before the reducer runs.
+
+The original SQL read full event bodies for up to 500 candidates and checked room and ordering before taking individual leases. Two callers can agree about free capacity. An extension or a delayed failure can invalidate a partial decision. The revised service guards one complete claim, including receipt writes, on both the observed floor and a changing position token. It also records a monotone clock for capacity reuse. A replay's timestamp alone cannot distinguish two operators in the same tick.
+
+A first change reduced body traffic while a rare exact type still caused 120,000 local D1 row reads. A workspace, type and sequence index supports exact ranges and small merges. A separate catalog check was measurably more expensive than requiring the index for both successor seeks. See [the comparison](pull-checks.md) for negative results, including extra index writes and some more expensive later pages.
+
+A filter and its delivery transport were coupled at declaration time. An optional endpoint-free filter now asks for the existing type grant. The installer compares the displayed declaration with the one it will submit to the installation store. Without that comparison, the product could change its requested filters between those two reads. No new identity or delivery authority was needed.
+
 ## External references and choices
 
 The sources below informed the profile. Conformance is measured against Admetos' own executable contracts. Using a design principle does not imply certification by its author.

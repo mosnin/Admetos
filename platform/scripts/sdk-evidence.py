@@ -1017,11 +1017,14 @@ def compatibility(name="compatibility-history-light", additions=29, canonical=10
     check(len(r["controls"]) == len(identities) and
           {name for entry, name, issues in r["controls"] if entry in prior and issues} == identities,
           "separate installations")
-    # The earlier builds reordered enum properties in declarations for two event maps.
+    # TypeScript sometimes emits enum properties in a different order.
+    # The consumer trial also added the optional manifest receive filter.
     changes = [] if name in ("compatibility-discovery", "compatibility-model",
                              "compatibility-history", "compatibility-history-light", "compatibility-stdio", "compatibility-modern-control", "compatibility-modern", "compatibility-negotiation", "compatibility-ranges",
                              "compatibility-growth", "compatibility-intervals", "compatibility-intervals-light",
                              "compatibility-pages", "compatibility-shared") else [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]]
+    if name == "compatibility-consumers":
+        changes = [[trio[0], "AppManifest"], [trio[0], "TurnEventData"]]
     check(r["changedDeclarations"] == changes, "changed declarations")
     check(r["examples"] == dict(urn=11, hash=8, canonical=canonical, manifest=2, event=2, trace=5, publish=14),
           "observations")
@@ -1148,10 +1151,12 @@ def main():
     compatibility("compatibility-intervals", 39, 10, 42)
     compatibility("compatibility-intervals-light", 39, 10, 42)
     compatibility("compatibility-pages", 39, 10, 43)
+    compatibility("compatibility-shared", 46, 10, 45)
+    pull = runpy.run_path(str(HERE / "sdk-pull-evidence.py"))["review"]()
     ranges = runpy.run_path(str(HERE / "sdk-range-evidence.py"))["review"]()
     graph = runpy.run_path(str(HERE / "sdk-graph-evidence.py"))["review"]()
     data = dict(evidenceVersion=1, placement=placement(), ranges=ranges, directory=access(), owners=owners(), delivery=delivery(),
-                handoff=handoff(), offlineBundleBytes=bundles(), graph=graph, compatibility=compatibility("compatibility-shared", 46, 10, 45),
+                handoff=handoff(), offlineBundleBytes=bundles(), graph=graph, pull=pull, compatibility=compatibility("compatibility-consumers", 56, 11, 46),
                 generatedImports=starter_bundles(),
                 pythonMcp=connectors(), localClients=local_clients(), negotiation=negotiation(), jointReview=workload(), routing=routing(), retirement=retirement(), alarms=alarms(),
                 applicationReview=application_review(), fleet=fleet(), history=layout_history(), discovery=discovery(), publication=publication())
@@ -1161,7 +1166,7 @@ def main():
         check(path.read_text() == output, "summary drift")
     else:
         path.write_text(output)
-    print("Verified three SDK censuses, independent counts, ordered ranges, interval pressure, copy schedules, dense activity, repeated decisions, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, six capacity histories, workspace discovery, 34,992 view orders, 12,288 neighbourhoods, 12 relationship pages, 16 transfers, 136 SQLite publication runs, membership, physical subdivision, browser bundles, four languages, compatibility, two Python HTTP clients, 42 stdio sessions, 384 transcript reads, nine protocol selections, 56 validator outcomes, nine delivery trials, six receipt bindings and four paired trials.")
+    print("Verified three SDK censuses, independent counts, ordered ranges, interval pressure, copy schedules, dense activity, repeated decisions, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, six capacity histories, workspace discovery, 34,992 view orders, 12,288 neighbourhoods, 12 relationship pages, 16 transfers, 136 SQLite publication runs, membership, physical subdivision, browser bundles, four languages, compatibility, two Python HTTP clients, 42 stdio sessions, 384 transcript reads, nine protocol selections, 56 validator outcomes, two consumer upgrades, 420 queue observations, nine delivery trials, six receipt bindings and four paired trials.")
 
 
 if __name__ == "__main__":

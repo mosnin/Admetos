@@ -61,7 +61,7 @@
   "compatibility": {
     "declarations": 1373,
     "duplicateInstallControls": 9,
-    "observations": 52,
+    "observations": 53,
     "previousEntries": 20,
     "runtime": 1122
   },
@@ -471,6 +471,31 @@
         }
       }
     }
+  },
+  "pull": {
+    "bytesForOne": [
+      32909892,
+      65818
+    ],
+    "events": 121020,
+    "logAndLeaseIndexBytes": 8032256,
+    "readsForSparse": [
+      120046,
+      142
+    ],
+    "readsIfMissingIndexes": [
+      5088619,
+      26141
+    ],
+    "runtimes": 2,
+    "statementsForHundred": [
+      210,
+      13
+    ],
+    "upgrades": 2,
+    "variants": 7,
+    "workloads": 30,
+    "writesPerNewEvent": 1
   },
   "pythonMcp": {
     "acceptedPerClient": 1,

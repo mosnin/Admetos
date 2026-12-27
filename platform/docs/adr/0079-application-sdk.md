@@ -1,6 +1,6 @@
 # 0079 Application SDK, ordered records and stable placement
 
-**Proposed on 26 December 2026.** Amended 27 December. Design [v1.3](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
+**Proposed on 26 December 2026.** Amended 27 December. Design [v1.4](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
 
 ## Context
 
@@ -34,6 +34,8 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 21. **Use the Graph as labelled context.** Resolve identity only among visible names and bound each seed independently. Preserve the requested URN and refusal semantics across cuts. Pin model context, its source and the write target at the host. A display identity cannot route a change. Keep [query and transfer checks](../sdk/v1/graph-checks.md) alongside the record placement measurements.
 
 22. **Observe approvals separately from results.** Use the [record hold view](../sdk/v1/approvals.md), an independent receipt read, a fresh host decision and a durable reservation. Keep the original expiry. A gateway result can look like a decision. It cannot establish current approval, and even an approval cannot satisfy the SDK application's own local floor.
+
+23. **Bind work to a durable position.** Use [consumer v1](../sdk/v1/consumers.md) for competing workers. Compare the exact instance and live local grant, share the inbox with authenticated webhooks where intended and distinguish the app commit from settlement. Record [query work and rollout costs](../sdk/v1/pull-checks.md) alongside the protocol. An endpoint-free declaration uses the existing type grant. A changed installation review requires a new decision.
 
 ## Alternatives considered
 

@@ -44,7 +44,7 @@ try {
     }
   };
   const chapters = await page.locator("#chapters a").evaluateAll((items) => items.map((a) => a.hash.slice(1)));
-  assert.equal(chapters.length, 25);
+  assert.equal(chapters.length, 27);
   // All navigation, article cross-references and code controls must point at local resources.
   assert.deepEqual(await page.evaluate(() => {
     const problems = [];
@@ -72,6 +72,21 @@ try {
     console.log("Checked all chapters at", width);
   }
   await page.setViewportSize({ width: 1440, height: 960 });
+  await go("pull-checks");
+  assert.match(await text("pull-bars"), /120,046.*142/);
+  assert.match(await text("pull-result"), /119,904 fewer/);
+  await page.selectOption("#pull-case", "later");
+  assert.match(await text("pull-result"), /51 more/);
+  await page.selectOption("#pull-case", "broad");
+  await page.selectOption("#pull-pair", "unguardedWithoutIndex noIndex");
+  assert.match(await text("pull-bars"), /5,088,619.*26,141/);
+  await page.selectOption("#pull-pair", "original current");
+  await page.selectOption("#pull-metric", "envelopeBytes");
+  await page.selectOption("#pull-case", "large");
+  assert.match(await text("pull-bars"), /32,909,892.*65,818/);
+  await page.selectOption("#pull-case", "empty");
+  assert.match(await text("pull-result"), /Equal/);
+  assert.equal(await page.locator("#pull-case option").count(), 30);
   await go("lab");
   assert.equal(await text("home"), "v1/735204");
   for (let depth = 13; depth <= 24; depth++) {

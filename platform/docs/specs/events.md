@@ -163,6 +163,25 @@ For workers that ask for work instead of receiving webhooks. `PUT /v1/consumers/
 
 `lag`, on every read: `{pending, capped, inFlight, delayed, oldestPendingAgeMs, deadLettered}`. `pending` counts matching events after the floor not yet acknowledged, up to 10 000 (`capped` past that), plus dead letters put back; `deadLettered` counts the dead letters not put back.
 
+### Consumer v1 · exact instance operations
+
+The [worker protocol](../sdk/v1/consumers.md) adds instance-bound operations. Legacy routes remain supported. Preserve creation ids during a rolling client transition. Upgrade all **service** writers under a drain before using the new transaction guards.
+
+| Request | Reply |
+|---|---|
+| `PUT /v1/consumers/<name>/instance` with [the full settings](../../schemas/consumer-request.v1.schema.json) | `201` created or `200` unchanged, `{created,binding,lag}`. The caller must match the proposed organization and application. An existing policy must match exactly, otherwise `409`. An existing floor never rewinds. |
+| `GET /v1/consumers?view=bindings` | `{consumerVersion:1,orgId,appId,bindings}` for current covered positions, without computing their lags. |
+| `GET /v1/consumers/<name>/instance` | `{binding,lag}` for the current position. |
+| `GET /v1/consumers/<name>/instance/<instanceId>` | Same answer for that instance only. An absent or replaced position gives `404`. |
+| `DELETE` on the exact instance | `200 {removed:binding}`. This removes outstanding work and failures for the instance. |
+| The same delivery, settlement and dead-letter suffixes under the exact instance | Add `binding` to each success. Add `contended` to pull. Under contention a pull can yield zero leases and `contended: true`. A concurrent change during dead-letter selection can give `409`. |
+
+The exact actions recheck the installation and filter. The [binding](../../schemas/consumer-binding.v1.schema.json) carries the immutable position id, creation timestamp, name, reviewed settings, workspace and app. Check the entire response against that binding. Reject a [batch](../../schemas/consumer-batch.v1.schema.json) with a different workspace, a repeated present subject or event id, out-of-order sequence numbers, excessive attempts, a filtered or hidden delivery or a different policy.
+
+The service advances a position token within every batch that may change active work. Claims also compare the observed acknowledgement floor. The latest committed claim time prevents earlier callers from regaining room with an expired lease. A matching acknowledgement can still settle an expired lease before reassignment. Extension and delayed failure require a live one. Restore a missing floor advance on a subsequent pull. A pending replay below the floor remains eligible. No single clock tick identifies a redelivery decision.
+
+The lag cap counts unacknowledged matching events after the floor, then adds unresolved replays below it. Lag can change between a lease decision and the read that reports it. It grants no lease. The queue scans at most 500 forward candidates per selection and separately inspects earlier replays and active work. Repeated polls may be necessary even with positive lag. Avoid busy polling. See [the measurements](../sdk/v1/pull-checks.md) for the actual statement, index and scan costs.
+
 ## Delivery
 Webhook `POST` of the envelope with `admetos-signature: t=<unix>,v1=<hex HMAC-SHA256(secret, t + "." + body)>`. Receivers verify (`verifyWebhook`), refuse signatures older than 5 minutes, and dedupe on `id`. The `POST` carries a `traceparent` header, a child span of the envelope's `traceparent`; a receiver continues it (new span, same trace id) on its own calls back to Admetos, so one trace id follows the event from publisher to subscriber and back. Retries back off up to 5 attempts, then dead-letter (see Failed deliveries).
 
