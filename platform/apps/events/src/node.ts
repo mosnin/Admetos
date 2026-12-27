@@ -28,7 +28,29 @@ export const MAX_NODES = 200;
 const ROWS_PER_STEP = 500;
 // A link either end of which the reader may not read (a tombstone keeps its
 // audience) is left out in the query, so hidden neighbours never use up a step.
-const BOTH_ENDS_READABLE = `NOT EXISTS (SELECT 1 FROM objects o WHERE o.orgid = l.orgid AND o.urn IN (l.from_urn, l.to_urn) AND NOT ${readableSql(4)})`;
+const visibleEnd = (end: string) =>
+  `NOT EXISTS (SELECT 1 FROM objects o WHERE o.orgid = ?1 AND o.urn = ${end} AND NOT ${readableSql(4)})`;
+
+// Each side has a covering index ordered by its free endpoints. No row
+// after the first k for one name can enter the first k of their union.
+// Bound both sides *before* the merge so a single busy hub stays cheap.
+function edgeCandidates(out: boolean) {
+  const here = out ? "from_urn" : "to_urn";
+  const there = out ? "to_urn" : "from_urn";
+  return `SELECT pick.value AS id FROM json_each(?2) AS u
+    CROSS JOIN json_each((
+      SELECT json_group_array(id) FROM (
+        SELECT l.rowid AS id FROM links l WHERE l.orgid = ?1 AND l.${here} = u.value
+          AND l.rel != 'same_as' AND ${visibleEnd("l." + there)}
+          ORDER BY ${out ? "l.rel, l.to_urn" : "l.from_urn, l.rel"} LIMIT ?3
+      )
+    )) AS pick WHERE ${visibleEnd("u.value")}`;
+}
+
+const SELECT_EDGES = `WITH candidates AS (${edgeCandidates(true)} UNION ALL ${edgeCandidates(false)})
+  SELECT DISTINCT l.from_urn, l.rel, l.to_urn FROM candidates c
+    CROSS JOIN links l ON l.rowid = c.id AND l.orgid = ?1
+    ORDER BY l.from_urn, l.rel, l.to_urn LIMIT ?3`;
 /** Most recent events and open claims a node carries. */
 export const MAX_RECENT = 10;
 export const MAX_CLAIMS = 10;
@@ -245,19 +267,32 @@ export async function readNode(db: D1Database, orgid: string, urn: string, reade
 export async function readNodeView(db: D1Database, orgid: string, urn: string, reader: Reader): Promise<NodeView | null> {
   const node = await readNode(db, orgid, urn, reader);
   if (!node) return null;
-  const ph = placeholders(node.urns.length);
-  // Summaries only, cut out in SQL as /v1/activity does: payload and actor id never leave the store here,
-  // and neither do events only named apps may receive (a remembered Drive folder's), as on /v1/activity.
-  const recentRows = await db
-    .prepare(
-      `SELECT id, type, source, subject,
-              json_extract(envelope, '$.time') AS time,
-              json_extract(envelope, '$.actortype') AS actortype,
-              substr(json_extract(envelope, '$.traceparent'), 4, 32) AS traceId
-       FROM events WHERE orgid = ? AND subject IN (${ph})${RESTRICTED_SQL} ORDER BY seq DESC LIMIT ?`,
-    )
-    .bind(orgid, ...node.urns, ...RESTRICTED_ARGS, MAX_RECENT + 1)
-    .all<Record<string, unknown>>();
+  const names = JSON.stringify(node.urns);
+  // An event after the first k on its own subject cannot be in the top k
+  // for the component. The publisher assigns subject_seq in arrival order.
+  // Seek the existing (org, subject, subject_seq) index once per name, remove
+  // restricted event types before the limit, then merge by global sequence.
+  // At most 32 * 11 row ids participate in the merge. Only summaries leave SQL.
+  const pick = `SELECT e.id, e.type, e.source, e.subject,
+              json_extract(e.envelope, '$.time') AS time,
+              json_extract(e.envelope, '$.actortype') AS actortype,
+              substr(json_extract(e.envelope, '$.traceparent'), 4, 32) AS traceId`;
+  const recentQuery = node.urns.length === 1
+    ? db.prepare(`${pick} FROM events e WHERE orgid = ? AND subject = ?${RESTRICTED_SQL}
+        ORDER BY subject_seq DESC, seq DESC LIMIT ?`).bind(orgid, urn, ...RESTRICTED_ARGS, MAX_RECENT + 1)
+    : db.prepare(`${pick}
+        FROM json_each(?2) AS u
+        CROSS JOIN json_each((
+          SELECT json_group_array(seq) FROM (
+            SELECT seq FROM events
+            WHERE orgid = ?1 AND subject = u.value${RESTRICTED_SQL}
+            ORDER BY subject_seq DESC, seq DESC LIMIT ${MAX_RECENT + 1}
+          )
+        )) AS recent
+        CROSS JOIN events e ON e.orgid = ?1 AND e.seq = recent.value
+        ORDER BY e.seq DESC LIMIT ?`)
+        .bind(orgid, names, ...RESTRICTED_ARGS, MAX_RECENT + 1);
+  const recentRows = await recentQuery.all<Record<string, unknown>>();
   const recent: ActivityItem[] = [];
   let truncated = node.truncated || recentRows.results.length > MAX_RECENT;
   for (const r of recentRows.results.slice(0, MAX_RECENT)) {
@@ -269,14 +304,14 @@ export async function readNodeView(db: D1Database, orgid: string, urn: string, r
 
   const claimRows = await db
     .prepare(
-      `SELECT DISTINCT o.urn, o.card, o.event_time FROM links l
-       JOIN objects o ON o.orgid = l.orgid AND o.urn = l.from_urn
-       WHERE l.orgid = ? AND l.rel = 'about' AND l.to_urn IN (${ph})
-         AND o.deleted = 0 AND o.is_kind = 'claim' AND json_extract(o.card, '$.state') = 'open'
+      `SELECT DISTINCT o.urn, o.card, o.event_time FROM json_each(?2) AS u
+       CROSS JOIN links l ON l.orgid = ?1 AND l.to_urn = u.value AND l.rel = 'about'
+       CROSS JOIN objects o ON o.orgid = l.orgid AND o.urn = l.from_urn
+       WHERE o.deleted = 0 AND o.is_kind = 'claim' AND json_extract(o.card, '$.state') = 'open'
          AND ${READABLE_SQL}
        ORDER BY o.event_time DESC, o.urn LIMIT ?`,
     )
-    .bind(orgid, ...node.urns, ...readableArgs(reader), MAX_CLAIMS + 1)
+    .bind(orgid, names, ...readableArgs(reader), MAX_CLAIMS + 1)
     .all<{ urn: string; card: string; event_time: number }>();
   const claims: NodeView["claims"] = [];
   if (claimRows.results.length > MAX_CLAIMS) truncated = true;
@@ -332,11 +367,7 @@ export async function readNeighbours(db: D1Database, orgid: string, urn: string,
     // passes D1's 100 parameters a query.
     const urns = JSON.stringify(frontier.flatMap((id) => nodes.get(id)!.urns));
     const { results } = await db
-      .prepare(
-        `SELECT from_urn, rel, to_urn FROM links l WHERE orgid = ?1 AND rel != 'same_as' AND from_urn IN (SELECT value FROM json_each(?2)) AND ${BOTH_ENDS_READABLE}
-         UNION SELECT from_urn, rel, to_urn FROM links l WHERE orgid = ?1 AND rel != 'same_as' AND to_urn IN (SELECT value FROM json_each(?2)) AND ${BOTH_ENDS_READABLE}
-         ORDER BY 1, 2, 3 LIMIT ?3`,
-      )
+      .prepare(SELECT_EDGES)
       .bind(orgid, urns, ROWS_PER_STEP + 1, ...readableArgs(reader))
       .all<{ from_urn: string; rel: string; to_urn: string }>();
     if (results.length > ROWS_PER_STEP) truncated = true;
