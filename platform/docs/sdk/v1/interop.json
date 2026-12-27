@@ -6040,6 +6040,425 @@
         ],
         "digest": "sha256:14888282e35a0c0f17dff42b6a115e1d9d3db82d9ed1cb65a454303c7977ea2b"
       }
+    },
+    {
+      "name": "closed workspace snapshot",
+      "schema": "record-inventory.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "archiveVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "snapshotId": "dec-27",
+        "kinds": [
+          {
+            "kind": "note",
+            "is": "document",
+            "schemaVersion": 1,
+            "live": 1,
+            "deleted": 1
+          },
+          {
+            "kind": "task",
+            "is": "work",
+            "schemaVersion": 2,
+            "live": 0,
+            "deleted": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "missing snapshot identity",
+      "schema": "record-inventory.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "archiveVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "snapshotId": "",
+        "kinds": [
+          {
+            "kind": "note",
+            "is": "document",
+            "schemaVersion": 1,
+            "live": 1,
+            "deleted": 1
+          },
+          {
+            "kind": "task",
+            "is": "work",
+            "schemaVersion": 2,
+            "live": 0,
+            "deleted": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "unsupported inventory",
+      "schema": "record-inventory.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "archiveVersion": 2,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "snapshotId": "dec-27",
+        "kinds": [
+          {
+            "kind": "note",
+            "is": "document",
+            "schemaVersion": 1,
+            "live": 1,
+            "deleted": 1
+          },
+          {
+            "kind": "task",
+            "is": "work",
+            "schemaVersion": 2,
+            "live": 0,
+            "deleted": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "inventory includes access",
+      "schema": "record-inventory.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "archiveVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "snapshotId": "dec-27",
+        "kinds": [
+          {
+            "kind": "note",
+            "is": "document",
+            "schemaVersion": 1,
+            "live": 1,
+            "deleted": 1
+          },
+          {
+            "kind": "task",
+            "is": "work",
+            "schemaVersion": 2,
+            "live": 0,
+            "deleted": 0
+          }
+        ],
+        "grant": {
+          "installationId": "00000000-1111-4222-8333-444444444444",
+          "revision": 7
+        }
+      }
+    },
+    {
+      "name": "inventory repeated noun",
+      "schema": "record-inventory.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "archiveVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "snapshotId": "dec-27",
+        "kinds": [
+          {
+            "kind": "note",
+            "is": "document",
+            "schemaVersion": 1,
+            "live": 1,
+            "deleted": 1
+          },
+          {
+            "kind": "note",
+            "is": "document",
+            "schemaVersion": 1,
+            "live": 1,
+            "deleted": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "inventory wrong order",
+      "schema": "record-inventory.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "archiveVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "snapshotId": "dec-27",
+        "kinds": [
+          {
+            "kind": "task",
+            "is": "work",
+            "schemaVersion": 2,
+            "live": 0,
+            "deleted": 0
+          },
+          {
+            "kind": "note",
+            "is": "document",
+            "schemaVersion": 1,
+            "live": 1,
+            "deleted": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "inventory total overflow",
+      "schema": "record-inventory.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "archiveVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "snapshotId": "dec-27",
+        "kinds": [
+          {
+            "kind": "note",
+            "is": "document",
+            "schemaVersion": 1,
+            "live": 1,
+            "deleted": 9007199254740991
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid archive workspace",
+      "schema": "record-inventory.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "archiveVersion": 1,
+        "appId": "demo",
+        "orgId": "work\nspace",
+        "snapshotId": "dec-27",
+        "kinds": [
+          {
+            "kind": "note",
+            "is": "document",
+            "schemaVersion": 1,
+            "live": 1,
+            "deleted": 1
+          },
+          {
+            "kind": "task",
+            "is": "work",
+            "schemaVersion": 2,
+            "live": 0,
+            "deleted": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "current note",
+      "schema": "archived-record.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "subject": "urn:admetos:demo:note:alpha",
+        "version": 9,
+        "value": {
+          "text": "é\n東京"
+        }
+      }
+    },
+    {
+      "name": "deleted note",
+      "schema": "archived-record.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "subject": "urn:admetos:demo:note:beta",
+        "version": 2,
+        "value": null
+      }
+    },
+    {
+      "name": "unwritten subject",
+      "schema": "archived-record.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "subject": "urn:admetos:demo:note:beta",
+        "version": 0,
+        "value": null
+      }
+    },
+    {
+      "name": "personal state beside a record",
+      "schema": "archived-record.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "subject": "urn:admetos:demo:note:alpha",
+        "version": 9,
+        "value": {
+          "text": "é\n東京"
+        },
+        "member": "another person"
+      }
+    },
+    {
+      "name": "deletion without predecessor",
+      "schema": "archived-record.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "subject": "urn:admetos:demo:note:beta",
+        "version": 1,
+        "value": null
+      }
+    },
+    {
+      "name": "record belonging to an overlong app name",
+      "schema": "archived-record.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:note:a",
+        "version": 9,
+        "value": {
+          "text": "é\n東京"
+        }
+      }
+    },
+    {
+      "name": "reviewed record file",
+      "schema": "record-archive.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "inventory": {
+          "archiveVersion": 1,
+          "appId": "demo",
+          "orgId": "org_example1",
+          "snapshotId": "dec-27",
+          "kinds": [
+            {
+              "kind": "note",
+              "is": "document",
+              "schemaVersion": 1,
+              "live": 1,
+              "deleted": 1
+            },
+            {
+              "kind": "task",
+              "is": "work",
+              "schemaVersion": 2,
+              "live": 0,
+              "deleted": 0
+            }
+          ]
+        },
+        "bytes": 380,
+        "digest": "sha256:a2adc7df591a519cbbaa46d105b9456d8d1b52eeb2f4ff6767dd162dd231dc16",
+        "recordsDigest": "sha256:476a90fba10fb91a21778c253b881da7775336b7a63b036dd400c640ea44d9bc"
+      }
+    },
+    {
+      "name": "missing record comparison",
+      "schema": "record-archive.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "inventory": {
+          "archiveVersion": 1,
+          "appId": "demo",
+          "orgId": "org_example1",
+          "snapshotId": "dec-27",
+          "kinds": [
+            {
+              "kind": "note",
+              "is": "document",
+              "schemaVersion": 1,
+              "live": 1,
+              "deleted": 1
+            },
+            {
+              "kind": "task",
+              "is": "work",
+              "schemaVersion": 2,
+              "live": 0,
+              "deleted": 0
+            }
+          ]
+        },
+        "bytes": 380,
+        "digest": "sha256:a2adc7df591a519cbbaa46d105b9456d8d1b52eeb2f4ff6767dd162dd231dc16",
+        "recordsDigest": "none"
+      }
+    },
+    {
+      "name": "fewer bytes than header and records",
+      "schema": "record-archive.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "inventory": {
+          "archiveVersion": 1,
+          "appId": "demo",
+          "orgId": "org_example1",
+          "snapshotId": "dec-27",
+          "kinds": [
+            {
+              "kind": "note",
+              "is": "document",
+              "schemaVersion": 1,
+              "live": 1,
+              "deleted": 1
+            },
+            {
+              "kind": "task",
+              "is": "work",
+              "schemaVersion": 2,
+              "live": 0,
+              "deleted": 0
+            }
+          ]
+        },
+        "bytes": 2,
+        "digest": "sha256:a2adc7df591a519cbbaa46d105b9456d8d1b52eeb2f4ff6767dd162dd231dc16",
+        "recordsDigest": "sha256:476a90fba10fb91a21778c253b881da7775336b7a63b036dd400c640ea44d9bc"
+      }
+    },
+    {
+      "name": "extra bytes in empty archive",
+      "schema": "record-archive.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "inventory": {
+          "archiveVersion": 1,
+          "appId": "demo",
+          "orgId": "org_example1",
+          "snapshotId": "dec-27",
+          "kinds": [
+            {
+              "kind": "task",
+              "is": "work",
+              "schemaVersion": 2,
+              "live": 0,
+              "deleted": 0
+            }
+          ]
+        },
+        "bytes": 380,
+        "digest": "sha256:a2adc7df591a519cbbaa46d105b9456d8d1b52eeb2f4ff6767dd162dd231dc16",
+        "recordsDigest": "sha256:476a90fba10fb91a21778c253b881da7775336b7a63b036dd400c640ea44d9bc"
+      }
     }
   ],
   "json": [

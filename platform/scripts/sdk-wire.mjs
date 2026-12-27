@@ -1,6 +1,7 @@
 // Portable examples and counterexamples derived from the shipped contract implementation.
 // Use --write only after reviewing an intentional change to the protocol.
 import { readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import * as contracts from "../packages/contracts/dist/index.js";
 
@@ -320,6 +321,43 @@ add("catalog-selection.v1", contracts.CatalogSelection, "platform core prefix", 
 add("catalog-observation.v1", contracts.CatalogObservation, "same page of two descriptions", observation);
 add("catalog-observation.v1", contracts.CatalogObservation, "missing page digest", selection, false);
 add("catalog-observation.v1", contracts.CatalogObservation, "unknown observation version", { ...observation, catalogVersion: 2 }, false);
+const inventory = {
+  archiveVersion: 1, appId, orgId, snapshotId: "dec-27",
+  kinds: [
+    { kind: "note", is: "document", schemaVersion: 1, live: 1, deleted: 1 },
+    { kind: "task", is: "work", schemaVersion: 2, live: 0, deleted: 0 },
+  ],
+};
+const archived = [
+  { subject: "urn:admetos:demo:note:alpha", version: 9, value: { text: "e\u0301\n東京" } },
+  { subject: "urn:admetos:demo:note:beta", version: 2, value: null },
+];
+const fileBody = archived.map(row => canonicalJson(row) + "\n").join("");
+const fileText = canonicalJson(inventory) + "\n" + fileBody;
+const archiveHash = (data) => "sha256:" + createHash("sha256").update(data).digest("hex");
+const archive = { inventory, bytes: Buffer.byteLength(fileText), digest: archiveHash(fileText), recordsDigest: archiveHash(fileBody) };
+const inventoryCase = (...args) => add("record-inventory.v1", contracts.RecordInventory, ...args);
+inventoryCase("closed workspace snapshot", inventory);
+inventoryCase("missing snapshot identity", { ...inventory, snapshotId: "" }, false);
+inventoryCase("unsupported inventory", { ...inventory, archiveVersion: 2 }, false);
+inventoryCase("inventory includes access", { ...inventory, grant }, false);
+inventoryCase("inventory repeated noun", { ...inventory, kinds: [inventory.kinds[0],inventory.kinds[0]] }, true, false);
+inventoryCase("inventory wrong order", { ...inventory, kinds: [...inventory.kinds].reverse() }, true, false);
+inventoryCase("inventory total overflow", { ...inventory, kinds: [{ ...inventory.kinds[0], deleted: Number.MAX_SAFE_INTEGER }] }, true, false);
+inventoryCase("invalid archive workspace", { ...inventory, orgId: "work\nspace" }, true, false);
+const archiveRow = (...args) => add("archived-record.v1", contracts.ArchivedRecord, ...args);
+archiveRow("current note", archived[0]);
+archiveRow("deleted note", archived[1]);
+archiveRow("unwritten subject", { ...archived[1], version: 0 }, false);
+archiveRow("personal state beside a record", { ...archived[0], member: "another person" }, false);
+archiveRow("deletion without predecessor", { ...archived[1], version: 1 }, true, false);
+archiveRow("record belonging to an overlong app name", { ...archived[0], subject: "urn:admetos:"+"a".repeat(41)+":note:a" }, true, false);
+const archiveCase = (...args) => add("record-archive.v1", contracts.RecordArchive, ...args);
+archiveCase("reviewed record file", archive);
+archiveCase("missing record comparison", { ...archive, recordsDigest: "none" }, false);
+archiveCase("fewer bytes than header and records", { ...archive, bytes: 2 }, true, false);
+archiveCase("extra bytes in empty archive", { ...archive, inventory: { ...inventory, kinds: inventory.kinds.slice(1) } }, true, false);
+
 const json = [];
 for (const [name, value] of [
   ["argument snapshot", owner.requested],
