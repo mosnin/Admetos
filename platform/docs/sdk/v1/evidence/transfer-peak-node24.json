@@ -1,0 +1,693 @@
+{
+  "experiment": 1,
+  "node": "v24.22.3",
+  "platform": "linux",
+  "arch": "x64",
+  "sqlite": "3.54.1",
+  "source": {
+    "prefix": "011000011101",
+    "population": 1000000000,
+    "pairs": "83f67d925528539f0c61cd0fa343e451e20057e7a4667b62f3135efd4507c291"
+  },
+  "outcomes": [
+    {
+      "name": "245818-cold-spread-32",
+      "profiles": 245818,
+      "seed": false,
+      "trace": "spread",
+      "width": 32,
+      "baseline": {
+        "written": 245818,
+        "removed": 0
+      },
+      "writes": {
+        "written": 3841,
+        "removed": 0
+      },
+      "config": {
+        "plan": 387,
+        "stop": 820
+      },
+      "initial": null,
+      "final": {
+        "left": {
+          "scanned": 245820,
+          "rows": 123092,
+          "bytes": 72719152,
+          "pages": 7682,
+          "sentRows": 123092,
+          "sentBytes": 72719152,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 2
+        },
+        "right": {
+          "scanned": 245820,
+          "rows": 122730,
+          "bytes": 72505652,
+          "pages": 7682,
+          "sentRows": 122730,
+          "sentBytes": 72505652,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 2
+        }
+      },
+      "costs": {
+        "stop": {
+          "sql": {
+            "source": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 7682,
+              "scanRows": 245820,
+              "statements": 7695,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0
+            },
+            "right": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0
+            }
+          }
+        },
+        "copy": {
+          "sql": {
+            "source": {
+              "reads": 15368,
+              "writes": 0,
+              "scanStatements": 15364,
+              "scanRows": 491640,
+              "statements": 169040,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 7684,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 215295,
+              "inserted": 123092
+            },
+            "right": {
+              "reads": 0,
+              "writes": 7684,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 214933,
+              "inserted": 122730
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 7684,
+              "request": 82623467,
+              "reply": 1245118,
+              "largestRequest": 17111,
+              "replaced": 7682,
+              "compared": 0,
+              "trimmed": 0
+            },
+            "right": {
+              "calls": 7684,
+              "request": 82393237,
+              "reply": 1245118,
+              "largestRequest": 17746,
+              "replaced": 7682,
+              "compared": 0,
+              "trimmed": 0
+            }
+          }
+        },
+        "commit": {
+          "sql": {
+            "source": {
+              "reads": 1,
+              "writes": 1,
+              "scanStatements": 7682,
+              "scanRows": 245820,
+              "statements": 7705,
+              "inserted": 2
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 3847,
+              "scanRows": 123092,
+              "statements": 3859,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 3836,
+              "scanRows": 122730,
+              "statements": 3848,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0
+            },
+            "right": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0
+            }
+          }
+        },
+        "open": {
+          "sql": {
+            "source": {
+              "reads": 2,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 24,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 3847,
+              "scanRows": 123092,
+              "statements": 3860,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 3836,
+              "scanRows": 122730,
+              "statements": 3849,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 174,
+              "reply": 1609,
+              "largestRequest": 174,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0
+            },
+            "right": {
+              "calls": 1,
+              "request": 174,
+              "reply": 1609,
+              "largestRequest": 174,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0
+            }
+          }
+        }
+      },
+      "source": {
+        "parent": 245820,
+        "left": 123092,
+        "right": 122730,
+        "shared": 2,
+        "bytes": 145224568,
+        "sharedBytes": 236
+      },
+      "images": {
+        "left": {
+          "records": 123090,
+          "rows": 123092,
+          "bytes": 72719152,
+          "sha256": "8d47b2f430feb1480b3ece804fbd94292dd1c71d9329affc6e0f6d0db1672632"
+        },
+        "right": {
+          "records": 122728,
+          "rows": 122730,
+          "bytes": 72505652,
+          "sha256": "2332b505292426258e1c7ced0d21b2ec08a89c781a452589bbf0f401e36fced5"
+        }
+      }
+    },
+    {
+      "name": "245818-seed-spread-32",
+      "profiles": 245818,
+      "seed": true,
+      "trace": "spread",
+      "width": 32,
+      "baseline": {
+        "written": 245818,
+        "removed": 0
+      },
+      "writes": {
+        "written": 3841,
+        "removed": 0
+      },
+      "config": {
+        "plan": 387,
+        "stop": 820
+      },
+      "initial": {
+        "left": {
+          "scanned": 245820,
+          "rows": 123092,
+          "bytes": 72719152,
+          "pages": 7682,
+          "sentRows": 123092,
+          "sentBytes": 72719152,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 2
+        },
+        "right": {
+          "scanned": 245820,
+          "rows": 122730,
+          "bytes": 72505652,
+          "pages": 7682,
+          "sentRows": 122730,
+          "sentBytes": 72505652,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 2
+        }
+      },
+      "final": {
+        "left": {
+          "scanned": 245820,
+          "rows": 123092,
+          "bytes": 72719152,
+          "pages": 7682,
+          "sentRows": 30944,
+          "sentBytes": 18281274,
+          "reusedRows": 92148,
+          "reusedBytes": 54437878,
+          "trims": 0,
+          "passes": 2
+        },
+        "right": {
+          "scanned": 245820,
+          "rows": 122730,
+          "bytes": 72505652,
+          "pages": 7682,
+          "sentRows": 32530,
+          "sentBytes": 19217100,
+          "reusedRows": 90200,
+          "reusedBytes": 53288552,
+          "trims": 0,
+          "passes": 2
+        }
+      },
+      "costs": {
+        "seed": {
+          "sql": {
+            "source": {
+              "reads": 15368,
+              "writes": 0,
+              "scanStatements": 15364,
+              "scanRows": 491640,
+              "statements": 169040,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 7684,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 215295,
+              "inserted": 123092
+            },
+            "right": {
+              "reads": 0,
+              "writes": 7684,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 214933,
+              "inserted": 122730
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 7684,
+              "request": 82623467,
+              "reply": 1245118,
+              "largestRequest": 17111,
+              "replaced": 7682,
+              "compared": 0,
+              "trimmed": 0
+            },
+            "right": {
+              "calls": 7684,
+              "request": 82393237,
+              "reply": 1245118,
+              "largestRequest": 17746,
+              "replaced": 7682,
+              "compared": 0,
+              "trimmed": 0
+            }
+          }
+        },
+        "stop": {
+          "sql": {
+            "source": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 7682,
+              "scanRows": 245820,
+              "statements": 7695,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0
+            },
+            "right": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0
+            }
+          }
+        },
+        "copy": {
+          "sql": {
+            "source": {
+              "reads": 15368,
+              "writes": 0,
+              "scanStatements": 15364,
+              "scanRows": 491640,
+              "statements": 169040,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 9557,
+              "scanStatements": 7682,
+              "scanRows": 123092,
+              "statements": 143750,
+              "inserted": 30944
+            },
+            "right": {
+              "reads": 0,
+              "writes": 9652,
+              "scanStatements": 7682,
+              "scanRows": 122730,
+              "statements": 146381,
+              "inserted": 32530
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 9557,
+              "request": 24912047,
+              "reply": 1550415,
+              "largestRequest": 17111,
+              "replaced": 1873,
+              "compared": 7682,
+              "trimmed": 0
+            },
+            "right": {
+              "calls": 9652,
+              "request": 25973159,
+              "reply": 1565900,
+              "largestRequest": 16478,
+              "replaced": 1968,
+              "compared": 7682,
+              "trimmed": 0
+            }
+          }
+        },
+        "commit": {
+          "sql": {
+            "source": {
+              "reads": 1,
+              "writes": 1,
+              "scanStatements": 7682,
+              "scanRows": 245820,
+              "statements": 7705,
+              "inserted": 2
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 3847,
+              "scanRows": 123092,
+              "statements": 3859,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 3836,
+              "scanRows": 122730,
+              "statements": 3848,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0
+            },
+            "right": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0
+            }
+          }
+        },
+        "open": {
+          "sql": {
+            "source": {
+              "reads": 2,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 24,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 3847,
+              "scanRows": 123092,
+              "statements": 3860,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 3836,
+              "scanRows": 122730,
+              "statements": 3849,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 174,
+              "reply": 1609,
+              "largestRequest": 174,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0
+            },
+            "right": {
+              "calls": 1,
+              "request": 174,
+              "reply": 1609,
+              "largestRequest": 174,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0
+            }
+          }
+        }
+      },
+      "source": {
+        "parent": 245820,
+        "left": 123092,
+        "right": 122730,
+        "shared": 2,
+        "bytes": 145224568,
+        "sharedBytes": 236
+      },
+      "images": {
+        "left": {
+          "records": 123090,
+          "rows": 123092,
+          "bytes": 72719152,
+          "sha256": "8d47b2f430feb1480b3ece804fbd94292dd1c71d9329affc6e0f6d0db1672632"
+        },
+        "right": {
+          "records": 122728,
+          "rows": 122730,
+          "bytes": 72505652,
+          "sha256": "2332b505292426258e1c7ced0d21b2ec08a89c781a452589bbf0f401e36fced5"
+        }
+      }
+    }
+  ],
+  "observed": [
+    {
+      "times": {
+        "load": 9883,
+        "stop": 5260,
+        "copy": 73337,
+        "commit": 9131,
+        "open": 4682
+      },
+      "disk": {
+        "before": {
+          "source": 167833600,
+          "left": 12288,
+          "right": 12288
+        },
+        "stop": {
+          "source": 167854080,
+          "left": 12288,
+          "right": 12288
+        },
+        "copy": {
+          "source": 167854080,
+          "left": 84058112,
+          "right": 83808256
+        },
+        "commit": {
+          "source": 167854080,
+          "left": 84058112,
+          "right": 83808256
+        },
+        "open": {
+          "source": 167854080,
+          "left": 84058112,
+          "right": 83808256
+        }
+      },
+      "peakRssKiB": 292336
+    },
+    {
+      "times": {
+        "load": 8433,
+        "seed": 62668,
+        "stop": 4921,
+        "copy": 63292,
+        "commit": 9598,
+        "open": 4888
+      },
+      "disk": {
+        "before": {
+          "source": 167833600,
+          "left": 12288,
+          "right": 12288
+        },
+        "seed": {
+          "source": 167833600,
+          "left": 84058112,
+          "right": 83808256
+        },
+        "stop": {
+          "source": 167854080,
+          "left": 84058112,
+          "right": 83808256
+        },
+        "copy": {
+          "source": 167854080,
+          "left": 91971584,
+          "right": 92160000
+        },
+        "commit": {
+          "source": 167854080,
+          "left": 91971584,
+          "right": 92160000
+        },
+        "open": {
+          "source": 167854080,
+          "left": 91971584,
+          "right": 92160000
+        }
+      },
+      "peakRssKiB": 309672
+    }
+  ]
+}
