@@ -1,10 +1,31 @@
 import { generateRandomString } from "better-auth/crypto";
 import { sql } from "kysely";
-import { ToolPolicyDeclaration, pendingToolChanges, toolChanges, type ToolChange } from "@admetos/contracts";
+import { argumentsHash, ToolPolicyDeclaration, pendingToolChanges, toolChanges, type ToolChange } from "@admetos/contracts";
 import { currentTrace } from "@admetos/sdk/trace";
 import { pinnedTools } from "./installations.js";
 import type { Sql } from "./limits.js";
 import { D1_QUERY_LIMIT, queryMeter } from "./queries.js";
+
+/** The stored tag is an optimistic version, never an identity or an authorization. */
+export function toolReviewId(metadata: unknown): string | null {
+  let raw = metadata;
+  if (typeof raw === "string") {
+    try { raw = JSON.parse(raw); } catch { return null; }
+  }
+  return raw && typeof raw === "object" && "admetosReview" in raw && typeof raw.admetosReview === "string"
+    ? raw.admetosReview : null;
+}
+
+export interface RegisteredWebClient { clientId: string; uri?: string | null; metadata?: unknown }
+
+/** Detect another edit between rendering the operator form and submitting it. */
+export async function registrationRevision(client?: RegisteredWebClient | null): Promise<string> {
+  if (!client) return "unregistered";
+  return argumentsHash({
+    protocol: "accounts.web-registration.v1", clientId: client.clientId,
+    uri: client.uri ?? null, review: toolReviewId(client.metadata),
+  });
+}
 
 /** Stage the comparison. Only the matching provider write can capture and publish it. */
 export async function prepareToolReview(db: Sql, input: {

@@ -283,3 +283,22 @@ describe("publication preconditions", () => {
     expect(sqlite.prepare("select count(*) from toolReview where ip is not null").pluck().get()).toBe(0);
   });
 });
+
+it("returns a stale review to the operator before applying an obsolete manifest", async () => {
+  const env = await setup();
+  const browser = await operatorBrowser(env);
+  await registerThroughPage(env, product(previous), { browser });
+  install(env, 2, false);
+  const text = JSON.stringify(product([]));
+  const review = await (await browser.post("/operator/apps/review", { manifest: text })).text();
+  const reviewed = /name="reviewed" value="([^"]+)"/.exec(review)?.[1];
+  expect(reviewed).toMatch(/^sha256:[a-f0-9]{64}$/);
+  await registerThroughPage(env, product(current), { browser });
+  const stale = await browser.post("/operator/apps", { manifest: text, reviewed: reviewed! });
+  expect(stale.status).toBe(400);
+  expect(await stale.text()).toContain("registration changed since review");
+  expect(delivery(env).notices()).toBe(2);
+  const policy = env.sqlite.prepare(`select json_extract(metadata, '$.admetos.mcpTools') from oauthClient
+    where softwareId='notebook'`).pluck().get();
+  expect(policy).toBe(JSON.stringify(current));
+});
