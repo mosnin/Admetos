@@ -645,3 +645,9 @@ A gateway asks for at most 60 nodes to construct a 16,000-character brief. The d
 ### Amendment · brief assembly
 
 A 60-node response with long URNs, 32 names per node and heavily escaped cards arrived at the gateway in 300,893 bytes using the reduced view. The first working gateway serialized the shrinking document on every removal. Compare a single initial measurement and incremental removal with that implementation. Retain stable output order, identity, aliases, cut flags and all edge-removal choices. Exercise every integer budget for several small graphs, including supplementary characters, JSON escapes, activity and claims. Recheck the 16 large fixtures and report alternating call timings for assembly alone. Do not treat these as endpoint latency.
+
+### Amendment · late relationship pages
+
+The SDK asks for at most 100 related records on each side of a record. A cursor is a pair in the same order as the index. Check the first page, a deep continuation after at least 10,000 earlier links, a transition between equal first-key values, a hidden run and the last page. Compare the current disjunction with a strict pair predicate in SQLite and local D1. Preserve order, hints, the reader filter and every encoded cursor in the ordinary response. Include an unindexed endpoint, a readable tombstone and a record hidden from the gateway. A gap in visibility can still require extra reads.
+
+A full page in both directions may include an outgoing hint alongside a more recent card, plus IDs for the events that made the links. The gateway never displays these IDs or a hint alongside a card. Test a full pair of pages with large valid cards, hints and names. Keep the ordinary view. Compare assembled relationship entries and continuations with a projected view. Preserve the byte ceiling even if either service updates first. A per-call cap can still reject a result.
