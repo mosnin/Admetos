@@ -205,6 +205,14 @@ A second question concerns deletions. At four positions with states absent, old 
 
 A separate six-row comparison enumerated 1,698,048 combinations of segment plans, changed rows and hypothetical exchange costs. It priced direct replacement, equality of a whole interval and reuse of individual rows under a 1,200-byte content limit. No single first segment and method was optimal for every pattern, even after fixing the row sizes and the price of a trip. This is why [the implementation](transfer.md) retains an explicit strategy. It reads old positions again under the patch lock. A late answer can otherwise interpret a position in a different window. The [installed workload](transfer-checks.md) prices actual serialized bodies separately.
 
+## When can a single observation serve two people?
+
+A home can hold many records, but a single record has one order. When multiple callers want the same job state, the remaining question is how much work must still happen per person or agent. The [read experiment](experiments.md) separates the cost of an exact product load from identity, membership, policy, admission and reply delivery.
+
+The private workbench compared independent observations with one closed group. The models agreed on permitted and refused results across 623 paired states. Six shortened implementations all differed. For example, withdrawal of the second reader followed by copying the first decision released a job to the wrong caller. Keeping a result through an edit returned the old version on a later request. A same-home lookup confused two records. The minimum observations for deciding whether to combine included both current rights, the lifetime and the exact target distinction. Pairwise compatibility alone admitted three requests to a group with only two places.
+
+Two failed checks changed the design. A failure in a permitted lookup also reached a denied reader until denials were retained separately. A resident uses a host operation key for an ordinary observation, so declining all calls with a key broke a bound read. The final handler checks the key separately and passes no caller data to the source. [Measured loads and delays](reads.md) favor a local opt-in for a common view. They give no reason to cache a result across transactions or combine credentials.
+
 ## External references and choices
 
 The sources below informed the profile. Conformance is measured against Admetos' own executable contracts. Using a design principle does not imply certification by its author.

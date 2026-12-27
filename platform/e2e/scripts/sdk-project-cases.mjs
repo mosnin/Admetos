@@ -37,7 +37,7 @@ try {
   assert.equal(registry.kind, "planned");
   assert.equal(registry.mode, "registry");
   assert.deepEqual(registry.next, [["npm", "install", "--ignore-scripts", "--no-audit", "--no-fund"], ["npm", "test"]]);
-  assert.equal(registry.files.length, 25);
+  assert.equal(registry.files.length, 26);
   assert.equal(result(["pending", "--portable"], 1).code, "arguments");
   assert.equal(result(["pending", "--id", "accounts"], 1).code, "invalid_id");
   assert.equal(result(["pending", "--origin", "https://test.invalid/notes/.."], 1).code, "invalid_origin");
@@ -66,11 +66,12 @@ try {
     assert(!read("README.md").includes(template === "read" ? "Job Desk" : "Field Notes"));
     assert.equal("dev" in pkg.scripts, template === "notes");
     assert.equal("demo:inbox" in pkg.scripts, template === "notes");
+    assert.equal("demo:webhook" in pkg.scripts, template === "notes");
     assert.equal(readdirSync(join(cwd, directory, "src")).includes("mailbox.ts"), template === "notes");
     assert.deepEqual(readdirSync(join(cwd, directory)).sort(), [
       ".gitignore", "README.md", "manifest.mjs", "package.json", "src", "tsconfig.json",
       ...(template === "notes" ? ["agent-demo.mjs", "dev.mjs", "graph-demo.mjs", "inbox-demo.mjs", "owners.mjs", "ranges.mjs",
-        "web-demo.mjs", "worker-demo.mjs"] : []),
+        "web-demo.mjs", "webhook-demo.mjs", "worker-demo.mjs"] : []),
     ].sort());
     assert.equal(create([directory, "--id", slug]).status, 1);
     assert.equal(read("src/contract.ts"), contract);

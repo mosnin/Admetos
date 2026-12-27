@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Geometry](geometry.md) · [Version policy](versions.md)
 
-**Decision for v1.20** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
+**Decision for v1.21** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
 
 ## Minimum deployment
 
@@ -23,6 +23,8 @@ Start with a single Web Request/Response service, a dedicated SQLite owner, a pr
 ### Read an existing job
 
 A [single read](first-read.md) can use the existing product owner. It needs an installation, verified workspace identities, a local source of current permission, signed access subscriptions and product erasure. It needs no publisher, save receipt, migration of job rows or separate queue. Document where the product can check the active installation, principal, product rights and exact source row in one serializable observation. If the answer crosses stores, resolve that ownership boundary before launch. Stop reads on stale access or an inconsistent binding. Use separate alarms for ordinary absence, changes in permission and service errors. Never log the raw row or the bearer.
+
+For [overlapping reads of one job](reads.md), measure per-owner demand by the exact key inside a controlled study. Do not export the key in metrics. Compare source work and refusal rates under the same admission limits, including one quiet workspace and one busy job. Enable grouping only where the product returns an identical public view to all authorized callers. Test the full resident and human paths together. Avoid pausing writers for long groups. To revert, stop new traffic to the instance, close its read queue and resume the direct handler with the same stored grant.
 
 ### Storage contract
 

@@ -1,6 +1,6 @@
 # Admetos application SDK
 
-**Architecture v1.20 · SDK preview 0.9.0 · 27 December 2026**
+**Architecture v1.21 · SDK preview 0.9.0 · 27 December 2026**
 
 An app owns a product decision, its records and its tools. Admetos supplies the workspace, identities, installation, gateway, policy, shared object names and event bus. A person and an authorized agent can use the same tool. Each uses their own identity and permissions.
 
@@ -9,7 +9,7 @@ An app owns a product decision, its records and its tools. Admetos supplies the 
 | If you need to… | Open |
 |---|---|
 | Create an app with your own id, review the files or automate a build | [Create a project](project.md) · [Creator JSON Schema](project.v1.schema.json) |
-| Expose a single read on an existing product | [Start with one read](first-read.md) |
+| Expose a single read on an existing product | [Start with one read](first-read.md) · [Group simultaneous reads](reads.md) |
 | Compare a hand-written server with an SDK build | [Review an existing server](adoption.md) |
 | Give a model one field from a verified record | [Bound an agent read](residents.md) |
 | Build an app, connect an agent or generate another project | [Quickstart](quickstart.md) · [Try a local agent](local.md) · [Kit instructions](kit.md) |
@@ -72,6 +72,8 @@ When two versions use different prefix groups, [place work during a rollout](gat
 
 Prefix groups stop at one home. A private [ordered partition](ranges.md) can distinguish exact records there. In the same census, an operator with 4,096 positions could cap the busiest at 244,141 records. A separate test used the 104 records at the fullest home to exercise seven real SQLite subdivisions, preserving every receipt across the move. [The evidence](verification.md) separates this address census from local SQLite performance, service capacity and production assumptions.
 
+A record that stays busy on its own needs a product decision. For a common job status, [one capture](reads.md) can serve independently admitted people and agents. In a controlled burst of 128 calls for one job the server loaded four rows. It still made 256 permission decisions. With distinct jobs it saved no loads. A change to a single ordered record still goes to one writer.
+
 ## What ships
 
 The three npm packages and the Python caller share one preview version. JavaScript and TypeScript consumers can install their packed ESM builds outside this repository. An app chooses the imports it needs.
@@ -80,6 +82,7 @@ The three npm packages and the Python caller share one preview version. JavaScri
 |---|---|
 | `admetos_agent` in Python | Typed agent client generated from a private release, host review, one terminal submission and a read-only recovery path |
 | `@admetos/contracts` | Shared types, runtime validators, manifest, scopes, actor and event schemas, tool policy, layout and receipts |
+| `@admetos/sdk/reads` | Optional grouping at a single product owner for a common, read-only result |
 | `@admetos/sdk/app` | `defineApp`, inferred handlers, discovery, `serveApp`, `routeApp`, principal verification and typed refusals |
 | `@admetos/sdk/mcp` | Optional tools profile of MCP 2026-07-28. Shared wire names live in `@admetos/contracts/mcp-wire`. |
 | `@admetos/sdk/gateway` | Workspace discovery, typed and dynamic calls, approvals, outcome and trace handling |
