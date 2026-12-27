@@ -15,6 +15,8 @@ Keep `packs/` next to `field-notes/`. The three Admetos tarballs and their three
 
 A successful run prints `One saved note, one receipt and one event.`, checks the app and its publisher, and validates `dist/admetos-app.json`. The delivery tests deliberately cause failed requests to a local test bus. Look for the ten passing `delivery.` lines at the end.
 
+Try `npm run dev` for a local read-only agent. Type `/schema get` or copy the example read. Use `/quit` and start again with `npm run dev -- --edit` to edit synthetic data. An MCP client can instead launch `node dev.mjs --stdio` after the build. Every process gets a new in-memory workspace. See `architecture/local.md`. Run `node checks/sdk-local.mjs field-notes` at the kit root to check both interfaces.
+
 Run `npm run demo:agent` to watch a bounded agent submit one reviewed change. The first setup stops when the second descriptor changes on the app's page. After restoring the local fixture, the example blocks two unreviewed actions before dispatch. A second turn rejects the first turn's late reply. The model fixture receives a projected read and proposes text for the host to check. A test gateway loses a successful reply. The trusted caller reopens its own SQLite file and matches the receipt without a second save.
 
 For a private Workers deployment, `field-notes/src/owner.ts` connects the typed save handler to a durable actor timer. The service host supplies private storage, policy, a current directory and a publisher. Read `architecture/operations.md` before connecting a real tenant.
@@ -53,10 +55,11 @@ for v in 1.30.0 2.4.1; do
   py="$temp/$v/bin/python"
   "$py" -m pip install --only-binary=:all: -r "checks/sdk-mcp-$v.txt"
   "$py" -IB checks/sdk-connector.py field-notes --check architecture/evidence
+  "$py" -IB checks/sdk-stdio.py field-notes --check architecture/evidence
 done
 ```
 
-The official Python clients contact the example service over a local test pipe. They use a mock issuer, recover a lost save reply by reading its receipt, distinguish a replay from a conflict, and check agent withdrawal and event delivery. Compare against the originals before editing the starter. A different app id changes the expected receipt. Never expose the fixture or supply production credentials.
+The official Python clients contact the example service over a local test pipe. They use a mock issuer, recover a lost save reply by reading its receipt, distinguish a replay from a conflict, and check agent withdrawal and event delivery. The second script uses standard MCP stdio, including a fresh process after an edit. Compare against the originals before editing the starter. A different app id changes the expected receipt. Never expose the fixture or supply production credentials.
 
 ## Read next
 

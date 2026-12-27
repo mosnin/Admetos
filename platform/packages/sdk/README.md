@@ -2,7 +2,7 @@
 
 **0.9.0 preview.** Build an installed product, serve typed tools and let people and authorized agents use them through the workspace gateway. The ESM package runs on Fetch and Web Crypto. Pair it with the same versions of `@admetos/contracts` and `@admetos/conformance`.
 
-For a working app, start with the [Field Notes quickstart](../../docs/sdk/v1/quickstart.md) in the source repository or `architecture/quickstart.md` in the local developer kit. The kit installs the three tarballs together. Its generated project runs after dependency installation without a workspace or credentials.
+For a working app, start with the [Field Notes quickstart](../../docs/sdk/v1/quickstart.md) in the source repository or `architecture/quickstart.md` in the local developer kit. The kit installs the three tarballs together. Its generated project runs after dependency installation without a workspace or credentials. Use `npm run dev` to try the [local agent](../../docs/sdk/v1/local.md) from a terminal.
 
 ## Choose a surface
 
