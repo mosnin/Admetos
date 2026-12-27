@@ -19,6 +19,8 @@ import { memoryWaitpoints } from "@admetos/mcp/src/waitpoint.js";
 import { heldNotes, approvalExample } from "./sdk-approvals.js";
 import { serveApp } from "@admetos/sdk/app";
 import { records } from "@admetos/sdk/records";
+import { taskExample } from "./sdk-consumers.js";
+import { followingNotes } from "../../packages/conformance/templates/notes/src/worker.js";
 import { linkedExample } from "./sdk-graph.js";
 import { connectGateway } from "@admetos/sdk/gateway";
 import { describeAppTool, installedApps, searchAppTools } from "@admetos/sdk/discovery";
@@ -79,7 +81,7 @@ function mcpServer(appId: string, jwks: JWTVerifyGetKey, tools: Tool[], call: (n
   };
 }
 
-async function world(modern = false) {
+async function world(modern = false, eventClock?: () => number) {
   // ---- Accounts, the event bus and the gateway, wired to each other in process.
   let bus!: ReturnType<typeof createBus>;
   const busFetch = ((input: RequestInfo | URL, init?: RequestInit) => bus.request(String(input), init)) as typeof fetch;
@@ -106,7 +108,7 @@ async function world(modern = false) {
     removedGrant: async (orgId, app, id) => removedInstallationGrant((await env.auth.$context).adapter, orgId, app, id),
   };
   bus = createBus({
-    db: d1, queue, realtime, verify: (t) => busVerifier.verifyAccessToken(t), secretKey, installations,
+    db: d1, queue, realtime, now: eventClock, verify: (t) => busVerifier.verifyAccessToken(t), secretKey, installations,
     verifyAgentToken: (token, audience) => verifyAgentToken(token, { issuer: ISSUER, audience, jwks }),
   });
 
@@ -430,6 +432,24 @@ describe("the demo", () => {
 export type DemoWorld = Awaited<ReturnType<typeof world>>;
 
 describe("application SDK", () => {
+  it("recovers task completions across lost acknowledgements and withdraws the installed worker", async () => {
+    let now = Date.now();
+    const w = await world(false, () => now);
+    const product = await w.register(followingNotes.manifest);
+    const owner = await signUpAndCreateOrg(w.env, { name: "Ada", email: "ada@acme.example", org: "Acme", slug: "acme" });
+    await installApp(owner.browser, "govern", "Govern", owner.orgId);
+    await installApp(owner.browser, "operate", "Operate", owner.orgId);
+    await installApp(owner.browser, product.appId, followingNotes.manifest.name, owner.orgId);
+    const adapter = (await w.env.auth.$context).adapter;
+    const installation = await activeInstallation(adapter, owner.orgId, product.appId);
+    const grant = await installationGrant(adapter, owner.orgId, product.appId);
+    await taskExample(w, {
+      bus: EVENTS_URL, product, installation: installation!, filters: grant!.subscribes,
+      advance(ms) { now += ms; },
+      async withdraw() { expect((await owner.browser.post("/orgs/acme/apps/remove", { app: product.appId })).status).toBe(303); },
+    });
+  }, 30_000);
+
   it.each([false, true])("continues a held record after an independent decision and fresh checks (per-request MCP %s)", async modern => {
     const w = await world(modern);
     const product = await w.register(heldNotes.manifest);
