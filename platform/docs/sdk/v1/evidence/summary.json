@@ -1595,7 +1595,8 @@
     "ranges": 16071,
     "routing": 6808,
     "subscriptions": 170690,
-    "wire": 1270
+    "wire": 1270,
+    "writerTransfer": 130198
   },
   "owners": {
     "calls": 224000,
@@ -2234,6 +2235,48 @@
       "sharedFiles": 8,
       "vendorBytes": 6259492
     }
+  },
+  "transfer": {
+    "cold": {
+      "bytes": 157236036,
+      "calls": 964,
+      "rows": 245822
+    },
+    "peakCell": {
+      "bytes": 145224568,
+      "left": 123092,
+      "parent": 245820,
+      "right": 122730,
+      "shared": 2,
+      "sharedBytes": 236
+    },
+    "preCopy": {
+      "bytes": 157236036,
+      "calls": 964,
+      "rows": 245822
+    },
+    "prefix": "011000011101",
+    "processesPerRuntime": {
+      "events": 8,
+      "exits": 19,
+      "receipts": {
+        "agent": 4,
+        "person": 4
+      },
+      "refusedWithoutSource": 2
+    },
+    "profiles": 245818,
+    "stopped": {
+      "bytes": 15952672,
+      "calls": 1920,
+      "rows": 3841
+    },
+    "stoppedControl": {
+      "bytes": 54001521,
+      "calls": 19209,
+      "rows": 63474
+    },
+    "trialsPerRuntime": 29
   },
   "web": {
     "databaseFiles": [

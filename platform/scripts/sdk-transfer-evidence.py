@@ -206,7 +206,7 @@ def control(o, prefix):
         require(all(x==expected for x in o["costs"][label]["wires"].values()), "control "+label)
 
 
-def check_one(o, ids, prefix):
+def check_one(o, ids, prefix, verbose):
     name = o["name"]
     trace, width, seed, n = (o[k] for k in ("trace","width","seed","profiles"))
     suffix = "-"+o["strategy"] if "strategy" in o else ""
@@ -241,10 +241,11 @@ def check_one(o, ids, prefix):
     for side in SIDES:
         for step in ("commit","open"):
             require(o["costs"][step]["sql"][side]["scanRows"] == o["images"][side]["rows"], name+" destination readback")
-    print(name, "ok", flush=True)
+    if verbose:
+        print(name, "ok", flush=True)
 
 
-def verify(report, selected=None):
+def verify(report, selected=None, verbose=True):
     require(report["experiment"] in (1,2) and len(report["outcomes"])==len(report["observed"]), "experiment format")
     grouped = report["experiment"]==2
     source = report["source"]
@@ -263,10 +264,11 @@ def verify(report, selected=None):
         require([a["images"][s]["records"] for s in SIDES]==[123090,122728], "peak population")
         for o in report["outcomes"]:
             if ids is not None:
-                check_one(o,ids,PEAK)
+                check_one(o,ids,PEAK,verbose)
             else:
                 control(o,PEAK)
-                print(o["name"],"control and totals only. Pass --peak for an independent content replay.")
+                if verbose:
+                    print(o["name"],"control and totals only. Pass --peak for an independent content replay.")
     else:
         require(source==dict(prefix="",population=4096),"small population")
         expected = ["5-cold-quiet-32","4096-cold-spread-32"] + [
@@ -279,16 +281,81 @@ def verify(report, selected=None):
                 "4096-seed-spread-"+str(n)+"-reuse" for n in (32,128,1024)]
         for o in report["outcomes"]:
             require(o["profiles"] in (5,4096),"small count")
-            check_one(o, sorted(range(o["profiles"]),key=str), "")
+            check_one(o, sorted(range(o["profiles"]),key=str), "", verbose)
     require(expected == [o["name"] for o in report["outcomes"]], "workload coverage")
 
 
 def compare(first,second):
     a,b = [json.loads(path.read_text()) for path in (first,second)]
     require(a["node"].startswith("v22.") and b["node"].startswith("v24."),"runtimes")
+    for r in (a,b):
+        require(len(r["outcomes"])==len(r["observed"]), "one observation per trial")
+        for trial, observed in zip(r["outcomes"],r["observed"]):
+            labels = {"stop","copy","commit","open"} | ({"seed"} if trial["seed"] else set())
+            require(set(observed["disk"])==labels|{"before"} and set(observed["times"])==labels|{"load"},
+                    "phase observations")
+            for disk in observed["disk"].values():
+                require(set(disk)=={"source","left","right"} and min(disk.values())>0,"file sizes")
+            require(observed["peakRssKiB"]>0 and min(observed["times"].values())>=0, "local measurements")
     for field in ("experiment","source","outcomes"):
         require(a[field]==b[field],field+" runtime agreement")
     return a
+
+
+def processes():
+    points = ["source/cancel","left/reserve","left/start","left/replace","source/stop",
+              "right/patch","left/seal","source/commit","right/activate"]
+    expected = ["source/commit/before"]+[x+"/"+edge for x in points for edge in ("before","after")]
+    saved = dict(agent=4, person=4)
+    for number in (22,24):
+        r = json.loads((BASE/f"transfer-process-node{number}.json").read_text())
+        require(r.pop("node").startswith(f"v{number}."), "worker runtime")
+        require(r==dict(version=1,platform="linux",arch="x64",attempts=2,spawned=25,deaths=expected,
+                        canceledPromises=2,activationRefusalsWithoutSource=2,originalReceipts=saved,
+                        preservedEvents=sum(saved.values()),destinationRows=dict(parent=31,left=17,right=17,shared=3),
+                        availableWriters=2), "separate process recovery")
+    return dict(exits=len(expected),receipts=saved,events=sum(saved.values()),refusedWithoutSource=2)
+
+
+def price(o, phase="copy"):
+    wires = o["costs"][phase]["wires"]
+    traffic = sum(w["request"]+w["reply"] for w in wires.values())
+    calls = sum(w["calls"] for w in wires.values())
+    return dict(bytes=traffic, calls=calls, rows=sum(x["sentRows"] for x in o["final" if phase=="copy" else "initial"].values()))
+
+
+def review(selected=None, verbose=False):
+    data = {}
+    images = {}
+    for kind in ("small","peak","grouped","grouped-peak"):
+        pair = [BASE/f"transfer-{kind}-node{n}.json" for n in (22,24)]
+        r = compare(*pair)
+        require(r["experiment"]==1+kind.startswith("grouped") and bool(r["source"]["prefix"])==kind.endswith("peak"),
+                "stored profile")
+        verify(r,selected,verbose)
+        for o in r["outcomes"]:
+            identity = o["profiles"],o["trace"]
+            if identity in images:
+                require(images[identity]==(o["source"],o["images"]), "same ordered content after copy")
+            images[identity] = o["source"],o["images"]
+            require(o["name"] not in data, "unique trial")
+            data[o["name"]] = o
+            for phase in o["costs"].values():
+                for w in phase["wires"].values():
+                    require(w["largestRequest"]<=2**21 and w.get("largestReply",0)<=65536,"message length")
+    control,cold,seed = [data["245818-"+name] for name in
+                         ("seed-spread-32","cold-spread-512-reuse","seed-spread-512-reuse")]
+    require(seed["source"]==dict(parent=245820,left=123092,right=122730,shared=2,bytes=145224568,sharedBytes=236),
+            "full peak cell workload")
+    require(price(seed)==dict(bytes=15952672,calls=1920,rows=(245818+63)//64) and
+            price(cold)==price(seed,"seed")==dict(bytes=157236036,calls=964,rows=245822) and
+            price(control)==dict(bytes=54001521,calls=19209,rows=63474),"high load messages")
+    require(price(data["4096-seed-all-512-replace"])["bytes"]<price(data["4096-seed-all-512-reuse"])["bytes"] and
+            price(data["4096-seed-spread-512-reuse"])["bytes"]<price(data["4096-seed-spread-512-compare"])["bytes"],
+            "different objectives select different strategies")
+    return dict(trialsPerRuntime=len(data), processesPerRuntime=processes(), prefix=PEAK, profiles=seed["profiles"],
+                peakCell=seed["source"], cold=price(cold), preCopy=price(seed,"seed"),
+                stopped=price(seed), stoppedControl=price(control))
 
 
 if __name__ == "__main__":
@@ -300,6 +367,4 @@ if __name__ == "__main__":
         require(len(args.reports)==2,"provide a pair of reports")
         verify(compare(*args.reports), args.peak)
     else:
-        for kind in ("small","peak","grouped","grouped-peak"):
-            pair = [BASE/f"transfer-{kind}-node{n}.json" for n in (22,24)]
-            verify(compare(*pair),args.peak)
+        print(json.dumps(review(args.peak, True),indent=2))
