@@ -791,3 +791,26 @@ Registered after architecture 1.10 at `f9eaf78`. A rolling fleet budget limits c
 Extend the earlier million-workspace case in `packages/sdk/bench/geometry.mjs`. The decimal counter on both the workspace and record runs from zero through 999,999,999. Give each workspace one simultaneous placement. The installed library must read a single stream in ascending workspace order and calculate the precise minimum for a 12-bit cut without keeping an identity table. Count every address into the same 4,096 groups. Use the same first million for a small cross-check. Recount numerically in a separate C++ program and compare the complete group histogram by digest. Report elapsed time and peak process memory for both Node versions. Distinct synthetic workspace labels do not provision accounts.
 
 For the arithmetic stress case, choose 1,024 identical copies, 24 unavailable before assignment, a million slots per surviving copy, one thousand slots for any one workspace and 244 slots for each cell. This allows enough combined slots for the population. Check whether it allows enough slots in every cell. These limits are deliberately illustrative. Contrast one workspace and one hot coordinate under the same limits. Use a separate smaller sample for actual admissions. No request to an external service and no throughput inference.
+
+## A saved note across service interruptions · 27 December 2026
+
+The Admetos benchmark (`docs/benchmark.md`) asks whether a job stays correct or tells the truth when a dependency fails. This is a service rehearsal for one job on this checkout. Product scoring requires its own independent job cards and runners.
+
+**Job.** Use the generated Field Notes caller to create one record from version zero in an installed workspace. Read back the receipt with a new client. Drain the outbox through Accounts and Events. Use the real local gateway and application services, a fresh operation and target for each case, first as an enrolled human and then as an enrolled agent. Cross both MCP client profiles. Run against the primary Node 22 and 24 builds. Keep ordinary test runs short. Retain a separate run with at least 3,000 ms of extra delay per selected request.
+
+**Freeze the comparison.** Observe a normal save and interrupt exactly one selected exchange. Disable reuse of gateway listings and downstream sessions for this test so each boundary is reached. Keep the workspace decision and store available. Run an unavailable transport, a 503 before dispatch, a delay and loss of the response after service execution at each of these eight points.
+
+1. Caller submits the change to the workspace gateway.
+2. Gateway requests the installation catalog.
+3. Gateway requests the app grant for listing.
+4. Gateway lists the app's tools.
+5. Gateway calls the app's save handler.
+6. Gateway calls the app's receipt handler during recovery after loss of a successful save response.
+7. Publisher requests its installation grant.
+8. Publisher posts the event.
+
+Also deliver a duplicate of the business message on paths 1, 5, 6 and 8. Count both deliveries. A grant request is outside this duplicate test. Add a separate case where the first receipt read finishes **before** a delayed change can commit. Never infer final absence from that observation. Require each configured interruption to be reached exactly once. Record the counts of commands, effects, event attempts, fan-outs, first outcomes and reconciliations without copying application data, identities, request keys or credentials.
+
+**Checks.** The caller may report a committed change only after exact success or matching evidence. After an ambiguous outcome the caller can inspect the original operation. It must never automatically issue a second save. In an uninterrupted recovery window check the actual version, value, full receipt and absence of extra copies. A change that did not commit has no receipt, pending event or fan-out. Every committed change yields exactly one accepted event identity and one durable fan-out. Any pending publish must wait until due and keep the original event. Keep downstream calls that were never reached distinct from replies that were lost. Reproduce discrepancies before changing behavior.
+
+This test assumes process-local transport, valid grants, the in-memory policy and a working store. It does not inject failures into identity proofs, hosted queues, networking, the decision provider, replicas or a remote model. No result can establish a service objective or general exactly-once delivery.

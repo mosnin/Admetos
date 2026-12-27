@@ -1228,6 +1228,7 @@ def main():
     compatibility("compatibility-archive", 62, 11, 47)
     compatibility("compatibility-web", 64, 11, 48)
     compatibility("compatibility-metrics", 64, 11, 49)
+    interruptions = runpy.run_path(str(HERE / "sdk-interruptions.py"))["review"]()
     demand = runpy.run_path(str(HERE / "sdk-demand.py"))["review"]()
     pressure = runpy.run_path(str(HERE / "sdk-pressure.py"))["review"]()
     metrics = runpy.run_path(str(HERE / "sdk-metrics.py"))["review"]()
@@ -1238,7 +1239,7 @@ def main():
     data = dict(evidenceVersion=1, placement=placement(), ranges=ranges, directory=access(), owners=owners(), delivery=delivery(),
                 handoff=handoff(), offlineBundleBytes=bundles(), graph=graph, pull=pull, web=web,
                 gateDemand=demand, pressure=pressure, metrics=metrics, compatibility=compatibility("compatibility-demand", 64, 11, 49),
-                generatedImports=starter_bundles(), firstRead=first_read(),
+                generatedImports=starter_bundles(), firstRead=first_read(), interruptions=interruptions,
                 pythonMcp=connectors(), localClients=local_clients(), negotiation=negotiation(), jointReview=workload(), routing=routing(), retirement=retirement(), alarms=alarms(),
                 applicationReview=application_review(), fleet=fleet(), history=layout_history(), discovery=discovery(), publication=publication())
     path = BASE / "summary.json"

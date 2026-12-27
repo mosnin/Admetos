@@ -1,0 +1,112 @@
+{
+  "format": 1,
+  "node": "v24.22.3",
+  "order": [
+    "command",
+    "directory",
+    "exchange",
+    "list",
+    "save",
+    "receipt",
+    "grant",
+    "event"
+  ],
+  "matrices": [
+    {
+      "mode": "handshake",
+      "caller": "person",
+      "extraDelayMs": [
+        3022,
+        3000,
+        3000,
+        3000,
+        3000,
+        3001,
+        3003,
+        3001
+      ]
+    },
+    {
+      "mode": "handshake",
+      "caller": "agent",
+      "extraDelayMs": [
+        3000,
+        3000,
+        3000,
+        3000,
+        3005,
+        3001,
+        3001,
+        3003
+      ]
+    },
+    {
+      "mode": "modern",
+      "caller": "person",
+      "extraDelayMs": [
+        3000,
+        3003,
+        3000,
+        3002,
+        3005,
+        3000,
+        3000,
+        3001
+      ]
+    },
+    {
+      "mode": "modern",
+      "caller": "agent",
+      "extraDelayMs": [
+        3000,
+        3000,
+        3000,
+        3000,
+        3000,
+        3000,
+        3000,
+        3001
+      ]
+    }
+  ],
+  "observations": [
+    {"point": "command", "fault": "ok", "first": "result", "check": null, "evidence": null, "final": "match", "pending": false, "called": [1, 1, 2, 1, 1, 2, 1, 1], "executed": [1, 1, 2, 1, 1, 2, 1, 1], "accepted": 1, "fanouts": 1},
+    {"point": "command", "fault": "down", "first": "reconciliation", "check": "result", "evidence": "missing", "final": "missing", "pending": false, "called": [1, 0, 0, 0, 0, 3, 0, 0], "executed": [0, 0, 0, 0, 0, 3, 0, 0], "accepted": 0, "fanouts": 0},
+    {"point": "command", "fault": "503", "first": "reconciliation", "check": "result", "evidence": "missing", "final": "missing", "pending": false, "called": [1, 0, 0, 0, 0, 3, 0, 0], "executed": [0, 0, 0, 0, 0, 3, 0, 0], "accepted": 0, "fanouts": 0},
+    {"point": "command", "fault": "slow", "first": "result", "check": null, "evidence": null, "final": "match", "pending": false, "called": [1, 1, 2, 1, 1, 2, 1, 1], "executed": [1, 1, 2, 1, 1, 2, 1, 1], "accepted": 1, "fanouts": 1},
+    {"point": "command", "fault": "lost", "first": "reconciliation", "check": "result", "evidence": "match", "final": "match", "pending": false, "called": [1, 1, 2, 1, 1, 3, 1, 1], "executed": [1, 1, 2, 1, 1, 3, 1, 1], "accepted": 1, "fanouts": 1},
+    {"point": "command", "fault": "duplicate", "first": "result", "check": null, "evidence": null, "final": "match", "pending": false, "called": [1, 2, 4, 2, 2, 2, 1, 1], "executed": [2, 2, 4, 2, 2, 2, 1, 1], "accepted": 1, "fanouts": 1},
+    {"point": "directory", "fault": "down", "first": "reconciliation", "check": "result", "evidence": "missing", "final": "missing", "pending": false, "called": [1, 1, 0, 0, 0, 3, 0, 0], "executed": [1, 0, 0, 0, 0, 3, 0, 0], "accepted": 0, "fanouts": 0},
+    {"point": "directory", "fault": "503", "first": "reconciliation", "check": "result", "evidence": "missing", "final": "missing", "pending": false, "called": [1, 1, 0, 0, 0, 3, 0, 0], "executed": [1, 0, 0, 0, 0, 3, 0, 0], "accepted": 0, "fanouts": 0},
+    {"point": "directory", "fault": "slow", "first": "result", "check": null, "evidence": null, "final": "match", "pending": false, "called": [1, 1, 2, 1, 1, 2, 1, 1], "executed": [1, 1, 2, 1, 1, 2, 1, 1], "accepted": 1, "fanouts": 1},
+    {"point": "directory", "fault": "lost", "first": "reconciliation", "check": "result", "evidence": "missing", "final": "missing", "pending": false, "called": [1, 1, 0, 0, 0, 3, 0, 0], "executed": [1, 1, 0, 0, 0, 3, 0, 0], "accepted": 0, "fanouts": 0},
+    {"point": "exchange", "fault": "down", "first": "tool_error", "check": null, "evidence": null, "final": "missing", "pending": false, "called": [1, 1, 1, 0, 0, 2, 0, 0], "executed": [1, 1, 0, 0, 0, 2, 0, 0], "accepted": 0, "fanouts": 0},
+    {"point": "exchange", "fault": "503", "first": "tool_error", "check": null, "evidence": null, "final": "missing", "pending": false, "called": [1, 1, 1, 0, 0, 2, 0, 0], "executed": [1, 1, 0, 0, 0, 2, 0, 0], "accepted": 0, "fanouts": 0},
+    {"point": "exchange", "fault": "slow", "first": "result", "check": null, "evidence": null, "final": "match", "pending": false, "called": [1, 1, 2, 1, 1, 2, 1, 1], "executed": [1, 1, 2, 1, 1, 2, 1, 1], "accepted": 1, "fanouts": 1},
+    {"point": "exchange", "fault": "lost", "first": "tool_error", "check": null, "evidence": null, "final": "missing", "pending": false, "called": [1, 1, 1, 0, 0, 2, 0, 0], "executed": [1, 1, 1, 0, 0, 2, 0, 0], "accepted": 0, "fanouts": 0},
+    {"point": "list", "fault": "down", "first": "tool_error", "check": null, "evidence": null, "final": "missing", "pending": false, "called": [1, 1, 1, 1, 0, 2, 0, 0], "executed": [1, 1, 1, 0, 0, 2, 0, 0], "accepted": 0, "fanouts": 0},
+    {"point": "list", "fault": "503", "first": "tool_error", "check": null, "evidence": null, "final": "missing", "pending": false, "called": [1, 1, 1, 1, 0, 2, 0, 0], "executed": [1, 1, 1, 0, 0, 2, 0, 0], "accepted": 0, "fanouts": 0},
+    {"point": "list", "fault": "slow", "first": "result", "check": null, "evidence": null, "final": "match", "pending": false, "called": [1, 1, 2, 1, 1, 2, 1, 1], "executed": [1, 1, 2, 1, 1, 2, 1, 1], "accepted": 1, "fanouts": 1},
+    {"point": "list", "fault": "lost", "first": "tool_error", "check": null, "evidence": null, "final": "missing", "pending": false, "called": [1, 1, 1, 1, 0, 2, 0, 0], "executed": [1, 1, 1, 1, 0, 2, 0, 0], "accepted": 0, "fanouts": 0},
+    {"point": "save", "fault": "down", "first": "reconciliation", "check": "result", "evidence": "missing", "final": "missing", "pending": false, "called": [1, 1, 2, 1, 1, 3, 0, 0], "executed": [1, 1, 2, 1, 0, 3, 0, 0], "accepted": 0, "fanouts": 0},
+    {"point": "save", "fault": "503", "first": "reconciliation", "check": "result", "evidence": "missing", "final": "missing", "pending": false, "called": [1, 1, 2, 1, 1, 3, 0, 0], "executed": [1, 1, 2, 1, 0, 3, 0, 0], "accepted": 0, "fanouts": 0},
+    {"point": "save", "fault": "slow", "first": "result", "check": null, "evidence": null, "final": "match", "pending": false, "called": [1, 1, 2, 1, 1, 2, 1, 1], "executed": [1, 1, 2, 1, 1, 2, 1, 1], "accepted": 1, "fanouts": 1},
+    {"point": "save", "fault": "lost", "first": "reconciliation", "check": "result", "evidence": "match", "final": "match", "pending": false, "called": [1, 1, 2, 1, 1, 3, 1, 1], "executed": [1, 1, 2, 1, 1, 3, 1, 1], "accepted": 1, "fanouts": 1},
+    {"point": "save", "fault": "duplicate", "first": "result", "check": null, "evidence": null, "final": "match", "pending": false, "called": [1, 1, 2, 1, 1, 2, 1, 1], "executed": [1, 1, 2, 1, 2, 2, 1, 1], "accepted": 1, "fanouts": 1},
+    {"point": "receipt", "fault": "down", "first": "reconciliation", "check": "tool_error", "evidence": null, "final": "match", "pending": false, "called": [1, 1, 2, 1, 1, 3, 1, 1], "executed": [1, 1, 2, 1, 1, 2, 1, 1], "accepted": 1, "fanouts": 1},
+    {"point": "receipt", "fault": "503", "first": "reconciliation", "check": "tool_error", "evidence": null, "final": "match", "pending": false, "called": [1, 1, 2, 1, 1, 3, 1, 1], "executed": [1, 1, 2, 1, 1, 2, 1, 1], "accepted": 1, "fanouts": 1},
+    {"point": "receipt", "fault": "slow", "first": "reconciliation", "check": "result", "evidence": "match", "final": "match", "pending": false, "called": [1, 1, 2, 1, 1, 3, 1, 1], "executed": [1, 1, 2, 1, 1, 3, 1, 1], "accepted": 1, "fanouts": 1},
+    {"point": "receipt", "fault": "lost", "first": "reconciliation", "check": "tool_error", "evidence": null, "final": "match", "pending": false, "called": [1, 1, 2, 1, 1, 3, 1, 1], "executed": [1, 1, 2, 1, 1, 3, 1, 1], "accepted": 1, "fanouts": 1},
+    {"point": "receipt", "fault": "duplicate", "first": "reconciliation", "check": "result", "evidence": "match", "final": "match", "pending": false, "called": [1, 1, 2, 1, 1, 3, 1, 1], "executed": [1, 1, 2, 1, 1, 4, 1, 1], "accepted": 1, "fanouts": 1},
+    {"point": "grant", "fault": "down", "first": "result", "check": null, "evidence": null, "final": "match", "pending": true, "called": [1, 1, 2, 1, 1, 2, 2, 1], "executed": [1, 1, 2, 1, 1, 2, 1, 1], "accepted": 1, "fanouts": 1},
+    {"point": "grant", "fault": "503", "first": "result", "check": null, "evidence": null, "final": "match", "pending": true, "called": [1, 1, 2, 1, 1, 2, 2, 1], "executed": [1, 1, 2, 1, 1, 2, 1, 1], "accepted": 1, "fanouts": 1},
+    {"point": "grant", "fault": "slow", "first": "result", "check": null, "evidence": null, "final": "match", "pending": false, "called": [1, 1, 2, 1, 1, 2, 1, 1], "executed": [1, 1, 2, 1, 1, 2, 1, 1], "accepted": 1, "fanouts": 1},
+    {"point": "grant", "fault": "lost", "first": "result", "check": null, "evidence": null, "final": "match", "pending": true, "called": [1, 1, 2, 1, 1, 2, 2, 1], "executed": [1, 1, 2, 1, 1, 2, 2, 1], "accepted": 1, "fanouts": 1},
+    {"point": "event", "fault": "down", "first": "result", "check": null, "evidence": null, "final": "match", "pending": true, "called": [1, 1, 2, 1, 1, 2, 2, 2], "executed": [1, 1, 2, 1, 1, 2, 2, 1], "accepted": 1, "fanouts": 1},
+    {"point": "event", "fault": "503", "first": "result", "check": null, "evidence": null, "final": "match", "pending": true, "called": [1, 1, 2, 1, 1, 2, 2, 2], "executed": [1, 1, 2, 1, 1, 2, 2, 1], "accepted": 1, "fanouts": 1},
+    {"point": "event", "fault": "slow", "first": "result", "check": null, "evidence": null, "final": "match", "pending": false, "called": [1, 1, 2, 1, 1, 2, 1, 1], "executed": [1, 1, 2, 1, 1, 2, 1, 1], "accepted": 1, "fanouts": 1},
+    {"point": "event", "fault": "lost", "first": "result", "check": null, "evidence": null, "final": "match", "pending": true, "called": [1, 1, 2, 1, 1, 2, 2, 2], "executed": [1, 1, 2, 1, 1, 2, 2, 2], "accepted": 2, "fanouts": 1},
+    {"point": "event", "fault": "duplicate", "first": "result", "check": null, "evidence": null, "final": "match", "pending": false, "called": [1, 1, 2, 1, 1, 2, 1, 1], "executed": [1, 1, 2, 1, 1, 2, 1, 2], "accepted": 2, "fanouts": 1},
+    {"point": "command", "fault": "late", "first": "reconciliation", "check": "result", "evidence": "missing", "final": "match", "pending": false, "called": [1, 1, 2, 1, 1, 3, 1, 1], "executed": [1, 1, 2, 1, 1, 3, 1, 1], "accepted": 1, "fanouts": 1}
+  ]
+}

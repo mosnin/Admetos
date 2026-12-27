@@ -30,6 +30,8 @@ Keep `packs/` next to both `job-desk/` and `field-notes/`. The three Admetos tar
 
 A successful run prints `One saved note, one receipt and one event.`, checks the app and its publisher, and validates `dist/admetos-app.json`. The delivery tests deliberately cause failed requests to a local test bus. Look for the ten passing `delivery.` lines at the end.
 
+To review an uncertain save, follow [Operations](operations.md). From the kit root, `python3 -IBS checks/sdk-interruptions.py` compares the retained service results. The [verification notes](verification.md) give the full workspace command to exercise the services again.
+
 Run `npm run demo:web` to sign in two browsers, save a reading preference, sign one browser out and end the other through a signed notice. The [web guide](web.md) explains each server route and how to test the one-owner logout operation with real SQLite files. These tests use local fixtures.
 
 Try `npm run dev` for a local read-only agent. Type `/schema get` or copy the example read. Use `/quit` and start again with `npm run dev -- --edit` to edit synthetic data. An MCP client can instead launch `node dev.mjs --stdio` after the build. Every process gets a new in-memory workspace. For the per-request protocol add `--modern`. See `architecture/local.md` and `architecture/mcp.md`. Run `node checks/sdk-local.mjs field-notes` at the kit root to check both interfaces.

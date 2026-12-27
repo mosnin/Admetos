@@ -213,6 +213,21 @@ The [prepared operation](protocol.md) is an optional irreversible storage decisi
 3. Configure `retainPreparedForMs` privately. Schedule periodic `retireReceipts` on each owner only when approved. Advance through 1–500 receipts per call. A person's operation already uses an erasure index, so a separate pointer carries the deadline. An agent's operation carries its own deadline. The current record must exist at or beyond the committed version. An inconsistent page rolls back. Stop and reconcile instead of skipping a damaged row.
 4. Measure clock error, queue lag, free space and recovery requests. A fast clock can remove proof too soon. A stopped scheduler leaves a growing backlog. Stop the scheduler to suspend normal retirement. Removing the setting only prevents new schedules. An explicit erasure still takes priority. Keep caller attempts and pending events separate. A store's free pages, backup copies and retained product state require their own procedures.
 
+### Check an uncertain save
+
+Keep the person's view of the record separate from the delivery status. The host of an agent should make the same distinction. The following replies assume one reviewed change with a durable local intention and a current grant. See the [service rehearsal](verification.md) for the cases.
+
+| What you know | What the caller can say | Action |
+|---|---|---|
+| Local intention only, no conclusive reply | “We’re checking whether this saved.” | Recover under the original actor and target. Keep the original version, key and argument binding. |
+| Receipt missing | “We haven’t confirmed this save.” | Wait for the original execution to settle. Recheck with current access. Escalate on the product’s unresolved-work deadline. |
+| Receipt unavailable after access changed | “We can’t check this save with your current access.” | Stop retrieval. Follow the product’s support process without exposing the record. |
+| Matching receipt, no acknowledgement from Events | “Saved. Sharing is still unconfirmed.” | Leave the edit alone. Inspect the pending publisher and its original event identity. |
+| Matching receipt and accepted event | “Saved. The event service accepted the update.” | Use the destination’s own observation if an actual delivery or later action matters. |
+| Receipt disagrees with the saved expectation | “The save needs review.” | Isolate the discrepancy. Compare the exact operation, actor and product build privately. |
+
+A later value at the requested version can be somebody else’s write. An event still pending locally may have reached the receiver already. Never convert a missing receipt into a new command or a pending publication into a fresh event.
+
 ### Delivery and redrive
 
 The default drain handles up to 25 events, one per attempt. Each row has an 11-minute lease. Token acquisition and publication each have a ten-second deadline. Set the sweep limit and outer deadline to fit the host's execution window. Eight failed attempts can exhaust a row. Backoff starts at 30 seconds and doubles up to one hour. A server retry hint can extend it. Recheck the same installation revision before and after token acquisition.

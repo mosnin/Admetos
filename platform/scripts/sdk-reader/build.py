@@ -120,6 +120,9 @@ def chapter(key, path, assets):
     if key == "first-read":
         section = soup.find("h2", string="When access or the row changes")
         section.find_next_sibling("p").insert_after(html(read(HERE / "first-read.html")))
+    if key == "operations":
+        section = soup.find("h3", string="Check an uncertain save")
+        section.find_next_sibling("p").insert_after(html(read(HERE / "interruptions.html")))
     if key == "metrics":
         soup.find("h2", string="Add one observer").insert_before(html(read(HERE / "metrics.html")))
     if key == "web":
@@ -258,7 +261,7 @@ def render(consumer):
     code = "\n".join([read(ASSETS / "assets/squircles.js"), lib["bundle"], read(HERE / "history.js"),
                      read(HERE / "ranges.js"), read(HERE / "contraction.js"),
                      read(HERE / "portability.js"), read(HERE / "web.js"), read(HERE / "metrics.js"),
-                     read(HERE / "first-read.js"), read(HERE / "demand.js"), read(HERE / "reader.js")])
+                     read(HERE / "first-read.js"), read(HERE / "demand.js"), read(HERE / "interruptions.js"), read(HERE / "reader.js")])
     if re.search("</script", code, re.I):
         raise ValueError("Unexpected script end")
     markup = read(HERE / "reader.html")

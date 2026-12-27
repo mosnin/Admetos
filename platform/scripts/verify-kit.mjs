@@ -1,7 +1,7 @@
 // Local integrity check, not an attestation. Obtain the archive from a trusted source.
 import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 
@@ -26,8 +26,19 @@ for (const part of ["architecture", "checks", ...projects, "packs", "python", "s
   };
   visit(part);
 }
+// The guide travels independently of the source checkout. Check its simple
+// inline links against the actual file list in the same distribution.
+const carried = new Set(files.map(file => resolve(root, file)));
 const text = files.sort().map((file) => {
-  const data = readFileSync(resolve(root, file));
+  const source = resolve(root, file);
+  const data = readFileSync(source);
+  if (file === "README.md" || (file.startsWith("architecture/") && file.endsWith(".md"))) {
+    for (const match of data.toString("utf8").matchAll(/\]\(([^()\s]+)\)/g)) {
+      const path = match[1].split("#")[0];
+      if (!path || path.startsWith("https://")) continue;
+      assert(carried.has(resolve(dirname(source), path)), "Missing reference in " + file + " to " + path);
+    }
+  }
   return createHash("sha256").update(data).digest("hex") + "  " + file + "\n";
 }).join("");
 if (process.argv[2] === "--record") writeFileSync(inventory, text, { flag: "wx" });

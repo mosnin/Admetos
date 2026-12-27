@@ -265,6 +265,22 @@ try {
     if (key === "other job") assert.match(await text("read-explanation"), /3183.*5305.*6,461,956/);
   }
   await page.selectOption("#read-case", "withdrawal before capture");
+  await go("operations");
+  const saves = await page.evaluate(() => {
+    const { assets } = JSON.parse(document.getElementById("materials").textContent);
+    return JSON.parse(assets["evidence/interruptions-node24.json"]).observations;
+  });
+  assert.equal(saves.length, 38);
+  assert.equal(await page.locator("#save-step option").count(), 8);
+  assert.match(await text("save-later"), /then reached the product/);
+  for (const r of saves) {
+    await page.selectOption("#save-step", r.point);
+    await page.selectOption("#save-fault", r.fault);
+    const values = await Promise.all(["sends", "versions", "accepted", "fanouts"].map(key => text("save-" + key)));
+    assert.deepEqual(values, ["1", r.final === "match" ? "1" : "0", String(r.accepted), String(r.fanouts)]);
+    if (r.fault === "late") assert.match(await text("save-initial"), /found nothing/);
+    if (r.accepted === 2) assert.match(await text("save-delivery"), /one fan-out/i);
+  }
   await go("metrics");
   const peak = async () => Promise.all(["now", "peak", "high", "busy"].map(s => text("pressure-" + s)));
   for (const [order, expected] of Object.entries({
