@@ -30,6 +30,15 @@ create table "toolReleaseGroup" (
 
 create index "toolReleaseGroup_release_seq_idx" on "toolReleaseGroup" ("releaseId", "seq");
 
+-- Per-statement dictionary. Index the exact bytes and sort only integer
+-- references. No identifier derived from a hash controls membership.
+create table "toolReleasePin" (
+  "seq" integer primary key,
+  "releaseId" text not null,
+  "pin" text
+);
+create unique index "toolReleasePin_lookup_idx" on "toolReleasePin" ("releaseId", "pin");
+
 create trigger "toolRelease_capture" after insert on "toolRelease"
 begin
   insert into "auditLog" ("id", "at", "actorType", "actorId", "action", "target", "outcome", "ip", "traceId", "detail")
@@ -39,14 +48,25 @@ begin
   -- Only auditLog retains this value. Erasure can clear it before dispatch.
   update "toolRelease" set "ip" = null where "id" = new."id";
 
+  insert into "toolReleasePin" ("releaseId", "pin")
+    select distinct new."id", "tools" from "appInstallation"
+    where "appId" = new."appId" and "status" = 'active';
+
   insert into "toolReleaseGroup" ("releaseId", "pin", "members")
-    select new."id", "tools", json_group_array(json_array("organizationId", "id"))
+    select new."id", (select "pin" from "toolReleasePin" where "seq" = "pinId"), "addresses"
     from (
-      select "id", "organizationId", "tools",
-             row_number() over (partition by "tools" order by "id") - 1 as "position"
-      from "appInstallation" where "appId" = new."appId" and "status" = 'active'
-    )
-    group by "tools", ("position" / 256);
+      select "pinId", json_group_array(json_array("organizationId", "id")) as "addresses"
+      from (
+        select i."id", i."organizationId", p."seq" as "pinId",
+               row_number() over (partition by p."seq" order by i."id") - 1 as "position"
+        from "appInstallation" i cross join "toolReleasePin" p indexed by "toolReleasePin_lookup_idx"
+        where i."appId" = new."appId" and i."status" = 'active'
+          and p."releaseId" = new."id" and p."pin" is i."tools"
+      )
+      group by "pinId", ("position" / 256)
+    );
+
+  delete from "toolReleasePin" where "releaseId" = new."id";
 
   delete from "toolRelease" where "id" = new."id"
     and not exists (select 1 from "toolReleaseGroup" where "releaseId" = new."id");
