@@ -1,20 +1,20 @@
 # Admetos application SDK
 
-**Architecture v1.0 · TypeScript preview 0.9.0 · 27 December 2026**
+**Architecture v1.1 · TypeScript preview 0.9.0 · 27 December 2026**
 
 An app owns a product decision, its records and its tools. Admetos supplies the workspace, identities, installation, gateway, policy, shared object names and event bus. A person and an authorized agent can use the same tool. Each uses their own identity and permissions.
 
-**Start with [Field Notes](quickstart.md).** One installable example defines three typed tools, uses a test issuer, handles an interrupted save and checks delivery across restarts. `npm run demo:agent` exercises a model proposal, trusted review and recovery after a lost reply. `npm run test:owners` exercises a two-file split and optional receipt retirement. Use `npm run dev` to try calls interactively. The same contract runs through the real in-process Accounts, MCP and Events services. The starter uses a shared notebook to make ownership, concurrency and recovery visible.
+**Start with [Field Notes](quickstart.md).** One installable example defines three typed tools, uses a test issuer, handles an interrupted save and checks delivery across restarts. `npm run demo:agent` exercises a model proposal, trusted review and recovery after a lost reply. `npm run test:owners` exercises a two-file split and optional receipt retirement. `npm run test:ranges` separates two workspaces at the same home. Use `npm run dev` to try calls interactively. The same contract runs through the real in-process Accounts, MCP and Events services. The starter uses a shared notebook to make ownership, concurrency and recovery visible.
 
 | If you need to… | Open |
 |---|---|
 | Build an app, connect an agent or generate another project | [Quickstart](quickstart.md) · [Try a local agent](local.md) · [Kit instructions](kit.md) |
 | Find an installed tool or check a reviewed agent workflow | [Workspace discovery](discovery.md) |
 | Implement the protocol in another runtime | [Application protocol](protocol.md) · [MCP revisions](mcp.md) · [API inventory](api.json) |
-| Size a deployment or change its grouping | [Geometry and capacity](geometry.md) · [Capacity over time](history.md) · [Fleet budgets](fleet.md) · [Physical owners](owners.md) |
+| Size a deployment or change its grouping | [Geometry and capacity](geometry.md) · [Capacity over time](history.md) · [Fleet budgets](fleet.md) · [Ordered ranges](ranges.md) · [Physical owners](owners.md) |
 | Prepare a pilot or diagnose an incident | [Operations](operations.md) |
 | Understand what was reused and why | [Research and design decisions](research.md) · [ADR 0079](../../adr/0079-application-sdk.md) |
-| Challenge the scale and reliability claims | [Experiments](experiments.md) · [Verification and limitations](verification.md) |
+| Challenge the scale and reliability claims | [Experiments](experiments.md) · [Verification and limitations](verification.md) · [Reproduce placement](range-checks.md) |
 | Compare application builds, plan a rollback or ship another version | [Compatibility and history](versions.md) |
 
 ## The path of a save
@@ -48,7 +48,9 @@ Gateway ── policy ──► app ingress ── one address ──► record 
 
 Choose the smallest record that needs a single order. A profile, invoice, note or conversation is often a good boundary. Every operation on the same workspace and record reaches the same **home**, one of 16,777,216 logical coordinates. Full keys keep colliding records distinct. **Cells** group homes for load control. A five-person deployment can share one store and one group. A larger deployment can refine busy groups while leaving the home calculation and durable keys unchanged.
 
-The compiled SDK placed **one billion synthetic profiles** in a single workspace across 4,096 groups. The busiest group held 245,818, about 0.69% over the mean. Three SDK runs on two Node versions agreed with an independent implementation. A weighted case needed 1,394 extra splits under its chosen ceiling. A joint review based on 4,096 range reports met both a profile ceiling and an activity ceiling in 6,501 groups. A single overloaded home remained overloaded. [The evidence](verification.md) separates this address census from local SQLite performance, service capacity and production assumptions.
+The compiled SDK placed **one billion synthetic profiles** in a single workspace across 4,096 groups. The busiest group held 245,818, about 0.69% over the mean. Three SDK runs on two Node versions agreed with an independent implementation. A weighted case needed 1,394 extra splits under its chosen ceiling. A joint review based on 4,096 range reports met both a profile ceiling and an activity ceiling in 6,501 groups.
+
+Prefix groups stop at one home. A private [ordered partition](ranges.md) can distinguish exact records there. In the same census, an operator with 4,096 positions could cap the busiest at 244,141 records. A separate test used the 104 records at the fullest home to exercise seven real SQLite subdivisions, preserving every receipt across the move. [The evidence](verification.md) separates this address census from local SQLite performance, service capacity and production assumptions.
 
 ## What ships
 
@@ -66,6 +68,8 @@ All three packages are versioned together. JavaScript and TypeScript consumers c
 | `@admetos/sdk/lifecycle` | Installation lifetimes, bounded installation observations, optional partitioned membership, explicit enrollment and verified withdrawal |
 | `@admetos/sdk/geometry` · `/capacity` | Fixed home, changeable prefix groups, local admission and offline refinement advice |
 | `@admetos/sdk/fleet` | Review rolling peaks, plan an exclusive handoff through an intermediate cut, bind and retire one local gate |
+| `@admetos/sdk/ranges` | Exact-key routing within homes, ordered load reviews, growth under movement limits and local pressure |
+| `@admetos/sdk/range-pages` | Optional Node maintenance index for a dense, immutable weight source |
 | `@admetos/sdk/owners` | Dedicated SQLite record writers, guarded transactions, a verified on-host split and a retained parent decision |
 | `@admetos/sdk/layouts` | Joint capacity review, costs over time, private layout history and forward-only changes |
 | `@admetos/sdk/storage` · `/records` | Transaction port, in-memory fixture, SQLite adapters, versions, receipts, `commitLog`, prepared keys and bounded retirement |

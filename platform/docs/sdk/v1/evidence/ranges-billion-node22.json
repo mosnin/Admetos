@@ -1,0 +1,360 @@
+{
+  "experiment": 1,
+  "node": "v22.24.0",
+  "platform": "linux",
+  "arch": "x64",
+  "records": 1000000000,
+  "hot": 1000000,
+  "workers": 3,
+  "countMs": 578426,
+  "surveyMs": 3121,
+  "detailMs": 764699,
+  "refinementMs": 2953,
+  "directoryMs": 1526445,
+  "checked": 1000000000,
+  "peakRssKiB": 522768,
+  "outcomes": {
+    "histogram": "6078b9e0cc5c52f998f4cd1e43c885534bec5b7eb0dd9b32d18d31e3229669b0",
+    "popularHistogram": "8611f1f9b254203b146cfc4a6a025a7fd56ccc42979cdfaf85cf3bf40746408e",
+    "active": 16777216,
+    "prefix": {
+      "counts": {
+        "min": 242525,
+        "max": 245818,
+        "total": 1000000000,
+        "digest": "2bdd8a820fd47f9d48364a07f09f39fadb237e52a065d879ef928d910786daa2"
+      },
+      "demand": {
+        "min": 1907046,
+        "max": 2905876,
+        "total": 9990000000,
+        "digest": "12b6f2393985e7fc5a02e4e56e8fb0fdf65bc6db1eed8aac2ab9b5498c208cf5"
+      }
+    },
+    "selected": {
+      "homes": 12272,
+      "records": 744475
+    },
+    "mostPopulated": {
+      "home": 198738,
+      "records": 104,
+      "ids": [
+        102339493,
+        110628891,
+        119975205,
+        119983147,
+        1230630,
+        13054499,
+        144498314,
+        149437193,
+        153643953,
+        153929214,
+        155908722,
+        166597461,
+        193337046,
+        195203908,
+        206639561,
+        208664676,
+        222955264,
+        228231698,
+        246700622,
+        249549380,
+        25493320,
+        257576461,
+        270611301,
+        271434682,
+        27784157,
+        285591765,
+        292194244,
+        293014366,
+        317617344,
+        319549528,
+        321560457,
+        323123566,
+        326242447,
+        35476788,
+        36931728,
+        379105845,
+        40460030,
+        413938388,
+        421412192,
+        422011238,
+        436427046,
+        438020865,
+        504447799,
+        537316713,
+        540293269,
+        546874486,
+        56033243,
+        571080193,
+        59169779,
+        592557708,
+        60049762,
+        608822371,
+        624717367,
+        625590066,
+        628123467,
+        629781234,
+        63727892,
+        648472082,
+        655636391,
+        664652902,
+        664772145,
+        670578128,
+        672540663,
+        673974245,
+        694958602,
+        695936541,
+        701441895,
+        708666746,
+        713347122,
+        7139180,
+        719371678,
+        721154773,
+        740859425,
+        74313511,
+        74532614,
+        745395276,
+        755126843,
+        75749484,
+        767938187,
+        801026480,
+        804380669,
+        817787961,
+        819536682,
+        820985845,
+        822926511,
+        840540759,
+        84640608,
+        850102152,
+        865162958,
+        87501050,
+        881009759,
+        894108634,
+        908212683,
+        908724834,
+        912928910,
+        914595812,
+        942380528,
+        945348229,
+        951893265,
+        952885233,
+        953831738,
+        961820893,
+        986495643,
+        998901127
+      ],
+      "oldPeak": 104,
+      "sizes": [
+        13,
+        13,
+        13,
+        13,
+        13,
+        13,
+        13,
+        13
+      ]
+    },
+    "plans": [
+      {
+        "groups": 1,
+        "weighted": false,
+        "inspectedHomes": 0,
+        "inspectedRecords": 0,
+        "whole": {
+          "positions": 1,
+          "internal": 0,
+          "peakLowerBound": 1000000000,
+          "maximumError": 0,
+          "counts": {
+            "min": 1000000000,
+            "max": 1000000000,
+            "total": 1000000000,
+            "digest": "de981fbb1c29a83a62fe7acf858108d6bc7875f6d78ef566698ee1af676057dc"
+          },
+          "demand": {
+            "min": 9990000000,
+            "max": 9990000000,
+            "total": 9990000000,
+            "digest": "2fcd6e9a00d81fe0f0e8ac41a009081133cec00d9d317e7e4163ac3fbf9a2b36"
+          },
+          "boundaryDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "privateBytes": 61,
+          "fromDepth12": 999755753
+        },
+        "exact": {
+          "positions": 1,
+          "internal": 0,
+          "peakLowerBound": 1000000000,
+          "maximumError": 0,
+          "counts": {
+            "min": 1000000000,
+            "max": 1000000000,
+            "total": 1000000000,
+            "digest": "de981fbb1c29a83a62fe7acf858108d6bc7875f6d78ef566698ee1af676057dc"
+          },
+          "demand": {
+            "min": 9990000000,
+            "max": 9990000000,
+            "total": 9990000000,
+            "digest": "2fcd6e9a00d81fe0f0e8ac41a009081133cec00d9d317e7e4163ac3fbf9a2b36"
+          },
+          "boundaryDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "privateBytes": 61,
+          "fromDepth12": 999755753
+        }
+      },
+      {
+        "groups": 4096,
+        "weighted": false,
+        "inspectedHomes": 4083,
+        "inspectedRecords": 247306,
+        "whole": {
+          "positions": 4096,
+          "internal": 0,
+          "peakLowerBound": 244141,
+          "maximumError": 42,
+          "counts": {
+            "min": 244074,
+            "max": 244210,
+            "total": 1000000000,
+            "digest": "e7d530a3e1dadbd84782f089b76381f20faadc874dcbc25b822570f4103ca04b"
+          },
+          "demand": {
+            "min": 1916288,
+            "max": 2905177,
+            "total": 9990000000,
+            "digest": "4bad186fd9688a8c148ac4d6e6602e7c478d283471119eb9cd1da9aec4562477"
+          },
+          "boundaryDigest": "381823d60573a07f137c575bcea69acab221039b1b369c2a807a7827cdf9675a",
+          "privateBytes": 71059,
+          "fromDepth12": 41127142
+        },
+        "exact": {
+          "positions": 4096,
+          "internal": 4020,
+          "peakLowerBound": 244141,
+          "maximumError": 1,
+          "counts": {
+            "min": 244140,
+            "max": 244141,
+            "total": 1000000000,
+            "digest": "8f8ebf77215a6f3e8daada5e662d0448b21804e32138d83f8e844a90ee499564"
+          },
+          "demand": {
+            "min": 1916280,
+            "max": 2905180,
+            "total": 9990000000,
+            "digest": "7562d3d47c2b19a762fc39033e01d27be87fe2703a99407f8e83413139ea05b7"
+          },
+          "boundaryDigest": "def82d74c9d5deb7951fcb9f8260783585eeb63e35caec14bcd148602d6a1936",
+          "privateBytes": 352058,
+          "fromDepth12": 41125734
+        }
+      },
+      {
+        "groups": 4097,
+        "weighted": false,
+        "inspectedHomes": 4096,
+        "inspectedRecords": 248835,
+        "whole": {
+          "positions": 4097,
+          "internal": 0,
+          "peakLowerBound": 244082,
+          "maximumError": 43,
+          "counts": {
+            "min": 244014,
+            "max": 244153,
+            "total": 1000000000,
+            "digest": "a9c443ddb6ea08b90a1cd5c197a8c03784c645263d2b7f27ea261cdaae32a287"
+          },
+          "demand": {
+            "min": 1952176,
+            "max": 2923133,
+            "total": 9990000000,
+            "digest": "6b640eeef5ef87b1bdab4ea1aaa8bc83cd2cf7a44f5b621566732f382834f1d2"
+          },
+          "boundaryDigest": "fdba247c42a4a8dca6568e90a3f105175df1878169cf3f71da4790c639db9ef8",
+          "privateBytes": 71076,
+          "fromDepth12": 532147582
+        },
+        "exact": {
+          "positions": 4097,
+          "internal": 4030,
+          "peakLowerBound": 244082,
+          "maximumError": 1,
+          "counts": {
+            "min": 244081,
+            "max": 244082,
+            "total": 1000000000,
+            "digest": "6d28a019b148514ac2d93823081cc722e3e5124d9f80edf7aed2b05ef8225dea"
+          },
+          "demand": {
+            "min": 1952181,
+            "max": 2923101,
+            "total": 9990000000,
+            "digest": "b080576aa8b2c07b36d5494729c7bdb346884c664853e2abc89678fd38d263fe"
+          },
+          "boundaryDigest": "e998fee31bf55e88ea30db535fcd67391a6ef69fe6420b6d53b28fc7e74d83d7",
+          "privateBytes": 352685,
+          "fromDepth12": 532147809
+        }
+      },
+      {
+        "groups": 4096,
+        "weighted": true,
+        "inspectedHomes": 4094,
+        "inspectedRecords": 248356,
+        "whole": {
+          "positions": 4096,
+          "internal": 0,
+          "peakLowerBound": 2438965,
+          "maximumError": 12140,
+          "counts": {
+            "min": 197691,
+            "max": 301426,
+            "total": 1000000000,
+            "digest": "3935c3a7834a36726ef04eb17d85cb044d680ca87178050fffafa027fab800e9"
+          },
+          "demand": {
+            "min": 2422906,
+            "max": 2452347,
+            "total": 9990000000,
+            "digest": "d6ceb32cf3ecb92c38d7494ded52c6cd90eb0f7aa61b81bf45fff20dbc91d416"
+          },
+          "boundaryDigest": "d1416c6e2172f8b66cee9877da837fa2c0e0d53c54513631a95eb4ce9698544f",
+          "privateBytes": 71059,
+          "fromDepth12": 662387366
+        },
+        "exact": {
+          "positions": 4096,
+          "internal": 4023,
+          "peakLowerBound": 2438965,
+          "maximumError": 4496,
+          "counts": {
+            "min": 197723,
+            "max": 301464,
+            "total": 1000000000,
+            "digest": "5370d2b5d4fcacbbf0087fb8984e6e12184207d7e1ff300cbcd713daf8b6c3c9"
+          },
+          "demand": {
+            "min": 2430165,
+            "max": 2447566,
+            "total": 9990000000,
+            "digest": "0eee38fa66960c5ad1bb0fefb94184d846b29c2f2bffaec7ad468cf1a65e044e"
+          },
+          "boundaryDigest": "73e7e8cc26263a118f2f3398fefc53257504da0bc4105f364eff63d2e57c5b55",
+          "privateBytes": 346723,
+          "fromDepth12": 662389421
+        }
+      }
+    ],
+    "movement": {
+      "byOrderedPosition": 499999744,
+      "changeToDemand": 658078395,
+      "oneRetiredWriter": 244141,
+      "oneNewPosition": 122071
+    }
+  }
+}

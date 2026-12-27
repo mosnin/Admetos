@@ -113,6 +113,57 @@ add("owner-split.v1", OwnerSplit, "unsupported physical subdivision", { ...split
 add("owner-split.v1", OwnerSplit, "overlapping child writers", { ...split, right: { ...right, prefix: "0" } }, true, false);
 add("owner-split.v1", OwnerSplit, "missing copied row", { ...split, counts: { ...split.counts, right: 27 } }, true, false);
 add("owner-split.v1", OwnerSplit, "outside shared row review", { ...split, review: { ...review, maxSharedRows: 2 } }, true, false);
+
+// Geometry identifiers have a wider grammar than Accounts principals. This
+// exact collision orders the supplementary character before the BMP code point.
+const { RangePartition, RangeBinding, RangeSplit } = contracts;
+const pivot = { home: 16282799 };
+const early = { ...pivot, orgId: "org_💡", subject: "urn:admetos:demo:profile:37400" };
+const late = { ...pivot, orgId: "org_\ue000", subject: "urn:admetos:demo:profile:35" };
+const directory = { rangeVersion: 1, appId, prefix: "1", boundaries: [pivot, early, late] };
+const partition = (name, boundaries, ...rest) =>
+  add("range-partition.v1", RangePartition, name, { ...directory, boundaries }, ...rest);
+partition("UTF-16 collision order", directory.boundaries);
+partition("one writer without internal boundaries", []);
+partition("incomplete range boundary", [{ ...pivot, orgId }], false);
+partition("home out of bounds", [{ home: 2 ** 24 }], false);
+partition("duplicate boundary", [early, early], true, false);
+partition("Unicode scalar order", [late, early], true, false);
+partition("boundary outside prefix", [{ home: 14 }], true, false);
+partition("redundant prefix start", [{ home: 2 ** 23 }], true, false);
+partition("incorrect range home", [{ ...early, home: early.home + 1 }], true, false);
+partition("different product subject", [{ ...early, subject: "urn:admetos:other:profile:37400" }], true, false);
+
+const child = (ownerId, lower, upper) => ({ ...right, ownerVersion: 2, anchorId: right.ownerId, ownerId, lower, upper });
+const lower = child("44444444-4444-4444-8444-444444444444", null, pivot);
+const upper = child("55555555-5555-4555-8555-555555555555", pivot, null);
+const tight = child("66666666-6666-4666-8666-666666666666", pivot, late);
+const rest = child("77777777-7777-4777-8777-777777777777", late, null);
+const interval = (name, value, ...flags) => add("owner-binding.v2", RangeBinding, name, value, ...flags);
+interval("bounded interval writer", tight);
+interval("unknown writer version", { ...upper, ownerVersion: 3 }, false);
+interval("writer without a bound", { ...upper, lower: null }, true, false);
+interval("reversed interval", { ...tight, lower: late, upper: early }, true, false);
+interval("writer repeats its anchor", { ...lower, ownerId: right.ownerId }, true, false);
+interval("different anchor prefix", { ...upper, prefix: "0" }, true, false);
+const intoIntervals = { splitVersion: 2, parent: right, left: lower, right: upper, review, recordedAt: time,
+  cut: { at: pivot, leftRecords: 5, rightRecords: 6 }, counts: { parent: 28, shared: 3, left: 14, right: 17 } };
+const again = { ...intoIntervals, parent: upper, left: tight, right: rest,
+  cut: { at: late, leftRecords: 2, rightRecords: 4 }, counts: { parent: 17, shared: 3, left: 9, right: 11 } };
+const transition = (name, value, ...flags) => add("owner-split.v2", RangeSplit, name, value, ...flags);
+transition("prefix to home interval", intoIntervals);
+transition("subdivide inside a shared home", again);
+transition("unsupported interval decision", { ...again, splitVersion: 1 }, false);
+transition("empty interval child", { ...again, cut: { ...again.cut, rightRecords: 0 } }, false);
+transition("interval overlap", { ...again, right: { ...rest, lower: early } }, true, false);
+transition("interval gap", { ...again, left: { ...tight, upper: early } }, true, false);
+transition("lost inherited lower bound", { ...again, left: { ...tight, lower: null } }, true, false);
+transition("interval changes tree", { ...again, left: { ...tight, treeId: left.ownerId } }, true, false);
+transition("writer id used twice", { ...again, right: { ...rest, ownerId: tight.ownerId } }, true, false);
+transition("pivot disagrees with both children", { ...again, cut: { ...again.cut, at: early } }, true, false);
+transition("more records than child rows", { ...again, cut: { ...again.cut, leftRecords: 7 } }, true, false);
+transition("interval row missing", { ...again, counts: { ...again.counts, right: 10 } }, true, false);
+transition("shared interval rows over review", { ...again, review: { ...review, maxSharedRows: 2 } }, true, false);
 add("record-receipt.v1", RecordReceipt, "committed record after restart", receipt);
 add("record-receipt.v1", RecordReceipt, "version zero is not a commit", { ...receipt, version: 0 }, false);
 const window = {

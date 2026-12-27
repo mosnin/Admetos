@@ -7,6 +7,9 @@ import json
 from pathlib import Path
 
 FIXTURE = Path(__file__).resolve().parents[1] / "packages/sdk/test/fixtures/geometry-v1.json"
+# The offline developer kit carries a local copy of the portable vectors.
+if Path(__file__).with_name("geometry-v1.json").is_file():
+    FIXTURE = Path(__file__).with_name("geometry-v1.json")
 MASK = 2**32 - 1
 
 

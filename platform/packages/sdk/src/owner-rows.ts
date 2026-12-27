@@ -1,12 +1,19 @@
-import { EventEnvelope, GrantRevision, OperationKey, PreparedOperationKey, parseUrn, type OwnerBinding } from "@admetos/contracts";
+import { EventEnvelope, GrantRevision, OperationKey, PreparedOperationKey, parseUrn } from "@admetos/contracts";
 import { erasures, personReceipts } from "./erasure.js";
-import { HOME_BITS, homeOf } from "./geometry.js";
+import { HOME_BITS, homeOf, type RecordAddress } from "./geometry.js";
+import { inside, type WriterBinding } from "./owner-range.js";
+import { compare, type RangeBoundary } from "./range-order.js";
 import { retirementQueue } from "./retirement.js";
 import { Installation, Membership, Operation, Retirement, Stored } from "./local-rows.js";
 import { deadQueue, pendingQueue, type QueueEntry } from "./queue.js";
 import { storeKey, type Schedule, type Transaction } from "./storage.js";
 
 export type Destination = "left" | "right" | "shared";
+
+export interface Migration {
+  at?: RangeBoundary;
+  record?(point: RecordAddress, side: "left" | "right"): void;
+}
 
 function requireRow(ok: unknown): asserts ok {
   if (!ok) throw new Error("Unexpected row or schedule in dedicated record owner");
@@ -19,20 +26,28 @@ export function homeBits(appId: string, org: string, subject: string) {
 
 /** Closed set of keys. Adding a new row type requires a migration decision. */
 export function classify(
-  { appId, prefix }: OwnerBinding, key: string, value?: string, schedule?: Schedule, moving = false,
+  binding: WriterBinding, key: string, value?: string, schedule?: Schedule, moving?: Migration, reading = false,
 ): Destination {
+  const { appId, prefix } = binding;
   const parts: unknown = JSON.parse(key);
   requireRow(Array.isArray(parts) && parts[0] === "admetos" && parts[1] === 1 &&
     parts.slice(2).every((s) => typeof s === "string" && s.length > 0) && JSON.stringify(parts) === key);
   const [, , kind, a, b, c, d, operation] = parts;
   const length = parts.length;
+  // Event keys alone do not say which record owns the row. Inspect an existing
+  // event on read or delete too. All other placement is encoded in the key.
+  if (reading && kind !== "event") value = undefined;
   const at = (queue?: string, time?: number) => {
-    requireRow(schedule?.queue === queue && schedule?.at === time);
+    if (!reading) requireRow(schedule?.queue === queue && schedule?.at === time);
   };
   const side = (org: string, subject: string): Destination => {
     const bits = homeBits(appId, org, subject);
-    if (!bits.startsWith(prefix)) throw new Error("Record belongs to another physical owner");
-    return bits[prefix.length] === "1" ? "right" : "left";
+    const point = { home: parseInt(bits, 2), orgId: org, subject };
+    if (!bits.startsWith(prefix) || !inside(binding, point)) throw new Error("Record belongs to another physical owner");
+    const right = moving?.at ? compare(point, moving.at) >= 0 : bits[prefix.length] === "1";
+    const destination = right ? "right" : "left";
+    if (kind === "record") moving?.record?.(point, destination);
+    return destination;
   };
   switch (kind) {
     case "record":
@@ -105,14 +120,27 @@ export function classify(
 
 export const headerKey = storeKey("physical-owner");
 
-export function guard(binding: OwnerBinding, tx: Transaction): Transaction {
+export function guard(binding: WriterBinding, tx: Transaction): Transaction {
+  function checked(key: string) {
+    const value = tx.get(key);
+    classify(binding, key, value, undefined, undefined, true);
+    return value;
+  }
   return {
-    get(key) { classify(binding, key); return tx.get(key); },
+    get: checked,
     put(key, value, schedule) {
       classify(binding, key, value, schedule);
       tx.put(key, value, schedule);
     },
-    delete(key) { classify(binding, key); tx.delete(key); },
-    due(queue, through, limit, after) { return tx.due(queue, through, limit, after); },
+    delete(key) { checked(key); tx.delete(key); },
+    due(queue, through, limit, after) {
+      const rows = tx.due(queue, through, limit, after);
+      for (const { key, at } of rows) {
+        const value = tx.get(key);
+        requireRow(value !== undefined);
+        classify(binding, key, value, { queue, at });
+      }
+      return rows;
+    },
   };
 }

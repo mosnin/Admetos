@@ -2,7 +2,8 @@ import { beforeAll, expect, it } from "vitest";
 import { IDEMPOTENCY_META, IF_MATCH_META, RECEIPT_ID_HEADER } from "@admetos/contracts";
 import { defineApp, routeApp, serveApp, ToolRefusal, type Handlers, type ToolContext } from "@admetos/sdk/app";
 import { appAudience } from "@admetos/sdk/auth";
-import { admission, geometry, homeName, homeOf } from "@admetos/sdk/geometry";
+import { address, admission, geometry, homeName, homeOf, type RecordAddress } from "@admetos/sdk/geometry";
+import { rangeAdmission, rangeDirectory } from "@admetos/sdk/ranges";
 import { openFleetGate, reviewFleet, type FleetWindow } from "@admetos/sdk/fleet";
 import { mockIssuer, TEST_ORG, type MockIssuer } from "../src/issuer.js";
 import { rateLimitedResponseProblems } from "../src/ratelimit.js";
@@ -23,15 +24,15 @@ beforeAll(async () => {
   token = await issuer.agentToken({ audience: appAudience("demo"), scope: "context:write" });
 });
 
-function request(method = "tools/call", name = "write") {
+function request(method = "tools/call", name = "write", bearer = token, target = urn) {
   return new Request(app.manifest.mcp.url, {
     method: "POST",
     headers: {
-      authorization: "Bearer " + token, cookie: "private", "x-debug": "secret",
+      authorization: "Bearer " + bearer, cookie: "private", "x-debug": "secret",
       "content-type": "application/json", [RECEIPT_ID_HEADER]: "ref1",
       "admetos-internal-route": "caller-provided",
     },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 17, method, params: { name, arguments: args, _meta: meta } }),
+    body: JSON.stringify({ jsonrpc: "2.0", id: 17, method, params: { name, arguments: { ...args, urn: target }, _meta: meta } }),
   });
 }
 
@@ -204,4 +205,129 @@ it("keeps an aborted agent request charged until its handler settles during flee
   const router = routeApp(app, { ...auth(), admission: gate, owner() { throw Error("retired"); } });
   expect((await router.fetch(request())).status).toBe(429);
   expect(gate.stats().active).toBe(0);
+});
+
+it("routes colliding keys to different private writers and keeps an actor-independent address at both hops", async () => {
+  const orgId = "org_example1";
+  const left = address(orgId, "urn:admetos:demo:profile:136335");
+  const right = address(orgId, "urn:admetos:demo:profile:165658");
+  expect(left.home).toBe(right.home);
+  const map = rangeDirectory({ rangeVersion: 1, appId: "demo", prefix: "", boundaries: [right] });
+  const access = { audience: appAudience("demo"), scope: "context:write" };
+  const person = await issuer.accessToken({ ...access, org: { ...TEST_ORG, id: orgId } });
+  const agent = await issuer.agentToken({ ...access, org: orgId });
+  const observed: RecordAddress[] = [], checks: RecordAddress[] = [];
+  const effects: string[] = [];
+  const owners = [0,1].map(i => serveApp(app, {
+    ...auth(),
+    ownsRecord(point) { checks.push(point); return map.locate(point) === i; },
+    handlers: tools(ctx => { effects.push(i + "-" + ctx.principal.kind); return { version: 1 }; }),
+  }));
+  const ingress = routeApp(app, {
+    ...auth(),
+    ownerFor(point) {
+      expect(Object.isFrozen(point)).toBe(true);
+      observed.push(point);
+      return owners[map.locate(point)]!;
+    },
+  });
+  const send = (bearer: string, p: RecordAddress) => ingress.fetch(request("tools/call","write",bearer,p.subject));
+  expect((await ingress.fetch(request("tools/list"))).ok).toBe(true);
+  expect(observed).toHaveLength(0);
+  for (const bearer of [agent,person]) for (const p of [left,right]) {
+    const reply = await send(bearer,p);
+    expect(reply.status).toBe(200);
+    expect(await reply.json()).toMatchObject({ result: { structuredContent: { version: 1 } } });
+  }
+  expect(observed).toEqual([left,right,left,right]);
+  expect(checks).toEqual(observed);
+  expect(effects).toEqual(["0-agent","1-agent","0-person","1-person"]);
+  const wrong = routeApp(app, { ...auth(), ownerFor: () => owners[0]! });
+  expect((await wrong.fetch(request("tools/call","write",agent,right.subject))).status).toBe(403);
+  expect((await owners[1]!.fetch(request("tools/call","write",agent,right.subject))).status).toBe(403);
+  const retired = routeApp(app, { ...auth(), ownerFor: () => owners[1]!, authorize: () => null });
+  expect((await retired.fetch(request("tools/call","write",person,right.subject))).status).toBe(403);
+  expect(effects).toHaveLength(4);
+});
+
+it("declines a weaker handoff in either direction and disallows mixed private binding modes", async () => {
+  let effects = 0;
+  const handlers = tools(()=>{ effects++; return { version: 1 }; });
+  const coarse = serveApp(app, { ...auth(), handlers, owns:()=>true });
+  const exact = serveApp(app, { ...auth(), handlers, ownsRecord:()=>true });
+  const mixed = { ...auth(), owner:()=>coarse, ownerFor:()=>exact };
+  expect(() => routeApp(app,mixed as never)).toThrow(/one private/);
+  expect(() => routeApp(app,{...auth()} as never)).toThrow(/one private/);
+  expect(() => serveApp(app,{ ...auth(), handlers, owns:()=>true, ownsRecord:()=>true })).toThrow(/one owner/);
+  expect(() => serveApp(app,{ ...auth(), handlers, ownsRecord:null as never })).toThrow(/one owner/);
+  for (const ingress of [
+    routeApp(app,{...auth(),owner:()=>exact}),
+    routeApp(app,{...auth(),ownerFor:()=>coarse}),
+    routeApp(app,{...auth(),ownerFor:()=>serveApp(app,{...auth(),handlers})}),
+  ]) expect((await ingress.fetch(request())).status).toBe(403);
+  expect(effects).toBe(0);
+});
+
+it("rejects a ticket for a different record even when it refers to the same logical home", async () => {
+  const org = "org_example1", a = "urn:admetos:demo:profile:3642", b = "urn:admetos:demo:profile:6899";
+  expect(homeOf(org,a)).toBe(homeOf(org,b));
+  const agent = await issuer.agentToken({ audience: appAudience("demo"), scope:"context:write", org });
+  const gate = admission({ total:1, perCell:1, perWorkspace:1 });
+  let routes = 0;
+  const ingress = routeApp(app, {
+    ...auth(),
+    admission: { prepare() {
+      const slot = gate.prepare()!;
+      return { ...slot, enter:()=>slot.enter(b) };
+    } },
+    ownerFor() { routes++; throw Error("different subject"); },
+  });
+  expect((await ingress.fetch(request("tools/call","write",agent,a))).status).toBe(403);
+  expect(routes).toBe(0);
+  expect(gate.stats().active).toBe(0);
+});
+
+it("retains interval pressure after client abort and preserves the existing throttle envelope", async () => {
+  const org = "org_example1", left = "urn:admetos:demo:profile:3642", right = "urn:admetos:demo:profile:6899";
+  const agent = await issuer.agentToken({ audience:appAudience("demo"), scope:"context:write", org });
+  const partition = { rangeVersion:1 as const, appId:"demo", prefix:"", boundaries:[address(org,right)] };
+  const base = admission({ total:3, perWorkspace:3, perCell:2 });
+  const gate = rangeAdmission(base,{revision:1,partition,limits:[1,1]});
+  let start!: () => void, finish!: () => void;
+  const running = new Promise<void>(resolve=>{ start=resolve; });
+  const done = new Promise<void>(resolve=>{ finish=resolve; });
+  const calls: string[] = [];
+  const handlers = tools(async ctx=>{
+    calls.push(ctx.route.subject);
+    if (ctx.route.subject===left) {
+      start();
+      await done;
+    }
+    return {version:1};
+  });
+  const service=serveApp(app,{...auth(),admission:gate,handlers});
+  function editing(subject: string) {
+    const req=request("tools/call","write",agent,subject);
+    req.headers.delete("admetos-internal-route");
+    return req;
+  }
+  const abort = new AbortController();
+  const result = service.fetch(new Request(editing(left),{signal:abort.signal}));
+  try {
+    await Promise.race([running,result.then(r=>{throw Error("Unexpected response "+r.status);})]);
+    abort.abort();
+    expect((await result).status).toBe(504);
+    expect(gate.stats().byPosition).toEqual([1,0]);
+    expect(gate.regroup(1,{revision:2,partition,limits:[0,1]}).kind).toBe("hold");
+    const denied = await service.fetch(editing(left));
+    expect(await rateLimitedResponseProblems(denied.clone())).toEqual([]);
+    expect(await denied.json()).toMatchObject({id:17,error:{code:-32029}});
+    expect((await service.fetch(editing(right))).status).toBe(200);
+    expect(calls).toEqual([left,right]);
+    expect(base.stats().active).toBe(1);
+  } finally {
+    finish();
+  }
+  await expect.poll(()=>gate.stats().active).toBe(0);
+  expect(base.stats().active).toBe(0);
 });

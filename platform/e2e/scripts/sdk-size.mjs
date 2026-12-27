@@ -12,6 +12,8 @@ const results = [];
 for (const [name, code, ceiling, portable] of [
   ["home", 'export {homeOf} from "@admetos/sdk/geometry";', 4 * 1024, true],
   ["routing", 'export * from "@admetos/sdk/geometry"; export * from "@admetos/sdk/capacity";', 16 * 1024, true],
+  ["rangeDirectory", 'export {rangeDirectory} from "@admetos/sdk/ranges";', 8 * 1024, true],
+  ["ranges", 'export * from "@admetos/sdk/ranges";', 16 * 1024, true],
   ["history", 'export {reviewLayoutHistory} from "@admetos/sdk/layouts";', 16 * 1024, true],
   ["lab", 'export * from "@admetos/sdk/geometry"; export * from "@admetos/sdk/capacity"; export {reviewLayoutHistory} from "@admetos/sdk/layouts";', 16 * 1024, true],
   ["gateway", 'export {connectGateway} from "@admetos/sdk/gateway";', 192 * 1024, false],

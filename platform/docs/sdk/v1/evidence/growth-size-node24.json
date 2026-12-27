@@ -1,0 +1,95 @@
+{
+  "experiment": 1,
+  "node": "v24.22.3",
+  "platform": "linux",
+  "arch": "x64",
+  "records": 9007199254740991,
+  "outcomes": [
+    {
+      "k": 1,
+      "peak": 9007199254740991,
+      "maxDepth": 0,
+      "recordCopies": "0",
+      "fixedSplits": 0
+    },
+    {
+      "k": 3,
+      "peak": 3002399751580331,
+      "maxDepth": 2,
+      "recordCopies": "15011998757901651",
+      "fixedSplits": 0
+    },
+    {
+      "k": 513,
+      "peak": 17557893284096,
+      "maxDepth": 10,
+      "recordCopies": "81099909079236854",
+      "fixedSplits": 1
+    },
+    {
+      "k": 32769,
+      "peak": 274869518592,
+      "maxDepth": 16,
+      "recordCopies": "135108538560151792",
+      "fixedSplits": 7
+    },
+    {
+      "k": 65279,
+      "peak": 137980043426,
+      "maxDepth": 16,
+      "recordCopies": "144079727204695374",
+      "fixedSplits": 1
+    },
+    {
+      "k": 65280,
+      "peak": 137977929761,
+      "maxDepth": 16,
+      "recordCopies": "144079865725837040",
+      "fixedSplits": 0
+    },
+    {
+      "k": 65536,
+      "peak": 137438953472,
+      "maxDepth": 16,
+      "recordCopies": "144115188075855856",
+      "fixedSplits": 0
+    }
+  ],
+  "observed": [
+    {
+      "k": 1,
+      "ms": 2.268,
+      "rssKiB": 32968
+    },
+    {
+      "k": 3,
+      "ms": 8.229,
+      "rssKiB": 33108
+    },
+    {
+      "k": 513,
+      "ms": 148.526,
+      "rssKiB": 42184
+    },
+    {
+      "k": 32769,
+      "ms": 1109.179,
+      "rssKiB": 71712
+    },
+    {
+      "k": 65279,
+      "ms": 2070.57,
+      "rssKiB": 106908
+    },
+    {
+      "k": 65280,
+      "ms": 1259.987,
+      "rssKiB": 120536
+    },
+    {
+      "k": 65536,
+      "ms": 707.474,
+      "rssKiB": 99408
+    }
+  ]
+}

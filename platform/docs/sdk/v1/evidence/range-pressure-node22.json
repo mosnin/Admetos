@@ -1,0 +1,18 @@
+{
+  "experiment": 1,
+  "node": "v22.24.0",
+  "grid": {
+    "initial": 1872,
+    "workspaceRefusal": 828,
+    "exceedsOldWithoutRange": 296,
+    "legal": 748,
+    "changes": 47872,
+    "adopt": 21096,
+    "hold": 26776,
+    "reassigned": 9990,
+    "changedPosition": 8258,
+    "falseAdoptOldCounts": 3807,
+    "falseHoldOldCounts": 2799,
+    "releaseChecks": 118784
+  }
+}

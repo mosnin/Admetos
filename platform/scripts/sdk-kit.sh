@@ -29,12 +29,17 @@ cp docs/sdk/v1/kit.md "$dest/README.md"
 cp -R schemas "$dest/schemas"
 cp -R docs/sdk/v1 "$dest/architecture"
 # Preserve cross-references when the versioned guide travels without the repository.
-sed 's|(../../../schemas/|(../schemas/|g' docs/sdk/v1/discovery.md > "$dest/architecture/discovery.md"
+for page in discovery ranges range-checks; do
+  sed 's|(../../../schemas/|(../schemas/|g' "docs/sdk/v1/$page.md" > "$dest/architecture/$page.md"
+done
 sed 's|(../sdk/v1/|(|g' docs/adr/0079-application-sdk.md > "$dest/architecture/decision.md"
 sed 's|(../../adr/0079-application-sdk.md)|(decision.md)|g' docs/sdk/v1/README.md > "$dest/architecture/README.md"
 cp scripts/verify-kit.mjs "$dest/verify.mjs"
 mkdir "$dest/checks"
 cp scripts/sdk-connector.{py,mjs} scripts/sdk-stdio.py scripts/sdk-local.mjs scripts/sdk-mcp-wire.mjs scripts/sdk-negotiation.mjs scripts/sdk-contract-review.mjs scripts/sdk-fleet.mjs scripts/sdk-history.mjs scripts/sdk-mcp-*.txt "$dest/checks/"
+cp scripts/sdk-range*.mjs scripts/sdk-range*.py scripts/sdk-growth*.mjs scripts/sdk-growth*.py \
+  scripts/geometry-crosscheck.cpp scripts/sdk-dense.cpp scripts/sdk-dense-recount.py scripts/geometry-vectors.py packages/sdk/test/fixtures/geometry-v1.json \
+  scripts/sdk-schema-interop.py scripts/sdk-intervals.py "$dest/checks/"
 for check in "$dest"/checks/*.mjs; do node --check "$check"; done
 (
   cd "$dest/field-notes"

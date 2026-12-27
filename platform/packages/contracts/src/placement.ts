@@ -74,3 +74,90 @@ export function layoutIssue(value: PlacementLayout): { message: string; path: (s
     }
   }
 }
+
+export interface RecordAddress {
+  readonly orgId: string;
+  readonly subject: string;
+  /** Placement hint. Always store, compare and authorize the full (orgId, subject). */
+  readonly home: number;
+}
+
+export function checkWorkspace(orgId: string) {
+  if (typeof orgId !== "string" || !orgId || orgId.length > 128 || /[\x00-\x1f\x7f]/u.test(orgId)) throw new TypeError("Invalid workspace id");
+}
+
+/**
+ * Coordinate v1. JSON's two-element array preserves the boundary, including
+ * quotes and controls. Mix both lanes of the platform's stableHash, then apply
+ * MurmurHash3's public-domain fmix32 to spread nearby IDs across high bits.
+ * This is a load distribution function. Collisions are normal.
+ */
+export function homeOf(orgId: string, subject: string): number {
+  checkWorkspace(orgId);
+  if (typeof subject !== "string" || subject.length > 256 || !parseUrn(subject)) throw new TypeError("Expected a record URN");
+  const [a, b] = stableHashLanes(JSON.stringify([orgId, subject]));
+  let x = a ^ ((b << 13) | (b >>> 19));
+  x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
+  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+  return (x ^ (x >>> 16)) >>> (32 - HOME_BITS);
+}
+
+export const MAX_RANGE_POSITIONS = 65_536;
+
+export interface RangePartition {
+  readonly rangeVersion: 1;
+  readonly appId: string;
+  /** An existing v1 physical prefix. Use "" for the whole application. */
+  readonly prefix: string;
+  /** Strictly increasing. Position zero starts at the beginning of the prefix. */
+  readonly boundaries: readonly RangeBoundary[];
+}
+
+/** One inclusive lower bound. A bare home precedes every exact key in it. Keep boundaries private. */
+export type RangeBoundary = Readonly<{ home: number; orgId?: never; subject?: never }> | RecordAddress;
+
+// A home-only bundle needs no slug parser. This fixed expression is side-effect free.
+const slug = /* @__PURE__ */ new RegExp(SLUG_PATTERN_SOURCE);
+export function placementName(s: unknown): s is string {
+  return typeof s === "string" && s.length <= MAX_SLUG_LENGTH && slug.test(s);
+}
+
+export function rangeLimits(appId: string, prefix: string) {
+  if (!placementName(appId) || !cellPrefix(prefix)) throw new TypeError("Invalid range scope");
+  const width = 2 ** (HOME_BITS - prefix.length);
+  const start = prefix ? parseInt(prefix, 2) * width : 0;
+  return { start, end: start + width };
+}
+
+/** Validate the address claimed by the caller, including application and v1 home. */
+export function checkRecordAddress(appId: string, point: RecordAddress) {
+  if (!point || typeof point.subject !== "string" || !point.subject.startsWith("urn:admetos:" + appId + ":") ||
+      homeOf(point.orgId, point.subject) !== point.home) throw new TypeError("Unexpected record address");
+}
+
+export function copyRangeBoundary(appId: string, value: RangeBoundary): RangeBoundary {
+  if (!placementName(appId) || !value || typeof value !== "object" || Array.isArray(value)) {
+    throw new TypeError("Invalid range boundary");
+  }
+  const home = value.home;
+  if (!Number.isSafeInteger(home) || home < 0 || home >= 2 ** HOME_BITS) throw new TypeError("Invalid range boundary");
+  const n = Object.keys(value).length;
+  if (n === 1 && Object.hasOwn(value, "home")) return Object.freeze({ home });
+  const { orgId, subject } = value;
+  if (n !== 3 || typeof orgId !== "string" || typeof subject !== "string" ||
+      !Object.hasOwn(value, "orgId") || !Object.hasOwn(value, "subject") || !Object.hasOwn(value, "home")) {
+    throw new TypeError("Expected a whole home or complete record address");
+  }
+  const record = Object.freeze({ home, orgId, subject });
+  checkRecordAddress(appId, record);
+  return record;
+}
+
+/** Exact UTF-16 code-unit order. No locale, case folding, operation id or actor. */
+export function compareRangeBounds(a: RangeBoundary, b: RangeBoundary): number {
+  if (a.home !== b.home) return a.home - b.home;
+  if (a.orgId === undefined) return b.orgId === undefined ? 0 : -1;
+  if (b.orgId === undefined) return 1;
+  if (a.orgId !== b.orgId) return a.orgId < b.orgId ? -1 : 1;
+  return a.subject === b.subject ? 0 : a.subject < b.subject ? -1 : 1;
+}

@@ -7,11 +7,14 @@ import {
 } from "@admetos/contracts";
 import { freezeJson } from "./definition.js";
 import type { RecordAddress } from "./geometry.js";
-import { classify, guard, headerKey, homeBits } from "./owner-rows.js";
+import { classify, guard, headerKey, homeBits, type Migration } from "./owner-rows.js";
+import { RangeBinding, RangeCut, RangeSplit, WriterBinding, WriterSplit, rangeChild } from "./owner-range.js";
+import { compare } from "./range-order.js";
 import { storageSchema, type DatabaseName } from "./sqlite-schema.js";
 import { sqliteStore, type AtomicStore, type SQLiteConnection, type Transaction } from "./storage.js";
 
-export { OwnerBinding, OwnerReview, OwnerSplit };
+export { OwnerBinding, OwnerReview, OwnerSplit, RangeBinding, RangeCut, RangeSplit, WriterBinding, WriterSplit };
+export { writerIndex, type WriterIndex } from "./owner-range.js";
 
 export class OwnerUnavailable extends Error {
   constructor() { super("Physical owner changed or unavailable"); }
@@ -103,7 +106,7 @@ function write<T>(db: DB, action: () => T): T {
   }
 }
 
-function insertHead(db: DB, name: DatabaseName, state: OwnerBinding | OwnerSplit) {
+function insertHead(db: DB, name: DatabaseName, state: WriterBinding | WriterSplit) {
   db.prepare("INSERT INTO " + name + ".admetos_sdk_v1 (k,v) VALUES (?,?)").run(headerKey, canonicalJson(state));
 }
 
@@ -127,26 +130,41 @@ export function initializeOwner(db: DB, appId: string): OwnerBinding {
   });
 }
 
-function readHead(db: DB, binding: OwnerBinding): OwnerSplit | null {
+function readHead(db: DB, binding: WriterBinding): WriterSplit | null {
   const raw = db.prepare("SELECT v, queue, at FROM main.admetos_sdk_v1 WHERE k = ?").all(headerKey)[0] as Row | undefined;
   if (!raw || raw.queue !== null || raw.at !== null) throw new OwnerUnavailable();
   if (raw.v === canonicalJson(binding)) return null;
-  const decision = OwnerSplit.safeParse(JSON.parse(raw.v));
-  if (!decision.success || canonicalJson(decision.data.parent) !== canonicalJson(binding)) throw new OwnerUnavailable();
+  let value: unknown;
+  try { value = JSON.parse(raw.v); } catch { throw new OwnerUnavailable(); }
+  const decision = WriterSplit.safeParse(value);
+  if (!decision.success || raw.v !== canonicalJson(decision.data) ||
+      canonicalJson(decision.data.parent) !== canonicalJson(binding)) throw new OwnerUnavailable();
   return freezeJson(decision.data);
 }
 
 /** Read a retained decision using the expected binding. Null means the exact owner is still a leaf. */
 export function ownerDecision(db: DB, binding: OwnerBinding): OwnerSplit | null {
+  const decision = writerDecision(db, OwnerBinding.parse(binding));
+  if (decision?.splitVersion === 2) throw new OwnerUnavailable();
+  return decision;
+}
+
+/** Read the exact decision, including an opt-in transition from prefix to range ownership. */
+export function writerDecision(db: DB, binding: WriterBinding): WriterSplit | null {
   dedicated(db);
   assertSchema(db, "main");
-  return readHead(db, OwnerBinding.parse(binding));
+  return readHead(db, WriterBinding.parse(binding));
 }
 
 /** Only for records, their outbox and local lifecycle state. Keep the raw connection private. */
 export function openOwner(db: DB, expected: OwnerBinding): AtomicStore {
-  const binding = freezeJson(OwnerBinding.parse(expected));
-  if (ownerDecision(db, binding)) throw new OwnerUnavailable();
+  return openWriter(db, OwnerBinding.parse(expected));
+}
+
+/** Guard every transaction against a stale identity and every row against a foreign interval. */
+export function openWriter(db: DB, expected: WriterBinding): AtomicStore {
+  const binding = freezeJson(WriterBinding.parse(expected));
+  if (writerDecision(db, binding)) throw new OwnerUnavailable();
   const header = canonicalJson(binding);
   const store = sqliteStore(db);
   return Object.freeze<AtomicStore>({
@@ -183,7 +201,20 @@ function target(db: DB, name: Side) {
   };
 }
 
-function copyRows(db: DB, parent: OwnerBinding, review: OwnerReview) {
+function copyRows(db: DB, parent: WriterBinding, review: OwnerReview, cut?: RangeCut) {
+  // Canonical array keys and ORDER BY k keep all lifetimes of the same
+  // record adjacent. Count each exact address once, across page boundaries.
+  let previous: RecordAddress | undefined, matched = false;
+  const distinct = { left: 0, right: 0 };
+  const migration: Migration = !cut ? {} : {
+    at: cut.at,
+    record(point, side) {
+      if (previous && !compare(previous, point)) return;
+      previous = point;
+      distinct[side]++;
+      if (!compare(cut.at, point)) matched = true;
+    },
+  };
   const counts = { parent: count(db, "main") - 1, left: 0, right: 0, shared: 0 };
   if (counts.parent > review.maxRows) throw new Error("Owner exceeds reviewed row limit");
   const left = target(db, "adm_left"), right = target(db, "adm_right");
@@ -197,7 +228,7 @@ function copyRows(db: DB, parent: OwnerBinding, review: OwnerReview) {
           (queue === null ? at !== null : typeof queue !== "string" || at === null || !Number.isSafeInteger(at) || at < 0)) {
         throw new Error("Unexpected owner row");
       }
-      const side = classify(parent, k, v, queue === null ? undefined : { queue, at: at! }, true);
+      const side = classify(parent, k, v, queue === null ? undefined : { queue, at: at! }, migration);
       if (side === "shared" && ++counts.shared > review.maxSharedRows) throw new Error("Owner exceeds shared row limit");
       if (side !== "right") { left.copy(k); counts.left++; }
       if (side !== "left") { right.copy(k); counts.right++; }
@@ -208,6 +239,8 @@ function copyRows(db: DB, parent: OwnerBinding, review: OwnerReview) {
   if (seen !== counts.parent || count(db, "adm_left") !== counts.left || count(db, "adm_right") !== counts.right) {
     throw new Error("Physical row count mismatch");
   }
+  if (cut && (distinct.left !== cut.leftRecords || distinct.right !== cut.rightRecords ||
+      (cut.at.subject !== undefined && !matched))) throw new Error("Records do not match the reviewed range cut");
   return counts;
 }
 
@@ -221,16 +254,56 @@ export function splitOwner(db: DB, expected: OwnerBinding, options: SplitOptions
   const parent = freezeJson(OwnerBinding.parse(expected));
   const review = freezeJson(OwnerReview.parse(options.review));
   if (parent.prefix.length === HOME_BITS) throw new RangeError("Cannot subdivide a single home");
-  function recover(decision: OwnerSplit) {
-    if (canonicalJson(decision.review) !== canonicalJson(review)) throw new Error("Parent already retired under another review");
+  const result = subdivide(db, parent, review, undefined, () => {
+    const child = (bit: string) => freezeJson(OwnerBinding.parse({ ...parent, prefix: parent.prefix + bit, ownerId: crypto.randomUUID() }));
+    const left = child("0"), right = child("1");
+    return { left, right, paths: [options.pathFor(left), options.pathFor(right)] };
+  });
+  if (result.splitVersion !== 1) throw new OwnerUnavailable();
+  return result;
+}
+
+export interface RangeSplitOptions {
+  /** Same reviewed row and replication limits as for a prefix split. */
+  review: OwnerReview;
+  /** Private pivot and exact counts from a closed inventory of this parent. */
+  cut: RangeCut;
+  pathFor(child: RangeBinding): string;
+}
+
+/**
+ * Irreversible subdivision at a reviewed private boundary. Same offline
+ * prerequisites as splitOwner. The ranges keep the parent's v1 prefix.
+ * Use writerDecision on the original file to resolve any uncertainty.
+ */
+export function splitRange(db: DB, expected: WriterBinding, options: RangeSplitOptions): RangeSplit {
+  const parent = freezeJson(WriterBinding.parse(expected));
+  const review = freezeJson(OwnerReview.parse(options.review));
+  const cut = freezeJson(RangeCut.parse(options.cut));
+  if (cut.leftRecords > review.maxRows - cut.rightRecords) throw new RangeError("Cut exceeds reviewed row limit");
+  const result = subdivide(db, parent, review, cut, () => {
+    const left = rangeChild(parent, cut.at, "left", crypto.randomUUID());
+    const right = rangeChild(parent, cut.at, "right", crypto.randomUUID());
+    return { left, right, paths: [options.pathFor(left), options.pathFor(right)] };
+  });
+  if (result.splitVersion !== 2) throw new OwnerUnavailable();
+  return result;
+}
+
+function subdivide(db: DB, parent: WriterBinding, review: OwnerReview, cut: RangeCut | undefined,
+                   prepare: () => { left: WriterBinding; right: WriterBinding; paths: [string, string] }): WriterSplit {
+  function recover(decision: WriterSplit) {
+    if ((decision.splitVersion === 2) !== !!cut) throw new OwnerUnavailable();
+    if (canonicalJson(decision.review) !== canonicalJson(review) ||
+        (decision.splitVersion === 2 && canonicalJson(decision.cut) !== canonicalJson(cut))) {
+      throw new Error("Parent already retired under another review");
+    }
     return decision;
   }
-  const prior = ownerDecision(db, parent);
+  const prior = writerDecision(db, parent);
   if (prior) return recover(prior);
   requireJournal(db, "main");
-  const child = (bit: string) => freezeJson(OwnerBinding.parse({ ...parent, prefix: parent.prefix + bit, ownerId: crypto.randomUUID() }));
-  const left = child("0"), right = child("1");
-  const paths = [options.pathFor(left), options.pathFor(right)];
+  const { left, right, paths } = prepare();
   if (new Set(paths).size !== 2 || paths.some((p) => typeof p !== "string" || !/^(?:\/|[a-z]:[\\/])/i.test(p) || p.includes("\0"))) {
     throw new TypeError("Expected two distinct absolute destination paths");
   }
@@ -249,10 +322,10 @@ export function splitOwner(db: DB, expected: OwnerBinding, options: SplitOptions
       if (existing) return recover(existing);
       assertSchema(db, "main");
       for (const name of ["main", "adm_left", "adm_right"] as const) requireJournal(db, name);
-      const counts = copyRows(db, parent, review);
-      const change = freezeJson(OwnerSplit.parse({
-        splitVersion: 1, parent, left, right, review, counts, recordedAt: new Date().toISOString(),
-      }));
+      const counts = copyRows(db, parent, review, cut);
+      const proposed = { parent, left, right, review, counts, recordedAt: new Date().toISOString() };
+      const change = freezeJson(cut ? RangeSplit.parse({ ...proposed, splitVersion: 2, cut })
+                                    : OwnerSplit.parse({ ...proposed, splitVersion: 1 }));
       insertHead(db, "adm_left", left);
       insertHead(db, "adm_right", right);
       db.exec("DELETE FROM main.admetos_sdk_v1");

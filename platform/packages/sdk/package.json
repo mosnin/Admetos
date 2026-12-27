@@ -34,6 +34,8 @@
     "./logs": "./src/logs.ts",
     "./owners": "./src/owners.ts",
     "./geometry": "./src/geometry.ts",
+    "./ranges": "./src/ranges.ts",
+    "./range-pages": "./src/range-pages.ts",
     "./fleet": "./src/fleet.ts",
     "./app": "./src/app.ts",
     "./gateway": "./src/gateway.ts",
@@ -138,6 +140,14 @@
         "types": "./dist/fleet.d.ts",
         "default": "./dist/fleet.js"
       },
+      "./range-pages": {
+        "types": "./dist/range-pages.d.ts",
+        "default": "./dist/range-pages.js"
+      },
+      "./ranges": {
+        "types": "./dist/ranges.d.ts",
+        "default": "./dist/ranges.js"
+      },
       "./geometry": {
         "types": "./dist/geometry.d.ts",
         "default": "./dist/geometry.js"
@@ -209,5 +219,8 @@
     "@admetos/contracts": "workspace:*",
     "jose": "^6.3.0",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7"
   }
 }

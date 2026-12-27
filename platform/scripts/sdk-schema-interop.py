@@ -10,6 +10,8 @@ from jsonschema import Draft202012Validator
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 FIXTURES = ROOT / "docs/sdk/v1/interop.json"
+if not FIXTURES.is_file():
+    FIXTURES = ROOT / "architecture/interop.json"
 HOME = runpy.run_path(str(HERE / "geometry-vectors.py"))["home"]
 
 
@@ -39,7 +41,8 @@ def verify(path=FIXTURES, schemas=ROOT / "schemas"):
         else:
             rejected.add(name)
     require(covered == rejected == validators.keys(), "missing accept or reject case")
-    require(len(runtime) == 27, "missing semantic controls")
+    require(len(runtime) == 46, "missing semantic controls")
+    runpy.run_path(str(HERE / "sdk-intervals.py"))["verify"](data["contracts"])
     by_name = {row["name"]: row["value"] for row in data["contracts"]}
     window = {"protocol": "admetos.workload.window.v1", "window": by_name["joint demand interval"]}
     # This case is ASCII with only integer quantities and an already sorted layout.

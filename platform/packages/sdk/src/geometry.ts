@@ -1,35 +1,13 @@
-import { HOME_BITS, cellPrefix, layoutIssue, parseUrn, stableHashLanes, type PlacementLayout } from "@admetos/contracts/placement";
+import { HOME_BITS, cellPrefix, layoutIssue, checkWorkspace, homeOf, type PlacementLayout, type RecordAddress } from "@admetos/contracts/placement";
 import type { CellLayout } from "@admetos/contracts";
 
-export { HOME_BITS };
-export type { CellLayout };
-export interface RecordAddress {
-  readonly orgId: string;
-  readonly subject: string;
-  /** Placement hint. Always store, compare and authorize the full (orgId, subject). */
-  readonly home: number;
-}
+export { HOME_BITS, homeOf };
+export type { CellLayout, RecordAddress };
 
 export interface Route extends RecordAddress {
   /** Binary prefix of the home. The root is "". */
   readonly cell: string;
   readonly revision: number;
-}
-
-/**
- * Coordinate v1. JSON's two-element array preserves the boundary, including
- * quotes and controls. Mix both lanes of the platform's stableHash, then apply
- * MurmurHash3's public-domain fmix32 to spread nearby IDs across high bits.
- * This is a load distribution function. Collisions are normal.
- */
-export function homeOf(orgId: string, subject: string): number {
-  checkWorkspace(orgId);
-  if (typeof subject !== "string" || subject.length > 256 || !parseUrn(subject)) throw new TypeError("Expected a record URN");
-  const [a, b] = stableHashLanes(JSON.stringify([orgId, subject]));
-  let x = a ^ ((b << 13) | (b >>> 19));
-  x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
-  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
-  return (x ^ (x >>> 16)) >>> (32 - HOME_BITS);
 }
 
 /** The complete logical key, independent of caller, token, operation and revision. */
@@ -41,10 +19,6 @@ export function address(orgId: string, subject: string): RecordAddress {
 export function homeName(home: number): string {
   checkHome(home);
   return "v1/" + home.toString(16).padStart(HOME_BITS / 4, "0");
-}
-
-function checkWorkspace(orgId: string) {
-  if (typeof orgId !== "string" || !orgId || orgId.length > 128 || /[\x00-\x1f\x7f]/u.test(orgId)) throw new TypeError("Invalid workspace id");
 }
 
 function checkHome(home: number) {

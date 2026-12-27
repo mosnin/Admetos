@@ -1,0 +1,256 @@
+{
+  "experiment": 1,
+  "node": "v24.22.3",
+  "platform": "linux",
+  "arch": "x64",
+  "records": 1000000,
+  "hot": 1000,
+  "workers": 2,
+  "countMs": 2229,
+  "surveyMs": 704,
+  "detailMs": 874,
+  "refinementMs": 1348,
+  "directoryMs": 1857,
+  "checked": 1000000,
+  "peakRssKiB": 271948,
+  "outcomes": {
+    "histogram": "8611f1f9b254203b146cfc4a6a025a7fd56ccc42979cdfaf85cf3bf40746408e",
+    "popularHistogram": "d756d51d01d462912e5e60aa36f633cc4200b851af5f5023ecafcd22b5aadab4",
+    "active": 970636,
+    "prefix": {
+      "counts": {
+        "min": 185,
+        "max": 296,
+        "total": 1000000,
+        "digest": "a6227f63cdf68200c8666a91dd1d8fc04d92a16a6d830b75a5d3ef079a6945e9"
+      },
+      "demand": {
+        "min": 185,
+        "max": 27237,
+        "total": 9990000,
+        "digest": "057519b4e57676555cc8e215623dcdf4f45d1a6fcda4e0659976e7a5e6ae2ae4"
+      }
+    },
+    "selected": {
+      "homes": 545,
+      "records": 1107
+    },
+    "mostPopulated": {
+      "home": 263646,
+      "records": 4,
+      "ids": [
+        425067,
+        515561,
+        523621,
+        756878
+      ],
+      "oldPeak": 4,
+      "sizes": [
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    "plans": [
+      {
+        "groups": 1,
+        "weighted": false,
+        "inspectedHomes": 0,
+        "inspectedRecords": 0,
+        "whole": {
+          "positions": 1,
+          "internal": 0,
+          "peakLowerBound": 1000000,
+          "maximumError": 0,
+          "counts": {
+            "min": 1000000,
+            "max": 1000000,
+            "total": 1000000,
+            "digest": "d1f84d2e24e531bd1465e80a425ed29e2731b6a132909d8f13bf016fbf426836"
+          },
+          "demand": {
+            "min": 9990000,
+            "max": 9990000,
+            "total": 9990000,
+            "digest": "6fd8cde5465facf0a62ecfc35f674b501944c8a1276970a68b813ae78cc91597"
+          },
+          "boundaryDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "privateBytes": 61,
+          "fromDepth12": 999742
+        },
+        "exact": {
+          "positions": 1,
+          "internal": 0,
+          "peakLowerBound": 1000000,
+          "maximumError": 0,
+          "counts": {
+            "min": 1000000,
+            "max": 1000000,
+            "total": 1000000,
+            "digest": "d1f84d2e24e531bd1465e80a425ed29e2731b6a132909d8f13bf016fbf426836"
+          },
+          "demand": {
+            "min": 9990000,
+            "max": 9990000,
+            "total": 9990000,
+            "digest": "6fd8cde5465facf0a62ecfc35f674b501944c8a1276970a68b813ae78cc91597"
+          },
+          "boundaryDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "privateBytes": 61,
+          "fromDepth12": 999742
+        }
+      },
+      {
+        "groups": 4096,
+        "weighted": false,
+        "inspectedHomes": 237,
+        "inspectedRecords": 483,
+        "whole": {
+          "positions": 4096,
+          "internal": 0,
+          "peakLowerBound": 245,
+          "maximumError": 2,
+          "counts": {
+            "min": 243,
+            "max": 246,
+            "total": 1000000,
+            "digest": "860434043b624361b5c4e136cada4a6381279b85a7c3531b2df66af4c28f699b"
+          },
+          "demand": {
+            "min": 243,
+            "max": 36204,
+            "total": 9990000,
+            "digest": "8ad748262a45271caf69972bb0cd6350c1133382655ffd353f1578d7f95cc0ba"
+          },
+          "boundaryDigest": "f4e0bd7e57a42b8c15180b193ffadcf677ace9974926ee88d0e23e9ea54d0101",
+          "privateBytes": 71059,
+          "fromDepth12": 691995
+        },
+        "exact": {
+          "positions": 4096,
+          "internal": 136,
+          "peakLowerBound": 245,
+          "maximumError": 1,
+          "counts": {
+            "min": 244,
+            "max": 245,
+            "total": 1000000,
+            "digest": "6c9eceb816504e8770668bc22563fc209574164d3f09844b3d239767773adddc"
+          },
+          "demand": {
+            "min": 244,
+            "max": 36204,
+            "total": 9990000,
+            "digest": "ed7e79c2743a5a29e696957b4e417d957a0e71242704463da42532df5ef5b24c"
+          },
+          "boundaryDigest": "b0833e04f1f9ef13d34de769bd88e81e138cb88ae902e3a7a387a1773dd434c4",
+          "privateBytes": 80161,
+          "fromDepth12": 691993
+        }
+      },
+      {
+        "groups": 4097,
+        "weighted": false,
+        "inspectedHomes": 245,
+        "inspectedRecords": 495,
+        "whole": {
+          "positions": 4097,
+          "internal": 0,
+          "peakLowerBound": 245,
+          "maximumError": 2,
+          "counts": {
+            "min": 243,
+            "max": 245,
+            "total": 1000000,
+            "digest": "cb648f61d9b8894893d2a760392ec6a81a3d165766fe92e85cc6e954902ab90c"
+          },
+          "demand": {
+            "min": 243,
+            "max": 27214,
+            "total": 9990000,
+            "digest": "abf33002685606153cfa4ce502f4654f41f501bd1ef29c03764c6de038f08fc1"
+          },
+          "boundaryDigest": "9983cf05306e8f71d4698d4028c0bde772427973cedff3effc0e95980bc6ae34",
+          "privateBytes": 71076,
+          "fromDepth12": 685295
+        },
+        "exact": {
+          "positions": 4097,
+          "internal": 128,
+          "peakLowerBound": 245,
+          "maximumError": 1,
+          "counts": {
+            "min": 244,
+            "max": 245,
+            "total": 1000000,
+            "digest": "e4f9041b1371d72a6a52e48a84087cfdcaaac6aaa66963c928908fec0d83e326"
+          },
+          "demand": {
+            "min": 244,
+            "max": 27214,
+            "total": 9990000,
+            "digest": "4681121ece0aa8b1408e04472534c73085ac3bcc4d3a1ade79092620f7c083ca"
+          },
+          "boundaryDigest": "006d194871ad5053ed97cd7de50c7c7e7f853d02971eebf233df759c3e413e8f",
+          "privateBytes": 79643,
+          "fromDepth12": 685299
+        }
+      },
+      {
+        "groups": 4096,
+        "weighted": true,
+        "inspectedHomes": 66,
+        "inspectedRecords": 133,
+        "whole": {
+          "positions": 2407,
+          "internal": 0,
+          "peakLowerBound": 8992,
+          "maximumError": 4496,
+          "counts": {
+            "min": 1,
+            "max": 2440,
+            "total": 1000000,
+            "digest": "f53d11c82f47fb7b56894182c481f47a43ce1010edbf7dee6b3b37d4c9cbcec3"
+          },
+          "demand": {
+            "min": 1,
+            "max": 8992,
+            "total": 9990000,
+            "digest": "8026bce283a8f5370e8aae23a639630dc53cc2d1c5f76c841cbac8542d060081"
+          },
+          "boundaryDigest": "0f20daad67d54cef77c38ca5655aad05da5ae5bdc2a6d59ae577e249c46102b6",
+          "privateBytes": 41742,
+          "fromDepth12": 999742
+        },
+        "exact": {
+          "positions": 2407,
+          "internal": 60,
+          "peakLowerBound": 8991,
+          "maximumError": 4496,
+          "counts": {
+            "min": 1,
+            "max": 2439,
+            "total": 1000000,
+            "digest": "77253283387910f9c0e4f752f606e3a8a13247a2e6129d463a7ac71e3624c39d"
+          },
+          "demand": {
+            "min": 1,
+            "max": 8991,
+            "total": 9990000,
+            "digest": "959d2616b6b53145de854ddcb10298cdf3e2b5488ff763e74e4816e8d15b5983"
+          },
+          "boundaryDigest": "d978a9fbfca6c8b21ba7cd339f605209828093be9a405c98ccb013885f48c3f2",
+          "privateBytes": 45689,
+          "fromDepth12": 999742
+        }
+      }
+    ],
+    "movement": {
+      "byOrderedPosition": 499968,
+      "changeToDemand": 999756,
+      "oneRetiredWriter": 245,
+      "oneNewPosition": 123
+    }
+  }
+}

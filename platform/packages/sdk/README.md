@@ -19,6 +19,8 @@ For a working app, start with the [Field Notes quickstart](../../docs/sdk/v1/qui
 | `/outbox` · `/inbox` | Publish on a durable schedule and apply verified deliveries atomically at the consumer. |
 | `/alarms` | Cover local producers with one durable timer per active actor. Use `wake` for bounded maintenance and `repair` after a move. The host must deliver alarms and monitor exhausted retries. |
 | `/owners` | Initialize, verify and subdivide a dedicated SQLite record writer during a maintenance window. |
+| `/ranges` | Route by exact key inside a home. Review boundary accuracy, peak load, migration budgets and local concurrency against [ordered ranges](../../docs/sdk/v1/ranges.md). |
+| `/range-pages` | Index an immutable dense activity source in a private Node maintenance worker. Keep this synchronous import off the request path. |
 | `/fleet` | Review one hard budget across independent deployments. Plan an intermediate cut or hold the change, then bind and retire an inventoried gate. See [fleet admission](../../docs/sdk/v1/fleet.md). |
 | `/geometry` · `/capacity` · `/layouts` | Choose a permanent address, review resource ceilings across disjoint ranges, [compare costs over time](../../docs/sdk/v1/history.md), check admission and retain reviewed changes. |
 
@@ -32,7 +34,7 @@ const after = small.split(before.cell).route("org_example1", note);
 console.log(homeName(before.home), after.home === before.home); // same owner address
 ```
 
-Use the full workspace and URN at storage and authorization boundaries. Many records share a home. A split changes local load control. Moving a physical writer requires a separate migration.
+Use the full workspace and URN at storage and authorization boundaries. Many records share a home. A cell split changes local load control. Use `ownerFor` and `ownsRecord` together when different private writers share a home. Moving a physical writer requires a separate migration.
 
 Existing helpers remain available for events (`/events`), webhook signing (`/webhooks`), realtime (`/realtime`), manifests (`/manifest`), records and links (`/objects`), the outbound URL guard (`/ssrf`), traces (`/trace`), agent administration (`/agents`) and other platform services.
 

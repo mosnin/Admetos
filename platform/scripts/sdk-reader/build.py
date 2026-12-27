@@ -30,7 +30,8 @@ GROUPS = [
     ("Scale and operate", [
         ("geometry", "Geometry and capacity", "geometry.md"), ("lab", "Placement lab", None),
         ("history", "Capacity over time", "history.md"), ("fleet", "Fleet budgets", "fleet.md"),
-        ("owners", "Physical owners", "owners.md"), ("operations", "Pilot and operations", "operations.md"),
+        ("ranges", "Split a busy home", "ranges.md"), ("owners", "Physical owners", "owners.md"),
+        ("operations", "Pilot and operations", "operations.md"),
     ]),
     ("Reference", [
         ("api", "API reference", None), ("data", "Schemas and evidence", None),
@@ -38,6 +39,7 @@ GROUPS = [
     ("Decisions", [
         ("research", "Research", "research.md"), ("decision", "ADR 0079", "../../adr/" + ADR.name),
         ("experiments", "Test protocols", "experiments.md"), ("verification", "Verification", "verification.md"),
+        ("range-checks", "Replay placement decisions", "range-checks.md"),
         ("versions", "Version history", "versions.md"),
     ]),
 ]
