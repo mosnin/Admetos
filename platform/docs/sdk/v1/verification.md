@@ -228,6 +228,8 @@ The [TypeScript clients](evidence/stdio-typescript.json), [Python 1.30.0](eviden
 
 A read-only list contained `get` and `receipt`. An editable list added `save`. The tests used a multilingual value with an embedded newline. Both languages agreed on one request hash. An exact replay returned the first receipt, a changed value under that key produced a conflict and a fresh key at the old version failed its precondition. The receipt and read still described one edit.
 
+The [per-request profile](mcp.md) adds 24 sessions with the same four client releases and the same request binding. Six separate [transcripts](evidence/mcp-wire.json) compare the bytes and message count for a direct call, discovery, fallback and the original handshake. In the HTTP tests `e2e/test/sdk-protocol.ts` compares both TypeScript generations against the same workspace, application and approval checks. A repeated save and changed value under the same key leave one successful edit.
+
 ### What a strict validator can hide
 
 [Seven replies, four formats and two clients](evidence/result-matrix.json) produced 56 observations after listing the tool. The initial format delivered the three tool errors to TypeScript 2 but produced three schema errors on TypeScript 1. Removing the schema also accepted an invalid success. A union accepted two mislabeled successes. Only [error metadata](protocol.md) preserved every error and rejected every invalid success on both versions. In this isolated control the schema-bearing descriptor stayed at 191 bytes and the seven replies together grew from 900 to 925 bytes. The production opt-in marker is additional.
@@ -275,10 +277,27 @@ The measurements below use esbuild 0.28.2, an ES2022 browser target, minificatio
 | [Model steps](evidence/bundles-model.json) | 748 | 6,808 | 494,335 | 572,361 | 528,296 |
 | [Portable history](evidence/bundles-history.json) | 748 | 6,808 | 494,371 | 572,397 | 528,332 |
 | [Local clients](evidence/bundles-stdio.json) | 748 | 6,808 | 494,740 | 572,744 | 528,701 |
+| [Per-request control](evidence/bundles-modern-control.json) | 748 | 6,808 | 495,219 | 573,401 | 529,197 |
+| [Isolated wire and validators](evidence/bundles-modern.json) | 748 | 6,808 | 137,021 | 214,909 | 175,861 |
 
 In the model steps build the gateway including discovery helpers took 499,148 bytes, 107,319 gzipped. The model turn took 532,873 bytes, 119,013 gzipped. The narrower agent host took 117,502 gzipped. Routing took 3,086 gzipped.
 
 The [first history import](evidence/bundles-history-control.json) alone pulled in 95 third-party sources and measured 473,579 minified bytes. The [portable history build](evidence/bundles-history.json) shares lexical definitions with the validators. History alone took 4,519 bytes, 2,186 gzipped. The combined reader imports for geometry, capacity and history took 10,598 bytes, 4,665 gzipped, with no third-party sources. The application and model paths still include the full schema runtime.
+
+### Cost of importing a generated app
+
+The optional MCP profile alone fell from 477,761 to 4,069 minified bytes with no external dependency. It adds 3,963 bytes to the optimized gateway import. The shared wire values alone take 1,270 bytes. The table below compares [the installed control](evidence/audit-control.json) with [the same starter using namespace imports](evidence/audit-light.json).
+
+| Field Notes entry | Before | After | After gzip |
+|---|---:|---:|---:|
+| Contract | 522,690 | 164,467 | 48,618 |
+| Server | 603,918 | 247,097 | 77,882 |
+| Client | 545,665 | 188,815 | 57,151 |
+| Agent | 579,210 | 222,279 | 68,803 |
+
+Importing `* as z` from `zod` allows this bundler to select individual exports. The default language count fell from 64 locale files to one. An explicit four-language contract selected four. Native and bundled validators agreed on accepted and refused inputs and the diagnostic text in English, French, Greek and Japanese. The SDK's compatible `z` re-export still brings in 64 locales and measured 454,503 bytes in isolation. Production consumers choose their translations and should measure their own bundles.
+
+From `platform/` run `node e2e/scripts/sdk-size.mjs "$KIT/field-notes"` and `node e2e/scripts/sdk-bundle-audit.mjs "$KIT/field-notes" --check` against the installed starter. The release smoke test checks ceilings independently of the retained exact byte counts.
 
 ### From a provider reply to an authorized edit
 

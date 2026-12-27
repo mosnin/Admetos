@@ -1019,7 +1019,7 @@ def compatibility(name="compatibility-history-light", additions=29, canonical=10
           "separate installations")
     # The earlier builds reordered enum properties in declarations for two event maps.
     changes = [] if name in ("compatibility-discovery", "compatibility-model",
-                             "compatibility-history", "compatibility-history-light", "compatibility-stdio", "compatibility-modern-control") else [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]]
+                             "compatibility-history", "compatibility-history-light", "compatibility-stdio", "compatibility-modern-control", "compatibility-modern") else [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]]
     check(r["changedDeclarations"] == changes, "changed declarations")
     check(r["examples"] == dict(urn=11, hash=8, canonical=canonical, manifest=2, event=2, trace=5, publish=14),
           "observations")
@@ -1030,24 +1030,31 @@ def compatibility(name="compatibility-history-light", additions=29, canonical=10
 def bundles():
     final = {}
     for name in ("bundles", "bundles-offline", "bundles-compact", "bundles-position", "bundles-review", "bundles-fleet",
-                 "bundles-discovery", "bundles-model", "bundles-history-control", "bundles-history", "bundles-stdio", "bundles-modern-control"):
+                 "bundles-discovery", "bundles-model", "bundles-history-control", "bundles-history", "bundles-stdio", "bundles-modern-control", "bundles-modern"):
         r = load(name)
         check((r["esbuild"], r["platform"], r["target"]) == ("0.28.2", "browser", "es2022"), "bundle toolchain")
         rows = {row["name"]: row for row in r["results"]}
         expected = {"home", "routing", "app", "agent", "gateway"}
-        if name in ("bundles-discovery", "bundles-model", "bundles-history-control", "bundles-history", "bundles-stdio", "bundles-modern-control"):
+        if name in ("bundles-discovery", "bundles-model", "bundles-history-control", "bundles-history", "bundles-stdio", "bundles-modern-control", "bundles-modern"):
             expected.add("discovery")
-        if name in ("bundles-model", "bundles-history-control", "bundles-history", "bundles-stdio", "bundles-modern-control"):
+        if name in ("bundles-model", "bundles-history-control", "bundles-history", "bundles-stdio", "bundles-modern-control", "bundles-modern"):
             expected.add("model")
-        if name in ("bundles-history-control", "bundles-history", "bundles-stdio", "bundles-modern-control"):
+        if name in ("bundles-history-control", "bundles-history", "bundles-stdio", "bundles-modern-control", "bundles-modern"):
             expected.update(("history", "lab"))
             portable = name != "bundles-history-control"
             for k in ("history", "lab"):
                 check((rows[k]["nonAdmetosSources"] == 0) == portable and
                       (rows[k]["minifiedBytes"] <= 16384) == portable, "history runtime cost")
-        if name == "bundles-modern-control":
+        if name.startswith("bundles-modern"):
             expected.update(("mcp", "gatewayWithMcp"))
-            check(rows["mcp"]["nonAdmetosSources"] > 0, "MCP import control")
+            control = name.endswith("-control")
+            check((rows["mcp"]["nonAdmetosSources"] > 0) == control, "MCP import control")
+            if not control:
+                expected.add("wire")
+                check(rows["wire"]["nonAdmetosSources"] == 0 and rows["wire"]["ceiling"] == 4096 and
+                      rows["mcp"]["ceiling"] == 8192, "wire import cost")
+                check(all(rows[k]["minifiedBytes"] < final[k] for k in ("gateway", "mcp", "gatewayWithMcp",
+                          "app", "discovery", "agent", "model")), "optimized imports")
         check(set(rows) == expected and len(r["results"]) == len(expected), "bundle set")
         for key, row in rows.items():
             check(0 < row["gzipBytes"] < row["minifiedBytes"] <= row["ceiling"], "bundle size")
@@ -1056,6 +1063,33 @@ def bundles():
                 check(row["nonAdmetosSources"] == 0, "placement pulled in external runtime")
         final = {k: item["minifiedBytes"] for k, item in rows.items()}
     return final
+
+
+def starter_bundles():
+    baseline, candidate = load("audit-control"), load("audit-light")
+    captured = {}
+    for name, run in (("control", baseline), ("candidate", candidate)):
+        check(run["experiment"] == 1 and run["esbuild"] == "0.28.2" and run["identity"] is True, "browser client")
+        check(run["languages"] == ["en", "el", "fr", "ja"] and run["digest"] == baseline["digest"] and
+              len(bytes.fromhex(run["digest"])) == 32, "locale behavior")
+        rows = {r["name"]: r for r in run["results"]}
+        check(len(run["results"]) == 9 and set(rows) == {
+            "server", "client", "contract", "agent", "namespace", "named", "alias", "sdkAlias", "localized",
+        }, "entry set")
+        for key, row in rows.items():
+            check(0 < row["gzip"] < row["minified"], "entry sizes")
+            if key in ("namespace", "named"):
+                languages = ["en"]
+            elif name == "candidate" and key not in ("alias", "sdkAlias"):
+                languages = sorted(run["languages"]) if key == "localized" else ["en"]
+            else:
+                languages = None
+            check(row["selected"] == languages and row["localeFiles"] == (len(languages) if languages else 64),
+                  "language selection")
+        captured[name] = {key: rows[key]["minified"] for key in ["server", "client", "contract", "agent"]}
+    for key, size in captured["candidate"].items():
+        check(size < captured["control"][key] / 2, "generated entry size")
+    return captured
 
 
 def main():
@@ -1073,8 +1107,10 @@ def main():
     compatibility("compatibility-history")
     compatibility("compatibility-history-light")
     compatibility("compatibility-stdio", 31, 10, 39)
+    compatibility("compatibility-modern-control", 31, 10, 40)
     data = dict(evidenceVersion=1, placement=placement(), directory=access(), owners=owners(), delivery=delivery(),
-                handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility("compatibility-modern-control", 31, 10, 40),
+                handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility("compatibility-modern", 31, 10, 41),
+                generatedImports=starter_bundles(),
                 pythonMcp=connectors(), localClients=local_clients(), jointReview=workload(), routing=routing(), retirement=retirement(), alarms=alarms(),
                 applicationReview=application_review(), fleet=fleet(), history=layout_history(), discovery=discovery(), publication=publication())
     path = BASE / "summary.json"
@@ -1083,7 +1119,7 @@ def main():
         check(path.read_text() == output, "summary drift")
     else:
         path.write_text(output)
-    print("Verified three SDK censuses, independent counts, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, six capacity histories, workspace discovery, 136 SQLite publication runs, membership, physical subdivision, bundles, compatibility, two Python HTTP clients, 42 stdio sessions, 384 transcript reads, 56 validator outcomes, nine delivery trials, six receipt bindings and four paired trials.")
+    print("Verified three SDK censuses, independent counts, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, six capacity histories, workspace discovery, 136 SQLite publication runs, membership, physical subdivision, browser bundles, four languages, compatibility, two Python HTTP clients, 42 stdio sessions, 384 transcript reads, 56 validator outcomes, nine delivery trials, six receipt bindings and four paired trials.")
 
 
 if __name__ == "__main__":

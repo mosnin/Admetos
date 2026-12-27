@@ -4,7 +4,7 @@ Use Node 22 or later. Run `npm install --offline --ignore-scripts --no-audit --n
 
 Run `npm run dev` to use a local read-only agent. Type `/schema get`, copy the printed example read, or use `/help`. Exit with `/quit`. A fresh `npm run dev -- --edit` enables local saves. Use the same request id for a replay and a fresh id for a new edit. Every process has a new test workspace and loses its contents on exit.
 
-An MCP client can start `node` with the absolute path to `dev.mjs` and `--stdio` after `npm run build`. Add `--edit` only for a writable test session. Keep stdout for MCP. Never point this fixture at a live service. Keep the test issuer, synthetic enrollment and sample permissions in `src/local.ts` out of your deployment. The client may send its transcript to a model provider. Use synthetic data only.
+An MCP client can start `node` with the absolute path to `dev.mjs` and `--stdio` after `npm run build`. Add `--edit` only for a writable test session. Append `--modern` for a client trying MCP 2026-07-28. Both modes support handshake clients. Keep stdout for MCP. Never point this fixture at a live service. Keep the test issuer, synthetic enrollment and sample permissions in `src/local.ts` out of your deployment. The client may send its transcript to a model provider. Use synthetic data only.
 
 Run `npm run demo:agent` on Node 22.24 or 24 for a stopped setup after a descriptor change, a reviewed edit, a blocked change of intent, a lost reply and recovery from a reopened SQLite caller log. The test transport in `agent-demo.mjs` substitutes for the workspace gateway. It has no live credentials or deployment authority. A real host must use the workspace gateway for access, policy, approvals and token exchange.
 

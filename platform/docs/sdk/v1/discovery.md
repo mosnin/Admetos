@@ -90,7 +90,7 @@ A changed descriptor raises `conflict`. An unsupported page mode raises `unavail
 
 ## Catalog observation v1
 
-The MCP tool and its required argument remain `admetos_describe` and `name`. The extension uses `com.admetos/catalog`. It is experimental. A gateway supporting it advertises `{ "catalogVersion": 1 }` at `initialize.result.capabilities.experimental` under that key.
+The MCP tool and its required argument remain `admetos_describe` and `name`. The extension uses `com.admetos/catalog`. It is experimental. A gateway supporting it advertises `{ "catalogVersion": 1 }` at `initialize.result.capabilities.experimental` under that key. [Per-request clients](mcp.md) look for the same extension in `server/discover` under `capabilities.extensions`. They must also offer it in `io.modelcontextprotocol/clientCapabilities` under `extensions` when requesting a selection.
 
 Send a [selection](../../../schemas/catalog-selection.v1.schema.json) in **request parameters** under `_meta`. The example below shows the JSON-RPC `params` for a single call.
 

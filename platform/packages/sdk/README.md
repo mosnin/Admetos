@@ -9,6 +9,7 @@ For a working app, start with the [Field Notes quickstart](../../docs/sdk/v1/qui
 | Import under `@admetos/sdk` | What to use |
 |---|---|
 | `/app` | Define the product contract once with `defineApp`. Install handlers with `serveApp`. Use `routeApp` for private owner bindings. |
+| `/mcp` | Opt into [MCP 2026-07-28](../../docs/sdk/v1/mcp.md) with `mcp: mcp20260728`. The three handshake revisions remain the default. |
 | `/gateway` | Use `connectGateway` for discovery and typed calls. Handle pending, refused, failed and uncertain outcomes explicitly. |
 | `/discovery` | Use `installedApps`, `searchAppTools` and `describeAppTool` on the default connection. `requireCatalogMatch` compares a reviewed selection with one visible page. |
 | `/agent` | Use `openAgentTurn` for a verified agent or `openModelTurn` for a limited model interface. Review exact calls privately and submit at most one record change. |

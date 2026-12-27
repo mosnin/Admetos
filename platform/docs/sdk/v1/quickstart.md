@@ -31,7 +31,11 @@ Run `npm run demo:agent` to block an unreviewed edit and a late model reply, los
 
 Run `npm run test:owners` to exercise five notes on one physical writer, subdivide it, reopen the files and verify original receipts and events. [Physical owners](owners.md) covers the file and recovery requirements.
 
+For a local trial with an MCP client that uses `2026-07-28`, launch `node dev.mjs --stdio --modern`. See [MCP revisions](mcp.md) for selection and cancellation behavior.
+
 ## 2. Make the contract yours
+
+The generated project imports `defineApp` from `@admetos/sdk/app` and `* as z` from `zod`. Keep the namespace import when bundling for a browser. It lets the measured build omit unrelated translations. The SDK still exports `z` for compatibility. [See the bundle measurements](verification.md).
 
 From the installed `field-notes/` directory, generate a sibling project.
 

@@ -10,7 +10,7 @@ An app owns a product decision, its records and its tools. Admetos supplies the 
 |---|---|
 | Build an app, connect an agent or generate another project | [Quickstart](quickstart.md) · [Try a local agent](local.md) · [Kit instructions](kit.md) |
 | Find an installed tool or check a reviewed agent workflow | [Workspace discovery](discovery.md) |
-| Implement the protocol in another runtime | [Application protocol](protocol.md) · [API inventory](api.json) |
+| Implement the protocol in another runtime | [Application protocol](protocol.md) · [MCP revisions](mcp.md) · [API inventory](api.json) |
 | Size a deployment or change its grouping | [Geometry and capacity](geometry.md) · [Capacity over time](history.md) · [Fleet budgets](fleet.md) · [Physical owners](owners.md) |
 | Prepare a pilot or diagnose an incident | [Operations](operations.md) |
 | Understand what was reused and why | [Research and design decisions](research.md) · [ADR 0079](../../adr/0079-application-sdk.md) |
@@ -58,6 +58,7 @@ All three packages are versioned together. JavaScript and TypeScript consumers c
 |---|---|
 | `@admetos/contracts` | Shared types, runtime validators, manifest, scopes, actor and event schemas, tool policy, layout and receipts |
 | `@admetos/sdk/app` | `defineApp`, inferred handlers, discovery, `serveApp`, `routeApp`, principal verification and typed refusals |
+| `@admetos/sdk/mcp` | Optional tools profile of MCP 2026-07-28. Shared wire names live in `@admetos/contracts/mcp-wire`. |
 | `@admetos/sdk/gateway` | Workspace discovery, typed and dynamic calls, approvals, outcome and trace handling |
 | `@admetos/sdk/discovery` | Browse installed products, search within one app, describe one tool or compare a selected set against a local contract |
 | `@admetos/sdk/agent` | `openAgentTurn` for a bounded host and `openModelTurn` for selected model inputs and outputs. Both require a verified agent and host review. |
