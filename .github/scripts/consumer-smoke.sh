@@ -208,6 +208,10 @@ const doc = readFileSync(process.argv[2] + "/first-read.md", "utf8");
 const examples = [...doc.matchAll(/^```ts\n([\s\S]*?)^```$/gm)];
 assert(examples.length >= 2, "Missing first read examples");
 writeFileSync("src/guide.ts", examples.map(m => m[1]).join("\n"), { flag: "wx" });
+const agent = readFileSync(process.argv[2] + "/residents.md", "utf8");
+const caller = [...agent.matchAll(/^```ts\n([\s\S]*?)^```$/gm)];
+assert.equal(caller.length, 1, "Missing installed agent example");
+writeFileSync("src/agent-guide.ts", caller[0][1], { flag: "wx" });
 JS
 npx --no-install tsc -p .
 echo "consumer smoke passed"
