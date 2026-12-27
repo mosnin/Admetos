@@ -64,20 +64,22 @@ The client owns the subprocess. Invoke Node directly. npm can write build messag
 
 For the first call, ask the client to read the sample note named in the initialization instructions. A direct app advertises `get`. A real workspace gateway exposes the app through [workspace discovery](discovery.md) and enforces the workspace's policy. This pipe has no gateway approval, cross-product action, bus publisher or login. The local service still verifies its own test issuer, scopes, live agent enrollment and product permission on each use.
 
+If a client requires MCP 2026-07-28, append `"--modern"` to the arguments. The host then accepts either protocol. A pinned client can start with discovery, listing or a direct call. See [MCP revisions](mcp.md) for the client matrix, byte costs and limits.
+
 ## Adapt the starter
 
 - `dev.mjs` handles command-line options and the interactive client. `src/local.ts` chooses a scope set at process startup, installs the synthetic workspace and admits the single test agent into the local registry.
 - `serveStdioAgent` from `@admetos/conformance/stdio` supplies an isolated issuer, verifier and bounded memory store to the application's `open` callback. Provide `app` and an explicit, nonempty subset of its agent scopes. Use the host's store and verifier to mount an SDK service with test-only authorization. The host code is trusted. It runs with local process privileges. Keep all network adapters, paid actions and real credentials out of it.
-- `StdioChannel.input` yields byte arrays. `write` receives one complete JSON-RPC line and must finish or reject before the next command runs. A failed write terminates the session. There is no background retry. The process dispatches one message at a time, so it cannot interrupt an active call by reading another notification. The app's own request deadline still applies.
+- `StdioChannel.input` yields byte arrays. `write` receives one complete JSON-RPC line and must finish or reject before the next command runs. A failed write terminates the session. There is no background retry. The default process reads one message at a time. The opted-in process can look ahead up to eight frames for cancellation while one handler executes. Its queue, retained objects and one input read have additional memory costs. The app's own request deadline still applies.
 
 ### Session limits
 
 | Boundary | Behavior |
 |---|---|
-| Initialization | Negotiate one supported MCP revision. Send `notifications/initialized` before tools. Ping is allowed earlier. |
+| Initialization | On the default protocol negotiate one revision. Send `notifications/initialized` before tools. Ping is allowed earlier. |
 | Input | UTF-8 with LF or CRLF. A frame can occupy 256 KiB before the terminator. Truncated final input is discarded. Excess bytes are discarded through the next LF. |
 | Output | The adapter reads at most 1 MiB of an app reply. Initialization may add up to 4,096 bytes of plain instructions before JSON escaping. |
-| Identifiers | A string of up to 256 UTF-16 units or a safe integer, unique per request. After 4,096 distinct ids start a new session. A tool operation key has its own lifetime. |
+| Identifiers | A string of up to 256 UTF-16 units or a safe integer, unique per request on the default protocol and per outstanding request on the per-message protocol. Start a new session after 4,096 requests. A tool operation key has its own lifetime. |
 | Data | The default store holds at most 10,000 rows and 16 MiB of encoded keys, values and schedule names. Object and runtime overhead is additional. Restarting discards the store. |
 
 The buffer for a partial message holds 256 KiB plus one possible CR. I/O buffers, the current supplied chunk, decoded objects, bounded request id set and application state have their own costs. These bounds describe the MCP transport. A terminal is for trusted developer input.

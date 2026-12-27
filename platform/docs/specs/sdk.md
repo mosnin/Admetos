@@ -4,6 +4,8 @@ Start with the [v1 application SDK](../sdk/v1/README.md) and [generated app](../
 
 Build the local kit from `platform/` with `pnpm install --frozen-lockfile` and `pnpm sdk:kit ../../admetos-kit` on a recent Node 22 or 24 installation. Choose a new directory. The kit includes a testable project, documentation, JSON Schemas and matching tarballs. It needs no access to GitHub Packages. Try the generated service with a [local test agent](../sdk/v1/local.md) in a terminal or MCP client.
 
+The [MCP revisions guide](../sdk/v1/mcp.md) describes the optional per-request tools profile, compatibility and rollout. The handshake remains the default.
+
 | Package | What it is |
 |---|---|
 | `@admetos/contracts` | The shared types and zod schemas: ids, scopes, tokens, events, the app manifest, the shared model. |

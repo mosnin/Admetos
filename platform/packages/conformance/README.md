@@ -13,7 +13,7 @@ npm install --offline --ignore-scripts --no-audit --no-fund
 npm test
 ```
 
-After installation use `npm run dev` to try tools as one synthetic agent. Its initial access is read only. Use `npm run dev -- --edit` to open an editable test process. For an MCP client use `node dev.mjs --stdio` after building. The `@admetos/conformance/stdio` adapter runs your SDK handlers with a local test issuer. It does not start a network service or contact Accounts. Keep external effects disabled. See the [terminal and client guide](../../docs/sdk/v1/local.md).
+After installation use `npm run dev` to try tools as one synthetic agent. Its initial access is read only. Use `npm run dev -- --edit` to open an editable test process. For an MCP client use `node dev.mjs --stdio` after building. Append `--modern` for a local process that also accepts the [per-request tools profile](../../docs/sdk/v1/mcp.md). The `@admetos/conformance/stdio` adapter runs your SDK handlers with a local test issuer. It does not start a network service or contact Accounts. Keep external effects disabled. See the [terminal and client guide](../../docs/sdk/v1/local.md).
 
 The generator claims a fresh directory and writes sources. It does no installation, registration or deployment. The kit includes three third-party dependencies under `packs/vendor/` for offline installs. A directory containing only Admetos tarballs uses npm for those dependencies. Omit `--packs` to pin the same three versions for an organization with configured registry access. Replace the sample issuer, ownership, policy, storage and delivery schedule before running a service.
 
