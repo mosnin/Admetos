@@ -105,7 +105,7 @@ async function trial(dir,fixture) {
   const { address } = await load("sdk/geometry");
   const { lifecycle } = await load("sdk/lifecycle");
   const { outbox } = await load("sdk/outbox");
-  const { minimizeRangePeak, rangeSurvey } = await load("sdk/ranges");
+  const { minimizeRangePeak, planRangeGrowth, rangeSurvey } = await load("sdk/ranges");
   const { records, retireReceipts } = await load("sdk/records");
   const { memoryStore } = await load("sdk/storage");
 
@@ -218,16 +218,34 @@ async function trial(dir,fixture) {
   assert.equal(scan.whole.peak,104);
   assert.equal(plan.peak,13);
   assert.equal(optimum.peak,plan.peak);
-  assert.deepEqual(plan.partition,optimum.bind(sample,optimum.boundaries.map(({rank,unitsBefore})=>({
+  const resolveReview=choice=>choice.bind(sample,choice.boundaries.map(({rank,unitsBefore})=>({
     rank,unitsBefore,previous:{...points[rank-1],units:1},next:{...points[rank],units:1},
-  }))));
-  const options=(first,end)=>{
+  })));
+  assert.deepEqual(plan.partition,resolveReview(optimum));
+  const window={current:{rangeVersion:1,appId,prefix:"",boundaries:[]},occupancy:[{records:104,units:104}],
+    maxAffectedRecords:104,maxPositions:8};
+  const weights=[{records:104,weight:1}];
+  const hold=planRangeGrowth(sample,{...window,maxAffectedRecords:103},weights);
+  assert.deepEqual(resolveReview(hold),{partition:window.current,steps:[]});
+  const proposal=planRangeGrowth(sample,window,weights);
+  const schedule=resolveReview(proposal);
+  assert.deepEqual(schedule.partition,plan.partition);
+  assert.equal(proposal.affectedRecords,104);
+  assert.equal(proposal.recordCopies,"312");
+  assert.equal(proposal.fixedSplits,0);
+  assert.equal(proposal.maxDepth,3);
+  // The SDK plan supplies the exact cut. Independently check it against
+  // the original ordering before resolving any new file names.
+  const options=(i,first,end)=>{
+    const {cut,position}=schedule.steps[i];
+    assert.equal(position,0);
     const mid=(first+end)/2;
-    return {cut:{at:plan.partition.boundaries[mid/13-1],leftRecords:mid-first,rightRecords:end-mid},
-      review:reviewFor(first,end),pathFor:w=>label(dir,w)};
+    assert.deepEqual(cut,{at:points[mid],leftRecords:mid-first,rightRecords:end-mid});
+    return {cut,review:reviewFor(first,end),pathFor:w=>label(dir,w)};
   };
 
-  const split=options(0,104);
+  assert.equal(schedule.steps[0].parent,null);
+  const split=options(0,0,104);
   const stops=["copy","before"].map(when=>stopAndInspect(when,dir,root,split.cut,oldRows));
   const watcher=database(label(dir,root));
   const cached=openWriter(watcher,root);
@@ -239,20 +257,41 @@ async function trial(dir,fixture) {
   watcher.close();
 
   const history=[first];
-  function descend(parent,start,end) {
-    if (end-start===13) return;
+  const bounds=[[0,104]];
+  let unchanged=0;
+  for (let i=1; i<schedule.steps.length; i++) {
+    const {step,side}=schedule.steps[i].parent;
+    const ancestor=history[step];
+    const parent=ancestor[side];
+    const [a,b]=bounds[step];
+    const mid=a+ancestor.cut.leftRecords;
+    const [start,end]=side==="left" ? [a,mid] : [mid,b];
     const db=database(label(dir,parent));
-    const decision=splitRange(db,parent,options(start,end));
+    const decision=splitRange(db,parent,options(i,start,end));
     assert.deepEqual(writerDecision(db,parent),decision);
     assert.equal(image(db).length,1);
     history.push(decision);
+    bounds.push([start,end]);
     db.close();
-    const mid=(start+end)/2;
-    descend(decision.left,start,mid);
-    descend(decision.right,mid,end);
+    // Reopen the whole partial directory from durable decisions every time.
+    const restored=history.map(({parent})=>{
+      const db=database(label(dir,parent));
+      try { return writerDecision(db,parent); } finally { db.close(); }
+    });
+    const partial=writerIndex(root,restored.reverse());
+    assert.equal(partial.leaves.length,i+2);
+    const previous=writerIndex(root,history.slice(0,-1));
+    for (const [rank,point] of points.entries()) {
+      const w=partial.locate(point);
+      if (start<=rank && rank<end) {
+        assert.deepEqual(w,rank-start<decision.cut.leftRecords?decision.left:decision.right);
+      } else {
+        assert.deepEqual(w,previous.locate(point));
+        unchanged++;
+      }
+    }
   }
-  descend(first.left,0,52);
-  descend(first.right,52,104);
+  assert.equal(bounds.reduce((n,[a,b])=>n+b-a,0),Number(proposal.recordCopies));
   const index=writerIndex(root,[...history].reverse());
   assert.equal(index.leaves.length,8);
   assert.equal(readdirSync(dir).filter(p=>p.endsWith(".db")).length,19);
@@ -262,6 +301,12 @@ async function trial(dir,fixture) {
   const files=JSON.parse(execFileSync("python3",["-IBS",join(import.meta.dirname,"sdk-range-files.py"),dir],{
     encoding:"utf8",
   }));
+  assert.equal(unchanged,416);
+  const committedCopies=history.reduce((s,d)=>s+d.counts.left+d.counts.right,0);
+  assert.equal(files.committedRows,committedCopies);
+  assert.equal(files.committedRecords,Number(proposal.recordCopies));
+  const growth={heldAt:103,steps:schedule.steps.length,maxDepth:proposal.maxDepth,
+    affectedRecords:proposal.affectedRecords,recordCopies:proposal.recordCopies,unchanged,committedCopies};
   const connections=[],stores=[],owners=new Map();
   for (const w of index.leaves) {
     const db=database(label(dir,w));
@@ -312,10 +357,10 @@ async function trial(dir,fixture) {
   assert.equal(all.length,104+4*8);
   for (const db of connections) db.close();
   const outcomes={home,records:points.length,whole:scan.whole.peak,rangePeak:plan.peak,
-    principal:{person:52,agent:52},stops,decisions:history.length,files,served,sends,
+    principal:{person:52,agent:52},stops,decisions:history.length,growth,files,served,sends,
     verified:receipts.length,otherActorMisses:writes.length,replayed:writes.length,
     retired,delivered:bus.stored.length,remaining:all.length};
-  return {experiment:1,node:process.version,sdk:SDK_VERSION,platform:process.platform,arch:process.arch,outcomes};
+  return {experiment:2,node:process.version,sdk:SDK_VERSION,platform:process.platform,arch:process.arch,outcomes};
 }
 
 if (source==="--interrupt") {

@@ -71,6 +71,8 @@ def verify(folder):
     require(counts==Counter(installation=1,agent=1,member=1,record=104,operation=104,
                             event=104,**{"receipt-retirement":52}),"source kinds")
 
+    committed = Counter()
+
     def visit(binding,first,end,lower,upper):
         ident = binding["ownerId"]
         require(str(UUID(ident))==ident and ident not in ids,"identity")
@@ -105,6 +107,8 @@ def verify(folder):
             size.append(visit(child,start,stop,lo,hi))
         n = sum(size)-3
         require(head["counts"]==dict(left=size[0],right=size[1],parent=n,shared=3),"stored count")
+        committed['records'] += end-first
+        committed['rows'] += sum(size)
         decisions.append(edge)
         return n
 
@@ -114,6 +118,7 @@ def verify(folder):
     require(len(unused)==4 and all(read_db(folder/name) is None for name in unused),"orphan files")
     return dict(source=len(source),kinds=dict(sorted(counts.items())),scheduled=sum(v[1] is not None for v in source.values()),
                 files=len(seen),emptyFiles=len(unused),leaves=active,activeRows=sorted(files.values()),
+                committedRecords=committed['records'],committedRows=committed['rows'],
                 pivots=sorted(decisions),sumActive=sum(files.values()),checks=len(seen)+len(unused))
 
 
