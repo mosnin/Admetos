@@ -490,6 +490,21 @@
     "preflightBytes": 5553258505,
     "runs": 32,
     "sentBytes": 8489271354,
+    "service": {
+      "bytes": 5368709120,
+      "checksum": "e9eb1d8e24008c1cff544e772879f346b0257619ff40524bc10a9ca8ac9a5e24",
+      "content": "d3a71e38ff4e1596730dc167d0ba7921663f4addd0e3ab9dac5ef7af1dc925c0",
+      "lost": 2,
+      "requests": 689,
+      "state": {
+        "credited": 5368709120,
+        "files": 1,
+        "parts": 0,
+        "reserved": 0,
+        "versions": 1
+      },
+      "windows": 41
+    },
     "sources": 8
   },
   "catalogAdoption": {

@@ -946,6 +946,27 @@ Separate conformance tests cover all 128 initial combinations from the read mode
 
 Run the [kit checks](reads.md) for the source listings, controlled runs, timing, scheduling and agent calls. The independent Python reader recalculates exact job keys, byte lengths, waiting groups, access counts, refusals and timing bounds. It also enumerates all feasible partitions of the small scheduling cases. A new timing study is checked for its own internal consistency. It need not reproduce the same wall times.
 
+## A file at the Drive limit
+
+**First, verify the grant.** The control at `4712ab8` returned `400 invalid_target` for a registered and installed product. `apps/accounts/test/sdk-drive.test.ts` now exercises the machine grant, the installation, both Drive registration orders, interactive access and refusal after withdrawal. It also sends the resulting token through the SDK to the Drive application with local storage doubles. A replacement after completion proves the distinction between an upload's version and the latest file. The Candor product exercises the same SDK behind its own port.
+
+**Measure the client independently.** The installed package on [Node 22](evidence/attachment-node22.json) and [Node 24](evidence/attachment-node24.json) agreed on all 32 transfers from eight sources. Six cases hid an accepted part or completion response. The fixture generated 5,553,258,505 source bytes for preparation. It then generated 8,489,271,354 bytes on demand for the 32 transfer schedules, sharing a prepared input for each size. It never requested a range over 8 MiB. The counting service verified every transferred part. It retained digests and simulated previously accepted parts. Request and reply sizes count serialized bodies only. See [the full comparison](attachments.md) for permission checks and recovery costs.
+
+The two Node runs used a 64 MiB V8 heap limit. Peak process resident memory was 185,728 KiB and 137,812 KiB respectively. The JavaScript heap excludes runtime overhead and some buffers. No Workers memory bound follows from this result. The [separate import](evidence/bundles-attachments.json) was 132,885 minified bytes and 40,165 bytes compressed for the browser target. Earlier entry costs stayed unchanged. The product uses this import on a trusted backend.
+
+**Exercise storage.** The default integration test uses native Worker modules connected by a private binding. It runs the Drive HTTP application, local D1 with all eight Drive migrations and local R2. It checks zero bytes, 39 bytes and 8 MiB plus one. A separate opt-in run on [Node 22](evidence/attachment-service-node22.json) and [Node 24](evidence/attachment-service-node24.json) uses the same Worker configuration, a synthetic issuer and the 5 GiB maximum. It drops the successful first part and final completion replies. All 640 distinct parts reached Drive once, in order, across 41 advances. The service binding returned 689 responses including status, verification, signed URL acquisition and the full download. The transport withheld two from the client. Each upload matched the multipart checksum and each downloaded stream matched the independent digest of the entire source. One file and one version remained, accounting for 5 GiB used, no reservation and no part rows in D1.
+
+Use a disposable machine with room for several GiB of local objects and runtime buffers. Run from `platform/` on a recent Node 22 or Node 24 after building the packages. Allow several minutes. The report path must be new.
+
+```sh
+run=$(mktemp -d)
+ADMETOS_DRIVE_EXTENT=1 ADMETOS_DRIVE_RECEIPT="$run/worker.json" \
+  pnpm --filter @admetos/e2e exec vitest run test/sdk-attachments.test.ts
+python3 -IBS scripts/sdk-attachment-evidence.py --service "$run/worker.json"
+```
+
+The Worker exercise uses Miniflare on one host. It does not model deployed memory or subrequest ceilings, long-lived credential renewal, regional latency, scan quality, live quota, cost or sustainable throughput. The test intentionally drives many windows in one request. A deployment should budget each window and resume under fresh authority. Local storage and the emulator use resources outside the product isolate. The client counting test and full storage test answer different questions.
+
 ## A fresh assignment under three limits
 
 [Gate demand](demand.md) describes a simultaneous snapshot on interchangeable gates. One small reference used two workspaces, two cells and unresolved requests. Seven labels distinguish an unknown identity, two known workspaces without a cell and four complete pairs. Take every multiset through seven units and every triple of total, workspace and cell limits from the ranges 1–4, 1–3 and 1–3 respectively.

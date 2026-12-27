@@ -111,11 +111,51 @@ def verify(path, version=None):
                           checks=r["metrics"]["checks"],replies=r["metrics"]["replies"]) for r in maximum})
 
 
+@lru_cache(None)
+def content_digest():
+    # The download uses the ordinary whole-file digest, independently of
+    # Drive's multipart metadata. Preserve byte order through the last part.
+    h = sha256()
+    for i in range(1,MAX//W+1):
+        h.update(i.to_bytes(4,"big"))
+        h.update(bytes((i%251,))*(W-4))
+    return h.hexdigest()
+
+
+def service(path, version=None):
+    report = json.loads(path.read_text())
+    if version:
+        require(report["node"].startswith("v"+str(version)+".") and report["platform"]=="linux","service runtime")
+    require(report["elapsedMs"]>0,"duration")
+    require(report["state"]==dict(versions=1,files=1,credited=MAX,reserved=0,parts=0),"local D1")
+    first = ["POST","GET","PUT","GET"]
+    resumed = [method for part in range(1,640) for method in (
+        ("GET","PUT") if (part-1)%16==0 else ("PUT",))]
+    # Complete (lost), status, file metadata, file check, URL, full stream.
+    methods = first+resumed+["POST","GET","GET","GET","POST","GET"]
+    require(len(methods)==689,"service binding requests")
+    groups = []
+    for i,method in enumerate(methods):
+        if not groups or groups[-1]["method"]!=method:
+            groups.append(dict(method=method,status=200 if i else 201,n=0))
+        groups[-1]["n"] += 1
+    expected = dict(size=MAX,count=MAX,responses=len(methods),advances=41,parts=640,lost=["PUT","POST"],
+                    digest=content_digest(),checksum=source(MAX)["checksum"],groups=groups)
+    require(report["runs"]==[expected],"service request trace or download bytes")
+    return dict(bytes=MAX,requests=len(methods),windows=expected["advances"],lost=len(expected["lost"]),
+                checksum=expected["checksum"],content=expected["digest"],state=report["state"])
+
+
 def review():
     results = [verify(BASE/("attachment-node"+str(v)+".json"), v) for v in (22,24)]
     require(results[0]==results[1],"runtime parity")
-    return results[0]
+    served = [service(BASE/("attachment-service-node"+str(v)+".json"),v) for v in (22,24)]
+    require(served[0]==served[1],"service runtime parity")
+    return dict(**results[0],service=served[0])
 
 
 if __name__=="__main__":
-    print(json.dumps([verify(Path(name)) for name in argv[1:]] if argv[1:] else review(),indent=2))
+    if len(argv)>2 and argv[1]=="--service":
+        print(json.dumps([service(Path(name)) for name in argv[2:]],indent=2))
+    else:
+        print(json.dumps([verify(Path(name)) for name in argv[1:]] if argv[1:] else review(),indent=2))
