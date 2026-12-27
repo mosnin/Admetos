@@ -52,6 +52,7 @@ def small(project,work):
         ("range-pressure","range-pressure-node22",[]),
         ("growth-size","growth-size-node22",[]),
         ("range-contraction","contraction-orders-node22",[]),
+        ("range-price","contraction-prices-node22",["--small"]),
     ]:
         run(node(script,project,*options,"--check",EVIDENCE/(reference+".json")))
     if sys.platform=="linux":
