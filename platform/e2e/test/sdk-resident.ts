@@ -18,7 +18,8 @@ import {
 import type { DemoWorld } from "./demo.test.js";
 
 const recoveryStops = ["model", "claim", "reply", "two successors"] as const;
-type Stop = typeof recoveryStops[number];
+const transportStops = ["transport", "recorded"] as const;
+type Stop = typeof recoveryStops[number] | typeof transportStops[number];
 
 const negatives = [
   "decline", "no-calls-left", "not-offered", "mixed", "unknown", "malformed", "old-step", "change-target",
@@ -93,7 +94,9 @@ export async function residentExample(
   const save = store.casEffect;
   store.casEffect = async (entry, from, count) => {
     const ok = await save(entry, from, count);
-    if (ok && entry.state === "sending" && stop === "claim") await takeOver();
+    if (ok && ((entry.state === "sending" && stop === "claim") || (entry.state === "done" && stop === "recorded"))) {
+      await takeOver();
+    }
     return ok;
   };
   const fetch: typeof globalThis.fetch = async (url, init) => {
@@ -105,6 +108,7 @@ export async function residentExample(
       if (message.params.name === "admetos_describe") descriptions++;
       else otherCalls++;
     }
+    if (call && stop === "transport" && !successors.length) await takeOver();
     const response = await w.gateway.fetch(request);
     if (call && reads) {
       if (control === "lost") throw new Error("Dropped read reply");
@@ -257,19 +261,21 @@ export async function residentExample(
 
 export async function residentRecovery(w: DemoWorld, installation: Installation, agentId: string, modern: boolean) {
   const results = [];
-  for (const stop of recoveryStops) {
+  for (const stop of [...recoveryStops, ...transportStops]) {
     const result = await residentExample(w, installation, agentId, modern ? "per-request" : "projected", stop);
     if (!result || !("stop" in result)) throw Error("Missing recovery result");
     results.push(result);
   }
-  report(modern ? "per-request" : "handshake", results);
+  const suffix = modern ? "per-request" : "handshake";
+  report(suffix, results.slice(0, recoveryStops.length));
+  report("transport-" + suffix, results.slice(recoveryStops.length));
   for (const result of results) {
     const { stop } = result;
     expect(result, stop).toMatchObject({
       reads: stop === "model" || stop === "claim" ? 0 : 1,
       charges: stop === "model" ? 0 : 1, releases: 1, winners: 1, modelResults: 0,
       state: "indeterminate", terminal: ["indeterminate"], turns: 1, steps: stop === "model" ? 0 : 1,
-      effects: stop === "model" ? [] : ["indeterminate"],
+      effects: stop === "model" ? [] : [stop === "recorded" ? "done" : "indeterminate"],
     });
     expect(result.recorded, stop).toBe(result.cost);
   }

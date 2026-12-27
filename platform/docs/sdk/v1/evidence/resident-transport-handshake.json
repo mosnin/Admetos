@@ -1,0 +1,40 @@
+[
+  {
+    "stop": "transport",
+    "reads": 1,
+    "charges": 1,
+    "releases": 1,
+    "winners": 1,
+    "modelResults": 0,
+    "state": "indeterminate",
+    "terminal": [
+      "indeterminate"
+    ],
+    "turns": 1,
+    "steps": 1,
+    "cost": 2,
+    "recorded": 2,
+    "effects": [
+      "indeterminate"
+    ]
+  },
+  {
+    "stop": "recorded",
+    "reads": 1,
+    "charges": 1,
+    "releases": 1,
+    "winners": 1,
+    "modelResults": 0,
+    "state": "indeterminate",
+    "terminal": [
+      "indeterminate"
+    ],
+    "turns": 1,
+    "steps": 1,
+    "cost": 2,
+    "recorded": 2,
+    "effects": [
+      "done"
+    ]
+  }
+]
