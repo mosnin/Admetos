@@ -2,7 +2,7 @@ import { copyOrder } from "./range-copy.js";
 import { freezeJson } from "./json.js";
 import { accepted, ceiling, checkCount, rangeDirectory, sampleCopy,
   type RangeDirectory, type RangePartition, type RangeSample } from "./range-map.js";
-import { bindRanks, loadIndex, type RangeEvidence, type RangeRank, type WeightRun } from "./range-peak.js";
+import { bindRanks, loadIndex, type RangeEvidence, type RangeRank, type WeightIndex, type WeightRun } from "./range-peak.js";
 import type { RangeBoundary } from "./range-order.js";
 
 /** Closed observation at an existing position. An empty position is retained as zero, zero. */
@@ -127,6 +127,10 @@ function schedule(sample: RangeSample, current: RangeDirectory,
  */
 export function planRangeGrowth(control: RangeSample, input: GrowthWindow, ordered: Iterable<WeightRun>): GrowthReview {
   const sample = sampleCopy(control);
+  return indexedGrowth(sample, input, () => loadIndex(sample, ordered));
+}
+
+export function indexedGrowth(sample: RangeSample, input: GrowthWindow, open: () => WeightIndex): GrowthReview {
   const { current: source, occupancy: rows, maxPositions, maxAffectedRecords } = input;
   const current = rangeDirectory(source);
   checkCount(maxPositions);
@@ -146,7 +150,7 @@ export function planRangeGrowth(control: RangeSample, input: GrowthWindow, order
   }
   if (n !== sample.records || weight !== sample.units) throw new RangeError("Incomplete position totals");
   const window = freezeJson({ current: current.partition, occupancy, maxPositions, maxAffectedRecords });
-  const { runs, largest, pack, unitsBefore, weightAt } = loadIndex(sample, ordered);
+  const { runs, largest, pack, unitsBefore, weightAt } = open();
   let start = 0, before = 0;
   for (const row of occupancy) {
     start += row.records;

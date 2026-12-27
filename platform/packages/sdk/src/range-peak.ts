@@ -94,25 +94,37 @@ export function loadIndex(sample: RangeSample, rows: Iterable<WeightRun>) {
     const i = lowerBound(ends, rank);
     return sums[i]! - (ends[i]! - rank) * rate(i);
   }
+  function through(target: number) {
+    const i = lowerBound(sums, target);
+    const before = i ? sums[i-1]! : 0;
+    const start = i ? ends[i-1]! : 0;
+    const weight = rate(i);
+    const take = Number(BigInt(target - before) / BigInt(weight));
+    return { records: start + take, units: before + take*weight };
+  }
+  return capacityIndex(sample, runs, largest, weightAt, unitsBefore, through);
+}
+
+export type WeightIndex = ReturnType<typeof capacityIndex>;
+
+/** Common greedy step. A page index and a run index supply different exact inverse functions. */
+export function capacityIndex(sample: RangeSample, runs: number, largest: number, weightAt: (rank: number) => number,
+                    unitsBefore: (rank: number) => number, through: (limit: number) => RangeLoad) {
+  const { records, units } = sample;
   function pack(limit: number, maximum: number, emit?: (load: RangeLoad, end: number, total: number) => void,
                 first = 0, beforeFirst = 0, stop = records, beforeStop = units) {
     let n = first, used = beforeFirst, positions = 0;
     while (positions < maximum && n < stop) {
       const target = limit >= beforeStop - used ? beforeStop : used + limit;
-      const i = lowerBound(sums, target);
-      const before = i ? sums[i-1]! : 0;
-      const start = i ? ends[i-1]! : 0;
-      const weight = rate(i);
-      const take = Number(BigInt(target - before) / BigInt(weight));
-      const end = start + take;
+      const { records: end, units: total } = target === beforeStop
+        ? { records: stop, units: beforeStop } : through(target);
       if (end === n) break;
-      const total = before + take*weight;
       emit?.({ records: end - n, units: total - used }, end, total);
       positions++;
       n = end;
       used = total;
     }
-    return { limit, positions, covered: { records: n, units: used }, nextWeight: n < records ? weightAt(n) : 0 };
+    return { limit, positions, covered: { records: n, units: used }, nextWeight: n < stop ? weightAt(n) : 0 };
   }
   return { runs, largest, pack, weightAt, unitsBefore };
 }
@@ -159,7 +171,11 @@ export function bindRanks(control: RangeSample, boundaries: readonly RangeRank[]
 export function minimizeRangePeak(control: RangeSample, requested: number, ordered: Iterable<WeightRun>): PeakReview {
   const sample = sampleCopy(control);
   checkCount(requested);
-  const { runs, largest, pack, weightAt } = loadIndex(sample, ordered);
+  return indexedPeak(sample, requested, loadIndex(sample, ordered));
+}
+
+export function indexedPeak(sample: RangeSample, requested: number, index: WeightIndex): PeakReview {
+  const { runs, largest, pack, weightAt } = index;
   let lo = Math.max(largest, ceiling(BigInt(sample.units), BigInt(requested)));
   // At lo + largest - 1, every nonfinal greedy group has at least lo units.
   let hi = largest - 1 >= sample.units - lo ? sample.units : lo + (largest - 1);
