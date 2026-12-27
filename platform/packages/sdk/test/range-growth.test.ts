@@ -96,3 +96,18 @@ describe("retaining private boundaries",()=>{
     expect(()=>planRangeGrowth(scope(4,11),window,uniform(4))).toThrow(/Incomplete/);
   });
 });
+
+it("puts a larger group closer to the root without increasing the worst copy depth",()=>{
+  const weights=[1,2,1,1];
+  const window={...windowFor(4,3),occupancy:[{records:4,units:5}]};
+  const plan=planRangeGrowth(scope(4,5),window,weights.map(weight=>({records:1,weight})));
+  expect(plan).toMatchObject({peak:2,recordCopies:"6",fixedSplits:0,maxDepth:2});
+  const bound=resolve(plan,rows.map((row,i)=>({...row,units:weights[i]??1})));
+  expect(bound.steps[0]!.cut).toEqual({at:{home:points[2]!.home},leftRecords:2,rightRecords:2});
+});
+
+it("keeps a bounded schedule at the first imposed median and reports the restriction",()=>{
+  const result=planRangeGrowth(scope(513),windowFor(513,513),uniform(513));
+  expect(result).toMatchObject({peak:1,maxDepth:10,recordCopies:"4619",fixedSplits:1});
+  expect(result.loads.length).toBe(513);
+});

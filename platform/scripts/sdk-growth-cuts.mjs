@@ -58,6 +58,20 @@ function options(seq,prior,mask) {
   });
 }
 
+function* schedules(parts) {
+  if (parts.length===1) { yield {depth:0,copies:0}; return; }
+  const weight=parts.reduce((a,b)=>a+b,0);
+  for (let i=1;i<parts.length;i++) {
+    for (const x of schedules(parts.slice(0,i))) for (const y of schedules(parts.slice(i))) {
+      yield {depth:1+Math.max(x.depth,y.depth), copies:weight+x.copies+y.copies};
+    }
+  }
+}
+function medianCopies(parts) {
+  if (parts.length<=1) return 0;
+  const at=Math.floor(parts.length/2);
+  return parts.reduce((a,b)=>a+b)+medianCopies(parts.slice(0,at))+medianCopies(parts.slice(at));
+}
 function checkSteps(old,best,result,decision,rows) {
   const dir=rangeDirectory(decision.partition);
   assert.equal(dir.size,best.parts.length);
@@ -85,9 +99,31 @@ function checkSteps(old,best,result,decision,rows) {
   assert.equal(result.recordCopies,String(copies));
   assert.equal(result.maxDepth,Math.max(...Array.from(live.values(),p=>p[2])));
   assert.equal(result.maxDepth,best.depth);
+  // Independent enumeration of the order of every binary subdivision of
+  // each writer. The first experiment used the median of the remaining gaps.
+  let lower=0,median=0;
+  for (let p=1;p<old.length;p++) {
+    const edges=best.starts.filter(x=>old[p-1]<=x && x<=old[p]);
+    const parts=edges.slice(1).map((x,i)=>x-edges[i]);
+    const options=[...schedules(parts)];
+    const depth=Math.min(...options.map(o=>o.depth));
+    const cheapest=Math.min(...options.filter(o=>o.depth===depth).map(o=>o.copies));
+    const original=medianCopies(parts);
+    assert(cheapest<=original);
+    lower+=cheapest;
+    median+=original;
+    order.intervalImprovements+=Number(cheapest<original);
+    order.unrestrictedCheaper+=Number(cheapest>Math.min(...options.map(o=>o.copies)));
+  }
+  assert.equal(result.fixedSplits,0);
+  assert.equal(copies,lower);
+  order.fewerCopies+=Number(copies<median);
+  order.medianCopies+=median;
+  order.chosenCopies+=copies;
   assert.deepEqual(Array.from(live.values(),p=>p[1]).sort((a,b)=>a-b),best.starts.slice(1));
 }
 
+const order={medianCopies:0,chosenCopies:0,fewerCopies:0,intervalImprovements:0,unrestrictedCheaper:0};
 const grid={vectors:0,initial:0,windows:0,unchanged:0,constrained:0,steps:0,
   affected:0,copies:0,record:0,movement:0,positions:0,maxDepth:0};
 for (const seq of cases()) {
@@ -134,8 +170,10 @@ for (const seq of cases()) {
 }
 assert.equal(grid.windows,106095);
 if (action) {
-  assert.deepEqual(grid,JSON.parse(readFileSync(report,"utf8")).grid);
+  const prior=JSON.parse(readFileSync(report,"utf8"));
+  assert.deepEqual(grid,prior.grid);
+  assert.deepEqual(order,prior.order);
   console.log("Checked all retained cuts, movement limits, thresholds and installation orders.");
 } else {
-  console.log(JSON.stringify({experiment:1,node:process.version,grid},null,2));
+  console.log(JSON.stringify({experiment:2,node:process.version,grid,order},null,2));
 }

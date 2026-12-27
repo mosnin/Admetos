@@ -1,3 +1,4 @@
+import { copyOrder } from "./range-copy.js";
 import { freezeJson } from "./json.js";
 import { accepted, ceiling, checkCount, rangeDirectory, sampleCopy,
   type RangeDirectory, type RangePartition, type RangeSample } from "./range-map.js";
@@ -45,6 +46,9 @@ export interface GrowthReview {
   readonly recordCopies: string;
   /** Maximum copies per record. Minimal for this choice of final intervals. */
   readonly maxDepth: number;
+  /** Non-forced median choices to bound work. Zero certifies least copies at that writer's minimum depth
+   * for every original writer and the selected final positions. */
+  readonly fixedSplits: number;
   readonly loads: readonly (RangeOccupancy & { readonly position: number })[];
   /** Only the additional boundaries. Existing boundaries stay in place. */
   readonly boundaries: readonly (RangeRank & { readonly position: number })[];
@@ -66,11 +70,12 @@ export interface GrowthReview {
 function schedule(sample: RangeSample, current: RangeDirectory,
                   loads: GrowthReview["loads"], ranks: GrowthReview["boundaries"]) {
   const order: { position: number; parent: GrowthStep["parent"]; mark: number; left: number; right: number }[] = [];
-  let maxDepth = 0, copies = 0n;
+  const pivots: number[] = [];
+  let maxDepth = 0, copies = 0n, fixedSplits = 0;
   function split(position: number, from: number, to: number, start: number, end: number,
                  depth: number, parent: GrowthStep["parent"]) {
     if (to === from + 1) { maxDepth = Math.max(depth, maxDepth); return; }
-    const mid = from + ((to - from) >>> 1);
+    const mid = pivots[order.length]!;
     // Of the gaps before mid, exactly position are retained older boundaries.
     const mark = mid - position - 1;
     const cut = ranks[mark]!;
@@ -85,6 +90,7 @@ function schedule(sample: RangeSample, current: RangeDirectory,
   for (let i = 0; i < loads.length;) {
     const position = loads[i]!.position, first = i, start = count;
     while (i < loads.length && loads[i]!.position === position) count += loads[i++]!.records;
+    fixedSplits += copyOrder(loads, first, i, pivots);
     split(position, first, i, start, count, 0, null);
   }
   if (count !== sample.records || order.length !== ranks.length) throw new Error("Incomplete growth schedule");
@@ -110,7 +116,7 @@ function schedule(sample: RangeSample, current: RangeDirectory,
     }));
     return freezeJson({ partition, steps });
   };
-  return { recordCopies: copies.toString(), maxDepth, bind };
+  return { recordCopies: copies.toString(), maxDepth, fixedSplits, bind };
 }
 
 /**
