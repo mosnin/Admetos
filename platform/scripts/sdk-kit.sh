@@ -44,6 +44,7 @@ sed 's|(../sdk/v1/|(|g' docs/adr/0079-application-sdk.md > "$dest/architecture/d
 sed 's|(../../adr/0079-application-sdk.md)|(decision.md)|g' docs/sdk/v1/README.md > "$dest/architecture/README.md"
 cp scripts/verify-kit.mjs "$dest/verify.mjs"
 mkdir "$dest/checks"
+cp scripts/sdk-transfer*.mjs scripts/sdk-transfer*.py "$dest/checks/"
 cp scripts/sdk-registration-evidence.py scripts/sdk-slot-evidence.py scripts/sdk-gate-pair.{py,mjs} scripts/sdk-filter-keys.mjs scripts/sdk-fanout-{sql,evidence}.py "$dest/checks/"
 cp scripts/sdk-creator-schema.py scripts/sdk-creator-check.mjs scripts/sdk-starter-{move.mjs,evidence.py} scripts/sdk-resident-evidence.py scripts/sdk-directory-{waves,batches}.mjs scripts/sdk-directory-evidence.py "$dest/checks/"
 cp scripts/sdk-locality.{mjs,py} scripts/sdk-locality-assignment.cpp scripts/sdk-locality-evidence.py "$dest/checks/"

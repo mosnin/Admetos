@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "node": "v24.22.3",
+  "platform": "linux",
+  "arch": "x64",
+  "attempts": 2,
+  "spawned": 25,
+  "deaths": [
+    "source/commit/before",
+    "source/cancel/before",
+    "source/cancel/after",
+    "left/reserve/before",
+    "left/reserve/after",
+    "left/start/before",
+    "left/start/after",
+    "left/replace/before",
+    "left/replace/after",
+    "source/stop/before",
+    "source/stop/after",
+    "right/patch/before",
+    "right/patch/after",
+    "left/seal/before",
+    "left/seal/after",
+    "source/commit/before",
+    "source/commit/after",
+    "right/activate/before",
+    "right/activate/after"
+  ],
+  "canceledPromises": 2,
+  "activationRefusalsWithoutSource": 2,
+  "originalReceipts": {
+    "agent": 4,
+    "person": 4
+  },
+  "preservedEvents": 8,
+  "destinationRows": {
+    "parent": 31,
+    "left": 17,
+    "right": 17,
+    "shared": 3
+  },
+  "availableWriters": 2
+}
