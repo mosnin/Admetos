@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Evidence](verification.md) · [Research](research.md)
 
-**Architecture 1.14 · SDK 0.9.0 preview · 27 December 2026**
+**Architecture 1.15 · SDK 0.9.0 preview · 27 December 2026**
 
 Status is proposed for internal development and pilot review. No package release, listing or change in production authority is implied. The three packages move together. The wire and storage rules have their own lifetimes.
 
@@ -10,7 +10,8 @@ Status is proposed for internal development and pilot review. No package release
 
 | Surface | Current identity | Compatibility obligation |
 |---|---|---|
-| This decision record | `docs/sdk/v1/`, revision 1.14 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
+| This decision record | `docs/sdk/v1/`, revision 1.15 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
+| [Project generator](project.md) | `projectVersion: 1` for local CLI results | Preserve file digest order, no-overwrite behavior, exit codes and plan comparison. Changes to generated code require new review. |
 | Python caller | `admetos-agent` 0.9.0, profile 1 | Compare the [Python API](python-api.json), credential checks, selected tools, generated types and [journal handoff](evidence/python.json). Live deployments pin the whole private app contract. |
 | JavaScript packages | `@admetos/contracts`, `@admetos/sdk`, `@admetos/conformance` 0.9.0 | Pin the same release and run a packed consumer. Review the [entry points and declarations](api.json), CLI, defaults and observable behavior. |
 | Platform protocols | Manifest v1, Accounts, shared model, negotiated MCP versions, application events | Their owning specifications govern compatibility. The SDK cannot upgrade an issuer, change policy or add permission by itself. |
@@ -49,6 +50,15 @@ Status is proposed for internal development and pilot review. No package release
 | Fixtures and results | [Interop cases](interop.json), [evidence](evidence/summary.json) and [test protocol](experiments.md) | Preserve negative examples, original workloads and raw observations. Record an amended experiment before changing its success conditions. |
 
 Independent versions prevent an application deploy from quietly changing the address of a receipt or treating a stale grant as current.
+
+## From architecture 1.14 to 1.15
+
+The 1.14 checkpoint is `c3146e9`. The new kit can [generate an independent project](project.md) from a trusted archive before installing any sample. It uses the same compiled creator, id rules and templates as the packed CLI. The preview remains 0.9.0 with 49 public JavaScript entry points. The [project response](project.v1.schema.json) has its own local version 1. Existing app, workspace, grant, data and MCP formats are unchanged.
+
+1. A shared project can continue to use its relative dependencies. To make a new one portable, use `node create.mjs` at the kit root, or `--packs` with `--portable` on the updated CLI. The latter needs the new kit’s lock under `packs/vendor/`. A kit from 1.14 cannot supply it.
+2. An existing app must preserve its edits. Generate into a fresh directory. Review the lock and licences, compare `package.json` and merge only intended changes. Test from a second checkout with an empty cache, then compare the private app contract and public manifest. Reverting to shared archives requires restoring the corresponding package file, lock and relative paths together.
+3. Tools should use `--json` with explicit result-version checks. Human-readable messages can change. Duplicate options and origins with paths that disappear during URL normalization now fail. Review again after repacking. The preview version alone cannot identify the exact reviewed files.
+4. The geometry evidence now includes both installed billion-person directory runs alongside the independent calculation. The new counts require no placement or storage change.
 
 ## From architecture 1.13 to 1.14
 
@@ -226,7 +236,7 @@ A tool added or removed appears in the policy results. For a shared tool, the co
 
 ## What was checked across versions
 
-Use the [latest packed comparison](evidence/compatibility-resident.json) for the current surface. Every trial compares against `7b600ce` on the main development branch and a second installation of those original packages. Node 22.24.0 loaded all paths. TypeScript 5.9.3 checked declarations in strict mode with library checking enabled. Both sides used Zod 4.6.7 and jose 6.3.0.
+Use the [latest packed comparison](evidence/compatibility-project.json) for the current surface. Every trial compares against `7b600ce` on the main development branch and a second installation of those original packages. Node 22.24.0 loaded all paths. TypeScript 5.9.3 checked declarations in strict mode with library checking enabled. Both sides used Zod 4.6.7 and jose 6.3.0.
 
 | Change under review | Paths after change | Retained comparisons |
 |---|---:|---|
@@ -246,6 +256,7 @@ Use the [latest packed comparison](evidence/compatibility-resident.json) for the
 | Data transfer and confidential sessions | 47 to 48 | [Archive](evidence/compatibility-archive.json) and [web](evidence/compatibility-web.json) |
 | Service observations and two new functions with five types on the fleet path | 49 | [Metrics](evidence/compatibility-metrics.json) and [gate demand](evidence/compatibility-demand.json) |
 | Existing catalog review on the release review path | 49 | [Catalog review](evidence/compatibility-adoption.json) at `fb2f03c` |
+| Installed creator and kit plan | 49 | [Packed creator](evidence/compatibility-project.json) adds an internal module. Only the conformance package fingerprint changed since the agent read binding. |
 | Agent read binding on an existing preview path | 49 | [Public compatibility](evidence/compatibility-resident.json) for `c3c5930`. Compare the two optional method parameters and new type with the previous preview separately. |
 | Optional membership checks on the existing lifecycle path | 49 | [Private directory transport](evidence/compatibility-batches.json) recorded at `65b24a1` |
 
@@ -512,6 +523,15 @@ This amendment adds a local `demo:inbox` to new Field Notes projects. Existing i
 | `1b0c80e`, `c226baa`, `d79eb12` | Trace disclosure, refusals and two further timing cases through both revisions. |
 | `ac58c68`, `f816a00` | Exercise the installed caller and recount every retained resident comparison. |
 | `f9d6246`, `de05659` | Check the private selection and compile the public guide example on an installed app. |
+
+### Revision 1.15
+
+| Primary checkpoint | Evidence and change |
+|---|---|
+| `f922554`, `96b5b30` | Define independent setup and preserve four failures after moving a shared starter. |
+| `cb4c41f`, `9c7b60b` | Use the installed generator in the kit, carry the six archives and verify the reviewed files and CI consumer. |
+| `8803fad` | Compare two locations and runtimes, count the offline cost and check the packed API. |
+| `bec85fc` | Complete both installed paired censuses and verify the independently priced placement. |
 
 ## Graduation criteria
 

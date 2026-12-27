@@ -375,6 +375,8 @@ The [placement guide](directory.md) compares the record and directory homes for 
 
 The installed [Node 22](evidence/locality-million-node22.json) and [Node 24](evidence/locality-million-node24.json) million-person pass agreed with the [independent calculation](evidence/locality-million-independent.json). The [five-person control](evidence/locality-five-independent.json) includes the partial agent group. The [independent billion pass](evidence/locality-billion-independent.json) counted all two billion contacts. Its record marginal matches the earlier census cell for cell. It placed a billion people and ten million distinct agents. The most populated principal home held 103 identities and 7,532,906 homes had at least one person and one agent.
 
+The installed SDK also completed the full population on [Node 22.24.0](evidence/locality-billion-node22.json) and [Node 24.22.3](evidence/locality-billion-node24.json). Each produced the same profile, person, agent and contact digests and all five sets of counts as the independent program. These Linux x64 processes took 4,311 and 5,260 seconds and reached 428,528 and 457,708 KiB peak resident memory. They ran alongside other work. These observations describe counting, with fixed-size histograms and no per-user data retained. They cannot predict the service's memory, request latency or relative speed on these runtimes.
+
 | Directory and record groups | Pairs used out of all possible | Same prefix | Greedy | Highest local count | Moves with one spare |
 |---|---:|---:|---:|---:|---:|
 | 1 | 1 of 1 | 2,000,000,000 | 2,000,000,000 | 2,000,000,000 | 0 |
@@ -757,6 +759,31 @@ The installed [Node 22](evidence/pressure-node22.json) and [Node 24](evidence/pr
 A million visits in one cell can produce no concurrency issue, or one active record can screen out unrelated records sharing a coarser cell. The sample describes these choices of arrival order and budget. Early refusals can still suppress evidence of the true target distribution. There is no inference here about user latency, sustained throughput or the effect of a production exporter.
 
 Use the [kit commands](kit.md) to repeat the wire and placement checks. The TypeScript excerpts in the metrics chapter are compiled together and run against an external installation. The short pressure check uses all release histories and the five-record streams. Use the full replay for population results.
+
+## What moves with a new project?
+
+The [original Node 22](evidence/starter-before-node22.json) and [Node 24](evidence/starter-before-node24.json) runs used a kit built at `f922554`. Both needed a sample install to reach its local project creator. Each shared starter built and passed in its first location. After a move with its generated lock but without the sibling packages, all four fresh installs failed with a missing file. This is the intended boundary of relative dependencies.
+
+The [revised Node 22](evidence/starter-after-node22.json) and [Node 24](evidence/starter-after-node24.json) runs used the creator recorded in `cb4c41f` on Linux x64. From a verified kit, each reviewed and generated two projects with spaces in the path and a separate app id. Each project installed and passed, then repeated the same checks from a different checkout with no adjacent kit. Every install used an empty npm cache with network resolution and dependency install scripts disabled. The plan matched every file, the independent package CLI and a second absolute path. No sample was installed.
+
+| Generated project | Shared files and bytes | Portable files and bytes | Additional bytes |
+|---|---:|---:|---:|
+| `weather-status` · one read | 8 · 17,433 | 16 · 6,280,207 | 6,262,774 |
+| `team-log` · notebook | 25 · 121,549 | 33 · 6,384,348 | 6,262,799 |
+
+The six archives with their notice used 6,259,492 bytes per portable project. The original columns exclude the lock produced later by `npm install`. The portable totals include a lock. Each app’s public manifest and private contract matched its original build byte for byte across both locations and both runtimes. A change to an archive, notice or generated file can change the totals and plan digest in another kit.
+
+In a second test, four processes chose different products for one destination. Exactly one created a project. Every file matched that process’s response. The other three reported an existing destination. Repeating the operation preserved the winner. Each runtime produced 55 JSON responses, including 49 handled errors, two information requests and three plans. The independent Python reader accepted those responses and rejected 12 altered plans per runtime. A separate unit test interrupted writing after the first file, observed `incomplete` and verified that a retry preserved the file.
+
+To repeat from the kit root, put the output outside the kit. The first pipe needs Python with `jsonschema==4.26.0`. The move and archived comparisons work without that library. The comparison intentionally allows archive sizes and review digests to change across repacks. Compare both runtimes on the **same kit** when checking those fields.
+
+```sh
+node checks/sdk-creator-check.mjs --frames | python3 -IB checks/sdk-creator-schema.py
+node checks/sdk-starter-move.mjs . > ../moved.json
+python3 -IBS checks/sdk-starter-evidence.py ../moved.json
+```
+
+These results cover the [local creator](project.md), its two included templates and this package set. They do not test arbitrary registries, operating systems, publishing rights or external service availability.
 
 ## One tool on an existing product
 

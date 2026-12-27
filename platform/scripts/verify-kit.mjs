@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 const root = fileURLToPath(new URL(".", import.meta.url));
 const inventory = join(root, "SHA256SUMS");
 const projects = ["job-desk", "field-notes"];
-const files = ["README.md", "verify.mjs"];
+const files = ["README.md", "verify.mjs", "create.mjs"];
 for (const part of ["architecture", "checks", ...projects, "packs", "python", "schemas"]) {
   const visit = (dir) => {
     for (const name of readdirSync(join(root, dir)).sort()) {

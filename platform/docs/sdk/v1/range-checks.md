@@ -109,6 +109,16 @@ python3 -IBS checks/sdk-locality.py million --counts million.bin \
   --installed million.json --check architecture/evidence/locality-million-independent.json
 ```
 
+For a quick comparison of the archived populations, run `python3 -IBS checks/sdk-locality-evidence.py`. To include the installed [Node 22](evidence/locality-billion-node22.json) and [Node 24](evidence/locality-billion-node24.json) billion results in a fresh independent pass, omit `--million` when running the counter.
+
+```sh
+./counter --locality > billion.bin
+python3 -IBS checks/sdk-locality.py billion --counts billion.bin \
+  --installed architecture/evidence/locality-billion-node22.json \
+  --installed architecture/evidence/locality-billion-node24.json \
+  --check architecture/evidence/locality-billion-independent.json
+```
+
 The raw file holds four consecutive tables of unsigned 32-bit counts. Verify the population, the two principal-home histograms and both contact matrices, including their empty positions. The result reports the digest of each assignment and its prices. It verifies the optimal score against an independent enumeration on 533 small inputs and checks three corrupted certificates. The [placement guide](directory.md) explains which costs a placement can change.
 
 Run `node checks/sdk-directory-waves.mjs field-notes` for the separate same-wave bounds. These use `demo`, one through 4,096 workspaces and at most 256 questions in each wave. The [private transport comparison](kit.md) uses the installed application's actual id, checks permissions and permits a wait between arrivals. Grouping can reduce envelope count without moving either owner.

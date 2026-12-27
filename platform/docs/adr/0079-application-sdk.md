@@ -1,6 +1,6 @@
 # 0079 Application SDK, ordered records and stable placement
 
-**Proposed on 26 December 2026.** Amended 27 December. Design [v1.14](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
+**Proposed on 26 December 2026.** Amended 27 December. Design [v1.15](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
 
 ## Context
 
@@ -10,7 +10,7 @@ Preserve ADRs 0002, 0004 and 0010 for tenancy, registration and installation, 00
 
 ## Decision
 
-1. **Extend the three existing packages.** A product describes tools, effects, target and input once. Emit the manifest, MCP discovery and types from that contract. Expose new surfaces through explicit SDK subpaths. Ship a generator and offline conformance in the existing test package. Exercise a packed consumer in CI.
+1. **Extend the three existing packages.** A product describes tools, effects, target and input once. Emit the manifest, MCP discovery and types from that contract. Expose new surfaces through explicit SDK subpaths. Ship a generator and offline conformance in the existing test package. Exercise a packed consumer in CI. Use the same release for [portable first projects](../sdk/v1/project.md). A local plan identifies files. The host chooses the authorized directory and whether any code can run.
 2. **Keep existing authorities.** Accounts grants, the gateway enforces platform policy, and the product checks its own current permissions at the writer. Human, agent and machine identities remain distinct. A host can narrow one agent's tools and review its exact action. It cannot satisfy a platform approval. A policy receipt, observation, layout, key or route stamp confers no permission.
 3. **Order one product record at a time.** For a given workspace and full URN, choose one physical transaction owner. The stable 24-bit home is a routing coordinate. Retain exact keys. Hold an expected version and operation key, enforce the current installation lifetime and commit the new version, operation receipt and queued event atomically. Only a fresh, authorized read may recover a lost reply. Absence leaves the outcome unresolved.
 4. **Carry the caller's intent through interruption.** Reserve the operation and expected receipt at a durable caller before sending. Preserve the validated key in held gateway calls. Restrict automatic retry to safe reads and delivery protocols with their own identity. Use explicit reconciliation for uncertain external effects.

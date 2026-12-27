@@ -1,6 +1,6 @@
 # Field Notes
 
-Use Node 22 or later. Run `npm install --offline --ignore-scripts --no-audit --no-fund` with the complete local developer kit or `npm install` with registry access. Run `npm test` offline. It issues local person and agent tokens, checks the live tool catalog, repeats one save and verifies one event at the test bus. No workspace or paid services are needed.
+Use Node 22.24 or Node 24. With a supplied `package-lock.json` run `npm ci --offline --ignore-scripts --no-audit --no-fund`. Keep `vendor/` with a portable project. The shared samples use the adjacent `packs/`. To generate an initial lock, use `npm install` in place of `npm ci`. Omit `--offline` if the project needs your team's registry. Run `npm test` offline. It issues local person and agent tokens, checks the live tool catalog, repeats one save and verifies one event at the test bus. No workspace or paid services are needed.
 
 Run `npm run dev` to use a local read-only agent. Type `/schema get`, copy the printed example read, or use `/help`. Exit with `/quit`. A fresh `npm run dev -- --edit` enables local saves. Use the same request id for a replay and a fresh id for a new edit. Every process has a new test workspace and loses its contents on exit.
 

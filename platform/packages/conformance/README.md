@@ -14,6 +14,8 @@ The generated project includes `npm run demo:graph` for a trusted host, a synthe
 
 ## Create a product
 
+To [create a portable app](../../docs/sdk/v1/project.md) without installing a sample, start at the root of a verified kit and run `node create.mjs ../reports --template read`. Run `npm ci --offline --ignore-scripts --no-audit --no-fund` and `npm test` inside the new project. Keep `vendor/` with it. For a machine-readable plan, add `--dry-run --json`. Replace `--dry-run` with `--expect` and the reviewed digest to create exactly those files. The installed CLI accepts the same review options. Use `--packs <kit-packs> --portable` to include the lock and six archives.
+
 To add just one status tool, use the kit's `job-desk/` project. After installation, `npx --no-install admetos-create ../reports --template read --packs ../packs` generates a sibling with one read, product permission checks and signed access updates. See [the first read](../../docs/sdk/v1/first-read.md) or `architecture/first-read.md` in the kit. The demo commands below belong to the default `notes` project.
 
 Preview 0.9.0 includes `admetos-create` alongside the existing `admetos-conformance` command. From an installed developer kit's `field-notes/` directory, generate a private sibling project. Use Node 22 or 24 and keep the matching local packages together.

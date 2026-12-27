@@ -1,6 +1,6 @@
 # Admetos application SDK
 
-**Architecture v1.14 · SDK preview 0.9.0 · 27 December 2026**
+**Architecture v1.15 · SDK preview 0.9.0 · 27 December 2026**
 
 An app owns a product decision, its records and its tools. Admetos supplies the workspace, identities, installation, gateway, policy, shared object names and event bus. A person and an authorized agent can use the same tool. Each uses their own identity and permissions.
 
@@ -8,6 +8,7 @@ An app owns a product decision, its records and its tools. Admetos supplies the 
 
 | If you need to… | Open |
 |---|---|
+| Create an app with your own id, review the files or automate a build | [Create a project](project.md) · [Creator JSON Schema](project.v1.schema.json) |
 | Expose a single read on an existing product | [Start with one read](first-read.md) |
 | Compare a hand-written server with an SDK build | [Review an existing server](adoption.md) |
 | Give a model one field from a verified record | [Bound an agent read](residents.md) |

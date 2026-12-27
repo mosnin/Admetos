@@ -1,0 +1,81 @@
+{
+  "experiment": 1,
+  "node": "v24.22.3",
+  "platform": "linux",
+  "installedSample": false,
+  "rows": [
+    {
+      "template": "read",
+      "app": "weather-status",
+      "generated": 16,
+      "bytes": 6280207,
+      "original": {
+        "manifest": "510458762ebbfbbcce5f88547a278f07dc46f595ed33cce16c5f65db6bb60f70",
+        "contract": "6ed6f80388c14a5228c5b81fd53b4cf3ff6988b9297bbbd9d23b1d92bfb1adf3",
+        "tools": [
+          "status"
+        ]
+      },
+      "dependencies": 6,
+      "moved": "identical",
+      "restored": {
+        "manifest": "510458762ebbfbbcce5f88547a278f07dc46f595ed33cce16c5f65db6bb60f70",
+        "contract": "6ed6f80388c14a5228c5b81fd53b4cf3ff6988b9297bbbd9d23b1d92bfb1adf3",
+        "tools": [
+          "status"
+        ]
+      },
+      "plan": "sha256:2ecf8a786027f3674f3ff812227e2be235b51005dd4af40d6a2a635bb38f5ba4",
+      "vendorBytes": 6259492
+    },
+    {
+      "template": "notes",
+      "app": "team-log",
+      "generated": 33,
+      "bytes": 6384348,
+      "original": {
+        "manifest": "ea3336ee66fe199dd670755e0e3093294f4d2491bdab3d87fa625b3aaff296c5",
+        "contract": "f50d48d4247fbed0bc9e9b1b79e2b21048a0d85c9bc89bbab3cab3e06dc4e9d2",
+        "tools": [
+          "get",
+          "receipt",
+          "save"
+        ]
+      },
+      "dependencies": 6,
+      "moved": "identical",
+      "restored": {
+        "manifest": "ea3336ee66fe199dd670755e0e3093294f4d2491bdab3d87fa625b3aaff296c5",
+        "contract": "f50d48d4247fbed0bc9e9b1b79e2b21048a0d85c9bc89bbab3cab3e06dc4e9d2",
+        "tools": [
+          "get",
+          "receipt",
+          "save"
+        ]
+      },
+      "plan": "sha256:87c8c598a6cda2fe1ddeff674c651beb9135379437d429fd2279e34f10807135",
+      "vendorBytes": 6259492
+    }
+  ],
+  "checks": {
+    "validated": 55,
+    "rejected": 12,
+    "kinds": {
+      "created": 1,
+      "error": 49,
+      "info": 2,
+      "planned": 3
+    },
+    "errors": {
+      "arguments": 6,
+      "changed": 3,
+      "exists": 7,
+      "integrity": 3,
+      "invalid_id": 19,
+      "invalid_origin": 7,
+      "invalid_template": 1,
+      "parent": 1,
+      "unavailable": 2
+    }
+  }
+}

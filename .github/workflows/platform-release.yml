@@ -68,7 +68,7 @@ jobs:
             (cd "packages/$p" && pnpm pack --pack-destination "$RUNNER_TEMP/packs")
           done
           for t in "$RUNNER_TEMP"/packs/*.tgz; do
-            tar -tzf "$t" | grep -q '^package/dist/index.js$' || { echo "::error::$t has no dist/index.js"; exit 1; }
+            tar -tzf "$t" | grep -Fx 'package/dist/index.js' >/dev/null || { echo "::error::$t has no dist/index.js"; exit 1; }
           done
           ls -l "$RUNNER_TEMP/packs"
       - name: Install the tarballs as a product would

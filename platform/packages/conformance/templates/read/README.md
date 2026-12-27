@@ -4,14 +4,14 @@ This application exposes one read-only tool at `https://jobdesk.example.com/mcp`
 
 ## Run the offline check
 
-With a full SDK kit, leave the local packages in place, then run the following in this directory using Node 22.24 or Node 24.
+Use Node 22.24 or Node 24. If the starter came with `package-lock.json`, run these commands in this directory. Keep `vendor/` with the project when you move it. The two shared samples in the developer kit use the adjacent `packs/` instead.
 
 ```sh
-npm install --offline --ignore-scripts --no-audit --no-fund
+npm ci --offline --ignore-scripts --no-audit --no-fund
 npm test
 ```
 
-If the project was created without local packages, use the team's configured registry and omit `--offline`. The check uses a synthetic issuer and an in-memory product. The agent cannot read until explicitly admitted. It then reads the same demo job as a person. Check the conformance output for each access, scope, tool and delivery test. Review the reasons beside inapplicable checks whenever the contract changes.
+For a new project without a lock, use `npm install` in place of `npm ci`. Omit `--offline` when you need the team's configured registry. The check uses a synthetic issuer and an in-memory product. The agent cannot read until explicitly admitted. It then reads the same demo job as a person. Check the conformance output for each access, scope, tool and delivery test. Review the reasons beside inapplicable checks whenever the contract changes.
 
 ## Replace the example
 

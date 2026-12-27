@@ -46,7 +46,7 @@ try {
     }
   };
   const chapters = await page.locator("#chapters a").evaluateAll((items) => items.map((a) => a.hash.slice(1)));
-  assert.equal(chapters.length, 37);
+  assert.equal(chapters.length, 38);
   // All navigation, article cross-references and code controls must point at local resources.
   assert.deepEqual(await page.evaluate(() => {
     const problems = [];
@@ -74,6 +74,33 @@ try {
     console.log("Checked all chapters at", width);
   }
   await page.setViewportSize({ width: 1440, height: 960 });
+  await go("project");
+  const planCommand = "node create.mjs ../team-reports --template read --dry-run --json";
+  assert.equal(await text("project-command"), planCommand);
+  assert.match(await text("project-meaning"), /16 files/);
+  await page.fill("#project-id", "accounts");
+  assert.match(await text("project-meaning"), /platform service/);
+  assert(await page.isDisabled("#project-copy"));
+  await page.fill("#project-id", "ab-");
+  assert.equal(await text("project-command"), "");
+  await page.fill("#project-id", "a1");
+  await page.selectOption("#project-template", "notes");
+  assert.match(await text("project-meaning"), /33 files/);
+  await page.fill("#project-pin", "sha256:01");
+  assert(await page.isDisabled("#project-copy"));
+  const digest = "sha256:" + "0a".repeat(32);
+  await page.fill("#project-pin", digest);
+  assert.equal(await text("project-command"), "node create.mjs ../a1 --template notes --expect " + digest + " --json");
+  assert(await page.isEnabled("#project-copy"));
+  await page.fill("#project-id", "a".repeat(40));
+  assert.equal(await page.inputValue("#project-pin"), "");
+  assert.match(await text("project-command"), /--dry-run/);
+  await page.fill("#project-id", "a".repeat(41));
+  assert(await page.isDisabled("#project-copy"));
+  await page.fill("#project-id", "team-reports");
+  await page.fill("#project-pin", digest);
+  await page.selectOption("#project-template", "read");
+  assert.equal(await text("project-command"), planCommand);
   await go("pull-checks");
   assert.match(await text("pull-bars"), /120,046.*142/);
   assert.match(await text("pull-result"), /119,904 fewer/);

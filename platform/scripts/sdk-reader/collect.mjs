@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -93,4 +93,8 @@ const bundleText = [
   await portable("Pressure", 'export { measureAdmission } from "@admetos/sdk/metrics";'),
   await portable("Intervals", 'export { rangeSurvey, rangeDirectory, indexRangeLoads } from "@admetos/sdk/ranges";'),
 ].join("\n");
-console.log(JSON.stringify({ api: result, bundle: bundleText, version: inventory.packages["@admetos/sdk"].version }));
+const installed = createRequire(join(consumer, "package.json"));
+const load = path => import(pathToFileURL(installed.resolve(path)));
+const { RESERVED_APP_IDS: reserved } = await load("@admetos/contracts");
+const { SLUG_PATTERN_SOURCE: pattern, MAX_SLUG_LENGTH: max } = await load("@admetos/contracts/placement");
+console.log(JSON.stringify({ api: result, bundle: bundleText, project: {reserved, pattern, max}, version: inventory.packages["@admetos/sdk"].version }));

@@ -1042,7 +1042,7 @@ def compatibility(name="compatibility-history-light", additions=29, canonical=10
                              "compatibility-history", "compatibility-history-light", "compatibility-stdio", "compatibility-modern-control", "compatibility-modern", "compatibility-negotiation", "compatibility-ranges",
                              "compatibility-growth", "compatibility-intervals", "compatibility-intervals-light",
                              "compatibility-pages", "compatibility-shared") else [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]]
-    if name in ("compatibility-consumers","compatibility-contraction","compatibility-archive","compatibility-web","compatibility-metrics","compatibility-demand","compatibility-adoption","compatibility-batches","compatibility-resident"):
+    if name in ("compatibility-consumers","compatibility-contraction","compatibility-archive","compatibility-web","compatibility-metrics","compatibility-demand","compatibility-adoption","compatibility-batches","compatibility-resident","compatibility-project"):
         changes = [[trio[0], "AppManifest"], [trio[0], "TurnEventData"]]
     check(r["changedDeclarations"] == changes, "changed declarations")
     check(r["examples"] == dict(urn=11, hash=8, canonical=canonical, manifest=2, event=2, trace=5, publish=14),
@@ -1237,6 +1237,8 @@ def main():
     compatibility("compatibility-demand", 64, 11, 49)
     compatibility("compatibility-adoption", 64, 11, 49)
     compatibility("compatibility-batches", 67, 11, 49)
+    compatibility("compatibility-resident", 67, 11, 49)
+    starters = runpy.run_path(str(HERE / "sdk-starter-evidence.py"))["review"]()
     residents = runpy.run_path(str(HERE / "sdk-resident-evidence.py"))["review"]()
     grouping = runpy.run_path(str(HERE / "sdk-directory-evidence.py"))["review"]()
     adoption = runpy.run_path(str(HERE / "sdk-adoption.py"))["review"]()
@@ -1251,8 +1253,8 @@ def main():
     graph = runpy.run_path(str(HERE / "sdk-graph-evidence.py"))["review"]()
     data = dict(evidenceVersion=1, placement=placement(), ranges=ranges, directory=access(), owners=owners(), delivery=delivery(),
                 handoff=handoff(), offlineBundleBytes=bundles(), graph=graph, pull=pull, web=web,
-                catalogAdoption=adoption, directoryBatches=grouping, locality=locality, gateDemand=demand, pressure=pressure, metrics=metrics, compatibility=compatibility("compatibility-resident", 67, 11, 49),
-                residents=residents,
+                catalogAdoption=adoption, directoryBatches=grouping, locality=locality, gateDemand=demand, pressure=pressure, metrics=metrics, compatibility=compatibility("compatibility-project", 67, 11, 49),
+                residents=residents, starters=starters,
                 generatedImports=starter_bundles(), firstRead=first_read(), interruptions=interruptions,
                 pythonMcp=connectors(), localClients=local_clients(), negotiation=negotiation(), jointReview=workload(), routing=routing(), retirement=retirement(), alarms=alarms(),
                 applicationReview=application_review(), fleet=fleet(), history=layout_history(), discovery=discovery(), publication=publication())

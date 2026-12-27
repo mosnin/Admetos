@@ -24,14 +24,38 @@ try {
     assert.equal(create(["pending", ...args]).status, 1, args.join(" "));
     assert.deepEqual(readdirSync(cwd), []);
   }
+  const result = (args, status = 0) => {
+    const output = create(["--json", ...args]);
+    assert.equal(output.stderr, "");
+    assert.equal(output.status, status);
+    const frame = JSON.parse(output.stdout);
+    assert.equal(frame.projectVersion, 1);
+    assert(!output.stdout.includes(cwd));
+    return frame;
+  };
+  const registry = result(["pending", "--dry-run"]);
+  assert.equal(registry.kind, "planned");
+  assert.equal(registry.mode, "registry");
+  assert.deepEqual(registry.next, [["npm", "install", "--ignore-scripts", "--no-audit", "--no-fund"], ["npm", "test"]]);
+  assert.equal(registry.files.length, 25);
+  assert.equal(result(["pending", "--portable"], 1).code, "arguments");
+  assert.equal(result(["pending", "--id", "accounts"], 1).code, "invalid_id");
+  assert.equal(result(["pending", "--origin", "https://test.invalid/notes/.."], 1).code, "invalid_origin");
+  assert.equal(result(["pending", "--template", "read", "--expect", registry.digest], 1).code, "changed");
+  assert.equal(result(["--version"]).sdkVersion, registry.sdkVersion);
+  assert.deepEqual(readdirSync(cwd), []);
   const origin = "https://status.example.org:8443";
   for (const [directory, template, slug] of [
     ["Two Characters", "read", "a1"],
     ["Long Name", "read", "a".repeat(38) + "-2"],
     ["Notebook", "notes", "team-log"],
   ]) {
-    const result = create([directory, "--template", template, "--id", slug, "--origin", origin, "--packs", packs]);
-    assert.equal(result.status, 0, result.stderr);
+    const options = [directory, "--template", template, "--id", slug, "--origin", origin, "--packs", packs];
+    const plan = result([...options, "--dry-run"]);
+    assert.equal(plan.kind, "planned");
+    assert.equal(plan.appId, slug);
+    assert.equal(plan.mode, readdirSync(packs).includes("vendor") ? "offline" : "local");
+    assert.deepEqual(result([...options, "--expect", plan.digest]), { ...plan, kind:"created" });
     const read = file => readFileSync(join(cwd, directory, file), "utf8");
     const contract = read("src/contract.ts");
     const pkg = JSON.parse(read("package.json"));
@@ -51,7 +75,7 @@ try {
     assert.equal(create([directory, "--id", slug]).status, 1);
     assert.equal(read("src/contract.ts"), contract);
   }
-  console.log("Checked three custom starter applications and ten invalid choices");
+  console.log("Checked registry and tarball plans, three reviewed projects and invalid choices");
 } finally {
   rmSync(cwd, { recursive: true, force: true });
 }

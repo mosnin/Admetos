@@ -3,7 +3,7 @@
   "use strict";
   const $ = (id) => document.getElementById(id);
   const all = (sel, scope = document) => Array.from(scope.querySelectorAll(sel));
-  const { assets, api } = JSON.parse($("materials").textContent);
+  const { assets, api, project } = JSON.parse($("materials").textContent);
   const examples = JSON.parse(assets["interop.json"]).placement;
   const census = JSON.parse(assets["evidence/geometry-crosscheck.json"]);
   const pages = all(".chapter"), nav = all("#chapters a");
@@ -434,6 +434,7 @@
   setupIntervals({ $, all, el, set, count, assets });
   setupReturn({ $, all, el, set, count, assets });
   setupWeb({ $, assets, el, set });
+  setupProject({ $, set, el, assets, project });
   setupTurnReplay({ $, assets, el, set });
   setupFirstRead({ $, assets, el, set, homeOf, count });
   setupAdoption({ $, assets, el, set });

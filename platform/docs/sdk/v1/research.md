@@ -151,6 +151,12 @@ When a host failed during an outstanding call, a second host could close the tur
 
 A finite model of possible event orders found an important limit. Even when the final local check saw a live turn, another host could recover it before the service received the request. The [recorded handoff trials](verification.md) reproduce this case. Keeping the key and marking uncertainty avoids a duplicate attempt. A stronger service guarantee would need cooperation from the actual operation owner. Global cancellation and settlement across the model provider, wallet, gateway and product remain open.
 
+### Can a first app leave the kit?
+
+The CLI already worked before publishing the packages, but getting to the installed binary required installing another app. The relative archive paths were useful for a team working in one tree. Each [moved starter](verification.md) lost access to every referenced package in a fresh checkout. A lock still needs a source for its bytes.
+
+We kept one implementation of project generation. The kit builder takes it from the installed tarball, with its templates and the matching contract rules. Each portable app costs about 6.26 MB more in the tested distribution. Reusing a shared kit still saves those bytes. An [independent file plan](project.md) lets the host decide on the contents before creating a directory, without trusting the caller to supply shell commands or treating a local digest as proof of origin.
+
 ## External references and choices
 
 The sources below informed the profile. Conformance is measured against Admetos' own executable contracts. Using a design principle does not imply certification by its author.

@@ -200,6 +200,19 @@ npm run demo:inbox
 npm run demo:web
 node "$guide/../../../scripts/sdk-local.mjs" "$work/offline-notes"
 node "$guide/../../../e2e/scripts/sdk-starters.mjs" "$work/offline-notes" "$work/job-desk"
+# Assemble the creator from the packed release. Its first project must install
+# after a move, without the original kit at the relative dependency path.
+mkdir "$work/checks" "$work/new checkout"
+cp "$guide/../../../scripts/sdk-creator-check.mjs" "$work/checks/"
+node "$guide/../../../scripts/sdk-creator-setup.mjs" "$work/consumer" "$work" offline-notes
+node "$work/checks/sdk-creator-check.mjs"
+node "$work/create.mjs" "$work/team-reports" --template read
+mv "$work/team-reports" "$work/new checkout/"
+(
+  cd "$work/new checkout/team-reports"
+  npm ci --offline --cache "$work/moved-cache" --ignore-scripts --no-fund --no-audit
+  npm test
+)
 cd "$work/job-desk"
 node --input-type=module - "$guide" <<'JS'
 import assert from "node:assert/strict";

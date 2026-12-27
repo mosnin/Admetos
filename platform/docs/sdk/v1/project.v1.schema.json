@@ -1,0 +1,222 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Admetos project creator, one local JSON response, version 1",
+  "description": "Check file ordering, sizes, digest, registry policy and app id reservations separately. No frame authorizes execution.",
+  "type": "object",
+  "properties": {
+    "projectVersion": {
+      "const": 1
+    }
+  },
+  "required": [
+    "projectVersion"
+  ],
+  "oneOf": [
+    {
+      "properties": {
+        "kind": {
+          "const": "info"
+        },
+        "sdkVersion": {
+          "type": "string",
+          "pattern": "^[0-9]+[.][0-9]+[.][0-9]+([-+].+)?$"
+        },
+        "usage": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "kind",
+        "sdkVersion"
+      ]
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "error"
+        },
+        "code": {
+          "enum": [
+            "arguments",
+            "invalid_id",
+            "invalid_template",
+            "invalid_origin",
+            "exists",
+            "parent",
+            "unavailable",
+            "integrity",
+            "changed",
+            "incomplete"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "kind",
+        "code",
+        "message"
+      ]
+    },
+    {
+      "properties": {
+        "kind": {
+          "enum": [
+            "planned",
+            "created"
+          ]
+        },
+        "sdkVersion": {
+          "type": "string",
+          "pattern": "^[0-9]+[.][0-9]+[.][0-9]+([-+].+)?$"
+        },
+        "appId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-z][a-z0-9-]*[a-z0-9]$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "origin": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https://[^/?#@\\\\\\s]+$"
+        },
+        "template": {
+          "enum": [
+            "read",
+            "notes"
+          ]
+        },
+        "files": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "pattern": "^([A-Za-z0-9_-][A-Za-z0-9_+.-]*/)*[.]?[A-Za-z0-9_-][A-Za-z0-9_+.-]*$"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            },
+            "required": [
+              "path",
+              "bytes",
+              "sha256"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "kind",
+        "sdkVersion",
+        "appId",
+        "name",
+        "origin",
+        "template",
+        "mode",
+        "files",
+        "digest",
+        "next"
+      ],
+      "oneOf": [
+        {
+          "properties": {
+            "mode": {
+              "enum": [
+                "registry",
+                "local"
+              ]
+            },
+            "next": {
+              "const": [
+                [
+                  "npm",
+                  "install",
+                  "--ignore-scripts",
+                  "--no-audit",
+                  "--no-fund"
+                ],
+                [
+                  "npm",
+                  "test"
+                ]
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "mode": {
+              "enum": [
+                "offline"
+              ]
+            },
+            "next": {
+              "const": [
+                [
+                  "npm",
+                  "install",
+                  "--offline",
+                  "--ignore-scripts",
+                  "--no-audit",
+                  "--no-fund"
+                ],
+                [
+                  "npm",
+                  "test"
+                ]
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "mode": {
+              "enum": [
+                "portable"
+              ]
+            },
+            "next": {
+              "const": [
+                [
+                  "npm",
+                  "ci",
+                  "--offline",
+                  "--ignore-scripts",
+                  "--no-audit",
+                  "--no-fund"
+                ],
+                [
+                  "npm",
+                  "test"
+                ]
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "unevaluatedProperties": false
+}

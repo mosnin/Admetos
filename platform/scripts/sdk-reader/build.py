@@ -24,6 +24,7 @@ GROUPS = [
     ("Guide", [
         ("overview", "Overview", "README.md"), ("first-read", "Start with one read", "first-read.md"),
         ("adoption", "Review an existing server", "adoption.md"),
+        ("project", "Create a project", "project.md"),
         ("quickstart", "Build an application", "quickstart.md"),
         ("web", "Sign in on the web", "web.md"),
         ("local", "Try a local agent", "local.md"), ("revisions", "MCP revisions", "mcp.md"),
@@ -109,7 +110,7 @@ def chapter(key, path, assets):
         first["class"] = "intro"
         cta = soup.find("p", class_="intro").find_next_sibling("p")
         cta.insert_after(html('<p class="actions screen"><a class="primary" data-squircle href="#first-read">Add one read tool</a>'
-                              '<a href="#quickstart">Build an application</a>'
+                              '<a href="#project">Create a project</a>'
                               '<a href="#lab">Explore placement →</a></p>'))
         cta["class"] = "print"
         table = soup.table.extract()
@@ -128,6 +129,8 @@ def chapter(key, path, assets):
     if key == "first-read":
         section = soup.find("h2", string="When access or the row changes")
         section.find_next_sibling("p").insert_after(html(read(HERE / "first-read.html")))
+    if key == "project":
+        soup.find("h2", string="Choose the first tool").insert_before(html(read(HERE / "project.html")))
     if key == "residents":
         intro = soup.find("h2", string="When another host recovers the turn").find_next_sibling("p")
         intro.insert_after(html(read(HERE / "residents.html")))
@@ -267,13 +270,13 @@ def render(consumer):
     styles = styles.replace("@@ARCHITECTURE@@", heading[1])
     styles = styles.replace("FONT_DATA", encoded((ASSETS / "assets/fonts/inter-latin-opsz.woff2").read_bytes()))
     lib["api"].update(python_reference(json.loads(assets["python-api.json"]), lib["version"]))
-    data = json.dumps({"api": lib["api"], "assets": assets}, ensure_ascii=True, separators=(",", ":"))
+    data = json.dumps({"api": lib["api"], "project": lib["project"], "assets": assets}, ensure_ascii=True, separators=(",", ":"))
     # The only executable code is local and covered by an exact CSP hash.
     code = "\n".join([read(ASSETS / "assets/squircles.js"), lib["bundle"], read(HERE / "history.js"),
                      read(HERE / "ranges.js"), read(HERE / "contraction.js"),
                      read(HERE / "portability.js"), read(HERE / "web.js"), read(HERE / "metrics.js"),
                      read(HERE / "directory.js"), read(HERE / "first-read.js"), read(HERE / "adoption.js"), read(HERE / "demand.js"), read(HERE / "interruptions.js"),
-                     read(HERE / "residents.js"), read(HERE / "reader.js")])
+                     read(HERE / "residents.js"), read(HERE / "project.js"), read(HERE / "reader.js")])
     if re.search("</script", code, re.I):
         raise ValueError("Unexpected script end")
     markup = read(HERE / "reader.html")
