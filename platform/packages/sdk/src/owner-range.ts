@@ -67,9 +67,17 @@ export function writerIndex(root: OwnerBinding, changes: readonly WriterSplit[] 
     stack.push(change.right, change.left);
   }
   if (pending.size) throw new TypeError("Unattached writer decisions");
+  return indexed(anchor, leaves);
+}
+
+export function startOf(leaf: WriterBinding): RangeBoundary {
+  return (leaf.ownerVersion === 2 && leaf.lower) || { home: limits(leaf.appId, leaf.prefix).start };
+}
+
+/** Internal. The caller proves lineage, coverage and order before constructing a lookup. */
+export function indexed(anchor: OwnerBinding, leaves: WriterBinding[]): WriterIndex {
   const { appId, prefix } = anchor;
-  const boundaries = leaves.slice(1).map((leaf) =>
-    (leaf.ownerVersion === 2 && leaf.lower) || { home: limits(appId, leaf.prefix).start });
+  const boundaries = leaves.slice(1).map(startOf);
   const directory = rangeDirectory({ rangeVersion: 1, appId, prefix, boundaries });
   return Object.freeze<WriterIndex>({
     leaves: Object.freeze(leaves), partition: directory.partition,
