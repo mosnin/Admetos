@@ -1,4 +1,4 @@
-import { ObjectUrn, OperationKey, RecordReceipt } from "@admetos/contracts";
+import { ObjectUrn, OperationKey, PreparedOperationKey, RecordReceipt } from "@admetos/contracts";
 import { defineApp, z } from "@admetos/sdk/app";
 import { ACCESS_EVENTS } from "@admetos/sdk/lifecycle";
 
@@ -29,10 +29,10 @@ export const notes = defineApp({
   },
   tools: {
     get: {
-      description: "Read one note. Version zero means the note has never been written.",
+      description: "Read one note. Version zero means never written. Set prepare to get a unique key for this version.",
       scopes: ["context:read"], agents: true, policy: { effect: "read", target },
-      input: z.strictObject({ urn: ObjectUrn }),
-      output: z.strictObject({ version, value: Note.nullable() }),
+      input: z.strictObject({ urn: ObjectUrn, prepare: z.boolean().optional() }),
+      output: z.strictObject({ version, value: Note.nullable(), operationKey: PreparedOperationKey.optional() }),
     },
     save: {
       description: "Save a note at the version you read. Use a new requestId for each new intent.",

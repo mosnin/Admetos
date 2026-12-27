@@ -1,0 +1,118 @@
+// Offline teaching example. This fixture exercises an actual SDK agent turn
+// and app, with the workspace gateway replaced by a local test transport.
+import { strict as assert } from "node:assert";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import {
+  MCP_AUDIENCE, UNTRUSTED_INPUT_META, UNTRUSTED_OUTPUT_META, federatedToolName, formatUrn,
+} from "@admetos/contracts";
+import { mockIssuer, TEST_AGENT, TEST_ORG } from "@admetos/conformance";
+import { appAudience } from "@admetos/sdk/auth";
+import { connectGateway } from "@admetos/sdk/gateway";
+import { memoryStore, sqliteStore } from "@admetos/sdk/storage";
+import { openNoteTurn } from "./dist/agent.js";
+import { recoverNote } from "./dist/client.js";
+import { notes } from "./dist/contract.js";
+import { createService, registry } from "./dist/server.js";
+
+const orgId = TEST_ORG.id, agentId = TEST_AGENT.id, appId = notes.manifest.id;
+const issuer = await mockIssuer();
+const token = (audience) => issuer.agentToken({ audience, scope: "context:read context:write" });
+const gatewayToken = await token(MCP_AUDIENCE), appToken = await token(appAudience(appId));
+const server = memoryStore();
+server.transaction((tx) => {
+  registry.install(tx, { orgId, accountsId: "ins_demo", scopes: notes.manifest.auth.scopes, expectedRevision: 0 });
+  registry.admitAgent(tx, orgId, agentId);
+});
+const urn = formatUrn(appId, "note", "meeting");
+const endpoint = createService({
+  issuer: issuer.issuer, jwks: issuer.jwks, store: server, lookup: () => null,
+  permit: (_, { principal }) => principal.kind === "agent" && principal.id === agentId && principal.org.id === orgId,
+});
+
+// Model a lost reply after a successful app commit. Only these test tokens
+// and this one record are understood. Production uses the real gateway for
+// policy, approvals, token exchange, provenance and audit.
+const dispatches = [];
+async function localTransport(_url, init) {
+  assert(new Headers(init.headers).get("authorization") === "Bearer " + gatewayToken, "Use the test gateway identity");
+  const rpc = JSON.parse(init.body);
+  if (rpc.method === "notifications/initialized") return new Response(null, { status: 202 });
+  const invoke = rpc.method === "tools/call";
+  if (invoke) {
+    const name = Object.keys(notes.tools).find((n) => federatedToolName(appId, n) === rpc.params.name);
+    assert(name && rpc.params.arguments.urn === urn);
+    rpc.params.name = name;
+    dispatches.push(name);
+    if (name === "save") assert.equal(rpc.params._meta[UNTRUSTED_INPUT_META].tool, "get");
+  } else assert.equal(rpc.method, "initialize");
+  const response = await endpoint.fetch(new Request(notes.manifest.mcp.url, {
+    method: "POST", headers: { authorization: "Bearer " + appToken, "content-type": "application/json" },
+    body: JSON.stringify(rpc),
+  }));
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert(body.result && !body.result.isError);
+  if (invoke && rpc.params.name === "save") return new Response(null, { status: 502 });
+  if (invoke) {
+    const meta = body.result._meta ??= {};
+    meta[UNTRUSTED_OUTPUT_META] = { app: appId, tool: rpc.params.name, since: new Date().toISOString() };
+  }
+  return Response.json(body);
+}
+
+const transport = { slug: TEST_ORG.slug, token: () => gatewayToken, fetch: localTransport };
+const dir = mkdtempSync(join(tmpdir(), "note-turn-"));
+const path = join(dir, "caller.sqlite");
+let caller = new DatabaseSync(path);
+try {
+  const client = await connectGateway({ ...transport, mode: "all" });
+  // The trusted application obtains the key before accepting a proposal.
+  const view = await client.call(notes, "get", { urn, prepare: true });
+  assert.equal(view.kind, "result");
+  assert(view.untrusted && view.value.operationKey);
+  const version = view.value.version, requestId = view.value.operationKey;
+  const edit = { urn, version, requestId, value: { text: "Review the release checklist on Friday." } };
+  const intent = { expectedVersion: version, idempotencyKey: requestId };
+  const host = {
+    ...transport, orgId, agentId, issuer: issuer.issuer, jwks: issuer.jwks, durationMs: 30_000,
+    untrusted: view.untrusted, store: sqliteStore(caller),
+  };
+  const rejected = await openNoteTurn(host, edit);
+  await assert.rejects(rejected.read("get", { urn, prepare: true }), { code: "forbidden" });
+  const changed = await openNoteTurn(host, edit);
+  await assert.rejects(changed.submit("save", { ...edit, value: { text: "Unreviewed change" } }, intent),
+    { code: "forbidden" });
+  assert.deepEqual(dispatches, ["get"]);
+  console.log("1. The host blocked a new key and an unreviewed edit before dispatch.");
+
+  const turn = await openNoteTurn(host, edit);
+  const read = await turn.read("get", { urn });
+  assert(read.kind === "result" && read.value.version === version && read.untrusted);
+  const result = await turn.submit("save", edit, intent);
+  assert.equal(result.kind, "attempted");
+  assert.equal(result.outcome.kind, "indeterminate");
+  assert.equal(turn.status().phase, "closed");
+  console.log("2. The agent submitted one reviewed edit. The test gateway lost the reply.");
+
+  caller.close();
+  caller = undefined;
+  caller = new DatabaseSync(path);
+  const store = sqliteStore(caller);
+  const scope = { orgId, principal: { kind: "agent", id: agentId }, store };
+  const observed = await recoverNote(client, scope, urn, requestId);
+  assert.equal(observed.evidence?.kind, "match");
+  assert.equal(observed.evidence.receipt.version, 1);
+  console.log("3. After a restart the caller matched its original intent to the receipt for version 1.");
+
+  // A second host consulting the same intent log cannot post another save.
+  const second = await openNoteTurn({ ...host, store }, edit);
+  assert.equal((await second.submit("save", edit, intent)).kind, "observe");
+  assert.deepEqual(dispatches, ["get", "get", "save", "receipt"]);
+  console.log("4. A second host observed the existing attempt. Only one save request was sent.");
+} finally {
+  caller?.close();
+  rmSync(dir, { recursive: true, force: true });
+}

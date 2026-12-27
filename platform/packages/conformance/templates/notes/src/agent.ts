@@ -16,7 +16,7 @@ export function openNoteTurn(host: Host, authorized: Edit) {
     ...host, allow: ["get", "save"], maxCalls: 2,
     permit({ action, input, expected, operation }) {
       if (action.target !== urn) return false;
-      if (action.tool === "get") return true;
+      if (action.tool === "get") return notes.tools.get.input.parse(input).prepare !== true;
       const proposed = notes.tools.save.input.parse(input);
       return action.tool === "save" && operation === requestId && proposed.requestId === requestId &&
         expected?.version === version + 1 && proposed.version === version && proposed.value.text === text;

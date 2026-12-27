@@ -19,6 +19,8 @@ export function enrollMember(tx: Transaction, entry: Enrollment, displayName?: s
 
 export interface Host extends VerifierOptions {
   store: AtomicStore;
+  /** Optional. Only prepared saves become eligible for explicit receipt cleanup. */
+  retainPreparedForMs?: number;
   /** Used to replay delivery scenarios in the offline suite. Leave unset in a running service. */
   now?: () => number;
   /** Lookup by tenant and event type. Keep subscription secrets on the server. */
@@ -27,7 +29,7 @@ export interface Host extends VerifierOptions {
   permit(tx: StoreReader, request: AccessRequest): boolean;
 }
 
-export function createService({ store, now, lookup, permit, ...auth }: Host) {
+export function createService({ store, now, lookup, permit, retainPreparedForMs, ...auth }: Host) {
   const access = (tx: StoreReader, request: AccessRequest) => {
     const grant = registry.authorize(tx, request);
     return grant && permit(tx, request) === true ? grant : null;
@@ -45,15 +47,15 @@ export function createService({ store, now, lookup, permit, ...auth }: Host) {
   });
   const db = records({
     app: notes, kind: "note", schema: Note, schemaVersion: 1,
-    store, now, current: access, event: "changed",
+    store, now, current: access, event: "changed", retainPreparedForMs,
   });
   const service = serveApp(notes, {
     ...auth,
     authorize: (request) => store.transaction((tx) => access(tx, request)),
     handlers: {
-      get(ctx) {
-        const { version, value, etag } = db.read(ctx);
-        return withEtag({ version, value }, etag);
+      async get(ctx, input) {
+        const { etag, ...snapshot } = input.prepare ? await db.prepare(ctx) : db.read(ctx);
+        return withEtag(snapshot, etag);
       },
       save(ctx, input) {
         return db.change(ctx, input.version, input.value);
