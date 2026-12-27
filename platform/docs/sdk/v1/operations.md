@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Geometry](geometry.md) · [Version policy](versions.md)
 
-**Decision for v1.17** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
+**Decision for v1.18** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
 
 ## Minimum deployment
 
@@ -105,6 +105,28 @@ For a webhook migration, use the same event identity and local inbox on both pat
 2. Use the updated worker with its matching contracts package. Compare [queue outcomes](webhooks.md) for a permitted app, restricted type, revoked grant, paused endpoint and removal notice. Confirm both the active and final query plans. Watch selection reads, number of matching endpoints, directory calls, queue delay, retries and dead letters separately.
 3. For a missing required index, the first statement fails and the worker retries once with a statement that leaves index choice to SQLite. Other database errors still reach ordinary retry handling. Install both indexes before rollout to avoid the extra attempts. A persisted unknown event shape uses the original forward comparison.
 4. If the behavior changes, roll the worker back first. The previous worker can read the same tables with both indexes present. Keep the rows, grants, hold queues, disabled history and migration ledger intact. Retire either index only after reviewing all readers. Avoid using a benchmark result as a production threshold.
+
+### Upgrade webhook admission
+
+Events `0019_delivery_claim.sql` adds three nullable columns, one index and three triggers. Roll forward on a restored copy first. The script in [verification](verification.md) migrates an active delivery, one waiting behind it and a probe already in the queue.
+
+1. **Measure the copy.** Check the database size, spare pages, time to build `held_delivery_order` and write costs under the previous Worker. For 1,024 empty destinations local D1 reported 6,144 writes before the migration, 10,240 during this interval and 5,131 under the new code. Keep this interval short. Stop if the migration, additional storage or write amplification exceeds the cell's budget.
+2. **Plan a single writer generation.** Include queue consumers, dead-letter consumers, delivery management routes and cron. Pause intake to those handlers and let old invocations finish. Keep durable queue messages. Preserve event outboxes, retry schedules, signing keys and dead letters. Set a restore point. An earlier release ignores private claims and cannot safely settle new work.
+3. **Apply 0019 after 0018.** Check `held_deliveries.delivery_claim`, `subscriptions.probe_claim`, `subscriptions.delivery_waiting`, `held_delivery_order` and the `delivery_waiting_enter`, `_leave` and `_move` triggers. A null waiting count means the worker must count actual rows until the next waiting transition. Do not assign zero to unknown counts. Do not use replace-on-conflict for these queue rows.
+4. **Activate and sample.** Enable one generation of the new handlers. Rehearse a valid subscription with no backlog, a paused subscription, an unmarked retry and an expired dispatch. Check that a successful probe actually resumes its subscription. D1 can count a trigger's write in `meta.changes`. Check for drift with a bounded sample of subscription ids. Run this query with one trusted workspace and subscription at a time.
+
+```sql
+SELECT s.delivery_waiting AS measured,
+       count(h.seq) FILTER (WHERE h.inflight_at IS NULL) AS waiting,
+       count(h.inflight_at) AS active
+FROM subscriptions s LEFT JOIN held_deliveries h
+  ON h.orgid = s.orgid AND h.subscription_id = s.id
+WHERE s.orgid = ?1 AND s.id = ?2
+GROUP BY s.orgid, s.id
+```
+
+5. **Watch the slow path.** A non-null count must match. If it differs, fence the affected writers, inspect the trigger definitions and queue, then invalidate the cached count with `NULL` after correcting the cause. Monitor the age of the oldest waiting entry, dead letters, unconfirmed sends, retries, grant-directory errors, binding limits and the cost of the scheduled sweep. A slot becomes stale after an hour. A sweep can release at most 100 subscriptions per tick and examine up to 500 expiry victims. Finding them can scan additional rows. The local tests establish no maximum sustainable arrival rate.
+6. **Roll back under a fence.** Stop new sends, finish or account for every new claim and outstanding probe, and reconcile retries and audit rows. Keep the added schema for older code. Do not rely on an old handler to honor a new generation marker. Restore new code before resuming normal service if the earlier replay, overflow or stale-completion behavior would be unsafe. A database restore also needs a plan for every later write and any webhook that has already reached an app.
 
 ### Publish a reviewed tool policy
 
@@ -327,3 +349,15 @@ When a rollout mixes layouts, run a [two-pool placement](gate-pair.md) before st
 ### Evidence needed to grow
 
 A provider pilot should measure at least three workload shapes, including concentrated tenant and hot-record cases. Model user demand, passive reads, active agents, token exchange, approval waits, publication and subscriber amplification separately. Record p50, p95, p99, errors, queue age and cost by stage. Exercise a delayed authority, missing directory, rolling restart, lost region, clock skew, slow consumer, full disk and restored owner in a controlled test environment. Compare with the handwritten budgets in [Geometry](geometry.md). Define sustainable limits, incident ownership and a rollback trigger before increasing accepted load.
+
+For a webhook cell, keep the same input window while changing how the work is distributed. A stored profile, an event, a reserved delivery and a successful HTTP acknowledgement count different things. Measure all four separately.
+
+| Exercise | Compare | Stop increasing load when |
+|---|---|---|
+| One small workspace | A single endpoint and the complete path through its first signed commit | Verification, the first commit or receipt recovery fails |
+| Many independent workspaces | Equal arrivals with staggered and synchronized bursts | The hottest cell or a shared grant, publication or delivery dependency misses its budget |
+| One popular filter | Matched destinations, installation lookups, bytes sent, queued attempts and actual receiver commits | Queue age grows through the recovery window or a worker approaches a service limit |
+| One stalled receiver | Unaffected workspaces, oldest held event, replay and expiry under sustained arrivals | A neighbor misses its target or the queue loses its ordered work and failure accounting |
+| A claim outlives a worker | Crash before and after queue acceptance and before and after the receiver commit | Two local effects appear for one id, or the current claim disappears without a terminal result |
+
+Record the cell layout and service versions with each result. A split can reduce contention between independent records. It cannot divide one ordered record or increase an unrelated shared service's budget. Use the limiting dependency to decide the next experiment.

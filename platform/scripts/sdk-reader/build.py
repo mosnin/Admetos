@@ -137,6 +137,8 @@ def chapter(key, path, assets):
     if key == "webhooks":
         section = soup.find("h2", string="What happened in a local worker")
         section.find_next_sibling("p").insert_after(html(read(HERE / "webhooks.html")))
+        queue = soup.find("h3", string="How much work does a send require?")
+        queue.find_next_sibling("p").insert_after(html(read(HERE / "slots.html")))
     if key == "project":
         soup.find("h2", string="Choose the first tool").insert_before(html(read(HERE / "project.html")))
     if key == "residents":

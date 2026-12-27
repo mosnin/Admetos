@@ -239,16 +239,16 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  .pair-row .track i{background:Highlight}
  .pair-row .track b{background:CanvasText}
 }
-#hook-review .stats{grid-template-columns:repeat(4,minmax(0,1fr));margin:1.25rem 0 .75rem}
-#hook-review .lab-result{font-size:.9375rem;margin-bottom:.5rem}
-#hook-bars .bar-value,#hook-review dd{font-variant-numeric:tabular-nums}
-#hook-bars .bar-row{grid-template-columns:7.25rem minmax(0,1fr) 4.625rem}
-#hook-bars .bar-row+ .bar-row:not(:last-child) i{background:var(--edge)}
+:is(#hook-review,#slot-review) .stats{grid-template-columns:repeat(4,minmax(0,1fr));margin:1.25rem 0 .75rem}
+:is(#hook-review,#slot-review) .lab-result{font-size:.9375rem;margin-bottom:.5rem}
+:is(#hook-bars,#slot-bars) .bar-value,:is(#hook-review,#slot-review) dd{font-variant-numeric:tabular-nums}
+:is(#hook-bars,#slot-bars) .bar-row{grid-template-columns:7.25rem minmax(0,1fr) 4.625rem}
+:is(#hook-bars,#slot-bars) .bar-row+ .bar-row:not(:last-child) i{background:var(--edge)}
 @media(max-width:54rem){
- #hook-review .demand-inputs{grid-template-columns:minmax(0,1fr)}
- #hook-review .stats{grid-template-columns:1fr 1fr}
- #hook-bars .bar-row{grid-template-columns:1fr auto;gap:.25rem .5rem}
- #hook-bars .track{grid-column:1/-1;grid-row:2}
+ :is(#hook-review,#slot-review) .demand-inputs{grid-template-columns:minmax(0,1fr)}
+ :is(#hook-review,#slot-review) .stats{grid-template-columns:1fr 1fr}
+ :is(#hook-bars,#slot-bars) .bar-row{grid-template-columns:1fr auto;gap:.25rem .5rem}
+ :is(#hook-bars,#slot-bars) .track{grid-column:1/-1;grid-row:2}
 }
 #project-maker .fields{grid-template-columns:1fr 1fr;margin:0}
 #project-meaning{font-size:.875rem;margin:1rem 0;overflow-wrap:anywhere}
@@ -541,6 +541,7 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  #decision p{margin:5pt 0}
  #decision li{margin:5pt 0}
  #range-checks{line-height:1.47}
+ #operations--capacity-before-and-during-a-loss{break-before:page}
  #webhooks{line-height:1.37}
  #webhooks p,#webhooks li{margin-top:5pt;margin-bottom:5pt}
  #webhooks h2{margin:12pt 0 6pt}

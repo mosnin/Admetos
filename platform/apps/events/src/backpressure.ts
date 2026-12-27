@@ -1,4 +1,5 @@
 import type { QueueMessage } from "./app.js";
+import { deliveryClaim, type DeliveryTarget } from "./delivery-claim.js";
 import { announce, SUBSCRIPTION_RESUMED_TYPE } from "./failures.js";
 import { createLogger, errorFields } from "@admetos/sdk/trace";
 import { DEFAULT_INFLIGHT_LIMIT } from "./limits.js";
@@ -51,125 +52,294 @@ export function pauseMs(pauses: number): number {
 /** The same rule in SQL, over the column `pause_count` as it is before the pause is counted. */
 export const PAUSE_UNTIL_SQL = `? + min(${PAUSE_BASE_MS} << min(pause_count, 10), ${PAUSE_MAX_MS})`;
 
-type Target = { orgid: string; eventId: string; subscriptionId: string };
+type Target = DeliveryTarget;
 
-/**
- * Admit a delivery to the subscription's queue to wait for a slot or for the
- * pause to end, or shed it to a dead letter when the backlog is full. A
- * delivery already in flight that meets a pause goes back to waiting in its
- * place, so the backlog keeps its order. Admitting one already queued changes
- * nothing.
- */
-export async function hold(db: D1Database, t: Target, now: number): Promise<"held" | "shed"> {
-  const back = await db
-    .prepare("UPDATE held_deliveries SET inflight_at = NULL WHERE orgid = ? AND subscription_id = ? AND event_id = ? AND inflight_at IS NOT NULL")
-    .bind(t.orgid, t.subscriptionId, t.eventId)
-    .run();
-  if (back.meta.changes) return "held";
-  const n = await db
-    .prepare("SELECT count(*) AS n FROM held_deliveries WHERE orgid = ? AND subscription_id = ? AND inflight_at IS NULL")
-    .bind(t.orgid, t.subscriptionId)
-    .first<{ n: number }>();
-  if ((n?.n ?? 0) >= MAX_HELD) {
-    const queued = await db
-      .prepare("SELECT 1 AS x FROM held_deliveries WHERE orgid = ? AND subscription_id = ? AND event_id = ?")
-      .bind(t.orgid, t.subscriptionId, t.eventId)
-      .first();
-    if (queued) return "held";
-    await shed(db, [t], "shed: the subscription's backlog is full", now);
-    return "shed";
-  }
-  await db
-    .prepare("INSERT INTO held_deliveries (orgid, subscription_id, event_id, held_at) VALUES (?, ?, ?, ?) ON CONFLICT (orgid, subscription_id, event_id) DO NOTHING")
-    .bind(t.orgid, t.subscriptionId, t.eventId, now)
-    .run();
-  return "held";
+// Only a delivery that met a pause returns its current claim. An arriving
+// fan-out, even for that exact event, must never free a slot.
+export async function hold(db: D1Database, t: Target): Promise<void> {
+  await db.prepare(
+    `UPDATE held_deliveries SET inflight_at = NULL, delivery_claim = NULL
+     WHERE orgid = ? AND subscription_id = ? AND event_id = ?
+       AND inflight_at IS NOT NULL AND delivery_claim IS ?`,
+  ).bind(t.orgid, t.subscriptionId, t.eventId, t.claim ?? null).run();
+}
+
+export async function finish(db: D1Database, t: Target): Promise<boolean> {
+  // D1 includes trigger writes in changes. The predicate identifies one row.
+  return (await deliveryClaim(t).remove(db).run()).meta.changes > 0;
+}
+
+// D1 allows 100 parameters per statement. Offer one workspace at a time,
+// reserving two parameters for its id and the observation time.
+const PAGE = 49;
+const QUEUE_BATCH = 100;
+
+// Before the first waiting transition on a migrated subscription the
+// counter is NULL. Count its actual queue until the migration's triggers
+// have measured it. Bind ?1 to the workspace. Only internal SQL names or
+// a bound subscription id in ?2 may be used here.
+export function waiting(sub: "s.sub" | "i.sub" | "?2") {
+  return `coalesce(
+    (SELECT delivery_waiting FROM subscriptions WHERE orgid = ?1 AND id = ${sub}),
+    (SELECT count(*) FROM held_deliveries WHERE orgid = ?1 AND subscription_id = ${sub} AND inflight_at IS NULL)
+  )`;
 }
 
 /**
- * Send a flowing subscription's oldest waiting deliveries, as many as its
- * cap has room for (and at most `max`). One statement claims them, checking
- * the subscription is flowing and counting its slots, so two pumps racing
- * never send one delivery twice or pass the cap. When the queue send fails the
- * claim is given back and the error thrown. Returns how many were sent.
+ * Both statements execute in a single D1 batch transaction. Preserve every
+ * existing row, including outstanding sends. Rank genuinely new requests in
+ * arrival order inside each subscription. Record the overflow before another
+ * admission or a delivery completion can change which rows are present.
  */
-export async function pump(
-  db: D1Database,
-  queue: Queue<QueueMessage>,
-  orgid: string,
-  subscriptionId: string,
-  cap: number,
-  now: number,
-  max: number = cap,
-): Promise<number> {
-  const { results } = await db
-    .prepare(
-      `UPDATE held_deliveries SET inflight_at = ?1
-       WHERE seq IN (
-         SELECT seq FROM held_deliveries
-         WHERE orgid = ?2 AND subscription_id = ?3 AND inflight_at IS NULL
-           AND EXISTS (SELECT 1 FROM subscriptions WHERE id = ?3 AND orgid = ?2 AND disabled_at IS NULL AND paused_until IS NULL)
-         ORDER BY seq
-         LIMIT max(0, min(?4, ?5 - (SELECT count(*) FROM held_deliveries WHERE orgid = ?2 AND subscription_id = ?3 AND inflight_at IS NOT NULL))))
-       RETURNING seq, event_id AS eventId`,
+async function offer(db: D1Database, orgid: string, targets: readonly Target[], now: number) {
+  const values = targets.map((_, i) => `(${i}, ?${3 + 2 * i}, ?${4 + 2 * i})`);
+  const params = [orgid, now, ...targets.flatMap(t => [t.subscriptionId, t.eventId])];
+  const input = `WITH incoming(pos, sub, event) AS (VALUES ${values.join(", ")})`;
+  const missing = `NOT EXISTS (
+    SELECT 1 FROM held_deliveries h
+    WHERE h.orgid = ?1 AND h.subscription_id = i.sub AND h.event_id = i.event
+  )`;
+  // A broadcast offers at most one new row to each destination. There
+  // is no need to rank requests within a subscription in that case.
+  const separate = new Set(targets.map(t => t.subscriptionId)).size === targets.length;
+  const single = `${input}
+     INSERT INTO held_deliveries (orgid, subscription_id, event_id, held_at)
+     SELECT ?1, i.sub, i.event, ?2 FROM incoming i
+     WHERE ${missing} AND ${waiting("i.sub")} < ${MAX_HELD}`;
+  const insert = db.prepare(separate ? single :
+    `${input},
+     space AS MATERIALIZED (
+       SELECT s.sub, ${MAX_HELD} - ${waiting("s.sub")} AS room FROM (SELECT DISTINCT sub FROM incoming) s
+     ),
+     ordered AS (
+       SELECT i.*, row_number() OVER (PARTITION BY sub ORDER BY pos) AS n
+       FROM incoming i WHERE ${missing}
+     )
+     INSERT INTO held_deliveries (orgid, subscription_id, event_id, held_at)
+     SELECT ?1, o.sub, o.event, ?2 FROM ordered o JOIN space s ON s.sub = o.sub
+     WHERE o.n <= s.room ORDER BY o.pos`,
+  ).bind(...params);
+  const overflow = db.prepare(
+    `${input}
+     INSERT INTO dead_letters (orgid, subscription_id, event_id, attempts, status, error, failed_at)
+     SELECT ?1, i.sub, i.event, 0, NULL, 'shed: the subscription''s backlog is full', ?2
+     FROM incoming i WHERE ${missing} ORDER BY i.pos
+     ON CONFLICT (orgid, subscription_id, event_id) DO UPDATE
+     SET error = excluded.error, failed_at = excluded.failed_at, redelivered_at = NULL`,
+  ).bind(...params);
+  const result = await db.batch([insert, overflow]);
+  return result[1]!.meta.changes;
+}
+
+// The recursive step follows each eligible subscription's own queue in
+// sequence order. Stop independently at its remaining room, then cap the
+// combined result at one transport batch. The two SELECT terms are within
+// D1's limit of five even when many subscriptions match.
+function available(n: number) {
+  // The completion path normally examines a single subscription.
+  if (n === 1) return `SELECT seq FROM held_deliveries
+    WHERE orgid = ?1 AND subscription_id = ?6 AND inflight_at IS NULL
+    ORDER BY seq
+    LIMIT CASE WHEN EXISTS (SELECT 1 FROM subscriptions WHERE id = ?6 AND orgid = ?1
+                            AND disabled_at IS NULL AND paused_until IS NULL)
+      THEN max(0, min(?5, ?4 - (
+        SELECT count(*) FROM held_deliveries
+        WHERE orgid = ?1 AND subscription_id = ?6 AND inflight_at IS NOT NULL
+      ))) ELSE 0 END`;
+  const ids = Array.from({ length: n }, (_, i) => `(?${6 + i})`).join(",");
+  return `WITH RECURSIVE
+    subscriptions_in_page(id) AS (VALUES ${ids}),
+    picks(sub, seq, room) AS (
+      SELECT t.id, (
+        SELECT seq FROM held_deliveries WHERE orgid = ?1 AND subscription_id = t.id
+          AND inflight_at IS NULL ORDER BY seq LIMIT 1
+      ), min(?5, ?4 - (
+        SELECT count(*) FROM held_deliveries WHERE orgid = ?1 AND subscription_id = t.id
+          AND inflight_at IS NOT NULL
+      ))
+      FROM subscriptions_in_page t
+      WHERE EXISTS (SELECT 1 FROM subscriptions WHERE id = t.id AND orgid = ?1
+                    AND disabled_at IS NULL AND paused_until IS NULL)
+      UNION ALL
+      SELECT p.sub, (
+        SELECT seq FROM held_deliveries WHERE orgid = ?1 AND subscription_id = p.sub
+          AND inflight_at IS NULL AND seq > p.seq ORDER BY seq LIMIT 1
+      ), p.room - 1 FROM picks p WHERE p.seq IS NOT NULL AND p.room > 1
     )
-    .bind(now, orgid, subscriptionId, max, cap)
-    .all<{ seq: number; eventId: string }>();
+    SELECT seq FROM picks WHERE room > 0 AND seq IS NOT NULL LIMIT ${QUEUE_BATCH}`;
+}
+
+type Claimed = { seq: string; eventId: string; subscriptionId: string };
+type Claims = { orgid: string; claim: string; rows: Claimed[] };
+
+const returning = "RETURNING CAST(seq AS TEXT) AS seq, event_id AS eventId, subscription_id AS subscriptionId";
+
+/**
+ * Each named subscription occurs once and has a positive cap. An empty
+ * queue on a flowing subscription can take this first delivery directly.
+ * Testing and claiming are the same write. Others use the normal backlog.
+ */
+async function firstDelivery(db: D1Database, orgid: string, eventId: string, ids: readonly string[], now: number): Promise<Claims> {
+  const claim = crypto.randomUUID();
+  const values = ids.map((_, i) => `(?${5 + i})`).join(",");
+  const { results } = await db.prepare(
+    `WITH incoming(id) AS (VALUES ${values})
+     INSERT INTO held_deliveries (orgid, subscription_id, event_id, held_at, inflight_at, delivery_claim)
+     SELECT ?1, t.id, ?2, ?3, ?3, ?4 FROM incoming t
+     WHERE NOT EXISTS (SELECT 1 FROM held_deliveries WHERE orgid = ?1 AND subscription_id = t.id)
+       AND EXISTS (SELECT 1 FROM subscriptions WHERE id = t.id AND orgid = ?1
+                   AND paused_until IS NULL AND disabled_at IS NULL)
+     ${returning}`,
+  ).bind(orgid, eventId, now, claim, ...ids).all<Claimed>();
+  const rank = new Map(ids.map((id, i) => [id, i]));
+  results.sort((a, b) => rank.get(a.subscriptionId)! - rank.get(b.subscriptionId)!);
+  return { orgid, claim, rows: results };
+}
+
+function publish(queue: Queue<QueueMessage>, { orgid, claim, rows }: Claims) {
+  return queue.sendBatch(rows.map(({ eventId, subscriptionId }) => ({
+    body: { kind: "deliver", orgid, eventId, subscriptionId, claim } satisfies QueueMessage,
+  })));
+}
+
+// The queue may already have accepted a send that returns an error. Never
+// undo a subsequent claim on the same row, even at the same millisecond.
+async function release(db: D1Database, { claim, rows }: Claims) {
+  const statements: D1PreparedStatement[] = [];
+  for (let i = 0; i < rows.length; i += 99) {
+    const ids = rows.slice(i, i + 99).map(r => r.seq);
+    statements.push(db.prepare(
+      `UPDATE held_deliveries SET inflight_at = NULL, delivery_claim = NULL
+       WHERE delivery_claim = ? AND seq IN (${ids.map(() => "?").join(",")})`,
+    ).bind(claim, ...ids));
+  }
+  await db.batch(statements);
+}
+
+/** Claim and publish at most one transport batch. The group contains each subscription once. */
+async function dispatch(
+  db: D1Database, queue: Queue<QueueMessage>, orgid: string,
+  subs: readonly string[], cap: number, now: number, max: number,
+): Promise<number> {
+  const claim = crypto.randomUUID();
+  const choices = available(subs.length);
+  const { results } = await db.prepare(
+    `UPDATE held_deliveries SET inflight_at = ?2, delivery_claim = ?3
+     WHERE seq IN (${choices})
+     ${returning}`,
+  ).bind(orgid, now, claim, cap, max, ...subs).all<Claimed>();
   if (!results.length) return 0;
-  const claimed = [...results].sort((a, b) => a.seq - b.seq);
+  // SQLite does not promise RETURNING order. Preserve the entire positive
+  // SQLite sequence as decimal text even beyond JS safe integers.
+  const rank = new Map(subs.map((id, i) => [id, i]));
+  const ordered = results.sort((a, b) => rank.get(a.subscriptionId)! - rank.get(b.subscriptionId)! ||
+    a.seq.length - b.seq.length || (a.seq < b.seq ? -1 : a.seq > b.seq ? 1 : 0));
+  const batch = { orgid, claim, rows: ordered };
   try {
-    await queue.sendBatch(claimed.map((r) => ({ body: { kind: "deliver", orgid, eventId: r.eventId, subscriptionId } satisfies QueueMessage })));
+    await publish(queue, batch);
   } catch (err) {
-    await db.batch(claimed.map((r) => db.prepare("UPDATE held_deliveries SET inflight_at = NULL WHERE seq = ? AND inflight_at = ?").bind(r.seq, now)));
+    await release(db, batch);
     throw err;
   }
-  return claimed.length;
+  return results.length;
 }
 
-/** A delivery ended (delivered, dead-lettered or dropped): its slot is free. */
-export async function finish(db: D1Database, t: Target): Promise<void> {
-  await db.prepare("DELETE FROM held_deliveries WHERE orgid = ? AND subscription_id = ? AND event_id = ?").bind(t.orgid, t.subscriptionId, t.eventId).run();
+export function pump(
+  db: D1Database, queue: Queue<QueueMessage>, orgid: string, subscriptionId: string,
+  cap: number, now: number, max: number = cap,
+) {
+  return dispatch(db, queue, orgid, [subscriptionId], cap, now, Math.min(max, QUEUE_BATCH));
 }
 
 /**
- * Admit deliveries and send what the caps allow, oldest first per
- * subscription. Fan-out and redelivery both come through here, so nothing
- * reaches a subscription around its cap or its pause.
+ * Fan-out and redelivery both pass through here. Store all offers before
+ * dispatching. A failed group can be retried without giving back any earlier
+ * group's outstanding slots. Remaining unclaimed rows are visible to cron.
  */
-export async function admit(db: D1Database, queue: Queue<QueueMessage>, ts: readonly Target[], capFor: (orgid: string) => number, now: number): Promise<{ sent: number; shed: number }> {
-  let shedCount = 0;
-  for (const t of ts) if ((await hold(db, t, now)) === "shed") shedCount++;
-  let sent = 0;
-  const subs = new Map<string, string>();
-  for (const t of ts) subs.set(t.subscriptionId, t.orgid);
-  for (const [sub, orgid] of subs) sent += await pump(db, queue, orgid, sub, capFor(orgid), now);
-  return { sent, shed: shedCount };
-}
+export async function admit(
+  db: D1Database, queue: Queue<QueueMessage>, ts: readonly Target[],
+  capFor: (orgid: string) => number, now: number,
+): Promise<{ sent: number; shed: number }> {
+  const groups = new Map<string, { rows: Target[]; subscriptions: Map<string, Set<string>> }>();
+  for (const t of ts) {
+    let group = groups.get(t.orgid);
+    if (!group) {
+      group = { rows: [], subscriptions: new Map() };
+      groups.set(t.orgid, group);
+    }
+    let ids = group.subscriptions.get(t.subscriptionId);
+    if (!ids) {
+      ids = new Set();
+      group.subscriptions.set(t.subscriptionId, ids);
+    }
+    if (ids.has(t.eventId)) continue;
+    ids.add(t.eventId);
+    group.rows.push(t);
+  }
+  let shedCount = 0, sent = 0, accepted = 0;
+  const ready: Claims[] = [];
+  const backlog: { orgid: string; cap: number; subs: string[] }[] = [];
+  try {
+    for (const [orgid, { rows, subscriptions }] of groups) {
+      const cap = capFor(orgid);
+      if (!Number.isInteger(cap) || cap < 1 || cap > QUEUE_BATCH) throw new RangeError("Invalid in-flight limit");
+      const eventId = rows[0]!.eventId;
+      let pending = rows;
+      if (rows.every(t => t.eventId === eventId)) {
+        for (let i = 0; i < rows.length; i += 96) {
+          const ids = rows.slice(i, i + 96).map(t => t.subscriptionId);
+          const batch = await firstDelivery(db, orgid, eventId, ids, now);
+          if (!batch.rows.length) continue;
+          ready.push(batch);
+          for (const row of batch.rows) subscriptions.delete(row.subscriptionId);
+        }
+        pending = rows.filter(t => subscriptions.has(t.subscriptionId));
+      }
+      for (let i = 0; i < pending.length; i += PAGE) {
+        shedCount += await offer(db, orgid, pending.slice(i, i + PAGE), now);
+      }
+      if (subscriptions.size) backlog.push({ orgid, cap, subs: [...subscriptions.keys()] });
+    }
+    for (const batch of ready) {
+      await publish(queue, batch);
+      sent += batch.rows.length;
+      accepted++;
+    }
+  } catch (err) {
+    for (const batch of ready.slice(accepted)) await release(db, batch);
+    throw err;
+  }
 
-/** Dead letters for deliveries never attempted (shed): listed and redeliverable like any other; no failure is counted. */
-async function shed(db: D1Database, ts: readonly Target[], error: string, now: number): Promise<void> {
-  if (!ts.length) return;
-  await db.batch(
-    ts.map((t) =>
-      db
-        .prepare(
-          `INSERT INTO dead_letters (orgid, subscription_id, event_id, attempts, status, error, failed_at)
-           VALUES (?, ?, ?, 0, NULL, ?, ?)
-           ON CONFLICT (orgid, subscription_id, event_id) DO UPDATE SET error = excluded.error, failed_at = excluded.failed_at, redelivered_at = NULL`,
-        )
-        .bind(t.orgid, t.subscriptionId, t.eventId, error, now),
-    ),
-  );
+  for (const { orgid, cap, subs } of backlog) {
+    // Five fixed parameters leave 95 subscription ids. Bound the number
+    // of rounds even if other workers are also releasing slots.
+    for (let i = 0; i < subs.length; i += 95) {
+      const page = subs.slice(i, i + 95);
+      for (let remaining = page.length * cap; remaining > 0; remaining -= QUEUE_BATCH) {
+        const size = await dispatch(db, queue, orgid, page, cap, now, cap);
+        sent += size;
+        if (size < QUEUE_BATCH) break;
+      }
+    }
+  }
+  return { sent, shed: shedCount };
 }
 
 /**
  * Resume a paused subscription: its endpoint answered. Announces it once
  * (the conditional update decides) and releases the first batch of its backlog.
  */
-export async function resume(db: D1Database, queue: Queue<QueueMessage>, orgid: string, subscriptionId: string, now: number, cap: number): Promise<boolean> {
+export async function resume(
+  db: D1Database, queue: Queue<QueueMessage>, orgid: string, subscriptionId: string,
+  now: number, cap: number, probe?: { claim?: string },
+): Promise<boolean> {
   const row = await db
-    .prepare("UPDATE subscriptions SET paused_until = NULL, pause_count = 0 WHERE id = ? AND orgid = ? AND paused_until IS NOT NULL RETURNING app")
-    .bind(subscriptionId, orgid)
+    .prepare(
+      `UPDATE subscriptions SET paused_until = NULL, pause_count = 0, probe_claim = ''
+       WHERE id = ? AND orgid = ? AND paused_until IS NOT NULL AND disabled_at IS NULL
+         AND (? = 0 OR probe_claim IS ?) RETURNING app`,
+    )
+    .bind(subscriptionId, orgid, probe ? 1 : 0, probe?.claim ?? null)
     .first<{ app: string }>();
   if (!row) return false;
   const held = await db
@@ -181,17 +351,13 @@ export async function resume(db: D1Database, queue: Queue<QueueMessage>, orgid: 
   return true;
 }
 
-/** The probe was delivered: its held row is settled. */
-export async function settleProbe(db: D1Database, t: Target): Promise<void> {
-  await db.prepare("DELETE FROM held_deliveries WHERE orgid = ? AND subscription_id = ? AND event_id = ?").bind(t.orgid, t.subscriptionId, t.eventId).run();
-}
-
-/** The probe did not get through: pause again, for longer. The held row stays. */
+/** The current probe did not get through. Keep its row and retire its claim. */
 export async function repause(db: D1Database, t: Target, now: number): Promise<void> {
-  await db
-    .prepare(`UPDATE subscriptions SET paused_until = ${PAUSE_UNTIL_SQL}, pause_count = pause_count + 1 WHERE id = ? AND orgid = ? AND paused_until IS NOT NULL`)
-    .bind(now, t.subscriptionId, t.orgid)
-    .run();
+  const claim = deliveryClaim(t);
+  await db.prepare(
+    `UPDATE subscriptions SET paused_until = ${PAUSE_UNTIL_SQL}, pause_count = pause_count + 1, probe_claim = ''
+     WHERE id = ? AND orgid = ? AND ${claim.exists}`,
+  ).bind(now, t.subscriptionId, t.orgid, ...claim.args).run();
 }
 
 /**
@@ -215,29 +381,33 @@ export async function tickBackpressure(
     .all<{ id: string; orgid: string }>();
   for (const s of lapsed) {
     try {
+      const claim = crypto.randomUUID();
       const armed = await db
-        .prepare(`UPDATE subscriptions SET paused_until = ${PAUSE_UNTIL_SQL} WHERE id = ? AND orgid = ? AND paused_until IS NOT NULL AND paused_until <= ?`)
-        .bind(now, s.id, s.orgid, now)
+        .prepare(
+          `UPDATE subscriptions SET paused_until = ${PAUSE_UNTIL_SQL}, probe_claim = ?
+           WHERE id = ? AND orgid = ? AND disabled_at IS NULL AND paused_until IS NOT NULL AND paused_until <= ?`,
+        )
+        .bind(now, claim, s.id, s.orgid, now)
         .run();
       if (!armed.meta.changes) continue;
       const probe = await db
-        .prepare("SELECT seq, event_id AS eventId FROM held_deliveries WHERE orgid = ? AND subscription_id = ? AND inflight_at IS NULL ORDER BY seq LIMIT 1")
+        .prepare("SELECT event_id AS eventId FROM held_deliveries WHERE orgid = ? AND subscription_id = ? AND inflight_at IS NULL ORDER BY seq LIMIT 1")
         .bind(s.orgid, s.id)
-        .first<{ seq: number; eventId: string }>();
+        .first<{ eventId: string }>();
       if (!probe) {
         // Nothing waiting: flow again. The next delivery is the probe in effect; if it fails for good it pauses again at once.
-        await resume(db, queue, s.orgid, s.id, now, capFor(s.orgid));
+        await resume(db, queue, s.orgid, s.id, now, capFor(s.orgid), { claim });
         continue;
       }
       // The held row stays until the probe is delivered, so a failed probe leaves the backlog in order.
-      await queue.send({ kind: "deliver", orgid: s.orgid, eventId: probe.eventId, subscriptionId: s.id, probe: true });
+      await queue.send({ kind: "deliver", orgid: s.orgid, eventId: probe.eventId, subscriptionId: s.id, probe: true, claim });
       probes++;
     } catch (err) {
       log.error("probe not sent", { subscription: s.id, ...errorFields(err) });
     }
   }
   // A slot held past the stale limit lost its message: back to waiting, in its place, to be sent again.
-  await db.prepare("UPDATE held_deliveries SET inflight_at = NULL WHERE inflight_at IS NOT NULL AND inflight_at <= ?").bind(now - INFLIGHT_STALE_MS).run();
+  await db.prepare("UPDATE held_deliveries SET inflight_at = NULL, delivery_claim = NULL WHERE inflight_at IS NOT NULL AND inflight_at <= ?").bind(now - INFLIGHT_STALE_MS).run();
   // Backlogs of flowing subscriptions, a batch each, within each cap.
   const { results: flowing } = await db
     .prepare(
@@ -254,19 +424,31 @@ export async function tickBackpressure(
       log.error("backlog not released", { subscription: s.id, ...errorFields(err) });
     }
   }
-  // Held too long: dead letters. Held for a subscription that was deleted or switched off: nothing is owed.
-  const { results: old } = await db
-    .prepare(
-      `SELECT h.seq, h.orgid, h.subscription_id AS subscriptionId, h.event_id AS eventId, s.id AS sid, s.disabled_at AS disabledAt FROM held_deliveries h
-       LEFT JOIN subscriptions s ON s.id = h.subscription_id AND s.orgid = h.orgid
-       WHERE (h.held_at <= ? AND h.inflight_at IS NULL) OR s.disabled_at IS NOT NULL OR s.id IS NULL ORDER BY h.seq LIMIT ?`,
-    )
-    .bind(now - HELD_MAX_AGE_MS, SHED_BATCH)
-    .all<Target & { seq: number; sid: string | null; disabledAt: number | null }>();
-  const stale = old.filter((r) => r.sid !== null && r.disabledAt === null);
-  await shed(db, stale, "shed: held longer than seven days while the subscription was paused", now);
-  if (old.length) await db.batch(old.map((r) => db.prepare("DELETE FROM held_deliveries WHERE seq = ?").bind(r.seq)));
-  return { probes, released, shed: stale.length };
+  // Keep expiry selection, the dead letter and removal in the same batch.
+  // Only dead_letters changes before the second selection. A worker cannot
+  // acquire a row between the age test and its removal.
+  const expired = `WITH victims AS MATERIALIZED (
+    SELECT h.seq, h.orgid, h.subscription_id, h.event_id,
+           (s.id IS NOT NULL AND s.disabled_at IS NULL) AS owed
+    FROM held_deliveries h LEFT JOIN subscriptions s
+      ON s.id = h.subscription_id AND s.orgid = h.orgid
+    WHERE (h.held_at <= ?1 AND h.inflight_at IS NULL) OR s.disabled_at IS NOT NULL OR s.id IS NULL
+    ORDER BY h.seq LIMIT ?2
+  )`;
+  const cutoff = now - HELD_MAX_AGE_MS;
+  const [aged] = await db.batch([
+    db.prepare(
+      `${expired}
+       INSERT INTO dead_letters (orgid, subscription_id, event_id, attempts, status, error, failed_at)
+       SELECT orgid, subscription_id, event_id, 0, NULL,
+              'shed: held longer than seven days while the subscription was paused', ?3
+       FROM victims WHERE owed ORDER BY seq
+       ON CONFLICT (orgid, subscription_id, event_id) DO UPDATE
+       SET error = excluded.error, failed_at = excluded.failed_at, redelivered_at = NULL`,
+    ).bind(cutoff, SHED_BATCH, now),
+    db.prepare(`${expired} DELETE FROM held_deliveries WHERE seq IN (SELECT seq FROM victims)`).bind(cutoff, SHED_BATCH),
+  ]);
+  return { probes, released, shed: aged!.meta.changes };
 }
 
 export type PushLag = { held: number; oldestHeldAt: number | null; inFlight: number };

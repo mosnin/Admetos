@@ -1,0 +1,102 @@
+{
+  "experiment": 1,
+  "version": "0.9.0",
+  "node": "v22.24.0",
+  "runtime": {
+    "wrangler": "4.171.0",
+    "miniflare": "5.20261201.0-beta",
+    "workerd": "1.20261201.1"
+  },
+  "code": {
+    "app": "164330effdb6ce6dbefb045dfd6a0788fe270bee82152b57c53fc94e1d1c92fb",
+    "queue": "971e1faf34664fc2d462ae2f1dc8769b48dc819b5be4ecf120b8376638b138e7",
+    "backpressure": "f52f56ddf9d23fc3cafb68ad9797c950e67c243bb09782f6f18ead2fecaf3d01",
+    "delivery-claim": "5a7a3af4edc9b995b738dff376b8372669922b304616c1e0be66b1000a443526",
+    "failures": "ca8d75a5c6fe2a76c80e109a185a27415b8c3914918b940982e73057f1f1cbef",
+    "webhook-replay": "57c2716d0446bfc3e9e2473761cbbfabf8304782eef46baba59b792e79ac10a6"
+  },
+  "workspaces": 2,
+  "events": 3,
+  "staleDiscarded": 2,
+  "duplicateOffers": 1,
+  "ambiguousQueueSends": 1,
+  "lostReplies": 1,
+  "restarts": 3,
+  "replies": [
+    204,
+    204,
+    204,
+    403,
+    503,
+    204,
+    204
+  ],
+  "attempts": [
+    null,
+    204,
+    204,
+    403,
+    503,
+    204,
+    204
+  ],
+  "audits": 1,
+  "receipts": 3,
+  "chain": [
+    [
+      "user",
+      "usr_example1"
+    ]
+  ],
+  "actors": [
+    [
+      "org_workspaceA",
+      "user",
+      "usr_example1"
+    ],
+    [
+      "org_workspaceA",
+      "agent",
+      "agt_reviewer1"
+    ],
+    [
+      "org_workspaceB",
+      "user",
+      "usr_example1"
+    ]
+  ],
+  "routes": [
+    [
+      "org_workspaceA",
+      13867102
+    ],
+    [
+      "org_workspaceA",
+      13867102
+    ],
+    [
+      "org_workspaceA",
+      13867102
+    ],
+    [
+      "org_workspaceA",
+      13867102
+    ],
+    [
+      "org_workspaceA",
+      13867102
+    ],
+    [
+      "org_workspaceA",
+      13867102
+    ],
+    [
+      "org_workspaceB",
+      7450756
+    ]
+  ],
+  "committed": [
+    2,
+    1
+  ]
+}

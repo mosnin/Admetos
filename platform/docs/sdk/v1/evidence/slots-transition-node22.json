@@ -1,0 +1,55 @@
+{
+  "experiment": 1,
+  "version": "0.9.0",
+  "node": "v22.24.0",
+  "runtime": {
+    "wrangler": "4.171.0",
+    "miniflare": "5.20261201.0-beta",
+    "workerd": "1.20261201.1"
+  },
+  "code": {
+    "app": "164330effdb6ce6dbefb045dfd6a0788fe270bee82152b57c53fc94e1d1c92fb",
+    "queue": "971e1faf34664fc2d462ae2f1dc8769b48dc819b5be4ecf120b8376638b138e7",
+    "backpressure": "f52f56ddf9d23fc3cafb68ad9797c950e67c243bb09782f6f18ead2fecaf3d01",
+    "delivery-claim": "5a7a3af4edc9b995b738dff376b8372669922b304616c1e0be66b1000a443526",
+    "failures": "ca8d75a5c6fe2a76c80e109a185a27415b8c3914918b940982e73057f1f1cbef",
+    "webhook-replay": "57c2716d0446bfc3e9e2473761cbbfabf8304782eef46baba59b792e79ac10a6"
+  },
+  "baseline": {
+    "app": "c97f0775daa72a36c254b8511751aac37bf3d7e75da95c77299472dc0c9cf073",
+    "backpressure": "56af48e75180add0f03b5ec154139a50f8ef11c2b8cbe4d6ce67790e6a9b4e6d",
+    "failures": "de59a3c762c9d47ef2670c4485ac07e3efbc12741705f0905f1a6375853d0bf4",
+    "queue": "637eac7ee550593c16a048405df33c1e8d8c9aead1e31402f0f800dbefd72fc7"
+  },
+  "restarts": 1,
+  "replies": [
+    204,
+    204,
+    204
+  ],
+  "legacy": 2,
+  "newClaims": 1,
+  "retiredIgnored": 2,
+  "measured": [
+    0,
+    0
+  ],
+  "routes": [
+    [
+      "org_workspaceA",
+      13867102
+    ],
+    [
+      "org_workspaceA",
+      13867102
+    ],
+    [
+      "org_workspaceB",
+      7450756
+    ]
+  ],
+  "committed": [
+    2,
+    1
+  ]
+}

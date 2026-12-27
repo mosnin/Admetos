@@ -46,17 +46,17 @@ export async function compileEvents(source, extra = {}) {
   return bundle.outputFiles[0];
 }
 
-export function eventOptions(script) {
+export function eventOptions(script, serviceBindings) {
   const options = {
-    modules: true, script,
+    modules: true, script, ...(serviceBindings && { serviceBindings }),
     compatibilityDate: "2026-12-01", compatibilityFlags: ["nodejs_compat", "fetch_redirect_error"],
     cf: false, d1Databases: ["DB"], host: "127.0.0.1", port: 0,
   };
   return convertV4MiniflareOptions ? convertV4MiniflareOptions(options) : options;
 }
 
-export function localEvents(script) {
-  return new Miniflare(eventOptions(script));
+export function localEvents(script, serviceBindings) {
+  return new Miniflare(eventOptions(script, serviceBindings));
 }
 
 export async function migrate(db, statements = migrations) {

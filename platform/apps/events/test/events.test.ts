@@ -175,7 +175,7 @@ function harness(
   const inflightLimits = opts.inflightLimits ?? {};
 
   const posts: { url: string; body: string; signature: string | null; traceparent: string | null }[] = [];
-  let respond: (url: string) => Response = () => new Response("ok");
+  let respond: (url: string) => Response | Promise<Response> = () => new Response("ok");
   const fakeFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const headers = new Headers(init?.headers);
     posts.push({ url: String(input), body: String(init?.body), signature: headers.get(WEBHOOK_SIGNATURE_HEADER), traceparent: headers.get("traceparent") });
@@ -223,7 +223,7 @@ function harness(
     drainOutbox: () => drainOutbox(d1, queue, now),
     pruneOutbox: () => pruneOutbox(d1, now()),
     tick: () => tickBackpressure(d1, queue, now(), (org) => inflightLimitFor(inflightLimits, org)),
-    setResponse: (fn: (url: string) => Response) => (respond = fn),
+    setResponse: (fn: (url: string) => Response | Promise<Response>) => (respond = fn),
   };
 }
 
@@ -807,11 +807,12 @@ describe("webhook secrets at rest", () => {
     expect(h.raw.prepare("SELECT count(*) AS n FROM subscriptions").get()).toMatchObject({ n: 1 });
 
     await h.drainOnce(); // fanout needs no key
-    expect((await h.drainOnce()).retried).toHaveLength(1);
+    const { retried } = await h.drainOnce();
+    expect(retried).toHaveLength(1);
     // Legacy plaintext rows fail closed too: a missing key is a misconfiguration, not a downgrade.
     h.raw.prepare("UPDATE subscriptions SET secret = ? WHERE id = ?").run("whsec_legacyplaintext", id);
-    const eventId = (h.raw.prepare("SELECT id FROM events").get() as { id: string }).id;
-    h.sent.push({ body: { kind: "deliver", orgid: ORG_A.id, eventId, subscriptionId: id }, attempts: 2 });
+    // A retry retains its original reservation, just as it does on the service queue.
+    h.sent.push({ body: retried[0]!.body, attempts: 2 });
     expect((await h.drainOnce()).retried).toHaveLength(1);
     expect(h.posts).toEqual([]);
   });
@@ -2258,6 +2259,57 @@ describe("failed deliveries", () => {
     expect(subRow(id)).toMatchObject({ consecutive_failures: 0, failing_since: null });
   });
 
+  it("marks and audits only the replay that actually fits and leaves a full subscription retryable", async () => {
+    const id = await subscribe();
+    const events = await publish(3);
+    h.setResponse(() => new Response("down", {status:410}));
+    await h.drain();
+    const ids = (h.raw.prepare("SELECT seq FROM dead_letters ORDER BY seq").all()).map(r => `dl_${r.seq}`);
+    expect(ids).toHaveLength(3);
+    h.raw.prepare("UPDATE subscriptions SET paused_until=? WHERE id=?").run(h.state.clock+60_000, id);
+    h.raw.prepare(`WITH RECURSIVE old(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM old WHERE i<9999)
+      INSERT INTO held_deliveries(orgid,subscription_id,event_id,held_at)
+      SELECT ?,?,'waiting'||i,? FROM old`).run(ORG_A.id,id,h.state.clock);
+    const auth = await subTok();
+    const replay = () => h.call("POST", `/v1/subscriptions/${id}/redeliver`, auth);
+    expect((await replay()).json.redelivered).toEqual([ids[0]]);
+    expect((await replay()).json.redelivered).toEqual([]);
+    expect((await h.call("POST", `/v1/failed-deliveries/${ids[2]}/redeliver`, auth)).json.redelivered).toEqual([]);
+    expect(h.sent).toHaveLength(0);
+    expect(h.raw.prepare("SELECT event_id AS id FROM held_deliveries ORDER BY seq DESC LIMIT 1").get())
+      .toEqual({id:events[0]!.id});
+    expect(h.raw.prepare("SELECT redelivered_at AS at,status FROM dead_letters ORDER BY seq").all())
+      .toEqual([{at:h.state.clock,status:410},{at:null,status:410},{at:null,status:410}]);
+    h.raw.prepare("DELETE FROM held_deliveries WHERE event_id LIKE 'waiting%'").run();
+    expect((await replay()).json.redelivered).toEqual(ids.slice(1));
+    expect(h.raw.prepare("SELECT dead_letters AS ids FROM redelivery_audit ORDER BY rowid").all())
+      .toEqual([{ids:JSON.stringify(ids.slice(0,1))},{ids:JSON.stringify(ids.slice(1))}]);
+  });
+
+  it("rolls a replay back with its audit, and recovers an admitted replay after a queue outage", async () => {
+    const id = await subscribe();
+    await publish(1);
+    h.setResponse(() => new Response("down", {status:410}));
+    await h.drain();
+    const auth = await subTok();
+    const replay = () => h.call("POST", `/v1/subscriptions/${id}/redeliver`, auth);
+    h.raw.exec("CREATE TRIGGER unavailable BEFORE INSERT ON redelivery_audit BEGIN SELECT RAISE(ABORT,'no audit'); END");
+    expect((await replay()).status).toBeGreaterThanOrEqual(500);
+    expect(h.sent).toHaveLength(0);
+    expect(h.raw.prepare("SELECT count(*) AS n FROM held_deliveries").get()).toEqual({n:0});
+    expect(h.raw.prepare("SELECT redelivered_at AS at FROM dead_letters").get()).toEqual({at:null});
+    h.raw.exec("DROP TRIGGER unavailable");
+    h.state.queueDown = true;
+    expect((await replay()).json.redelivered).toHaveLength(1);
+    expect(h.raw.prepare("SELECT count(*) AS n FROM redelivery_audit").get()).toEqual({n:1});
+    expect(h.raw.prepare("SELECT count(*) AS n FROM held_deliveries WHERE inflight_at IS NULL").get()).toEqual({n:1});
+    h.state.queueDown = false;
+    expect((await h.tick()).released).toBe(1);
+    h.setResponse(() => new Response("ok"));
+    await h.drain();
+    expect(h.raw.prepare("SELECT count(*) AS n FROM dead_letters").get()).toEqual({n:0});
+  });
+
   it("redelivers a subscription's outstanding failures in one call", async () => {
     const id = await subscribe();
     await publish(3);
@@ -2326,7 +2378,7 @@ describe("failed deliveries", () => {
     expect(await h.tick()).toEqual({ probes: 0, released: 0, shed: 0 });
     h.state.clock += PAUSE_BASE_MS;
     expect((await h.tick()).probes).toBe(1);
-    expect(h.sent).toEqual([{ body: { kind: "deliver", orgid: ORG_A.id, eventId: held[0]!.id, subscriptionId: id, probe: true }, attempts: 1 }]);
+    expect(h.sent).toEqual([{ body: { kind: "deliver", orgid: ORG_A.id, eventId: held[0]!.id, subscriptionId: id, probe: true, claim: expect.any(String) }, attempts: 1 }]);
     // One attempt, still failing: paused again for longer, and the held row stays.
     expect((await h.drainOnce()).retried).toEqual([]);
     expect(h.posts).toHaveLength(1);
@@ -3191,6 +3243,134 @@ describe("event safety, the deferred slice (ADR 0024 amendment)", () => {
       await hx.drainOnce();
       hx.sent.unshift(...keep);
     };
+
+    it("keeps the first reservation when an entire fan-out is replayed", async () => {
+      const hx = harness({ inflightLimits: { [ORG_A.id]: 1 } });
+      await subscribe(hx);
+      const events = await publishN(hx, 2);
+      const again = hx.sent.find(m => m.body.kind === "fanout")!;
+      await fanouts(hx);
+      const first = deliveries(hx)[0]!;
+      expect(first.body).toMatchObject({ kind: "deliver", claim: expect.any(String) });
+      hx.sent.push(again, again);
+      await fanouts(hx);
+      expect(deliveries(hx)).toEqual([first]);
+      expect(await lagOf(hx)).toMatchObject({ inFlight: 1, held: 1 });
+      await hx.drain();
+      expect(hx.posts.map(p => JSON.parse(p.body).id)).toEqual(events.map(e => e.id));
+    });
+
+    it("accepts a pre-migration queue message with its original unmarked row", async () => {
+      const hx = harness();
+      const id = await subscribe(hx);
+      const [event] = await publishN(hx, 1);
+      await fanouts(hx);
+      // On upgrade existing rows get SQL NULL. Queued deliveries keep their old shape.
+      hx.raw.prepare("UPDATE held_deliveries SET delivery_claim = NULL WHERE subscription_id = ?").run(id);
+      hx.sent.splice(0, hx.sent.length, { body: {
+        kind: "deliver", orgid: ORG_A.id, eventId: event!.id, subscriptionId: id,
+      }, attempts: 1 });
+      await hx.drain();
+      expect(hx.posts).toHaveLength(1);
+      expect(await lagOf(hx)).toMatchObject({ inFlight: 0, held: 0 });
+    });
+
+    it("ignores a stale message or dead letter after recovery and keeps the current slot", async () => {
+      const hx = harness({ inflightLimits: { [ORG_A.id]: 1 } });
+      const id = await subscribe(hx);
+      const [event] = await publishN(hx, 2);
+      await fanouts(hx);
+      const prior = hx.sent.shift()!;
+      hx.state.clock += INFLIGHT_STALE_MS;
+      expect((await hx.tick()).released).toBe(1);
+      const active = hx.sent.shift()!;
+      expect(active.body).not.toEqual(prior.body);
+      hx.sent.push(prior, { body: {
+        kind: "deliver", orgid: ORG_A.id, eventId: event!.id, subscriptionId: id,
+      }, attempts: 2 });
+      await hx.drainOnce();
+      expect(hx.posts).toHaveLength(0);
+      expect(hx.sent).toEqual([]);
+      hx.sent.push(prior);
+      await hx.drainDeadLetterQueue();
+      expect(hx.raw.prepare("SELECT count(*) AS n FROM dead_letters").get()).toMatchObject({ n: 0 });
+      expect(await lagOf(hx)).toMatchObject({ inFlight: 1, held: 1 });
+      hx.sent.push(active);
+      await hx.drain();
+      expect(hx.posts).toHaveLength(2);
+    });
+
+    it.each([
+      [400, 200], [200, 410], [500, 200], [410, 409],
+    ])("settles only once when HTTP %d returns after HTTP %d on a duplicate", async (late, first) => {
+      const hx = harness({ inflightLimits: { [ORG_A.id]: 1 } });
+      const id = await subscribe(hx);
+      await publishN(hx, 2);
+      await fanouts(hx);
+      const original = hx.sent[0]!;
+      let entered!: () => void, answer!: (r: Response) => void;
+      const started = new Promise<void>(resolve => { entered = resolve; });
+      const pending = new Promise<Response>(resolve => { answer = resolve; });
+      hx.setResponse(() => { entered(); return pending; });
+      const finishingLast = hx.drainOnce();
+      await started;
+      hx.sent.push(original);
+      hx.setResponse(() => new Response("current", { status: first }));
+      expect((await hx.drainOnce()).retried).toEqual([]);
+      const current = hx.sent[0]!;
+      answer(new Response("late", { status: late }));
+      expect((await finishingLast).retried).toEqual([]);
+      expect(hx.sent).toEqual([current]);
+      expect(current.body).not.toEqual(original.body);
+      expect(await lagOf(hx)).toMatchObject({ inFlight: 1, held: 0 });
+      expect(hx.raw.prepare("SELECT status FROM deliveries ORDER BY created_at,rowid").all())
+        .toEqual([{ status: first }, { status: late }]);
+      const failed = first >= 400;
+      expect(hx.raw.prepare("SELECT status FROM dead_letters").all()).toEqual(failed ? [{ status: first }] : []);
+      expect(hx.raw.prepare("SELECT consecutive_failures AS n FROM subscriptions WHERE id=?").get(id))
+        .toEqual({ n: failed ? 1 : 0 });
+    });
+
+    it("recognizes only the newest probe for a paused delivery", async () => {
+      const hx = harness();
+      const id = await subscribe(hx);
+      hx.raw.prepare("UPDATE subscriptions SET paused_until = ?, pause_count = 1 WHERE id = ?").run(hx.state.clock, id);
+      await publishN(hx, 1);
+      await fanouts(hx);
+      expect((await hx.tick()).probes).toBe(1);
+      const old = hx.sent.shift()!;
+      hx.state.clock = Number(hx.raw.prepare("SELECT paused_until AS until FROM subscriptions WHERE id=?").get(id)!.until);
+      expect((await hx.tick()).probes).toBe(1);
+      const current = hx.sent.shift()!;
+      hx.sent.push(old);
+      await hx.drainOnce();
+      expect(hx.posts).toHaveLength(0);
+      expect(await lagOf(hx)).toMatchObject({ inFlight: 0, held: 1 });
+      hx.sent.push(current);
+      await hx.drain();
+      expect(hx.posts).toHaveLength(1);
+      expect(await lagOf(hx)).toMatchObject({ inFlight: 0, held: 0 });
+    });
+
+    it("does not start a delayed probe after an operator resumed the same subscription", async () => {
+      const hx = harness({ inflightLimits: { [ORG_A.id]: 1 } });
+      const id = await subscribe(hx);
+      hx.raw.prepare("UPDATE subscriptions SET paused_until = ?, pause_count = 1 WHERE id = ?").run(hx.state.clock, id);
+      await publishN(hx, 2);
+      await fanouts(hx);
+      expect((await hx.tick()).probes).toBe(1);
+      const probe = hx.sent.shift()!;
+      expect(probe.body).toMatchObject({ kind: "deliver", probe: true });
+      expect((await hx.call("POST", "/v1/subscriptions/"+id+"/enable", await subTok("stored"))).status).toBe(200);
+      const pending = hx.sent.splice(0);
+      hx.sent.push(probe);
+      await hx.drainOnce();
+      expect(hx.posts).toHaveLength(0);
+      expect(await lagOf(hx)).toMatchObject({ inFlight: 1, held: 1 });
+      hx.sent.push(...pending);
+      await hx.drain();
+      expect(hx.posts).toHaveLength(2);
+    });
 
     it("parses INFLIGHT_LIMITS like HOP_LIMITS, and defaults conservatively", () => {
       expect(DEFAULT_INFLIGHT_LIMIT).toBe(10);

@@ -373,6 +373,28 @@ try {
     assert((await text("hook-summary")).length > 30);
   }
   await page.selectOption("#hook-case","sparse");
+  const workloads = page.locator("#slot-case option");
+  assert.equal(await workloads.count(),32);
+  const slotValues = () => page.locator("#slot-bars .bar-value").allTextContents();
+  assert.deepEqual(await slotValues(), ["4,096","4,096","11"]);
+  await page.selectOption("#slot-cost","written");
+  assert.deepEqual(await slotValues(), ["6,144","10,240","5,131"]);
+  await page.selectOption("#slot-case","18");
+  await page.selectOption("#slot-cost","waiting");
+  assert.deepEqual(await slotValues(),["10,001","10,001","10,000"]);
+  assert.equal(await text("slot-dead"),"1");
+  await page.selectOption("#slot-case","27");
+  await page.selectOption("#slot-cost","active");
+  assert.deepEqual(await slotValues(),["0","0","1"]);
+  await page.selectOption("#slot-cost","sends");
+  await page.selectOption("#slot-case","16");
+  assert.deepEqual(await slotValues(),["3","3","1"]);
+  for (const option of await workloads.evaluateAll(items=>items.map(o=>o.value))) {
+    await page.selectOption("#slot-case",option);
+    assert((await text("slot-summary")).length>30);
+  }
+  await page.selectOption("#slot-case","15");
+  await page.selectOption("#slot-cost","calls");
   await go("residents");
   assert.equal(await page.locator("#turn-stop option").count(), 6);
   for (const [row, at, reads, effect, old] of [

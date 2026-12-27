@@ -61,3 +61,11 @@ The [worker contract](../sdk/v1/consumers.md) keeps the named position and adds 
 The new store applies a claim with one position token, a comparison of the prior floor, a monotone capacity clock and the delivery receipts in one batch. Concurrent lease changes, replay and new claims invalidate a stale plan. The replay audit now counts only the eligible dead letters selected under the winning token. An acknowledgement for a lapsed but unreassigned lease can still succeed. An extension or delayed failure cannot revive it.
 
 The [local comparison](../sdk/v1/pull-checks.md) motivated a partial active-work index and an ordered topic index. The cost includes storage, log insertion and lease updates. Reading only selected payloads saves transfer even where row visits increase. Roll out migrations 0016 and 0017 with old writers drained. Installed receive filters can be declared without a webhook URL. They use the same existing scope and grant. Neither per-record sequencing across all publication requests nor a second bus is part of this amendment.
+
+## Amendment · 27 December 2026 · ownership of webhook sends
+
+After subscription selection, an ordinary send is owned by its workspace, subscription, event and a fresh private claim. The same event can be offered again without surrendering an active slot. A pause returns the exact owned row and a probe tests one rearming of a pause. Keep the original order through stale recovery. Record overflow in the admission transaction. Mark and audit requested replays only for work present in the subscription's queue.
+
+Migration `0019_delivery_claim.sql` keeps outstanding unmarked deliveries readable. Fence the prior writers during the switch. Preserve both indexes and let a new count start unknown until the next waiting transition. [Rollout and rollback](../sdk/v1/operations.md) include an actual local Worker migration.
+
+The queue cannot promise one HTTP attempt. A receiver commits a [durable event marker](../sdk/v1/webhooks.md) with its local change. Count only authoritative terminal mutations against subscription health, while retaining the log of actual attempts and the receipt of any real success. Further work includes aging large queues and rotating among busy endpoints under bounded cron work.
