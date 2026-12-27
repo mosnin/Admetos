@@ -178,3 +178,26 @@ describe("durable workspace audit delivery", () => {
       .toContain("toolReleaseGroup_release_seq_idx");
   });
 });
+
+describe("publication of the installed app policy", () => {
+  it("observes the provider boundary when a later secret rotation fails", async () => {
+    const env = await setup();
+    const browser = await operatorBrowser(env);
+    const first = await registerThroughPage(env, product(previous), { browser });
+    install(env, 2, false);
+    const snapshot = delivery(env);
+    const live = () => env.sqlite.prepare(`select json_extract(metadata, '$.admetos.mcpTools')
+      from oauthClient where clientId = ?`).pluck().get(first.clientId);
+    expect(live()).toBe(JSON.stringify(previous));
+    env.sqlite.exec(`create trigger interrupt_rotation before update of clientSecret on oauthClient
+      when new.clientSecret is not old.clientSecret
+      begin select raise(abort, 'interrupted after policy update'); end;`);
+    await expect(registerThroughPage(env, product(current), { browser, rotate: true })).rejects.toThrow();
+    expect(live()).toBe(JSON.stringify(current));
+    expect([snapshot.registrations(), snapshot.jobs(), snapshot.notices()]).toEqual([1, 0, 0]);
+    env.sqlite.exec("drop trigger interrupt_rotation");
+    await registerThroughPage(env, product(current), { browser });
+    expect(await snapshot.drain()).toBe(0);
+    expect(snapshot.notices()).toBe(0);
+  });
+});
