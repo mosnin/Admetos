@@ -91,10 +91,10 @@
   },
   "offlineBundleBytes": {
     "agent": 521117,
-    "app": 571557,
+    "app": 571947,
     "gateway": 490850,
     "home": 748,
-    "routing": 6369
+    "routing": 6808
   },
   "owners": {
     "calls": 224000,
@@ -172,5 +172,90 @@
       "2.4.1"
     ],
     "eventsPerClient": 1
+  },
+  "retirement": {
+    "beforePayloadBytes": {
+      "backlog": 8408374,
+      "ordinary": 6173238,
+      "prepared": 6763062,
+      "rolling": 1055894
+    },
+    "changes": 8192,
+    "fileBytesBeforeAfterCompact": {
+      "v22.24.0": {
+        "backlog": [
+          15482880,
+          15482880,
+          20480
+        ],
+        "ordinary": [
+          9129984,
+          9129984,
+          7622656
+        ],
+        "prepared": [
+          10579968,
+          10579968,
+          8839168
+        ],
+        "rolling": [
+          2248704,
+          2248704,
+          20480
+        ]
+      },
+      "v24.22.3": {
+        "backlog": [
+          15482880,
+          15482880,
+          20480
+        ],
+        "ordinary": [
+          9129984,
+          9129984,
+          7622656
+        ],
+        "prepared": [
+          10579968,
+          10579968,
+          8839168
+        ],
+        "rolling": [
+          2248704,
+          2248704,
+          20480
+        ]
+      }
+    },
+    "finalRecordsHash": "9f93a949165401feb7c5cd53866f3680f9afa473e30b5205f9a191e2b5fb5ae8",
+    "recordBytes": 5046,
+    "records": 32
+  },
+  "routing": {
+    "comparisonsPerRuntime": 67108865,
+    "lookupRatios": {
+      "v22.24.0": {
+        "chain/concentrated": 6.839,
+        "joint/concentrated": 2.212,
+        "joint/dispersed": 3.453,
+        "joint/sequential": 2.863,
+        "root/dispersed": 0.983,
+        "singleton/dispersed": 2.434,
+        "uniform/dispersed": 3.922
+      },
+      "v24.22.3": {
+        "chain/concentrated": 9.064,
+        "joint/concentrated": 3.287,
+        "joint/dispersed": 4.92,
+        "joint/sequential": 3.942,
+        "root/dispersed": 1.063,
+        "singleton/dispersed": 3.597,
+        "uniform/dispersed": 8.159
+      }
+    },
+    "recountMs": [
+      40916,
+      11438
+    ]
   }
 }

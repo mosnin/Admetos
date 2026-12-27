@@ -5,7 +5,7 @@ import { MemberRole, MembershipVersion } from "./tokens.js";
 import { TeamIds } from "./teams.js";
 import { Scope } from "./scopes.js";
 import { ObjectUrn } from "./objects.js";
-import { Sha256Ref, ToolName } from "./policy.js";
+import { Sha256Ref, ToolName, argumentsHash } from "./policy.js";
 
 /** The gateway accepts the same alphabet at IDEMPOTENCY_META. A key never grants access. */
 export const OperationKey = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/);
@@ -98,3 +98,27 @@ export const RecordReceipt = z.strictObject({
   eventId: z.string().min(8).max(128).optional(),
 });
 export type RecordReceipt = z.infer<typeof RecordReceipt>;
+
+/**
+ * A reserved record-operation key spelling. The holder can neither bypass
+ * authorization nor use this spelling as evidence that an operation ran.
+ */
+export const PREPARED_OPERATION_PREFIX = "adm.r1.";
+export const PreparedOperationKey = z.string().length(104).regex(/^adm\.r1\.[0-9a-f]{32}\.[0-9a-f]{64}$/);
+export type PreparedOperationKey = z.infer<typeof PreparedOperationKey>;
+
+const Position = RecordReceipt.pick({ orgId: true, subject: true, principal: true }).extend({
+  grant: GrantRevision,
+  expectedVersion: z.number().int().nonnegative().lt(Number.MAX_SAFE_INTEGER),
+  nonce: z.string().length(32).regex(/^[0-9a-f]{32}$/),
+});
+
+/**
+ * Trusted issuer and writer interop. Keep the position private. Only send
+ * the resulting key and the ordinary record snapshot to the client.
+ */
+export async function preparedOperationKey(position: z.input<typeof Position>): Promise<PreparedOperationKey> {
+  const fields = Position.parse(position);
+  const binding = await argumentsHash({ protocol: "admetos.record.position.v1", ...fields });
+  return PreparedOperationKey.parse(PREPARED_OPERATION_PREFIX + fields.nonce + "." + binding.slice("sha256:".length));
+}

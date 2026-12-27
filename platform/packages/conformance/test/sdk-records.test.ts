@@ -3,9 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
-import { ACCOUNTS_EVENT_TYPES, accountsUrn, toolAction, type GrantRevision } from "@admetos/contracts";
-import { z, type ToolContext } from "@admetos/sdk/app";
-import { geometry, type Geometry } from "@admetos/sdk/geometry";
+import { ACCOUNTS_EVENT_TYPES, accountsUrn, type GrantRevision } from "@admetos/contracts";
+import { geometry } from "@admetos/sdk/geometry";
 import { compareReceipt, expectCommit, records, recordEtag } from "@admetos/sdk/records";
 import { lifecycle, ACCESS_EVENTS } from "@admetos/sdk/lifecycle";
 import { createEvent } from "@admetos/sdk/events";
@@ -14,39 +13,7 @@ import { StoreFull, memoryStore, sqliteStore, type AtomicStore, type Transaction
 import { checkDelivery, DELIVERY_RULES } from "../src/delivery.js";
 import { recordingBus } from "../src/bus.js";
 import { app, urn } from "./sdk-fixture.js";
-
-const grant = { installationId: "install.demo.1", revision: 1 };
-const org = "org_example1";
-const schema = z.strictObject({ title: z.string() });
-const note = { title: "Hello" };
-const config = { app, kind: "profile", schema, schemaVersion: 1, current: () => grant };
-const publish = { app, current: () => grant, clientId: "demo", clientSecret: "test-only", onRequest: () => {} };
-const traceparent = "00-11111111111111111111111111111111-2222222222222222-01";
-
-async function context(tool: "read" | "write" | "remove", key = "one", options: {
-  orgId?: string; subject?: string; cut?: Geometry; id?: string; agent?: boolean; version?: number;
-} = {}): Promise<ToolContext> {
-  const { orgId = org, subject = urn, cut = geometry(), id = "usr_test0001", agent = false, version = 0 } = options;
-  const args = tool === "read" ? { urn: subject } : { urn: subject, ...note, version };
-  const declaration = app.manifest.mcp.tools.find((d) => d.name === tool);
-  const action = await toolAction("demo", tool, declaration, args);
-  return {
-    action, appId: "demo", grant, traceparent, idempotencyKey: key, signal: new AbortController().signal,
-    route: cut.route(orgId, subject),
-    principal: {
-      ...(agent ? { kind: "agent" as const, role: "agent" as const, id: "agt_test0001" } :
-        { kind: "person" as const, role: "member" as const, id }),
-      org: { id: orgId, slug: "example" }, delegation: [], scopes: ["context:read", "context:write"],
-      issuedAt: Math.floor(Date.now() / 1000), expiresAt: Math.floor(Date.now() / 1000) + 300,
-    },
-  };
-}
-
-function sqlite() {
-  const db = new DatabaseSync(":memory:");
-  return { store: sqliteStore(db), close: () => db.close() };
-}
-function local() { return { store: memoryStore(), close: () => {} }; }
+import { config, context, grant, local, note, org, publish, sqlite } from "./sdk-record-fixture.js";
 
 for (const create of [local, sqlite]) describe(create.name, () => {
   it("rolls back on exceptions and async work, rejects escaped and nested transactions, and indexes due rows in order", async () => {

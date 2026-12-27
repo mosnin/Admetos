@@ -27,11 +27,11 @@ export CHROMIUM_PATH="$(command -v chromium)"
 node scripts/sdk-reader/check.mjs "$work/guide.html" "$work/guide.pdf"
 ```
 
-The final PDF argument is optional. Without `AXE_FILE` the accessibility engine is skipped. The test covers all chapter routes at 320, 390, 820 and 1440 px, both color schemes, local links, every placement vector, reversible subdivision, a collision, a hot-home hold, search, copy, type-only re-exports, a downloaded file and back navigation. The accessibility pass uses WCAG 2.0 and 2.1 A/AA rules at the desktop and narrow dark layouts. Inspect actual renders, keyboard order, screen-reader behavior and the final PDF separately. Automated checks alone cannot establish accessibility conformance.
+The final PDF argument is optional. Without `AXE_FILE` the accessibility engine is skipped. The test covers all chapter routes at 320, 390, 820 and 1440 px, both color schemes, local links, every placement vector, reversible subdivision, a collision, a hot-home hold, all recorded group categories, the depth-13 limit on the joint map, keyboard navigation, search, copy, type-only re-exports, a downloaded file and back navigation. The accessibility pass uses WCAG 2.0 and 2.1 A/AA rules at the desktop and narrow dark layouts. Inspect actual renders, keyboard order, screen-reader behavior and the final PDF separately. Automated checks alone cannot establish accessibility conformance.
 
 ## What the builder verifies
 
 - `collect.mjs` checks the exact installed entries and all declaration digests against the versioned inventory. The guide presents installed declarations, including type-only paths. It does not infer which API changes are safe.
-- esbuild bundles only the installed placement and capacity code. External dependencies, oversized bundles and unresolved exports fail the build. The guide verifies all eight placement vectors before enabling the reader.
+- esbuild bundles only the installed placement and capacity code. External dependencies, oversized bundles and unresolved exports fail the build. The guide verifies all eight placement vectors and matches the joint map to the recorded SDK review before enabling the reader. The map computes only from the retained two-level histograms.
 - `build.py` renders the versioned Markdown, rejects unresolved links, embeds the JSON files, Inter font and Admetos corner engine, and includes the associated licence texts. The inline script is pinned by its content hash. Rebuild after editing the source.
 - The local application SDK archives and generated guide have no publishing identity or release attestation. Produce the reader from trusted source and matched packages. Keep the source revision and checksums with the file.

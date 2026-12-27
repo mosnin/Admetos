@@ -107,10 +107,21 @@ const request = {
   version: owner.expectedVersion + 1, ifMatch: null,
 };
 assert.equal(await argumentsHash(request), requestHash);
+const position = {
+  orgId, subject: receipt.subject, principal: receipt.principal, grant,
+  expectedVersion: 42, nonce: "d8e90c9da01c429ebacfadd5910ab528",
+};
+const prepared = await contracts.preparedOperationKey(position);
+add("prepared-operation-key.v1", contracts.PreparedOperationKey, "prepared record position", prepared);
+add("prepared-operation-key.v1", contracts.PreparedOperationKey, "missing position digest", prepared.slice(0,40), false);
+add("prepared-operation-key.v1", contracts.PreparedOperationKey, "ordinary operation key", "one", false);
+add("prepared-operation-key.v1", contracts.PreparedOperationKey, "different key version", prepared.replace(".r1.", ".r2."), false);
+assert.notEqual(prepared, await contracts.preparedOperationKey({ ...position, expectedVersion: 43 }));
 const json = [];
 for (const [name, value] of [
   ["argument snapshot", owner.requested],
   ["record request", request],
+  ["prepared position", { protocol: "admetos.record.position.v1", ...position }],
   ["private principal query", query],
   ["JSON scalar spelling", [null, true, false, 1e-7, 0.000001, 1.2, 1e21, 9007199254740991]],
   ["UTF-16 property order", { "\ue000": "BMP", "𐀀": "supplementary", a: { z: 1, é: 2 } }],

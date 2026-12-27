@@ -40,11 +40,11 @@ The runtime manifests keep `node >=20`. The checked project and full development
 
 ## What was checked across versions
 
-The [installed comparison](evidence/compatibility.json) uses the default branch at `7b600ce`, a second install of those packages and the preview trio built at `1f1aadc`. Node 22.24.0 loaded all public paths. TypeScript 5.9.3 checked the declarations with strict mode and library checking enabled. Both builds used Zod 4.6.7 and jose 6.3.0.
+The [first comparison](evidence/compatibility.json) uses the default branch at `7b600ce`, a second install of those packages and the preview trio built at `1f1aadc`. The [second](evidence/compatibility-compact.json) uses the same base and the joint planner and router shipped in `443e490`. Node 22.24.0 loaded all public paths. TypeScript 5.9.3 checked the declarations with strict mode and library checking enabled. Both builds used Zod 4.6.7 and jose 6.3.0.
 
 | Check | Result |
 |---|---|
-| Entry points and exports | Retained 20 paths, 1,122 runtime names with matching JavaScript kinds and 1,373 declared names. The preview added 14 paths and 17 names on existing paths. Counts include re-exports per path. |
+| Entry points and exports | Retained 20 paths, 1,122 runtime names with matching JavaScript kinds and 1,373 declared names. The preview added 14 paths and initially 17 names on existing paths. The two workload schemas brought the latter count to 19. Counts include re-exports per path. |
 | Source shape | Compared new values to prior value types and exposed types both ways. Checked ten generic types with a shared type parameter and nine generic callables. No prior top-level export had an unconstrained `any` type. |
 | Controls | Detected a removed declaration, a changed function result, a changed field type and a generic result independent of its input. Nine other comparisons failed identically with two original installs and unchanged declarations. |
 | Inspection | The only two edited declaration bodies were property order in inferred Zod enums in `CARDS_EVENT_DATA` and `DRIVE_EVENT_DATA`. Both passed the type check. |
@@ -111,6 +111,7 @@ Commit references follow the development line based on `7b600ce`. A port may hav
 | `0254e56`, `75b6f16`, `d401760`, `6d2e550` | Specified, implemented and interrupted a local physical move. Recounted the billion from an offline Node 22 kit. |
 | `1f1aadc`, `972b043`, `de78605` | Exercised a generated project on two local writers, compared previous package exports and recovered a lost response in two independent Python clients. |
 | `b6b113d`, `5728a9c`, `de1b133`, `06ac9c3` | Bound distributed workload reports to a closed window, tested joint refinements and independently reconstructed the complete billion-profile review. |
+| `dd015a9`, `f528da4`, `443e490` | Specified the lookup experiment, aligned the type-only import inventory, then bounded prefix search and reused labels while preserving v1 coordinates. |
 
 ## Graduation criteria
 

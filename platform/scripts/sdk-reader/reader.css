@@ -166,6 +166,40 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
 #matches a span{display:block;color:var(--muted);font-size:.8125rem;line-height:1.4}
 #matches a span:last-child{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 #matches a:focus-visible{background:var(--soft);color:var(--accent)}
+#map-result{--ok:#cacbd4;--pop:#287d75;--act:#bd591e;--both:#5226a4}
+@media screen and (prefers-color-scheme:dark){
+ #map-result{--ok:#494954;--pop:#4ec6b0;--act:#ff9b55;--both:#c8adff}
+}
+.joint-fields{grid-template-columns:repeat(3,minmax(0,1fr))}
+.joint-body{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(16rem,1fr);gap:1.5rem;align-items:start;font-variant-numeric:tabular-nums}
+.joint-visual{min-width:0}
+#map-grid{display:block;width:100%;height:auto;cursor:crosshair;margin-bottom:.75rem;touch-action:manipulation}
+#map-index{accent-color:var(--accent);min-height:1.75rem;padding:0;cursor:pointer;margin:0}
+#map-totals{display:grid;grid-template-columns:1fr;gap:.25rem}
+#map-totals button{justify-content:flex-start;text-align:left;gap:.625rem;font-size:.8125rem;white-space:normal;padding:.375rem .625rem;background:var(--surface)}
+#map-totals button:disabled{opacity:1;color:var(--muted)}
+#map-totals button:not(:disabled):hover{background:var(--soft)}
+#map-totals b{margin-left:auto;font-weight:600}
+#map-totals i{display:block;width:.875rem;height:.875rem;background:var(--ok)}
+[data-kind="1"] i{background:var(--pop)!important;clip-path:polygon(0 0,30% 0,30% 30%,70% 30%,70% 0,100% 0,100% 100%,0 100%)}
+[data-kind="2"] i{background:var(--act)!important;clip-path:polygon(0 0,100% 0,100% 100%,0 100%,0 70%,30% 70%,30% 30%,0 30%)}
+[data-kind="3"] i{background:var(--both)!important}
+#map-info{margin-top:1rem;font-size:.8125rem}
+#group-number{font:550 .8125rem/1.6 var(--mono)}
+#group-detail{margin:.125rem 0 .75rem;color:var(--muted)}
+#group-loads{margin:0;display:grid;gap:.375rem}
+#group-loads dd{font-size:.8125rem;margin:0;letter-spacing:0;font-weight:510}
+@media screen and (max-width:68rem){
+ .joint-body{grid-template-columns:minmax(0,1fr)}
+ .joint-fields{grid-template-columns:1fr}
+ .joint-visual{max-width:26rem;width:100%;margin-inline:auto}
+ .joint-body{gap:.875rem}
+ #map-totals{grid-template-columns:1fr 1fr;gap:.375rem}
+ #map-totals button{display:grid;grid-template-columns:.875rem 1fr;column-gap:.5rem;row-gap:0;font-size:.75rem;padding:.375rem .5rem}
+ #map-totals b{grid-column:2;margin-left:0;font-size:.875rem}
+ #group-loads>div{display:grid;grid-template-columns:3.25rem minmax(0,1fr);align-items:baseline;gap:.125rem}
+ #group-loads dd{font-size:.78125rem}
+}
 @media screen and (max-width:75rem){
  #columns{grid-template-columns:minmax(0,51rem)}
  #columns #sections{display:none!important}

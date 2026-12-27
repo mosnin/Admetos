@@ -238,6 +238,159 @@
   survey();
   recount();
 
+  // Independent two-level recount of the archived histograms. Only these
+  // measurements are known here. Never infer how a child divides again.
+  const ranges = JSON.parse(assets["evidence/workload-ranges.json"]);
+  const archived = JSON.parse(assets["evidence/workload-joint.json"]).plans;
+  const limits = {
+    joint: [244300, 2500000, 8991], equal: [244300, 2500000, 1],
+    activity: [250000, 2500000, 8991], room: [250000, 3000000, 8991],
+    deep: [123000, 1300000, 8991],
+  };
+  const inputs = ["profile-cap", "activity-cap", "busy-weight"].map($);
+  const mapIndex = $("map-index"), mapGrid = $("map-grid");
+  const plate = el("canvas");
+  plate.width = plate.height = mapGrid.width;
+  const cellSize = plate.width / 64;
+  const darkMode = matchMedia("(prefers-color-scheme:dark)");
+  const groupTypes = ["Within limits", "Profiles only", "Activity only", "Both exceeded"];
+  const typeButtons = all("#map-totals button");
+  const at = (n) => n.toString(2).padStart(12, "0");
+  const point = (i) => [(i % 64) * cellSize, Math.floor(i / 64) * cellSize];
+  let view;
+  function review(people, activity, weight) {
+    const parents = [], buckets = [[], [], [], []], splits = [];
+    let unresolved = 0, peakPeople = 0, peakActivity = 0;
+    const mark = (profiles, busy) => {
+      const units = profiles + (weight - 1) * busy;
+      const kind = (profiles > people ? 1 : 0) + (units > activity ? 2 : 0);
+      return { profiles, busy, units, kind };
+    };
+    const child = (j) => mark(ranges.population[j], ranges.popular[j]);
+    for (let i = 0; i < 4096; i++) {
+      const a = child(2*i), b = child(2*i+1), parent = mark(a.profiles + b.profiles, a.busy + b.busy);
+      buckets[parent.kind].push(i);
+      parents.push({ parent, a, b });
+      if (parent.kind) splits.push(at(i));
+      for (const row of parent.kind ? [a, b] : [parent]) {
+        if (row.kind) unresolved++;
+        peakPeople = Math.max(peakPeople, row.profiles);
+        peakActivity = Math.max(peakActivity, row.units);
+      }
+    }
+    const cut = geometry({ geometryVersion: 1, revision: 3, depth: 12, splits });
+    return { parents, buckets, unresolved, peakPeople, peakActivity, cut };
+  }
+  function paint() {
+    const ctx = plate.getContext("2d");
+    ctx.clearRect(0, 0, plate.width, plate.height);
+    const palette = ["--ok", "--pop", "--act", "--both"].map((name) =>
+      getComputedStyle($("map-result")).getPropertyValue(name).trim());
+    for (const [i, { parent }] of view.parents.entries()) {
+      const [x, y] = point(i);
+      ctx.fillStyle = palette[parent.kind];
+      const pad = parent.kind === 3 ? 0 : 1;
+      ctx.fillRect(x+pad, y+pad, cellSize-2*pad, cellSize-2*pad);
+      if (parent.kind === 1) ctx.clearRect(x+5, y+2, 6, 4);
+      if (parent.kind === 2) ctx.clearRect(x+2, y+5, 4, 6);
+    }
+  }
+  function inspect(next = +mapIndex.value) {
+    const i = Math.min(4095, Math.max(0, next));
+    mapIndex.value = String(i);
+    const ctx = mapGrid.getContext("2d");
+    ctx.clearRect(0, 0, mapGrid.width, mapGrid.height);
+    ctx.drawImage(plate, 0, 0);
+    const [x, y] = point(i);
+    // A contrasting reticle remains visible at a densely packed corner.
+    for (const [color, size] of [["#15151b", 9], ["#fff", 4]]) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = size;
+      ctx.beginPath();
+      for (const dir of [-1, 1]) {
+        ctx.moveTo(x+8+dir*24, y+8);
+        ctx.lineTo(x+8+dir*70, y+8);
+        ctx.moveTo(x+8, y+8+dir*24);
+        ctx.lineTo(x+8, y+8+dir*70);
+      }
+      ctx.stroke();
+      ctx.strokeRect(x-6, y-6, 28, 28);
+    }
+    const { parent, a, b } = view.parents[i];
+    const number = "Group " + count(i);
+    mapIndex.setAttribute("aria-valuetext", number + " of 0 through 4,095. " + groupTypes[parent.kind]);
+    set("group-number", number + " · " + at(i));
+    const action = !parent.kind ? "Keep this group." : a.kind || b.kind ?
+      "A child still exceeds a limit." : "Both children fit.";
+    set("group-detail", groupTypes[parent.kind] + ". " + action);
+    const stats = [["Parent", parent], ["Child 0", a], ["Child 1", b]];
+    $("group-loads").replaceChildren(...stats.map(([label, row]) => {
+      const node = el("div");
+      node.append(el("dt", label), el("dd", count(row.profiles) + " profiles · " + count(row.units) + " units",
+        row.kind ? "reason" : ""));
+      return node;
+    }));
+  }
+  function joint() {
+    const valid = inputs.every((n) => n.checkValidity() && Number.isSafeInteger(n.valueAsNumber));
+    $("map-result").hidden = !valid;
+    $("map-outcome").classList.toggle("reason", !valid);
+    if (!valid) {
+      set("map-outcome", "Enter positive whole numbers up to one billion profiles, ten trillion units and one million units per busy profile.");
+      return;
+    }
+    view = review(...inputs.map((n) => n.valueAsNumber));
+    const groups = view.cut.cellCount;
+    if (view.unresolved) {
+      $("map-outcome").classList.add("reason");
+      const minimum = groups + view.unresolved;
+      set("map-outcome", "Hold. " + count(view.unresolved) + (view.unresolved === 1 ? " child needs" : " children need") +
+        " deeper counts. Any feasible refinement needs at least " + count(minimum) + " groups." +
+        (minimum > 8192 ? " This exceeds the split budget." : ""));
+    } else {
+      set("map-outcome", (groups === 4096 ? "Keep " : "Review ") + count(groups) + " groups. The peaks are " +
+        count(view.peakPeople) + " profiles and " + count(view.peakActivity) + " units.");
+    }
+    typeButtons.forEach((button, k) => {
+      const size = view.buckets[k].length;
+      button.querySelector("b").textContent = count(size);
+      button.setAttribute("aria-label", groupTypes[k] + ", " + count(size) + " groups. Select next match");
+      button.disabled = size === 0;
+    });
+    paint();
+    inspect();
+  }
+  inputs.forEach((input) => input.addEventListener("input", joint));
+  all("[data-limits]").forEach((button) => button.addEventListener("click", () => {
+    inputs.forEach((input, i) => { input.value = String(limits[button.dataset.limits][i]); });
+    joint();
+  }));
+  typeButtons.forEach((button, k) => button.addEventListener("click", () => {
+    const matches = view.buckets[k];
+    inspect(matches.find((i) => i > +mapIndex.value) ?? matches[0]);
+  }));
+  mapGrid.addEventListener("click", (e) => {
+    const rect = mapGrid.getBoundingClientRect();
+    const atAxis = (n, span) => Math.min(63, Math.max(0, Math.floor(n*64/span)));
+    inspect(atAxis(e.clientX-rect.left, rect.width) + 64*atAxis(e.clientY-rect.top, rect.height));
+  });
+  mapIndex.addEventListener("input", () => inspect());
+  mapIndex.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      inspect(+mapIndex.value + (e.key === "ArrowDown" ? 64 : -64));
+    }
+  });
+  darkMode.addEventListener("change", () => { if (view) { paint(); inspect(); } });
+  joint();
+  // Compare the result for the recorded inputs even on a browser that
+  // restores different form values after a reload.
+  const reference = review(...limits.joint), expected = archived.find((a) => a.name === "joint");
+  if (reference.unresolved || reference.cut.cellCount !== expected.groups ||
+      reference.peakPeople !== expected.peaks[0] || reference.peakActivity !== expected.peaks[1]) {
+    throw Error("The joint counts differ from the installed SDK review.");
+  }
+
   // Collect public, static search terms once. Never index the form inputs.
   const sections = [];
   for (const page of pages) {

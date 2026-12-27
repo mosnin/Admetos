@@ -46,6 +46,11 @@ def verify(path=FIXTURES, schemas=ROOT / "schemas"):
     canonical = json.dumps(window, sort_keys=True, separators=(",", ":")).encode("utf-8")
     require("sha256:" + sha256(canonical).hexdigest() == by_name["two complete demand columns"]["windowHash"],
             "workload window binding")
+    position = next(row["value"] for row in data["json"] if row["name"] == "prepared position")
+    encoded = json.dumps(position, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    require(position["protocol"] == "admetos.record.position.v1" and
+            by_name["prepared record position"] == "adm.r1." + position["nonce"] + "." + sha256(encoded).hexdigest(),
+            "prepared position binding")
     for row in data["json"]:
         # Check the exchanged bytes directly. Python and JavaScript spell some numbers differently.
         wire = row["canonical"]

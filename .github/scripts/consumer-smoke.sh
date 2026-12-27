@@ -113,4 +113,5 @@ cd "$work/offline-notes"
 npm install --offline --cache "$work/empty-cache" --ignore-scripts --no-fund --no-audit
 npm test
 npm run test:owners
+npm run demo:agent
 echo "consumer smoke passed"

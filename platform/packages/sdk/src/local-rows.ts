@@ -6,7 +6,13 @@ export const Stored = z.strictObject({
   schemaVersion: z.number().int().positive(), version: z.number().int().positive(),
   value: z.record(z.string(), z.unknown()).nullable(),
 });
-export const Operation = z.strictObject({ grant: GrantRevision, intent: z.string(), receipt: RecordReceipt });
+export const Operation = z.strictObject({
+  grant: GrantRevision, intent: z.string(), receipt: RecordReceipt, retireAt: z.number().int().positive().optional(),
+}).refine((row) => row.retireAt === undefined || row.retireAt > Date.parse(row.receipt.committedAt),
+  "Receipt retention must extend beyond the commit");
+export const Retirement = z.strictObject({
+  id: RecordReceipt.shape.id, at: z.number().int().positive(),
+});
 
 export const Installation = InstallationSnapshot.shape.installation.extend({
   copy: z.strictObject({ observedAt: z.number().int().nonnegative(), expiresAt: z.number().int().positive() }).optional(),

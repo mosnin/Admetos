@@ -103,6 +103,46 @@ try {
   await page.selectOption("#level", "24");
   assert.match(await text("census-summary"), /104 profiles/);
   await page.keyboard.press("Tab");
+  assert.equal(await text("map-outcome"), "Review 6,501 groups. The peaks are 244,299 profiles and 2,499,995 units.");
+  for (const [key, expected] of Object.entries({within:"1,691", profiles:"1,011", activity:"862", both:"532"})) {
+    assert.equal(await text(key + "-count"), expected);
+  }
+  assert.equal(await text("group-number"), "Group 0 · 000000000000");
+  assert.match(await text("group-detail"), /Activity only. Both children fit/);
+  assert.match(await text("group-loads"), /122,127 profiles · 1,326,787 units/);
+  const slider = page.locator("#map-index");
+  await slider.press("ArrowRight");
+  await slider.press("ArrowDown");
+  assert.equal(await slider.inputValue(), "65");
+  await slider.press("ArrowUp");
+  assert.equal(await slider.inputValue(), "1");
+  await slider.press("End");
+  assert.equal(await text("group-number"), "Group 4,095 · 111111111111");
+  await page.locator("#map-grid").click({position:{x:1, y:1}});
+  assert.equal(await slider.inputValue(), "0");
+  for (const [i, name] of ["Within limits", "Profiles only", "Activity only", "Both exceeded"].entries()) {
+    await page.click('[data-kind="' + i + '"]');
+    assert((await text("group-detail")).startsWith(name));
+  }
+  const preset = (key) => page.click('[data-limits="' + key + '"]');
+  await preset("equal");
+  assert.match(await text("map-outcome"), /5,639 groups.*244,300 profiles and 244,300 units/);
+  assert(await page.locator('[data-kind="3"]').isDisabled());
+  await preset("activity");
+  assert.match(await text("map-outcome"), /5,490 groups.*245,818 profiles and 2,499,995 units/);
+  await preset("room");
+  assert.match(await text("map-outcome"), /Keep 4,096 groups/);
+  await preset("deep");
+  assert.match(await text("map-outcome"), /Hold. 1,646 children.*9,838 groups.*split budget/);
+  await page.fill("#busy-weight", "0");
+  assert(await page.locator("#map-result").isHidden());
+  await page.fill("#busy-weight", "1.5");
+  assert(await page.locator("#map-result").isHidden());
+  await preset("joint");
+  assert(await page.locator("#map-result").isVisible());
+  await page.fill("#profile-cap", "125000");
+  assert.match(await text("map-outcome"), /Review 8,192 groups/);
+  await preset("joint");
   await page.locator("#lab-title").focus();
   await page.keyboard.press("/");
   await page.fill("#query", "openAgentTurn");
@@ -137,7 +177,7 @@ try {
   }
   assert.deepEqual(errors, []);
   assert.deepEqual(accessibility, []);
-  console.log("Verified geometry, capacity controls, search, copying, types, downloads, history and offline isolation.");
+  console.log("Verified geometry, capacity controls, joint census map, search, copying, types, downloads, history and offline isolation.");
 } finally {
   await browser.close();
 }
