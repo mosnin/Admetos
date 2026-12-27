@@ -30,14 +30,15 @@ create table "toolReleaseGroup" (
 
 create index "toolReleaseGroup_release_seq_idx" on "toolReleaseGroup" ("releaseId", "seq");
 
--- Per-statement dictionary. Index the exact bytes and sort only integer
--- references. No identifier derived from a hash controls membership.
+-- Per-statement dictionary. Sort references to representative rows rather
+-- than the often large declaration bytes. Rowids never leave this statement.
+-- A zero-byte blob represents a NULL pin, distinct from any text including ''.
 create table "toolReleasePin" (
-  "seq" integer primary key,
   "releaseId" text not null,
-  "pin" text
-);
-create unique index "toolReleasePin_lookup_idx" on "toolReleasePin" ("releaseId", "pin");
+  "pin" text not null,
+  "representative" integer not null,
+  primary key ("releaseId", "pin")
+) without rowid;
 
 create trigger "toolRelease_capture" after insert on "toolRelease"
 begin
@@ -48,20 +49,21 @@ begin
   -- Only auditLog retains this value. Erasure can clear it before dispatch.
   update "toolRelease" set "ip" = null where "id" = new."id";
 
-  insert into "toolReleasePin" ("releaseId", "pin")
-    select distinct new."id", "tools" from "appInstallation"
-    where "appId" = new."appId" and "status" = 'active';
+  insert into "toolReleasePin" ("releaseId", "pin", "representative")
+    select new."id", ifnull("tools", x''), rowid from "appInstallation"
+    where "appId" = new."appId" and "status" = 'active'
+    on conflict ("releaseId", "pin") do nothing;
 
   insert into "toolReleaseGroup" ("releaseId", "pin", "members")
-    select new."id", (select "pin" from "toolReleasePin" where "seq" = "pinId"), "addresses"
+    select new."id", (select "tools" from "appInstallation" where rowid = "pinId"), "addresses"
     from (
       select "pinId", json_group_array(json_array("organizationId", "id")) as "addresses"
       from (
-        select i."id", i."organizationId", p."seq" as "pinId",
-               row_number() over (partition by p."seq" order by i."id") - 1 as "position"
-        from "appInstallation" i cross join "toolReleasePin" p indexed by "toolReleasePin_lookup_idx"
+        select i."id", i."organizationId", p."representative" as "pinId",
+               row_number() over (partition by p."representative" order by i."id") - 1 as "position"
+        from "appInstallation" i cross join "toolReleasePin" p
         where i."appId" = new."appId" and i."status" = 'active'
-          and p."releaseId" = new."id" and p."pin" is i."tools"
+          and p."releaseId" = new."id" and p."pin" = ifnull(i."tools", x'')
       )
       group by "pinId", ("position" / 256)
     );
