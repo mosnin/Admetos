@@ -15,6 +15,7 @@ Status is proposed for internal development and pilot review. No package release
 | Platform protocols | Manifest v1, Accounts, shared model, negotiated MCP versions, application events | Their owning specifications govern compatibility. The SDK cannot upgrade an issuer, change policy or add permission by itself. |
 | Placement | `geometryVersion: 1` | Keep framing, accepted identity spelling, exact arithmetic, bit order, home name and full keys stable. A placement change requires a new version and an ownership migration. |
 | Load groups | `CellLayout.revision` and `LayoutEntry.entryVersion: 1` | Compare with the current head per app and domain. A reversal advances the revision. Reuse a layout shape only under a new decision. |
+| Workload evidence | `windowVersion` and `reportVersion` both 1 | Bind the complete normalized layout and interval. Require an ordered prefix cover, control totals, fixed metric order and independent peaks on the same cut. |
 | Physical writers | `ownerVersion`, `geometryVersion` and `splitVersion` all 1 | Bind the app, tree, owner and home prefix. A committed parent remains retired permanently. Recognize and plan the placement of every row kind before changing the storage format. |
 | Access | `snapshotVersion`, `queryVersion`, `decisionVersion` all 1 | Reject incompatible shapes. Match the installed lifetime, revision, source and freshness. Membership and token issuance have separate ordering. |
 | A committed record | `receiptVersion: 1` and the record's increasing `version` | Preserve operation scope, canonical input and receipt interpretation across upgrades and tombstones for the supported retention period. |
@@ -108,6 +109,8 @@ Commit references follow the development line based on `7b600ce`. A port may hav
 | `f5f600d`, `d9f3aca`, `e032f19` | Counted pending verification and body work, required complete private decision agreement, and unified rate-limit replies across runtimes. |
 | `7b85edb`, `0a4ccb6`, `7ab8358` | Bounded compatible publisher requests and measured savings and counterexamples against copied SQLite files. |
 | `0254e56`, `75b6f16`, `d401760`, `6d2e550` | Specified, implemented and interrupted a local physical move. Recounted the billion from an offline Node 22 kit. |
+| `1f1aadc`, `972b043`, `de78605` | Exercised a generated project on two local writers, compared previous package exports and recovered a lost response in two independent Python clients. |
+| `b6b113d`, `5728a9c`, `de1b133`, `06ac9c3` | Bound distributed workload reports to a closed window, tested joint refinements and independently reconstructed the complete billion-profile review. |
 
 ## Graduation criteria
 

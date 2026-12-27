@@ -130,7 +130,44 @@ The streaming implementation closes sibling ranges as they leave the input, reta
 | `hold/change_limit` or `hold/layout_limit` | No partial proposal. Use a separately reviewed staged layout or a larger uniform depth, then resurvey. |
 | `hold/overloaded_home` | Inspect the exact hot records. More cell splits cannot solve the bottleneck. |
 
-Invalid input ordering, duplicate homes, overflow or nonpositive demand throws and closes the survey. The method never modifies a running controller. For several bottlenecks evaluate independent windows on the **same** population, review a common refinement and recount every constraint. Avoid claiming a single scalar measure proves all budgets.
+Invalid input ordering, duplicate homes, overflow or nonpositive demand throws and closes the survey. The method never modifies a running controller. For several bottlenecks use one closed interval and the joint review below.
+
+## Reviewing several resources together
+
+A service can have room for more profiles in one cell while running out of write capacity in a different cell. Give each resource its own additive measure and ceiling. An empty range still needs to report, even when all expected totals have already arrived. Otherwise a later reader cannot distinguish a measured zero from an unobserved part of the population.
+
+```ts
+import { workloadSurvey } from "@admetos/sdk/layouts";
+
+const study = await workloadSurvey({
+  windowVersion: 1, appId: "demo", domain: "production", snapshot: "export-004",
+  start: 0, end: 60_000, layout: start.layout, expectedHomes: 4, maxNewSplits: 3,
+  metrics: [
+    { name: "records", capacity: 5, expectedUnits: 9 },
+    { name: "writes", capacity: 4, expectedUnits: 8 },
+  ],
+});
+const west = study.partition("0");
+west.add(0x000001, [4, 1]);
+west.add(0x400001, [3, 0]);
+const east = study.partition("1");
+east.add(0x800001, [1, 4]);
+east.add(0xc00001, [1, 3]);
+const decision = study.review([west.finish(), east.finish()]);
+if (decision.kind !== "review" || decision.proposed.cellCount !== 4 ||
+    decision.stats.metrics[1]!.peakAfter !== 4) throw new Error("Check joint capacity");
+```
+
+Here the western half exceeds its record ceiling and the eastern half exceeds its write ceiling. Both halves must split. Even without a complete roster at the coordinator, the two reports suffice to reconstruct the proposed four cells and both measured peaks.
+
+**The private reporting protocol** uses `WorkloadWindow` and `WorkloadReport` v1. All observers use one authenticated, immutable source snapshot. Give it a unique reference, app and rollout domain, a start and exclusive end in UTC milliseconds, the current layout, independent totals and a change budget. Name 1–8 resources in fixed order. One row contains all nonnegative integer quantities at a home. At least one must be positive. Expected home count refers to this union of occupied homes. Every quantity and column sum must be a safe integer. Keep rates, percentiles, lag objectives and non-additive constraints separate.
+
+1. Normalize the current layout by sorting its exceptional prefixes lexically. The window binding is the platform `argumentsHash` of `{protocol: "admetos.workload.window.v1", window}`. A digest identifies the question. The host still has to authenticate the answer and verify its source.
+2. Assign each worker a binary prefix, including `""` for a single worker. Read occupied homes inside that range once in strictly increasing numeric order. Call `finish()` even on an empty region. A report carries metric totals and peaks, required split count, up to eight overloaded home numbers and the complete extra prefixes in lexical order. If the count exceeds the change budget, the list is `null`.
+3. Fold adjacent siblings with `study.combine(left, right)` or stream a complete ordered cover using `study.collect()`, `add(report)` and `finish()`. A worker boundary can lie inside an active cell. At its parent, add totals. An existing division or an excess in **any** column requires taking the larger child peak in **each** column for the new cut. An undivided parent within all limits uses its total. The reported post-change peaks therefore correspond to the same cut. The minimality argument above applies independently at every over-limit node.
+4. A gap before the next report, overlap, reversed input, mismatched binding or inconsistent report throws and closes the collector. Missing final coverage or different control totals put the review on hold. Inspect an indivisible home separately. A valid recommendation still needs independent review, a fresh revision comparison and physical resource checks.
+
+The ordered reduction retains at most 25 pending summaries. Each contains at most eight columns and the bounded split list. The worker keeps one path plus exceptions and its bounded proposal. Subdivision changes no full identity. A faulty trusted observer can invent internally consistent reports. Compare source watermarks, sample the underlying measurements and reconstruct the plan independently before acting. The [billion-profile comparison](verification.md) demonstrates both resource conflicts.
 
 ## Changing a live layout
 

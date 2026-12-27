@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Quickstart](quickstart.md) · [Operations](operations.md)
 
-This profile defines the SDK's supported path through manifest v1, Admetos OAuth, JSON-RPC over MCP Streamable HTTP and the existing event bus. It adds eight versioned data structures. `CellLayout` controls grouping, `LayoutEntry` records a reviewed change, `RecordReceipt` identifies an observed commit and `InstallationSnapshot`, `PrincipalQuery` and `PrincipalDecision` carry private access information. `OwnerBinding` and `OwnerSplit` describe [physical SQLite placement](owners.md) and the confirmed transition to two children. The index in [api.json](api.json) covers the TypeScript surface. Wire behavior lives in `@admetos/contracts` and the service specifications under `platform/docs/specs/`.
+This profile defines the SDK's supported path through manifest v1, Admetos OAuth, JSON-RPC over MCP Streamable HTTP and the existing event bus. It adds ten versioned data structures. `CellLayout` controls grouping, `LayoutEntry` records a reviewed change, `RecordReceipt` identifies an observed commit and `InstallationSnapshot`, `PrincipalQuery` and `PrincipalDecision` carry private access information. `WorkloadWindow` and `WorkloadReport` bind a private [joint capacity review](geometry.md) to one source interval. `OwnerBinding` and `OwnerSplit` describe [physical SQLite placement](owners.md) and the confirmed transition to two children. The index in [api.json](api.json) covers the TypeScript surface. Wire behavior lives in `@admetos/contracts` and the service specifications under `platform/docs/specs/`.
 
 ## 1. Declare once
 
