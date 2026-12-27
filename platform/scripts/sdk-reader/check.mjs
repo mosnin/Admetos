@@ -280,7 +280,7 @@ try {
     assert(process.argv[3].endsWith(".pdf"));
     await page.emulateMedia({ media: "print", colorScheme: "light" });
     await page.evaluate(() => {
-      document.title = "Admetos application SDK · Architecture v1.2";
+      document.title = "Admetos application SDK · " + document.querySelector("footer span").innerText;
       for (const a of document.querySelectorAll('a[href^="#data~"]')) a.replaceWith(a.innerText);
     });
     await page.pdf({ path: process.argv[3], preferCSSPageSize: true, printBackground: true, tagged: true, outline: true });

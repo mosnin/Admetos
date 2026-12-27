@@ -190,6 +190,10 @@ def render(consumer):
         if path:
             headings.append(f'<a href="#{key}">{title}</a>')
     styles = (read(ROOT / "apps/web/src/styles/squircle.css") + read(HERE / "reader.css"))
+    heading = re.search(r"\*\*(Architecture v[0-9]+\.[0-9]+) ·", read(DOCS / "README.md"))
+    if not heading:
+        raise ValueError("Missing architecture version in the SDK overview")
+    styles = styles.replace("@@ARCHITECTURE@@", heading[1])
     styles = styles.replace("FONT_DATA", encoded((ASSETS / "assets/fonts/inter-latin-opsz.woff2").read_bytes()))
     data = json.dumps({"api": lib["api"], "assets": assets}, ensure_ascii=True, separators=(",", ":"))
     # The only executable code is local and covered by an exact CSP hash.
@@ -201,7 +205,7 @@ def render(consumer):
     values = {
         "SIDEBAR": sidebar(), "CONTENT": articles(assets), "PRINT_LINKS": "".join(headings),
         "MARK": encoded((ASSETS / "brand-mark-96.png").read_bytes()), "STYLES": styles,
-        "PACKAGE_VERSION": escape(lib["version"]), "PROFILE_COUNT": f'{summary["placement"]["profiles"]:,}',
+        "ARCHITECTURE": heading[1], "PACKAGE_VERSION": escape(lib["version"]), "PROFILE_COUNT": f'{summary["placement"]["profiles"]:,}',
         "EXEC_HASH": encoded(sha256(code.encode()).digest()), "JS": code, "DOCUMENTS": data.replace("<", "\\u003c"),
     }
     return re.sub(r"@@([A-Z_]+)@@", lambda match: values[match[1]], markup)

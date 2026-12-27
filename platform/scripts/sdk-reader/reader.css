@@ -332,7 +332,7 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
 }
 @media (prefers-reduced-motion:no-preference){button,.primary{transition:transform .1s ease-out}button:not(:disabled):active,.primary:active{transform:scale(.97)}}
 @media (forced-colors:active){button,.primary,.lead{border:1px solid ButtonText!important}a[aria-current]{text-decoration:underline!important}.track i{background:Highlight!important;forced-color-adjust:none}}
-@page{size:A4;margin:18mm 17mm 19mm;@top-left{content:"Admetos   /   Application SDK";font:500 9pt Inter,sans-serif;color:#555560}@top-right{content:"Architecture v1.1";font:400 9pt Inter,sans-serif;color:#555560}@bottom-right{content:counter(page);font:400 9pt Inter,sans-serif;color:#555560}}
+@page{size:A4;margin:18mm 17mm 19mm;@top-left{content:"Admetos   /   Application SDK";font:500 9pt Inter,sans-serif;color:#555560}@top-right{content:"@@ARCHITECTURE@@";font:400 9pt Inter,sans-serif;color:#555560}@bottom-right{content:counter(page);font:400 9pt Inter,sans-serif;color:#555560}}
 @page:first{@top-left{content:none}@top-right{content:none}@bottom-right{content:none}}
 @media print{
  *{print-color-adjust:exact}
