@@ -151,6 +151,7 @@ cd "$work/offline-notes"
 npm install --offline --cache "$work/empty-cache" --ignore-scripts --no-fund --no-audit
 npm test
 npm run test:owners
+npm run test:ranges
 npm run demo:agent
 node "$guide/../../../scripts/sdk-local.mjs" "$work/offline-notes"
 echo "consumer smoke passed"

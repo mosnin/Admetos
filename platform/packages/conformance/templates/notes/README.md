@@ -8,6 +8,8 @@ An MCP client can start `node` with the absolute path to `dev.mjs` and `--stdio`
 
 Run `npm run demo:agent` on Node 22.24 or 24 for a stopped setup after a descriptor change, a reviewed edit, a blocked change of intent, a lost reply and recovery from a reopened SQLite caller log. The test transport in `agent-demo.mjs` substitutes for the workspace gateway. It has no live credentials or deployment authority. A real host must use the workspace gateway for access, policy, approvals and token exchange.
 
+Run `npm run test:ranges` on Node 22.13+ or 24 to separate two notes that share one placement coordinate. A person and an agent write in different workspaces. The example compares two plans, performs a separate offline subdivision and reopens from the parent decision. It checks the original receipts, refuses an unapproved agent, adds a new note and drains the three events using a local bus.
+
 The optional `npm run test:owners` exercise uses SQLite on Node 22.13+ or 24. A person and an agent create five notes in one temporary database and move them to two. The test recovers all five receipts, retires four prepared receipts, verifies stale writes are rejected and publishes all five queued notifications. Keep this disposable fixture separate from your service. Only dedicated record stores with reviewed access projections qualify for that maintenance procedure. Webhook inboxes and custom rows need separate storage.
 
 - Edit `src/contract.ts` to change the object and tool definitions, scopes or policy. `npm run build` writes the discovery document to `dist/admetos-app.json`.
