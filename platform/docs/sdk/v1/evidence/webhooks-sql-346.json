@@ -1,0 +1,902 @@
+{
+  "experiment": 1,
+  "sqlite": "3.46.1",
+  "cases": [
+    {
+      "kind": "none",
+      "n": 1,
+      "final": false,
+      "matched": 0,
+      "digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "bytes": {
+        "absent": 0,
+        "combined": 4096,
+        "split": 8192
+      },
+      "methods": {
+        "before": {
+          "rows": 1,
+          "instructions": 25,
+          "plan": 0
+        },
+        "fallback": {
+          "rows": 0,
+          "instructions": 47,
+          "plan": 0
+        },
+        "combined": {
+          "rows": 0,
+          "instructions": 91,
+          "plan": 1
+        },
+        "automatic": {
+          "rows": 0,
+          "instructions": 88,
+          "plan": 2
+        },
+        "ordered": {
+          "rows": 0,
+          "instructions": 85,
+          "plan": 3
+        },
+        "forced": {
+          "rows": 0,
+          "instructions": 80,
+          "plan": 2
+        }
+      }
+    },
+    {
+      "kind": "one",
+      "n": 1,
+      "final": false,
+      "matched": 1,
+      "digest": "31e8a7711f719b7f254b1bbd85be79a13fb0619f5c70d9080c5f9b5717ab8859",
+      "bytes": {
+        "absent": 0,
+        "combined": 4096,
+        "split": 8192
+      },
+      "methods": {
+        "before": {
+          "rows": 1,
+          "instructions": 25,
+          "plan": 0
+        },
+        "fallback": {
+          "rows": 1,
+          "instructions": 54,
+          "plan": 0
+        },
+        "combined": {
+          "rows": 1,
+          "instructions": 119,
+          "plan": 1
+        },
+        "automatic": {
+          "rows": 1,
+          "instructions": 98,
+          "plan": 2
+        },
+        "ordered": {
+          "rows": 1,
+          "instructions": 114,
+          "plan": 3
+        },
+        "forced": {
+          "rows": 1,
+          "instructions": 90,
+          "plan": 2
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "n": 1,
+      "final": false,
+      "matched": 1,
+      "digest": "31e8a7711f719b7f254b1bbd85be79a13fb0619f5c70d9080c5f9b5717ab8859",
+      "bytes": {
+        "absent": 0,
+        "combined": 4096,
+        "split": 8192
+      },
+      "methods": {
+        "before": {
+          "rows": 1,
+          "instructions": 25,
+          "plan": 0
+        },
+        "fallback": {
+          "rows": 1,
+          "instructions": 54,
+          "plan": 0
+        },
+        "combined": {
+          "rows": 1,
+          "instructions": 119,
+          "plan": 1
+        },
+        "automatic": {
+          "rows": 1,
+          "instructions": 98,
+          "plan": 2
+        },
+        "ordered": {
+          "rows": 1,
+          "instructions": 114,
+          "plan": 3
+        },
+        "forced": {
+          "rows": 1,
+          "instructions": 90,
+          "plan": 2
+        }
+      }
+    },
+    {
+      "kind": "none",
+      "n": 32,
+      "final": false,
+      "matched": 0,
+      "digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "bytes": {
+        "absent": 0,
+        "combined": 4096,
+        "split": 8192
+      },
+      "methods": {
+        "before": {
+          "rows": 32,
+          "instructions": 366,
+          "plan": 0
+        },
+        "fallback": {
+          "rows": 0,
+          "instructions": 326,
+          "plan": 0
+        },
+        "combined": {
+          "rows": 0,
+          "instructions": 91,
+          "plan": 1
+        },
+        "automatic": {
+          "rows": 0,
+          "instructions": 88,
+          "plan": 2
+        },
+        "ordered": {
+          "rows": 0,
+          "instructions": 85,
+          "plan": 3
+        },
+        "forced": {
+          "rows": 0,
+          "instructions": 80,
+          "plan": 2
+        }
+      }
+    },
+    {
+      "kind": "one",
+      "n": 32,
+      "final": false,
+      "matched": 1,
+      "digest": "ca7978b223e165cb15fe18bcbe2223b3d00eb1ebb9347c7e902b0bc1c346a2b8",
+      "bytes": {
+        "absent": 0,
+        "combined": 4096,
+        "split": 8192
+      },
+      "methods": {
+        "before": {
+          "rows": 32,
+          "instructions": 366,
+          "plan": 0
+        },
+        "fallback": {
+          "rows": 1,
+          "instructions": 333,
+          "plan": 0
+        },
+        "combined": {
+          "rows": 1,
+          "instructions": 120,
+          "plan": 1
+        },
+        "automatic": {
+          "rows": 1,
+          "instructions": 99,
+          "plan": 2
+        },
+        "ordered": {
+          "rows": 1,
+          "instructions": 115,
+          "plan": 3
+        },
+        "forced": {
+          "rows": 1,
+          "instructions": 91,
+          "plan": 2
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "n": 32,
+      "final": false,
+      "matched": 32,
+      "digest": "91659fa8f3101056a352b6309a06d1237fcedbf711961c797471d3371e7b1a11",
+      "bytes": {
+        "absent": 0,
+        "combined": 4096,
+        "split": 8192
+      },
+      "methods": {
+        "before": {
+          "rows": 32,
+          "instructions": 366,
+          "plan": 0
+        },
+        "fallback": {
+          "rows": 32,
+          "instructions": 550,
+          "plan": 0
+        },
+        "combined": {
+          "rows": 32,
+          "instructions": 987,
+          "plan": 1
+        },
+        "automatic": {
+          "rows": 32,
+          "instructions": 439,
+          "plan": 2
+        },
+        "ordered": {
+          "rows": 32,
+          "instructions": 1013,
+          "plan": 3
+        },
+        "forced": {
+          "rows": 32,
+          "instructions": 431,
+          "plan": 2
+        }
+      }
+    },
+    {
+      "kind": "none",
+      "n": 4096,
+      "final": false,
+      "matched": 0,
+      "digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "bytes": {
+        "absent": 0,
+        "combined": 217088,
+        "split": 217088
+      },
+      "methods": {
+        "before": {
+          "rows": 4096,
+          "instructions": 45070,
+          "plan": 0
+        },
+        "fallback": {
+          "rows": 0,
+          "instructions": 36902,
+          "plan": 0
+        },
+        "combined": {
+          "rows": 0,
+          "instructions": 91,
+          "plan": 1
+        },
+        "automatic": {
+          "rows": 0,
+          "instructions": 88,
+          "plan": 2
+        },
+        "ordered": {
+          "rows": 0,
+          "instructions": 85,
+          "plan": 3
+        },
+        "forced": {
+          "rows": 0,
+          "instructions": 80,
+          "plan": 2
+        }
+      }
+    },
+    {
+      "kind": "one",
+      "n": 4096,
+      "final": false,
+      "matched": 1,
+      "digest": "fe61d84c4d0e0414d969308d5d412d68dad4b2142139faa1fd150f2d01c7f3f1",
+      "bytes": {
+        "absent": 0,
+        "combined": 217088,
+        "split": 217088
+      },
+      "methods": {
+        "before": {
+          "rows": 4096,
+          "instructions": 45070,
+          "plan": 0
+        },
+        "fallback": {
+          "rows": 1,
+          "instructions": 36909,
+          "plan": 0
+        },
+        "combined": {
+          "rows": 1,
+          "instructions": 119,
+          "plan": 1
+        },
+        "automatic": {
+          "rows": 1,
+          "instructions": 98,
+          "plan": 2
+        },
+        "ordered": {
+          "rows": 1,
+          "instructions": 114,
+          "plan": 3
+        },
+        "forced": {
+          "rows": 1,
+          "instructions": 90,
+          "plan": 2
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "n": 4096,
+      "final": false,
+      "matched": 4096,
+      "digest": "4b3bfb37bfe66b329b5318c623b7f5c3f9625c1ad05eef2f4015d22303a55795",
+      "bytes": {
+        "absent": 0,
+        "combined": 184320,
+        "split": 184320
+      },
+      "methods": {
+        "before": {
+          "rows": 4096,
+          "instructions": 45070,
+          "plan": 0
+        },
+        "fallback": {
+          "rows": 4096,
+          "instructions": 65574,
+          "plan": 0
+        },
+        "combined": {
+          "rows": 4096,
+          "instructions": 114779,
+          "plan": 1
+        },
+        "automatic": {
+          "rows": 4096,
+          "instructions": 45143,
+          "plan": 2
+        },
+        "ordered": {
+          "rows": 4096,
+          "instructions": 118869,
+          "plan": 3
+        },
+        "forced": {
+          "rows": 4096,
+          "instructions": 45135,
+          "plan": 2
+        }
+      }
+    },
+    {
+      "kind": "none",
+      "n": 65536,
+      "final": false,
+      "matched": 0,
+      "digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "bytes": {
+        "absent": 0,
+        "combined": 3530752,
+        "split": 3477504
+      },
+      "methods": {
+        "before": {
+          "rows": 65536,
+          "instructions": 720910,
+          "plan": 0
+        },
+        "fallback": {
+          "rows": 0,
+          "instructions": 589862,
+          "plan": 0
+        },
+        "combined": {
+          "rows": 0,
+          "instructions": 91,
+          "plan": 1
+        },
+        "automatic": {
+          "rows": 0,
+          "instructions": 88,
+          "plan": 2
+        },
+        "ordered": {
+          "rows": 0,
+          "instructions": 85,
+          "plan": 3
+        },
+        "forced": {
+          "rows": 0,
+          "instructions": 80,
+          "plan": 2
+        }
+      }
+    },
+    {
+      "kind": "one",
+      "n": 65536,
+      "final": false,
+      "matched": 1,
+      "digest": "0cfe32d6a0317e8d7bcd3cdd22a950bdd6a6b1fbc9b2d6427deef121a793215d",
+      "bytes": {
+        "absent": 0,
+        "combined": 3530752,
+        "split": 3477504
+      },
+      "methods": {
+        "before": {
+          "rows": 65536,
+          "instructions": 720910,
+          "plan": 0
+        },
+        "fallback": {
+          "rows": 1,
+          "instructions": 589869,
+          "plan": 0
+        },
+        "combined": {
+          "rows": 1,
+          "instructions": 119,
+          "plan": 1
+        },
+        "automatic": {
+          "rows": 1,
+          "instructions": 98,
+          "plan": 2
+        },
+        "ordered": {
+          "rows": 1,
+          "instructions": 114,
+          "plan": 3
+        },
+        "forced": {
+          "rows": 1,
+          "instructions": 90,
+          "plan": 2
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "n": 65536,
+      "final": false,
+      "matched": 65536,
+      "digest": "aa3ce67c91130892cc9b1dc81761807cc749af19425b31af8a3ff59be583c3a7",
+      "bytes": {
+        "absent": 0,
+        "combined": 2949120,
+        "split": 2887680
+      },
+      "methods": {
+        "before": {
+          "rows": 65536,
+          "instructions": 720910,
+          "plan": 0
+        },
+        "fallback": {
+          "rows": 65536,
+          "instructions": 1048614,
+          "plan": 0
+        },
+        "combined": {
+          "rows": 65536,
+          "instructions": 1835099,
+          "plan": 1
+        },
+        "automatic": {
+          "rows": 65536,
+          "instructions": 720983,
+          "plan": 2
+        },
+        "ordered": {
+          "rows": 65536,
+          "instructions": 1900629,
+          "plan": 3
+        },
+        "forced": {
+          "rows": 65536,
+          "instructions": 720975,
+          "plan": 2
+        }
+      }
+    },
+    {
+      "kind": "none",
+      "n": 4096,
+      "final": true,
+      "matched": 1,
+      "digest": "1ddf213ca1dd4dccca50e533b2feb3cd9a96e1072498160f053beb0216a6b94b",
+      "bytes": {
+        "absent": 0,
+        "combined": 217088,
+        "split": 217088
+      },
+      "methods": {
+        "before": {
+          "rows": 4097,
+          "instructions": 53286,
+          "plan": 4
+        },
+        "fallback": {
+          "rows": 1,
+          "instructions": 36950,
+          "plan": 5
+        },
+        "combined": {
+          "rows": 1,
+          "instructions": 120,
+          "plan": 6
+        },
+        "automatic": {
+          "rows": 1,
+          "instructions": 168,
+          "plan": 7
+        },
+        "ordered": {
+          "rows": 1,
+          "instructions": 178,
+          "plan": 8
+        },
+        "forced": {
+          "rows": 1,
+          "instructions": 141,
+          "plan": 7
+        }
+      }
+    },
+    {
+      "kind": "off",
+      "n": 4096,
+      "final": true,
+      "matched": 1,
+      "digest": "1ddf213ca1dd4dccca50e533b2feb3cd9a96e1072498160f053beb0216a6b94b",
+      "bytes": {
+        "absent": 0,
+        "combined": 212992,
+        "split": 8192
+      },
+      "methods": {
+        "before": {
+          "rows": 1,
+          "instructions": 28710,
+          "plan": 4
+        },
+        "fallback": {
+          "rows": 1,
+          "instructions": 87,
+          "plan": 5
+        },
+        "combined": {
+          "rows": 1,
+          "instructions": 32887,
+          "plan": 6
+        },
+        "automatic": {
+          "rows": 1,
+          "instructions": 167,
+          "plan": 7
+        },
+        "ordered": {
+          "rows": 1,
+          "instructions": 177,
+          "plan": 8
+        },
+        "forced": {
+          "rows": 1,
+          "instructions": 140,
+          "plan": 7
+        }
+      }
+    },
+    {
+      "kind": "other",
+      "n": 4096,
+      "final": true,
+      "matched": 1,
+      "digest": "1ddf213ca1dd4dccca50e533b2feb3cd9a96e1072498160f053beb0216a6b94b",
+      "bytes": {
+        "absent": 0,
+        "combined": 212992,
+        "split": 253952
+      },
+      "methods": {
+        "before": {
+          "rows": 1,
+          "instructions": 28710,
+          "plan": 4
+        },
+        "fallback": {
+          "rows": 1,
+          "instructions": 87,
+          "plan": 5
+        },
+        "combined": {
+          "rows": 1,
+          "instructions": 32887,
+          "plan": 6
+        },
+        "automatic": {
+          "rows": 1,
+          "instructions": 167,
+          "plan": 7
+        },
+        "ordered": {
+          "rows": 1,
+          "instructions": 177,
+          "plan": 8
+        },
+        "forced": {
+          "rows": 1,
+          "instructions": 140,
+          "plan": 7
+        }
+      }
+    },
+    {
+      "kind": "past",
+      "n": 4096,
+      "final": true,
+      "matched": 1,
+      "digest": "1ddf213ca1dd4dccca50e533b2feb3cd9a96e1072498160f053beb0216a6b94b",
+      "bytes": {
+        "absent": 0,
+        "combined": 217088,
+        "split": 249856
+      },
+      "methods": {
+        "before": {
+          "rows": 4097,
+          "instructions": 69670,
+          "plan": 4
+        },
+        "fallback": {
+          "rows": 1,
+          "instructions": 53355,
+          "plan": 5
+        },
+        "combined": {
+          "rows": 1,
+          "instructions": 120,
+          "plan": 6
+        },
+        "automatic": {
+          "rows": 1,
+          "instructions": 203,
+          "plan": 7
+        },
+        "ordered": {
+          "rows": 1,
+          "instructions": 213,
+          "plan": 8
+        },
+        "forced": {
+          "rows": 1,
+          "instructions": 176,
+          "plan": 7
+        }
+      }
+    },
+    {
+      "kind": "uniform",
+      "n": 4096,
+      "final": true,
+      "matched": 1,
+      "digest": "1ddf213ca1dd4dccca50e533b2feb3cd9a96e1072498160f053beb0216a6b94b",
+      "bytes": {
+        "absent": 0,
+        "combined": 167936,
+        "split": 204800
+      },
+      "methods": {
+        "before": {
+          "rows": 4097,
+          "instructions": 69671,
+          "plan": 4
+        },
+        "fallback": {
+          "rows": 1,
+          "instructions": 53361,
+          "plan": 9
+        },
+        "combined": {
+          "rows": 1,
+          "instructions": 125,
+          "plan": 6
+        },
+        "automatic": {
+          "rows": 1,
+          "instructions": 53409,
+          "plan": 10
+        },
+        "ordered": {
+          "rows": 1,
+          "instructions": 224,
+          "plan": 8
+        },
+        "forced": {
+          "rows": 1,
+          "instructions": 187,
+          "plan": 7
+        }
+      }
+    },
+    {
+      "kind": "owed",
+      "n": 4096,
+      "final": true,
+      "matched": 4097,
+      "digest": "65a02b3355dd9235954209516883b1a0b1fd2414cc59c1021899f96f816c86ee",
+      "bytes": {
+        "absent": 0,
+        "combined": 212992,
+        "split": 245760
+      },
+      "methods": {
+        "before": {
+          "rows": 4097,
+          "instructions": 69670,
+          "plan": 4
+        },
+        "fallback": {
+          "rows": 4097,
+          "instructions": 82027,
+          "plan": 5
+        },
+        "combined": {
+          "rows": 4097,
+          "instructions": 122999,
+          "plan": 6
+        },
+        "automatic": {
+          "rows": 4097,
+          "instructions": 49354,
+          "plan": 7
+        },
+        "ordered": {
+          "rows": 4097,
+          "instructions": 127190,
+          "plan": 8
+        },
+        "forced": {
+          "rows": 4097,
+          "instructions": 49327,
+          "plan": 7
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "n": 4096,
+      "final": true,
+      "matched": 4097,
+      "digest": "0247aa3c5c1ec66ab3256dd212fda5b24784e71b02c213f078acd5870349b5ee",
+      "bytes": {
+        "absent": 0,
+        "combined": 212992,
+        "split": 212992
+      },
+      "methods": {
+        "before": {
+          "rows": 4097,
+          "instructions": 53286,
+          "plan": 4
+        },
+        "fallback": {
+          "rows": 4097,
+          "instructions": 65622,
+          "plan": 5
+        },
+        "combined": {
+          "rows": 4097,
+          "instructions": 106615,
+          "plan": 6
+        },
+        "automatic": {
+          "rows": 4097,
+          "instructions": 45223,
+          "plan": 7
+        },
+        "ordered": {
+          "rows": 4097,
+          "instructions": 139441,
+          "plan": 8
+        },
+        "forced": {
+          "rows": 4097,
+          "instructions": 45196,
+          "plan": 7
+        }
+      }
+    }
+  ],
+  "plans": [
+    [
+      "SEARCH subscriptions USING INDEX subscriptions_org_active (orgid=? AND disabled_at=?)"
+    ],
+    [
+      "SEARCH subscriptions USING INDEX all_filters (orgid=? AND filter=? AND disabled_at=?)",
+      "USE TEMP B-TREE FOR LAST TERM OF ORDER BY"
+    ],
+    [
+      "SEARCH subscriptions USING INDEX subscription_filter (orgid=? AND filter=?)"
+    ],
+    [
+      "SEARCH subscriptions USING INDEX subscription_filter (orgid=? AND filter=?)",
+      "USE TEMP B-TREE FOR LAST TERM OF ORDER BY"
+    ],
+    [
+      "SEARCH subscriptions USING INDEX subscriptions_org_app (orgid=?)"
+    ],
+    [
+      "COMPOUND QUERY",
+      "LEFT-MOST SUBQUERY",
+      "SEARCH subscriptions USING INDEX subscriptions_org_active (orgid=? AND disabled_at=?)",
+      "UNION ALL",
+      "SEARCH subscriptions USING INDEX subscriptions_org_app (orgid=? AND app=?)"
+    ],
+    [
+      "SEARCH subscriptions USING INDEX all_filters (orgid=? AND filter=?)",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    [
+      "COMPOUND QUERY",
+      "LEFT-MOST SUBQUERY",
+      "SEARCH subscriptions USING INDEX subscription_filter (orgid=? AND filter=?)",
+      "UNION ALL",
+      "SEARCH subscriptions USING INDEX subscription_filter_final (orgid=? AND app=? AND filter=?)"
+    ],
+    [
+      "MERGE (UNION ALL)",
+      "LEFT",
+      "SEARCH subscriptions USING INDEX subscription_filter (orgid=? AND filter=?)",
+      "USE TEMP B-TREE FOR LAST TERM OF ORDER BY",
+      "RIGHT",
+      "SEARCH subscriptions USING INDEX subscription_filter_final (orgid=? AND app=? AND filter=?)",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    [
+      "COMPOUND QUERY",
+      "LEFT-MOST SUBQUERY",
+      "SEARCH subscriptions USING INDEX subscriptions_org_active (orgid=? AND disabled_at=?)",
+      "UNION ALL",
+      "SEARCH subscriptions USING INDEX subscriptions_org_active (orgid=? AND disabled_at>?)"
+    ],
+    [
+      "COMPOUND QUERY",
+      "LEFT-MOST SUBQUERY",
+      "SEARCH subscriptions USING INDEX subscription_filter (orgid=? AND filter=?)",
+      "UNION ALL",
+      "SEARCH subscriptions USING INDEX subscriptions_org_active (orgid=? AND disabled_at>?)"
+    ]
+  ]
+}

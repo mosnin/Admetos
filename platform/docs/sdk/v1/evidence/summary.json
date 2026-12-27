@@ -1507,5 +1507,183 @@
       1280,
       390
     ]
+  },
+  "webhooks": {
+    "comparisons": 476739,
+    "handlers": 272,
+    "reads": {
+      "before": {
+        "approval": 34,
+        "broadcast": 33,
+        "dozens": 34,
+        "empty": 0,
+        "final": 4104,
+        "gone": null,
+        "matching history": 4098,
+        "mixed": 4108,
+        "none": 4097,
+        "old shape": 34,
+        "only other": 2,
+        "only target": 2,
+        "other history": 4098,
+        "private": 4099,
+        "sparse": 4098,
+        "unavailable": 35,
+        "unrelated history": 4098
+      },
+      "current": {
+        "approval": 8,
+        "broadcast": 39,
+        "dozens": 8,
+        "empty": 1,
+        "final": 19,
+        "gone": null,
+        "matching history": 4110,
+        "mixed": 21,
+        "none": 6,
+        "old shape": 34,
+        "only other": 6,
+        "only target": 8,
+        "other history": 9,
+        "private": 10,
+        "sparse": 8,
+        "unavailable": 9,
+        "unrelated history": 14
+      },
+      "fallback": {
+        "approval": 34,
+        "broadcast": 33,
+        "dozens": 34,
+        "empty": 0,
+        "final": 4105,
+        "gone": null,
+        "matching history": 4100,
+        "mixed": 4108,
+        "none": 4097,
+        "old shape": 34,
+        "only other": 2,
+        "only target": 2,
+        "other history": 2,
+        "private": 4099,
+        "sparse": 4098,
+        "unavailable": 35,
+        "unrelated history": 4100
+      },
+      "rolling": {
+        "approval": 8,
+        "broadcast": 39,
+        "dozens": 8,
+        "empty": 1,
+        "final": 15,
+        "gone": null,
+        "matching history": 4106,
+        "mixed": 21,
+        "none": 6,
+        "old shape": 34,
+        "only other": 6,
+        "only target": 8,
+        "other history": 8,
+        "private": 10,
+        "sparse": 8,
+        "unavailable": 9,
+        "unrelated history": 4106
+      }
+    },
+    "sparse": {
+      "before": {
+        "bytes": 681503,
+        "d1Reads": 4098,
+        "rows": 4097
+      },
+      "current": {
+        "bytes": 172,
+        "d1Reads": 8,
+        "rows": 1
+      },
+      "fallback": {
+        "bytes": 172,
+        "d1Reads": 4098,
+        "rows": 1
+      },
+      "rolling": {
+        "bytes": 172,
+        "d1Reads": 8,
+        "rows": 1
+      }
+    },
+    "sql": {
+      "costs": {
+        "3.46.1": {
+          "dense": {
+            "automatic": 720983,
+            "before": 720910,
+            "combined": 1835099,
+            "fallback": 1048614,
+            "forced": 720975,
+            "ordered": 1900629
+          },
+          "none": {
+            "automatic": 88,
+            "before": 720910,
+            "combined": 91,
+            "fallback": 589862,
+            "forced": 80,
+            "ordered": 85
+          },
+          "one": {
+            "automatic": 98,
+            "before": 720910,
+            "combined": 119,
+            "fallback": 589869,
+            "forced": 90,
+            "ordered": 114
+          },
+          "uniform": {
+            "automatic": 53409,
+            "before": 69671,
+            "combined": 125,
+            "fallback": 53361,
+            "forced": 187,
+            "ordered": 224
+          }
+        },
+        "3.53.1": {
+          "dense": {
+            "automatic": 720983,
+            "before": 720910,
+            "combined": 1835099,
+            "fallback": 1048614,
+            "forced": 720975,
+            "ordered": 1900629
+          },
+          "none": {
+            "automatic": 88,
+            "before": 720910,
+            "combined": 91,
+            "fallback": 589862,
+            "forced": 80,
+            "ordered": 85
+          },
+          "one": {
+            "automatic": 98,
+            "before": 720910,
+            "combined": 119,
+            "fallback": 589869,
+            "forced": 90,
+            "ordered": 114
+          },
+          "uniform": {
+            "automatic": 53429,
+            "before": 69671,
+            "combined": 125,
+            "fallback": 53361,
+            "forced": 187,
+            "ordered": 224
+          }
+        }
+      },
+      "fixtures": 19,
+      "queries": 228
+    }
   }
 }
