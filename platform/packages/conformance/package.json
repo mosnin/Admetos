@@ -18,7 +18,8 @@
     "admetos-create": "./src/create.ts"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./review": "./src/review.ts"
   },
   "files": [
     "dist",
@@ -32,6 +33,10 @@
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
+      },
+      "./review": {
+        "types": "./dist/review.d.ts",
+        "default": "./dist/review.js"
       }
     },
     "bin": {

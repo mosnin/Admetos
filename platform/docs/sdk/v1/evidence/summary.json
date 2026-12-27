@@ -50,6 +50,14 @@
     "stopsPerRuntime": 5,
     "submissions": 589839
   },
+  "applicationReview": {
+    "equivalent": 49,
+    "neither": 1728,
+    "readerPairs": 2401,
+    "rollbackOnly": 312,
+    "samePinChanges": 3,
+    "upgradeOnly": 312
+  },
   "compatibility": {
     "declarations": 1373,
     "duplicateInstallControls": 9,

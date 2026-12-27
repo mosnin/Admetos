@@ -48,6 +48,25 @@ const answer = { decisionVersion: 1, queryHash: await argumentsHash(query), gran
 
 add("admetos.app", AppManifest, "public manifest", app);
 add("admetos.app", AppManifest, "unsupported manifest version", { ...app, manifestVersion: 99 }, false);
+const local = {
+  name: "lookup", description: "Read one record", agents: false, acceptsIfMatch: false,
+  scopes: ["context:read"],
+  inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
+  outputSchema: { type: "object", properties: { found: { type: "boolean" } }, required: ["found"], additionalProperties: false },
+};
+const contract = {
+  contractVersion: 1, tools: [local],
+  manifest: AppManifest.parse({
+    ...app, auth: { ...app.auth, scopes: [...app.auth.scopes, "context:read"] },
+    mcp: { url: "https://demo.example/mcp", tools: [{ name: local.name, effect: "read" }] },
+  }),
+};
+add("app-contract.v1", contracts.AppContract, "private build contract", contract);
+add("app-contract.v1", contracts.AppContract, "unknown app contract version", { ...contract, contractVersion: 2 }, false);
+add("app-contract.v1", contracts.AppContract, "undeclared agent scope", { ...contract, tools: [{ ...local, agents: true }] }, true, false);
+add("app-contract.v1", contracts.AppContract, "missing tool coverage", { ...contract, tools: [{ ...local, name: "other" }] }, true, false);
+add("app-contract.v1", contracts.AppContract, "duplicate local tool", { ...contract, tools: [local, local] }, true, false);
+add("app-contract.v1", contracts.AppContract, "change key on a read", { ...contract, tools: [{ ...local, keyArgument: "id" }] }, true, false);
 add("event", EventEnvelope, "saved record notification", event);
 add("event", EventEnvelope, "unsupported event version", { ...event, specversion: "9.0" }, false);
 add("cell-layout.v1", CellLayout, "nonuniform layout", layout);

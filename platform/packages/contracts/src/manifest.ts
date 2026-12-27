@@ -36,7 +36,7 @@ export function openerUrl(template: string, urn: string): string {
 
 const HttpsUrl = z
   .string()
-  .url()
+  .url({ abort: true })
   .refine((u) => new URL(u).protocol === "https:", "must be https");
 
 /**
@@ -45,7 +45,7 @@ const HttpsUrl = z
  */
 const LoopbackRedirectUri = z
   .string()
-  .url()
+  .url({ abort: true })
   .refine((u) => {
     const url = new URL(u);
     return url.protocol === "http:" && (url.hostname === "127.0.0.1" || url.hostname === "[::1]") && !url.port && !url.hash && !url.username;

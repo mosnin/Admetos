@@ -50,9 +50,20 @@ Pick a non-reserved lowercase slug, an HTTPS origin you control and a new direct
 | `src/agent.ts` | Review the host's rule for one exact agent edit, including the target, version, content and operation id. |
 | `src/smoke.ts` | Keep the in-process issuer, synthetic enrollment and test permissions confined here. Adapt each conformance rule to the resulting app. |
 | `agent-demo.mjs` · `owners.mjs` | Keep these offline fixtures out of production. Adapt the expected outcomes when changing the product contract. |
-| `manifest.mjs` | Emit the discovery document from the validated contract. Run `npm run build` after each change. |
+| `manifest.mjs` | Run `npm run build` after each change. Deploy only the discovery file `dist/admetos-app.json`. Protect the unfiltered `.admetos/contract.v1.json` as a private build artifact. |
 
 To add a field such as a title, change the strict `Note` schema, the client that constructs it and the fixtures together. Supply a storage migration if data already exists. Changing a field from optional to required can break a previously accepted caller. Use [the compatibility rules](versions.md).
+
+### Review the next build
+
+Save the reviewed contract from a trusted build in private release storage. Start the next build in a clean directory and supply the previous file at `../reviewed-v1.json`. Keep the baseline outside the candidate's control.
+
+```sh
+npm run build
+npx --no-install admetos-conformance --compare ../reviewed-v1.json .admetos/contract.v1.json
+```
+
+The command returns 0 for identical declarations, 1 on any change and 2 for invalid inputs. Append `--json` for separate upgrade and rollback results. A change to agent access can leave the workspace policy digest untouched. Review the actual installation and run the old client against the new handlers before promoting a change.
 
 ## 3. Call tools as a person or an agent
 
@@ -130,6 +141,20 @@ export async function runReviewedEdit(
 ```
 
 The host needs an agent-private persistent `store`, `token(signal)`, `orgId`, `slug`, `agentId` and `durationMs`. Include `untrusted` whenever previous inputs such as external text or memory already carry a label. Keep the request id across interruptions. After an uncertain result use `recoverNote` with the same trusted caller scope and store. Read [the agent protocol](protocol.md) before delegating a tool.
+
+### Compare the same declarations from TypeScript
+
+Use this in build tooling with the `notes` import above. Keep the application contract out of public routes and model context. See [release review](versions.md) for the precise scope of each result.
+
+```ts
+import {
+  captureAppContract, compareAppContracts, readAppContract,
+} from "@admetos/conformance/review";
+
+export async function reviewRelease(previous: string) {
+  return compareAppContracts(readAppContract(previous), captureAppContract(notes));
+}
+```
 
 ## 4. Connect a host
 

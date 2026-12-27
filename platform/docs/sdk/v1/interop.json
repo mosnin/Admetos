@@ -72,6 +72,580 @@
       }
     },
     {
+      "name": "private build contract",
+      "schema": "app-contract.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "contractVersion": 1,
+        "tools": [
+          {
+            "name": "lookup",
+            "description": "Read one record",
+            "agents": false,
+            "acceptsIfMatch": false,
+            "scopes": [
+              "context:read"
+            ],
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            },
+            "outputSchema": {
+              "type": "object",
+              "properties": {
+                "found": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "found"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ],
+        "manifest": {
+          "manifestVersion": 1,
+          "id": "demo",
+          "name": "Demo",
+          "description": "A demo app.",
+          "homepage": "https://demo.example",
+          "publisher": {
+            "name": "Demo Co",
+            "url": "https://demo.example",
+            "firstParty": false
+          },
+          "auth": {
+            "redirectUris": [
+              "https://demo.example/cb"
+            ],
+            "postLogoutRedirectUris": [],
+            "backchannelLogoutUri": "https://demo.example/logout",
+            "scopes": [
+              "openid",
+              "events:subscribe",
+              "context:read"
+            ]
+          },
+          "events": {
+            "publishes": [],
+            "subscribes": [
+              {
+                "filter": "com.admetos.operate.*",
+                "endpoint": "https://demo.example/hooks"
+              }
+            ]
+          },
+          "mcp": {
+            "url": "https://demo.example/mcp",
+            "tools": [
+              {
+                "name": "lookup",
+                "effect": "read"
+              }
+            ]
+          },
+          "objects": [],
+          "opens": [],
+          "links": [],
+          "categories": []
+        }
+      }
+    },
+    {
+      "name": "unknown app contract version",
+      "schema": "app-contract.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "contractVersion": 2,
+        "tools": [
+          {
+            "name": "lookup",
+            "description": "Read one record",
+            "agents": false,
+            "acceptsIfMatch": false,
+            "scopes": [
+              "context:read"
+            ],
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            },
+            "outputSchema": {
+              "type": "object",
+              "properties": {
+                "found": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "found"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ],
+        "manifest": {
+          "manifestVersion": 1,
+          "id": "demo",
+          "name": "Demo",
+          "description": "A demo app.",
+          "homepage": "https://demo.example",
+          "publisher": {
+            "name": "Demo Co",
+            "url": "https://demo.example",
+            "firstParty": false
+          },
+          "auth": {
+            "redirectUris": [
+              "https://demo.example/cb"
+            ],
+            "postLogoutRedirectUris": [],
+            "backchannelLogoutUri": "https://demo.example/logout",
+            "scopes": [
+              "openid",
+              "events:subscribe",
+              "context:read"
+            ]
+          },
+          "events": {
+            "publishes": [],
+            "subscribes": [
+              {
+                "filter": "com.admetos.operate.*",
+                "endpoint": "https://demo.example/hooks"
+              }
+            ]
+          },
+          "mcp": {
+            "url": "https://demo.example/mcp",
+            "tools": [
+              {
+                "name": "lookup",
+                "effect": "read"
+              }
+            ]
+          },
+          "objects": [],
+          "opens": [],
+          "links": [],
+          "categories": []
+        }
+      }
+    },
+    {
+      "name": "undeclared agent scope",
+      "schema": "app-contract.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "contractVersion": 1,
+        "tools": [
+          {
+            "name": "lookup",
+            "description": "Read one record",
+            "agents": true,
+            "acceptsIfMatch": false,
+            "scopes": [
+              "context:read"
+            ],
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            },
+            "outputSchema": {
+              "type": "object",
+              "properties": {
+                "found": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "found"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ],
+        "manifest": {
+          "manifestVersion": 1,
+          "id": "demo",
+          "name": "Demo",
+          "description": "A demo app.",
+          "homepage": "https://demo.example",
+          "publisher": {
+            "name": "Demo Co",
+            "url": "https://demo.example",
+            "firstParty": false
+          },
+          "auth": {
+            "redirectUris": [
+              "https://demo.example/cb"
+            ],
+            "postLogoutRedirectUris": [],
+            "backchannelLogoutUri": "https://demo.example/logout",
+            "scopes": [
+              "openid",
+              "events:subscribe",
+              "context:read"
+            ]
+          },
+          "events": {
+            "publishes": [],
+            "subscribes": [
+              {
+                "filter": "com.admetos.operate.*",
+                "endpoint": "https://demo.example/hooks"
+              }
+            ]
+          },
+          "mcp": {
+            "url": "https://demo.example/mcp",
+            "tools": [
+              {
+                "name": "lookup",
+                "effect": "read"
+              }
+            ]
+          },
+          "objects": [],
+          "opens": [],
+          "links": [],
+          "categories": []
+        }
+      }
+    },
+    {
+      "name": "missing tool coverage",
+      "schema": "app-contract.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "contractVersion": 1,
+        "tools": [
+          {
+            "name": "other",
+            "description": "Read one record",
+            "agents": false,
+            "acceptsIfMatch": false,
+            "scopes": [
+              "context:read"
+            ],
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            },
+            "outputSchema": {
+              "type": "object",
+              "properties": {
+                "found": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "found"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ],
+        "manifest": {
+          "manifestVersion": 1,
+          "id": "demo",
+          "name": "Demo",
+          "description": "A demo app.",
+          "homepage": "https://demo.example",
+          "publisher": {
+            "name": "Demo Co",
+            "url": "https://demo.example",
+            "firstParty": false
+          },
+          "auth": {
+            "redirectUris": [
+              "https://demo.example/cb"
+            ],
+            "postLogoutRedirectUris": [],
+            "backchannelLogoutUri": "https://demo.example/logout",
+            "scopes": [
+              "openid",
+              "events:subscribe",
+              "context:read"
+            ]
+          },
+          "events": {
+            "publishes": [],
+            "subscribes": [
+              {
+                "filter": "com.admetos.operate.*",
+                "endpoint": "https://demo.example/hooks"
+              }
+            ]
+          },
+          "mcp": {
+            "url": "https://demo.example/mcp",
+            "tools": [
+              {
+                "name": "lookup",
+                "effect": "read"
+              }
+            ]
+          },
+          "objects": [],
+          "opens": [],
+          "links": [],
+          "categories": []
+        }
+      }
+    },
+    {
+      "name": "duplicate local tool",
+      "schema": "app-contract.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "contractVersion": 1,
+        "tools": [
+          {
+            "name": "lookup",
+            "description": "Read one record",
+            "agents": false,
+            "acceptsIfMatch": false,
+            "scopes": [
+              "context:read"
+            ],
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            },
+            "outputSchema": {
+              "type": "object",
+              "properties": {
+                "found": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "found"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "lookup",
+            "description": "Read one record",
+            "agents": false,
+            "acceptsIfMatch": false,
+            "scopes": [
+              "context:read"
+            ],
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            },
+            "outputSchema": {
+              "type": "object",
+              "properties": {
+                "found": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "found"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ],
+        "manifest": {
+          "manifestVersion": 1,
+          "id": "demo",
+          "name": "Demo",
+          "description": "A demo app.",
+          "homepage": "https://demo.example",
+          "publisher": {
+            "name": "Demo Co",
+            "url": "https://demo.example",
+            "firstParty": false
+          },
+          "auth": {
+            "redirectUris": [
+              "https://demo.example/cb"
+            ],
+            "postLogoutRedirectUris": [],
+            "backchannelLogoutUri": "https://demo.example/logout",
+            "scopes": [
+              "openid",
+              "events:subscribe",
+              "context:read"
+            ]
+          },
+          "events": {
+            "publishes": [],
+            "subscribes": [
+              {
+                "filter": "com.admetos.operate.*",
+                "endpoint": "https://demo.example/hooks"
+              }
+            ]
+          },
+          "mcp": {
+            "url": "https://demo.example/mcp",
+            "tools": [
+              {
+                "name": "lookup",
+                "effect": "read"
+              }
+            ]
+          },
+          "objects": [],
+          "opens": [],
+          "links": [],
+          "categories": []
+        }
+      }
+    },
+    {
+      "name": "change key on a read",
+      "schema": "app-contract.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "contractVersion": 1,
+        "tools": [
+          {
+            "name": "lookup",
+            "description": "Read one record",
+            "agents": false,
+            "acceptsIfMatch": false,
+            "scopes": [
+              "context:read"
+            ],
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            },
+            "outputSchema": {
+              "type": "object",
+              "properties": {
+                "found": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "found"
+              ],
+              "additionalProperties": false
+            },
+            "keyArgument": "id"
+          }
+        ],
+        "manifest": {
+          "manifestVersion": 1,
+          "id": "demo",
+          "name": "Demo",
+          "description": "A demo app.",
+          "homepage": "https://demo.example",
+          "publisher": {
+            "name": "Demo Co",
+            "url": "https://demo.example",
+            "firstParty": false
+          },
+          "auth": {
+            "redirectUris": [
+              "https://demo.example/cb"
+            ],
+            "postLogoutRedirectUris": [],
+            "backchannelLogoutUri": "https://demo.example/logout",
+            "scopes": [
+              "openid",
+              "events:subscribe",
+              "context:read"
+            ]
+          },
+          "events": {
+            "publishes": [],
+            "subscribes": [
+              {
+                "filter": "com.admetos.operate.*",
+                "endpoint": "https://demo.example/hooks"
+              }
+            ]
+          },
+          "mcp": {
+            "url": "https://demo.example/mcp",
+            "tools": [
+              {
+                "name": "lookup",
+                "effect": "read"
+              }
+            ]
+          },
+          "objects": [],
+          "opens": [],
+          "links": [],
+          "categories": []
+        }
+      }
+    },
+    {
       "name": "saved record notification",
       "schema": "event.schema.json",
       "structural": true,

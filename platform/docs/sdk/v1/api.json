@@ -64,6 +64,7 @@
           "AgentUpdatedData",
           "AiClient",
           "Amount",
+          "AppContract",
           "AppId",
           "AppManifest",
           "ApprovalHandle",
@@ -1059,7 +1060,7 @@
         "fitness.d.ts": "5334816411b0f03127d0e302d7c35ebca5400742f9b0aced9a996e87bfa3f988",
         "geometry.d.ts": "aaa4b6fa64ba558171ca304e9165f128e7a4744d083084b7fca85f0b96acdcac",
         "ids.d.ts": "aed1ab3f8027ccf25a94c7a9ec3becfe91b3e4dd7575dd94bda7ca47a575dbf8",
-        "index.d.ts": "d9b0f174a38dca47d42d4f19dabd7872f149585bbcbf1ef638a1fde704e2bc1c",
+        "index.d.ts": "d504de178462ac054b6528d7ece12caea87aa00f8e06e10dcc0ae05fc33698c9",
         "knowledge.d.ts": "3227583a1011192946ac625b6503ced18e1b43afd0df6fb804f23dffe55aaae6",
         "mandates.d.ts": "3962c56b620f17b60af97dae437471ce861cd53aaf32e3b9ed5bb8adb163c7bf",
         "manifest.d.ts": "bab4ab53fa261ecd33bb280b5ac694de246dd1430c8340322e0fa80d68e8f30e",
@@ -1082,6 +1083,7 @@
         "setup.d.ts": "a2b8fad0e9f23a4beb9e5f0503cc7486fdc5b4e7d304fb55d21bb34789148993",
         "teams.d.ts": "1a1e869d2bbaf772060593ab88d71dc052297c8686bef229ca630c773406a64e",
         "tokens.d.ts": "35ff9789585ab22e5f4ddc656bfe4d69d333710ebbc65362ed54109804e935b5",
+        "wire-contract.d.ts": "97ec63a8461487120678f85aa032473623afa4f5aacf43a77ec2d708a94c9b90",
         "workload.d.ts": "f46a9bf81656302f8d0217e73794d8c397416a3f28ec2b52221804a587253055"
       }
     },
@@ -1745,6 +1747,17 @@
           "settleDelivery",
           "touchesRuntime",
           "untracedRequests"
+        ],
+        "@admetos/conformance/review": [
+          "AppContract",
+          "ContractChange",
+          "ContractReview",
+          "Inclusion",
+          "MAX_CONTRACT_BYTES",
+          "captureAppContract",
+          "compareAppContracts",
+          "formatAppContract",
+          "readAppContract"
         ]
       },
       "bin": {
@@ -1766,7 +1779,9 @@
         "outbound.d.ts": "919fcb1cd32b669e4e5657dc6e502354b8cd63fb4657833af3dd6bcb0111346e",
         "policy.d.ts": "63e8a8b3e68eb4eb092c621f834556abf520e3458379d6533c742ab70fb30600",
         "ratelimit.d.ts": "61afe2e70961a31c6f953e0e01954d942dee1be4672579035a8c99a902657ed4",
-        "run.d.ts": "fa60974928f9b4d6e587af6d2f847b22f57641efba9c1c4057e472585aad481e"
+        "review.d.ts": "13fa37c0f1e506187fdec3dc361f7245932a168b21c41df3b8a8387e3f8a805b",
+        "run.d.ts": "01cc647c0f5f0c62a1f63cf6d004e4f7211bc7860df006c35a6267c55a794c9f",
+        "shape-inclusion.d.ts": "4d9075d5ff91fef65fc5621a4404b249df0eb7a39dd834982651244f4d6fd668"
       }
     }
   }

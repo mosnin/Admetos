@@ -8,7 +8,8 @@
     "types": ["node"],
     "paths": {
       "@admetos/contracts": ["../contracts/dist/index.d.ts"],
-      "@admetos/sdk": ["../sdk/dist/index.d.ts"]
+      "@admetos/sdk": ["../sdk/dist/index.d.ts"],
+      "@admetos/sdk/*": ["../sdk/dist/*.d.ts"]
     }
   },
   "include": ["src"]
