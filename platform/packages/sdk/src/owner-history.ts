@@ -2,6 +2,7 @@
 import { canonicalJson, OwnerBinding, WriterJoin, WriterSplit, type WriterBinding, type WriterPair } from "@admetos/contracts";
 import { freezeJson } from "./json.js";
 import { indexed, startOf, type WriterIndex } from "./owner-range.js";
+import { priceJoins, type JoinPlan, type JoinWindow } from "./owner-plan.js";
 import { maximum } from "./range-map.js";
 import { compare } from "./range-order.js";
 
@@ -10,6 +11,8 @@ export type WriterChange = WriterSplit | WriterJoin;
 export interface WriterHistory extends WriterIndex {
   /** Only exact, active siblings. A proposal, subject to verification at each file. */
   readonly pairs: readonly WriterPair[];
+  /** Minimize repeated target bytes at every attainable writer count. Proposals never move data. */
+  planJoins(window: JoinWindow): JoinPlan;
 }
 
 export interface WriterRecovery {
@@ -28,7 +31,7 @@ function parse(raw: WriterChange) {
 
 // Preserve the actual retired branch, even if its original children have
 // since been split and consolidated. Equal boundaries do not prove kinship.
-interface Place {
+export interface Place {
   binding: WriterBinding;
   parent?: Place;
   side?: "left" | "right";
@@ -156,5 +159,6 @@ function walk(anchor: OwnerBinding, budget: number, next: WriterRecovery["read"]
     }
   }
   const index = indexed(anchor, sorted.map(p => p.binding));
-  return Object.freeze({ ...index, pairs: Object.freeze(pairs) });
+  return Object.freeze({ ...index, pairs: Object.freeze(pairs),
+    planJoins: (window: JoinWindow) => priceJoins(sorted, window) });
 }

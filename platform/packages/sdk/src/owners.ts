@@ -21,6 +21,8 @@ export { writerIndex, type WriterIndex } from "./owner-range.js";
 export { JoinReview, WriterJoin, WriterPair } from "@admetos/contracts";
 export { recoverWriters, replayWriters, type WriterChange, type WriterHistory, type WriterRecovery } from "./owner-history.js";
 
+export { inspectWriter, type WriterMeasure } from "./owner-measure.js";
+export type { JoinPlan, JoinStep, JoinWindow, WriterLoad } from "./owner-plan.js";
 export { joinWriters, type JoinOptions } from "./owner-join.js";
 export { OwnerUnavailable, writerChange } from "./owner-db.js";
 

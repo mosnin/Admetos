@@ -7,7 +7,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { createEvent } from "@admetos/sdk/events";
 import { address } from "@admetos/sdk/geometry";
 import {
-  OwnerUnavailable, initializeOwner, joinWriters, openWriter, replayWriters, splitOwner, splitRange,
+  OwnerUnavailable, initializeOwner, inspectWriter, joinWriters, openWriter, replayWriters, splitOwner, splitRange,
   writerChange, writerDecision, type WriterBinding, type WriterPair,
 } from "@admetos/sdk/owners";
 import { storeKey, type SQLiteConnection } from "@admetos/sdk/storage";
@@ -128,8 +128,21 @@ for (const [name, open] of Object.entries(drivers)) describe("reunite physical w
     });
     const active = replayWriters(root, [inner, outer]);
     openWriter(host(inner.left), inner.left).transaction(tx => tx.put(record(165658), row(99)));
+    const loads = active.leaves.map(w => ({
+      ...inspectWriter(host(w), w, review), snapshot: "active", units: 1, agreement: "same",
+    }));
+    expect(loads.map(w => w.records)).toEqual([1,1,1]);
+    expect(loads.map(w => w.rows)).toEqual([36,1,1]);
+    const plan = active.planJoins({
+      loads, snapshot: "active", maxCopiedBytes: 100_000, maxRows: 100, maxBytes: 65_536,
+      maxSharedRows: 5, targetWriters: 1, maxUnits: 3,
+    });
+    expect(plan.after).toBe(1);
+    expect(plan.recordCopies).toBe(5);
+    expect(plan.copiedRows).toBe(40);
     const pair = active.pairs[0]!;
     const first = joinWriters(host(pair.left), pair, options);
+    expect(first.counts).toEqual(plan.steps[0]!.counts);
     expect(first.counts.target).toBe(2);
     const half = replayWriters(root, [inner, first, outer]);
     expect(half.locate(a)).toEqual(outer.left);
@@ -138,6 +151,8 @@ for (const [name, open] of Object.entries(drivers)) describe("reunite physical w
     expect(() => right.transaction(tx => tx.get(record(136335)))).toThrow(/another physical/);
     const finish = joinWriters(host(outer.left), half.pairs[0]!, options);
     expect(finish.counts.target).toBe(38);
+    expect(finish.counts).toEqual(plan.steps[1]!.counts);
+    expect(inspectWriter(host(finish.target), finish.target, review).records).toBe(3);
     const recovered = openWriter(host(finish.target), finish.target);
     recovered.transaction(tx => {
       for (let i=0; i<36; i++) expect(tx.get(record(136335, i))).toBe(row(i));
@@ -145,6 +160,30 @@ for (const [name, open] of Object.entries(drivers)) describe("reunite physical w
       expect(tx.get(record(29029))).toBe(row(2));
     });
     expect(() => right.transaction(() => {})).toThrow(OwnerUnavailable);
+  });
+
+  it("bounds a read-only inspection, measures Unicode schedules and refuses retired bindings", () => {
+    const { cached, db, root, grow } = setup();
+    cached.transaction(tx => {
+      tx.put(revoked, "revoked");
+      tx.put(erased, removal, schedule);
+      tx.put(record(9), row(4));
+    });
+    const raw = image(db);
+    const amount = bytes(db);
+    const shared = Buffer.byteLength(revoked + "revoked" + erased + removal + schedule.queue);
+    db.exec("PRAGMA query_only=ON");
+    const limits = { maxRows: 3, maxBytes: amount };
+    const inspect = (override: Partial<typeof limits>) => inspectWriter(db, root, { ...limits, ...override });
+    expect(inspect({})).toEqual({ ownerId: root.ownerId, rows: 3, bytes: amount, sharedRows: 2, sharedBytes: shared, records: 1 });
+    expect(Object.isFrozen(inspect({}))).toBe(true);
+    for (const missing of [{ maxRows: 2 }, { maxBytes: amount - 1 }, { maxRows: -1 }, { maxBytes: Infinity }]) {
+      expect(() => inspect(missing)).toThrow(/limit/i);
+    }
+    expect(image(db)).toEqual(raw);
+    db.exec("PRAGMA query_only=OFF");
+    grow();
+    expect(() => inspect({})).toThrow(OwnerUnavailable);
   });
 
   it("holds on divergent revocation, scheduling, deleted authority or a different key at equal size", () => {
