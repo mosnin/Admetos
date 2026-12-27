@@ -46,7 +46,7 @@ try {
     }
   };
   const chapters = await page.locator("#chapters a").evaluateAll((items) => items.map((a) => a.hash.slice(1)));
-  assert.equal(chapters.length, 44);
+  assert.equal(chapters.length, 45);
   // All navigation, article cross-references and code controls must point at local resources.
   assert.deepEqual(await page.evaluate(() => {
     const problems = [];
@@ -351,6 +351,42 @@ try {
     if (key === "other job") assert.match(await text("read-explanation"), /3183.*5305.*6,461,956/);
   }
   await page.selectOption("#read-case", "withdrawal before capture");
+  await go("attachments");
+  assert.equal(await text("att-parts"), "1 / 640");
+  assert.equal(await text("att-requests"), "6");
+  assert.match(await text("att-finding"),/Send 8 MiB/);
+  const attachment = await page.evaluate(() => {
+    const {assets} = JSON.parse(document.getElementById("materials").textContent);
+    const input = id => document.getElementById("att-"+id);
+    const select = (id,v) => {
+      input(id).value=v;
+      input(id).dispatchEvent(new Event("change"));
+    };
+    const rows=[];
+    for (const choice of [...input("source").options]) {
+      select("source",choice.value);
+      if(input("case").disabled!==(input("case").length===1)) throw Error("Inactive case");
+      for(const trial of [...input("case").options]) {
+        select("case",trial.value);
+        rows.push({bytes:Number(choice.value),index:Number(trial.value),
+          data:["parts","calls","requests","checks"].map(k=>input(k).textContent),
+          sent:[...input("map").children].flatMap((cell,k)=>cell.className==="att-gap"?[k+1]:[]),
+          caption:input("detail").textContent});
+      }
+    }
+    return {rows,raw:JSON.parse(assets["evidence/attachment-node24.json"]).runs};
+  });
+  assert.equal(attachment.rows.length,32);
+  assert.deepEqual(attachment.rows.map(x=>x.index),Array.from({length:32},(_,i)=>i));
+  for(const {bytes,index,data,sent,caption} of attachment.rows) {
+    const row=attachment.raw[index];
+    assert.equal(bytes,row.bytes);
+    assert.deepEqual(data,[row.counts.parts+" / "+row.n, String(row.calls),
+      String(Object.values(row.counts).reduce((a,b)=>a+b)), row.metrics.checks.toLocaleString("en-US")]);
+    const all=Array.from({length:row.n},(_,i)=>i+1);
+    assert.deepEqual(sent,({none:all,first:[1],last:[row.n],all:[],alternate:all.filter(n=>n%2===0)})[row.prior]);
+    assert.equal(caption.includes("went missing"), row.loss!=="none");
+  }
   await go("reads");
   assert.equal(await page.locator("#gr-case option").count(),31);
   assert.equal(await page.locator("#gr-case").inputValue(),"one-128-128-none");
@@ -775,7 +811,7 @@ try {
   }
   assert.deepEqual(errors, []);
   assert.deepEqual(accessibility, []);
-  console.log("Verified 49 read results, 72 clock and load comparisons, 29 writer workloads, nine recovery steps, 15 membership placements, 60 directory comparisons, eleven catalog views, 38 service histories, five gate assignments, four reserve plans on two cuts, sixteen first reads, eight browser outcomes, geometry, capacity controls, joint census map, live interval pricing, archived movement budgets, deployment peaks, six temporal histories, search, copying, types, downloads, history and offline isolation.");
+  console.log("Verified 32 attachment transfers, 49 read results, 72 clock and load comparisons, 29 writer workloads, nine recovery steps, 15 membership placements, 60 directory comparisons, eleven catalog views, 38 service histories, five gate assignments, four reserve plans on two cuts, sixteen first reads, eight browser outcomes, geometry, capacity controls, joint census map, live interval pricing, archived movement budgets, deployment peaks, six temporal histories, search, copying, types, downloads, history and offline isolation.");
 } finally {
   await browser.close();
 }
