@@ -210,6 +210,56 @@ After two more splits, the four leaves held 1,041, 1,015, 1,026 and 1,020 record
 
 The [physical owner procedure](owners.md) uses DELETE journals and FULL or EXTRA sync. The experiment used FULL. `e2e/test/sdk-owners.test.ts` also checks both Node SQLite and `better-sqlite3` with competing decisions, schema drift, unsupported data, a missing index, malformed schedules, a stale handle and WAL refusal. The observed outcomes are for a process interruption on one local filesystem. They establish no guarantee about an actual power cut, a replica or a backup restored under the old identity.
 
+## Returning from eight writers to one
+
+The [fixed return](evidence/contraction-node22.json) and [priced return](evidence/contraction-plan-node22.json) start with the same 104 records from home 198,738. A person and an agent create 52 records each. Seven local subdivisions produce eight writers. Seven joins reconstruct the original coverage under fresh identities. The priced variant obtains a read-only inventory, checks each proposed price at commit and compares with the retained decisions. The [Node 24 priced return](evidence/contraction-plan-node24.json) and [fixed return](evidence/contraction-node24.json) reproduced the corresponding Node 22 outcomes.
+
+| Point where the child process stopped | Non-header rows at left | At right | At destination |
+|---|---:|---:|---:|
+| During the copy, after 110 inserts | 185 | 185 | 0 |
+| Immediately after the first source deletion | 185 | 185 | 0 |
+| Immediately before commit | 185 | 185 | 0 |
+| Immediately after commit | 0 | 0 | 367 |
+
+Each join keeps both retirement reports. A separate Python reader checked 29 SQLite files, seven empty staging files among them. It reconstructed all 14 retirement reports from the files and checked record ownership, grants, queued work and operation placement against the source. The final 367 rows matched the original data and schedules. All 104 receipts survived. The other principal missed all 104. All 104 replays returned the original receipts and each pending event was stored once by the recording bus. Three additional stops occur during the original growth. The comparison covers process exits, two local SQLite drivers in integration tests and rollback journals on one host. It cannot establish durability after power loss, alias safety on untrusted paths or distributed ownership.
+
+### Cost of shrinking the example
+
+Each additional writer receives a copy of the installation, one agent row and one membership row. Their combined price is 581 bytes per writer. The installation alone costs 316 bytes in the fixture. Assume each refresh replaces just that observation with one of the same length at every remaining writer.
+
+| Active writers | Bytes copied to reach this cut | Bytes avoided per refresh | Refreshes to cover copies | Including an eventual split back |
+|---:|---:|---:|---:|---:|
+| 8 | 0 | 0 | — | — |
+| 7 | 51,923 | 316 | 165 | 331 |
+| 4 | 207,734 | 1,264 | 165 | 331 |
+| 3 | 311,004 | 1,580 | 197 | 396 |
+| 2 | 414,306 | 1,896 | 219 | 439 |
+| 1 | 620,297 | 2,212 | 281 | 563 |
+
+The full return copies 1,113 rows. Reversing those joins at unchanged sizes would copy 1,134 rows and 624,364 bytes because each split duplicates shared state. Divide total copied bytes by the refresh saving and round up. The resulting interval counts illustrate the price of a short quiet period. They exclude service overhead, headers, locks, backups, CPU time, network traffic and the availability cost of a maintenance window. A different storage engine or refresh policy changes the answer.
+
+### How the split history affects the same billion records
+
+Hold the measured address histogram and activity ranks fixed. Use 65,536 consecutive regions of 256 homes. Build them in a balanced tree of depth 16 or peel off one region at a time to depth 65,535. The [independent calculation](evidence/contraction-billion-independent.json) uses a queue of available siblings. The package uses the ancestry and ordered prices. Both [balanced](evidence/contraction-billion-balanced-node22.json) and [chain](evidence/contraction-billion-chain-node22.json) histories have identical addresses, boundaries, writer loads and aggregate population. The experiment **prices synthetic movement**. It creates no billion-row SQLite database.
+
+Assume one 192-byte row per record and three shared rows totaling 640 bytes per writer. Each of the first million ids carries 8,990 extra activity units. For the capacity row below, bound the two inputs by `ceil(population / 2,048)` exclusive rows plus both shared copies, and the destination by the greater of the busiest original writer and `ceil(activity / 1,024)` units.
+
+| Observation | Balanced | Chain |
+|---|---:|---:|
+| Available first joins | 32,768 | 1 |
+| Record copies to leave 4,096 writers | 4,000,000,000 | 28,800,868,173,206 |
+| Record copies to leave one writer | 16,000,000,000 | 32,767,986,971,064 |
+| Writers left at one aggregate input image of 192,041,943,040 bytes | 32,767 | 65,176 |
+| Writers left under the capacity limits | 3,057 | 65,505 |
+
+A full return with the chain costs about 2,048 times as many record copies. Every record pays once per ancestor on its route, even at a shared home. Both shapes finish by removing the same 41,942,400 duplicate shared bytes. [Node 24 balanced](evidence/contraction-billion-balanced-node24.json), [Node 24 chain](evidence/contraction-billion-chain-node24.json) and the [million-record control](evidence/contraction-million-independent.json) have separate reports. The independent reader checks the complete ordered step digest, including each original interval, unit count, record count and destination byte price.
+
+### Checking all small returns
+
+The [installed reader](evidence/contraction-orders-node22.json) reconstructs all 625 ordered binary trees with two to eight leaves at one home. Across 7,593 reachable intermediate cuts and 5,913 complete orders only 10,213 of 27,952 neighboring pairs are siblings. At eight leaves 120 of 128 visible boundary sets admit different choices depending on the original splits. A [maximum-depth check](evidence/contraction-depth-node22.json) exercises both recovery methods through 131,070 unique decisions and 196,605 reports. It checks every leaf binding, 262,144 point lookups and the restored root. The [second runtime](evidence/contraction-depth-node24.json) agrees.
+
+For [copy prices](evidence/contraction-prices-node22.json) a separate dynamic program distributes a requested number of moves between the left and right child. It prices a full return only after both complete. With two to six leaves, 64 trees, three possible private byte weights per leaf and five constraint profiles, [both runtimes](evidence/contraction-prices-node24.json) agree on 172,440 reviews. Every legal stopping count and 1,359,020 budget choices match, including one byte below every positive breakpoint. See [planning and recovery](contraction.md) for the general argument and [reproduction](range-checks.md) for the commands.
+
 ## Publisher request counts
 
 The [delivery experiment](evidence/delivery-linux-x64.json) committed 4,096 independent changes for each workload. Each trial started from a copy of the same closed SQLite files for that workload. The public publisher drained up to 100 events per sweep. The columns count **machine token and publish calls combined** against an in-process recorder. Every trial checked 8,192 individual grants and confirmed all 4,096 distinct ids in due order within each owner.
@@ -313,7 +363,7 @@ From `platform/` set `KIT` to the absolute directory of an installed developer k
 
 `specs/tla/SdkWake.tla` explored 1,031 distinct states. It checks coverage across a single interruption and eventual quiescence separately. Progress requires finite work, fair execution, lease expiry and resumed delivery. Six negative controls remove the guard before entry, protection for overlapping producers, ordering of timer changes, visibility of erasure, preservation of an earlier timer or the runtime retry. Five reachability checks include an interrupted claim and a firing while a timer decision is outstanding.
 
-[Wire examples](interop.json) record structural and runtime verdicts separately. Sixty of 134 cases have valid shape and fail the semantic check. Eleven canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises all 25 exported schemas on the same corpus. A separate reader evaluates interval ordering, placement, parent and child relations and counts on 24 structurally admissible examples. It does not implement every application policy. The [API inventory](api.json) includes all 46 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. A separate Node 20.20.2 run imported every entry and passed the compiled starter's 56 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
+[Wire examples](interop.json) record structural and runtime verdicts separately. Seventy-two of 151 cases have valid shape and fail the semantic check. Eleven canonical JSON cases and eight placement vectors accompany them. The independent Python check exercises all 26 exported schemas on the same corpus. A separate reader evaluates interval ordering, placement, parent and child relations and counts on 39 structurally admissible examples. It does not implement every application policy. The [API inventory](api.json) includes all 46 exported entry points across the trio. The [migration study](versions.md) compares installed versions and records the nine cases affected by duplicate package identity. A separate Node 20.20.2 run imported every entry and passed the compiled starter's 56 applicable cases. Use a recent Node 22 or Node 24 for the complete kit including SQLite.
 
 ### Pull consumers
 
@@ -513,7 +563,7 @@ bash scripts/sdk-alarms.sh > alarms.json
 bash scripts/sdk-owners.sh > owners.json
 ```
 
-`pnpm sdk:check` rebuilds the packages, checks the 25 schemas, both API inventories, Python profile, base Python tests, wire examples and independent vectors and recalculates the retained [summary](evidence/summary.json). It does not rerun the billion or the load tests. For an additional independent structural check install `jsonschema==4.26.0` in a Python environment, then run `python3 -IB scripts/sdk-schema-interop.py`. Pass a kit directory as the final argument to check the extracted files.
+`pnpm sdk:check` rebuilds the packages, checks the 26 schemas, both API inventories, Python profile, base Python tests, wire examples and independent vectors and recalculates the retained [summary](evidence/summary.json). It does not rerun the billion or the load tests. For an additional independent structural check install `jsonschema==4.26.0` in a Python environment, then run `python3 -IB scripts/sdk-schema-interop.py`. Pass a kit directory as the final argument to check the extracted files.
 
 Use an otherwise idle host for comparisons. The independent census uses a little-endian machine and a C++17 compiler. Budget at least 1 GiB for the full SDK census, additional space for package builds and enough local storage for temporary databases. Keep each output separate.
 

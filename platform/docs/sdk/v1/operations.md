@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Geometry](geometry.md) · [Version policy](versions.md)
 
-**Decision for v1.5** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
+**Decision for v1.6** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
 
 ## Minimum deployment
 
@@ -253,6 +253,8 @@ When several resources limit service, run a [joint review](geometry.md) over the
 ## Move a physical writer or storage schema
 
 Moving rows between stores is independent of changing grouping. Use a maintenance window for the first migration. For a dedicated local record store, follow the [SQLite procedure](owners.md) to move a single writer to two child files. The SDK does not supply a distributed fencing service or a live data mover.
+
+When returning to fewer writers, [inspect the stopped files and price the proposed joins](contraction.md). Require the same shared grant state including scheduled removals. Recover both retirement witnesses and each target. Use a new identity, even when the entire root returns. A shorter list of active boundaries cannot identify a safe merge.
 
 When refining [ordered intervals](ranges.md), capture a closed authority inventory, including tombstones. Check the peak, movement ceiling, total schedule of record copies, other rows, shared access copies and maximum depth. Deploy mixed readers and matching route checks first. Confirm each exact child identity from the retained decision before the next step. If the sequence stops, recover each completed subdivision separately. Rebuild the actual intermediate partition and obtain a fresh review of remaining costs and operator approvals. Never resume at a step number taken from a log alone.
 

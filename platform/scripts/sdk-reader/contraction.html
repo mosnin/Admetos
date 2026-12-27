@@ -1,0 +1,45 @@
+<section class="screen" id="join-lab" aria-label="Replay the eight-writer return">
+  <div class="interval-controls">
+    <label><span>Copy budget <b id="join-budget-label"></b></span>
+      <input type="range" id="join-budget" min="0" max="620297" step="1" value="210000">
+    </label>
+    <label><span>Installation refreshes <b id="join-horizon-label"></b></span>
+      <input type="range" id="join-horizon" min="0" max="800" value="240">
+    </label>
+  </div>
+  <div class="fields">
+    <label>Keys allowed per writer
+      <select id="join-limit" data-squircle>
+        <option value="104">104 keys</option>
+        <option value="52">52 keys</option>
+        <option value="26">26 keys</option>
+        <option value="13">13 keys</option>
+      </select>
+    </label>
+    <label>After the quiet period
+      <select id="join-undo" data-squircle>
+        <option value="hold">Keep the new layout</option>
+        <option value="reverse">Split back to eight writers</option>
+      </select>
+    </label>
+  </div>
+  <div class="examples" role="group" aria-label="Recorded copy budgets">
+    <button type="button" data-squircle data-return="0">Hold all eight</button>
+    <button type="button" data-squircle data-return="210000">Four writers</button>
+    <button type="button" data-squircle data-return="620296">One byte short</button>
+    <button type="button" data-squircle data-return="620297">Full return</button>
+  </div>
+  <figure class="survey" data-squircle>
+    <dl class="stats">
+      <div><dt>Active writers</dt><dd id="join-live"></dd></div>
+      <div><dt>Bytes copied</dt><dd id="join-paid"></dd></div>
+      <div><dt>Record copies</dt><dd id="join-records"></dd></div>
+      <div><dt>Break-even refreshes</dt><dd id="join-wait"></dd></div>
+    </dl>
+    <div id="join-layout" aria-hidden="true"></div>
+    <figcaption>Each box shows its record count. Solid boxes mark the active writers. Read left to right in key order. Each row below the first combines siblings from the row above.</figcaption>
+    <div id="join-description"></div>
+  </figure>
+  <p id="join-result" role="status" aria-atomic="true"></p>
+  <p class="fine">Replay the <a href="#data~evidence/contraction-plan-node22.json">seven recorded moves</a> over 104 synthetic keys. Each retired writer avoids a 316-byte installation update per refresh. The optional return to eight uses unchanged row sizes. This comparison excludes overhead and downtime.</p>
+</section>

@@ -24,7 +24,7 @@
     },
     "after": {
       "@admetos/contracts": "267bac3a55bb46bacfb7a635ca3e7b056899850a4a6b72e241f8e36796447739",
-      "@admetos/sdk": "78fbf694485a108fdd3865bed857edccd18781e2d82371d3f2e87f5394e76fd2",
+      "@admetos/sdk": "6aa70235b0f71d705f6d6bc94fa324cb24b8464689f737ccdb321ad5f8d490c2",
       "@admetos/conformance": "005cd7ebb978ec07a6fc5ce21ba28da5ecd7d3c882515257593973e3bf94c591"
     }
   },

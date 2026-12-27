@@ -19,6 +19,7 @@ Run `npm run test:ranges` in the installed Field Notes project on recent Node 22
 | Which current writers must change? | `planRangeGrowth` | Preserve all current boundaries. Minimize peak, then distinct records affected, then positions. |
 | What if weights stay the same across many plans? | `indexRangeLoads` or `indexRangePages` | Reuse an immutable observation. Compare multiple limits before making a decision. |
 | Can a running instance take the change? | `rangeAdmission` | Recount real reservations against proposed local limits. A refusal leaves the budget intact. |
+| Can a quiet installation use fewer writers? | `recoverWriters` and `planJoins` | Inspect the exact split history. Price [eligible sibling joins](contraction.md) against a copy budget. |
 | Can an operator divide this database? | `splitRange` | A separate, irreversible [storage operation](owners.md) under an explicit review of that file. |
 
 A **position** is an ordinal inside one private partition. A **writer** is a physical identity selected under a storage authority. An extra cut can renumber almost every position while requiring replacement of only one writer. Keep traffic limits, credentials, file names and durable identities out of position numbers.
@@ -108,7 +109,7 @@ if (held.peak !== 5 || ready.peak !== 4 ||
 }
 ```
 
-Use `writerIndex(root, history).partition` for an existing writer tree. Count records and units in *each* old position at the snapshot, including `{ records: 0, units: 0 }` where needed. Check every old boundary and the inventory against the storage authority. The SDK checks sums at every old rank. Both neighbors at each new boundary must lie in the same original position. For a one-shot request use `planRangeGrowth(sample, window, runs)`.
+Use `writerIndex(root, history).partition` for a history of subdivisions. Once joins are possible, use `recoverWriters` on the authoritative files or `replayWriters` on a verified complete inventory. Count records and units in *each* old position at the snapshot, including `{ records: 0, units: 0 }` where needed. Check every old boundary and the inventory against the storage authority. The SDK checks sums at every old rank. Both neighbors at each new boundary must lie in the same original position. For a one-shot request use `planRangeGrowth(sample, window, runs)`.
 
 At limit `L`, any old position exceeding `L` must be divided. Charge all of its distinct records once. Keep the other positions intact and reserve one position for each original interval. Apply longest-prefix packing independently inside each overloaded interval. If the mandatory population or the minimum required positions exceed the budget, no allowable refinement can succeed. The current peak always supplies a feasible upper bound. `rejected` shows the first failure encountered at one unit lower. Possible reasons are `movement`, `positions` and `record`. There may be more than one obstruction.
 

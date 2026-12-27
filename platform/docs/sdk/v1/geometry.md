@@ -243,6 +243,10 @@ For a small team, keep the roster with the records. Replicating every person's m
 
 In [the directory experiment](evidence/directory-linux-x64.json), 10,000 principals visited four of 64 record partitions each. The directory held 10,000 roster rows. Full roster replication would have used 640,000. The private check trades replication for an extra lookup at each authorization boundary. A single busy agent still concentrates its directory reads. Give that identity an explicit limit. Keep a reserved budget for withdrawals and recovery.
 
+### The cost of removing a boundary
+
+Retain the history behind a physical cut. The same regions can have different legal moves and very different copy costs on the way back. For a stopped SQLite deployment, [price the return](contraction.md) and compare with the cost of carrying spare capacity. Keep a shallow split history when other costs are equal. An [experiment on the same billion keys](verification.md) compares a depth of 16 with 65,535 for the same 65,536 regions.
+
 ### A workload budget for a billion accounts
 
 Treat the following as a sizing example. Assume 1,000,000,000 accounts, 1% active in a busy minute and three record calls per active account in that minute. That gives 500,000 calls/s on average during that minute. A 3× instantaneous burst gives 1,500,000 calls/s. At 100 ms mean service time, Little's law gives approximately 150,000 concurrent calls at sustained burst load. At 4,096 balanced cells, the mean is about 366 calls/s per cell. Each additional receipt read, approval, token exchange, CRDT room or event fan-out adds separate work. A cell may contain thousands of distinct physical writers.

@@ -44,7 +44,7 @@ try {
     }
   };
   const chapters = await page.locator("#chapters a").evaluateAll((items) => items.map((a) => a.hash.slice(1)));
-  assert.equal(chapters.length, 28);
+  assert.equal(chapters.length, 29);
   // All navigation, article cross-references and code controls must point at local resources.
   assert.deepEqual(await page.evaluate(() => {
     const problems = [];
@@ -230,6 +230,28 @@ try {
   assert.equal(await text("move-max"),"0");
   assert.equal(await text("move-peak"),"31,352,419");
   assert.equal(await text("move-replaced"),"0");
+  await go("contraction");
+  assert.equal(await text("join-paid"),"207,734");
+  assert.equal(await text("join-live"),"4");
+  assert.equal(await text("join-wait"),"165");
+  assert.equal(await page.locator("#join-layout .live").count(),4);
+  await page.click('[data-return="620296"]');
+  assert.match(await text("join-result"),/1 more byte\./);
+  await page.locator("#join-budget").press("ArrowRight");
+  assert.equal(await text("join-live"),"1");
+  assert.equal(await text("join-paid"),"620,297");
+  assert.equal(await text("join-records"),"312");
+  assert.equal(await text("join-wait"),"281");
+  await page.selectOption("#join-undo","reverse");
+  assert.equal(await text("join-wait"),"563");
+  await page.locator("#join-horizon").press("End");
+  assert.match(await text("join-result"),/less/);
+  await page.selectOption("#join-limit","26");
+  assert.equal(await text("join-live"),"4");
+  assert.match(await text("join-result"),/26-key ceiling/);
+  await page.click('[data-return="0"]');
+  assert.equal(await text("join-live"),"8");
+  assert.equal(await text("join-wait"),"—");
   await go("history");
   const curve = (key) => page.locator('[data-curve="' + key + '"]');
   assert.equal(await text("price-required"), "5,639");

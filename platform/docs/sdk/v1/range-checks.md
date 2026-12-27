@@ -19,7 +19,7 @@ From the source checkout, substitute `scripts/` for `checks/` and supply the abs
 
 ## Check the small examples
 
-The main interval suite handles both index choices and the disposable migration. To investigate one result separately, run the relevant command.
+The main interval suite handles both index choices, every return order through eight writers, a small cost grid and three disposable migrations. To investigate one result separately, run the relevant command.
 
 ```sh
 ev=architecture/evidence
@@ -28,12 +28,22 @@ node checks/sdk-range-cuts.mjs field-notes --peak --check "$ev/range-peak-cuts.j
 node checks/sdk-growth-cuts.mjs field-notes --check "$ev/growth-order-node22.json"
 node checks/sdk-range-pressure.mjs field-notes --check "$ev/range-pressure-node22.json"
 node checks/sdk-growth-size.mjs field-notes --check "$ev/growth-size-node22.json"
+node checks/sdk-range-contraction.mjs field-notes --check "$ev/contraction-orders-node22.json"
+node checks/sdk-range-price.mjs field-notes --small --check "$ev/contraction-prices-node22.json"
 ```
 
 - Add `--pages` before `--check` on either cut comparison to test the page source. The same expected decisions apply. The first compares every subset of gaps in 21,844 populations. The second retains every initial subset and varies migration budgets across 106,095 requests.
 - The reservation grid counts 47,872 changes and 118,784 releases. The size check uses a single compressed run of `2^53 − 1` unit records and seven position counts. No database of that size is built.
-- `python3 -IB checks/sdk-schema-interop.py` with the optional dependency checks the [partition](../../../schemas/range-partition.v1.schema.json), [writer](../../../schemas/owner-binding.v2.schema.json) and [decision](../../../schemas/owner-split.v2.schema.json) alongside the other SDK schemas. The separate interval reader checks the 24 fixtures that passed structural validation, including semantic refusals.
+- `python3 -IB checks/sdk-schema-interop.py` with the optional dependency checks the [partition](../../../schemas/range-partition.v1.schema.json), [writer](../../../schemas/owner-binding.v2.schema.json) [split](../../../schemas/owner-split.v2.schema.json) and [join](../../../schemas/owner-join.v1.schema.json) alongside the other SDK schemas. The separate interval reader checks the 39 fixtures that passed structural validation, including semantic refusals.
 - `node checks/sdk-range-move.mjs field-notes` on Linux uses the 104 synthetic ids of the busiest home in [this census](evidence/ranges-billion-independent.json). It stops three of its own disposable child processes during copy, immediately before commit and immediately after commit. A Python reader reconstructs the permanent decisions, old files, new files and schedules without the SDK. Compare the `outcomes` field to [the retained run](evidence/growth-move-node22.json). This exercises process loss under SQLite's rollback journal. Power loss, unreliable devices, restoration, network storage and regional failover need separate tests.
+
+- On Linux run that last command with `--join` for a fixed return and `--plan` for the priced return. Each adds four forced stops to the original three. Compare `outcomes` with [fixed](evidence/contraction-node22.json) or [priced](evidence/contraction-plan-node22.json) recovery. All three trials use only their own temporary files and processes.
+- Remove `--small` on the cost grid to run the complete 172,440-case comparison. The deepest histories have their own optional check below. Allow several GiB of memory. Both modes use synthetic decisions in memory.
+
+```sh
+node checks/sdk-range-price.mjs field-notes --check "$ev/contraction-prices-node22.json"
+node --max-old-space-size=4096 checks/sdk-range-depth.mjs field-notes --max --check "$ev/contraction-depth-node22.json"
+```
 
 ## Recalculate the population
 
@@ -49,7 +59,8 @@ To repeat at full size, replace `million` in the command and output path with `b
 1. **Count and place.** The SDK visits every profile to determine home totals, collects the selected homes on a second pass, then applies the 4,096-position count directory to every profile. `sdk-ranges-recount.py` compiles `geometry-crosscheck.cpp`, builds an independent census, finds nearest prefixes and checks counts, activity, ordinals and every selected cut against both JSON reports.
 2. **Minimize the free peak.** `sdk-range-peak.mjs` finds the exact ordered ranks of the popular profiles and inspects both neighboring keys at the chosen boundaries. The Python reader uses the independent C++ ordering, verifies the pricing and reconstructs the failed threshold.
 3. **Keep the deployed cut.** `sdk-growth-recount.py` writes a histogram, ranks of the popular records and the full contents of the selected homes. It solves each original writer separately and uses a heap to find the global price. The SDK sees the observations and limits. It independently calculates its cuts. The comparison covers 53 requests at one million and 54 at one billion. `sdk-growth-compare.mjs` then runs fresh processes in the order single, reuse, reuse, single. Each result must match the independent result.
-4. **Vary every weight.** `sdk-dense-recount.py` generates the bytes with `sdk-dense.cpp`. The independent reader stores one total every 250 ranks, uses short linear scans, prices the original writers and resolves selected keys. The SDK verifies the input byte by byte and uses 4,096-entry pages. Every neighboring weight differs. Both free plans and 16 retained-boundary requests are compared.
+4. **Compare the cost of returning.** Reuse the histogram and popular ranks on 65,536 identical regions in two different histories. `sdk-range-shrink.mjs` asks the installed SDK for each plan. `sdk-range-shrink.py` considers only eligible active siblings in a priority queue and checks the ordered steps, price, depth and reference digests for both trees.
+5. **Vary every weight.** `sdk-dense-recount.py` generates the bytes with `sdk-dense.cpp`. The independent reader stores one total every 250 ranks, uses short linear scans, prices the original writers and resolves selected keys. The SDK verifies the input byte by byte and uses 4,096-entry pages. Every neighboring weight differs. Both free plans and 16 retained-boundary requests are compared.
 
 To repeat just the planner against the saved observations, point `dir` to the completed output. These checks do not re-enumerate every original profile.
 
@@ -58,6 +69,10 @@ dir="$work/million"
 node checks/sdk-growth.mjs field-notes "$dir/growth" --reuse --check "$dir/growth-recount.json"
 node checks/sdk-growth.mjs field-notes "$dir/dense" --dense --check "$dir/dense-recount.json"
 node checks/sdk-growth-compare.mjs field-notes "$dir/growth" "$dir/growth-recount.json"
+ev=architecture/evidence
+node checks/sdk-range-shrink.mjs field-notes "$dir/growth" --check "$ev/contraction-million-independent.json"
+node checks/sdk-range-shrink.mjs field-notes "$dir/growth" --chain --check "$ev/contraction-million-independent.json"
+python3 -IBS checks/sdk-range-shrink.py --inputs "$dir/growth" --check "$ev/contraction-million-independent.json"
 ```
 
 ## Inspect a discrepancy
