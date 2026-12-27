@@ -34,15 +34,14 @@ import {
   EVENTS_SCOPES,
   manifestProblems,
   needsEventsAudience,
-  pendingToolChanges,
   SCOPES,
   toolChanges,
   type Scope,
-  type ToolChange,
 } from "@admetos/contracts";
+import type { ToolRelease } from "./tool-release.js";
 import { appAudience, clientAppMetadata, type AppMetadata } from "./apps.js";
 import { isOperator, type Auth, type AuthEnv } from "./auth.js";
-import { findApp, findOrg, install, installationsOfApp, machineScopes, type Installation } from "./installations.js";
+import { findApp, findOrg, install, machineScopes, type Installation } from "./installations.js";
 
 export class ManifestRejected extends Error {
   constructor(readonly problems: string[]) {
@@ -75,12 +74,8 @@ export interface RegisteredApp {
   rotated?: boolean;
   /** The public client for the app's CLI, desktop app or agents, when the manifest declares `auth.native`. */
   native?: { clientId: string; redirectUris: string[] };
-  /**
-   * Installations whose tool declarations this registration changed (ADR
-   * 0026): what changed against the last registration, and how many changes
-   * now wait for that org's admin. For the audit log.
-   */
-  toolChanges?: { orgId: string; installationId: string; changes: ToolChange[]; pending: number }[];
+  /** The new declarations and the change against the previous registration (ADR 0026). */
+  toolRelease?: ToolRelease;
 }
 
 export const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
@@ -248,6 +243,8 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
     native = { clientId: client.clientId, redirectUris };
   }
 
+  const declarations = manifest.mcp?.tools ?? [];
+  const changes = toolChanges(previousTools, declarations);
   return {
     appId: manifest.id,
     clientId: web.clientId,
@@ -263,29 +260,8 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
     created: web.created,
     ...(rotated ? { rotated: true } : {}),
     ...(native ? { native } : {}),
-    ...(await installationToolChanges(db, manifest.id, previousTools, manifest.mcp?.tools ?? [])),
+    ...(changes.length ? { toolRelease: { changes, declarations } } : {}),
   };
-}
-
-/**
- * Each active installation's view of a re-registration that changed the
- * app's tool declarations. Nothing is applied here: the pin stays as the org
- * granted it, the gateway reads the stricter of pin and manifest, and what
- * would loosen it waits for an org admin (installations.ts `approveTools`).
- */
-async function installationToolChanges(
-  db: Awaited<Auth["$context"]>["adapter"],
-  appId: string,
-  previous: NonNullable<AppMetadata["mcpTools"]>,
-  current: NonNullable<AppMetadata["mcpTools"]>,
-): Promise<Pick<RegisteredApp, "toolChanges">> {
-  const changes = toolChanges(previous, current);
-  if (!changes.length) return {};
-  const out: NonNullable<RegisteredApp["toolChanges"]> = [];
-  for (const i of await installationsOfApp(db, appId)) {
-    out.push({ orgId: i.organizationId, installationId: i.id, changes, pending: pendingToolChanges(i.tools ?? [], current).length });
-  }
-  return out.length ? { toolChanges: out } : {};
 }
 
 interface ClientFields {

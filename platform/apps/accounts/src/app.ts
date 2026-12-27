@@ -128,6 +128,7 @@ import { ACCESS_KEYS_SCRIPT, accessKeysPage } from "./access-keys-page.js";
 import { addTeamMember, createTeam, deleteTeam, listTeams, removeTeamMember, renameTeam } from "./teams.js";
 import { driveRetirements, listSigningKeys, retireSigningKey, retirementProgress, rotateSigningKey } from "./keys.js";
 import type { AuditInput } from "./audit.js";
+import { drainToolReleases, recordToolRelease } from "./tool-release.js";
 import type { BusPublisher } from "./outbox.js";
 import {
   CLEAR_LINK_COOKIE,
@@ -1420,24 +1421,22 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       if (err instanceof ManifestRejected) return operatorAppsPage({ manifest: f.manifest, problems: err.problems }, 400);
       throw err;
     }
-    // The operator's trail, in the audit log. Never the secret.
-    await record(c, {
-      action: "operator.app_registered",
-      actorType: "operator",
-      actorId: user.id,
-      target: registered.appId,
-      detail: { clientId: registered.clientId, created: registered.created, rotated: Boolean(registered.rotated) },
-    });
-    // Each workspace's trail of what the registration changed about the tools it installed (ADR 0026). Nothing was applied.
-    for (const t of registered.toolChanges ?? []) {
-      const names = (kind: string) => t.changes.filter((c) => c.kind === kind).map((c) => c.tool).join(" ");
+    // Never pass the generated client secret to the audit system.
+    const { appId, clientId, created, toolRelease } = registered;
+    const rotated = Boolean(registered.rotated);
+    if (toolRelease) {
+      // One durable snapshot for the operator and affected workspaces. A
+      // failure after capture leaves the remaining groups for the cron.
+      await recordToolRelease(auth.security.db, { actorId: user.id, ip: ipOf(c), appId, clientId, created, rotated, release: toolRelease });
+      try {
+        await drainToolReleases(auth.security.db, appId);
+      } catch {
+        log.warn("workspace audit delivery deferred", { appId });
+      }
+    } else {
       await record(c, {
-        action: "installation.tools_changed",
-        actorType: "operator",
-        actorId: user.id,
-        organizationId: t.orgId,
-        target: registered.appId,
-        detail: { installationId: t.installationId, added: names("added"), loosened: names("loosened"), tightened: names("tightened"), removed: names("removed"), pending: t.pending },
+        action: "operator.app_registered", actorType: "operator", actorId: user.id, target: appId,
+        detail: { clientId, created, rotated },
       });
     }
     const name = (await findApp((await auth.$context).adapter, registered.appId))?.name ?? registered.appId;

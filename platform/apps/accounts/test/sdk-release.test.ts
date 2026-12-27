@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { pendingToolChanges, type ToolPolicyDeclaration as Policy } from "@admetos/contracts";
+import { pendingToolChanges, toolChanges, type ToolPolicyDeclaration as Policy } from "@admetos/contracts";
+import measured from "../../../docs/sdk/v1/evidence/registration.json";
+import { drainToolReleases, recordToolRelease } from "../src/tool-release.js";
 import control from "../../../docs/sdk/v1/evidence/registration-control.json";
-import { D1_QUERY_LIMIT, queryMeter, withQueryMeter } from "../src/queries.js";
+import { D1_QUERY_LIMIT, QUERY_LIMIT_MESSAGE, queryMeter, withQueryMeter } from "../src/queries.js";
 import { manifest, operatorBrowser, registerThroughPage, setup, type Env } from "./helpers.js";
 
 const previous: Policy[] = [{ name: "get", effect: "read" }, { name: "save", effect: "write" }];
@@ -70,11 +72,109 @@ async function trial(size: number, diverse = false) {
 }
 
 describe("audit of one product release across workspaces (ADR 0026)", () => {
-  it("measures the existing adapter and the complete operator path", async () => {
+  it("audits each active installation with work bounded by shared pins and address groups", async () => {
     const rows = [];
     for (const size of [1, 63, 64, 65, 99, 100, 101, 256, 4096]) rows.push(await trial(size));
     rows.push(await trial(256, true));
-    expect(rows).toEqual(control.observations);
+    expect(rows).toEqual(measured.observations);
+    expect(control.observations.map(({ size, missing }) => size - missing)).toEqual(rows.map(({ size }) => Math.min(size, 100)));
+    expect(rows.every((r) => r.missing === 0 && r.notices === r.size)).toBe(true);
     expect(rows.every((r) => !r.wrong && !r.duplicate && !r.extra)).toBe(true);
   }, 90_000);
+});
+
+function delivery(env: Env) {
+  const db = env.auth.security.db;
+  const { sqlite } = env;
+  const count = (query: string) => sqlite.prepare("select count(*) from " + query).pluck().get();
+  return {
+    capture: (next: Policy[] = current, prior: Policy[] = previous) => recordToolRelease(db, {
+      appId: "notebook", actorId: "usr_operator", ip: "192.0.2.9", created: false, rotated: false, clientId: "cl_notebook",
+      release: { changes: toolChanges(prior, next), declarations: next },
+    }),
+    drain: (app?: string) => drainToolReleases(db, app),
+    jobs: () => count("toolRelease"),
+    groups: () => count("toolReleaseGroup"),
+    registrations: () => count("auditLog where action='operator.app_registered'"),
+    notices: () => count("auditLog where action='installation.tools_changed'"),
+  };
+}
+
+describe("durable workspace audit delivery", () => {
+  it("keeps registration and capture together, then appends a whole SQL page or none", async () => {
+    const env = await setup();
+    const { capture, drain, registrations, notices, jobs, groups } = delivery(env);
+    install(env, 513, false);
+    env.sqlite.exec(`create trigger fail_group before insert on toolReleaseGroup
+      begin select raise(abort, 'capture interrupted'); end;`);
+    await expect(capture()).rejects.toThrow(/capture interrupted/);
+    expect([registrations(), jobs(), groups(), notices()]).toEqual([0, 0, 0, 0]);
+    env.sqlite.exec("drop trigger fail_group");
+    await capture();
+    expect([registrations(), jobs(), groups(), notices()]).toEqual([1, 1, 6, 0]);
+    expect(env.sqlite.prepare("select ip from toolRelease").pluck().get()).toBeNull();
+
+    env.sqlite.exec(`create trigger fail_audit before insert on auditLog
+      when new.action='installation.tools_changed' and new.organizationId='org_00325'
+      begin select raise(abort, 'delivery interrupted'); end;`);
+    await expect(drain()).rejects.toThrow(/delivery interrupted/);
+    expect([jobs(), groups(), notices()]).toEqual([1, 6, 0]);
+    env.sqlite.exec("drop trigger fail_audit");
+    expect(await drain("other")).toBe(0);
+    expect(await drain()).toBe(6);
+    expect([jobs(), groups(), notices()]).toEqual([0, 0, 513]);
+    expect(await drain()).toBe(0);
+  });
+
+  it("survives interruption at both sides of a page, a later approval, removal and a second release", async () => {
+    const env = await setup();
+    const { capture, drain, registrations, notices, jobs, groups } = delivery(env);
+    const { expected } = install(env, 257, true);
+    await capture();
+    for (const limit of [2, 3]) {
+      await expect(withQueryMeter(() => drain(), { limit })).rejects.toThrow(QUERY_LIMIT_MESSAGE);
+      const written = limit === 2 ? 0 : 32;
+      expect([notices(), groups(), jobs()]).toEqual([written, 257 - written, 1]);
+    }
+    // Original grants can even disappear entirely before replay.
+    env.sqlite.prepare("update appInstallation set tools = ? where appId = 'notebook'").run(JSON.stringify(current));
+    env.sqlite.prepare("delete from organization where id = 'org_00123'").run();
+    await capture(previous, current);
+    expect(registrations()).toBe(2);
+    await Promise.all([drain(), drain("notebook")]);
+    await drain();
+    expect([notices(), groups(), jobs()]).toEqual([513, 0, 0]);
+    const rows = env.sqlite.prepare(`select organizationId, detail from auditLog where action = 'installation.tools_changed'
+      order by seq`).all() as { organizationId: string; detail: string }[];
+    const first = rows.slice(0, 257);
+    expect(new Set(first.map((row) => row.organizationId))).toEqual(new Set(expected.keys()));
+    for (const row of first) expect(JSON.parse(row.detail)).toMatchObject({ pending: expected.get(row.organizationId)!.pending, added: "share" });
+    for (const row of rows.slice(257)) {
+      expect(row.organizationId).not.toBe("org_00123");
+      expect(JSON.parse(row.detail)).toMatchObject({ pending: 1, removed: "share" });
+    }
+  });
+
+  it("stops at the per-invocation bound, resumes and uses the app and release indexes", async () => {
+    const env = await setup();
+    const { capture, drain, notices, jobs, groups } = delivery(env);
+    install(env, 257, true);
+    await capture();
+    const cost = await withQueryMeter(async () => {
+      expect(await drain()).toBe(256);
+      return queryMeter()!.used();
+    });
+    expect(cost).toBe(24);
+    expect([notices(), groups(), jobs()]).toEqual([256, 1, 1]);
+    expect(await drain()).toBe(1);
+    expect([notices(), groups(), jobs()]).toEqual([257, 0, 0]);
+    const plan = (query: string) => (env.sqlite.prepare("EXPLAIN QUERY PLAN " + query).all() as { detail: string }[])
+      .map((row) => row.detail).join(" ");
+    expect(plan(`select id, organizationId, tools from appInstallation where appId='notebook' and status='active'`))
+      .toContain("appInstallation_app_status_idx");
+    expect(plan(`select id, declarations from toolRelease where appId='notebook' order by seq limit 1`))
+      .toContain("toolRelease_app_seq_idx");
+    expect(plan(`select seq, pin from toolReleaseGroup where releaseId='release' order by seq limit 32`))
+      .toContain("toolReleaseGroup_release_seq_idx");
+  });
 });
