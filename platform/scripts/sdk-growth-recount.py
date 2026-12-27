@@ -78,6 +78,15 @@ def census(options,folder):
     trials=[]
     for weighted in (False,True):
         trials.extend(windows(original,ranks,weighted))
+    reports=bind_trials(trials,offsets,counts,commands,dest,by_id,options.detail)
+    outcomes=dict(histogram=sha256(counts).hexdigest(),hotRankDigestById=sha256(by_id).hexdigest(),
+                  hotRankDigest=sha256(ranks).hexdigest(),**reports)
+    return dict(experiment=1,method="cpp17-python-heap",records=n,outcomes=outcomes)
+
+
+def bind_trials(trials,offsets,counts,commands,dest,by_id=(),saved=None):
+    n=offsets[-1]
+    hot=len(by_id)
     wanted=bytearray(WIDTH)
     neighbors=defaultdict(list)
     for _,_,marks,_ in trials:
@@ -87,7 +96,8 @@ def census(options,folder):
                 wanted[home]=1
                 neighbors[home].append(i)
     print("required homes",sum(wanted),file=sys.stderr)
-    raw=subprocess.run([*commands,"--detail"],input=wanted,stdout=subprocess.PIPE,check=True).stdout
+    raw=(saved.read_bytes() if saved else
+         subprocess.run([*commands,"--detail"],input=wanted,stdout=subprocess.PIPE,check=True).stdout)
     with (dest/"detail.bin").open("xb") as f:
         f.write(raw)
     rows=defaultdict(list)
@@ -113,10 +123,7 @@ def census(options,folder):
         cuts=[boundary(m[1]) for m in marks]
         view["internal"]=sum(len(c)>1 for c in cuts)
         view["digest"]=digest([loads,marks,cuts,witness])
-    outcomes=dict(histogram=sha256(counts).hexdigest(),hotRankDigestById=sha256(by_id).hexdigest(),
-                  hotRankDigest=sha256(ranks).hexdigest(),recordsInDetail=len(raw)//8,homesInDetail=sum(wanted),
-                  windows=[view for view,_,_,_ in trials])
-    return dict(experiment=1,method="cpp17-python-heap",records=n,outcomes=outcomes)
+    return dict(recordsInDetail=len(raw)//8,homesInDetail=sum(wanted),windows=[view for view,_,_,_ in trials])
 
 
 def windows(original,ranks,weighted):
@@ -133,6 +140,14 @@ def windows(original,ranks,weighted):
             return min(n,target)
         c=bisect_right(paid,target)
         return min(target-c*extra,ranks[c] if c<len(ranks) else n)
+    runs=1
+    if weighted:
+        runs+=(ranks[0]!=0)+(ranks[-1]!=n-1)+2*sum(a+1<b for a,b in zip(ranks,ranks[1:]))
+    yield from projected(original,weight,advance,extra+1,runs,weighted,GROUPS)
+
+
+def projected(original,weight,advance,largest,runs,weighted,groups):
+    n=original[-1]
     rows=[(a,b,weight(b)-weight(a)) for a,b in zip(original,original[1:])]
     def local_price(i,k):
         a,b,total=rows[i]
@@ -155,9 +170,9 @@ def windows(original,ranks,weighted):
     queue=[(-total,i,1) for i,(_,_,total) in enumerate(rows)]
     heapify(queue)
     prices={DEPLOYED:-queue[0][0]}
-    for cap in range(DEPLOYED+1,max(GROUPS)+1):
+    for cap in range(DEPLOYED+1,max(groups)+1):
         peak,i,count=queue[0]
-        if -peak>extra+1:
+        if -peak>largest:
             heapreplace(queue,(-local_price(i,count+1),i,count+1))
         prices[cap]=-queue[0][0]
 
@@ -174,12 +189,9 @@ def windows(original,ranks,weighted):
             if c>budget:
                 return u
             budget-=c
-        return extra+1
+        return largest
 
-    runs=1
-    if weighted:
-        runs+=(ranks[0]!=0)+(ranks[-1]!=n-1)+2*sum(a+1<b for a,b in zip(ranks,ranks[1:]))
-    for k in GROUPS:
+    for k in groups:
         minimum=charge(prices[k])
         budgets=sorted({0,n//1000,n//100,n,minimum,max(0,minimum-1)})
         for budget in budgets:
@@ -247,6 +259,7 @@ if __name__=="__main__":
     parser.add_argument("--billion",action="store_true")
     parser.add_argument("--histograms",type=Path,help="Existing output of the C++ census")
     parser.add_argument("--hot-order",type=Path,help="Existing --order output for that census")
+    parser.add_argument("--detail",type=Path,help="Existing edge rows from this same experiment")
     parser.add_argument("--check",nargs="+",type=Path,help="Compare reports")
     args=parser.parse_args()
     require(sys.byteorder=="little" and array("I").itemsize==4,"little endian uint32 required")
