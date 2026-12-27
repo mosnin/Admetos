@@ -184,9 +184,9 @@ Run `pnpm mcp:bench:deployment`. The [in-process benchmark](../../apps/mcp/test/
 
 | Bound services | Selections per batch | p50 µs | p95 µs |
 | --- | ---: | ---: | ---: |
-| 8 | 20,000 | 0.59 | 0.82 |
-| 128 | 4,000 | 5.59 | 7.79 |
-| 2,048 | 400 | 39.85 | 60.51 |
+| 8 | 20,000 | 0.51 | 0.55 |
+| 128 | 4,000 | 5.55 | 6.29 |
+| 2,048 | 400 | 30.35 | 31.89 |
 
 The last two sizes exercise in-memory routing overhead. Verify the provider's actual limits before adding bindings. Selection checks each active binding by identity. It performs no per-tool work. The [decision](../adr/0110-mcp-runtime.md) covers invalidation and deployments that replace the environment on each request.
 
@@ -196,23 +196,23 @@ Run `pnpm mcp:bench:declarations`. The [registration fixture](../../e2e/test/mcp
 
 | Registration group | Rebuild p50 / p95 µs | Reuse p50 / p95 µs | Paired saving p50 µs | Pairs faster with reuse |
 | --- | ---: | ---: | ---: | ---: |
-| All eight | 2,259.02 / 3,100.02 | 203.79 / 333.56 | 2,040.64 | 40 of 40 |
-| Connections | 1,318.06 / 1,897.39 | 1.19 / 6.41 | 1,317.06 | 40 of 40 |
-| Drive | 607.77 / 923.58 | 0.53 / 0.79 | 607.24 | 40 of 40 |
+| All eight | 1,594.69 / 1,865.34 | 166.77 / 194.62 | 1,421.99 | 40 of 40 |
+| Connections | 602.82 / 661.25 | 1.13 / 1.78 | 601.71 | 40 of 40 |
+| Drive | 343.16 / 399.05 | 0.54 / 0.60 | 342.71 | 40 of 40 |
 
 Both paths reproduced the 125 declarations. Only Candor, Connections, Drive and Research met the admission criteria. This isolates repeated parsing after one SQLite read. Fresh SQL results, access checks, allocations, signing and network costs remain outside these timings. Sub-microsecond measurements are sensitive to the engine and the averaging loop. Use the request and Worker benchmarks to assess the full path.
 
 ### Directory views
 
-Run `pnpm mcp:bench:views` and `pnpm mcp:bench:effects`. The [HTTP integration](../../e2e/test/mcp-products.test.ts) compares the same live agent across seven eligible built-in products. The measurements are uncompressed UTF-8 bytes from Accounts to the gateway. The complete response is 25,984 bytes.
+Run `pnpm mcp:bench:views` and `pnpm mcp:bench:effects`. The [HTTP integration](../../e2e/test/mcp-products.test.ts) compares the same live agent across seven eligible built-in products. The measurements are uncompressed UTF-8 bytes from Accounts to the gateway. The complete response is 23,851 bytes.
 
 | Requested view | Products that could contribute | Bytes | Reduction |
 | --- | ---: | ---: | ---: |
-| App names | 7 | 880 | 96.6% |
-| Read | 7 | 25,984 | 0.0% |
-| External | 6 | 25,487 | 1.9% |
-| Write | 5 | 24,037 | 7.5% |
-| Destructive | 1 | 12,959 | 50.1% |
+| App names | 7 | 880 | 96.3% |
+| Read | 7 | 23,851 | 0.0% |
+| External | 5 | 21,028 | 11.8% |
+| Write | 5 | 21,904 | 8.2% |
+| Destructive | 1 | 12,959 | 45.7% |
 
 The [cold search fixture](../../apps/mcp/test/directory.test.ts) visits all three directory windows for 55 synthetic products with 40 tools each. An eligible product declares one external tool. Before filtering, each run needed 55 listings and ten token exchanges. The same SDK search for the eight best matches now needs the following work.
 
@@ -246,14 +246,14 @@ Run `pnpm mcp:bench:reads`. The [client experiment](../../e2e/test/mcp-products.
 
 | Added delay per request | Sequential p50 / p95 ms | Concurrent p50 / p95 ms | Median paired saving, ms | Pairs faster concurrently |
 | ---: | ---: | ---: | ---: | ---: |
-| 0 ms | 63.23 / 103.54 | 51.49 / 100.27 | 9.67 | 29 of 40 |
-| 25 ms | 149.97 / 187.81 | 75.03 / 117.82 | 71.13 | 39 of 40 |
+| 0 ms | 26.80 / 35.02 | 21.72 / 36.78 | 3.01 | 32 of 40 |
+| 25 ms | 109.52 / 126.08 | 50.43 / 58.90 | 60.23 | 40 of 40 |
 
 The delay is a local timer in the HTTP client before each dispatch. It shows what can overlap on independent calls, without modelling a specific network. Faster completion in a group does not reduce authorization or load. Use a smaller width for constrained workspaces or products. The saving is the median of the paired differences.
 
 ### Authorized request path
 
-[Harness](../../e2e/test/mcp-products.test.ts) with real request parsing, signed identities, Accounts handler, local SQLite and product Workers called through their HTTP handlers. Policy, durable gateway ports and vendor responses are controlled locally. One agent in one workspace reaches seven eligible products. Billing is restricted to eligible people. The complete first page contains 66 tools including the ten core tools. Result size counts UTF-8 JSON result bytes before transport framing and compression.
+[Harness](../../e2e/test/mcp-products.test.ts) with real request parsing, signed identities, Accounts handler, local SQLite and product Workers called through their HTTP handlers. Policy, durable gateway ports and vendor responses are controlled locally. One agent in one workspace reaches seven eligible products. Billing is restricted to eligible people. The complete first page contains 59 tools. The ten core tools accompany 13 Candor, four Cards, three Collab, two Connections, 19 Drive, three Messaging and five Research tools. Five Candor external actions and two Drive memory actions previously in this fixture are [reserved for people](../adr/0134-mcp-product-audience.md). Both the normal test and benchmark check all seven exclusions. The individual, grouped and warm paths must agree on every ordered name. Result size counts UTF-8 JSON result bytes before transport framing and compression.
 
 ```sh
 pnpm mcp:bench:path
@@ -261,19 +261,19 @@ pnpm mcp:bench:path
 
 | Operation | Directory / exchange / product / policy requests | Bytes | p50 ms | p95 ms |
 | --- | --- | ---: | ---: | ---: |
-| Core tools | 0 / 0 / 0 / 0 | 9,360 | 2.36 | 4.07 |
-| Directory only | 1 / 0 / 0 / 0 | 842 | 13.41 | 25.85 |
-| All, individual cold exchanges | 1 / 7 / 7 / 0 | 58,098 | 120.01 | 185.22 |
-| All, grouped cold exchanges | 1 / 2 / 7 / 0 | 58,098 | 55.63 | 99.36 |
-| All, warm metadata | 1 / 0 / 0 / 0 | 58,098 | 13.68 | 19.53 |
-| Search, warm metadata | 1 / 0 / 0 / 0 | 3,192 | 9.60 | 13.97 |
-| Drive list files | 1 / 1 / 1 / 1 | 382 | 13.97 | 24.71 |
-| Key list, exact token | 1 / 2 / 1 / 0 | 13,060 | 23.73 | 33.92 |
-| Key list, same verified key | 1 / 1 / 0 / 0 | 13,060 | 14.97 | 28.28 |
+| Core tools | 0 / 0 / 0 / 0 | 9,360 | 0.71 | 0.97 |
+| Directory only | 1 / 0 / 0 / 0 | 842 | 3.00 | 3.91 |
+| All, individual cold exchanges | 1 / 7 / 7 / 0 | 51,248 | 43.19 | 56.02 |
+| All, grouped cold exchanges | 1 / 2 / 7 / 0 | 51,248 | 30.41 | 55.91 |
+| All, warm metadata | 1 / 0 / 0 / 0 | 51,248 | 5.01 | 6.68 |
+| Search, warm metadata | 1 / 0 / 0 / 0 | 3,192 | 3.60 | 5.26 |
+| Drive list files | 1 / 1 / 1 / 1 | 382 | 7.22 | 16.02 |
+| Key list, exact token | 1 / 2 / 1 / 0 | 13,060 | 10.40 | 13.50 |
+| Key list, same verified key | 1 / 1 / 0 / 0 | 13,060 | 4.62 | 8.98 |
 
 Each row has five warm-up iterations followed by 40 samples. The last two rows list 16 tools for a separate read-only key. Their exchange count includes key redemption. Exact-token partitioning also needs a list grant on each request. With [credential metadata reuse](../adr/0087-mcp-key-metadata.md), the directory check and key redemption remain live even on a hit. Cold recreates the gateway per request and retains the issuer and product fixture. An empty search requests the directory. Core discovery does no downstream enumeration. Grouping saves five out of seven issuer exchanges in this case, preserving seven independently scoped product requests. A warm lookup must still re-evaluate the directory. A direct read still needs a separate decision and token.
 
-The burst test starts eight simultaneous requests with a shared token on a fresh gateway. After two warm-ups the elapsed time to complete **all eight** was 123.17 ms at p50 and 198.75 ms at p95 across 20 bursts. Each required eight live directory lookups, two exchanges and seven product fetches. The fixture verifies identical names for all eight clients. This is a single-isolate coalescing test. Different tokens, scopes or destinations cannot rely on that reuse.
+The burst test starts eight simultaneous requests with a shared token on a fresh gateway. After two warm-ups the elapsed time to complete **all eight** was 52.46 ms at p50 and 69.72 ms at p95 across 20 bursts. Each required eight live directory lookups, two exchanges and seven product fetches. The fixture verifies identical names for all eight clients. This is a single-isolate coalescing test. Different tokens, scopes or destinations cannot rely on that reuse.
 
 ### Installation count
 
@@ -285,9 +285,9 @@ MCP_BENCH=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-scale.test.
 
 | Path | Rows returned | Database queries | p50 ms | p95 ms |
 | --- | ---: | ---: | ---: | ---: |
-| Full directory | 999 | 13 | 18.15 | 45.87 |
-| First authorized page | 24 | 1 | 0.59 | 1.49 |
-| One known app | 1 | 1 | 0.14 | 0.34 |
+| Full directory | 999 | 13 | 13.71 | 57.57 |
+| First authorized page | 24 | 1 | 0.54 | 0.75 |
+| One known app | 1 | 1 | 0.17 | 0.39 |
 
 The query counts are properties of this fixture. The first page also computes the subject grant intersection. Full and targeted reads measure installation and registration lookup. Principal resolution and approval execution are outside all three timings. A selective grant may need several blocks to fill a page. The test also follows all pages, narrows a live connection to its last app, turns it off with no catalog queries and checks that editor changes preserve exact selections outside the visible page.
 
@@ -297,10 +297,10 @@ A second fixture in the same command checks [early scope selection](../adr/0107-
 
 | Subject and grant | Results | Queries before / after | Control p50 / p95 ms | Filtered p50 / p95 ms |
 | --- | ---: | ---: | ---: | ---: |
-| Member with a common scope | 24 | 1 / 1 | 0.86 / 2.46 | 0.82 / 1.88 |
-| Member with only the second scope | 24 | 40 / 2 | 24.86 / 42.06 | 1.58 / 3.70 |
-| Agent with both scopes | 24 | 40 / 2 | 24.62 / 40.61 | 1.92 / 4.29 |
-| Agent with no matching scope | 0 | 41 / 1 | 19.20 / 32.10 | 0.78 / 2.93 |
+| Member with a common scope | 24 | 1 / 1 | 0.56 / 0.93 | 0.62 / 0.93 |
+| Member with only the second scope | 24 | 40 / 2 | 17.44 / 22.24 | 1.23 / 1.42 |
+| Agent with both scopes | 24 | 40 / 2 | 19.60 / 28.63 | 1.70 / 2.76 |
+| Agent with no matching scope | 0 | 41 / 1 | 18.86 / 29.16 | 0.77 / 1.23 |
 
 Counts are database statements. A statement can still inspect many installations. The time includes row conversion and application checks on a single local database. Scanning a dense page can incur extra predicate cost. Late exclusions such as changed registrations, expired selections and missing tool approvals can require more blocks.
 
@@ -325,12 +325,12 @@ One search and one read per key warm each run of the command before the four pha
 
 | Workspace layout | Earlier p50 ms | Earlier p95 ms | Current p50 ms | Current p95 ms | Current p99 ms | Peak in flight now |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| One, first pass | 192.33 | 436.05 | 58.43 | 138.95 | 170.33 | 4 |
-| Four, first pass | 198.54 | 355.30 | 53.51 | 100.69 | 131.70 | 4 |
-| Four, second pass | 197.23 | 365.18 | 44.41 | 68.12 | 70.80 | 4 |
-| One, second pass | 216.86 | 365.87 | 47.52 | 74.63 | 106.71 | 4 |
+| One, first pass | 192.33 | 436.05 | 61.96 | 110.96 | 164.59 | 4 |
+| Four, first pass | 198.54 | 355.30 | 51.39 | 100.66 | 157.72 | 4 |
+| Four, second pass | 197.23 | 365.18 | 50.35 | 85.65 | 105.21 | 4 |
+| One, second pass | 216.86 | 365.87 | 57.12 | 94.37 | 119.39 | 4 |
 
-Offered load was eight requests per second. The longest driver lag in the current run was 26.39 ms. Before and after runs were sequential and share no state. Different scheduling, database and runtime conditions affect the distributions. A p99 here is just the second slowest of 128. No capacity limit, causal estimate or production latency guarantee follows from this experiment.
+Offered load was eight requests per second. The longest driver lag in the current run was 41.68 ms. Before and after runs were sequential and share no state. Different scheduling, database and runtime conditions affect the distributions. A p99 here is just the second slowest of 128. No capacity limit, causal estimate or production latency guarantee follows from this experiment.
 
 #### Gateway summaries
 
@@ -338,9 +338,9 @@ The [rehearsal](../../e2e/workerd/observations.mjs) collects the gateway console
 
 | Operation | Requests | p50 ms | p95 ms | p99 ms |
 | --- | ---: | ---: | ---: | ---: |
-| `all` | 528 | 33 | 64 | 75 |
-| `admetos_search` | 264 | 18 | 34 | 41 |
-| `admetos_call` | 264 | 46 | 68 | 76 |
+| `all` | 528 | 35 | 73 | 92 |
+| `admetos_search` | 264 | 20 | 36 | 51 |
+| `admetos_call` | 264 | 52 | 78 | 128 |
 
 These measurements use server-side integer durations for all requests, including warm-ups, aggregated across phases. The driver table measures from scheduled arrival, including time outside the gateway. Use the same clock and population when comparing revisions.
 
@@ -350,21 +350,21 @@ Run `pnpm mcp:bench:capacity` on an idle machine. This [second plan](../../e2e/t
 
 | Offered per second | Valid of 80 | Dropped | Completed per second | Peak in flight | p50 / p95 ms | Drain ms |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 8 | 80 | 0 | 8.00 | 1 | 23.98 / 38.01 | 0.00 |
-| 16 | 80 | 0 | 16.00 | 3 | 25.37 / 53.17 | 0.00 |
-| 24 | 80 | 0 | 24.00 | 3 | 25.00 / 47.74 | 0.00 |
-| 32 | 80 | 0 | 31.86 | 4 | 33.13 / 89.39 | 10.82 |
-| 48 | 80 | 0 | 46.18 | 6 | 37.14 / 153.94 | 65.77 |
-| 64 | 70 | 10 | 50.41 | 16 | 143.86 / 443.47 | 138.71 |
-| 48 | 80 | 0 | 45.81 | 8 | 66.19 / 190.78 | 79.55 |
-| 32 | 80 | 0 | 31.94 | 2 | 21.99 / 37.63 | 4.67 |
-| 24 | 80 | 0 | 24.00 | 2 | 23.94 / 40.85 | 0.37 |
-| 16 | 80 | 0 | 16.00 | 1 | 20.29 / 37.46 | 0.00 |
-| 8 | 80 | 0 | 8.00 | 1 | 19.13 / 34.24 | 0.00 |
+| 8 | 80 | 0 | 8.00 | 1 | 27.45 / 49.93 | 0.00 |
+| 16 | 80 | 0 | 16.00 | 2 | 25.34 / 39.36 | 0.00 |
+| 24 | 80 | 0 | 24.00 | 4 | 30.29 / 45.79 | 0.00 |
+| 32 | 80 | 0 | 31.86 | 2 | 27.04 / 39.95 | 10.94 |
+| 48 | 80 | 0 | 47.34 | 5 | 33.39 / 98.73 | 23.23 |
+| 64 | 78 | 2 | 56.81 | 16 | 134.80 / 354.38 | 123.09 |
+| 48 | 80 | 0 | 47.20 | 6 | 29.21 / 96.72 | 28.25 |
+| 32 | 80 | 0 | 32.00 | 2 | 28.06 / 40.10 | 0.00 |
+| 24 | 80 | 0 | 24.00 | 2 | 27.42 / 44.98 | 0.00 |
+| 16 | 80 | 0 | 16.00 | 1 | 25.93 / 41.68 | 0.00 |
+| 8 | 80 | 0 | 8.00 | 2 | 27.95 / 45.34 | 0.00 |
 
-Of 880 scheduled arrivals, 870 reached the gateway and passed. The driver dropped 10. Each dispatch produced one request record and one committed key use. For every key, the displayed last-used timestamp matched its latest successful use. The longest driver lag was 20.00 ms. Durations start at scheduled arrival and include only completed requests. Completed rate includes drain time beyond the nominal schedule. Other overhead between phases is excluded.
+Of 880 scheduled arrivals, 878 reached the gateway and passed. The driver dropped 2. Each dispatch produced one request record and one committed key use. For every key, the displayed last-used timestamp matched its latest successful use. The longest driver lag was 21.93 ms. Durations start at scheduled arrival and include only completed requests. Completed rate includes drain time beyond the nominal schedule. Other overhead between phases is excluded.
 
-An earlier run before the key activity change validated 797 and dropped 83. Two further repeats validated 880 and 880 of 880. The test runs all replicas, storage and the driver on one computer. Do not attribute timing differences to one code change. These short bursts demonstrate queue pressure and correctness during the exercised schedule. They do not establish sustained throughput, a maximum safe arrival rate, tenant fairness or regional performance.
+An earlier run before the key activity change validated 797 and dropped 83. Two further repeats validated 879 and 880 of 880. The test runs all replicas, storage and the driver on one computer. Do not attribute timing differences to one code change. These short bursts demonstrate queue pressure and correctness during the exercised schedule. They do not establish sustained throughput, a maximum safe arrival rate, tenant fairness or regional performance.
 
 ### Team permission cost
 
@@ -388,10 +388,10 @@ See the [algorithm and bounds](../adr/0090-mcp-teams.md). The [direct oracle](..
 
 | Visible links | Operation | Full records p50 ms | Full records p95 ms | Projected p50 ms | Projected p95 ms |
 | ---: | --- | ---: | ---: | ---: | ---: |
-| 2 | Discover | 85.85 | 112.17 | 0.55 | 0.81 |
-| 2 | Select for execution | 92.50 | 133.03 | 0.52 | 1.39 |
-| 10,002 | Discover | 87.84 | 118.31 | 10.23 | 20.33 |
-| 10,002 | Select for execution | 89.75 | 168.17 | 9.37 | 11.82 |
+| 2 | Discover | 59.04 | 83.99 | 0.46 | 0.57 |
+| 2 | Select for execution | 61.63 | 69.43 | 0.36 | 0.59 |
+| 10,002 | Discover | 64.72 | 78.64 | 8.18 | 10.65 |
+| 10,002 | Select for execution | 65.19 | 79.48 | 7.31 | 8.83 |
 
 Both plans used `connections_owner` and `grants_grantee` plus connection primary-key lookups. SQLite used temporary trees for grouping or ordering. The dense case shows that the database still processes many matching rows even though the number of returned rows is bounded. The comparison excludes any provider work, credential use, network transfer or policy evaluation by Govern.
 
@@ -401,8 +401,8 @@ Both plans used `connections_owner` and `grants_grantee` plus connection primary
 
 | Tools | Pages | JSON bytes | Lookups per tool / per page strategies | Per-tool p50 / p95 ms | Per-page p50 / p95 ms |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 202 | 3 | 118,562 | 208 / 3 | 6.167 / 17.056 | 5.651 / 17.804 |
-| 500 | 5 | 293,006 | 516 / 5 | 10.423 / 24.092 | 9.149 / 21.812 |
+| 202 | 3 | 118,562 | 208 / 3 | 3.658 / 7.289 | 3.325 / 7.489 |
+| 500 | 5 | 293,006 | 516 / 5 | 6.423 / 7.743 | 5.763 / 6.856 |
 
 The gain is a deterministic reduction in repeated queries. The 202-tool p95 went **up** in this sample. Each page still includes verification, encoding, parsing and per-tool decisions. The number of checks can exceed the number of unique tools because the product examines eight candidates at once and looks ahead before sending a cursor. There is no simulated network delay. The [decision](../adr/0101-mcp-request-access.md) describes when a fresh loader is appropriate.
 
@@ -412,8 +412,8 @@ The gain is a deterministic reduction in repeated queries. The 202-tool p95 went
 
 | App | Definitions | Bytes | Rebuilt p50 ms | Rebuilt p95 ms | Reused p50 ms | Reused p95 ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Drive | 21 | 13,109 | 0.620 | 0.935 | 0.031 | 0.076 |
-| Cards | 4 | 2,202 | 0.099 | 0.127 | 0.007 | 0.014 |
+| Drive | 21 | 13,109 | 0.440 | 0.506 | 0.026 | 0.029 |
+| Cards | 4 | 2,202 | 0.071 | 0.078 | 0.006 | 0.008 |
 
 A separate comparison with the preceding implementation's `listTools` produced the same bytes. The SHA-256 of the compact serialized listing in product order was `dedec14149339a39e0a21b345e9bd72dddb2a787ecf260653e632622fb909879` for Drive and `d48f11f58311988cf03ce11ea5844783c93087a39578a6d51a16285b0db08318` for Cards. The release record uses a different representation, canonical JSON in local-name order. These measurements exclude HTTP handling and the initial projection. Each product still filters by its own authority.
 
@@ -423,8 +423,8 @@ Run `pnpm mcp:bench:details`. The [comparison](../../e2e/test/mcp-products.test.
 
 | Successful inspection | Client requests | Live directory checks | Result bytes | p50 ms | p95 ms |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Search and three descriptions | 4 | 4 | 8,036 | 22.56 | 34.73 |
-| Search including schemas | 1 | 1 | 5,334 | 7.19 | 11.57 |
+| Search and three descriptions | 4 | 4 | 8,036 | 8.72 | 33.74 |
+| Search including schemas | 1 | 1 | 5,334 | 2.62 | 22.82 |
 
 Sizes sum compact JSON of the response results including compatibility text. Both methods use already admitted metadata. Neither made product, exchange or policy requests during the timed samples. The numbers describe a small specific comparison. An ordinary search alone sends less data than a detailed one, and large definitions can still need separate description calls.
 
@@ -434,11 +434,11 @@ Sizes sum compact JSON of the response results including compatibility text. Bot
 
 | Query | Before | After |
 | --- | ---: | ---: |
-| One software id | 9.138 / 17.966 | 0.002 / 0.003 |
-| 25 software ids | 4.288 / 5.311 | 0.030 / 0.090 |
-| Next 25 active installations with reviews | 0.225 / 0.363 | 0.041 / 0.092 |
+| One software id | 4.896 / 5.682 | 0.002 / 0.003 |
+| 25 software ids | 2.509 / 2.807 | 0.031 / 0.061 |
+| Next 25 active installations with reviews | 0.221 / 0.267 | 0.042 / 0.049 |
 
-The software id plans changed from full scans to indexed searches. The installation query already used an organization key. It now walks a partial index in app id order, skipping rows without reviews. The two indexes added 73,728 allocated bytes in this synthetic distribution and took 18.07 ms to construct. Index size and build time depend on key length, review density, storage and existing free pages. There is no D1 network, replication or concurrent write load in these timings.
+The software id plans changed from full scans to indexed searches. The installation query already used an organization key. It now walks a partial index in app id order, skipping rows without reviews. The two indexes added 73,728 allocated bytes in this synthetic distribution and took 11.77 ms to construct. Index size and build time depend on key length, review density, storage and existing free pages. There is no D1 network, replication or concurrent write load in these timings.
 
 ### Lexical search
 
@@ -458,12 +458,12 @@ Each pair is p50 / p95 in milliseconds. The prior column uses the exhaustive ran
 
 | Corpus | Tools | Prior full sort | Cold top 8 | Warm full sort | Warm top 8 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Templated | 100 | 0.883 / 2.024 | 0.763 / 3.658 | 0.038 / 0.096 | 0.013 / 0.038 |
-| Templated | 1,000 | 7.232 / 10.407 | 3.222 / 14.507 | 0.538 / 1.416 | 0.105 / 0.234 |
-| Templated | 10,000 | 73.198 / 99.821 | 36.718 / 84.750 | 10.517 / 24.686 | 5.610 / 8.843 |
-| Unique | 100 | 1.949 / 9.213 | 0.777 / 5.656 | 0.029 / 0.133 | 0.021 / 0.035 |
-| Unique | 1,000 | 9.220 / 18.619 | 6.680 / 22.260 | 0.481 / 1.019 | 0.177 / 0.303 |
-| Unique | 10,000 | 107.790 / 256.469 | 90.472 / 140.868 | 9.126 / 19.600 | 3.853 / 5.781 |
+| Templated | 100 | 0.607 / 0.919 | 0.449 / 1.196 | 0.026 / 0.086 | 0.014 / 0.031 |
+| Templated | 1,000 | 5.880 / 7.406 | 2.264 / 8.135 | 0.345 / 2.375 | 0.071 / 0.126 |
+| Templated | 10,000 | 61.500 / 92.740 | 25.735 / 52.586 | 6.101 / 12.648 | 1.611 / 3.860 |
+| Unique | 100 | 0.876 / 1.161 | 0.478 / 0.942 | 0.025 / 0.068 | 0.014 / 0.029 |
+| Unique | 1,000 | 7.753 / 10.202 | 4.825 / 12.506 | 0.350 / 0.763 | 0.094 / 0.201 |
+| Unique | 10,000 | 82.872 / 99.716 | 55.608 / 94.062 | 7.718 / 16.607 | 1.336 / 2.475 |
 
 Cold p95 was slower than the prior implementation in 3 of six cases. Sampling noise and allocation costs matter on first use. A warm speedup depends on repeated queries within the metadata lifetime.
 
@@ -480,8 +480,8 @@ pnpm mcp:bench --heap --diverse
 
 | Corpus | After first query | After repeats |
 | --- | ---: | ---: |
-| Templated | 3.95 | 3.96 |
-| Unique | 8.58 | 8.58 |
+| Templated | 3.96 | 3.96 |
+| Unique | 8.66 | 8.66 |
 
 In the implementation comparison, the earlier per-document argument copies and unshared words added approximately 5.7 MiB and 15.7 MiB respectively on the templated and unique corpora. The final design shares repeated schema fields and short words in long descriptions. These figures compare development variants within this branch. The upstream exhaustive scorer did not retain this index.
 
@@ -727,3 +727,71 @@ The 16,384-byte boundary uses encoded bytes. A different human workflow or numbe
 The new compiler reconstructed all eight checked-in product files without changing a byte. Together with five common guides the Worker has 51,168 bytes of raw Markdown. The files are read on demand. The [client checks](../../integrations/mcp/test/guide-registry.test.mjs) reject an unlisted app, an edited file of the same size, stale authority, a changed listing and an unrecognized layout. The [package check](../../../.github/scripts/consumer-smoke.sh) installs the tarballs in an empty project, prepares and reproduces a Notes guide through the CLI and independently checks the file digest.
 
 The [offline browser test](../../integrations/mcp/test/console.test.mjs) exercised the complete candidate and a one-read pilot in 390 px and 1,440 px Chromium windows in both color schemes. The pilot guide omitted the deferred write. The downloaded file and independent review record matched. A wrong review ID and an edited final byte each failed comparison. Editing the tool selection cleared the prior review. With a local template the test also checked invalid text, oversize, unknown tool, file reset and exclusion of a private extension and a provider description. The builder included all eight review IDs and omitted all 125 definition digests. These checks do not verify the accuracy of human-written instructions. Follow [the release procedure](../specs/mcp-product-guide.md#reproduce-and-publish-instructions).
+
+## Field comparisons in search
+
+The [decision and proof](../adr/0145-mcp-search-filter.md) concern the lexical scorer. No model, remote call, permission change, query cache or alternate discovery path was used. These experiments measure CPU on a local host. The live gateway receives a bounded window of authorized products. The largest generated catalogs are stress inputs to a pure function.
+
+### Measurements independent of a clock
+
+The [fixture check](../../e2e/test/mcp-ranking.test.ts) uses all eight product listings together for a release test. It exercises 40 ordinary examples, three long queries and 16 constructed misses. It compared 7,375 scores over 125 entries against the [literal scoring oracle](../../apps/mcp/test/search-reference.ts), including all 1,059 results on 174 pages of up to eight. The oracle shares the tokenizer. Its boundaries, reference scores and all single, double and triple combinations of ASCII letters and digits after case folding are also covered in [the unit tests](../../apps/mcp/test/search.test.ts). In a separate check the legacy implementation and the selected scorer agreed on ordered scores over 41,600 generated documents.
+
+The table counts calls to literal membership checks on the **first** page of each query. A term repeated within one query contributes once. Calls that subsequently test prefixes do not get a second count. Reconstructing the counts from token sets and instrumenting a separate copy of the scorer gave the same figures on the built-in definitions. There are 90,500 possible probes before any filtering.
+
+| Filter on the 125 definitions | Name | Description and titles | App | Arguments | Total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Previous initial | 3,971 | 10,111 | 12,817 | 12,817 | 39,716 |
+| Per-field prefix bucket | 2,087 | 6,578 | 1,001 | 1,729 | 11,395 |
+| Both tests per field | 600 | 3,909 | 731 | 601 | 5,841 |
+
+That is an 85.3% reduction in probes compared with the previous version. The corresponding direct counts on the shared [eight generated queries](../../apps/mcp/bench/catalog.mjs) were 147,183 → 100,651 → 49,086 for 10,000 templated definitions and 208,621 → 148,741 → 78,601 for 10,000 distinct descriptions. For the latter, **description probes alone** went 62,405 → 88,272 → 49,970. This intermediate regression prompted the second comparison below.
+
+### Selection under a regression limit
+
+[All recorded per-process medians](mcp-search-trials.json) use integer nanoseconds. Every row starts with a workload and run number, followed by one measurement per named column. An independent [JavaScript replay](../../integrations/mcp/test/references.test.mjs) reproduces the finite decision made with Pro. For each row use the fastest measurement as denominator and round each ratio times 10,000 to the nearest integer. Subtract 10,000 to obtain regret in basis points. Reject a candidate if the same calculation against the previous implementation exceeds 1,500 on **any** row. Among the remaining candidates choose the smallest worst regret, with a ceiling of 2,500. The reference in the regret calculation includes candidates disqualified on other rows. The oracle and generated comparisons are prerequisites.
+
+| Experiment | Cases | Implementations | Selected | Worst regret |
+| --- | ---: | ---: | --- | ---: |
+| Prefixes | 6 runs × 5 profiles | 11 | `mix` | 2,438 bp |
+| Combined | 4 runs × 7 profiles | 12 | `dualFields` | 2,353 bp |
+
+A bit index always uses the low five bits unless indicated otherwise. Let `a,b,c` be the first code units of the normalized word. A trigram uses just `a` for words shorter than three unless indicated otherwise. An additive trigram uses `a + 7b + 13c` and the mixed trigram uses `31a XOR 7b XOR c`. The bigram uses `a + 7b` when there are at least two characters. Alternatives used the original full comparison after a positive mask.
+
+* In the first trial `initial` is the previous implementation. `fields` gives the app and arguments separate initial masks. `prefix` substitutes the additive trigram for the initial in the original layout. `add`, `two`, `mix` and `short` use per-field masks with the additive trigram, bigram, mixed trigram and zero-padded additive trigram respectively. `dual` uses the initial and additive trigram in two 16-bit halves. `fieldsNoUnion` and `addNoUnion` remove the preliminary document check. `repeat` also tries reusing the most recent identical text field score within a query on top of `add`.
+* The follow-up retains `initial` and `mix`. `textBoth`, `nameText` and `dualAll` add an independent initial mask to the text, then text and name, then every field. `textInitial` tests the initial alone for text after the document check. `dualFields` removes the document check from `dualAll`. `leadFirst` and `leadText` try reversing the order of tests in `dualAll` and `textBoth`. `dualAdd` and `dualTwo` use additive trigrams and bigrams in `dualAll`. `lazyText` defers building the initial mask of `textBoth`.
+
+A run rotated and reversed the order of the candidates across batches. A warm sample was the average time per first-page query in one batch. One batch has 12 passes over the 40 ordinary queries on the release fixture, one over them on the 2,000-entry expansion, two over the misses or long queries on that expansion or one over the eight examples on a 10,000-entry catalog. The expansion cycles through actual schemas, varying names, text and app across 67 synthetic owners. Cold samples use a newly parsed copy of the release fixture for each search, excluding JSON parsing. The first trial used eight warm batches per case and 30 cold samples. The second used ten warm batches per case and 42 cold samples and added the two 10,000-entry cases.
+
+### Independent rerun and controls
+
+The second trial and a fresh process comparison on Node 24.22.3 are below. All durations are **microseconds per query**. Trial columns are medians of the four process medians. Trial change is the median of the four within-process percentage changes. Independent columns use eight process medians each. Independent change and the control column use the ratio of those aggregate medians minus one. A negative value means a shorter time.
+
+| Profile | Trial prior | Trial selected | Trial change | Separate prior | Separate selected | Separate change | Same-code control |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| release | 23.32 | 14.54 | -39.3% | 21.20 | 14.43 | -31.9% | -0.9% |
+| larger | 413.26 | 266.44 | -35.8% | 319.55 | 203.86 | -36.2% | -1.9% |
+| miss | 360.19 | 237.38 | -34.2% | 262.39 | 172.77 | -34.2% | -0.7% |
+| long | 4,366.23 | 2,354.28 | -45.0% | 4,149.15 | 2,153.25 | -48.1% | +0.9% |
+| templated | 1,363.80 | 1,128.02 | -16.5% | 1,079.03 | 824.57 | -23.6% | -2.3% |
+| unique | 2,014.39 | 1,625.47 | -17.0% | 1,625.87 | 1,095.57 | -32.6% | +2.9% |
+| cold | 810.46 | 872.81 | +7.5% | 821.96 | 844.31 | +2.7% | -3.9% |
+
+An initial method alternated two modules inside the same process. With the same code in both positions the 10,000-row warm medians could differ by over 50% even after symmetric warmup. We discarded that method for independent confirmation. With fresh processes the measured warm reductions were larger than the corresponding shifts between identical copies in this run. Other exploratory runs on fresh processes showed cold shifts up to 15% between identical copies. Allow for a modest cold penalty. These local samples cannot establish a general bound on latency.
+
+The independent [runner](../../apps/mcp/bench/profile.mjs) loads one implementation per process. It checks the same digest of first-page names, scores, totals and continuation flags plus a count over timed calls. It warms each profile for three batches, requests garbage collection outside timing, then takes 12 warm samples or 42 cold samples. For each pair of commands below, A is the supplied file and B is the current source. The order per command is A B B A B A A B. In [the raw records](mcp-search-trials.json) each independent row starts with comparison kind, series number, run position and implementation slot, followed by medians in the listed profile order. The `control` rows have the selected code in both slots. The SHA-256 of that source identifies the version used for this measurement. Timing does not gate CI.
+
+```sh
+# Run from platform. Without a baseline this samples the current scorer four times.
+pnpm mcp:bench:ranking
+# Use only a trusted local source. Supplying a module executes its code.
+base="$(mktemp -d)"
+git show 2695975:platform/apps/mcp/src/search.ts > "$base/before.ts"
+cp apps/mcp/src/search.ts "$base/control.ts"
+for series in 1 2
+do
+  MCP_RANK_BASELINE="$base/before.ts" pnpm mcp:bench:ranking
+  MCP_RANK_BASELINE="$base/control.ts" pnpm mcp:bench:ranking
+done
+```
+
+Separate six-process heap checks per implementation and corpus measured retained index growth after repeating the first query. Median growth changed from 3.948 to 3.946 MiB for 10,000 templated descriptions and from 8.574 to 8.652 MiB for unique descriptions. See [the retained heap procedure](#retained-search-index). These observations cover the index in isolation. For a deployment decision use the authenticated request and bundled Worker measurements too.

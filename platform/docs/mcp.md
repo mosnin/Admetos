@@ -165,6 +165,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D327–D332](adr/0142-mcp-list-selection.md) | How does the product enforce an exact name selection when scopes overlap? | [Selection tests](../packages/contracts/test/mcp-list-selection.test.ts) and [product evidence](testing/mcp-evidence.md#signed-product-list-selection) |
 | [D333–D337](adr/0143-mcp-discovery-work.md) | How can Accounts authorize six products without repeating signing lookups or audit statements? | [Issuer counts](testing/mcp-evidence.md#grouped-discovery-at-the-issuer) and [storage](../apps/accounts/src/audit.ts) |
 | [D338–D347](adr/0144-mcp-guide-releases.md) | How can teams package a new guide and verify that it matches the release? | [Product workflow](specs/mcp-product-guide.md#optional-product-instructions) and [guide evidence](testing/mcp-evidence.md#product-guide-reproduction) |
+| [D348–D353](adr/0145-mcp-search-filter.md) | Which comparisons can search skip without changing the rank or pages? | [Ranking tests](../e2e/test/mcp-ranking.test.ts) and [filter trials](testing/mcp-evidence.md#field-comparisons-in-search) |
 
 ## Limits that affect a rollout
 

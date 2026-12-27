@@ -67,6 +67,7 @@ const adrs = [
   "docs/adr/0142-mcp-list-selection.md",
   "docs/adr/0143-mcp-discovery-work.md",
   "docs/adr/0144-mcp-guide-releases.md",
+  "docs/adr/0145-mcp-search-filter.md",
 ];
 const pages = [
   "docs/mcp.md", "docs/runbooks/mcp.md", "docs/runbooks/mcp-health.md", "docs/testing/mcp.md", "docs/testing/mcp-evidence.md",
@@ -98,7 +99,7 @@ test("the operator, product and client guides point at actual repository files a
 test("the decision map covers each numbered decision once and the overview matches generated tool counts", () => {
   const overview = read("docs/mcp.md");
   const decisions = adrs.flatMap(adr => [...read(adr).matchAll(/^\| D(\d+) \|/gm)].map(([, n]) => Number(n)));
-  assert.ok(decisions.length >= 347);
+  assert.ok(decisions.length >= 353);
   assert.deepEqual(decisions, decisions.map((_, index) => index + 1));
   const ranges = Array.from(overview.matchAll(/\[D(\d+)–D(\d+)\]\(adr\/([^)]+)\)/g));
   const mapped = ranges.flatMap(([, start, end, filename]) => {
@@ -161,5 +162,47 @@ test("standalone agent, product and engineering skills stay in sync without over
     rmSync(file);
     symlinkSync(resolve(platform, "integrations/mcp/engineering/admetos-onboard/SKILL.md"), file);
     assert.equal(run("engineering", "--check").status, 1);
+  }
+});
+
+test("the search decisions can be reproduced from every recorded trial without a timing gate", () => {
+  const { format, experiments, maxIncreaseBps, maxRegretBps, independent } = JSON.parse(read("docs/testing/mcp-search-trials.json"));
+  assert.equal(format, "admetos.mcp-search-trials/v1");
+  assert.deepEqual(experiments.map(x => x.name), ["prefixes", "combined"]);
+  assert.deepEqual([maxIncreaseBps, maxRegretBps], [1500, 2500]);
+  assert.deepEqual(independent.profiles, experiments[1].profiles);
+  assert.match(independent.sourceSha256, /^[0-9a-f]{64}$/);
+  assert.match(independent.fixtureResultSha256, /^[0-9a-f]{64}$/);
+  assert.equal(independent.medianNanoseconds.length, 32);
+  for (const [i, [kind, series, run, variant, ...values]] of independent.medianNanoseconds.entries()) {
+    assert.equal(kind, i % 16 < 8 ? "substitution" : "control");
+    assert.equal(series, 1 + Math.floor(i / 16));
+    assert.equal(run, 1 + i % 8);
+    assert.equal(variant, "ABBABAAB"[i % 8] === "A" ? "prior" : "current");
+    assert.equal(values.length, independent.profiles.length);
+    assert.ok(values.every(n => n > 0 && Number.isSafeInteger(2 * n)));
+  }
+  for (const { columns, profiles, runs, medianNanoseconds, choice, worstRegretBps } of experiments) {
+    assert.equal(columns[0], "initial");
+    assert.equal(new Set(columns).size, columns.length);
+    const rows = new Set(profiles.flatMap(name => Array.from({ length: runs }, (_, i) => name + "/" + (i + 1))));
+    const worst = new Array(columns.length).fill(0);
+    for (const [profile, run, ...values] of medianNanoseconds) {
+      assert.ok(rows.delete(profile + "/" + run));
+      assert.equal(values.length, columns.length);
+      assert.ok(values.every(value => Number.isSafeInteger(value) && value > 0));
+      const best = Math.min(...values);
+      for (const [i, t] of values.entries()) {
+        const relative = Math.round(t * 10_000 / values[0]) - 10_000;
+        const regret = Math.round(t * 10_000 / best) - 10_000;
+        worst[i] = relative > maxIncreaseBps ? Infinity : Math.max(worst[i], regret);
+      }
+    }
+    assert.equal(rows.size, 0);
+    const cost = Math.min(...worst);
+    assert.ok(cost <= maxRegretBps);
+    assert.equal(worstRegretBps, cost);
+    assert.equal(choice, columns[worst.indexOf(cost)]);
+    assert.equal(worst.filter(x => x === cost).length, 1);
   }
 });

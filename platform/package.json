@@ -21,6 +21,7 @@
     "mcp:discovery:candidate": "MCP_DISCOVERY_CANDIDATE=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-discovery.test.ts",
     "mcp:inventory": "MCP_INVENTORY_UPDATE=1 pnpm --filter @admetos/conformance exec vitest run test/mcp-inventory.test.ts",
     "mcp:bench:product": "MCP_BENCH=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-access-load.test.ts --silent=false --reporter=verbose",
+    "mcp:bench:ranking": "MCP_RANK_BENCH=1 MCP_EVIDENCE=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-ranking.test.ts --silent=false --reporter=verbose",
     "mcp:bench:reads": "MCP_READ_BENCH=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-products.test.ts -t 'compares sequential and concurrent' --silent=false --reporter=verbose",
     "mcp:bench:details": "MCP_DETAIL_BENCH=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-products.test.ts -t 'compares one schema search' --silent=false --reporter=verbose",
     "mcp:bench:static": "MCP_BENCH=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-static.test.ts --silent=false --reporter=verbose",

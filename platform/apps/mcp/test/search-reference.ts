@@ -15,14 +15,19 @@ export const families = [
   "meeting call event calendar schedule",
 ].map(words);
 
-export function expectedScore(entry: IndexedTool, query: string): number {
-  const terms = new Set(words(query));
+export function referenceFields(entry: IndexedTool) {
   const schema = entry.tool.inputSchema as { properties?: Record<string, unknown> } | undefined;
   const name = new Set(words(entry.tool.name));
   const app = new Set(words(entry.app.id + " " + entry.app.name));
   const text = [entry.tool.title, entry.tool.description, (entry.tool.annotations as { title?: unknown } | undefined)?.title];
   const description = new Set(text.flatMap(v => typeof v === "string" ? words(v) : []));
   const args = new Set(Object.keys(schema?.properties ?? {}).flatMap(words));
+  return { name, app, description, args };
+}
+
+export function expectedScore(entry: IndexedTool, query: string): number {
+  const terms = new Set(words(query));
+  const { name, app, description, args } = referenceFields(entry);
   const points = Array.from(terms, term => {
     const prefix = (set: Set<string>) => term.length >= 3 && [...set].some(word => word.startsWith(term));
     const exact = (name.has(term) ? 4 : prefix(name) ? 2 : 0)

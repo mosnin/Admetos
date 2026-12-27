@@ -1,8 +1,10 @@
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import { AppManifest, federatedToolName } from "@admetos/contracts";
 import { record } from "@admetos/sdk/mcp-wire";
-import { searchPage, words, type Anchor, type IndexedTool } from "../../apps/mcp/src/search.js";
-import { expectedScore } from "../../apps/mcp/test/search-reference.js";
+import { searchPage, termBit, words, type Anchor, type IndexedTool } from "../../apps/mcp/src/search.js";
+import { expectedScore, referenceFields } from "../../apps/mcp/test/search-reference.js";
 import { listingFixtures } from "./mcp-fixtures.js";
 
 const queries = [
@@ -68,5 +70,55 @@ it("preserves every score, order and continuation across the actual product fixt
   }
   if (process.env.MCP_EVIDENCE === "1") console.log("MCP_RANKING " + JSON.stringify({
     entries: entries.length, queries: examples.length, scores: examples.length * entries.length, pages, returned,
+    fieldChecks: compareChecks(entries, examples),
   }));
 }, 30_000);
+
+// Count field-level literal membership probes for one complete window
+// per query. No timing, hot-path counters or model of CPU instructions.
+// Before this revision the app and argument scans shared the global mask.
+function compareChecks(entries: IndexedTool[], examples: string[]) {
+  const initial = (word: string) => 1 << (word.charCodeAt(0) & 31);
+  const before = [0, 0, 0, 0], current = [0, 0, 0, 0];
+  const terms = examples.flatMap(query => [...new Set(words(query))]);
+  for (const entry of entries) {
+    const { name, description, app, args } = referenceFields(entry);
+    const fields = [name, description, app, args];
+    const union = [...name, ...description, ...app, ...args];
+    for (const [i, field] of fields.entries()) {
+      const old = new Set((i < 2 ? [...field] : union).map(initial));
+      const bits = new Set([...field].map(termBit));
+      const initials = new Set([...field].map(initial));
+      for (const term of terms) {
+        if (old.has(initial(term))) before[i] = before[i]! + 1;
+        if (bits.has(termBit(term)) && initials.has(initial(term))) current[i] = current[i]! + 1;
+      }
+    }
+  }
+  return { order: ["name", "text", "app", "arguments"], possible: terms.length * entries.length * 4, before, current };
+}
+
+if (process.env.MCP_RANK_BENCH === "1") it("profiles only one scorer per fresh process", async () => {
+  const runner = fileURLToPath(new URL("../../apps/mcp/bench/profile.mjs", import.meta.url));
+  const input = JSON.stringify({ entries: await catalog(), queries, long, misses });
+  const baseline = process.env.MCP_RANK_BASELINE;
+  const order = baseline ? [baseline, "", "", baseline, "", baseline, baseline, ""] : ["", "", "", ""];
+  let reference: string | undefined;
+  for (const [i, file] of order.entries()) {
+    // Baseline modules are executable code. This flag is only for a
+    // trusted checkout owned by the person running the benchmark.
+    const data = JSON.parse(execFileSync(process.execPath,
+      ["--expose-gc", runner, ...(file ? [file] : [])],
+      { input, encoding: "utf8", timeout: 90_000 }));
+    reference ??= data.digest + "/" + data.counter;
+    expect(data.digest + "/" + data.counter).toBe(reference);
+    const medianNs = Object.fromEntries(Object.entries(data.samples).map(([name, ns]) => {
+      const times = (ns as number[]).sort((a, b) => a - b);
+      expect(times.length).toBe(name === "cold" ? 42 : 12);
+      return [name, (times[times.length / 2 - 1]! + times[times.length / 2]!) / 2];
+    }));
+    console.log("MCP_RANK_PROFILE " + JSON.stringify({
+      node: data.node, run: i + 1, variant: file ? "prior" : "current", digest: data.digest, medianNs,
+    }));
+  }
+}, 750_000);

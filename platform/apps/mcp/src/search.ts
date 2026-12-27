@@ -87,6 +87,7 @@ function tokens(text: string, dictionary?: Map<string, string>): string[] {
 interface Field {
   tokens: string[];
   families: number;
+  mask: number;
   initials: number;
 }
 interface Doc {
@@ -94,25 +95,30 @@ interface Doc {
   appName: string;
   name: Field;
   text: Field;
-  app: string[];
-  args: string[];
-  initials: number;
+  app: Field;
+  args: Field;
 }
 
-/** Initial letters are a lossless negative test. A shared bit (including
- * a collision between a digit and a letter) still requires a real match.
- * Every exact or prefix match shares its first code unit. */
-const firstBit = (s: string) => 1 << (s.charCodeAt(0) & 31);
+/** Each field records two sets of bits, for the initial and a bucket
+ * based on the first three normalized code units. Equal words and
+ * permitted prefixes (length >= 3) share both bits. A shorter query can
+ * only match an entire word. This is a negative test only. Collisions
+ * still need string comparison, and synonyms use their own path. */
+export function termBit(s: string) {
+  const first = s.charCodeAt(0);
+  const bucket = s.length < 3 ? first : (31 * first) ^ (7 * s.charCodeAt(1)) ^ s.charCodeAt(2);
+  return 1 << (bucket & 31);
+}
 
 function field(str: string, dictionary?: Map<string, string>): Field {
   const list = tokens(str, dictionary);
-  let initials = 0;
-  let families = 0;
+  let mask = 0, initials = 0, families = 0;
   for (const w of list) {
-    initials |= firstBit(w);
+    mask |= termBit(w);
+    initials |= 1 << w.charCodeAt(0);
     families |= RELATED.get(w) ?? 0;
   }
-  return { tokens: list, initials, families };
+  return { tokens: list, mask, initials, families };
 }
 
 /** Two local maps. Reuse repeated labels and schema key lists outright.
@@ -147,11 +153,9 @@ function docOf(t: IndexedTool, tokenize: Tokenize): Doc {
   // A space is always a token boundary. Reusing the immutable field
   // avoids a separate copy of the argument tokens for each schema.
   const keys = tokenize(props.join(" "));
-  const initials = app.initials | name.initials | text.initials | keys.initials;
-  const args = keys.tokens;
-  const doc = { initials, appId: t.app.id, appName: t.app.name, name, text, app: app.tokens, args };
+  const doc = { appId: t.app.id, appName: t.app.name, name, text, app, args: keys };
   // Do not retain a disproportionate index for verbose schemas.
-  if (name.tokens.length + doc.app.length + args.length + text.tokens.length <= 128) docs.set(t.tool, doc);
+  if (name.tokens.length + app.tokens.length + keys.tokens.length + text.tokens.length <= 128) docs.set(t.tool, doc);
   return doc;
 }
 
@@ -160,28 +164,26 @@ function prefix(set: string[], term: string) {
   return false;
 }
 
-interface Term { value: string; initial: number; family: number }
+interface Term { value: string; bit: number; lead: number; family: number }
 function queryTerms(query: string): Term[] {
   return Array.from(new Set(words(query)), value => ({
-    value, initial: firstBit(value), family: RELATED.get(value) ?? 0,
+    value, bit: termBit(value), lead: 1 << value.charCodeAt(0), family: RELATED.get(value) ?? 0,
   }));
 }
 
-function termScore({ value: term, initial, family }: Term, d: Doc): number {
-  if (d.initials & initial) {
-    let s = 0;
-    if (d.name.initials & initial) {
-      if (d.name.tokens.includes(term)) s += 4;
-      else if (prefix(d.name.tokens, term)) s += 2;
-    }
-    if (d.app.includes(term)) s += 3;
-    if (d.text.initials & initial) {
-      if (d.text.tokens.includes(term)) s += 1.5;
-      else if (prefix(d.text.tokens, term)) s += 0.5;
-    }
-    if (d.args.includes(term)) s += 1;
-    if (s > 0) return s;
+function termScore({ value: term, bit, lead, family }: Term, d: Doc): number {
+  let s = 0;
+  if ((d.name.mask & bit) && (d.name.initials & lead)) {
+    if (d.name.tokens.includes(term)) s += 4;
+    else if (prefix(d.name.tokens, term)) s += 2;
   }
+  if ((d.app.mask & bit) && (d.app.initials & lead) && d.app.tokens.includes(term)) s += 3;
+  if ((d.text.mask & bit) && (d.text.initials & lead)) {
+    if (d.text.tokens.includes(term)) s += 1.5;
+    else if (prefix(d.text.tokens, term)) s += 0.5;
+  }
+  if ((d.args.mask & bit) && (d.args.initials & lead) && d.args.tokens.includes(term)) s += 1;
+  if (s > 0) return s;
   return family & d.name.families ? 2 : family & d.text.families ? 0.75 : 0;
 }
 
