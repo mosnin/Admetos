@@ -167,7 +167,8 @@ function price(index, path) {
       recoverAfter:saved?Math.ceil(copiedBytes/saved):null,
       withReturn:saved?Math.ceil((copiedBytes+reverse)/saved):null };
   }
-  const data = { refresh, cases:[...[0,100000,210000,400000,full.copiedBytes-1,full.copiedBytes].map(n=>sample(quote(n))),
+  const spans = full.steps.map(({ first, middle, end })=>[first,middle,end]);
+  const data = { refresh, spans, cases:[...[0,100000,210000,400000,full.copiedBytes-1,full.copiedBytes].map(n=>sample(quote(n))),
     sample(quote(1<<20,26)),sample(quote(1<<20,52))] };
   return { data, full };
 }

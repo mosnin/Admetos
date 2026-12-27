@@ -223,6 +223,12 @@ def reunification():
                     row["sourceBytes"]==row["targetBytes"]+row["sharedBytes"],"one consolidation")
     require(prices["refresh"]==316 and len(prices["cases"])==8 and
             sequence==sorted(sequence,key=lambda s:s["targetBytes"]),"price order")
+    pending={(i,i+1) for i in range(8)}
+    for (a,m,b),row in zip(prices["spans"],sequence,strict=True):
+        require((a,m) in pending and (m,b) in pending and row["records"]==13*(b-a),"planned children")
+        pending.difference_update(((a,m),(m,b)))
+        pending.add((a,b))
+    require(pending=={(0,8)},"planned final writer")
     for policy in prices["cases"]:
         count=8-policy["after"]
         chosen=sequence[:count]
