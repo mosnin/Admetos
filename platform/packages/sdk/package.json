@@ -52,6 +52,7 @@
     "./lifecycle": "./src/lifecycle.ts",
     "./signin": "./src/signin.ts",
     "./web": "./src/web.ts",
+    "./metrics": "./src/metrics.ts",
     "./capacity": "./src/capacity.ts",
     "./agent": "./src/agent.ts",
     "./alarms": "./src/alarms.ts",
@@ -216,6 +217,10 @@
       "./web": {
         "types": "./dist/web.d.ts",
         "default": "./dist/web.js"
+      },
+      "./metrics": {
+        "types": "./dist/metrics.d.ts",
+        "default": "./dist/metrics.js"
       },
       "./capacity": {
         "types": "./dist/capacity.d.ts",

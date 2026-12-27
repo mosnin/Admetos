@@ -15,6 +15,7 @@ import { rateLimitedResponse } from "./ratelimit.js";
 import { principalVerifier, type Principal, type VerifierOptions } from "./principal.js";
 import { AdmetosError, boundedInteger, deadline, isObject, parseJson, readBody } from "./transport.js";
 import { SDK_VERSION } from "./version.js";
+import { serviceObservation, type ServiceObservation, type ServiceMetric } from "./service-observation.js";
 import type { mcp20260728 } from "./mcp.js";
 
 export { z } from "zod";
@@ -83,6 +84,8 @@ interface ServiceOptions extends VerifierOptions {
   /** Optional per-request tools profile. Legacy MCP versions remain available. */
   mcp?: typeof mcp20260728;
   admission?: AdmissionPort;
+  /** Local, synchronous, bounded observations. Both reservation and response events matter on cancellation. */
+  onService?: (metric: ServiceMetric) => void;
   timeoutMs?: number;
   /** Browser origins permitted to POST directly. Defaults to none. */
   origins?: readonly string[];
@@ -179,6 +182,7 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
   }
   const gate = opts.admission ?? admission({ total: 64, perWorkspace: 16, perCell: 64 });
   const origins = new Set(opts.origins);
+  const observe = opts.onService;
   const byHome = "owner" in opts ? opts.owner?.bind(opts) : undefined;
   const byRecord = "ownerFor" in opts ? opts.ownerFor?.bind(opts) : undefined;
   const ownsHome = "owns" in opts ? opts.owns : undefined;
@@ -221,7 +225,7 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
     });
   }
 
-  async function handle(req: Request, signal: AbortSignal, traceparent: string): Promise<Response> {
+  async function handle(req: Request, signal: AbortSignal, traceparent: string, metric?: ServiceObservation): Promise<Response> {
     const origin = req.headers.get("origin");
     if (origin !== null && (!acceptableOrigin(origin) || !origins.has(origin))) return empty(403);
     if (req.method !== "POST") return empty(405, { allow: "POST" });
@@ -231,11 +235,16 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
     const slot = gate.prepare();
     if (!slot) return busy(null, profile?.modernHeaders(req.headers));
     // Hold capacity until the real work ends, even if the caller has already timed out.
-    try { return await dispatch(req, signal, traceparent, slot); }
-    finally { slot.release(); }
+    try {
+      metric?.reserve();
+      return await dispatch(req, signal, traceparent, slot, metric);
+    } finally {
+      slot.release();
+      metric?.release();
+    }
   }
 
-  async function dispatch(req: Request, signal: AbortSignal, traceparent: string, slot: AdmissionReservation) {
+  async function dispatch(req: Request, signal: AbortSignal, traceparent: string, slot: AdmissionReservation, metric?: ServiceObservation) {
     const version = req.headers.get("mcp-protocol-version");
     const token = /^Bearer (\S+)$/i.exec(req.headers.get("authorization") ?? "")?.[1];
     let principal: Principal;
@@ -245,6 +254,7 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
       return empty(401, { "www-authenticate": 'Bearer error="invalid_token"' });
     }
     signal.throwIfAborted();
+    if (metric) metric.actor = principal.kind;
     if (!slot.identify(principal.org.id)) return busy(null, profile?.modernHeaders(req.headers));
     const modern = profile?.modernHeaders(req.headers);
     let msg: unknown;
@@ -265,15 +275,18 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
       return answer(modern ? undefined : null, { error: { code: -32600, message: "Invalid request" } }, modern ? 400 : 200);
     }
     const { id, method } = msg;
+    if (metric && method !== "tools/call") metric.operation = "control";
     const params = msg.params === undefined ? {} : msg.params;
     const invalid = () => answer(id, { error: { code: -32602, message: "Invalid parameters" } });
     if (id === undefined) return empty(202); // no tool ever runs on a notification
     if (!isObject(params)) return invalid();
-    const result = (value: object) =>
-      answer(id, { result: review ? profile!.complete(review.method, info, value) : value });
+    const result = (value: object, kind: "ok" | "refused" = "ok") => {
+      if (metric) metric.result = kind;
+      return answer(id, { result: review ? profile!.complete(review.method, info, value) : value });
+    };
     const refused = (code: RefusalCode) => result({
       isError: true, content: [{ type: "text", text: code }], _meta: { [MCP_TOOL_ERROR_META]: { error: { code } } },
-    });
+    }, "refused");
     const success = (value: object, tag?: string) => result({
       content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value,
       ...(tag ? { _meta: { [ETAG_META]: tag } } : {}),
@@ -310,6 +323,7 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
       }
       const declared = declarations.get(name)!;
       action = freezeJson(await toolAction(manifest.id, name, declared, input));
+      if (metric) metric.operation = action.effect === "read" ? "read" : "change";
       if (declared.target) {
         const target = action.target && parseUrn(action.target);
         if (!target || !manifest.objects.some((obj) => obj.kind === target.kind)) return invalid();
@@ -332,13 +346,17 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
       signal.throwIfAborted();
       if (review?.method === "server/discover") return result({ capabilities: { tools: {} } });
       if (method === "initialize") {
+        if (metric) metric.result = "ok";
         const asked = params.protocolVersion;
         return answer(id, { result: {
           protocolVersion: typeof asked === "string" && supported.has(asked) ? asked : protocol,
           serverInfo: info, capabilities: { tools: { listChanged: false } },
         } });
       }
-      if (method === "ping") return answer(id, { result: {} });
+      if (method === "ping") {
+        if (metric) metric.result = "ok";
+        return answer(id, { result: {} });
+      }
       if (method === "tools/list") {
         const cursor = params.cursor;
         const available = catalog.filter((tool) => permitted(tool.name));
@@ -438,17 +456,24 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
       if (url.href === discovery.href && request.method === "GET") return Response.json(manifest, { headers: SECURITY_HEADERS });
       if (url.href !== mcp.href) return empty(404);
       const traceparent = formatTraceparent(startTrace(request.headers.get("traceparent")));
+      const metric = observe ? serviceObservation(router ? "ingress" : owns ? "owner" : "app", observe) : undefined;
+      let stopped: "deadline" | "cancelled" | undefined;
       let res: Response;
       const lifetime = new AbortController();
       try {
-        res = await deadline(timeout, request.signal, (signal) => handle(request, AbortSignal.any([signal, lifetime.signal]), traceparent));
+        res = await deadline(timeout, request.signal, (signal) => handle(request, AbortSignal.any([signal, lifetime.signal]), traceparent, metric));
       } catch (error) {
-        res = empty(error instanceof AdmetosError && ["deadline_exceeded", "aborted"].includes(error.code) ? 504 : 500);
+        if (error instanceof AdmetosError) {
+          if (error.code === "deadline_exceeded") stopped = "deadline";
+          if (error.code === "aborted") stopped = "cancelled";
+        }
+        res = empty(stopped ? 504 : 500);
       } finally {
         // A saved context must not let background work outlive its handler.
         lifetime.abort();
       }
       res.headers.set("traceparent", traceparent);
+      metric?.respond(res.status, stopped);
       return res;
     },
   };
