@@ -195,7 +195,7 @@ export async function resumeAgentChange<
   }, false);
   try {
     return await log.resume<K, R>(tool, input as InputOf<T[K]>, {
-      signal, timeoutMs: durationMs, traceparent, receipt, untrusted, expectedVersion, idempotencyKey,
+      signal, durationMs, traceparent, receipt, untrusted, expectedVersion, idempotencyKey,
       permit(request) {
         ensureLive();
         const decision = permit(request);

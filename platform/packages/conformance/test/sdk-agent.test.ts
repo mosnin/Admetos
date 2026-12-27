@@ -727,7 +727,7 @@ describe("separate agent host after an approval", () => {
     const start = resumeAgentChange(demo, { ...opts, input: selected, token, permit(request) {
       reviews++;
       expect(request).toMatchObject({ expected: { subject: urn, principal: { kind: "agent", id: TEST_AGENT.id } },
-        untrusted: latest, hold: { id: approval }, input, operation: fixed.idempotencyKey });
+        untrusted: latest, proposalLabel: old, hold: { id: approval }, input, operation: fixed.idempotencyKey });
       return request.input.title === input.title;
     } });
     selected.title = "changed after review began";

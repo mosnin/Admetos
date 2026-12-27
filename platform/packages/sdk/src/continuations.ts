@@ -23,11 +23,16 @@ export interface ContinuationReview {
   readonly action: PolicyAction;
   readonly operation: string;
   readonly hold: RecordHold;
+  /** The label the original host supplied with the proposed change, if any. */
+  readonly proposalLabel?: TaintLabel;
+  /** Most recent label in the caller's chain, including any receipt read. */
   readonly untrusted?: TaintLabel;
 }
 
 export interface ContinueOptions<T extends ToolDefinitions, R extends ReceiptReader<T>>
   extends CallOptions, Pick<CommitScope, "expectedVersion" | "idempotencyKey"> {
+  /** Total budget across observation, review and continuation. Per-request timeouts still apply. */
+  readonly durationMs?: number;
   /** The SDK supplies just the target and original operation. */
   readonly receipt: { readonly tool: R; readonly keyArgument: keyof InputOf<T[R]> & string };
   /** Trusted host code. A current, explicit decision about this exact change. */
@@ -45,7 +50,7 @@ export type HoldInspection =
 export type Continuation = HoldInspection
   | { kind: "conflict" }
   | { kind: "discrepancy"; attempt: Attempt; reason: "invalid" | "mismatch" }
-  | { kind: "blocked"; attempt: Attempt; reason: "receipt" | "expired" | "declined" }
+  | { kind: "blocked"; attempt: Attempt; reason: "receipt" | "expired" | "declined" | "legacy" }
   | { kind: "indeterminate"; attempt: Attempt }
   | { kind: "confirmed"; attempt: Attempt; via: "receipt" | "resume"; receipt: RecordReceipt };
 
@@ -72,11 +77,12 @@ export function continuations<T extends ToolDefinitions>(app: Application<T>, lo
     if (!state.success) throw new AdmetosError("invalid_response");
     const hold = freezeJson(state.data);
     const { tool, argumentsHash } = prior.expected;
-    if (hold.id !== prior.approval || hold.binding !== await recordHoldBinding({
+    if (hold.id !== prior.approval || (prior.attemptVersion === 2 && prior.approvalExpiresAt !== hold.expiresAt) ||
+        hold.binding !== await recordHoldBinding({
       id: prior.approval, expiresAt: hold.expiresAt, orgId, principal, subject, tool, argumentsHash, idempotencyKey: operation,
     })) return { kind: "discrepancy", attempt: prior, reason: "binding" };
     const current = lookup(subject, operation);
-    if (!current || current.approval !== prior.approval ||
+    if (!current || current.approval !== prior.approval || current.approvalExpiresAt !== prior.approvalExpiresAt ||
         canonicalJson(current.expected) !== canonicalJson(prior.expected)) return { kind: "unknown" };
     return { kind: "held", attempt: current, hold };
   }
@@ -89,8 +95,8 @@ export function continuations<T extends ToolDefinitions>(app: Application<T>, lo
   async function resume<K extends ReceiptTool<T>, R extends ReceiptReader<T>>(
     name: K, input: InputOf<T[K]>, options: ContinueOptions<T, R>,
   ): Promise<Continuation> {
-    const { receipt, permit, expectedVersion, traceparent, signal: parent } = options;
-    const start = Date.now(), duration = boundedInteger(options.timeoutMs ?? 30_000, 120_000);
+    const { receipt, permit, expectedVersion, traceparent, timeoutMs, signal: parent } = options;
+    const start = Date.now(), duration = boundedInteger(options.durationMs ?? 30_000, 120_000);
     const deadline = AbortSignal.timeout(duration);
     const signal = parent ? AbortSignal.any([parent, deadline]) : deadline;
     const live = () => {
@@ -123,7 +129,7 @@ export function continuations<T extends ToolDefinitions>(app: Application<T>, lo
     const query = validateShape(reader.input, { [reader.policy.target.argument]: subject, [keyArgument]: key });
     if (!query) throw new AdmetosError("invalid_argument");
     const labels = later(prior.untrusted, supplied);
-    const opts = { signal, traceparent, timeoutMs: duration };
+    const opts = { signal, traceparent, timeoutMs };
     live();
     // The selected entry was checked above. Narrow the effect for the gateway overload.
     type Reads = Record<string, ToolDefinition & { policy: { effect: "read" } }>;
@@ -138,20 +144,23 @@ export function continuations<T extends ToolDefinitions>(app: Application<T>, lo
     if (found.kind === "match") return { kind: "confirmed", attempt, via: "receipt", receipt: found.receipt };
     if (found.kind !== "missing") return { kind: "discrepancy", attempt, reason: found.kind };
     if (!attempt.approval || attempt.continuation) return { kind: "observe", attempt };
+    if (attempt.attemptVersion !== 2) return { kind: "blocked", attempt, reason: "legacy" };
 
     live();
     const seen = await inspect(subject, key, opts);
     if (seen.kind !== "held") return seen;
     const { hold } = seen;
     attempt = seen.attempt;
-    if (attempt.approval !== prior.approval || attempt.continuation) return { kind: "observe", attempt };
+    if (attempt.attemptVersion !== 2 || attempt.approval !== prior.approval || attempt.continuation) return { kind: "observe", attempt };
     if (hold.status !== "approved") return seen;
     const declaration = app.manifest.mcp.tools.find((item) => item.name === name)!;
     const action = await toolAction(app.manifest.id, name, declaration, args);
     const expires = Date.parse(hold.expiresAt);
     live();
     if (Date.now() >= expires) return { kind: "blocked", attempt, reason: "expired" };
-    if (permit(freezeJson({ input: args, action, operation: key, expected, hold, untrusted: attempt.untrusted })) !== true) {
+    if (permit(freezeJson({
+      input: args, action, operation: key, expected, hold, proposalLabel: attempt.proposalLabel, untrusted: attempt.untrusted,
+    })) !== true) {
       return { kind: "blocked", attempt, reason: "declined" };
     }
     live();

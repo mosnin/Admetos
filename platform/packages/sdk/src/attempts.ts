@@ -8,12 +8,19 @@ import { Expected, compareReceipt, expectCommit, type CommitScope, type ReceiptC
 import { storeKey, type AtomicStore, type StoreReader } from "./storage.js";
 import { AdmetosError } from "./transport.js";
 
-const Entry = z.strictObject({
+const Original = z.strictObject({
   attemptVersion: z.literal(1), expected: Expected,
   untrusted: TaintLabel.optional(), approval: ApprovalHandle.optional(),
+  approvalExpiresAt: z.never().optional(), continuation: z.never().optional(),
+});
+const Held = Original.extend({
+  attemptVersion: z.literal(2), approval: ApprovalHandle, approvalExpiresAt: z.string().datetime(),
+  /** Preserve the source of the submitted edit even if a later read advances the live label. */
+  proposalLabel: TaintLabel.optional(),
   /** A local continuation may have been sent. Never clear this marker. */
   continuation: z.literal("claimed").optional(),
-}).refine((entry) => !entry.continuation || !!entry.approval);
+});
+const Entry = z.discriminatedUnion("attemptVersion", [Original, Held]);
 export type Attempt = z.infer<typeof Entry>;
 
 export interface CommitLogOptions extends Pick<CommitScope, "orgId" | "principal"> {
@@ -99,12 +106,15 @@ export function commitLog<T extends ToolDefinitions>(app: Application<T>, option
     // Even a thrown exception leaves the claim in place. Never retry for the caller.
     const call = { signal, traceparent, timeoutMs, mandate, untrusted, idempotencyKey: operation };
     const result = await client.call(app as Application, tool, args, call);
-    const approval = result.kind === "pending_approval" ? result.pending.approval?.id : undefined;
+    const approval = result.kind === "pending_approval" ? result.pending.approval : undefined;
     const latest = result.untrusted && (!untrusted || Date.parse(result.untrusted.since) > Date.parse(untrusted.since))
       ? result.untrusted : untrusted;
-    let saved = attempt;
+    let saved: Attempt = attempt;
     if (approval || latest !== untrusted) {
-      saved = freezeJson(Entry.parse({ ...attempt, approval, untrusted: latest }));
+      saved = freezeJson(Entry.parse({
+        ...attempt, untrusted: latest,
+        ...(approval ? { attemptVersion: 2, approval: approval.id, approvalExpiresAt: approval.expiresAt, proposalLabel: untrusted } : {}),
+      }));
       // Erasure may have removed the local log while the call was in flight.
       // A lost follow-up write must never change a known result into a safe refusal.
       try {
@@ -130,7 +140,7 @@ export function commitLog<T extends ToolDefinitions>(app: Application<T>, option
     return store.transaction((tx) => {
       const current = prior(tx, subject, key);
       // A simultaneous label change requires a fresh review as well.
-      if (!current?.approval || current.continuation || JSON.stringify(current) !== JSON.stringify(attempt)) return null;
+      if (current?.attemptVersion !== 2 || current.continuation || JSON.stringify(current) !== JSON.stringify(attempt)) return null;
       const claimed = freezeJson(Entry.parse({ ...current, continuation: "claimed" }));
       tx.put(key, JSON.stringify(claimed), schedule);
       return claimed;

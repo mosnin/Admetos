@@ -7,13 +7,14 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   CatalogSelection, MCP_CATALOG_META, catalogPageDigest,
+  IDEMPOTENCY_META, PENDING_APPROVAL_META, argumentsHash, recordHoldBinding,
   MCP_AUDIENCE, UNTRUSTED_INPUT_META, UNTRUSTED_OUTPUT_META, federatedToolName, formatUrn,
 } from "@admetos/contracts";
 import { mockIssuer, TEST_AGENT, TEST_ORG } from "@admetos/conformance";
 import { appAudience } from "@admetos/sdk/auth";
 import { connectGateway } from "@admetos/sdk/gateway";
 import { memoryStore, sqliteStore } from "@admetos/sdk/storage";
-import { openNoteModel, openNoteTurn } from "./dist/agent.js";
+import { openNoteModel, openNoteTurn, resumeNoteEdit } from "./dist/agent.js";
 import { recoverNote } from "./dist/client.js";
 import { notes } from "./dist/contract.js";
 import { createService, registry } from "./dist/server.js";
@@ -47,9 +48,11 @@ async function localTransport(_url, init) {
   let selection, anchor;
   if (checking) {
     selection = CatalogSelection.parse(rpc.params._meta[MCP_CATALOG_META]);
-    assert.deepEqual(selection, { catalogVersion: 1, appId, names: ["get", "save"] });
+    const first = selection.names[0];
+    assert(first === "get" || first === "receipt");
+    assert.deepEqual(selection, { catalogVersion: 1, appId, names: [first, "save"] });
     anchor = rpc.params.arguments.name;
-    assert.equal(anchor, federatedToolName(appId, "get"));
+    assert.equal(anchor, federatedToolName(appId, first));
     // Use the actual application page, filtered by the test agent's token.
     rpc.method = "tools/list";
     rpc.params = {};
@@ -89,6 +92,54 @@ async function localTransport(_url, init) {
     meta[UNTRUSTED_OUTPUT_META] = { app: appId, tool: rpc.params.name, since: new Date().toISOString() };
   }
   return Response.json(body);
+}
+
+// A second exercise wraps the gateway fixture with an independent decision.
+// Only the gateway fixture retains the original request. Its state changes
+// during the demonstration. It is not the authority for a real workspace.
+function waitingGateway() {
+  const id = "apr_" + "c".repeat(26);
+  const expiresAt = new Date(Date.now() + 120_000).toISOString();
+  let status = "pending", original, binding;
+  return {
+    id,
+    decide() { status = "approved"; },
+    async fetch(url, init) {
+      assert(new Headers(init.headers).get("authorization") === "Bearer " + gatewayToken, "Use the test identity");
+      if (init.method === "GET") {
+        assert.equal(new URL(url).pathname, "/" + TEST_ORG.slug + "/approvals/" + id + "/record");
+        assert(binding);
+        return Response.json({ holdVersion: 1, id, expiresAt, binding, status });
+      }
+      const rpc = JSON.parse(init.body);
+      if (rpc.method !== "tools/call") return localTransport(url, init);
+      if (rpc.params.name === "admetos_approval") {
+        assert.deepEqual(rpc.params.arguments, { id });
+        assert.equal(status, "approved");
+        status = "finished";
+        return localTransport(url, { ...init, body: JSON.stringify({ ...rpc, params: original }) });
+      }
+      if (rpc.params.name !== federatedToolName(appId, "save")) return localTransport(url, init);
+      assert.equal(original, undefined);
+      original = rpc.params;
+      const digest = await argumentsHash(original.arguments);
+      binding = await recordHoldBinding({
+        orgId, principal: { kind: "agent", id: agentId }, subject: original.arguments.urn, tool: "save",
+        id, expiresAt, argumentsHash: digest, idempotencyKey: original._meta[IDEMPOTENCY_META],
+      });
+      const reason = "policy.requires_approval";
+      return Response.json({ jsonrpc: "2.0", id: rpc.id, result: {
+        isError: true, content: [], _meta: { [PENDING_APPROVAL_META]: true },
+        structuredContent: {
+          status: "pending_approval", tool: original.name, traceId: "a".repeat(32), argumentsHash: digest,
+          reasons: [{ code: reason }], obligations: [{ type: "approval", reason, count: 1, approvers: ["person"],
+            role: "admin", distinctRoles: false, excludeRequester: true, argumentsHash: digest }],
+          receipt: { id: "private", at: new Date().toISOString() },
+          approval: { id, expiresAt, url: "https://example.invalid/not-followed" },
+        },
+      } });
+    },
+  };
 }
 
 // This provider fixture knows only public step descriptions and the last
@@ -180,6 +231,46 @@ try {
   assert.deepEqual(dispatches, ["get", "get", "save", "receipt"]);
   assert.equal(checks, 7);
   console.log("6. A second host observed the existing attempt. Only one save request was sent.");
+
+  // A separate edit needs a workspace decision. This is a new agent turn.
+  const latest = await client.call(notes, "get", { urn, prepare: true });
+  assert.equal(latest.kind, "result");
+  assert.equal(latest.value.version, 1);
+  const revised = {
+    urn, requestId: latest.value.operationKey, version: latest.value.version,
+    value: { text: "Review the release checklist on Monday." },
+  };
+  const gateway = waitingGateway();
+  const pending = { ...host, store, untrusted: latest.untrusted, fetch: gateway.fetch };
+  const change = await openNoteTurn(pending, revised);
+  const submitted = await change.submit("save", revised, { expectedVersion: revised.version, idempotencyKey: revised.requestId });
+  assert.equal(submitted.outcome.kind, "pending_approval");
+  assert.equal(change.status().phase, "closed");
+  const waiting = await resumeNoteEdit(pending, revised, () => assert.fail("Too early for host review"));
+  assert.equal(waiting.kind, "held");
+  assert.equal(waiting.hold.status, "pending");
+  console.log("7. The workspace held a different edit. The agent turn ended without changing the note.");
+
+  // Simulate a human administrator approving it while the host is down.
+  caller.close();
+  caller = undefined;
+  gateway.decide();
+  caller = new DatabaseSync(path);
+  const trusted = { ...pending, store: sqliteStore(caller) };
+  let reviews = 0;
+  const run = () => resumeNoteEdit(trusted, revised, (request) => {
+    reviews++;
+    return request.expected.principal.id === agentId && request.hold.id === gateway.id &&
+      request.input.value.text === revised.value.text && request.expected.version === 2;
+  });
+  assert.equal((await run()).kind, "indeterminate");
+  const recovered = await run();
+  assert.equal(recovered.kind, "confirmed");
+  assert.equal(recovered.via, "receipt");
+  assert.equal(recovered.receipt.version, 2);
+  assert.equal(reviews, 1);
+  assert.equal(dispatches.filter((x) => x === "save").length, 2);
+  console.log("8. After approval and a restart, the host reviewed the exact edit. A receipt confirmed version 2 after another lost reply.");
 } finally {
   caller?.close();
   rmSync(dir, { recursive: true, force: true });

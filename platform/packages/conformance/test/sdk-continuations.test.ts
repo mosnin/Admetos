@@ -33,12 +33,12 @@ const approve = () => true;
 const options = { expectedVersion: 0, receipt: { tool: "receipt", keyArgument: "operation" }, permit: approve } as const;
 const success = (value: unknown) => ({ kind: "result" as const, value, content: [], untrusted: current });
 
-async function setup(store: AtomicStore = memoryStore(), metadata = false, held = true) {
+async function setup(store: AtomicStore = memoryStore(), metadata = false, held = true, expiresAt = "2100-01-01T00:00:00.000Z") {
   const name = metadata ? "metadata" : "change";
   const expected = await expectCommit(notes, name, metadata ? input : draft, scope);
   const receipt = RecordReceipt.parse({ ...expected, receiptVersion: 1, id: "rec_00000001", committedAt: now });
   const fields = { ...person, tool: name, subject: urn, id, argumentsHash: expected.argumentsHash,
-    idempotencyKey: requestId, expiresAt: "2100-01-01T00:00:00.000Z" };
+    idempotencyKey: requestId, expiresAt };
   const state: RecordHold = { holdVersion: 1, id, status: "approved",
     binding: await recordHoldBinding(fields), expiresAt: fields.expiresAt };
   const read = vi.fn<() => Promise<ToolOutcome>>(async () => success({ receipt: null }));
@@ -75,7 +75,7 @@ describe("one explicit attempt to continue an exact record change", () => {
         expect(Object.isFrozen(r.expected.principal)).toBe(true);
         expect(Object.isFrozen(r.hold)).toBe(true);
         expect(r).toMatchObject({ expected: { ...person, subject: urn, version: 1 }, input: draft, hold: { id },
-          operation: requestId, action: { tool: "change", target: urn }, untrusted: current });
+          operation: requestId, action: { tool: "change", target: urn }, proposalLabel: label, untrusted: current });
         return true;
       });
       const requests = Array.from({ length: 10 }, (_, i) =>
@@ -91,7 +91,7 @@ describe("one explicit attempt to continue an exact record change", () => {
       const c = open();
       try {
         const recovered = connect(sqliteStore(c));
-        expect(recovered.lookup(urn, requestId)).toMatchObject({ approval: id, continuation: "claimed", untrusted: current });
+        expect(recovered.lookup(urn, requestId)).toMatchObject({ approval: id, continuation: "claimed", proposalLabel: label, untrusted: current });
         expect(await recovered.resume("change", draft, options)).toMatchObject({ kind: "observe" });
         read.mockResolvedValueOnce(success({ receipt }));
         expect(await recovered.resume("change", draft, options)).toMatchObject({ kind: "confirmed", via: "receipt", receipt });
@@ -156,7 +156,9 @@ describe("one explicit attempt to continue an exact record change", () => {
       expect(await log.resume("change", draft, { ...options, permit })).toMatchObject({ kind: "held", hold: { status } });
     }
     recordHold.mockResolvedValueOnce({ ...state, expiresAt: now, binding: await recordHoldBinding({ ...fields, expiresAt: now }) });
-    expect(await log.resume("change", draft, { ...options, permit })).toMatchObject({ kind: "blocked", reason: "expired" });
+    expect(await log.resume("change", draft, { ...options, permit })).toMatchObject({ kind: "discrepancy", reason: "binding" });
+    const expired = await setup(undefined, false, true, now);
+    expect(await expired.log.resume("change", draft, { ...options, permit })).toMatchObject({ kind: "blocked", reason: "expired" });
     expect(permit).not.toHaveBeenCalled();
     expect(await log.resume("change", draft, { ...options, permit })).toMatchObject({ kind: "blocked", reason: "declined" });
     expect(permit).toHaveBeenCalledTimes(1);
@@ -170,6 +172,23 @@ describe("one explicit attempt to continue an exact record change", () => {
     await expect(log.resume("change", draft, options)).rejects.toMatchObject({ code: "unavailable" });
     expect(resume).not.toHaveBeenCalled();
     expect(store.snapshotForTests()[0]?.schedule?.queue).toContain("person-receipts");
+  });
+
+  it("reads historical holds without inventing a new deadline or continuing an old reservation", async () => {
+    const store = memoryStore();
+    const { log, state, read, receipt, resume } = await setup(store);
+    const previous = log.lookup(urn, requestId)!;
+    expect(previous).toMatchObject({ attemptVersion: 2, approvalExpiresAt: state.expiresAt });
+    const row = store.snapshotForTests()[0]!;
+    store.transaction((tx) => tx.put(row.key, JSON.stringify({
+      attemptVersion: 1, approval: id, expected: previous.expected, untrusted: previous.untrusted,
+    }), row.schedule));
+    expect(await log.inspect(urn, requestId)).toMatchObject({ kind: "held", hold: state });
+    expect(await log.resume("change", draft, options)).toMatchObject({ kind: "blocked", reason: "legacy" });
+    expect(log.lookup(urn, requestId)?.attemptVersion).toBe(1);
+    read.mockResolvedValueOnce(success({ receipt }));
+    expect(await log.resume("change", draft, options)).toMatchObject({ kind: "confirmed", via: "receipt", receipt });
+    expect(resume).not.toHaveBeenCalled();
   });
 
   it("treats a stop before send and a lost reply after commit as observation-only", async () => {
