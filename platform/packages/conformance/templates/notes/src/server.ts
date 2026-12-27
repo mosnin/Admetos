@@ -10,6 +10,7 @@ import { Note, notes, webhook } from "./contract.js";
 
 export const registry = lifecycle(notes);
 
+export const layoutKey = (org: string, userId: string) => "app/layout/" + JSON.stringify([org, userId]);
 const profileKey = (org: string, userId: string) => "app/display/" + JSON.stringify([org, userId]);
 
 /** From a trusted membership lookup only. Display names are optional and never part of a note or event. */
@@ -73,6 +74,7 @@ export function createService({ store, alarms, now, lookup, permit, retainPrepar
       const notice = registry.apply(tx, event);
       if (notice?.kind === "person_erased") {
         tx.delete(profileKey(notice.orgId, notice.userId));
+        tx.delete(layoutKey(notice.orgId, notice.userId));
         registry.eraseReceipts(tx); // One bounded page. The scheduler handles any remaining pages.
       }
     },

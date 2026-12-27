@@ -18,6 +18,7 @@ export const notes = defineApp({
     homepage: origin, publisher: { name: "Field Notes", url: origin },
     auth: {
       redirectUris: [origin + "/callback"],
+      backchannelLogoutUri: origin + "/backchannel-logout",
       scopes: ["openid", "context:read", "context:write", "events:publish", "events:subscribe"],
       agents: { scopes: ["context:read", "context:write"] },
     },

@@ -163,5 +163,6 @@ npm run test:ranges
 npm run demo:agent
 npm run demo:graph
 npm run demo:worker
+npm run demo:web
 node "$guide/../../../scripts/sdk-local.mjs" "$work/offline-notes"
 echo "consumer smoke passed"
