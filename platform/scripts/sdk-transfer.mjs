@@ -8,6 +8,7 @@ import { join, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 
+const grouped = process.argv.includes("--grouped");
 const project = resolve(process.argv[2]);
 const require = createRequire(join(project, "package.json"));
 const installed = name => {
@@ -135,7 +136,8 @@ function countSQL(db, counters) {
 }
 
 function traffic() {
-  return { calls: 0, request: 0, reply: 0, largestRequest: 0, replaced: 0, compared: 0, trimmed: 0 };
+  return { calls: 0, request: 0, reply: 0, largestRequest: 0, replaced: 0, compared: 0, trimmed: 0,
+    ...(grouped ? { matched: 0, patched: 0, largestReply: 0 } : {}) };
 }
 
 function hop(c, request, handle) {
@@ -146,8 +148,14 @@ function hop(c, request, handle) {
   c.largestRequest = Math.max(c.largestRequest, bytes);
   if (request.kind === "replace") c.replaced++;
   if (request.kind === "compare") c.compared++;
+  if (request.kind === "patch") c.patched++;
+  if (request.kind === "match") c.matched++;
   const reply = JSON.stringify(handle(JSON.parse(body)));
   c.reply += Buffer.byteLength(reply);
+  if (grouped) {
+    c.largestReply = Math.max(c.largestReply, Buffer.byteLength(reply));
+    assert(c.largestReply <= 65536);
+  }
   const result = JSON.parse(reply);
   if (result.kind === "trimmed") c.trimmed++;
   return result;
@@ -174,9 +182,9 @@ function image(db, leaf) {
   return { rows, bytes, sha256: hash.digest("hex"), records };
 }
 
-async function trial(input, seed, trace, width) {
+async function trial(input, seed, trace, width, strategy = grouped ? "reuse" : "compare") {
   const { ids, source: { prefix } } = input;
-  const name = [ids.length, seed ? "seed" : "cold", trace, width].join("-");
+  const name = [ids.length, seed ? "seed" : "cold", trace, width, ...(grouped ? [strategy] : [])].join("-");
   const dir = mkdtempSync(join(tmpdir(), "sdk-writer-copy-"));
   const open = new Set();
   const connect = path => {
@@ -249,7 +257,7 @@ async function trial(input, seed, trace, width) {
       const reports = await Promise.all(sides.map(async side => {
         let result, pages=0, sentRows=0, sentBytes=0, reusedRows=0, reusedBytes=0, trims=0, passes=0;
         do {
-          result = await copyTransfer(src, session, side, send, { maxPages: 4096, rowsPerPage: width });
+          result = await copyTransfer(src, session, side, send, { maxPages: 4096, rowsPerPage: width, strategy });
           pages += result.pages;
           sentRows += result.sentRows;
           sentBytes += result.sentBytes;
@@ -294,7 +302,7 @@ async function trial(input, seed, trace, width) {
       images[side] = { records, ...actual };
     }
     assert.equal(images.left.records + images.right.records, ids.length - (trace==="tail" ? writes.removed : 0));
-    const outcome = { name, profiles: ids.length, seed, trace, width, baseline, writes, config, initial, final, costs,
+    const outcome = { name, profiles: ids.length, seed, trace, width, ...(grouped ? { strategy } : {}), baseline, writes, config, initial, final, costs,
       source: { ...stop.counts, bytes: stop.bytes, sharedBytes: stop.sharedBytes }, images };
     const observed = { times, disk, peakRssKiB: process.resourceUsage().maxRSS };
     console.error(name, "completed", times, "ms");
@@ -305,17 +313,22 @@ async function trial(input, seed, trace, width) {
   }
 }
 
-const file = process.argv[3];
+const file = process.argv.slice(3).find(arg => arg !== "--grouped");
 const chosen = file ? peak(file) : fixture(4096);
-const cases = file ? [[false, "spread", 32], [true, "spread", 32]] : [
+const baseline = file ? [[false, "spread", 32], [true, "spread", 32]] : [
   [false, "spread", 32], [true, "quiet", 32], [true, "spread", 32], [true, "cluster", 32],
   [true, "replace", 32], [true, "tail", 32], [true, "all", 32],
   ...[16,8,4,1].map(width => [true, "spread", width]),
 ];
+const large = file ? [[false, "spread", 512], [true, "spread", 512]] : [
+  [false, "spread", 512], [true, "quiet", 512], [true, "spread", 512], [true, "cluster", 512],
+  [true, "replace", 512], [true, "tail", 512], [true, "all", 512], [true, "all", 512, "replace"],
+  [true, "spread", 512, "compare"], ...[32,128,1024].map(width => [true, "spread", width]),
+];
 const results = [];
-if (!file) results.push(await trial(fixture(5), false, "quiet", 32));
-for (const [seed, trace, width] of cases) results.push(await trial(chosen, seed, trace, width));
+if (!file) results.push(await trial(fixture(5), false, "quiet", grouped ? 512 : 32));
+for (const args of grouped ? large : baseline) results.push(await trial(chosen, ...args));
 console.log(JSON.stringify({
-  experiment: 1, node: process.version, platform: process.platform, arch: process.arch, sqlite: process.versions.sqlite,
+  experiment: grouped ? 2 : 1, node: process.version, platform: process.platform, arch: process.arch, sqlite: process.versions.sqlite,
   source: chosen.source, outcomes: results.map(r => r.outcome), observed: results.map(r => r.observed),
 }, null, 2));

@@ -1,0 +1,5162 @@
+{
+  "experiment": 2,
+  "node": "v24.22.3",
+  "platform": "linux",
+  "arch": "x64",
+  "sqlite": "3.54.1",
+  "source": {
+    "prefix": "",
+    "population": 4096
+  },
+  "outcomes": [
+    {
+      "name": "5-cold-quiet-512-reuse",
+      "profiles": 5,
+      "seed": false,
+      "trace": "quiet",
+      "width": 512,
+      "strategy": "reuse",
+      "baseline": {
+        "written": 5,
+        "removed": 0
+      },
+      "writes": {
+        "written": 0,
+        "removed": 0
+      },
+      "config": {
+        "plan": 366,
+        "stop": 760
+      },
+      "initial": null,
+      "final": {
+        "left": {
+          "scanned": 7,
+          "rows": 6,
+          "bytes": 2536,
+          "pages": 1,
+          "sentRows": 6,
+          "sentBytes": 2536,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        },
+        "right": {
+          "scanned": 7,
+          "rows": 3,
+          "bytes": 811,
+          "pages": 1,
+          "sentRows": 3,
+          "sentBytes": 811,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        }
+      },
+      "costs": {
+        "stop": {
+          "sql": {
+            "source": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 1,
+              "scanRows": 7,
+              "statements": 14,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 0
+            },
+            "right": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 0
+            }
+          }
+        },
+        "copy": {
+          "sql": {
+            "source": {
+              "reads": 4,
+              "writes": 0,
+              "scanStatements": 2,
+              "scanRows": 14,
+              "statements": 40,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 2,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 26,
+              "inserted": 6
+            },
+            "right": {
+              "reads": 0,
+              "writes": 2,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 23,
+              "inserted": 3
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 2,
+              "request": 3317,
+              "reply": 419,
+              "largestRequest": 3158,
+              "replaced": 1,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 257
+            },
+            "right": {
+              "calls": 2,
+              "request": 1453,
+              "reply": 419,
+              "largestRequest": 1294,
+              "replaced": 1,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 257
+            }
+          }
+        },
+        "commit": {
+          "sql": {
+            "source": {
+              "reads": 1,
+              "writes": 1,
+              "scanStatements": 1,
+              "scanRows": 7,
+              "statements": 24,
+              "inserted": 2
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 1,
+              "scanRows": 6,
+              "statements": 13,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 1,
+              "scanRows": 3,
+              "statements": 13,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 160
+            },
+            "right": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 160
+            }
+          }
+        },
+        "open": {
+          "sql": {
+            "source": {
+              "reads": 2,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 24,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 1,
+              "scanRows": 6,
+              "statements": 14,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 1,
+              "scanRows": 3,
+              "statements": 14,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 162,
+              "reply": 1493,
+              "largestRequest": 162,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 1493
+            },
+            "right": {
+              "calls": 1,
+              "request": 162,
+              "reply": 1493,
+              "largestRequest": 162,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 1493
+            }
+          }
+        }
+      },
+      "source": {
+        "parent": 7,
+        "left": 6,
+        "right": 3,
+        "shared": 2,
+        "bytes": 3111,
+        "sharedBytes": 236
+      },
+      "images": {
+        "left": {
+          "records": 4,
+          "rows": 6,
+          "bytes": 2536,
+          "sha256": "fb330d571a0ad4c735d1392588fcee47ffb74f50e8f42465e806bee8607d8328"
+        },
+        "right": {
+          "records": 1,
+          "rows": 3,
+          "bytes": 811,
+          "sha256": "eabd50052021c06026855c092733d5c6a45ee2684bc63331097dd779b37ed846"
+        }
+      }
+    },
+    {
+      "name": "4096-cold-spread-512-reuse",
+      "profiles": 4096,
+      "seed": false,
+      "trace": "spread",
+      "width": 512,
+      "strategy": "reuse",
+      "baseline": {
+        "written": 4096,
+        "removed": 0
+      },
+      "writes": {
+        "written": 64,
+        "removed": 0
+      },
+      "config": {
+        "plan": 371,
+        "stop": 790
+      },
+      "initial": null,
+      "final": {
+        "left": {
+          "scanned": 4098,
+          "rows": 2054,
+          "bytes": 1191286,
+          "pages": 9,
+          "sentRows": 2054,
+          "sentBytes": 1191286,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        },
+        "right": {
+          "scanned": 4098,
+          "rows": 2046,
+          "bytes": 1186742,
+          "pages": 9,
+          "sentRows": 2046,
+          "sentBytes": 1186742,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        }
+      },
+      "costs": {
+        "stop": {
+          "sql": {
+            "source": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 129,
+              "scanRows": 4098,
+              "statements": 142,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 0
+            },
+            "right": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 0
+            }
+          }
+        },
+        "copy": {
+          "sql": {
+            "source": {
+              "reads": 20,
+              "writes": 0,
+              "scanStatements": 258,
+              "scanRows": 8196,
+              "statements": 456,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 10,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 2154,
+              "inserted": 2054
+            },
+            "right": {
+              "reads": 0,
+              "writes": 10,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 2146,
+              "inserted": 2046
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 10,
+              "request": 1290738,
+              "reply": 1715,
+              "largestRequest": 169160,
+              "replaced": 9,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 257
+            },
+            "right": {
+              "calls": 10,
+              "request": 1285826,
+              "reply": 1715,
+              "largestRequest": 165408,
+              "replaced": 9,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 257
+            }
+          }
+        },
+        "commit": {
+          "sql": {
+            "source": {
+              "reads": 1,
+              "writes": 1,
+              "scanStatements": 129,
+              "scanRows": 4098,
+              "statements": 152,
+              "inserted": 2
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 65,
+              "scanRows": 2054,
+              "statements": 77,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 64,
+              "scanRows": 2046,
+              "statements": 76,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 160
+            },
+            "right": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 160
+            }
+          }
+        },
+        "open": {
+          "sql": {
+            "source": {
+              "reads": 2,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 24,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 65,
+              "scanRows": 2054,
+              "statements": 78,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 64,
+              "scanRows": 2046,
+              "statements": 77,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 162,
+              "reply": 1535,
+              "largestRequest": 162,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 1535
+            },
+            "right": {
+              "calls": 1,
+              "request": 162,
+              "reply": 1535,
+              "largestRequest": 162,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 1535
+            }
+          }
+        }
+      },
+      "source": {
+        "parent": 4098,
+        "left": 2054,
+        "right": 2046,
+        "shared": 2,
+        "bytes": 2377792,
+        "sharedBytes": 236
+      },
+      "images": {
+        "left": {
+          "records": 2052,
+          "rows": 2054,
+          "bytes": 1191286,
+          "sha256": "f8b30392dc215051ce06182aee2a9fb67e97dac208d172b4cb1f53c219f804b5"
+        },
+        "right": {
+          "records": 2044,
+          "rows": 2046,
+          "bytes": 1186742,
+          "sha256": "2402a9ced012adbff56c8ec0f7d49c8ef6d232559ac4719dc9138a808e1ebf82"
+        }
+      }
+    },
+    {
+      "name": "4096-seed-quiet-512-reuse",
+      "profiles": 4096,
+      "seed": true,
+      "trace": "quiet",
+      "width": 512,
+      "strategy": "reuse",
+      "baseline": {
+        "written": 4096,
+        "removed": 0
+      },
+      "writes": {
+        "written": 0,
+        "removed": 0
+      },
+      "config": {
+        "plan": 371,
+        "stop": 790
+      },
+      "initial": {
+        "left": {
+          "scanned": 4098,
+          "rows": 2054,
+          "bytes": 1191286,
+          "pages": 9,
+          "sentRows": 2054,
+          "sentBytes": 1191286,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        },
+        "right": {
+          "scanned": 4098,
+          "rows": 2046,
+          "bytes": 1186742,
+          "pages": 9,
+          "sentRows": 2046,
+          "sentBytes": 1186742,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        }
+      },
+      "final": {
+        "left": {
+          "scanned": 4098,
+          "rows": 2054,
+          "bytes": 1191286,
+          "pages": 9,
+          "sentRows": 0,
+          "sentBytes": 0,
+          "reusedRows": 2054,
+          "reusedBytes": 1191286,
+          "trims": 0,
+          "passes": 1
+        },
+        "right": {
+          "scanned": 4098,
+          "rows": 2046,
+          "bytes": 1186742,
+          "pages": 9,
+          "sentRows": 0,
+          "sentBytes": 0,
+          "reusedRows": 2046,
+          "reusedBytes": 1186742,
+          "trims": 0,
+          "passes": 1
+        }
+      },
+      "costs": {
+        "seed": {
+          "sql": {
+            "source": {
+              "reads": 20,
+              "writes": 0,
+              "scanStatements": 258,
+              "scanRows": 8196,
+              "statements": 456,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 10,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 2154,
+              "inserted": 2054
+            },
+            "right": {
+              "reads": 0,
+              "writes": 10,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 2146,
+              "inserted": 2046
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 10,
+              "request": 1290738,
+              "reply": 1715,
+              "largestRequest": 169160,
+              "replaced": 9,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 257
+            },
+            "right": {
+              "calls": 10,
+              "request": 1285826,
+              "reply": 1715,
+              "largestRequest": 165408,
+              "replaced": 9,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 257
+            }
+          }
+        },
+        "stop": {
+          "sql": {
+            "source": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 129,
+              "scanRows": 4098,
+              "statements": 142,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 0
+            },
+            "right": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 0
+            }
+          }
+        },
+        "copy": {
+          "sql": {
+            "source": {
+              "reads": 20,
+              "writes": 0,
+              "scanStatements": 258,
+              "scanRows": 8196,
+              "statements": 456,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 10,
+              "scanStatements": 69,
+              "scanRows": 2054,
+              "statements": 178,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 10,
+              "scanStatements": 70,
+              "scanRows": 2046,
+              "statements": 179,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 10,
+              "request": 4892,
+              "reply": 1714,
+              "largestRequest": 548,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 9,
+              "patched": 0,
+              "largestReply": 256
+            },
+            "right": {
+              "calls": 10,
+              "request": 4892,
+              "reply": 1714,
+              "largestRequest": 548,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 9,
+              "patched": 0,
+              "largestReply": 256
+            }
+          }
+        },
+        "commit": {
+          "sql": {
+            "source": {
+              "reads": 1,
+              "writes": 1,
+              "scanStatements": 129,
+              "scanRows": 4098,
+              "statements": 152,
+              "inserted": 2
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 65,
+              "scanRows": 2054,
+              "statements": 77,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 64,
+              "scanRows": 2046,
+              "statements": 76,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 160
+            },
+            "right": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 160
+            }
+          }
+        },
+        "open": {
+          "sql": {
+            "source": {
+              "reads": 2,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 24,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 65,
+              "scanRows": 2054,
+              "statements": 78,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 64,
+              "scanRows": 2046,
+              "statements": 77,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 162,
+              "reply": 1535,
+              "largestRequest": 162,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 1535
+            },
+            "right": {
+              "calls": 1,
+              "request": 162,
+              "reply": 1535,
+              "largestRequest": 162,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 1535
+            }
+          }
+        }
+      },
+      "source": {
+        "parent": 4098,
+        "left": 2054,
+        "right": 2046,
+        "shared": 2,
+        "bytes": 2377792,
+        "sharedBytes": 236
+      },
+      "images": {
+        "left": {
+          "records": 2052,
+          "rows": 2054,
+          "bytes": 1191286,
+          "sha256": "53ebdf88c94c259db6897f600c3c905a8978cdd86fbba5e5ad4c004cd48dbb49"
+        },
+        "right": {
+          "records": 2044,
+          "rows": 2046,
+          "bytes": 1186742,
+          "sha256": "095d1601647e5c642080609d3be671ba44c84450cad252002bba1572e15dbd1c"
+        }
+      }
+    },
+    {
+      "name": "4096-seed-spread-512-reuse",
+      "profiles": 4096,
+      "seed": true,
+      "trace": "spread",
+      "width": 512,
+      "strategy": "reuse",
+      "baseline": {
+        "written": 4096,
+        "removed": 0
+      },
+      "writes": {
+        "written": 64,
+        "removed": 0
+      },
+      "config": {
+        "plan": 371,
+        "stop": 790
+      },
+      "initial": {
+        "left": {
+          "scanned": 4098,
+          "rows": 2054,
+          "bytes": 1191286,
+          "pages": 9,
+          "sentRows": 2054,
+          "sentBytes": 1191286,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        },
+        "right": {
+          "scanned": 4098,
+          "rows": 2046,
+          "bytes": 1186742,
+          "pages": 9,
+          "sentRows": 2046,
+          "sentBytes": 1186742,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        }
+      },
+      "final": {
+        "left": {
+          "scanned": 4098,
+          "rows": 2054,
+          "bytes": 1191286,
+          "pages": 9,
+          "sentRows": 39,
+          "sentBytes": 22635,
+          "reusedRows": 2015,
+          "reusedBytes": 1168651,
+          "trims": 0,
+          "passes": 1
+        },
+        "right": {
+          "scanned": 4098,
+          "rows": 2046,
+          "bytes": 1186742,
+          "pages": 9,
+          "sentRows": 25,
+          "sentBytes": 14511,
+          "reusedRows": 2021,
+          "reusedBytes": 1172231,
+          "trims": 0,
+          "passes": 1
+        }
+      },
+      "costs": {
+        "seed": {
+          "sql": {
+            "source": {
+              "reads": 20,
+              "writes": 0,
+              "scanStatements": 258,
+              "scanRows": 8196,
+              "statements": 456,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 10,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 2154,
+              "inserted": 2054
+            },
+            "right": {
+              "reads": 0,
+              "writes": 10,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 2146,
+              "inserted": 2046
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 10,
+              "request": 1290738,
+              "reply": 1715,
+              "largestRequest": 169160,
+              "replaced": 9,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 257
+            },
+            "right": {
+              "calls": 10,
+              "request": 1285826,
+              "reply": 1715,
+              "largestRequest": 165408,
+              "replaced": 9,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 257
+            }
+          }
+        },
+        "stop": {
+          "sql": {
+            "source": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 129,
+              "scanRows": 4098,
+              "statements": 142,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 0
+            },
+            "right": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 0
+            }
+          }
+        },
+        "copy": {
+          "sql": {
+            "source": {
+              "reads": 20,
+              "writes": 0,
+              "scanStatements": 258,
+              "scanRows": 8196,
+              "statements": 456,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 18,
+              "scanStatements": 137,
+              "scanRows": 4107,
+              "statements": 404,
+              "inserted": 39
+            },
+            "right": {
+              "reads": 0,
+              "writes": 18,
+              "scanStatements": 139,
+              "scanRows": 4091,
+              "statements": 378,
+              "inserted": 25
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 18,
+              "request": 40877,
+              "reply": 97544,
+              "largestRequest": 5887,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 9,
+              "patched": 8,
+              "largestReply": 12548
+            },
+            "right": {
+              "calls": 18,
+              "request": 32124,
+              "reply": 97176,
+              "largestRequest": 4607,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 9,
+              "patched": 8,
+              "largestReply": 12318
+            }
+          }
+        },
+        "commit": {
+          "sql": {
+            "source": {
+              "reads": 1,
+              "writes": 1,
+              "scanStatements": 129,
+              "scanRows": 4098,
+              "statements": 152,
+              "inserted": 2
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 65,
+              "scanRows": 2054,
+              "statements": 77,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 64,
+              "scanRows": 2046,
+              "statements": 76,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 160
+            },
+            "right": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 160
+            }
+          }
+        },
+        "open": {
+          "sql": {
+            "source": {
+              "reads": 2,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 24,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 65,
+              "scanRows": 2054,
+              "statements": 78,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 64,
+              "scanRows": 2046,
+              "statements": 77,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 162,
+              "reply": 1535,
+              "largestRequest": 162,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 1535
+            },
+            "right": {
+              "calls": 1,
+              "request": 162,
+              "reply": 1535,
+              "largestRequest": 162,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 1535
+            }
+          }
+        }
+      },
+      "source": {
+        "parent": 4098,
+        "left": 2054,
+        "right": 2046,
+        "shared": 2,
+        "bytes": 2377792,
+        "sharedBytes": 236
+      },
+      "images": {
+        "left": {
+          "records": 2052,
+          "rows": 2054,
+          "bytes": 1191286,
+          "sha256": "f8b30392dc215051ce06182aee2a9fb67e97dac208d172b4cb1f53c219f804b5"
+        },
+        "right": {
+          "records": 2044,
+          "rows": 2046,
+          "bytes": 1186742,
+          "sha256": "2402a9ced012adbff56c8ec0f7d49c8ef6d232559ac4719dc9138a808e1ebf82"
+        }
+      }
+    },
+    {
+      "name": "4096-seed-cluster-512-reuse",
+      "profiles": 4096,
+      "seed": true,
+      "trace": "cluster",
+      "width": 512,
+      "strategy": "reuse",
+      "baseline": {
+        "written": 4096,
+        "removed": 0
+      },
+      "writes": {
+        "written": 64,
+        "removed": 0
+      },
+      "config": {
+        "plan": 371,
+        "stop": 790
+      },
+      "initial": {
+        "left": {
+          "scanned": 4098,
+          "rows": 2054,
+          "bytes": 1191286,
+          "pages": 9,
+          "sentRows": 2054,
+          "sentBytes": 1191286,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        },
+        "right": {
+          "scanned": 4098,
+          "rows": 2046,
+          "bytes": 1186742,
+          "pages": 9,
+          "sentRows": 2046,
+          "sentBytes": 1186742,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        }
+      },
+      "final": {
+        "left": {
+          "scanned": 4098,
+          "rows": 2054,
+          "bytes": 1191286,
+          "pages": 9,
+          "sentRows": 30,
+          "sentBytes": 17404,
+          "reusedRows": 2024,
+          "reusedBytes": 1173882,
+          "trims": 0,
+          "passes": 1
+        },
+        "right": {
+          "scanned": 4098,
+          "rows": 2046,
+          "bytes": 1186742,
+          "pages": 9,
+          "sentRows": 34,
+          "sentBytes": 19752,
+          "reusedRows": 2012,
+          "reusedBytes": 1166990,
+          "trims": 0,
+          "passes": 1
+        }
+      },
+      "costs": {
+        "seed": {
+          "sql": {
+            "source": {
+              "reads": 20,
+              "writes": 0,
+              "scanStatements": 258,
+              "scanRows": 8196,
+              "statements": 456,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 10,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 2154,
+              "inserted": 2054
+            },
+            "right": {
+              "reads": 0,
+              "writes": 10,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 2146,
+              "inserted": 2046
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 10,
+              "request": 1290738,
+              "reply": 1715,
+              "largestRequest": 169160,
+              "replaced": 9,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 257
+            },
+            "right": {
+              "calls": 10,
+              "request": 1285826,
+              "reply": 1715,
+              "largestRequest": 165408,
+              "replaced": 9,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 257
+            }
+          }
+        },
+        "stop": {
+          "sql": {
+            "source": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 129,
+              "scanRows": 4098,
+              "statements": 142,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 0
+            },
+            "right": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 0
+            }
+          }
+        },
+        "copy": {
+          "sql": {
+            "source": {
+              "reads": 20,
+              "writes": 0,
+              "scanStatements": 258,
+              "scanRows": 8196,
+              "statements": 456,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 11,
+              "scanStatements": 77,
+              "scanRows": 2304,
+              "statements": 256,
+              "inserted": 30
+            },
+            "right": {
+              "reads": 0,
+              "writes": 11,
+              "scanStatements": 79,
+              "scanRows": 2310,
+              "statements": 266,
+              "inserted": 34
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 11,
+              "request": 24949,
+              "reply": 13388,
+              "largestRequest": 20057,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 9,
+              "patched": 1,
+              "largestReply": 11674
+            },
+            "right": {
+              "calls": 11,
+              "request": 27525,
+              "reply": 14032,
+              "largestRequest": 22633,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 9,
+              "patched": 1,
+              "largestReply": 12318
+            }
+          }
+        },
+        "commit": {
+          "sql": {
+            "source": {
+              "reads": 1,
+              "writes": 1,
+              "scanStatements": 129,
+              "scanRows": 4098,
+              "statements": 152,
+              "inserted": 2
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 65,
+              "scanRows": 2054,
+              "statements": 77,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 64,
+              "scanRows": 2046,
+              "statements": 76,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 160
+            },
+            "right": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 160
+            }
+          }
+        },
+        "open": {
+          "sql": {
+            "source": {
+              "reads": 2,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 24,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 65,
+              "scanRows": 2054,
+              "statements": 78,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 64,
+              "scanRows": 2046,
+              "statements": 77,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 162,
+              "reply": 1535,
+              "largestRequest": 162,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 1535
+            },
+            "right": {
+              "calls": 1,
+              "request": 162,
+              "reply": 1535,
+              "largestRequest": 162,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 1535
+            }
+          }
+        }
+      },
+      "source": {
+        "parent": 4098,
+        "left": 2054,
+        "right": 2046,
+        "shared": 2,
+        "bytes": 2377792,
+        "sharedBytes": 236
+      },
+      "images": {
+        "left": {
+          "records": 2052,
+          "rows": 2054,
+          "bytes": 1191286,
+          "sha256": "64da59f9372db312c3c1e1b93bfcb6f35159233be857748f7444c25cd969bdc1"
+        },
+        "right": {
+          "records": 2044,
+          "rows": 2046,
+          "bytes": 1186742,
+          "sha256": "42c03c74c79f5944ca3c75dc22846dec8615121e474ec1edb1584bad71d67f1d"
+        }
+      }
+    },
+    {
+      "name": "4096-seed-replace-512-reuse",
+      "profiles": 4096,
+      "seed": true,
+      "trace": "replace",
+      "width": 512,
+      "strategy": "reuse",
+      "baseline": {
+        "written": 4096,
+        "removed": 0
+      },
+      "writes": {
+        "written": 64,
+        "removed": 64
+      },
+      "config": {
+        "plan": 371,
+        "stop": 790
+      },
+      "initial": {
+        "left": {
+          "scanned": 4098,
+          "rows": 2054,
+          "bytes": 1191286,
+          "pages": 9,
+          "sentRows": 2054,
+          "sentBytes": 1191286,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        },
+        "right": {
+          "scanned": 4098,
+          "rows": 2046,
+          "bytes": 1186742,
+          "pages": 9,
+          "sentRows": 2046,
+          "sentBytes": 1186742,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        }
+      },
+      "final": {
+        "left": {
+          "scanned": 4098,
+          "rows": 2046,
+          "bytes": 1187034,
+          "pages": 9,
+          "sentRows": 31,
+          "sentBytes": 18383,
+          "reusedRows": 2015,
+          "reusedBytes": 1168651,
+          "trims": 0,
+          "passes": 1
+        },
+        "right": {
+          "scanned": 4098,
+          "rows": 2054,
+          "bytes": 1191800,
+          "pages": 9,
+          "sentRows": 33,
+          "sentBytes": 19569,
+          "reusedRows": 2021,
+          "reusedBytes": 1172231,
+          "trims": 0,
+          "passes": 1
+        }
+      },
+      "costs": {
+        "seed": {
+          "sql": {
+            "source": {
+              "reads": 20,
+              "writes": 0,
+              "scanStatements": 258,
+              "scanRows": 8196,
+              "statements": 456,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 10,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 2154,
+              "inserted": 2054
+            },
+            "right": {
+              "reads": 0,
+              "writes": 10,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 2146,
+              "inserted": 2046
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 10,
+              "request": 1290738,
+              "reply": 1715,
+              "largestRequest": 169160,
+              "replaced": 9,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 257
+            },
+            "right": {
+              "calls": 10,
+              "request": 1285826,
+              "reply": 1715,
+              "largestRequest": 165408,
+              "replaced": 9,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 257
+            }
+          }
+        },
+        "stop": {
+          "sql": {
+            "source": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 129,
+              "scanRows": 4098,
+              "statements": 142,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 0
+            },
+            "right": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 0
+            }
+          }
+        },
+        "copy": {
+          "sql": {
+            "source": {
+              "reads": 20,
+              "writes": 0,
+              "scanStatements": 258,
+              "scanRows": 8196,
+              "statements": 456,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 18,
+              "scanStatements": 137,
+              "scanRows": 4107,
+              "statements": 396,
+              "inserted": 31
+            },
+            "right": {
+              "reads": 0,
+              "writes": 18,
+              "scanStatements": 137,
+              "scanRows": 4091,
+              "statements": 384,
+              "inserted": 33
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 18,
+              "request": 36255,
+              "reply": 97544,
+              "largestRequest": 21052,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 9,
+              "patched": 8,
+              "largestReply": 12916
+            },
+            "right": {
+              "calls": 18,
+              "request": 37551,
+              "reply": 97176,
+              "largestRequest": 22359,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 9,
+              "patched": 8,
+              "largestReply": 12548
+            }
+          }
+        },
+        "commit": {
+          "sql": {
+            "source": {
+              "reads": 1,
+              "writes": 1,
+              "scanStatements": 129,
+              "scanRows": 4098,
+              "statements": 152,
+              "inserted": 2
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 64,
+              "scanRows": 2046,
+              "statements": 76,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 65,
+              "scanRows": 2054,
+              "statements": 77,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 160
+            },
+            "right": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 160
+            }
+          }
+        },
+        "open": {
+          "sql": {
+            "source": {
+              "reads": 2,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 24,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 64,
+              "scanRows": 2046,
+              "statements": 77,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 65,
+              "scanRows": 2054,
+              "statements": 78,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 162,
+              "reply": 1535,
+              "largestRequest": 162,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 1535
+            },
+            "right": {
+              "calls": 1,
+              "request": 162,
+              "reply": 1535,
+              "largestRequest": 162,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 1535
+            }
+          }
+        }
+      },
+      "source": {
+        "parent": 4098,
+        "left": 2046,
+        "right": 2054,
+        "shared": 2,
+        "bytes": 2378598,
+        "sharedBytes": 236
+      },
+      "images": {
+        "left": {
+          "records": 2044,
+          "rows": 2046,
+          "bytes": 1187034,
+          "sha256": "f6f0e53f240ac5e349396bdc01032f5ad8db0352981c800f1a328182fcbf48f9"
+        },
+        "right": {
+          "records": 2052,
+          "rows": 2054,
+          "bytes": 1191800,
+          "sha256": "6629df3ebca6c5dfdbea2ebe97a275b062e34dd6df4e4521990fb497a2b839c4"
+        }
+      }
+    },
+    {
+      "name": "4096-seed-tail-512-reuse",
+      "profiles": 4096,
+      "seed": true,
+      "trace": "tail",
+      "width": 512,
+      "strategy": "reuse",
+      "baseline": {
+        "written": 4096,
+        "removed": 0
+      },
+      "writes": {
+        "written": 0,
+        "removed": 2048
+      },
+      "config": {
+        "plan": 371,
+        "stop": 788
+      },
+      "initial": {
+        "left": {
+          "scanned": 4098,
+          "rows": 2054,
+          "bytes": 1191286,
+          "pages": 9,
+          "sentRows": 2054,
+          "sentBytes": 1191286,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        },
+        "right": {
+          "scanned": 4098,
+          "rows": 2046,
+          "bytes": 1186742,
+          "pages": 9,
+          "sentRows": 2046,
+          "sentBytes": 1186742,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        }
+      },
+      "final": {
+        "left": {
+          "scanned": 2050,
+          "rows": 1028,
+          "bytes": 596078,
+          "pages": 5,
+          "sentRows": 1,
+          "sentBytes": 579,
+          "reusedRows": 1027,
+          "reusedBytes": 595499,
+          "trims": 2,
+          "passes": 1
+        },
+        "right": {
+          "scanned": 2050,
+          "rows": 1024,
+          "bytes": 593818,
+          "pages": 5,
+          "sentRows": 1,
+          "sentBytes": 581,
+          "reusedRows": 1023,
+          "reusedBytes": 593237,
+          "trims": 1,
+          "passes": 1
+        }
+      },
+      "costs": {
+        "seed": {
+          "sql": {
+            "source": {
+              "reads": 20,
+              "writes": 0,
+              "scanStatements": 258,
+              "scanRows": 8196,
+              "statements": 456,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 10,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 2154,
+              "inserted": 2054
+            },
+            "right": {
+              "reads": 0,
+              "writes": 10,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 2146,
+              "inserted": 2046
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 10,
+              "request": 1290738,
+              "reply": 1715,
+              "largestRequest": 169160,
+              "replaced": 9,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 257
+            },
+            "right": {
+              "calls": 10,
+              "request": 1285826,
+              "reply": 1715,
+              "largestRequest": 165408,
+              "replaced": 9,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 257
+            }
+          }
+        },
+        "stop": {
+          "sql": {
+            "source": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 65,
+              "scanRows": 2050,
+              "statements": 78,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 0
+            },
+            "right": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 0
+            }
+          }
+        },
+        "copy": {
+          "sql": {
+            "source": {
+              "reads": 15,
+              "writes": 0,
+              "scanStatements": 133,
+              "scanRows": 4106,
+              "statements": 281,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 9,
+              "scanStatements": 70,
+              "scanRows": 2092,
+              "statements": 1193,
+              "inserted": 1
+            },
+            "right": {
+              "reads": 0,
+              "writes": 8,
+              "scanStatements": 84,
+              "scanRows": 2589,
+              "statements": 1193,
+              "inserted": 1
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 9,
+              "request": 4689,
+              "reply": 1700,
+              "largestRequest": 1083,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 2,
+              "matched": 7,
+              "patched": 1,
+              "largestReply": 312
+            },
+            "right": {
+              "calls": 8,
+              "request": 4242,
+              "reply": 24907,
+              "largestRequest": 1085,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 1,
+              "matched": 6,
+              "patched": 1,
+              "largestReply": 23680
+            }
+          }
+        },
+        "commit": {
+          "sql": {
+            "source": {
+              "reads": 1,
+              "writes": 1,
+              "scanStatements": 65,
+              "scanRows": 2050,
+              "statements": 88,
+              "inserted": 2
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 33,
+              "scanRows": 1028,
+              "statements": 45,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 33,
+              "scanRows": 1024,
+              "statements": 45,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 160
+            },
+            "right": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 160
+            }
+          }
+        },
+        "open": {
+          "sql": {
+            "source": {
+              "reads": 2,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 24,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 33,
+              "scanRows": 1028,
+              "statements": 46,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 33,
+              "scanRows": 1024,
+              "statements": 46,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 162,
+              "reply": 1533,
+              "largestRequest": 162,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 1533
+            },
+            "right": {
+              "calls": 1,
+              "request": 162,
+              "reply": 1533,
+              "largestRequest": 162,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 1533
+            }
+          }
+        }
+      },
+      "source": {
+        "parent": 2050,
+        "left": 1028,
+        "right": 1024,
+        "shared": 2,
+        "bytes": 1189660,
+        "sharedBytes": 236
+      },
+      "images": {
+        "left": {
+          "records": 1026,
+          "rows": 1028,
+          "bytes": 596078,
+          "sha256": "33b077d2a81cf176b8cc82d87e8db12f75fa405e8957436e8a553f1cd1d9a107"
+        },
+        "right": {
+          "records": 1022,
+          "rows": 1024,
+          "bytes": 593818,
+          "sha256": "80e3c54a701b5d4c34f31be45473ccaad667d0082c7ae29af58d4329693ef794"
+        }
+      }
+    },
+    {
+      "name": "4096-seed-all-512-reuse",
+      "profiles": 4096,
+      "seed": true,
+      "trace": "all",
+      "width": 512,
+      "strategy": "reuse",
+      "baseline": {
+        "written": 4096,
+        "removed": 0
+      },
+      "writes": {
+        "written": 4096,
+        "removed": 0
+      },
+      "config": {
+        "plan": 371,
+        "stop": 790
+      },
+      "initial": {
+        "left": {
+          "scanned": 4098,
+          "rows": 2054,
+          "bytes": 1191286,
+          "pages": 9,
+          "sentRows": 2054,
+          "sentBytes": 1191286,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        },
+        "right": {
+          "scanned": 4098,
+          "rows": 2046,
+          "bytes": 1186742,
+          "pages": 9,
+          "sentRows": 2046,
+          "sentBytes": 1186742,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        }
+      },
+      "final": {
+        "left": {
+          "scanned": 4098,
+          "rows": 2054,
+          "bytes": 1191286,
+          "pages": 9,
+          "sentRows": 2052,
+          "sentBytes": 1191050,
+          "reusedRows": 2,
+          "reusedBytes": 236,
+          "trims": 0,
+          "passes": 1
+        },
+        "right": {
+          "scanned": 4098,
+          "rows": 2046,
+          "bytes": 1186742,
+          "pages": 9,
+          "sentRows": 2044,
+          "sentBytes": 1186506,
+          "reusedRows": 2,
+          "reusedBytes": 236,
+          "trims": 0,
+          "passes": 1
+        }
+      },
+      "costs": {
+        "seed": {
+          "sql": {
+            "source": {
+              "reads": 20,
+              "writes": 0,
+              "scanStatements": 258,
+              "scanRows": 8196,
+              "statements": 456,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 10,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 2154,
+              "inserted": 2054
+            },
+            "right": {
+              "reads": 0,
+              "writes": 10,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 2146,
+              "inserted": 2046
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 10,
+              "request": 1290738,
+              "reply": 1715,
+              "largestRequest": 169160,
+              "replaced": 9,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 257
+            },
+            "right": {
+              "calls": 10,
+              "request": 1285826,
+              "reply": 1715,
+              "largestRequest": 165408,
+              "replaced": 9,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 257
+            }
+          }
+        },
+        "stop": {
+          "sql": {
+            "source": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 129,
+              "scanRows": 4098,
+              "statements": 142,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 0
+            },
+            "right": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 0
+            }
+          }
+        },
+        "copy": {
+          "sql": {
+            "source": {
+              "reads": 20,
+              "writes": 0,
+              "scanStatements": 258,
+              "scanRows": 8196,
+              "statements": 456,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 19,
+              "scanStatements": 138,
+              "scanRows": 4108,
+              "statements": 4441,
+              "inserted": 2052
+            },
+            "right": {
+              "reads": 0,
+              "writes": 19,
+              "scanStatements": 140,
+              "scanRows": 4092,
+              "statements": 4427,
+              "inserted": 2044
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 19,
+              "request": 1295152,
+              "reply": 97764,
+              "largestRequest": 169158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 9,
+              "patched": 9,
+              "largestReply": 12548
+            },
+            "right": {
+              "calls": 19,
+              "request": 1290240,
+              "reply": 97396,
+              "largestRequest": 165406,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 9,
+              "patched": 9,
+              "largestReply": 12318
+            }
+          }
+        },
+        "commit": {
+          "sql": {
+            "source": {
+              "reads": 1,
+              "writes": 1,
+              "scanStatements": 129,
+              "scanRows": 4098,
+              "statements": 152,
+              "inserted": 2
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 65,
+              "scanRows": 2054,
+              "statements": 77,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 64,
+              "scanRows": 2046,
+              "statements": 76,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 160
+            },
+            "right": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 160
+            }
+          }
+        },
+        "open": {
+          "sql": {
+            "source": {
+              "reads": 2,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 24,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 65,
+              "scanRows": 2054,
+              "statements": 78,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 64,
+              "scanRows": 2046,
+              "statements": 77,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 162,
+              "reply": 1535,
+              "largestRequest": 162,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 1535
+            },
+            "right": {
+              "calls": 1,
+              "request": 162,
+              "reply": 1535,
+              "largestRequest": 162,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 1535
+            }
+          }
+        }
+      },
+      "source": {
+        "parent": 4098,
+        "left": 2054,
+        "right": 2046,
+        "shared": 2,
+        "bytes": 2377792,
+        "sharedBytes": 236
+      },
+      "images": {
+        "left": {
+          "records": 2052,
+          "rows": 2054,
+          "bytes": 1191286,
+          "sha256": "b813a953bc33a83bd8da5bff1fee78806411a116f5baa35c267f99cad30822b1"
+        },
+        "right": {
+          "records": 2044,
+          "rows": 2046,
+          "bytes": 1186742,
+          "sha256": "883c22e08fd912662f2c096b61372f41f9e3a8f754d25dcc3a7b97c40b0835a9"
+        }
+      }
+    },
+    {
+      "name": "4096-seed-all-512-replace",
+      "profiles": 4096,
+      "seed": true,
+      "trace": "all",
+      "width": 512,
+      "strategy": "replace",
+      "baseline": {
+        "written": 4096,
+        "removed": 0
+      },
+      "writes": {
+        "written": 4096,
+        "removed": 0
+      },
+      "config": {
+        "plan": 371,
+        "stop": 790
+      },
+      "initial": {
+        "left": {
+          "scanned": 4098,
+          "rows": 2054,
+          "bytes": 1191286,
+          "pages": 9,
+          "sentRows": 2054,
+          "sentBytes": 1191286,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        },
+        "right": {
+          "scanned": 4098,
+          "rows": 2046,
+          "bytes": 1186742,
+          "pages": 9,
+          "sentRows": 2046,
+          "sentBytes": 1186742,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        }
+      },
+      "final": {
+        "left": {
+          "scanned": 4098,
+          "rows": 2054,
+          "bytes": 1191286,
+          "pages": 9,
+          "sentRows": 2054,
+          "sentBytes": 1191286,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        },
+        "right": {
+          "scanned": 4098,
+          "rows": 2046,
+          "bytes": 1186742,
+          "pages": 9,
+          "sentRows": 2046,
+          "sentBytes": 1186742,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        }
+      },
+      "costs": {
+        "seed": {
+          "sql": {
+            "source": {
+              "reads": 20,
+              "writes": 0,
+              "scanStatements": 258,
+              "scanRows": 8196,
+              "statements": 456,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 10,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 2154,
+              "inserted": 2054
+            },
+            "right": {
+              "reads": 0,
+              "writes": 10,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 2146,
+              "inserted": 2046
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 10,
+              "request": 1290738,
+              "reply": 1715,
+              "largestRequest": 169160,
+              "replaced": 9,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 257
+            },
+            "right": {
+              "calls": 10,
+              "request": 1285826,
+              "reply": 1715,
+              "largestRequest": 165408,
+              "replaced": 9,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 257
+            }
+          }
+        },
+        "stop": {
+          "sql": {
+            "source": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 129,
+              "scanRows": 4098,
+              "statements": 142,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 0
+            },
+            "right": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 0
+            }
+          }
+        },
+        "copy": {
+          "sql": {
+            "source": {
+              "reads": 20,
+              "writes": 0,
+              "scanStatements": 258,
+              "scanRows": 8196,
+              "statements": 456,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 10,
+              "scanStatements": 69,
+              "scanRows": 2054,
+              "statements": 4286,
+              "inserted": 2054
+            },
+            "right": {
+              "reads": 0,
+              "writes": 10,
+              "scanStatements": 70,
+              "scanRows": 2046,
+              "statements": 4271,
+              "inserted": 2046
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 10,
+              "request": 1290738,
+              "reply": 1714,
+              "largestRequest": 169160,
+              "replaced": 9,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 256
+            },
+            "right": {
+              "calls": 10,
+              "request": 1285826,
+              "reply": 1714,
+              "largestRequest": 165408,
+              "replaced": 9,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 256
+            }
+          }
+        },
+        "commit": {
+          "sql": {
+            "source": {
+              "reads": 1,
+              "writes": 1,
+              "scanStatements": 129,
+              "scanRows": 4098,
+              "statements": 152,
+              "inserted": 2
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 65,
+              "scanRows": 2054,
+              "statements": 77,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 64,
+              "scanRows": 2046,
+              "statements": 76,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 160
+            },
+            "right": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 160
+            }
+          }
+        },
+        "open": {
+          "sql": {
+            "source": {
+              "reads": 2,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 24,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 65,
+              "scanRows": 2054,
+              "statements": 78,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 64,
+              "scanRows": 2046,
+              "statements": 77,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 162,
+              "reply": 1535,
+              "largestRequest": 162,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 1535
+            },
+            "right": {
+              "calls": 1,
+              "request": 162,
+              "reply": 1535,
+              "largestRequest": 162,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 1535
+            }
+          }
+        }
+      },
+      "source": {
+        "parent": 4098,
+        "left": 2054,
+        "right": 2046,
+        "shared": 2,
+        "bytes": 2377792,
+        "sharedBytes": 236
+      },
+      "images": {
+        "left": {
+          "records": 2052,
+          "rows": 2054,
+          "bytes": 1191286,
+          "sha256": "b813a953bc33a83bd8da5bff1fee78806411a116f5baa35c267f99cad30822b1"
+        },
+        "right": {
+          "records": 2044,
+          "rows": 2046,
+          "bytes": 1186742,
+          "sha256": "883c22e08fd912662f2c096b61372f41f9e3a8f754d25dcc3a7b97c40b0835a9"
+        }
+      }
+    },
+    {
+      "name": "4096-seed-spread-512-compare",
+      "profiles": 4096,
+      "seed": true,
+      "trace": "spread",
+      "width": 512,
+      "strategy": "compare",
+      "baseline": {
+        "written": 4096,
+        "removed": 0
+      },
+      "writes": {
+        "written": 64,
+        "removed": 0
+      },
+      "config": {
+        "plan": 371,
+        "stop": 790
+      },
+      "initial": {
+        "left": {
+          "scanned": 4098,
+          "rows": 2054,
+          "bytes": 1191286,
+          "pages": 9,
+          "sentRows": 2054,
+          "sentBytes": 1191286,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        },
+        "right": {
+          "scanned": 4098,
+          "rows": 2046,
+          "bytes": 1186742,
+          "pages": 9,
+          "sentRows": 2046,
+          "sentBytes": 1186742,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        }
+      },
+      "final": {
+        "left": {
+          "scanned": 4098,
+          "rows": 2054,
+          "bytes": 1191286,
+          "pages": 9,
+          "sentRows": 2053,
+          "sentBytes": 1190707,
+          "reusedRows": 1,
+          "reusedBytes": 579,
+          "trims": 0,
+          "passes": 1
+        },
+        "right": {
+          "scanned": 4098,
+          "rows": 2046,
+          "bytes": 1186742,
+          "pages": 9,
+          "sentRows": 2045,
+          "sentBytes": 1186163,
+          "reusedRows": 1,
+          "reusedBytes": 579,
+          "trims": 0,
+          "passes": 1
+        }
+      },
+      "costs": {
+        "seed": {
+          "sql": {
+            "source": {
+              "reads": 20,
+              "writes": 0,
+              "scanStatements": 258,
+              "scanRows": 8196,
+              "statements": 456,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 10,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 2154,
+              "inserted": 2054
+            },
+            "right": {
+              "reads": 0,
+              "writes": 10,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 2146,
+              "inserted": 2046
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 10,
+              "request": 1290738,
+              "reply": 1715,
+              "largestRequest": 169160,
+              "replaced": 9,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 257
+            },
+            "right": {
+              "calls": 10,
+              "request": 1285826,
+              "reply": 1715,
+              "largestRequest": 165408,
+              "replaced": 9,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 257
+            }
+          }
+        },
+        "stop": {
+          "sql": {
+            "source": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 129,
+              "scanRows": 4098,
+              "statements": 142,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 0
+            },
+            "right": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 0
+            }
+          }
+        },
+        "copy": {
+          "sql": {
+            "source": {
+              "reads": 20,
+              "writes": 0,
+              "scanStatements": 258,
+              "scanRows": 8196,
+              "statements": 456,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 18,
+              "scanStatements": 137,
+              "scanRows": 4107,
+              "statements": 4432,
+              "inserted": 2053
+            },
+            "right": {
+              "reads": 0,
+              "writes": 18,
+              "scanStatements": 139,
+              "scanRows": 4091,
+              "statements": 4418,
+              "inserted": 2045
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 18,
+              "request": 1294405,
+              "reply": 3018,
+              "largestRequest": 169160,
+              "replaced": 8,
+              "compared": 9,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 256
+            },
+            "right": {
+              "calls": 18,
+              "request": 1289493,
+              "reply": 3018,
+              "largestRequest": 165408,
+              "replaced": 8,
+              "compared": 9,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 256
+            }
+          }
+        },
+        "commit": {
+          "sql": {
+            "source": {
+              "reads": 1,
+              "writes": 1,
+              "scanStatements": 129,
+              "scanRows": 4098,
+              "statements": 152,
+              "inserted": 2
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 65,
+              "scanRows": 2054,
+              "statements": 77,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 64,
+              "scanRows": 2046,
+              "statements": 76,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 160
+            },
+            "right": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 160
+            }
+          }
+        },
+        "open": {
+          "sql": {
+            "source": {
+              "reads": 2,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 24,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 65,
+              "scanRows": 2054,
+              "statements": 78,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 64,
+              "scanRows": 2046,
+              "statements": 77,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 162,
+              "reply": 1535,
+              "largestRequest": 162,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 1535
+            },
+            "right": {
+              "calls": 1,
+              "request": 162,
+              "reply": 1535,
+              "largestRequest": 162,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 1535
+            }
+          }
+        }
+      },
+      "source": {
+        "parent": 4098,
+        "left": 2054,
+        "right": 2046,
+        "shared": 2,
+        "bytes": 2377792,
+        "sharedBytes": 236
+      },
+      "images": {
+        "left": {
+          "records": 2052,
+          "rows": 2054,
+          "bytes": 1191286,
+          "sha256": "f8b30392dc215051ce06182aee2a9fb67e97dac208d172b4cb1f53c219f804b5"
+        },
+        "right": {
+          "records": 2044,
+          "rows": 2046,
+          "bytes": 1186742,
+          "sha256": "2402a9ced012adbff56c8ec0f7d49c8ef6d232559ac4719dc9138a808e1ebf82"
+        }
+      }
+    },
+    {
+      "name": "4096-seed-spread-32-reuse",
+      "profiles": 4096,
+      "seed": true,
+      "trace": "spread",
+      "width": 32,
+      "strategy": "reuse",
+      "baseline": {
+        "written": 4096,
+        "removed": 0
+      },
+      "writes": {
+        "written": 64,
+        "removed": 0
+      },
+      "config": {
+        "plan": 371,
+        "stop": 790
+      },
+      "initial": {
+        "left": {
+          "scanned": 4098,
+          "rows": 2054,
+          "bytes": 1191286,
+          "pages": 129,
+          "sentRows": 2054,
+          "sentBytes": 1191286,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        },
+        "right": {
+          "scanned": 4098,
+          "rows": 2046,
+          "bytes": 1186742,
+          "pages": 129,
+          "sentRows": 2046,
+          "sentBytes": 1186742,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        }
+      },
+      "final": {
+        "left": {
+          "scanned": 4098,
+          "rows": 2054,
+          "bytes": 1191286,
+          "pages": 129,
+          "sentRows": 39,
+          "sentBytes": 22635,
+          "reusedRows": 2015,
+          "reusedBytes": 1168651,
+          "trims": 0,
+          "passes": 1
+        },
+        "right": {
+          "scanned": 4098,
+          "rows": 2046,
+          "bytes": 1186742,
+          "pages": 129,
+          "sentRows": 25,
+          "sentBytes": 14511,
+          "reusedRows": 2021,
+          "reusedBytes": 1172231,
+          "trims": 0,
+          "passes": 1
+        }
+      },
+      "costs": {
+        "seed": {
+          "sql": {
+            "source": {
+              "reads": 260,
+              "writes": 0,
+              "scanStatements": 258,
+              "scanRows": 8196,
+              "statements": 2856,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 130,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 3354,
+              "inserted": 2054
+            },
+            "right": {
+              "reads": 0,
+              "writes": 130,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 3346,
+              "inserted": 2046
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 130,
+              "request": 1355606,
+              "reply": 21155,
+              "largestRequest": 18035,
+              "replaced": 129,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 257
+            },
+            "right": {
+              "calls": 130,
+              "request": 1350693,
+              "reply": 21155,
+              "largestRequest": 14336,
+              "replaced": 129,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 257
+            }
+          }
+        },
+        "stop": {
+          "sql": {
+            "source": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 129,
+              "scanRows": 4098,
+              "statements": 142,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 0
+            },
+            "right": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 0
+            }
+          }
+        },
+        "copy": {
+          "sql": {
+            "source": {
+              "reads": 260,
+              "writes": 0,
+              "scanStatements": 258,
+              "scanRows": 8196,
+              "statements": 2856,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 169,
+              "scanStatements": 168,
+              "scanRows": 2713,
+              "statements": 2065,
+              "inserted": 39
+            },
+            "right": {
+              "reads": 0,
+              "writes": 155,
+              "scanStatements": 154,
+              "scanRows": 2465,
+              "statements": 1883,
+              "inserted": 25
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 169,
+              "request": 115339,
+              "reply": 58254,
+              "largestRequest": 1222,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 129,
+              "patched": 39,
+              "largestReply": 1186
+            },
+            "right": {
+              "calls": 155,
+              "request": 98554,
+              "reply": 44778,
+              "largestRequest": 1222,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 129,
+              "patched": 25,
+              "largestReply": 1186
+            }
+          }
+        },
+        "commit": {
+          "sql": {
+            "source": {
+              "reads": 1,
+              "writes": 1,
+              "scanStatements": 129,
+              "scanRows": 4098,
+              "statements": 152,
+              "inserted": 2
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 65,
+              "scanRows": 2054,
+              "statements": 77,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 64,
+              "scanRows": 2046,
+              "statements": 76,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 160
+            },
+            "right": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 160
+            }
+          }
+        },
+        "open": {
+          "sql": {
+            "source": {
+              "reads": 2,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 24,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 65,
+              "scanRows": 2054,
+              "statements": 78,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 64,
+              "scanRows": 2046,
+              "statements": 77,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 162,
+              "reply": 1535,
+              "largestRequest": 162,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 1535
+            },
+            "right": {
+              "calls": 1,
+              "request": 162,
+              "reply": 1535,
+              "largestRequest": 162,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 1535
+            }
+          }
+        }
+      },
+      "source": {
+        "parent": 4098,
+        "left": 2054,
+        "right": 2046,
+        "shared": 2,
+        "bytes": 2377792,
+        "sharedBytes": 236
+      },
+      "images": {
+        "left": {
+          "records": 2052,
+          "rows": 2054,
+          "bytes": 1191286,
+          "sha256": "f8b30392dc215051ce06182aee2a9fb67e97dac208d172b4cb1f53c219f804b5"
+        },
+        "right": {
+          "records": 2044,
+          "rows": 2046,
+          "bytes": 1186742,
+          "sha256": "2402a9ced012adbff56c8ec0f7d49c8ef6d232559ac4719dc9138a808e1ebf82"
+        }
+      }
+    },
+    {
+      "name": "4096-seed-spread-128-reuse",
+      "profiles": 4096,
+      "seed": true,
+      "trace": "spread",
+      "width": 128,
+      "strategy": "reuse",
+      "baseline": {
+        "written": 4096,
+        "removed": 0
+      },
+      "writes": {
+        "written": 64,
+        "removed": 0
+      },
+      "config": {
+        "plan": 371,
+        "stop": 790
+      },
+      "initial": {
+        "left": {
+          "scanned": 4098,
+          "rows": 2054,
+          "bytes": 1191286,
+          "pages": 33,
+          "sentRows": 2054,
+          "sentBytes": 1191286,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        },
+        "right": {
+          "scanned": 4098,
+          "rows": 2046,
+          "bytes": 1186742,
+          "pages": 33,
+          "sentRows": 2046,
+          "sentBytes": 1186742,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        }
+      },
+      "final": {
+        "left": {
+          "scanned": 4098,
+          "rows": 2054,
+          "bytes": 1191286,
+          "pages": 33,
+          "sentRows": 39,
+          "sentBytes": 22635,
+          "reusedRows": 2015,
+          "reusedBytes": 1168651,
+          "trims": 0,
+          "passes": 1
+        },
+        "right": {
+          "scanned": 4098,
+          "rows": 2046,
+          "bytes": 1186742,
+          "pages": 33,
+          "sentRows": 25,
+          "sentBytes": 14511,
+          "reusedRows": 2021,
+          "reusedBytes": 1172231,
+          "trims": 0,
+          "passes": 1
+        }
+      },
+      "costs": {
+        "seed": {
+          "sql": {
+            "source": {
+              "reads": 68,
+              "writes": 0,
+              "scanStatements": 258,
+              "scanRows": 8196,
+              "statements": 936,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 34,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 2394,
+              "inserted": 2054
+            },
+            "right": {
+              "reads": 0,
+              "writes": 34,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 2386,
+              "inserted": 2046
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 34,
+              "request": 1304044,
+              "reply": 5603,
+              "largestRequest": 51159,
+              "replaced": 33,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 257
+            },
+            "right": {
+              "calls": 34,
+              "request": 1299132,
+              "reply": 5603,
+              "largestRequest": 48667,
+              "replaced": 33,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 257
+            }
+          }
+        },
+        "stop": {
+          "sql": {
+            "source": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 129,
+              "scanRows": 4098,
+              "statements": 142,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 0
+            },
+            "right": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 0
+            }
+          }
+        },
+        "copy": {
+          "sql": {
+            "source": {
+              "reads": 68,
+              "writes": 0,
+              "scanStatements": 258,
+              "scanRows": 8196,
+              "statements": 936,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 62,
+              "scanStatements": 147,
+              "scanRows": 3842,
+              "statements": 878,
+              "inserted": 39
+            },
+            "right": {
+              "reads": 0,
+              "writes": 55,
+              "scanStatements": 138,
+              "scanRows": 3406,
+              "statements": 771,
+              "inserted": 25
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 62,
+              "request": 62748,
+              "reply": 92722,
+              "largestRequest": 2013,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 33,
+              "patched": 28,
+              "largestReply": 3900
+            },
+            "right": {
+              "calls": 55,
+              "request": 48928,
+              "reply": 71816,
+              "largestRequest": 1982,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 33,
+              "patched": 21,
+              "largestReply": 3716
+            }
+          }
+        },
+        "commit": {
+          "sql": {
+            "source": {
+              "reads": 1,
+              "writes": 1,
+              "scanStatements": 129,
+              "scanRows": 4098,
+              "statements": 152,
+              "inserted": 2
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 65,
+              "scanRows": 2054,
+              "statements": 77,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 64,
+              "scanRows": 2046,
+              "statements": 76,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 160
+            },
+            "right": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 160
+            }
+          }
+        },
+        "open": {
+          "sql": {
+            "source": {
+              "reads": 2,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 24,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 65,
+              "scanRows": 2054,
+              "statements": 78,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 64,
+              "scanRows": 2046,
+              "statements": 77,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 162,
+              "reply": 1535,
+              "largestRequest": 162,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 1535
+            },
+            "right": {
+              "calls": 1,
+              "request": 162,
+              "reply": 1535,
+              "largestRequest": 162,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 1535
+            }
+          }
+        }
+      },
+      "source": {
+        "parent": 4098,
+        "left": 2054,
+        "right": 2046,
+        "shared": 2,
+        "bytes": 2377792,
+        "sharedBytes": 236
+      },
+      "images": {
+        "left": {
+          "records": 2052,
+          "rows": 2054,
+          "bytes": 1191286,
+          "sha256": "f8b30392dc215051ce06182aee2a9fb67e97dac208d172b4cb1f53c219f804b5"
+        },
+        "right": {
+          "records": 2044,
+          "rows": 2046,
+          "bytes": 1186742,
+          "sha256": "2402a9ced012adbff56c8ec0f7d49c8ef6d232559ac4719dc9138a808e1ebf82"
+        }
+      }
+    },
+    {
+      "name": "4096-seed-spread-1024-reuse",
+      "profiles": 4096,
+      "seed": true,
+      "trace": "spread",
+      "width": 1024,
+      "strategy": "reuse",
+      "baseline": {
+        "written": 4096,
+        "removed": 0
+      },
+      "writes": {
+        "written": 64,
+        "removed": 0
+      },
+      "config": {
+        "plan": 371,
+        "stop": 790
+      },
+      "initial": {
+        "left": {
+          "scanned": 4098,
+          "rows": 2054,
+          "bytes": 1191286,
+          "pages": 5,
+          "sentRows": 2054,
+          "sentBytes": 1191286,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        },
+        "right": {
+          "scanned": 4098,
+          "rows": 2046,
+          "bytes": 1186742,
+          "pages": 5,
+          "sentRows": 2046,
+          "sentBytes": 1186742,
+          "reusedRows": 0,
+          "reusedBytes": 0,
+          "trims": 0,
+          "passes": 1
+        }
+      },
+      "final": {
+        "left": {
+          "scanned": 4098,
+          "rows": 2054,
+          "bytes": 1191286,
+          "pages": 5,
+          "sentRows": 39,
+          "sentBytes": 22635,
+          "reusedRows": 2015,
+          "reusedBytes": 1168651,
+          "trims": 0,
+          "passes": 1
+        },
+        "right": {
+          "scanned": 4098,
+          "rows": 2046,
+          "bytes": 1186742,
+          "pages": 5,
+          "sentRows": 25,
+          "sentBytes": 14511,
+          "reusedRows": 2021,
+          "reusedBytes": 1172231,
+          "trims": 0,
+          "passes": 1
+        }
+      },
+      "costs": {
+        "seed": {
+          "sql": {
+            "source": {
+              "reads": 12,
+              "writes": 0,
+              "scanStatements": 258,
+              "scanRows": 8196,
+              "statements": 376,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 6,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 2114,
+              "inserted": 2054
+            },
+            "right": {
+              "reads": 0,
+              "writes": 6,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 2106,
+              "inserted": 2046
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 6,
+              "request": 1288517,
+              "reply": 1067,
+              "largestRequest": 329588,
+              "replaced": 5,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 257
+            },
+            "right": {
+              "calls": 6,
+              "request": 1283605,
+              "reply": 1067,
+              "largestRequest": 329005,
+              "replaced": 5,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 257
+            }
+          }
+        },
+        "stop": {
+          "sql": {
+            "source": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 129,
+              "scanRows": 4098,
+              "statements": 142,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 0,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 0
+            },
+            "right": {
+              "calls": 0,
+              "request": 0,
+              "reply": 0,
+              "largestRequest": 0,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 0
+            }
+          }
+        },
+        "copy": {
+          "sql": {
+            "source": {
+              "reads": 12,
+              "writes": 0,
+              "scanStatements": 258,
+              "scanRows": 8196,
+              "statements": 376,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 10,
+              "scanStatements": 133,
+              "scanRows": 4107,
+              "statements": 316,
+              "inserted": 39
+            },
+            "right": {
+              "reads": 0,
+              "writes": 10,
+              "scanStatements": 133,
+              "scanRows": 4091,
+              "statements": 288,
+              "inserted": 25
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 10,
+              "request": 36914,
+              "reply": 96200,
+              "largestRequest": 9905,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 5,
+              "patched": 4,
+              "largestReply": 24370
+            },
+            "right": {
+              "calls": 10,
+              "request": 28166,
+              "reply": 95832,
+              "largestRequest": 8153,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 5,
+              "patched": 4,
+              "largestReply": 24278
+            }
+          }
+        },
+        "commit": {
+          "sql": {
+            "source": {
+              "reads": 1,
+              "writes": 1,
+              "scanStatements": 129,
+              "scanRows": 4098,
+              "statements": 152,
+              "inserted": 2
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 65,
+              "scanRows": 2054,
+              "statements": 77,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 64,
+              "scanRows": 2046,
+              "statements": 76,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 160
+            },
+            "right": {
+              "calls": 1,
+              "request": 158,
+              "reply": 160,
+              "largestRequest": 158,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 160
+            }
+          }
+        },
+        "open": {
+          "sql": {
+            "source": {
+              "reads": 2,
+              "writes": 0,
+              "scanStatements": 0,
+              "scanRows": 0,
+              "statements": 24,
+              "inserted": 0
+            },
+            "left": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 65,
+              "scanRows": 2054,
+              "statements": 78,
+              "inserted": 0
+            },
+            "right": {
+              "reads": 0,
+              "writes": 1,
+              "scanStatements": 64,
+              "scanRows": 2046,
+              "statements": 77,
+              "inserted": 0
+            }
+          },
+          "wires": {
+            "left": {
+              "calls": 1,
+              "request": 162,
+              "reply": 1535,
+              "largestRequest": 162,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 1535
+            },
+            "right": {
+              "calls": 1,
+              "request": 162,
+              "reply": 1535,
+              "largestRequest": 162,
+              "replaced": 0,
+              "compared": 0,
+              "trimmed": 0,
+              "matched": 0,
+              "patched": 0,
+              "largestReply": 1535
+            }
+          }
+        }
+      },
+      "source": {
+        "parent": 4098,
+        "left": 2054,
+        "right": 2046,
+        "shared": 2,
+        "bytes": 2377792,
+        "sharedBytes": 236
+      },
+      "images": {
+        "left": {
+          "records": 2052,
+          "rows": 2054,
+          "bytes": 1191286,
+          "sha256": "f8b30392dc215051ce06182aee2a9fb67e97dac208d172b4cb1f53c219f804b5"
+        },
+        "right": {
+          "records": 2044,
+          "rows": 2046,
+          "bytes": 1186742,
+          "sha256": "2402a9ced012adbff56c8ec0f7d49c8ef6d232559ac4719dc9138a808e1ebf82"
+        }
+      }
+    }
+  ],
+  "observed": [
+    {
+      "times": {
+        "load": 37,
+        "stop": 14,
+        "copy": 49,
+        "commit": 48,
+        "open": 19
+      },
+      "disk": {
+        "before": {
+          "source": 12288,
+          "left": 12288,
+          "right": 12288
+        },
+        "stop": {
+          "source": 12288,
+          "left": 12288,
+          "right": 12288
+        },
+        "copy": {
+          "source": 12288,
+          "left": 12288,
+          "right": 12288
+        },
+        "commit": {
+          "source": 12288,
+          "left": 12288,
+          "right": 12288
+        },
+        "open": {
+          "source": 12288,
+          "left": 12288,
+          "right": 12288
+        }
+      },
+      "peakRssKiB": 74164
+    },
+    {
+      "times": {
+        "load": 276,
+        "stop": 163,
+        "copy": 653,
+        "commit": 552,
+        "open": 127
+      },
+      "disk": {
+        "before": {
+          "source": 2813952,
+          "left": 12288,
+          "right": 12288
+        },
+        "stop": {
+          "source": 2826240,
+          "left": 12288,
+          "right": 12288
+        },
+        "copy": {
+          "source": 2826240,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "commit": {
+          "source": 2826240,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "open": {
+          "source": 2826240,
+          "left": 1413120,
+          "right": 1409024
+        }
+      },
+      "peakRssKiB": 104224
+    },
+    {
+      "times": {
+        "load": 215,
+        "seed": 513,
+        "stop": 158,
+        "copy": 440,
+        "commit": 253,
+        "open": 310
+      },
+      "disk": {
+        "before": {
+          "source": 2813952,
+          "left": 12288,
+          "right": 12288
+        },
+        "seed": {
+          "source": 2813952,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "stop": {
+          "source": 2826240,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "copy": {
+          "source": 2826240,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "commit": {
+          "source": 2826240,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "open": {
+          "source": 2826240,
+          "left": 1413120,
+          "right": 1409024
+        }
+      },
+      "peakRssKiB": 144392
+    },
+    {
+      "times": {
+        "load": 218,
+        "seed": 561,
+        "stop": 115,
+        "copy": 633,
+        "commit": 256,
+        "open": 213
+      },
+      "disk": {
+        "before": {
+          "source": 2813952,
+          "left": 12288,
+          "right": 12288
+        },
+        "seed": {
+          "source": 2813952,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "stop": {
+          "source": 2826240,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "copy": {
+          "source": 2826240,
+          "left": 1413120,
+          "right": 1421312
+        },
+        "commit": {
+          "source": 2826240,
+          "left": 1413120,
+          "right": 1421312
+        },
+        "open": {
+          "source": 2826240,
+          "left": 1413120,
+          "right": 1421312
+        }
+      },
+      "peakRssKiB": 151180
+    },
+    {
+      "times": {
+        "load": 184,
+        "seed": 491,
+        "stop": 122,
+        "copy": 412,
+        "commit": 240,
+        "open": 124
+      },
+      "disk": {
+        "before": {
+          "source": 2813952,
+          "left": 12288,
+          "right": 12288
+        },
+        "seed": {
+          "source": 2813952,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "stop": {
+          "source": 2826240,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "copy": {
+          "source": 2826240,
+          "left": 1425408,
+          "right": 1421312
+        },
+        "commit": {
+          "source": 2826240,
+          "left": 1425408,
+          "right": 1421312
+        },
+        "open": {
+          "source": 2826240,
+          "left": 1425408,
+          "right": 1421312
+        }
+      },
+      "peakRssKiB": 155184
+    },
+    {
+      "times": {
+        "load": 291,
+        "seed": 643,
+        "stop": 132,
+        "copy": 644,
+        "commit": 283,
+        "open": 160
+      },
+      "disk": {
+        "before": {
+          "source": 2813952,
+          "left": 12288,
+          "right": 12288
+        },
+        "seed": {
+          "source": 2813952,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "stop": {
+          "source": 2879488,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "copy": {
+          "source": 2879488,
+          "left": 1445888,
+          "right": 1445888
+        },
+        "commit": {
+          "source": 2879488,
+          "left": 1445888,
+          "right": 1445888
+        },
+        "open": {
+          "source": 2879488,
+          "left": 1445888,
+          "right": 1445888
+        }
+      },
+      "peakRssKiB": 161292
+    },
+    {
+      "times": {
+        "load": 272,
+        "seed": 545,
+        "stop": 69,
+        "copy": 275,
+        "commit": 139,
+        "open": 59
+      },
+      "disk": {
+        "before": {
+          "source": 2813952,
+          "left": 12288,
+          "right": 12288
+        },
+        "seed": {
+          "source": 2813952,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "stop": {
+          "source": 2813952,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "copy": {
+          "source": 2813952,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "commit": {
+          "source": 2813952,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "open": {
+          "source": 2813952,
+          "left": 1413120,
+          "right": 1409024
+        }
+      },
+      "peakRssKiB": 162800
+    },
+    {
+      "times": {
+        "load": 175,
+        "seed": 468,
+        "stop": 136,
+        "copy": 779,
+        "commit": 232,
+        "open": 118
+      },
+      "disk": {
+        "before": {
+          "source": 2813952,
+          "left": 12288,
+          "right": 12288
+        },
+        "seed": {
+          "source": 2813952,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "stop": {
+          "source": 2826240,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "copy": {
+          "source": 2826240,
+          "left": 1495040,
+          "right": 1486848
+        },
+        "commit": {
+          "source": 2826240,
+          "left": 1495040,
+          "right": 1486848
+        },
+        "open": {
+          "source": 2826240,
+          "left": 1495040,
+          "right": 1486848
+        }
+      },
+      "peakRssKiB": 169288
+    },
+    {
+      "times": {
+        "load": 200,
+        "seed": 575,
+        "stop": 128,
+        "copy": 572,
+        "commit": 256,
+        "open": 124
+      },
+      "disk": {
+        "before": {
+          "source": 2813952,
+          "left": 12288,
+          "right": 12288
+        },
+        "seed": {
+          "source": 2813952,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "stop": {
+          "source": 2826240,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "copy": {
+          "source": 2826240,
+          "left": 1495040,
+          "right": 1486848
+        },
+        "commit": {
+          "source": 2826240,
+          "left": 1495040,
+          "right": 1486848
+        },
+        "open": {
+          "source": 2826240,
+          "left": 1495040,
+          "right": 1486848
+        }
+      },
+      "peakRssKiB": 171144
+    },
+    {
+      "times": {
+        "load": 186,
+        "seed": 565,
+        "stop": 126,
+        "copy": 864,
+        "commit": 435,
+        "open": 276
+      },
+      "disk": {
+        "before": {
+          "source": 2813952,
+          "left": 12288,
+          "right": 12288
+        },
+        "seed": {
+          "source": 2813952,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "stop": {
+          "source": 2826240,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "copy": {
+          "source": 2826240,
+          "left": 1495040,
+          "right": 1486848
+        },
+        "commit": {
+          "source": 2826240,
+          "left": 1495040,
+          "right": 1486848
+        },
+        "open": {
+          "source": 2826240,
+          "left": 1495040,
+          "right": 1486848
+        }
+      },
+      "peakRssKiB": 245160
+    },
+    {
+      "times": {
+        "load": 198,
+        "seed": 1990,
+        "stop": 123,
+        "copy": 1807,
+        "commit": 265,
+        "open": 125
+      },
+      "disk": {
+        "before": {
+          "source": 2813952,
+          "left": 12288,
+          "right": 12288
+        },
+        "seed": {
+          "source": 2813952,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "stop": {
+          "source": 2826240,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "copy": {
+          "source": 2826240,
+          "left": 1413120,
+          "right": 1421312
+        },
+        "commit": {
+          "source": 2826240,
+          "left": 1413120,
+          "right": 1421312
+        },
+        "open": {
+          "source": 2826240,
+          "left": 1413120,
+          "right": 1421312
+        }
+      },
+      "peakRssKiB": 258856
+    },
+    {
+      "times": {
+        "load": 182,
+        "seed": 758,
+        "stop": 118,
+        "copy": 880,
+        "commit": 261,
+        "open": 133
+      },
+      "disk": {
+        "before": {
+          "source": 2813952,
+          "left": 12288,
+          "right": 12288
+        },
+        "seed": {
+          "source": 2813952,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "stop": {
+          "source": 2826240,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "copy": {
+          "source": 2826240,
+          "left": 1413120,
+          "right": 1421312
+        },
+        "commit": {
+          "source": 2826240,
+          "left": 1413120,
+          "right": 1421312
+        },
+        "open": {
+          "source": 2826240,
+          "left": 1413120,
+          "right": 1421312
+        }
+      },
+      "peakRssKiB": 262440
+    },
+    {
+      "times": {
+        "load": 194,
+        "seed": 460,
+        "stop": 119,
+        "copy": 550,
+        "commit": 230,
+        "open": 142
+      },
+      "disk": {
+        "before": {
+          "source": 2813952,
+          "left": 12288,
+          "right": 12288
+        },
+        "seed": {
+          "source": 2813952,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "stop": {
+          "source": 2826240,
+          "left": 1413120,
+          "right": 1409024
+        },
+        "copy": {
+          "source": 2826240,
+          "left": 1413120,
+          "right": 1421312
+        },
+        "commit": {
+          "source": 2826240,
+          "left": 1413120,
+          "right": 1421312
+        },
+        "open": {
+          "source": 2826240,
+          "left": 1413120,
+          "right": 1421312
+        }
+      },
+      "peakRssKiB": 266228
+    }
+  ]
+}
