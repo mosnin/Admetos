@@ -12,7 +12,7 @@ import { RangeBinding, RangeCut, RangeSplit, WriterBinding, WriterSplit, rangeCh
 import { compare } from "./range-order.js";
 import { storageSchema } from "./sqlite-schema.js";
 import {
-  assertSchema, attach, count, dedicated, insertHead, objects, OwnerUnavailable, readHead, requireJournal, write,
+  assertSchema, attach, count, dedicated, insertHead, objects, ownerRows, OwnerUnavailable, readHead, requireJournal, write,
 } from "./owner-db.js";
 import { sqliteStore, type AtomicStore, type SQLiteConnection, type Transaction } from "./storage.js";
 
@@ -63,7 +63,6 @@ export function ownerIndex(root: OwnerBinding, changes: readonly OwnerSplit[] = 
 
 type DB = SQLiteConnection;
 type Side = "adm_left" | "adm_right";
-interface Row { k: string; v: string; queue: string | null; at: number | null }
 
 /** Authorize once on a fresh, empty, dedicated file. Retain the root binding outside this file. */
 export function initializeOwner(db: DB, appId: string): OwnerBinding {
@@ -156,23 +155,13 @@ function copyRows(db: DB, parent: WriterBinding, review: OwnerReview, cut?: Rang
   const counts = { parent: count(db, "main") - 1, left: 0, right: 0, shared: 0 };
   if (counts.parent > review.maxRows) throw new Error("Owner exceeds reviewed row limit");
   const left = target(db, "adm_left"), right = target(db, "adm_right");
-  const page = db.prepare("SELECT k,v,queue,at FROM main.admetos_sdk_v1 WHERE k>? AND k<>? ORDER BY k LIMIT 32");
-  let cursor = "", seen = 0;
-  for (;;) {
-    const rows = page.all(cursor, headerKey) as Row[];
-    if (!rows.length) break;
-    for (const { k, v, queue, at } of rows) {
-      if (typeof k !== "string" || !k || typeof v !== "string" ||
-          (queue === null ? at !== null : typeof queue !== "string" || at === null || !Number.isSafeInteger(at) || at < 0)) {
-        throw new Error("Unexpected owner row");
-      }
-      const side = classify(parent, k, v, queue === null ? undefined : { queue, at: at! }, migration);
-      if (side === "shared" && ++counts.shared > review.maxSharedRows) throw new Error("Owner exceeds shared row limit");
-      if (side !== "right") { left.copy(k); counts.left++; }
-      if (side !== "left") { right.copy(k); counts.right++; }
-      cursor = k;
-      if (++seen > counts.parent) throw new Error("Inconsistent source ordering");
-    }
+  let seen = 0;
+  for (const { key: k, value, schedule } of ownerRows(db, "main")) {
+    const side = classify(parent, k, value, schedule, migration);
+    if (side === "shared" && ++counts.shared > review.maxSharedRows) throw new Error("Owner exceeds shared row limit");
+    if (side !== "right") { left.copy(k); counts.left++; }
+    if (side !== "left") { right.copy(k); counts.right++; }
+    if (++seen > counts.parent) throw new Error("Inconsistent source ordering");
   }
   if (seen !== counts.parent || count(db, "adm_left") !== counts.left || count(db, "adm_right") !== counts.right) {
     throw new Error("Physical row count mismatch");

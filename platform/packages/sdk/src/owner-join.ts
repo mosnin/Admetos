@@ -2,10 +2,11 @@
 import { canonicalJson, JoinReview, WriterBinding, WriterJoin, WriterPair } from "@admetos/contracts";
 import { freezeJson } from "./json.js";
 import {
-  assertSchema, attach, count, insertHead, objects, OwnerUnavailable, readChange, requireJournal, write, writerChange,
+  assertSchema, attach, count, insertHead, objects, ownerRows, OwnerUnavailable, readChange, requireJournal, write, writerChange,
+  type Source,
 } from "./owner-db.js";
 import type { WriterChange } from "./owner-history.js";
-import { classify, headerKey } from "./owner-rows.js";
+import { classify } from "./owner-rows.js";
 import { storageSchema } from "./sqlite-schema.js";
 import type { SQLiteConnection as DB } from "./storage.js";
 
@@ -43,62 +44,26 @@ function exact(decision: WriterChange, pair: WriterPair, review: JoinReview): Wr
   return decision;
 }
 
-type Source = "main" | "adm_right";
 const resultTable = "adm_target.admetos_sdk_v1";
-const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
-function decode(bytes: Uint8Array, limit: number) {
-  if (!(bytes instanceof Uint8Array) || bytes.length > limit) throw new TypeError("Unexpected owner field");
-  const text = utf8.decode(bytes);
-  if (text.includes("\0")) throw new TypeError("Unexpected owner field");
-  return text;
-}
-
-interface Raw {
-  k: Uint8Array;
-  v: Uint8Array;
-  q: Uint8Array | null;
-  at: number | null;
-  valid: number;
-}
-
-/** Read bounded raw bytes. No implicit replacement of invalid UTF-8 or truncation at NUL. */
 function copy(db: DB, from: Source, binding: WriterBinding, review: JoinReview, allowance: number) {
   const table = from + ".admetos_sdk_v1";
-  const page = db.prepare(
-    "SELECT substr(CAST(k AS BLOB),1,4097) AS k, substr(CAST(v AS BLOB),1,262145) AS v," +
-    " substr(CAST(queue AS BLOB),1,4097) AS q, at, (typeof(k)='text' AND typeof(v)='text'" +
-    " AND ((queue IS NULL AND at IS NULL) OR (typeof(queue)='text' AND typeof(at)='integer'))) AS valid" +
-    " FROM " + table + " AS src WHERE src.k>? AND src.k<>? ORDER BY src.k LIMIT 32");
   const insert = db.prepare("INSERT INTO " + resultTable + " SELECT * FROM " + table + " WHERE k=?");
   const equal = db.prepare("SELECT 1 FROM " + table + " s JOIN " + resultTable +
     " d ON d.k=s.k AND d.v=s.v AND d.queue IS s.queue AND d.at IS s.at WHERE s.k=?");
-  let cursor = "", rows = 0, bytes = 0, shared = 0, sharedBytes = 0;
-  for (;;) {
-    const batch = page.all(cursor, headerKey) as Raw[];
-    if (!batch.length) break;
-    for (const row of batch) {
-      const { k, v, q, at } = row;
-      if (row.valid !== 1 || !k.length ||
-          (q !== null && (!q.length || at === null || !Number.isSafeInteger(at) || at < 0))) {
-        throw new Error("Unexpected owner row or schedule");
-      }
-      const key = decode(k, 4096), value = decode(v, 262144);
-      const schedule = q === null ? undefined : { queue: decode(q, 4096), at: at! };
-      const size = k.length + v.length + (q?.length ?? 0);
-      if (++rows > review.maxRows || size > allowance - bytes) throw new Error("Join exceeds reviewed copy limits");
-      bytes += size;
-      const common = classify(binding, key, value, schedule, {}) === "shared";
-      if (common) {
-        sharedBytes += size;
-        if (++shared > review.maxSharedRows) throw new Error("Join exceeds shared row limit");
-      }
-      // Never upsert. A duplicate record, event or operation is an error.
-      // The right shared image must already be present from the left copy.
-      if (!(common && from === "adm_right")) insert.run(key);
-      if (equal.all(key).length !== 1) throw new Error("Writer images disagree");
-      cursor = key;
+  let rows = 0, bytes = 0, shared = 0, sharedBytes = 0;
+  for (const { key, value, schedule, size } of ownerRows(db, from)) {
+    if (++rows > review.maxRows || size > allowance - bytes) throw new Error("Join exceeds reviewed copy limits");
+    bytes += size;
+    const common = classify(binding, key, value, schedule, {}) === "shared";
+    if (common) {
+      sharedBytes += size;
+      if (++shared > review.maxSharedRows) throw new Error("Join exceeds shared row limit");
     }
+    // Never upsert. A duplicate record, event or operation is an error.
+    // The right shared image must already be present from the left copy.
+    if (!(common && from === "adm_right")) insert.run(key);
+    if (equal.all(key).length !== 1) throw new Error("Writer images disagree");
   }
   return { rows, bytes, shared, sharedBytes };
 }
@@ -143,8 +108,6 @@ export function joinWriters(db: DB, expected: WriterPair, options: JoinOptions):
       requireJournal(db, name);
       if (name !== "adm_target") assertSchema(db, name);
     }
-    const encoding = db.prepare("PRAGMA main.encoding").all()[0] as { encoding: string };
-    if (encoding.encoding !== "UTF-8") throw new Error("Join requires UTF-8 databases");
     checkParent(db, pair, target);
     const left = readChange(db, pair.left), right = readChange(db, pair.right, "adm_right");
     if (prior || left || right) {

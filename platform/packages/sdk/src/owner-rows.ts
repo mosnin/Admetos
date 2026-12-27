@@ -79,7 +79,7 @@ export function classify(
       return side(a, b);
     case "event": {
       requireRow(length === 6 && a === appId);
-      // The event key contains no subject. Validate its owner on every put and during subdivision.
+      // The event key contains no subject. Validate its owner on every put and during movement.
       if (value === undefined) { requireRow(!moving); return "shared"; }
       const row = JSON.parse(value) as QueueEntry;
       const event = EventEnvelope.parse(row.event);
@@ -89,7 +89,7 @@ export function classify(
       requireRow(event.subject && event.id === c && event.orgid === b && event.source === "adm://" + appId &&
         event.idempotencykey === "sdk." + c && event.actortype === "system" && event.actorid === appId &&
         Number.isSafeInteger(delivery.attempts) && delivery.attempts >= 0);
-      if (moving && delivery.claimId !== undefined) throw new Error("Drain outstanding delivery claims before splitting");
+      if (moving && delivery.claimId !== undefined) throw new Error("Drain outstanding delivery claims before moving records");
       if (delivery.status === "pending") at(pendingQueue(appId), delivery.nextAttemptAt);
       else {
         requireRow(delivery.status === "dead" && delivery.attempts >= 1);

@@ -1869,7 +1869,7 @@
         "oauth.d.ts": "86c6a405819c1e3516902c1c6916827bfac8d4348a863eb70eb9c7d3a288b339",
         "objects.d.ts": "7496132af1df35f474b5999a16da815df5bfa376c9d9adfbf7a42a169596c928",
         "outbox.d.ts": "a547cf953c74596c30a1b8ed98bb37f2ccae4eb481fb017519af1a570ff922ee",
-        "owner-db.d.ts": "d8195ef5ead45ef231bd7676d6d783b4df7e5aa5cca5b89ff95dd8fe45b1c972",
+        "owner-db.d.ts": "6d85994b8a601bd357d9c79cc70596c76123842c5acdc3c718e9c5b6a6e95eab",
         "owner-history.d.ts": "db084b031d9c4dae9d59bc2358b375426928ce2b9d9e5dfd90b3e0ca16134b02",
         "owner-join.d.ts": "d32f958813adec0d401e77526633f688979153cbff4222614d890ca281a0f691",
         "owner-range.d.ts": "aae3fd101bb29ced03852c6b5835bd2fc8977c99787522816d54809ce9b8abfd",

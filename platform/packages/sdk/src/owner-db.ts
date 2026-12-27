@@ -38,7 +38,7 @@ export function requireJournal(db: DB, name: DatabaseName) {
   const mode = db.prepare("PRAGMA " + name + ".journal_mode").all()[0] as { journal_mode: string };
   const sync = db.prepare("PRAGMA " + name + ".synchronous").all()[0] as { synchronous: number };
   if (mode.journal_mode !== "delete" || ![2, 3].includes(sync.synchronous)) {
-    throw new Error("Offline writer changes requires DELETE journals and FULL or EXTRA sync");
+    throw new Error("Offline writer changes require DELETE journals and FULL or EXTRA sync");
   }
 }
 
@@ -123,5 +123,52 @@ export function attach<T>(db: DB, parts: readonly [Attached, string][], run: () 
     return run();
   } finally {
     for (const name of attached.reverse()) db.exec("DETACH DATABASE " + name);
+  }
+}
+
+export type Source = "main" | "adm_right";
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+function decode(bytes: Uint8Array, limit: number) {
+  if (!(bytes instanceof Uint8Array) || bytes.length > limit) throw new TypeError("Unexpected owner field");
+  const text = utf8.decode(bytes);
+  if (text.includes("\0")) throw new TypeError("Unexpected owner field");
+  return text;
+}
+
+interface Raw {
+  k: Uint8Array;
+  v: Uint8Array;
+  q: Uint8Array | null;
+  at: number | null;
+  valid: number;
+}
+
+/** Read bounded raw bytes. No implicit replacement of invalid UTF-8 or truncation at NUL. */
+export function* ownerRows(db: DB, from: Source) {
+  const encoding = db.prepare("PRAGMA main.encoding").all()[0] as { encoding: string };
+  if (encoding.encoding !== "UTF-8") throw new Error("Writer changes require UTF-8 databases");
+  const table = from + ".admetos_sdk_v1";
+  const page = db.prepare(
+    "SELECT substr(CAST(k AS BLOB),1,4097) AS k, substr(CAST(v AS BLOB),1,262145) AS v," +
+    " substr(CAST(queue AS BLOB),1,4097) AS q, at, (typeof(k)='text' AND typeof(v)='text'" +
+    " AND ((queue IS NULL AND at IS NULL) OR (typeof(queue)='text' AND typeof(at)='integer'))) AS valid" +
+    " FROM " + table + " AS src WHERE src.k>? AND src.k<>? ORDER BY src.k LIMIT 32");
+  let cursor = "";
+  for (;;) {
+    const batch = page.all(cursor, headerKey) as Raw[];
+    if (!batch.length) break;
+    for (const row of batch) {
+      const { k, v, q, at } = row;
+      if (row.valid !== 1 || !k.length ||
+          (q !== null && (!q.length || at === null || !Number.isSafeInteger(at) || at < 0))) {
+        throw new Error("Unexpected owner row or schedule");
+      }
+      const key = decode(k, 4096), value = decode(v, 262144);
+      const schedule = q === null ? undefined : { queue: decode(q, 4096), at: at! };
+      const size = k.length + v.length + (q?.length ?? 0);
+      yield { key, value, schedule, size };
+      cursor = key;
+    }
   }
 }
