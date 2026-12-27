@@ -45,6 +45,7 @@
     "./graph": "./src/graph.ts",
     "./storage": "./src/storage.ts",
     "./records": "./src/records.ts",
+    "./archive": "./src/archive.ts",
     "./outbox": "./src/outbox.ts",
     "./inbox": "./src/inbox.ts",
     "./consumers": "./src/consumers.ts",
@@ -186,6 +187,10 @@
       "./records": {
         "types": "./dist/records.d.ts",
         "default": "./dist/records.js"
+      },
+      "./archive": {
+        "types": "./dist/archive.d.ts",
+        "default": "./dist/archive.js"
       },
       "./outbox": {
         "types": "./dist/outbox.d.ts",

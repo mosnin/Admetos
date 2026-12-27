@@ -1281,6 +1281,19 @@
           "withEtag",
           "z"
         ],
+        "@admetos/sdk/archive": [
+          "ArchiveError",
+          "ArchiveIssue",
+          "ArchiveKind",
+          "ArchiveReview",
+          "ArchiveSink",
+          "ArchiveSourceRecord",
+          "ArchivedRecord",
+          "PortableRecords",
+          "RecordArchive",
+          "RecordInventory",
+          "portableRecords"
+        ],
         "@admetos/sdk/auth": [
           "AdmetosAuthOptions",
           "AgentTokens",
@@ -1841,6 +1854,8 @@
         "agents.d.ts": "bea8e2ec275ee7b8a4fe10e635068bb1330f2b35fa0f901b51f1511fd537d66b",
         "alarms.d.ts": "d1fb78c8d2a6a64f0c2efff54b071b239ed073b845e75058118ce89c7b91043e",
         "app.d.ts": "7d942ac7f53f50a837644a32a002edee5d04c4b0b2c23d7cb462a61ffe8ef8bc",
+        "archive-wire.d.ts": "ac20f305818dbc39f602c8d8cc67fe6c02af652f4cdf96b34ecc1dd34fe22863",
+        "archive.d.ts": "0407a0ef4839eff47f468b4b75d37c19f5629d92a921bede2f830246a8c5f3de",
         "attempts.d.ts": "0dbfe3e01cfa02f66415f309f5dcc17f92c1e47bc2c7375df4e234f76dcd6c59",
         "auth.d.ts": "4ac5d64a916fd80a24f0b93442a41fd8d01d2f638653788ee93054c5938d42de",
         "capacity.d.ts": "3ae008935e8401db1b3d8011c34c4bde7ae4f8207c74ce9503d9b92c557f9bcc",
