@@ -5,31 +5,23 @@
 import { canonicalJson, WriterBinding, type WriterSplit } from "@admetos/contracts";
 import { freezeJson } from "./json.js";
 import { insertHead, OwnerUnavailable, readChange, readMetadata } from "./owner-db.js";
-import type { WriterChange } from "./owner-history.js";
 import { headerKey } from "./owner-rows.js";
 import type { SQLiteConnection as DB } from "./storage.js";
 import {
-  decision, equal, planSchema, proof, proofKey, stopSchema,
-  type StoppedTransfer, type TransferOptions, type TransferPlan, type TransferSide,
-} from "./transfer-facts.js";
-import { fingerprint, inventory, local, metadata, reference, rowBytes, type TransferRow } from "./transfer-image.js";
-import {
-  advance, checked, maximumRows, page, replySchema, sessionSchema,
-  type TransferAddress, type TransferExchange, type TransferRequest,
-} from "./transfer-page.js";
+  StoppedTransfer as stopSchema, TransferPlan as planSchema, TransferReply as replySchema,
+  TransferSession as sessionSchema, transferLimits, type StoppedTransfer, type TransferAddress, type TransferOptions,
+  type TransferPlan, type TransferRequest, type TransferRow, type TransferSide, type TransferState,
+} from "@admetos/contracts/writer-transfer";
+import { decision, equal, proof, proofKey } from "./transfer-facts.js";
+import { fingerprint, inventory, local, metadata, reference, rowBytes } from "./transfer-image.js";
+import { advance, checked, page, type TransferExchange } from "./transfer-page.js";
 
 export { activateTransfer, receiveTransfer, reserveTransferTarget } from "./transfer-target.js";
-export type { TransferRow } from "./transfer-image.js";
-export type { StoppedTransfer, TransferImage, TransferOptions, TransferPlan, TransferSide } from "./transfer-facts.js";
+export type { TransferExchange };
 export type {
-  TransferAddress, TransferCursor, TransferExchange, TransferReply, TransferRequest, TransferWindow,
-} from "./transfer-page.js";
-
-export type TransferState =
-  | { readonly state: "active"; readonly binding: WriterBinding }
-  | { readonly state: "stopped"; readonly transfer: StoppedTransfer }
-  | { readonly state: "committed"; readonly transfer: StoppedTransfer; readonly decision: WriterSplit }
-  | { readonly state: "retired"; readonly decision: WriterChange };
+  StoppedTransfer, TransferAddress, TransferCursor, TransferImage, TransferOptions, TransferPlan, TransferReply,
+  TransferRequest, TransferRow, TransferSide, TransferState, TransferWindow,
+} from "@admetos/contracts/writer-transfer";
 
 export interface CopyOptions {
   /** Bound the work of this invocation, including any removal of pre-copy rows. From 1 to 4,096. */
@@ -131,7 +123,7 @@ export async function copyTransfer(
   const { maxPages, rowsPerPage = 512, strategy = "reuse" } = options;
   if (!["reuse", "compare", "replace"].includes(strategy)) throw new TypeError("Unexpected transfer strategy");
   if (!Number.isSafeInteger(maxPages) || maxPages < 1 || maxPages > 4096 ||
-      !Number.isSafeInteger(rowsPerPage) || rowsPerPage < 1 || rowsPerPage > maximumRows) {
+      !Number.isSafeInteger(rowsPerPage) || rowsPerPage < 1 || rowsPerPage > transferLimits.maxRows) {
     throw new RangeError("Expected bounded copy options");
   }
   if (side !== "left" && side !== "right") throw new TypeError("Expected a writer side");
@@ -166,7 +158,7 @@ export async function copyTransfer(
       if (response.kind === "accepted") content = undefined;
       else if (kind === "match" && response.kind === "basis") {
         const positions = new Map(response.references.map((id, index) => [id, index]));
-        if (positions.size !== response.references.length || positions.size > (window.limit ?? 32)) {
+        if (positions.size !== response.references.length || positions.size > (window.limit ?? transferLimits.baseRows)) {
           throw new TypeError("Invalid transfer basis");
         }
         content = rows.map(row => positions.get(reference(row)) ?? row);

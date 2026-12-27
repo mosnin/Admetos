@@ -1,6 +1,6 @@
 /** An inert writer at a previously reserved private file. No remote calls inside local transactions. */
 import * as z from "zod";
-import { canonicalJson, WriterSplit, type WriterBinding } from "@admetos/contracts";
+import { canonicalJson, type WriterBinding } from "@admetos/contracts";
 import { freezeJson } from "./json.js";
 import {
   assertSchema, count, dedicated, objects, OwnerUnavailable, ownerRows, readMetadata, requireJournal, requireUtf8, write,
@@ -9,14 +9,17 @@ import { classify, headerKey } from "./owner-rows.js";
 import { storageSchema } from "./sqlite-schema.js";
 import type { SQLiteConnection as DB } from "./storage.js";
 import {
-  child, decision, digest, equal, idSchema, stopSchema, type StoppedTransfer, type TransferPlan, type TransferSide,
-} from "./transfer-facts.js";
-import { fingerprint, image, local, metadata, reference, sideOf, tuple, verifyTarget, type TransferRow } from "./transfer-image.js";
-import {
-  advance, before, checked, cursorSchema, payloadLimit, requestSchema, sessionSchema, startCursor,
-  type TransferAddress, type TransferReply, type TransferWindow,
-} from "./transfer-page.js";
+  StoppedTransfer as stopSchema, TransferCursor as cursorSchema, TransferRequest as requestSchema,
+  TransferSession as sessionSchema, TransferSlot as idSchema, TransferState, transferChild as child,
+  transferLimits, type StoppedTransfer, type TransferAddress, type TransferPlan, type TransferReply,
+  type TransferRow, type TransferSide, type TransferWindow,
+} from "@admetos/contracts/writer-transfer";
+import { equal } from "./transfer-facts.js";
+import { fingerprint, image, local, metadata, reference, sideOf, tuple, verifyTarget } from "./transfer-image.js";
+import { advance, before, checked, startCursor } from "./transfer-page.js";
 
+const digest = z.string().regex(/^[0-9a-f]{64}$/);
+const { baseRows, maxPayloadBytes: payloadLimit } = transferLimits;
 const identity = { targetVersion: z.literal(1), slot: idSchema };
 const target = z.discriminatedUnion("state", [
   z.strictObject({ ...identity, state: z.literal("reserved") }),
@@ -75,7 +78,7 @@ function previousRows(db: DB, window: TransferWindow) {
   const rows: TransferRow[] = [];
   let bytes = 0;
   for (const row of ownerRows(db, "main", window.after, window.through)) {
-    if (rows.length === (window.limit ?? 32) || row.size > payloadLimit - bytes) {
+    if (rows.length === (window.limit ?? baseRows) || row.size > payloadLimit - bytes) {
       // Each local commit removes a bounded prefix. The transfer cursor stays
       // put until the entire replacement interval has been checked.
       const remove = db.prepare("DELETE FROM main.admetos_sdk_v1 WHERE k=?");
@@ -178,8 +181,6 @@ export function receiveTransfer(
   });
 }
 
-const committed = z.strictObject({ state: z.literal("committed"), transfer: stopSchema, decision: WriterSplit });
-
 /**
  * Read the permanent decision from the original source on a trusted channel.
  * Re-read this file before opening. No amount of elapsed time can grant release.
@@ -190,9 +191,8 @@ export async function activateTransfer(
   const stop = freezeJson(stopSchema.parse(approved));
   const side = sideOf(stop.plan, slot);
   const binding = freezeJson(child(stop.plan, side));
-  const result = committed.safeParse(await read(stop.plan.parent));
-  if (!result.success || !equal(result.data.transfer, stop) ||
-      !equal(result.data.decision, decision(stop, result.data.decision.recordedAt))) throw new OwnerUnavailable();
+  const result = TransferState.safeParse(await read(stop.plan.parent));
+  if (!result.success || result.data.state !== "committed" || !equal(result.data.transfer, stop)) throw new OwnerUnavailable();
   return local(db, "write", () => {
     if (readMetadata(db, "main", headerKey) === canonicalJson(binding)) return binding;
     const state = readTarget(db);

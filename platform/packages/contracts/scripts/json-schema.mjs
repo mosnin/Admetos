@@ -3,6 +3,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { z } from "zod";
 import { AppContract, AppManifest, ArchivedRecord, RecordArchive, RecordInventory, CatalogObservation, CatalogSelection, CellLayout, ConsumerBatch, ConsumerBinding, ConsumerRequest, EventEnvelope, FleetWindow, InstallationSnapshot, LayoutEntry, OwnerBinding, OwnerSplit, RangeBinding, RangePartition, RangeSplit, WriterJoin, PrincipalBatch, PrincipalBatchResult, PrincipalQuery, PrincipalDecision, RecordHold, RecordReceipt, RecordView, WorkloadWindow, WorkloadReport, PreparedOperationKey, WebhookRequest, WebhookBinding, WebhookPreparation, WebhookStatus } from "../dist/index.js";
 
+import { TransferPlan, StoppedTransfer, TransferRequest, TransferReply, TransferState } from "../dist/writer-transfer.js";
+
 const out = new URL("../../../schemas/", import.meta.url);
 const check = process.argv.includes("--check");
 for (const [name, schema] of Object.entries({
@@ -36,13 +38,21 @@ for (const [name, schema] of Object.entries({
   "owner-binding.v2.schema.json": RangeBinding,
   "owner-split.v2.schema.json": RangeSplit,
   "owner-join.v1.schema.json": WriterJoin,
+  "writer-transfer-plan.v1.schema.json": TransferPlan,
+  "writer-transfer-stop.v1.schema.json": StoppedTransfer,
+  "writer-transfer-request.v1.schema.json": TransferRequest,
+  "writer-transfer-reply.v1.schema.json": TransferReply,
+  "writer-transfer-state.v1.schema.json": TransferState,
   "installation-snapshot.v1.schema.json": InstallationSnapshot,
   "principal-query.v1.schema.json": PrincipalQuery,
   "principal-decision.v1.schema.json": PrincipalDecision,
   "principal-batch.v1.schema.json": PrincipalBatch,
   "principal-batch-result.v1.schema.json": PrincipalBatchResult,
 })) {
-  const text = JSON.stringify(z.toJSONSchema(schema, { io: schema === RecordView ? "output" : "input", unrepresentable: "any" }), null, 2) + "\n";
+  const text = JSON.stringify(z.toJSONSchema(schema, {
+    io: schema === RecordView ? "output" : "input", unrepresentable: "any",
+    ...(name.startsWith("writer-transfer-") ? { reused: "ref" } : {}),
+  }), null, 2) + "\n";
   const path = new URL(name, out);
   if (!check) writeFileSync(path, text);
   else if (readFileSync(path, "utf8") !== text) {

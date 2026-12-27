@@ -7,12 +7,9 @@ import {
 import { classify, headerKey } from "./owner-rows.js";
 import { scanSplit, type OwnerRow } from "./owner-scan.js";
 import type { SQLiteConnection as DB } from "./storage.js";
-import {
-  child, equal, type StoppedTransfer, type TransferImage, type TransferPlan, type TransferSide,
-} from "./transfer-facts.js";
-
-/** A tuple has a single JSON spelling. Queue and due time are null together. */
-export type TransferRow = [key: string, value: string, queue: string | null, at: number | null];
+import { transferChild as child, type StoppedTransfer, type TransferImage, type TransferPlan,
+         type TransferRow, type TransferSide } from "@admetos/contracts/writer-transfer";
+import { equal } from "./transfer-facts.js";
 
 export function tuple({ key, value, schedule }: OwnerRow): TransferRow {
   return [key, value, schedule?.queue ?? null, schedule?.at ?? null];

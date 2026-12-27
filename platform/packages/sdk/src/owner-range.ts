@@ -2,7 +2,8 @@
  * Versioned facts for a private, immutable writer tree. Version 1 splits a
  * prefix. Version 2 keeps that prefix and refines a half-open interval.
  */
-import { canonicalJson, OwnerBinding, RangeBinding, WriterSplit, type WriterBinding } from "@admetos/contracts";
+import { canonicalJson, OwnerBinding, WriterSplit, type RangeBinding, type WriterBinding } from "@admetos/contracts";
+import { rangeChild as deriveChild } from "@admetos/contracts/writer-transfer";
 export { RangeBinding, RangeCut, RangeSplit, WriterBinding, WriterSplit } from "@admetos/contracts";
 import type { RecordAddress } from "./geometry.js";
 import { freezeJson } from "./json.js";
@@ -16,17 +17,8 @@ export interface WriterIndex {
   locate(point: RecordAddress): WriterBinding;
 }
 
-function interval(parent: WriterBinding) {
-  if (parent.ownerVersion === 2) return parent;
-  return { anchorId: parent.ownerId, lower: null, upper: null };
-}
-
-export function rangeChild(parent: WriterBinding, at: RangeBoundary, side: "left" | "right", ownerId: string) {
-  const { anchorId, lower, upper } = interval(parent);
-  return freezeJson(RangeBinding.parse({
-    ...parent, ownerVersion: 2, ownerId, anchorId,
-    lower: side === "left" ? lower : at, upper: side === "right" ? upper : at,
-  }));
+export function rangeChild(parent: WriterBinding, at: RangeBoundary, side: "left" | "right", ownerId: string): RangeBinding {
+  return freezeJson(deriveChild(parent, at, side, ownerId));
 }
 
 /** Test an already verified address in the writer's prefix. */

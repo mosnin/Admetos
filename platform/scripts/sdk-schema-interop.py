@@ -21,6 +21,114 @@ def require(condition, label):
         raise ValueError(label)
 
 
+def transfer_vectors(cases):
+    """Reconstruct the prefix split, content, references and release in these private fixtures."""
+    from base64 import urlsafe_b64encode
+
+    def compact(value):
+        return json.dumps(value,ensure_ascii=False,separators=(",",":"),sort_keys=True).encode()
+
+    def reference(row):
+        h = sha256(b"admetos.writer-row/1\n"+compact(row)).digest()
+        return urlsafe_b64encode(h).rstrip(b"=").decode()
+
+    def image(rows):
+        h = sha256(b"admetos.writer-transfer/1\n")
+        count = 0
+        for row in rows:
+            count += sum(len((s or "").encode()) for s in row[:3])
+            h.update(compact(row)+b"\n")
+        return dict(rows=len(rows),bytes=count,sha256=h.hexdigest())
+
+    def plan_valid(plan):
+        p = plan["parent"]
+        require("cut" not in plan and p["ownerVersion"] == 1,"extend prefix transfer fixtures")
+        used = {p["treeId"],p["ownerId"]}
+        return plan["left"]!=plan["right"] and not used.intersection({plan["left"],plan["right"]})
+
+    def possible(rows, amount):
+        return (rows==0 and amount==0) or (0<rows<=amount)
+
+    def stopped(v):
+        left,right,total,shared = v["left"],v["right"],v["bytes"],v["sharedBytes"]
+        counts = v["counts"]
+        return (plan_valid(v["plan"]) and total<=v["plan"]["maxBytes"]
+                and possible(counts["shared"],shared)
+                and all(possible(item["rows"]-counts["shared"],item["bytes"]-shared) for item in (left,right))
+                and (counts["shared"]!=counts["parent"] or left==right)
+                and total+shared==left["bytes"]+right["bytes"]
+                and counts["parent"]+counts["shared"]==left["rows"]+right["rows"]
+                and counts["left"]==left["rows"] and counts["right"]==right["rows"])
+
+    def packet(v):
+        if "window" not in v:
+            return True
+        w = v["window"]
+        lo,hi = w["after"],w["through"]
+        limit = w.get("limit",32)
+        valid = ((hi is None or lo.encode()<hi.encode()) and
+                 w["shared"]<=w["image"]["rows"]<=w["scanned"]<=limit and
+                 possible(w["scanned"]-w["image"]["rows"],w["sourceBytes"]-w["image"]["bytes"]))
+        if "rows" not in v:
+            return valid
+        previous=-1
+        known=[]
+        for row in v["rows"]:
+            if isinstance(row,int):
+                valid &= previous < row < limit
+                previous=row
+            else:
+                valid &= (row[2] is None)==(row[3] is None)
+                valid &= lo.encode()<row[0].encode() and (hi is None or row[0].encode()<=hi.encode())
+                lo=row[0]
+                known.append(row)
+        return (valid and w["image"]["rows"]==len(v["rows"]) and
+                possible(len(v["rows"])-len(known),w["image"]["bytes"]-image(known)["bytes"]))
+
+    def reply(v):
+        if v["kind"]=="basis":
+            return len(set(v["references"]))==len(v["references"])
+        if "cursor" in v:
+            c = v["cursor"]
+            return (c["shared"]<=c["rows"]<=c["scanned"] and possible(c["rows"],c["bytes"]) and
+                    possible(c["scanned"]-c["rows"],c["sourceBytes"]-c["bytes"]))
+        return True
+
+    def status(v):
+        if v["state"]!="committed":
+            return v["state"]!="stopped" or stopped(v["transfer"])
+        d,t = v["decision"],v["transfer"]
+        p = t["plan"]
+        for i,side in enumerate(("left","right")):
+            expected = dict(p["parent"],prefix=p["parent"]["prefix"]+str(i),ownerId=p[side])
+            if d[side]!=expected:
+                return False
+        return stopped(t) and d["parent"]==p["parent"] and d["review"]==p["review"] and d["counts"]==t["counts"]
+
+    selected = [x for x in cases if x["schema"].startswith("writer-transfer-")]
+    checks=dict(plan=plan_valid,stop=stopped,request=packet,reply=reply,state=status)
+    for entry in selected:
+        if entry["structural"]:
+            family = entry["schema"].split(".")[0].split("-")[-1]
+            require(checks[family](entry["value"])==entry["runtime"],entry["name"])
+    data = {e["name"]:e["value"] for e in selected if e["runtime"]}
+    parent = data["exact stopped transfer"]
+    require(parent["plan"]==data["two independent transfer slots"],"exact transfer plan")
+    session = sha256(b"admetos.writer-session/1\n"+compact(parent)).hexdigest()
+    for item in data.values():
+        if "session" in item:
+            require(item["session"]==session and item["slot"]==parent["plan"]["left"],"bound session")
+    full,patch = data["replace complete writer window"],data["reuse one erasure schedule"]
+    rows = full["rows"]
+    old = [[rows[0][0],"old",None,None],rows[1]]
+    require(data["prior writer fingerprints"]["references"]==list(map(reference,old)),"local reference order")
+    after = [old[x] if isinstance(x,int) else x for x in patch["rows"]]
+    require(rows==after and full["window"]==patch["window"],"independent patch")
+    require(image(after)==patch["window"]["image"]==parent["left"]==parent["right"],"ordered row digest")
+    require(data["writer transfer committed"]["transfer"]==parent
+            and data["different well-formed transfer attempt"]["transfer"]!=parent,"attempt equality")
+
+
 def verify(path=FIXTURES, schemas=ROOT / "schemas"):
     data = json.loads(path.read_text(encoding="utf-8"))
     require(data["fixtureVersion"] == 1, "fixture version")
@@ -42,7 +150,8 @@ def verify(path=FIXTURES, schemas=ROOT / "schemas"):
         else:
             rejected.add(name)
     require(covered == rejected == validators.keys(), "missing accept or reject case")
-    require(len(runtime) == 89, "missing semantic controls")
+    require(len(runtime) == 106, "missing semantic controls")
+    transfer_vectors(data["contracts"])
     for row in data["contracts"]:
         if not row["schema"].startswith("webhook-") or not row["structural"]:
             continue

@@ -1,93 +1,17 @@
 /** Private, versioned messages for exactly one destination at a time. */
-import * as z from "zod";
-import { ownerRows } from "./owner-db.js";
-import { classify, headerKey } from "./owner-rows.js";
-import type { SQLiteConnection as DB } from "./storage.js";
 import {
-  amount, digest, idSchema, imageSchema, planSchema, stopSchema,
-  type TransferImage, type TransferPlan, type TransferSide,
-} from "./transfer-facts.js";
-import { image, tuple, type TransferRow } from "./transfer-image.js";
+  transferLimits, type TransferCursor, type TransferPlan, type TransferRequest, type TransferRow,
+  type TransferSide, type TransferWindow,
+} from "@admetos/contracts/writer-transfer";
+import { ownerRows } from "./owner-db.js";
+import { classify } from "./owner-rows.js";
+import type { SQLiteConnection as DB } from "./storage.js";
+import { image, tuple } from "./transfer-image.js";
 
-export const maximumRows = 1024;
-const chunk = 32;
-// Allow two 4 KiB keys (up to six bytes per escaped byte) and a short
-// envelope inside the 2 MiB transport limit. One permitted row always fits.
-export const payloadLimit = 2_000_000;
-
-export interface TransferCursor {
-  /** Exclusive. Empty string starts a pass. Null closes the final, unbounded interval. */
-  readonly after: string | null;
-  readonly scanned: number;
-  readonly sourceBytes: number;
-  readonly shared: number;
-  readonly rows: number;
-  readonly bytes: number;
-}
-
-export interface TransferWindow {
-  readonly after: string;
-  readonly through: string | null;
-  /** Omission uses the original bound of 32. Larger frames require both endpoints to support them. */
-  readonly limit?: number;
-  readonly scanned: number;
-  readonly sourceBytes: number;
-  readonly shared: number;
-  readonly image: TransferImage;
-}
-
-export interface TransferAddress {
-  readonly transferVersion: 1;
-  readonly slot: string;
-  readonly session: string;
-}
-
-export type TransferRequest = TransferAddress & (
-  | { readonly kind: "start" | "seal" }
-  | { readonly kind: "compare" | "match"; readonly window: TransferWindow }
-  | { readonly kind: "replace"; readonly window: TransferWindow; readonly rows: TransferRow[] }
-  | { readonly kind: "patch"; readonly window: TransferWindow; readonly rows: (number | TransferRow)[] }
-);
-
-export type TransferReply = TransferAddress & (
-  | { readonly kind: "basis"; readonly references: string[] }
-  | { readonly kind: "position"; readonly cursor: TransferCursor; readonly seeded: boolean }
-  | { readonly kind: "accepted" | "trimmed" | "different" | "sealed" }
-);
+const { baseRows: chunk, maxPayloadBytes: payloadLimit } = transferLimits;
 
 /** An authenticated round trip to exactly one pinned file. A failed call can have committed. */
 export type TransferExchange = (slot: string, request: TransferRequest) => Promise<unknown>;
-
-const field = (max: number, min: number) => z.string().min(min).max(max)
-  .refine(s => !/[\u0000\ud800-\udfff]/u.test(s) && Buffer.byteLength(s) <= max);
-const key = field(4096, 1).refine(s => s !== headerKey);
-const start = z.union([key, z.literal("")]);
-const row = z.tuple([key, field(262144, 0), field(4096, 1).nullable(), amount.nullable()])
-  .refine(([, , queue, at]) => (queue === null) === (at === null));
-const address = { transferVersion: z.literal(1), slot: idSchema, session: digest };
-const windowSchema: z.ZodType<TransferWindow> = z.strictObject({
-  after: start, through: key.nullable(), limit: amount.min(chunk + 1).max(maximumRows).optional(),
-  scanned: amount.max(maximumRows), sourceBytes: amount,
-  shared: amount.max(maximumRows), image: imageSchema,
-});
-
-export const sessionSchema = z.union([planSchema, stopSchema]);
-export const cursorSchema: z.ZodType<TransferCursor> = z.strictObject({
-  after: start.nullable(), scanned: amount, sourceBytes: amount, shared: amount, rows: amount, bytes: amount,
-});
-export const requestSchema: z.ZodType<TransferRequest> = z.discriminatedUnion("kind", [
-  z.strictObject({ ...address, kind: z.enum(["start", "seal"]) }),
-  z.strictObject({ ...address, kind: z.enum(["compare", "match"]), window: windowSchema }),
-  z.strictObject({ ...address, kind: z.literal("replace"), window: windowSchema, rows: z.array(row).max(maximumRows) }),
-  z.strictObject({ ...address, kind: z.literal("patch"), window: windowSchema,
-                   rows: z.array(z.union([amount.max(maximumRows - 1), row])).max(maximumRows) }),
-]);
-export const replySchema: z.ZodType<TransferReply> = z.discriminatedUnion("kind", [
-  z.strictObject({ ...address, kind: z.literal("basis"),
-                   references: z.array(z.string().regex(/^[A-Za-z0-9_-]{43}$/)).max(maximumRows) }),
-  z.strictObject({ ...address, kind: z.literal("position"), cursor: cursorSchema, seeded: z.boolean() }),
-  z.strictObject({ ...address, kind: z.enum(["accepted", "trimmed", "different", "sealed"]) }),
-]);
 
 export function before(a: string, b: string) {
   return Buffer.compare(Buffer.from(a), Buffer.from(b)) < 0;

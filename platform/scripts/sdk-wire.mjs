@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import * as contracts from "../packages/contracts/dist/index.js";
+import * as transfers from "../packages/contracts/dist/writer-transfer.js";
 
 const root = new URL("../", import.meta.url);
 const read = (path) => JSON.parse(readFileSync(new URL(path, root), "utf8"));
@@ -413,6 +414,83 @@ archiveCase("reviewed record file", archive);
 archiveCase("missing record comparison", { ...archive, recordsDigest: "none" }, false);
 archiveCase("fewer bytes than header and records", { ...archive, bytes: 2 }, true, false);
 archiveCase("extra bytes in empty archive", { ...archive, inventory: { ...inventory, kinds: inventory.kinds.slice(1) } }, true, false);
+
+{
+  // Private writer transfer. Even successful shape validation cannot grant a destination permission to serve.
+  const { TransferPlan, StoppedTransfer, TransferRequest, TransferReply, TransferState } = transfers;
+  const part = (schema, check) => (...args) => add("writer-transfer-" + schema + ".v1", check, ...args);
+  const proposal = part("plan", TransferPlan), pause = part("stop", StoppedTransfer);
+  const message = part("request", TransferRequest), reply = part("reply", TransferReply), status = part("state", TransferState);
+  const plan = { transferVersion: 1, parent, review, left: left.ownerId, right: right.ownerId, maxBytes: 4096 };
+  const key = (...names) => JSON.stringify(["admetos", 1, ...names]);
+  const record = [key("agent", appId, orgId, "agt_00000001"), "withdrawn · 東京", null, null];
+  const erased = [key("member", appId, orgId, "usr_00000001"),
+    JSON.stringify({ installationId: "i", role: null, teams: [], erased: true, validFrom: 1 }),
+    key("person-erasure", appId), 0];
+  const rows = [record,erased];
+  const image = {
+    rows: 2, bytes: rows.reduce((n, [k,v,q]) => n+Buffer.byteLength(k+v+(q??"")),0),
+    sha256: createHash("sha256").update("admetos.writer-transfer/1\n"+rows.map(r=>JSON.stringify(r)+"\n").join("")).digest("hex"),
+  };
+  const counts = { parent: 2, left: 2, right: 2, shared: 2 };
+  const stop = { plan, attempt: "77777777-1234-4333-8444-555555555555", stoppedAt: time, counts,
+    bytes: image.bytes, sharedBytes: image.bytes, left: image, right: image };
+  const decision = { ...split, counts };
+  const session = createHash("sha256").update("admetos.writer-session/1\n"+canonicalJson(stop)).digest("hex");
+  const to = { transferVersion: 1, slot: plan.left, session };
+  const window = { after: "", through: null, limit: 512, scanned: 2, sourceBytes: image.bytes, shared: 2, image };
+  const replacement = { ...to, kind: "replace", window, rows };
+  const packet = { ...to, kind: "patch", window, rows: [record,1] };
+  const previous = [[record[0], "old", null, null], erased];
+  const references = previous.map(r => createHash("sha256").update("admetos.writer-row/1\n"+JSON.stringify(r)).digest("base64url"));
+  const cursor = { after: null, scanned: 2, shared: 2, rows: 2, bytes: image.bytes, sourceBytes: image.bytes };
+  const progress = { ...to, kind: "position", seeded: true, cursor };
+
+  proposal("two independent transfer slots", plan);
+  proposal("unknown transfer version", { ...plan, transferVersion: 2 }, false);
+  proposal("same slot on both sides", { ...plan, right: plan.left }, true, false);
+  proposal("source reused as destination", { ...plan, right: parent.ownerId }, true, false);
+  pause("exact stopped transfer", stop);
+  pause("stop without attempt", { ...stop, attempt: "" }, false);
+  pause("stopped byte imbalance", { ...stop, sharedBytes: 1 }, true, false);
+  pause("stopped image over byte cap", { ...stop, plan: { ...plan, maxBytes: 10 } }, true, false);
+
+  pause("shared images with different content", { ...stop, right: { ...image, sha256: "1".repeat(64) } }, true, false);
+  message("start transfer pass", { ...to, kind: "start" });
+  message("compare entire window", { ...to, kind: "compare", window });
+  message("request local fingerprints", { ...to, kind: "match", window });
+  message("replace complete writer window", replacement);
+  message("reuse one erasure schedule", packet);
+  message("request durable transfer promise", { ...to, kind: "seal" });
+  message("unknown transfer command", { ...to, kind: "serve" }, false);
+  message("transfer frame too wide", { ...packet, window: { ...window, limit: 1025 } }, false);
+  message("unordered local references", { ...packet, rows: [1,0] }, true, false);
+  message("omitted tuple", { ...packet, rows: [record] }, true, false);
+  message("schedule without time", { ...replacement, rows: [record,[...erased.slice(0,3),null]] }, true, false);
+  message("reverse source window", { ...packet, window: { ...window, after: "zz", through: "a" } }, true, false);
+  message("overfull source window", { ...packet, window: { ...window, scanned: 1 } }, true, false);
+
+  message("one omitted source row without bytes", { ...packet, window: { ...window, scanned: 3 } }, true, false);
+  message("extra byte in full replacement", { ...replacement, rows: [[record[0],record[1]+"!",null,null],erased] }, true, false);
+  reply("writer transfer progress", progress);
+  reply("prior writer fingerprints", { ...to, kind: "basis", references });
+  reply("destination promise", { ...to, kind: "sealed" });
+  reply("unknown promise status", { ...to, kind: "ready" }, false);
+  reply("inconsistent copy position", { ...progress, cursor: { ...cursor, scanned: 0 } }, true, false);
+  reply("all rows without all bytes", { ...progress, cursor: { ...cursor, bytes: image.bytes-1 } }, true, false);
+  reply("repeated previous tuple", { ...to, kind: "basis", references: [references[0],references[0]] }, true, false);
+  status("writer still active", { state: "active", binding: parent });
+  status("writer temporarily stopped", { state: "stopped", transfer: stop });
+  status("writer transfer committed", { state: "committed", transfer: stop, decision });
+  status("different well-formed transfer attempt", { state: "committed", decision, transfer: {
+    ...stop, attempt: "88888888-1234-4333-8444-555555555555" } });
+  status("separate local writer retirement", { state: "retired", decision });
+  status("commit without retained transfer", { state: "committed", decision }, false);
+  status("committed under different review", { state: "committed", transfer: stop,
+    decision: { ...decision, review: { ...review, reference: "other" } } }, true, false);
+  status("committed to a different file", { state: "committed", transfer: stop,
+    decision: { ...decision, right: { ...right, ownerId: "88888888-1234-4333-8444-555555555555" } } }, true, false);
+}
 
 const json = [];
 for (const [name, value] of [
