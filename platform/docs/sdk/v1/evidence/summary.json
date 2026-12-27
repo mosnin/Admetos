@@ -157,6 +157,22 @@
       "server": 603918
     }
   },
+  "graph": {
+    "ceiling": 1048576,
+    "formerlyTooLarge": 6,
+    "graphs": 1024,
+    "linkPages": 12,
+    "maxProjectedBytes": 300893,
+    "maxRegularBytes": 9591993,
+    "orders": 34992,
+    "pairedReads": 24,
+    "prefixes": 104976,
+    "repeated": 104976,
+    "reverseIndexBytes": 1646592,
+    "transferCases": 16,
+    "visibilityChanges": 2,
+    "walks": 12288
+  },
   "handoff": {
     "accessCopies": 20,
     "compared": 12313,

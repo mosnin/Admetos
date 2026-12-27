@@ -9,5 +9,9 @@ node scripts/sdk-wire.mjs --check
 python3 scripts/geometry-vectors.py --check
 python3 -IBS scripts/sdk-intervals.py
 python3 -IBS scripts/sdk-view-sql.py --check
+# CI uses Node 22. The installed ESM entry points also work on Node 20.
+if node -e 'require("node:sqlite")' >/dev/null 2>&1; then
+  node scripts/sdk-graph-matrix.mjs
+fi
 python3 scripts/receipt-vectors.py
 python3 scripts/sdk-evidence.py --check
