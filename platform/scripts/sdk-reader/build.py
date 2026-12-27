@@ -46,6 +46,7 @@ GROUPS = [
         ("gate-pair", "Place work during a rollout", "gate-pair.md"),
         ("history", "Capacity over time", "history.md"), ("fleet", "Fleet budgets", "fleet.md"),
         ("ranges", "Split a busy home", "ranges.md"), ("owners", "Physical owners", "owners.md"),
+        ("transfer", "Move a writer", "transfer.md"),
         ("contraction", "Return to fewer writers", "contraction.md"),
         ("metrics", "Measure a running app", "metrics.md"),
         ("operations", "Pilot and operations", "operations.md"),
@@ -57,6 +58,7 @@ GROUPS = [
         ("research", "Research", "research.md"), ("decision", "ADR 0079", "../../adr/" + ADR.name),
         ("experiments", "Test protocols", "experiments.md"), ("verification", "Verification", "verification.md"),
         ("range-checks", "Replay placement decisions", "range-checks.md"),
+        ("transfer-checks", "Verify a writer transfer", "transfer-checks.md"),
         ("graph-checks", "Verify Graph reads", "graph-checks.md"),
         ("pull-checks", "Verify pull delivery", "pull-checks.md"),
         ("versions", "Version history", "versions.md"),
@@ -135,6 +137,11 @@ def chapter(key, path, assets):
     if key == "first-read":
         section = soup.find("h2", string="When access or the row changes")
         section.find_next_sibling("p").insert_after(html(read(HERE / "first-read.html")))
+    if key == "transfer":
+        recovery = soup.find("h2", string="Recover after an interruption")
+        recovery.find_next_sibling("p").insert_after(html(read(HERE / "writer-recovery.html")))
+        price = soup.find("h2", string="Decide how much to copy")
+        price.find_next_sibling("p").insert_after(html(read(HERE / "writer-cost.html")))
     if key == "registration":
         recover = soup.find("h2", string="Recover without a second registration")
         recover.find_next_sibling("p").insert_after(html(read(HERE / "registration.html")))
@@ -292,7 +299,7 @@ def render(consumer):
     data = json.dumps({"api": lib["api"], "project": lib["project"], "assets": assets}, ensure_ascii=True, separators=(",", ":"))
     # The only executable code is local and covered by an exact CSP hash.
     code = "\n".join([read(ASSETS / "assets/squircles.js"), lib["bundle"], read(HERE / "history.js"),
-                     read(HERE / "ranges.js"), read(HERE / "contraction.js"),
+                     read(HERE / "ranges.js"), read(HERE / "contraction.js"), read(HERE / "writer.js"),
                      read(HERE / "portability.js"), read(HERE / "web.js"), read(HERE / "metrics.js"),
                      read(HERE / "directory.js"), read(HERE / "first-read.js"), read(HERE / "adoption.js"), read(HERE / "demand.js"), read(HERE / "gate-pair.js"), read(HERE / "interruptions.js"),
                      read(HERE / "residents.js"), read(HERE / "registration.js"), read(HERE / "webhooks.js"), read(HERE / "project.js"), read(HERE / "reader.js")])
