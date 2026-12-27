@@ -1,3 +1,4 @@
+import type { RecordAddress } from "./geometry.js";
 import { freezeJson } from "./json.js";
 import { checkRecord, compare, limits, type RangeBoundary } from "./range-order.js";
 import { ceiling, checkCount, matchSample, positive, rangeDirectory, sampleCopy,
@@ -49,7 +50,7 @@ export interface PeakReview {
 // bounded even if a broken source emits an endless series of short runs.
 const maximumRuns = 2 ** 21;
 
-function index(sample: RangeSample, rows: Iterable<WeightRun>) {
+export function loadIndex(sample: RangeSample, rows: Iterable<WeightRun>) {
   let ends = new Float64Array(256), sums = new Float64Array(256);
   let runs = 0, last = 0, count = 0, records = 0, units = 0, largest = 0;
   for (const row of rows) {
@@ -88,10 +89,16 @@ function index(sample: RangeSample, rows: Iterable<WeightRun>) {
   function weightAt(rank: number) {
     return rate(lowerBound(ends, rank + 1));
   }
-  function pack(limit: number, maximum: number, emit?: (load: RangeLoad, end: number, total: number) => void) {
-    let n = 0, used = 0, positions = 0;
-    while (positions < maximum && n < records) {
-      const target = limit >= units - used ? units : used + limit;
+  function unitsBefore(rank: number) {
+    if (!rank) return 0;
+    const i = lowerBound(ends, rank);
+    return sums[i]! - (ends[i]! - rank) * rate(i);
+  }
+  function pack(limit: number, maximum: number, emit?: (load: RangeLoad, end: number, total: number) => void,
+                first = 0, beforeFirst = 0, stop = records, beforeStop = units) {
+    let n = first, used = beforeFirst, positions = 0;
+    while (positions < maximum && n < stop) {
+      const target = limit >= beforeStop - used ? beforeStop : used + limit;
       const i = lowerBound(sums, target);
       const before = i ? sums[i-1]! : 0;
       const start = i ? ends[i-1]! : 0;
@@ -107,11 +114,12 @@ function index(sample: RangeSample, rows: Iterable<WeightRun>) {
     }
     return { limit, positions, covered: { records: n, units: used }, nextWeight: n < records ? weightAt(n) : 0 };
   }
-  return { runs, largest, pack, weightAt };
+  return { runs, largest, pack, weightAt, unitsBefore };
 }
 
 // Capture only the selected ranks. The large run index must not survive the review.
-function resolver(control: RangeSample, boundaries: readonly RangeRank[]): PeakReview["bind"] {
+export function bindRanks(control: RangeSample, boundaries: readonly RangeRank[],
+  check?: (i: number, prev: RecordAddress, next: RecordAddress) => void): PeakReview["bind"] {
   const { appId, prefix } = control;
   const scope = limits(appId, prefix);
   function point(record: RecordLoad, weight: number) {
@@ -133,6 +141,7 @@ function resolver(control: RangeSample, boundaries: readonly RangeRank[]): PeakR
       const prev = point(item.previous, rank.previousWeight), next = point(item.next, rank.nextWeight);
       if (compare(prev, next) >= 0 || (last && (priorRank + 1 === rank.rank ?
           compare(last, prev) !== 0 : compare(last, prev) >= 0))) throw new RangeError("Inconsistent boundary order");
+      check?.(selected.length, prev, next);
       selected.push(prev.home === next.home ? next : { home: next.home });
       last = next;
       priorRank = rank.rank;
@@ -150,7 +159,7 @@ function resolver(control: RangeSample, boundaries: readonly RangeRank[]): PeakR
 export function minimizeRangePeak(control: RangeSample, requested: number, ordered: Iterable<WeightRun>): PeakReview {
   const sample = sampleCopy(control);
   checkCount(requested);
-  const { runs, largest, pack, weightAt } = index(sample, ordered);
+  const { runs, largest, pack, weightAt } = loadIndex(sample, ordered);
   let lo = Math.max(largest, ceiling(BigInt(sample.units), BigInt(requested)));
   // At lo + largest - 1, every nonfinal greedy group has at least lo units.
   let hi = largest - 1 >= sample.units - lo ? sample.units : lo + (largest - 1);
@@ -170,5 +179,5 @@ export function minimizeRangePeak(control: RangeSample, requested: number, order
   if (accepted.covered.records !== sample.records || rejected.covered.records >= sample.records) {
     throw new RangeError("Inconsistent range decision");
   }
-  return freezeJson({ sample, requested, runs, peak: lo, loads, boundaries, rejected, bind: resolver(sample, boundaries) });
+  return freezeJson({ sample, requested, runs, peak: lo, loads, boundaries, rejected, bind: bindRanks(sample, boundaries) });
 }

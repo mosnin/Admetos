@@ -19,6 +19,10 @@ export {
 
 export { rangeAdmission, type RangeBudget, type RangeGate, type RangeRegroup } from "./range-gate.js";
 
+export {
+  planRangeGrowth, type GrowthDecision, type GrowthReview, type GrowthStep, type GrowthWindow, type RangeOccupancy,
+} from "./range-growth.js";
+
 export interface HomeLoad extends RangeLoad { readonly home: number }
 
 export interface RangePlan {

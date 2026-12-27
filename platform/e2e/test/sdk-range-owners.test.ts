@@ -9,6 +9,7 @@ import {
   initializeOwner, openOwner, openWriter, ownerDecision, splitOwner, splitRange,
   OwnerUnavailable, writerDecision, writerIndex, RangeBinding, RangeSplit, type WriterBinding,
 } from "@admetos/sdk/owners";
+import { planRangeGrowth, rangeDirectory } from "@admetos/sdk/ranges";
 import { storeKey, type SQLiteConnection } from "@admetos/sdk/storage";
 
 const key = (id: number, org = "org_example1") => address(org, "urn:admetos:demo:profile:" + id);
@@ -157,6 +158,49 @@ for (const [driver, open] of Object.entries(drivers)) describe("private interval
     child.prepare("UPDATE admetos_sdk_v1 SET v=? WHERE k=?").run("{}",storeKey("physical-owner"));
     expect(() => writerDecision(child,split.left)).toThrow(OwnerUnavailable);
     expect(() => handle.transaction(()=>{})).toThrow(OwnerUnavailable);
+  });
+
+  it("applies the reviewed schedule only under the affected prefix and preserves its neighbor",()=>{
+    const { db,root,host,cached,pathFor }=setup();
+    const points=[key(195558),key(200003,"org_水"),a,b,c];
+    const other=key(200573,"org_水");
+    cached.transaction(tx=>{
+      for (const p of [...points,other]) tx.put(record(p),value(p));
+    });
+    const initial=splitOwner(db,root,{review,pathFor});
+    const live=openWriter(host(initial.right),initial.right);
+    const sample={appId:"demo",domain:"trial",prefix:"",snapshot:"before",records:6,units:6};
+    const current={rangeVersion:1 as const,appId:"demo",prefix:"",boundaries:[{home:2**23}]};
+    const result=planRangeGrowth(sample,{
+      current,occupancy:[{records:5,units:5},{records:1,units:1}],maxPositions:6,maxAffectedRecords:5,
+    },[{records:6,weight:1}]);
+    const rows=[...points,other].map(p=>({...p,units:1}));
+    const plan=result.bind(sample,result.boundaries.map(({rank,unitsBefore})=>({
+      rank,unitsBefore,previous:rows[rank-1]!,next:rows[rank]!,
+    })));
+    expect(result).toMatchObject({peak:1,affectedRecords:5,recordCopies:"12",maxDepth:3});
+    const before=writerIndex(root,[initial]);
+    const adopted: RangeSplit[]=[];
+    for (const [step,change] of plan.steps.entries()) {
+      const {parent,cut,position}=change;
+      const binding=parent ? adopted[parent.step]![parent.side] : before.leaves[position]!;
+      const options={review:{...review,reference:"review-"+step},pathFor,cut};
+      const decision=splitRange(host(binding),binding,options);
+      expect(splitRange(host(binding),binding,options)).toEqual(decision);
+      adopted.push(decision);
+      expect(live.transaction(tx=>tx.get(record(other)))).toBe(value(other));
+    }
+    expect(adopted).toHaveLength(4);
+    expect(adopted[0]!.cut.at).toEqual({home:a.home});
+    const index=writerIndex(root,[...adopted.reverse(),initial]);
+    const expected=rangeDirectory(plan.partition);
+    for (const [i,p] of [...points,other].entries()) {
+      const leaf=index.locate(p);
+      expect(index.leaves.indexOf(leaf)).toBe(expected.locate(p));
+      expect(expected.locate(p)).toBe(i);
+      expect(openWriter(host(leaf),leaf).transaction(tx=>tx.get(record(p)))).toBe(value(p));
+    }
+    expect(index.locate(other)).toEqual(initial.right);
   });
 
   it("recovers only from the authoritative parent across early interruption and a lost commit response", () => {

@@ -1,0 +1,18 @@
+{
+  "experiment": 1,
+  "node": "v22.24.0",
+  "grid": {
+    "vectors": 363,
+    "initial": 4665,
+    "windows": 106095,
+    "unchanged": 72917,
+    "constrained": 40524,
+    "steps": 45595,
+    "affected": 95788,
+    "copies": 117671,
+    "record": 30690,
+    "movement": 57626,
+    "positions": 17779,
+    "maxDepth": 3
+  }
+}
