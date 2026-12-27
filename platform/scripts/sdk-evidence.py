@@ -1019,7 +1019,7 @@ def compatibility(name="compatibility-history-light", additions=29, canonical=10
           "separate installations")
     # The earlier builds reordered enum properties in declarations for two event maps.
     changes = [] if name in ("compatibility-discovery", "compatibility-model",
-                             "compatibility-history", "compatibility-history-light", "compatibility-stdio", "compatibility-modern-control", "compatibility-modern") else [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]]
+                             "compatibility-history", "compatibility-history-light", "compatibility-stdio", "compatibility-modern-control", "compatibility-modern", "compatibility-negotiation") else [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]]
     check(r["changedDeclarations"] == changes, "changed declarations")
     check(r["examples"] == dict(urn=11, hash=8, canonical=canonical, manifest=2, event=2, trace=5, publish=14),
           "observations")
@@ -1092,6 +1092,27 @@ def starter_bundles():
     return captured
 
 
+def negotiation():
+    names = ["handshake", "both", "code32020", "code32021", "code32022",
+             "wrongId", "notComplete", "missingRevision", "noHints"]
+    probe = ["server/discover"]
+    legacy = probe + ["initialize", "notifications/initialized", "tools/list", "tools/call"]
+    profile = probe + ["tools/list", "tools/call"]
+    for old, name in [(True, "negotiation-control"), (False, "negotiation")]:
+        expected = []
+        for trial in names:
+            handshake = old or trial == "handshake"
+            both = not old and trial == "both"
+            methods = (legacy if handshake else profile if both else
+                       profile[:2] if trial == "noHints" else probe)
+            expected.append(dict(scenario=trial, methods=methods, reads=int(handshake or both),
+                                 modernReads=int(both), mirrors=0 if old else 1 if handshake else len(methods),
+                                 complete=0 if old else {"both":3,"wrongId":1,"missingRevision":1,"noHints":2}.get(trial, 0),
+                                 passed=handshake or both))
+        check(load(name) == dict(experiment=1, rows=expected), "conformance profile " + name)
+    return dict(servers=len(names), valid=2, refused=len(names)-2, failedExchangeCalls=0)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
@@ -1108,10 +1129,11 @@ def main():
     compatibility("compatibility-history-light")
     compatibility("compatibility-stdio", 31, 10, 39)
     compatibility("compatibility-modern-control", 31, 10, 40)
+    compatibility("compatibility-modern", 31, 10, 41)
     data = dict(evidenceVersion=1, placement=placement(), directory=access(), owners=owners(), delivery=delivery(),
-                handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility("compatibility-modern", 31, 10, 41),
+                handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility("compatibility-negotiation", 32, 10, 41),
                 generatedImports=starter_bundles(),
-                pythonMcp=connectors(), localClients=local_clients(), jointReview=workload(), routing=routing(), retirement=retirement(), alarms=alarms(),
+                pythonMcp=connectors(), localClients=local_clients(), negotiation=negotiation(), jointReview=workload(), routing=routing(), retirement=retirement(), alarms=alarms(),
                 applicationReview=application_review(), fleet=fleet(), history=layout_history(), discovery=discovery(), publication=publication())
     path = BASE / "summary.json"
     output = json.dumps(data, indent=2, sort_keys=True) + "\n"
@@ -1119,7 +1141,7 @@ def main():
         check(path.read_text() == output, "summary drift")
     else:
         path.write_text(output)
-    print("Verified three SDK censuses, independent counts, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, six capacity histories, workspace discovery, 136 SQLite publication runs, membership, physical subdivision, browser bundles, four languages, compatibility, two Python HTTP clients, 42 stdio sessions, 384 transcript reads, 56 validator outcomes, nine delivery trials, six receipt bindings and four paired trials.")
+    print("Verified three SDK censuses, independent counts, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, six capacity histories, workspace discovery, 136 SQLite publication runs, membership, physical subdivision, browser bundles, four languages, compatibility, two Python HTTP clients, 42 stdio sessions, 384 transcript reads, nine protocol selections, 56 validator outcomes, nine delivery trials, six receipt bindings and four paired trials.")
 
 
 if __name__ == "__main__":
