@@ -87,6 +87,12 @@ Two controls pinned to the older server stopped at different points. TypeScript 
 
 These eight configurations exercised 24 subprocess sessions and 96 calls. Add the [default server trials](verification.md) for 42 sessions and 168 calls. TypeScript 2 removes `resultType` after checking a complete result. Python 2 can start without server discovery when explicitly pinned. Verify the actual wire alongside high-level return values. The gateway integration also ran both TypeScript generations through HTTP request serialization, local Accounts and actual policy and product handlers.
 
+### Test your endpoint
+
+The `clients.modern` rule in `@admetos/conformance` sends discovery with the same per-request fields and checks the resulting list and one test call. Use a private test fixture with a read-only tool. The rule checks the authenticated exchange independently of your model. For a rate limit use `mcpRateLimitProblems(response)` on this revision and `rateLimitedResponseProblems(response)` on the previous ones.
+
+The [earlier rule](evidence/negotiation-control.json) omitted required fields. Every probe fell back to the handshake. It passed even when the per-request path was broken. The [corrected check](evidence/negotiation.json) passes a handshake-only and a dual server. Three reserved errors, a wrong id, an incomplete result, missing revision support and missing list hints all stop before the tool runs. To reproduce, run `node checks/sdk-negotiation.mjs field-notes --check architecture/evidence/negotiation.json` in the installed kit.
+
 ### Message cost
 
 [Six independent transcripts](evidence/mcp-wire.json) each read the empty note 64 times. The numbers count UTF-8 request and response bytes including LF over each prefix. All six used the installed project, fixed tool arguments and no network. Transport headers, process time, model tokens and latency are outside these counts.

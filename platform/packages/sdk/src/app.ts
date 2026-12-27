@@ -119,7 +119,7 @@ function busy(id: string | number | null, modern?: boolean, delay?: string | nul
   const seconds = delay && /^\d+$/.test(delay) ? Number(delay) : 1;
   const wait = Number.isSafeInteger(seconds) && seconds > 0 ? seconds : 1;
   if (modern) {
-    return Response.json({ jsonrpc: "2.0", id, error: {
+    return Response.json({ jsonrpc: "2.0", id: id ?? undefined, error: {
       code: 32029, message: "Too many requests", data: { error: "rate_limited", retryAfter: wait },
     } }, { status: 429, headers: { ...responseHeaders, "retry-after": String(wait) } });
   }
@@ -219,12 +219,13 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
     }
     signal.throwIfAborted();
     if (!slot.identify(principal.org.id)) return busy(null, profile?.modernHeaders(req.headers));
+    const modern = profile?.modernHeaders(req.headers);
     let msg: unknown;
     try {
       msg = parseJson(await readBody(req, INPUT_LIMIT, signal));
     } catch (error) {
       if (error instanceof AdmetosError && error.code === "payload_too_large") return empty(413);
-      return answer(null, { error: { code: -32700, message: "Parse error" } });
+      return answer(modern ? undefined : null, { error: { code: -32700, message: "Parse error" } }, modern ? 400 : 200);
     }
     const review = isObject(msg) && msg.id !== undefined ? profile?.inspect(msg, req.headers) : undefined;
     if (review?.kind === "reject") {
@@ -234,7 +235,7 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
     }
     if (!isObject(msg) || msg.jsonrpc !== "2.0" || typeof msg.method !== "string" ||
         (msg.id !== undefined && !(typeof msg.id === "string" && msg.id.length <= 256) && !Number.isSafeInteger(msg.id))) {
-      return answer(null, { error: { code: -32600, message: "Invalid request" } });
+      return answer(modern ? undefined : null, { error: { code: -32600, message: "Invalid request" } }, modern ? 400 : 200);
     }
     const { id, method } = msg;
     const params = msg.params === undefined ? {} : msg.params;

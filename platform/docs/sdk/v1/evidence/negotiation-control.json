@@ -1,0 +1,140 @@
+{
+  "experiment": 1,
+  "rows": [
+    {
+      "scenario": "handshake",
+      "methods": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "reads": 1,
+      "modernReads": 0,
+      "mirrors": 0,
+      "complete": 0,
+      "passed": true
+    },
+    {
+      "scenario": "both",
+      "methods": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "reads": 1,
+      "modernReads": 0,
+      "mirrors": 0,
+      "complete": 0,
+      "passed": true
+    },
+    {
+      "scenario": "code32020",
+      "methods": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "reads": 1,
+      "modernReads": 0,
+      "mirrors": 0,
+      "complete": 0,
+      "passed": true
+    },
+    {
+      "scenario": "code32021",
+      "methods": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "reads": 1,
+      "modernReads": 0,
+      "mirrors": 0,
+      "complete": 0,
+      "passed": true
+    },
+    {
+      "scenario": "code32022",
+      "methods": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "reads": 1,
+      "modernReads": 0,
+      "mirrors": 0,
+      "complete": 0,
+      "passed": true
+    },
+    {
+      "scenario": "wrongId",
+      "methods": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "reads": 1,
+      "modernReads": 0,
+      "mirrors": 0,
+      "complete": 0,
+      "passed": true
+    },
+    {
+      "scenario": "notComplete",
+      "methods": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "reads": 1,
+      "modernReads": 0,
+      "mirrors": 0,
+      "complete": 0,
+      "passed": true
+    },
+    {
+      "scenario": "missingRevision",
+      "methods": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "reads": 1,
+      "modernReads": 0,
+      "mirrors": 0,
+      "complete": 0,
+      "passed": true
+    },
+    {
+      "scenario": "noHints",
+      "methods": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "reads": 1,
+      "modernReads": 0,
+      "mirrors": 0,
+      "complete": 0,
+      "passed": true
+    }
+  ]
+}

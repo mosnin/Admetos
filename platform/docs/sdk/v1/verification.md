@@ -228,7 +228,7 @@ The [TypeScript clients](evidence/stdio-typescript.json), [Python 1.30.0](eviden
 
 A read-only list contained `get` and `receipt`. An editable list added `save`. The tests used a multilingual value with an embedded newline. Both languages agreed on one request hash. An exact replay returned the first receipt, a changed value under that key produced a conflict and a fresh key at the old version failed its precondition. The receipt and read still described one edit.
 
-The [per-request profile](mcp.md) adds 24 sessions with the same four client releases and the same request binding. Six separate [transcripts](evidence/mcp-wire.json) compare the bytes and message count for a direct call, discovery, fallback and the original handshake. In the HTTP tests `e2e/test/sdk-protocol.ts` compares both TypeScript generations against the same workspace, application and approval checks. A repeated save and changed value under the same key leave one successful edit.
+The [per-request profile](mcp.md) adds 24 sessions with the same four client releases and the same request binding. Six separate [transcripts](evidence/mcp-wire.json) compare the bytes and message count for a direct call, discovery, fallback and the original handshake. In the HTTP tests `e2e/test/sdk-protocol.ts` compares both TypeScript generations against the same workspace, application and approval checks. A repeated save and changed value under the same key leave one successful edit. The separate `e2e/test/mcp-clients.test.ts` drives real in-process Accounts registration, browser consent, token exchange and one per-request read. Both transport choices run the complete third-party installation, reviewed model change, publication and removal in `e2e/test/demo.test.ts`. A client can confirm a saved receipt across the revision change.
 
 ### What a strict validator can hide
 
@@ -295,7 +295,7 @@ The optional MCP profile alone fell from 477,761 to 4,069 minified bytes with no
 | Client | 545,665 | 188,815 | 57,151 |
 | Agent | 579,210 | 222,279 | 68,803 |
 
-Importing `* as z` from `zod` allows this bundler to select individual exports. The default language count fell from 64 locale files to one. An explicit four-language contract selected four. Native and bundled validators agreed on accepted and refused inputs and the diagnostic text in English, French, Greek and Japanese. The SDK's compatible `z` re-export still brings in 64 locales and measured 454,503 bytes in isolation. Production consumers choose their translations and should measure their own bundles.
+Importing `* as z` from `zod` allows this bundler to select individual exports. The default language count fell from 64 locale files to one. An explicit four-language contract selected four. Native and bundled validators agreed on accepted and refused inputs and the diagnostic text in English, French, Greek and Japanese. At `e8b1747` the extra error checks brought the generated server to 247,206 bytes, 77,925 gzipped. The SDK's compatible `z` re-export still brings in 64 locales and measured 454,503 bytes in isolation. Production consumers choose their translations and should measure their own bundles.
 
 From `platform/` run `node e2e/scripts/sdk-size.mjs "$KIT/field-notes"` and `node e2e/scripts/sdk-bundle-audit.mjs "$KIT/field-notes" --check` against the installed starter. The release smoke test checks ceilings independently of the retained exact byte counts.
 

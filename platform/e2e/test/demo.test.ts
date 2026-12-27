@@ -464,8 +464,9 @@ describe("application SDK", () => {
     expect(rowIds(activity)).toHaveLength(1);
   }, 15_000);
 
-  it("installs a third-party app, discovers it, reconciles an agent's lost reply, publishes once and withdraws access", async () => {
-    const w = await world();
+  it.each([false, true])("installs a third-party app, discovers it, reconciles an agent's lost reply, publishes once and withdraws access (per-request MCP %s)", async modern => {
+    const w = await world(modern);
+    const protocol = modern ? { mcp: mcp20260728 } : {};
     const registered = await w.register(notes.manifest);
     const owner = await signUpAndCreateOrg(w.env, { name: "Ada", email: "ada@acme.example", org: "Acme", slug: "acme" });
     await installApp(owner.browser, "govern", "Govern", owner.orgId);
@@ -519,7 +520,7 @@ describe("application SDK", () => {
       }
       return response;
     };
-    const client = await connectGateway({ slug: "acme", token, mode: "all", fetch: fetchGateway });
+    const client = await connectGateway({ slug: "acme", token, mode: "all", fetch: fetchGateway, ...protocol });
     const names: string[] = [];
     for await (const tool of client.tools()) names.push(tool.name);
     expect(names).toContain("fieldnotes_save");
@@ -541,6 +542,7 @@ describe("application SDK", () => {
       } } },
     });
     expect(saves).toBe(1);
+    // A caller returning to the handshake version can still confirm its original intention.
     const other = await connectGateway({ slug: "acme", token, mode: "all", fetch: fetchGateway });
     expect(await recoverNote(other, caller, urn, "request-1")).toMatchObject({ kind: "reconciliation", evidence: { kind: "match" } });
     expect(await saveNote(other, caller, urn, "First note", "request-1")).toMatchObject({ kind: "reconciliation", evidence: { kind: "match" } });
@@ -557,7 +559,7 @@ describe("application SDK", () => {
     const edit = { urn, version: 1, requestId: "request-2", value: { text: "Reviewed edit" } };
     const agentHost = {
       issuer: ISSUER, jwks: w.jwks, slug: "acme", orgId: owner.orgId, agentId: AGENT.id, store: caller.store,
-      token: () => token, durationMs: 10_000, fetch: fetchGateway, catalogCheck: "page" as const,
+      token: () => token, durationMs: 10_000, fetch: fetchGateway, catalogCheck: "page" as const, ...protocol,
     };
     const second = { expectedVersion: 1, idempotencyKey: "request-2" };
     const denied = await openNoteTurn(agentHost, edit);

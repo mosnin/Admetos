@@ -47,10 +47,9 @@ function record(value: unknown): value is ObjectValue {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function error(id: Id | null, code: number, message: string) {
+function error(id: Id | null | undefined, code: number, message: string) {
   return { jsonrpc: "2.0", id, error: { code, message } };
 }
-const malformed = () => error(null, -32700, "Parse error");
 const uncertain = (id: Id) => error(id, -32603, "Local reply unavailable. A write may have committed. Check its receipt.");
 
 // Delimit bytes before decoding. A missing LF never releases a call. On overflow
@@ -136,8 +135,9 @@ export async function serveStdioAgent(options: StdioAgentOptions, channel: Stdio
   let ready = false, requests = 0;
 
   async function exchange({ line, message, repeated, cancel }: Frame) {
-    if (line === undefined) return malformed();
-    const invalid = () => error(null, -32600, "Invalid request");
+    const unreadable = mcp ? undefined : null;
+    if (line === undefined) return error(unreadable, -32700, "Parse error");
+    const invalid = () => error(unreadable, -32600, "Invalid request");
     if (!record(message) || message.jsonrpc !== "2.0") return invalid();
     if (!("method" in message) && ("result" in message || "error" in message)) return; // no server requests
     if (typeof message.method !== "string" || "result" in message || "error" in message) return invalid();

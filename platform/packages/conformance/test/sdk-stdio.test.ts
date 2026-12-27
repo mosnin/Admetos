@@ -208,6 +208,15 @@ describe("per-request calls over stdio", () => {
     return ctx;
   };
 
+  it("omits unreadable ids on the opted-in stream", async () => {
+    const { options, seen } = modern();
+    const replies = await run(options, from("{\nnull\n[]\n", frame("tools/call", 1.5, { ...change, _meta }), lookup(0)));
+    expect(replies.map(r => r.error?.code)).toEqual([-32700, -32600, -32600, -32600, undefined]);
+    for (const r of replies.slice(0, 4)) expect(r).not.toHaveProperty("id");
+    expect(replies[4].id).toBe(0);
+    expect(seen).toEqual(["read"]);
+  });
+
   it("uses per-request metadata without changing legacy session state", async () => {
     const { options, seen } = modern();
     const results = await run(options, from(

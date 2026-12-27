@@ -1,0 +1,111 @@
+{
+  "experiment": 1,
+  "rows": [
+    {
+      "scenario": "handshake",
+      "methods": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "reads": 1,
+      "modernReads": 0,
+      "mirrors": 1,
+      "complete": 0,
+      "passed": true
+    },
+    {
+      "scenario": "both",
+      "methods": [
+        "server/discover",
+        "tools/list",
+        "tools/call"
+      ],
+      "reads": 1,
+      "modernReads": 1,
+      "mirrors": 3,
+      "complete": 3,
+      "passed": true
+    },
+    {
+      "scenario": "code32020",
+      "methods": [
+        "server/discover"
+      ],
+      "reads": 0,
+      "modernReads": 0,
+      "mirrors": 1,
+      "complete": 0,
+      "passed": false
+    },
+    {
+      "scenario": "code32021",
+      "methods": [
+        "server/discover"
+      ],
+      "reads": 0,
+      "modernReads": 0,
+      "mirrors": 1,
+      "complete": 0,
+      "passed": false
+    },
+    {
+      "scenario": "code32022",
+      "methods": [
+        "server/discover"
+      ],
+      "reads": 0,
+      "modernReads": 0,
+      "mirrors": 1,
+      "complete": 0,
+      "passed": false
+    },
+    {
+      "scenario": "wrongId",
+      "methods": [
+        "server/discover"
+      ],
+      "reads": 0,
+      "modernReads": 0,
+      "mirrors": 1,
+      "complete": 1,
+      "passed": false
+    },
+    {
+      "scenario": "notComplete",
+      "methods": [
+        "server/discover"
+      ],
+      "reads": 0,
+      "modernReads": 0,
+      "mirrors": 1,
+      "complete": 0,
+      "passed": false
+    },
+    {
+      "scenario": "missingRevision",
+      "methods": [
+        "server/discover"
+      ],
+      "reads": 0,
+      "modernReads": 0,
+      "mirrors": 1,
+      "complete": 1,
+      "passed": false
+    },
+    {
+      "scenario": "noHints",
+      "methods": [
+        "server/discover",
+        "tools/list"
+      ],
+      "reads": 0,
+      "modernReads": 0,
+      "mirrors": 2,
+      "complete": 2,
+      "passed": false
+    }
+  ]
+}

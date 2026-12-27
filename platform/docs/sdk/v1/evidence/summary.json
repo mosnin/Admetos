@@ -266,6 +266,12 @@
     },
     "validatorCases": 56
   },
+  "negotiation": {
+    "failedExchangeCalls": 0,
+    "refused": 7,
+    "servers": 9,
+    "valid": 2
+  },
   "offlineBundleBytes": {
     "agent": 175861,
     "app": 214909,

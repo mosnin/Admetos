@@ -1,4 +1,5 @@
 import { CLIENT_TOOL_NAME, MCP_PROTOCOL_VERSIONS, type AppManifest } from "@admetos/contracts";
+import { mcp20260728 } from "@admetos/sdk/mcp";
 import type { Check } from "./check.js";
 import type { AppUnderTest } from "./index.js";
 
@@ -39,9 +40,9 @@ export interface McpClientProfile {
   source: string;
 }
 
-/** The handshake-free revision of the MCP specification; a client on it falls back to initialize (ADR 0058). */
+/** The per-request revision of MCP supported by this client profile. */
 export const MODERN_PROTOCOL_VERSION = "2026-07-28";
-/** The modern revision's "unsupported version" error: a server that answers it is telling a modern client it speaks modern, so it must not. */
+/** A peer sending this understands the newer negotiation. A blind handshake fallback is inappropriate. */
 export const MODERN_UNSUPPORTED_VERSION_CODE = -32022;
 
 export const CLIENT_PROFILES = {
@@ -156,7 +157,7 @@ export interface McpEndpoint {
 interface RpcAnswer {
   status: number;
   headers: Headers;
-  body?: { result?: Record<string, unknown>; error?: { code?: number; message?: string } };
+  body?: { jsonrpc?: string; id?: unknown; result?: Record<string, unknown>; error?: { code?: number; message?: string } };
 }
 
 /** A JSON-RPC answer from a JSON body or an event stream (the last `data:` frame that parses). */
@@ -186,7 +187,7 @@ const listed = (value: string | null) => (value ?? "").split(",").map((s) => s.t
 
 /**
  * Run one client profile against an endpoint: discovery from the 401, the
- * browser preflight, the modern client's fallback, initialize, tools/list
+ * browser preflight, discovery or handshake, tools/list
  * and one tool call, each as that client sends it. Resolves the problems a
  * person would hit in that client, empty when it connects.
  */
@@ -203,9 +204,20 @@ export async function checkMcpClient(profile: McpClientProfile, endpoint: McpEnd
   const post = async (body: unknown, headers: Record<string, string> = {}) => endpoint.fetch(new Request(endpoint.url, { method: "POST", headers: { ...base, ...headers }, body: JSON.stringify(body) }));
   const rpc = (method: string, params: Record<string, unknown>, headers: Record<string, string>) => post({ jsonrpc: "2.0", id: ++id, method, params }, headers);
 
+  // Construct these requests independently of the SDK server under test.
+  const modernRpc = (method: "server/discover" | "tools/list" | "tools/call", params: Record<string, unknown>, headers: Record<string, string>) =>
+    rpc(method, { ...params, _meta: {
+      "io.modelcontextprotocol/protocolVersion": MODERN_PROTOCOL_VERSION,
+      "io.modelcontextprotocol/clientInfo": { name: profile.id, version: "1" },
+      "io.modelcontextprotocol/clientCapabilities": {},
+    } }, {
+      ...headers, "mcp-protocol-version": MODERN_PROTOCOL_VERSION, "mcp-method": method,
+      ...(method === "tools/call" ? { "mcp-name": String(params.name) } : {}),
+    });
+
   // 1. Discovery: the challenge names the protected resource metadata, which names the authorization server.
   if (profile.auth === "oauth") {
-    const challenge = await rpc("initialize", { protocolVersion: profile.protocolVersion, capabilities: {}, clientInfo: { name: profile.id, version: "1" } }, {});
+    const challenge = profile.modern ? await modernRpc("server/discover", {}, {}) : await rpc("initialize", { protocolVersion: profile.protocolVersion, capabilities: {}, clientInfo: { name: profile.id, version: "1" } }, {});
     if (challenge.status !== 401) problems.push(`without a token: expected 401, got ${challenge.status}`);
     cors(challenge, "the 401");
     if (profile.origin && !listed(challenge.headers.get("access-control-expose-headers")).includes("www-authenticate")) problems.push("the 401: WWW-Authenticate is not exposed to a browser, so it cannot start OAuth");
@@ -245,13 +257,15 @@ export async function checkMcpClient(profile: McpClientProfile, endpoint: McpEnd
 
   // 2. A browser preflights every request that carries a bearer token.
   if (profile.origin) {
+    const required = ["authorization", "content-type", "mcp-protocol-version"];
+    if (profile.modern) required.push("mcp-method", "mcp-name");
     const pre = await endpoint.fetch(
-      new Request(endpoint.url, { method: "OPTIONS", headers: { origin: profile.origin, "access-control-request-method": "POST", "access-control-request-headers": "authorization, content-type, mcp-protocol-version" } }),
+      new Request(endpoint.url, { method: "OPTIONS", headers: { origin: profile.origin, "access-control-request-method": "POST", "access-control-request-headers": required.join(", ") } }),
     );
     if (pre.status < 200 || pre.status > 299) problems.push(`preflight: expected 2xx, got ${pre.status}`);
     cors(pre, "preflight");
     const headers = listed(pre.headers.get("access-control-allow-headers"));
-    for (const h of ["authorization", "content-type", "mcp-protocol-version"]) if (!headers.includes(h) && !headers.includes("*")) problems.push(`preflight: does not allow the ${h} header`);
+    for (const h of required) if (!headers.includes(h) && !headers.includes("*")) problems.push(`preflight: does not allow the ${h} header`);
     if (!listed(pre.headers.get("access-control-allow-methods")).includes("post")) problems.push("preflight: does not allow POST");
   }
 
@@ -259,40 +273,79 @@ export async function checkMcpClient(profile: McpClientProfile, endpoint: McpEnd
   // A client that sends what was pasted as the whole header (Grok's `authorization`) is given `Bearer <key>` by the person.
   const auth = { authorization: profile.pastedHeader === "authorization" ? token : `Bearer ${token}` };
 
-  // 3. A modern client asks first in its own revision and falls back on a 400 that is not one of its errors.
+  // 3. Retry discovery only. Never call a tool over a guessed revision.
+  const object = (value: unknown): value is Record<string, unknown> =>
+    typeof value === "object" && value !== null && !Array.isArray(value);
+  function complete(method: string, response: RpcAnswer) {
+    const b = response.body, r = b?.result;
+    if (response.status !== 200 || b?.jsonrpc !== "2.0" || b.id !== id || "error" in b ||
+        !object(r) || r.resultType !== "complete") {
+      problems.push(`${method}: expected a complete result for request ${id}, got status ${response.status}`);
+      return false;
+    }
+    if (method !== "tools/call" && (!Number.isSafeInteger(r.ttlMs) || (r.ttlMs as number) < 0 ||
+        (r.cacheScope !== "private" && r.cacheScope !== "public"))) {
+      problems.push(`${method}: missing or invalid cache hints`);
+      return false;
+    }
+    return true;
+  }
+  let modern = false;
   if (profile.modern) {
-    const first = await readAnswer(await rpc("server/discover", {}, { ...auth, "mcp-protocol-version": MODERN_PROTOCOL_VERSION }));
-    if (first.status === 200 && first.body?.result) {
-      // The endpoint speaks the modern revision; nothing to fall back from.
-    } else if (first.status !== 400) problems.push(`modern client: expected 400 to fall back to initialize, got ${first.status}`);
-    else if (first.body?.error?.code === MODERN_UNSUPPORTED_VERSION_CODE) problems.push(`modern client: the 400 is the modern revision's own error (${MODERN_UNSUPPORTED_VERSION_CODE}), so the client never falls back`);
+    const discovery = await modernRpc("server/discover", {}, auth);
+    cors(discovery, "server/discover");
+    const first = await readAnswer(discovery);
+    if (first.status === 400) {
+      const code = first.body?.error?.code;
+      if (code === MODERN_UNSUPPORTED_VERSION_CODE || code === -32020 || code === -32021) {
+        problems.push(`server/discover: per-request error ${code} prevents handshake fallback`);
+      }
+    } else if (complete("server/discover", first)) {
+      const { supportedVersions, capabilities } = first.body!.result!;
+      if (!Array.isArray(supportedVersions) || !supportedVersions.includes(MODERN_PROTOCOL_VERSION) ||
+          !supportedVersions.every(v => typeof v === "string") || !object(capabilities) || !object(capabilities.tools)) {
+        problems.push("server/discover: the requested version and tools must be advertised");
+      } else modern = true;
+    }
+    if (problems.length) return problems;
   }
 
-  // 4. initialize, initialized, tools/list and one call, as the client sends them.
-  const init = await readAnswer(await rpc("initialize", { protocolVersion: profile.protocolVersion, capabilities: {}, clientInfo: { name: profile.id, version: "1" } }, auth));
-  if (init.status !== 200 || !init.body?.result) {
-    problems.push(`initialize: ${init.status} ${init.body?.error?.message ?? ""}`.trim());
-    return problems;
+  let after: Record<string, string> = auth;
+  if (!modern) {
+    const init = await readAnswer(await rpc("initialize", { protocolVersion: profile.protocolVersion, capabilities: {}, clientInfo: { name: profile.id, version: "1" } }, auth));
+    if (init.status !== 200 || !init.body?.result) {
+      problems.push(`initialize: ${init.status} ${init.body?.error?.message ?? ""}`.trim());
+      return problems;
+    }
+    if (profile.origin && init.headers.get("access-control-allow-origin") !== profile.origin && init.headers.get("access-control-allow-origin") !== "*") problems.push("initialize: a browser cannot read the answer");
+    const version = init.body.result.protocolVersion;
+    if (version !== profile.protocolVersion) problems.push(`initialize: asked for ${profile.protocolVersion}, answered ${String(version)}; speak ${MCP_PROTOCOL_VERSIONS.join(", ")}`);
+    const session = init.headers.get("mcp-session-id");
+    after = { ...auth, "mcp-protocol-version": typeof version === "string" ? version : profile.protocolVersion, ...(session ? { "mcp-session-id": session } : {}) };
+    const note = await post({ jsonrpc: "2.0", method: "notifications/initialized" }, after);
+    if (note.status < 200 || note.status > 299) problems.push(`notifications/initialized: expected 202, got ${note.status}`);
+    if (profile.modern && problems.length) return problems;
   }
-  if (profile.origin && init.headers.get("access-control-allow-origin") !== profile.origin && init.headers.get("access-control-allow-origin") !== "*") problems.push("initialize: a browser cannot read the answer");
-  const version = init.body.result.protocolVersion;
-  // A server that speaks the version asked for answers with it; any other answer is one this client does not speak and it disconnects.
-  if (version !== profile.protocolVersion) problems.push(`initialize: asked for ${profile.protocolVersion}, answered ${String(version)}; speak ${MCP_PROTOCOL_VERSIONS.join(", ")}`);
-  const session = init.headers.get("mcp-session-id");
-  const after = { ...auth, "mcp-protocol-version": typeof version === "string" ? version : profile.protocolVersion, ...(session ? { "mcp-session-id": session } : {}) };
 
-  const note = await post({ jsonrpc: "2.0", method: "notifications/initialized" }, after);
-  if (note.status < 200 || note.status > 299) problems.push(`notifications/initialized: expected 202, got ${note.status}`);
-
-  const list = await readAnswer(await rpc("tools/list", {}, after));
+  // 4. One list and one explicitly selected or read-only call on that protocol.
+  const send = modern ? modernRpc : rpc;
+  const page = await send("tools/list", {}, after);
+  if (modern) cors(page, "tools/list");
+  const list = await readAnswer(page);
+  if (modern && !complete("tools/list", list)) return problems;
   const tools = (list.body?.result?.tools ?? null) as { name?: unknown; inputSchema?: { type?: unknown; required?: unknown }; annotations?: { readOnlyHint?: unknown } }[] | null;
   if (list.status !== 200 || !Array.isArray(tools)) {
     problems.push(`tools/list: ${list.status} ${list.body?.error?.message ?? ""}`.trim());
     return problems;
   }
+  if (tools.some(t => !object(t))) {
+    problems.push("tools/list: invalid descriptor");
+    return problems;
+  }
   for (const t of tools) {
     if (typeof t.name !== "string" || !CLIENT_TOOL_NAME.test(t.name)) problems.push(`tools/list: ${String(t.name)} is not a name this client accepts (${CLIENT_TOOL_NAME.source})`);
     if (t.inputSchema?.type !== "object") problems.push(`tools/list: ${String(t.name)} has no object input schema`);
+    if (modern && !mcp20260728.supports(t.inputSchema)) problems.push("tools/list: mirrored parameter headers are outside the tools profile");
   }
   const call =
     endpoint.call ??
@@ -304,7 +357,14 @@ export async function checkMcpClient(profile: McpClientProfile, endpoint: McpEnd
     problems.push("tools/call: no read-only tool without required arguments to call; name one in mcpEndpoint.call");
     return problems;
   }
-  const result = await readAnswer(await rpc("tools/call", { name: call.name, arguments: call.arguments ?? {} }, after));
+  if (modern && (problems.length || !CLIENT_TOOL_NAME.test(call.name) || !tools.some(t => t.name === call.name))) {
+    problems.push("tools/call: need an explicitly listed, portable tool");
+    return problems;
+  }
+  const reply = await send("tools/call", { name: call.name, arguments: call.arguments ?? {} }, after);
+  if (modern) cors(reply, "tools/call");
+  const result = await readAnswer(reply);
+  if (modern && !complete("tools/call", result)) return problems;
   const content = result.body?.result?.content;
   if (result.status !== 200 || !Array.isArray(content)) problems.push(`tools/call ${call.name}: ${result.status} ${result.body?.error?.message ?? "no content"}`.trim());
   else if (result.body?.result?.isError === true) problems.push(`tools/call ${call.name}: answered isError`);
