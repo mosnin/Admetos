@@ -21,6 +21,7 @@ import { serveApp } from "@admetos/sdk/app";
 import { records } from "@admetos/sdk/records";
 import { taskExample } from "./sdk-consumers.js";
 import { pythonExample } from "./sdk-python.js";
+import { jobs, firstReadExample } from "./sdk-reader.js";
 import { followingNotes } from "../../packages/conformance/templates/notes/src/worker.js";
 import { linkedExample } from "./sdk-graph.js";
 import { connectGateway } from "@admetos/sdk/gateway";
@@ -436,6 +437,18 @@ describe("the demo", () => {
 export type DemoWorld = Awaited<ReturnType<typeof world>>;
 
 describe("application SDK", () => {
+  it.each([false, true])("reads one existing product as an installed person and agent (per-request MCP %s)", async modern => {
+    const w = await world(modern);
+    const product = await w.register(jobs.manifest);
+    const owner = await signUpAndCreateOrg(w.env, { name: "Ada", email: "ada@acme.example", org: "Acme", slug: "acme" });
+    await installApp(owner.browser, "govern", "Govern", owner.orgId);
+    await installApp(owner.browser, product.appId, jobs.manifest.name, owner.orgId);
+    const installation = await activeInstallation((await w.env.auth.$context).adapter, owner.orgId, product.appId);
+    expect(installation?.tools?.map(t => t.name)).toEqual(["status"]);
+    expect(installation?.scopes.slice().sort()).toEqual(["context:read", "events:subscribe"]);
+    await firstReadExample(w, installation!, AGENT.id, modern);
+  }, 15_000);
+
   it.runIf(process.env.ADMETOS_AGENT_PYTHON)("passes a held edit between Python and TypeScript over one journal", async () => {
     const w = await world();
     const product = await w.register(notes.manifest);
