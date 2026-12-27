@@ -32,6 +32,7 @@
     "./connections": "./src/connections.ts",
     "./agents": "./src/agents.ts",
     "./messaging": "./src/messaging.ts",
+    "./attachments": "./src/attachments.ts",
     "./logs": "./src/logs.ts",
     "./owners": "./src/owners.ts",
     "./writer-transfer": "./src/writer-transfer.ts",
