@@ -765,7 +765,120 @@ def publication():
     return dict(registration=registration(), engineRuns=len(cases)*len(named)*2, capture=selected)
 
 
-def compatibility(name="compatibility-model", additions=29, canonical=10, paths=38):
+def layout_history():
+    # Use large integers as explicit membership sets for the census examples.
+    # This check deliberately does not use the SDK's per-level gap calculation.
+    def fold(values):
+        union = 0
+        for value in values:
+            union |= value
+        return union
+
+    def alternatives(frames, prices):
+        cell, split, merge = prices
+        width = (split + merge + cell - 1) // cell
+        last = (merge + cell - 1) // cell
+        end = len(frames) - 1
+        growing, delayed, hindsight = [], [], []
+        seen = frames[0]
+        for t in range(1, end + 1):
+            seen |= frames[t]
+            growing.append(seen)
+            delayed.append(fold(frames[max(0, t-width+1):t+1]))
+            best = frames[t]
+            for a in range(max(0, t-width+1), t):
+                if end-a < last:
+                    best |= frames[a]
+                for b in range(t+1, min(end, a+width)+1):
+                    best |= frames[a] & frames[b]
+            hindsight.append(best)
+        return dict(immediate=frames[1:], growOnly=growing, delayed=delayed, hindsight=hindsight)
+
+    def measure(start, actions):
+        previous = start
+        added = retired = peak = changes = intervals = unencodable = 0
+        for current in actions:
+            plus, minus = (current & ~previous).bit_count(), (previous & ~current).bit_count()
+            added += plus
+            retired += minus
+            changes = max(changes, plus + minus)
+            peak = max(peak, current.bit_count()+1)
+            intervals += current.bit_count()
+            lowest_missing = ((~current) & (current + 1)).bit_length() - 1
+            depth = (lowest_missing + 1).bit_length() - 1
+            exception_count = (current >> (2**depth-1)).bit_count()
+            if exception_count > 4096:
+                unencodable += 1
+                while exception_count > 4096:
+                    depth += 1
+                    exception_count = (current >> (2**depth-1)).bit_count()
+            previous = current
+        cells = previous.bit_count()+1
+        return dict(splits=added, merges=retired, totalCost=intervals+added*5+retired*3,
+                    extraCellIntervals=intervals, peakCells=peak, peakChanges=changes,
+                    unencodableIntervals=unencodable, finalCells=cells, finalDepth=depth,
+                    extraCells=2**depth + exception_count - cells)
+
+    def policies(frames):
+        return {name: measure(frames[0], cuts) for name, cuts in alternatives(frames, (1, 5, 3)).items()}
+
+    hist = load("workload-ranges")
+    population, popular = hist["population"], hist["popular"]
+    base = 2**4095-1
+
+    def floor(shift, weight):
+        mask = base
+        for i in range(4096):
+            profiles = population[2*i]+population[2*i+1]
+            first = 2*((i+shift) % 4096)
+            effort = profiles + weight*(popular[first]+popular[first+1])
+            if profiles > 244300 or effort > 2500000:
+                mask |= 1 << (4095+i)
+        return mask
+
+    hot, cold = floor(0, 8990), floor(0, 0)
+    day = range(96)
+    windows = dict(steady=[hot]*96, alternating=[hot, cold]*48, rotating=[floor(257*i, 8990) for i in day],
+                   short=[hot if i == 3 else cold for i in day], gap=[hot if i%9 == 0 else cold for i in day],
+                   expansion=[0]*8 + [hot]*64 + [0]*24)
+    observations = {}
+    for name, samples in windows.items():
+        start = 0 if name == "expansion" else base
+        observations[name] = dict(intervals=96, initialCells=start.bit_count()+1,
+            explicit=sum((k >> 4095).bit_count() for k in samples), policies=policies([start, *samples]))
+
+    area = 2**14 - 1
+    full, part = 2**area-1, 2**4096-1
+    overflow = policies([full, full | (part << area), full | (part << (area+8192))])
+    one = 2**24 - 1
+
+    def totals(opened, closed, live, final):
+        return dict(totalCost=one*(opened*5+closed*3+live), splits=one*opened, merges=one*closed,
+                    extraCellIntervals=one*live, peakCells=2**24, peakChanges=one, unencodableIntervals=0,
+                    finalCells=2**final, finalDepth=final, extraCells=0)
+
+    maximum = dict(intervals=4096, policies=dict(immediate=totals(512, 512, 512, 0), growOnly=totals(1, 0, 4096, 24),
+                   delayed=totals(1, 0, 4096, 24), hindsight=totals(1, 1, 4089, 0)))
+    cases = [dict(height=h, intervals=n, everyStart=every, cuts=k, runs=r, better=b, worse=w, initialNeeded=x)
+             for h, n, every, k, r, b, w, x in [(1, 6, True, 2, 512, 240, 100, 3),
+                (2, 4, True, 5, 12500, 5919, 2336, 11), (3, 3, False, 26, 70304, 27805, 11381, 0)]]
+    for row in cases:
+        check(row["runs"] == 4 * row["cuts"] ** (row["intervals"]+row["everyStart"]), "cut count")
+    for node, version in [(22, "v22.24.0"), (24, "v24.22.3")]:
+        item = load("history-node" + str(node))
+        check(item["node"] == version and item["experiment"] == 1 and item["sdk"] == "0.9.0", "history versions")
+        check(item["exhaustive"] == cases and item["source"] == load("workload-joint")["population"] and
+              item["prices"] == dict(cell=1, split=5, merge=3) and item["intervalMs"] == 900000, "history input")
+        check((item["busy"], item["quiet"]) == (hot.bit_count()-4095, cold.bit_count()-4095), "capacity floors")
+        for case in [item["full"], *item["replays"].values()]:
+            check(0 < case.pop("ms") < 3600000, "history clock")
+        check(item["full"] == maximum and item["overflow"] == overflow, "depth and format limits")
+        check(item["replays"] == observations, "capacity histories")
+    return dict(histories=sum(c["runs"] for c in cases), scenarios=len(observations), fullIntervals=4096,
+                alternating={k: v["totalCost"] for k, v in observations["alternating"]["policies"].items()})
+
+
+def compatibility(name="compatibility-history", additions=29, canonical=10, paths=38):
     r = load(name)
     trio = ["@admetos/" + name for name in ("contracts", "sdk", "conformance")]
     check(r["experiment"] == 1 and (r["compiler"], r["node"]) == ("5.9.3", "v22.24.0"), "comparison tools")
@@ -798,7 +911,7 @@ def compatibility(name="compatibility-model", additions=29, canonical=10, paths=
           {name for entry, name, issues in r["controls"] if entry in prior and issues} == identities,
           "separate installations")
     # The earlier builds reordered enum properties in declarations for two event maps.
-    changes = [] if name in ("compatibility-discovery", "compatibility-model") else [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]]
+    changes = [] if name in ("compatibility-discovery", "compatibility-model", "compatibility-history") else [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]]
     check(r["changedDeclarations"] == changes, "changed declarations")
     check(r["examples"] == dict(urn=11, hash=8, canonical=canonical, manifest=2, event=2, trace=5, publish=14),
           "observations")
@@ -838,17 +951,18 @@ def main():
     compatibility("compatibility-review", 23, 8, 36)
     compatibility("compatibility-fleet", 25, 9, 37)
     compatibility("compatibility-discovery")
+    compatibility("compatibility-model")
     data = dict(evidenceVersion=1, placement=placement(), directory=access(), owners=owners(), delivery=delivery(),
                 handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility(),
                 pythonMcp=connectors(), jointReview=workload(), routing=routing(), retirement=retirement(), alarms=alarms(),
-                applicationReview=application_review(), fleet=fleet(), discovery=discovery(), publication=publication())
+                applicationReview=application_review(), fleet=fleet(), history=layout_history(), discovery=discovery(), publication=publication())
     path = BASE / "summary.json"
     output = json.dumps(data, indent=2, sort_keys=True) + "\n"
     if args.check:
         check(path.read_text() == output, "summary drift")
     else:
         path.write_text(output)
-    print("Verified three SDK censuses, independent counts, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, workspace discovery, 136 SQLite publication runs, membership, physical subdivision, bundles, compatibility, two Python clients, nine delivery trials, six receipt bindings and four paired trials.")
+    print("Verified three SDK censuses, independent counts, capacity, 4,096 joint reports, two router comparisons, eight retention trials, two alarm replays, 2,401 application reader pairs, 12,500 fleet windows, six capacity histories, workspace discovery, 136 SQLite publication runs, membership, physical subdivision, bundles, compatibility, two Python clients, nine delivery trials, six receipt bindings and four paired trials.")
 
 
 if __name__ == "__main__":

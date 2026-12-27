@@ -97,6 +97,7 @@ assert.deepEqual(replay(process.argv[2]), replay(process.argv[3]));
 JS
 # Check fleet envelopes independently of machine-specific timing and memory.
 node "$guide/../../../scripts/sdk-fleet.mjs" "$work/field-notes" > "$work/fleet.json"
+node "$guide/../../../scripts/sdk-history.mjs" "$work/field-notes" > "$work/history.json"
 node --input-type=module - "$guide/evidence/fleet-node22.json" "$work/fleet.json" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

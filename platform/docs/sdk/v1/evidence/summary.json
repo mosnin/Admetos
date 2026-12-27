@@ -155,6 +155,17 @@
     "records": 4102,
     "replayed": 46
   },
+  "history": {
+    "alternating": {
+      "delayed": 636025,
+      "growOnly": 636025,
+      "hindsight": 636025,
+      "immediate": 921347
+    },
+    "fullIntervals": 4096,
+    "histories": 83316,
+    "scenarios": 6
+  },
   "jointReview": {
     "bytes": 1229702,
     "plans": [
