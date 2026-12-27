@@ -88,13 +88,15 @@ Two shared-model rules this map adds:
 - Agent keys give way to Admetos agent tokens; per-company billing gives way to org billing when the platform has it.
 - A Stored memory that should become company truth arrives as a draft on a branch, never as a direct write.
 
-## Everest (Overkill Teams)
+## Heat Ray
 
-**What it is today.** A team operating platform rebuilt from Chippi (a real-estate AI workspace): one multiplayer workspace for a startup's people and agents to run operations, sales, marketing, support, hiring and SOPs. Repo `overkill-team`; `main` holds one commit, the code is on `codex/everest-production-release` (278 commits).
+Domain: heatray.si, set in `ecosystem.json` once it resolves (until then the site never links it).
+
+**What it is today.** The operating system for hybrid human–agent companies (formerly called Everest): agents run every department continuously and people steer, in one multiplayer workspace for a startup's people and agents to run operations, sales, marketing, support, hiring and SOPs. Repo `overkill-team`; `main` holds one commit, the code is on `codex/everest-production-release` (278 commits).
 
 **What is built.** Next.js, Convex (about 550 files, roughly 100 tables) and a workforce agent engine (a Cloudflare Worker on Flue and agent-starter) behind a signed gateway. More than forty dashboard areas: Home, Needs you, Inbox, Desk, People, Deals, Leads, Sales teams, Support (self-hosted Chatwoot), Calls (Retell), Marketing (Metricool), Projects, SOPs, Hiring, Files, Calendar, Docs, Forms, Finance, Sign, Whiteboards, Tables, and embedded self-hosted tools (Metabase, Appsmith, Outline, Activepieces, Vaultwarden, Ember chat). Channel connections (email, WhatsApp through Evolution, chat), a durable email outbox with consent evidence and suppression lists, public intake pages (`/apply`, `/inquire`, `/book`, a client portal), custom domains, its own OAuth provider, an agent store, a Twenty-style design system, and a Company OS connector. Open source and self-hostable.
 
-**Its job in Admetos.** The desk: everything that arrives from outside the company (an inquiry, a support conversation, an email, a WhatsApp message, a booking) lands here, an agent reads it and drafts the reply, and anything customer-facing, public or costly waits for a person. Nothing else in the set does this with real channels, consent and an outbox; Company OS's Help desk is a typed table, not a desk.
+**Its job in Admetos.** The desk: everything that arrives from outside the company (an inquiry, a support conversation, an email, a WhatsApp message, a booking) lands here and an agent handles it; anything customer-facing, public or costly is decided by a person. Nothing else in the set does this with real channels, consent and an outbox; Company OS's Help desk is a typed table, not a desk.
 
 **Owns in the shared model.** `conversation` as `thread`, `channel_message` as `message`, `inquiry` and `followup` as `work`, `booking` as `meeting`, `upload` as `file`. Its contacts link `same_as` Scalar `person`.
 
