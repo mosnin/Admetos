@@ -4,6 +4,9 @@ import {
   AGENT_TOKEN_HEADER,
   APP_ROLE,
   ActivityItem,
+  RECORD_VIEW_PATH,
+  RECORD_VIEW_SCHEMA,
+  recordViewOf,
   FITNESS_DEFAULT_DAYS,
   FITNESS_MAX_DAYS,
   Channel,
@@ -261,8 +264,10 @@ export function createApp(deps: Deps) {
 
   // ---- publish -----------------------------------------------------------
 
-  app.post("/v1/events", requires("events:publish"), publishing, async (c) => {
+  app.on("POST", ["/v1/events", RECORD_VIEW_PATH], requires("events:publish"), publishing, async (c) => {
+    const views = c.req.path === RECORD_VIEW_PATH;
     const claims = c.get("claims");
+    if (views && !isMachine(claims)) return c.json({ error: "record views require an installation" }, 403);
     const body = PublishBody.safeParse(await readJson(c));
     if (!body.success) return c.json({ error: "body must be {events: [1..100]}" }, 400);
 
@@ -272,6 +277,15 @@ export function createApp(deps: Deps) {
       if (!parsed.success) return c.json({ error: `events[${i}] is not a valid envelope`, issues: parsed.error.issues }, 400);
       if (parsed.data.data !== undefined && dataBytes(parsed.data.data) > MAX_INLINE_DATA_BYTES) {
         return c.json({ error: `events[${i}] data exceeds ${MAX_INLINE_DATA_BYTES} bytes; send dataref` }, 400);
+      }
+      if (views !== (parsed.data.dataschema === RECORD_VIEW_SCHEMA)) {
+        return c.json({ error: "use a separate record-views request for complete views" }, 400);
+      }
+      if (views) {
+        const view = recordViewOf(parsed.data, claims.app, claims.org.id);
+        if (!view) return c.json({ error: "invalid or unowned record view", index: i }, 400);
+        // Stable field order for a repeated statement, regardless of JSON input order.
+        parsed.data.data = view;
       }
       events.push(parsed.data);
     }
@@ -385,6 +399,7 @@ export function createApp(deps: Deps) {
       const k = e.idempotencykey ? `${e.orgid}\u0000${e.idempotencykey}` : null;
       const first = k ? firstByKey.get(k) : undefined;
       if (first && first !== e.id) {
+        if (views) return c.json({ error: "record_view_conflict" }, 422);
         deduplicated[e.id] = first;
         continue;
       }
@@ -419,7 +434,7 @@ export function createApp(deps: Deps) {
 
     // Event, outbox row and graph writes commit together, so an accepted event always has its
     // fan-out on record and the graph never reflects an event the log lacks. The graph writes
-    // are idempotent and ordered by event time, so a duplicate publish changes nothing.
+    // for complete views run on a new log insert only (0014). Other events retain time order.
     const statements: D1PreparedStatement[] = [];
     const outboxAt: number[] = [];
     for (const e of toStore) {
@@ -427,7 +442,17 @@ export function createApp(deps: Deps) {
       outboxAt.push(statements.length);
       statements.push(outboxInsert(db, e.orgid, e.id, now), ...graphStatements(db, e, claims.app, now), ...forgetStatements(db, e, claims.app, claims.org.id, now));
     }
-    const inserted = statements.length ? await db.batch(statements) : [];
+    let inserted: D1Result[];
+    try {
+      inserted = statements.length ? await db.batch(statements) : [];
+    } catch (error) {
+      // A different statement at an occupied position needs owner review.
+      // A new attempt with identical content is still idempotent.
+      if (views && error instanceof Error && error.message.includes("admetos_view_conflict")) {
+        return c.json({ error: "record_view_conflict" }, 422);
+      }
+      throw error;
+    }
     // Only rows this request created carry its lease; a duplicate publish enqueues nothing.
     const fresh = toStore
       .filter((_, i) => (inserted[outboxAt[i]!]?.meta.changes ?? 0) > 0)
@@ -441,6 +466,7 @@ export function createApp(deps: Deps) {
     const accepted = events.map((e) => deduplicated[e.id] ?? e.id);
     return c.json({
       accepted,
+      ...(views ? { viewVersion: 1 } : {}),
       ...(Object.keys(deduplicated).length ? { deduplicated } : {}),
       ...(suspects.size ? { unlinked: Object.fromEntries(suspects) } : {}),
     });

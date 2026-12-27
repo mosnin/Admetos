@@ -690,6 +690,367 @@
       }
     },
     {
+      "name": "complete visible record",
+      "schema": "record-view.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "viewVersion": 1,
+        "version": 1,
+        "revision": 9,
+        "visibility": "workspace",
+        "object": {
+          "is": "document",
+          "title": "Intro"
+        },
+        "links": [
+          {
+            "rel": "about",
+            "urn": "urn:admetos:sales:lead:17",
+            "is": "person"
+          }
+        ]
+      }
+    },
+    {
+      "name": "complete restricted record",
+      "schema": "record-view.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "viewVersion": 1,
+        "version": 1,
+        "revision": 9,
+        "visibility": "restricted",
+        "object": {
+          "is": "document",
+          "title": "Intro"
+        },
+        "links": [
+          {
+            "rel": "about",
+            "urn": "urn:admetos:sales:lead:17",
+            "is": "person"
+          }
+        ],
+        "audience": {
+          "principals": [
+            "agt_helper0001",
+            "usr_member01"
+          ],
+          "teams": [
+            "tem_00000000000000000000000001"
+          ]
+        }
+      }
+    },
+    {
+      "name": "complete deletion",
+      "schema": "record-view.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "viewVersion": 1,
+        "version": 2,
+        "revision": 10,
+        "visibility": "deleted",
+        "links": [],
+        "audience": {
+          "teams": [],
+          "principals": []
+        }
+      }
+    },
+    {
+      "name": "unpublished nested field",
+      "schema": "record-view.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "viewVersion": 1,
+        "version": 1,
+        "revision": 9,
+        "visibility": "workspace",
+        "object": {
+          "is": "work",
+          "title": "Send report",
+          "state": "open",
+          "assignee": {
+            "urn": "urn:admetos:sales:lead:17",
+            "secret": "omit"
+          }
+        },
+        "links": [
+          {
+            "rel": "about",
+            "urn": "urn:admetos:sales:lead:17",
+            "is": "person"
+          }
+        ]
+      }
+    },
+    {
+      "name": "missing visibility",
+      "schema": "record-view.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "viewVersion": 1,
+        "version": 1,
+        "revision": 9,
+        "object": {
+          "is": "document",
+          "title": "Intro"
+        },
+        "links": [
+          {
+            "rel": "about",
+            "urn": "urn:admetos:sales:lead:17",
+            "is": "person"
+          }
+        ]
+      }
+    },
+    {
+      "name": "omitted outgoing set",
+      "schema": "record-view.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "viewVersion": 1,
+        "version": 1,
+        "revision": 9,
+        "visibility": "restricted",
+        "object": {
+          "is": "document",
+          "title": "Intro"
+        },
+        "audience": {
+          "principals": [
+            "agt_helper0001",
+            "usr_member01"
+          ],
+          "teams": [
+            "tem_00000000000000000000000001"
+          ]
+        }
+      }
+    },
+    {
+      "name": "missing audience",
+      "schema": "record-view.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "viewVersion": 1,
+        "version": 1,
+        "revision": 9,
+        "visibility": "restricted",
+        "object": {
+          "is": "document",
+          "title": "Intro"
+        },
+        "links": [
+          {
+            "rel": "about",
+            "urn": "urn:admetos:sales:lead:17",
+            "is": "person"
+          }
+        ]
+      }
+    },
+    {
+      "name": "workspace with ignored restriction",
+      "schema": "record-view.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "viewVersion": 1,
+        "version": 1,
+        "revision": 9,
+        "visibility": "workspace",
+        "object": {
+          "is": "document",
+          "title": "Intro"
+        },
+        "links": [
+          {
+            "rel": "about",
+            "urn": "urn:admetos:sales:lead:17",
+            "is": "person"
+          }
+        ],
+        "audience": {
+          "principals": [
+            "agt_helper0001",
+            "usr_member01"
+          ],
+          "teams": [
+            "tem_00000000000000000000000001"
+          ]
+        }
+      }
+    },
+    {
+      "name": "deletion with a title",
+      "schema": "record-view.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "viewVersion": 1,
+        "version": 2,
+        "revision": 10,
+        "visibility": "deleted",
+        "links": [],
+        "audience": {
+          "teams": [],
+          "principals": []
+        },
+        "object": {
+          "is": "document",
+          "title": "Intro"
+        }
+      }
+    },
+    {
+      "name": "deletion with an outgoing link",
+      "schema": "record-view.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "viewVersion": 1,
+        "version": 2,
+        "revision": 10,
+        "visibility": "deleted",
+        "links": [
+          {
+            "rel": "about",
+            "urn": "urn:admetos:sales:lead:17",
+            "is": "person"
+          }
+        ],
+        "audience": {
+          "teams": [],
+          "principals": []
+        }
+      }
+    },
+    {
+      "name": "repeated outgoing relation",
+      "schema": "record-view.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "viewVersion": 1,
+        "version": 1,
+        "revision": 9,
+        "visibility": "workspace",
+        "object": {
+          "is": "document",
+          "title": "Intro"
+        },
+        "links": [
+          {
+            "rel": "about",
+            "urn": "urn:admetos:sales:lead:17",
+            "is": "person"
+          },
+          {
+            "rel": "about",
+            "urn": "urn:admetos:sales:lead:17",
+            "is": "person",
+            "title": "Hint"
+          }
+        ]
+      }
+    },
+    {
+      "name": "unordered audience",
+      "schema": "record-view.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "viewVersion": 1,
+        "version": 1,
+        "revision": 9,
+        "visibility": "restricted",
+        "object": {
+          "is": "document",
+          "title": "Intro"
+        },
+        "links": [
+          {
+            "rel": "about",
+            "urn": "urn:admetos:sales:lead:17",
+            "is": "person"
+          }
+        ],
+        "audience": {
+          "teams": [],
+          "principals": [
+            "usr_b",
+            "usr_a"
+          ]
+        }
+      }
+    },
+    {
+      "name": "graded claim missing outcome",
+      "schema": "record-view.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "viewVersion": 1,
+        "version": 1,
+        "revision": 9,
+        "visibility": "workspace",
+        "object": {
+          "is": "claim",
+          "state": "graded",
+          "title": "Help"
+        },
+        "links": [
+          {
+            "rel": "about",
+            "urn": "urn:admetos:sales:lead:17",
+            "is": "person"
+          }
+        ]
+      }
+    },
+    {
+      "name": "zero publication revision",
+      "schema": "record-view.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "viewVersion": 1,
+        "version": 1,
+        "revision": 0,
+        "visibility": "restricted",
+        "object": {
+          "is": "document",
+          "title": "Intro"
+        },
+        "links": [
+          {
+            "rel": "about",
+            "urn": "urn:admetos:sales:lead:17",
+            "is": "person"
+          }
+        ],
+        "audience": {
+          "principals": [
+            "agt_helper0001",
+            "usr_member01"
+          ],
+          "teams": [
+            "tem_00000000000000000000000001"
+          ]
+        }
+      }
+    },
+    {
       "name": "nonuniform layout",
       "schema": "cell-layout.v1.schema.json",
       "structural": true,

@@ -1,7 +1,7 @@
 // Use the very same emitted module that ships to consumers.
 import { readFileSync, writeFileSync } from "node:fs";
 import { z } from "zod";
-import { AppContract, AppManifest, CatalogObservation, CatalogSelection, CellLayout, EventEnvelope, FleetWindow, InstallationSnapshot, LayoutEntry, OwnerBinding, OwnerSplit, RangeBinding, RangePartition, RangeSplit, PrincipalQuery, PrincipalDecision, RecordReceipt, WorkloadWindow, WorkloadReport, PreparedOperationKey } from "../dist/index.js";
+import { AppContract, AppManifest, CatalogObservation, CatalogSelection, CellLayout, EventEnvelope, FleetWindow, InstallationSnapshot, LayoutEntry, OwnerBinding, OwnerSplit, RangeBinding, RangePartition, RangeSplit, PrincipalQuery, PrincipalDecision, RecordReceipt, RecordView, WorkloadWindow, WorkloadReport, PreparedOperationKey } from "../dist/index.js";
 
 const out = new URL("../../../schemas/", import.meta.url);
 const check = process.argv.includes("--check");
@@ -17,6 +17,7 @@ for (const [name, schema] of Object.entries({
   "workload-window.v1.schema.json": WorkloadWindow,
   "workload-report.v1.schema.json": WorkloadReport,
   "record-receipt.v1.schema.json": RecordReceipt,
+  "record-view.v1.schema.json": RecordView,
   "prepared-operation-key.v1.schema.json": PreparedOperationKey,
   "owner-binding.v1.schema.json": OwnerBinding,
   "owner-split.v1.schema.json": OwnerSplit,
@@ -27,7 +28,7 @@ for (const [name, schema] of Object.entries({
   "principal-query.v1.schema.json": PrincipalQuery,
   "principal-decision.v1.schema.json": PrincipalDecision,
 })) {
-  const text = JSON.stringify(z.toJSONSchema(schema, { io: "input", unrepresentable: "any" }), null, 2) + "\n";
+  const text = JSON.stringify(z.toJSONSchema(schema, { io: schema === RecordView ? "output" : "input", unrepresentable: "any" }), null, 2) + "\n";
   const path = new URL(name, out);
   if (!check) writeFileSync(path, text);
   else if (readFileSync(path, "utf8") !== text) {

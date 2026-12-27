@@ -1,4 +1,4 @@
-import { EventObjectData, ObjectAudience, ObjectCard, parseUrn, type EventEnvelope, type Link } from "@admetos/contracts";
+import { EventObjectData, RECORD_VIEW_SCHEMA, ObjectAudience, ObjectCard, parseUrn, type EventEnvelope, type Link } from "@admetos/contracts";
 import { READABLE_SQL, mayRead, readableArgs, type Reader } from "./audience.js";
 
 /**
@@ -17,7 +17,8 @@ import { READABLE_SQL, mayRead, readableArgs, type Reader } from "./audience.js"
  * still accepted and nothing is indexed.
  *
  * Order is the envelope's `time`, not arrival: a write lands only when its
- * event is at least as new as what the row reflects.
+ * event is at least as new as what the row reflects. A subject upgraded
+ * to a complete view stays on the owner revision protocol (0014).
  */
 
 export function isDeleteType(type: string): boolean {
@@ -26,6 +27,7 @@ export function isDeleteType(type: string): boolean {
 
 /** The graph writes for one accepted event, to run in the same batch as its insert. Empty when it indexes nothing. */
 export function graphStatements(db: D1Database, e: EventEnvelope, publisherApp: string, now: number): D1PreparedStatement[] {
+  if (e.dataschema === RECORD_VIEW_SCHEMA) return []; // Indexed by the log insert in 0014.
   const urn = e.subject;
   const owner = urn ? parseUrn(urn) : null;
   if (!urn || !owner || owner.app !== publisherApp) return [];
@@ -43,10 +45,12 @@ export function graphStatements(db: D1Database, e: EventEnvelope, publisherApp: 
            ON CONFLICT (orgid, urn) DO UPDATE SET
              is_kind = NULL, card = NULL, deleted = 1, audience = COALESCE(excluded.audience, objects.audience),
              event_id = excluded.event_id, event_time = excluded.event_time, updated_at = excluded.updated_at
-           WHERE excluded.event_time >= objects.event_time`,
+           WHERE objects.view_revision IS NULL AND excluded.event_time >= objects.event_time`,
         )
         .bind(e.orgid, urn, owner.app, named.success ? JSON.stringify(named.data) : null, e.id, time, now),
-      db.prepare("DELETE FROM links WHERE orgid = ? AND from_urn = ? AND event_time <= ?").bind(e.orgid, urn, time),
+      db.prepare(`DELETE FROM links WHERE orgid = ? AND from_urn = ? AND event_time <= ?
+                  AND NOT EXISTS (SELECT 1 FROM objects WHERE orgid = ? AND urn = ? AND view_revision IS NOT NULL)`)
+        .bind(e.orgid, urn, time, e.orgid, urn),
     ];
   }
 
@@ -64,8 +68,8 @@ export function graphStatements(db: D1Database, e: EventEnvelope, publisherApp: 
            ON CONFLICT (orgid, urn) DO UPDATE SET
              is_kind = excluded.is_kind, card = excluded.card, audience = excluded.audience, deleted = 0,
              event_id = excluded.event_id, event_time = excluded.event_time, updated_at = excluded.updated_at
-           WHERE excluded.event_time > objects.event_time
-              OR (excluded.event_time = objects.event_time AND objects.deleted = 0)`,
+           WHERE objects.view_revision IS NULL AND (excluded.event_time > objects.event_time
+              OR (excluded.event_time = objects.event_time AND objects.deleted = 0))`,
         )
         .bind(e.orgid, urn, owner.app, card.is, JSON.stringify(card), parsed.data.audience ? JSON.stringify(parsed.data.audience) : null, e.id, time, now),
     );
@@ -74,7 +78,7 @@ export function graphStatements(db: D1Database, e: EventEnvelope, publisherApp: 
     if (parsed.data.audience) {
       out.push(
         db
-          .prepare("UPDATE objects SET audience = ? WHERE orgid = ? AND urn = ? AND deleted = 1 AND audience IS NULL AND event_time > ?")
+          .prepare("UPDATE objects SET audience = ? WHERE orgid = ? AND urn = ? AND view_revision IS NULL AND deleted = 1 AND audience IS NULL AND event_time > ?")
           .bind(JSON.stringify(parsed.data.audience), e.orgid, urn, time),
       );
     }
@@ -89,7 +93,8 @@ export function graphStatements(db: D1Database, e: EventEnvelope, publisherApp: 
            SELECT ?, ?, json_extract(value, '$.rel'), json_extract(value, '$.urn'),
                   json_extract(value, '$.is'), json_extract(value, '$.title'), ?, ?
            FROM json_each(?)
-           WHERE NOT EXISTS (SELECT 1 FROM objects WHERE orgid = ? AND urn = ? AND deleted = 1 AND event_time >= ?)
+           WHERE NOT EXISTS (SELECT 1 FROM objects WHERE orgid = ? AND urn = ?
+                             AND (view_revision IS NOT NULL OR (deleted = 1 AND event_time >= ?)))
            ON CONFLICT (orgid, from_urn, rel, to_urn) DO UPDATE SET
              to_is = excluded.to_is, to_title = excluded.to_title,
              event_id = excluded.event_id, event_time = excluded.event_time

@@ -41,7 +41,17 @@ def verify(path=FIXTURES, schemas=ROOT / "schemas"):
         else:
             rejected.add(name)
     require(covered == rejected == validators.keys(), "missing accept or reject case")
-    require(len(runtime) == 46, "missing semantic controls")
+    require(len(runtime) == 49, "missing semantic controls")
+    for row in data["contracts"]:
+        if row["schema"] != "record-view.v1.schema.json" or not row["structural"]:
+            continue
+        view = row["value"]
+        edges = [(link["rel"], link["urn"]) for link in view["links"]]
+        aud = view.get("audience", {})
+        card = view.get("object", {})
+        ordered = all(xs == sorted(set(xs)) for xs in aud.values())
+        claim = card.get("is") != "claim" or (card["state"] == "graded") == ("outcome" in card)
+        require((len(edges) == len(set(edges)) and ordered and claim) == row["runtime"], row["name"])
     runpy.run_path(str(HERE / "sdk-intervals.py"))["verify"](data["contracts"])
     by_name = {row["name"]: row["value"] for row in data["contracts"]}
     window = {"protocol": "admetos.workload.window.v1", "window": by_name["joint demand interval"]}

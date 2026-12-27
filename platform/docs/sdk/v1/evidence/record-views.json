@@ -1,0 +1,16 @@
+{
+  "inputs": {
+    "audiences": 2,
+    "clockValues": 2,
+    "decisions": 3,
+    "liveRelationshipSets": 4,
+    "tombstones": 1
+  },
+  "synthetic": true,
+  "verified": {
+    "orders": 34992,
+    "prefixes": 104976,
+    "repeats": 104976
+  },
+  "viewVersion": 1
+}
