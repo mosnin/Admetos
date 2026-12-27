@@ -154,5 +154,6 @@ npm test
 npm run test:owners
 npm run test:ranges
 npm run demo:agent
+npm run demo:graph
 node "$guide/../../../scripts/sdk-local.mjs" "$work/offline-notes"
 echo "consumer smoke passed"
