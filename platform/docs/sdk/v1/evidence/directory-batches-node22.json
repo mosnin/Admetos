@@ -1,0 +1,6946 @@
+{
+  "experiment": 1,
+  "node": "v22.24.0",
+  "config": {
+    "parallel": 8,
+    "size": 32,
+    "waitMs": 2,
+    "width": 128,
+    "repetitions": 3,
+    "count": 256,
+    "orgId": "org_00000000",
+    "appId": "field-notes"
+  },
+  "measurements": [
+    {
+      "storage": "memory",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 1,
+      "envelopes": 5,
+      "sizes": {
+        "1": 5
+      },
+      "bytesOut": 1250,
+      "bytesBack": 960,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 5,
+      "elapsedMs": 13.784,
+      "callMs": {
+        "mean": 11.61,
+        "p95": 12.429,
+        "max": 12.429
+      },
+      "groupMs": {
+        "mean": 0.004,
+        "p95": 0.011,
+        "max": 0.011
+      },
+      "connectionMs": {
+        "mean": 0.012,
+        "p95": 0.058,
+        "max": 0.058
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 1,
+      "envelopes": 5,
+      "sizes": {
+        "1": 5
+      },
+      "bytesOut": 1785,
+      "bytesBack": 1115,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 5,
+      "elapsedMs": 30.768,
+      "callMs": {
+        "mean": 25.616,
+        "p95": 29.389,
+        "max": 29.389
+      },
+      "groupMs": {
+        "mean": 0.19,
+        "p95": 0.378,
+        "max": 0.378
+      },
+      "connectionMs": {
+        "mean": 0.002,
+        "p95": 0.003,
+        "max": 0.003
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 1,
+      "envelopes": 1,
+      "sizes": {
+        "5": 1
+      },
+      "bytesOut": 1361,
+      "bytesBack": 995,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 1,
+      "elapsedMs": 31.267,
+      "callMs": {
+        "mean": 28.435,
+        "p95": 31.075,
+        "max": 31.075
+      },
+      "groupMs": {
+        "mean": 1.629,
+        "p95": 2.006,
+        "max": 2.006
+      },
+      "connectionMs": {
+        "mean": 0.002,
+        "p95": 0.002,
+        "max": 0.002
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 1,
+      "envelopes": 5,
+      "sizes": {
+        "1": 5
+      },
+      "bytesOut": 1250,
+      "bytesBack": 960,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 5,
+      "elapsedMs": 27.274,
+      "callMs": {
+        "mean": 24.656,
+        "p95": 25.742,
+        "max": 25.742
+      },
+      "groupMs": {
+        "mean": 0.007,
+        "p95": 0.027,
+        "max": 0.027
+      },
+      "connectionMs": {
+        "mean": 0.001,
+        "p95": 0.002,
+        "max": 0.002
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 1,
+      "envelopes": 5,
+      "sizes": {
+        "1": 5
+      },
+      "bytesOut": 1785,
+      "bytesBack": 1115,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 5,
+      "elapsedMs": 31.57,
+      "callMs": {
+        "mean": 27.906,
+        "p95": 30.22,
+        "max": 30.22
+      },
+      "groupMs": {
+        "mean": 0.293,
+        "p95": 0.598,
+        "max": 0.598
+      },
+      "connectionMs": {
+        "mean": 0.001,
+        "p95": 0.002,
+        "max": 0.002
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 1,
+      "envelopes": 1,
+      "sizes": {
+        "5": 1
+      },
+      "bytesOut": 1361,
+      "bytesBack": 995,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 1,
+      "elapsedMs": 51.763,
+      "callMs": {
+        "mean": 50.445,
+        "p95": 51.712,
+        "max": 51.712
+      },
+      "groupMs": {
+        "mean": 5.031,
+        "p95": 5.424,
+        "max": 5.424
+      },
+      "connectionMs": {
+        "mean": 0.002,
+        "p95": 0.002,
+        "max": 0.002
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 946.048,
+      "callMs": {
+        "mean": 345.096,
+        "p95": 524.302,
+        "max": 549.494
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.002,
+        "max": 0.032
+      },
+      "connectionMs": {
+        "mean": 129.107,
+        "p95": 309.407,
+        "max": 321.516
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 91392,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 1015.571,
+      "callMs": {
+        "mean": 363.615,
+        "p95": 500.477,
+        "max": 514.45
+      },
+      "groupMs": {
+        "mean": 0.083,
+        "p95": 0.191,
+        "max": 3.898
+      },
+      "connectionMs": {
+        "mean": 138.47,
+        "p95": 311.582,
+        "max": 320.566
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 8,
+      "envelopes": 9,
+      "sizes": {
+        "3": 1,
+        "29": 1,
+        "32": 7
+      },
+      "bytesOut": 65210,
+      "bytesBack": 57950,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 5,
+      "elapsedMs": 1006.561,
+      "callMs": {
+        "mean": 454.6,
+        "p95": 568.658,
+        "max": 580.264
+      },
+      "groupMs": {
+        "mean": 5.751,
+        "p95": 18.958,
+        "max": 19.787
+      },
+      "connectionMs": {
+        "mean": 0.002,
+        "p95": 0.003,
+        "max": 0.003
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 702.214,
+      "callMs": {
+        "mean": 248.12,
+        "p95": 323.043,
+        "max": 333.445
+      },
+      "groupMs": {
+        "mean": 0.002,
+        "p95": 0.001,
+        "max": 0.202
+      },
+      "connectionMs": {
+        "mean": 90.7,
+        "p95": 183.985,
+        "max": 194.047
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 91392,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 728.526,
+      "callMs": {
+        "mean": 259.888,
+        "p95": 341.642,
+        "max": 369.296
+      },
+      "groupMs": {
+        "mean": 0.036,
+        "p95": 0.077,
+        "max": 0.512
+      },
+      "connectionMs": {
+        "mean": 108.673,
+        "p95": 197.979,
+        "max": 216.316
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 8,
+      "envelopes": 9,
+      "sizes": {
+        "8": 1,
+        "24": 1,
+        "32": 7
+      },
+      "bytesOut": 65210,
+      "bytesBack": 57950,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 5,
+      "elapsedMs": 789.856,
+      "callMs": {
+        "mean": 299.729,
+        "p95": 355.052,
+        "max": 404.522
+      },
+      "groupMs": {
+        "mean": 1.277,
+        "p95": 2.491,
+        "max": 11.168
+      },
+      "connectionMs": {
+        "mean": 0.002,
+        "p95": 0.002,
+        "max": 0.002
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 110,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 543.282,
+      "callMs": {
+        "mean": 198.56,
+        "p95": 233.828,
+        "max": 243.695
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.002,
+        "max": 0.026
+      },
+      "connectionMs": {
+        "mean": 61.979,
+        "p95": 113.437,
+        "max": 121.62
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 110,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 92928,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 624.336,
+      "callMs": {
+        "mean": 230.79,
+        "p95": 293.102,
+        "max": 302.808
+      },
+      "groupMs": {
+        "mean": 0.034,
+        "p95": 0.1,
+        "max": 0.544
+      },
+      "connectionMs": {
+        "mean": 80.217,
+        "p95": 153.502,
+        "max": 164.497
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 110,
+      "envelopes": 134,
+      "sizes": {
+        "1": 57,
+        "2": 43,
+        "3": 25,
+        "4": 7,
+        "5": 2
+      },
+      "bytesOut": 79264,
+      "bytesBack": 61700,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 951.389,
+      "callMs": {
+        "mean": 373.39,
+        "p95": 531.072,
+        "max": 538.407
+      },
+      "groupMs": {
+        "mean": 5.706,
+        "p95": 9.762,
+        "max": 12.786
+      },
+      "connectionMs": {
+        "mean": 90.796,
+        "p95": 242.331,
+        "max": 259.399
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 110,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 577.109,
+      "callMs": {
+        "mean": 201.735,
+        "p95": 261.885,
+        "max": 268.408
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.043
+      },
+      "connectionMs": {
+        "mean": 71.933,
+        "p95": 141.138,
+        "max": 149.859
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 110,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 92928,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 607.11,
+      "callMs": {
+        "mean": 215.868,
+        "p95": 296.278,
+        "max": 319.216
+      },
+      "groupMs": {
+        "mean": 0.027,
+        "p95": 0.056,
+        "max": 0.363
+      },
+      "connectionMs": {
+        "mean": 77.644,
+        "p95": 146.956,
+        "max": 153.223
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 110,
+      "envelopes": 141,
+      "sizes": {
+        "1": 66,
+        "2": 44,
+        "3": 24,
+        "4": 6,
+        "6": 1
+      },
+      "bytesOut": 80048,
+      "bytesBack": 61910,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 897.478,
+      "callMs": {
+        "mean": 358.278,
+        "p95": 535.586,
+        "max": 569.817
+      },
+      "groupMs": {
+        "mean": 3.143,
+        "p95": 6.284,
+        "max": 7.999
+      },
+      "connectionMs": {
+        "mean": 75.665,
+        "p95": 136.134,
+        "max": 143.914
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 251,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 860.913,
+      "callMs": {
+        "mean": 278.368,
+        "p95": 428.884,
+        "max": 474.415
+      },
+      "groupMs": {
+        "mean": 0,
+        "p95": 0.001,
+        "max": 0.015
+      },
+      "connectionMs": {
+        "mean": 85.232,
+        "p95": 199.911,
+        "max": 245.168
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 251,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 94464,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 461.797,
+      "callMs": {
+        "mean": 167.366,
+        "p95": 227.822,
+        "max": 244.186
+      },
+      "groupMs": {
+        "mean": 0.032,
+        "p95": 0.09,
+        "max": 1.467
+      },
+      "connectionMs": {
+        "mean": 60.26,
+        "p95": 115.944,
+        "max": 130.405
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 251,
+      "envelopes": 252,
+      "sizes": {
+        "1": 248,
+        "2": 4
+      },
+      "bytesOut": 93992,
+      "bytesBack": 65240,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 685.228,
+      "callMs": {
+        "mean": 271.492,
+        "p95": 395.94,
+        "max": 401.184
+      },
+      "groupMs": {
+        "mean": 4.727,
+        "p95": 6.246,
+        "max": 6.556
+      },
+      "connectionMs": {
+        "mean": 60.221,
+        "p95": 118.801,
+        "max": 135.059
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 251,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 549.741,
+      "callMs": {
+        "mean": 184.754,
+        "p95": 258.412,
+        "max": 267.582
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.002,
+        "max": 0.113
+      },
+      "connectionMs": {
+        "mean": 91.201,
+        "p95": 173.982,
+        "max": 188.357
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 251,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 94464,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 659.007,
+      "callMs": {
+        "mean": 218.031,
+        "p95": 350.941,
+        "max": 365.174
+      },
+      "groupMs": {
+        "mean": 0.032,
+        "p95": 0.072,
+        "max": 0.595
+      },
+      "connectionMs": {
+        "mean": 109.803,
+        "p95": 250.963,
+        "max": 264.83
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 251,
+      "envelopes": 252,
+      "sizes": {
+        "1": 248,
+        "2": 4
+      },
+      "bytesOut": 93992,
+      "bytesBack": 65240,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 618.609,
+      "callMs": {
+        "mean": 212.898,
+        "p95": 299.542,
+        "max": 311.223
+      },
+      "groupMs": {
+        "mean": 11.287,
+        "p95": 16.081,
+        "max": 20.109
+      },
+      "connectionMs": {
+        "mean": 89.554,
+        "p95": 173.741,
+        "max": 184.122
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 56832,
+      "bytesBack": 61184,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 8,
+      "elapsedMs": 456.322,
+      "callMs": {
+        "mean": 174.629,
+        "p95": 213.881,
+        "max": 220.326
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.065
+      },
+      "connectionMs": {
+        "mean": 37.472,
+        "p95": 73.516,
+        "max": 80.088
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 87296,
+      "bytesBack": 69120,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 8,
+      "elapsedMs": 562.027,
+      "callMs": {
+        "mean": 211.134,
+        "p95": 261.671,
+        "max": 279.329
+      },
+      "groupMs": {
+        "mean": 0.057,
+        "p95": 0.118,
+        "max": 6.118
+      },
+      "connectionMs": {
+        "mean": 75.621,
+        "p95": 127.998,
+        "max": 129.65
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 8,
+      "envelopes": 9,
+      "sizes": {
+        "7": 1,
+        "25": 1,
+        "32": 7
+      },
+      "bytesOut": 58150,
+      "bytesBack": 61710,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 5,
+      "elapsedMs": 449.626,
+      "callMs": {
+        "mean": 184.86,
+        "p95": 240.469,
+        "max": 255.948
+      },
+      "groupMs": {
+        "mean": 2.697,
+        "p95": 16.459,
+        "max": 17.317
+      },
+      "connectionMs": {
+        "mean": 0.002,
+        "p95": 0.003,
+        "max": 0.003
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 56832,
+      "bytesBack": 61184,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 8,
+      "elapsedMs": 624.734,
+      "callMs": {
+        "mean": 202.196,
+        "p95": 298.065,
+        "max": 319.665
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.009
+      },
+      "connectionMs": {
+        "mean": 80.749,
+        "p95": 187.87,
+        "max": 217.115
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 87296,
+      "bytesBack": 69120,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 8,
+      "elapsedMs": 751.159,
+      "callMs": {
+        "mean": 278.042,
+        "p95": 386.857,
+        "max": 400.862
+      },
+      "groupMs": {
+        "mean": 0.046,
+        "p95": 0.117,
+        "max": 2.751
+      },
+      "connectionMs": {
+        "mean": 80.398,
+        "p95": 158.815,
+        "max": 172.463
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 8,
+      "envelopes": 8,
+      "sizes": {
+        "32": 8
+      },
+      "bytesOut": 58032,
+      "bytesBack": 61680,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 4,
+      "elapsedMs": 403.64,
+      "callMs": {
+        "mean": 173.107,
+        "p95": 198.355,
+        "max": 202.812
+      },
+      "groupMs": {
+        "mean": 1.11,
+        "p95": 3.183,
+        "max": 3.6
+      },
+      "connectionMs": {
+        "mean": 0.002,
+        "p95": 0.002,
+        "max": 0.002
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 1,
+      "envelopes": 5,
+      "sizes": {
+        "1": 5
+      },
+      "bytesOut": 1785,
+      "bytesBack": 1115,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 5,
+      "elapsedMs": 16.338,
+      "callMs": {
+        "mean": 14.917,
+        "p95": 15.762,
+        "max": 15.762
+      },
+      "groupMs": {
+        "mean": 0.083,
+        "p95": 0.163,
+        "max": 0.163
+      },
+      "connectionMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.001
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 1,
+      "envelopes": 1,
+      "sizes": {
+        "5": 1
+      },
+      "bytesOut": 1361,
+      "bytesBack": 995,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 1,
+      "elapsedMs": 28.37,
+      "callMs": {
+        "mean": 27.76,
+        "p95": 28.326,
+        "max": 28.326
+      },
+      "groupMs": {
+        "mean": 1.996,
+        "p95": 2.295,
+        "max": 2.295
+      },
+      "connectionMs": {
+        "mean": 0.002,
+        "p95": 0.002,
+        "max": 0.002
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 1,
+      "envelopes": 5,
+      "sizes": {
+        "1": 5
+      },
+      "bytesOut": 1250,
+      "bytesBack": 960,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 5,
+      "elapsedMs": 4.97,
+      "callMs": {
+        "mean": 4.268,
+        "p95": 4.541,
+        "max": 4.541
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.002,
+        "max": 0.002
+      },
+      "connectionMs": {
+        "mean": 0,
+        "p95": 0.001,
+        "max": 0.001
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 1,
+      "envelopes": 5,
+      "sizes": {
+        "1": 5
+      },
+      "bytesOut": 1785,
+      "bytesBack": 1115,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 5,
+      "elapsedMs": 16.628,
+      "callMs": {
+        "mean": 15.518,
+        "p95": 16.1,
+        "max": 16.1
+      },
+      "groupMs": {
+        "mean": 0.046,
+        "p95": 0.095,
+        "max": 0.095
+      },
+      "connectionMs": {
+        "mean": 0,
+        "p95": 0.001,
+        "max": 0.001
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 1,
+      "envelopes": 1,
+      "sizes": {
+        "5": 1
+      },
+      "bytesOut": 1361,
+      "bytesBack": 995,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 1,
+      "elapsedMs": 16.926,
+      "callMs": {
+        "mean": 16.606,
+        "p95": 16.899,
+        "max": 16.899
+      },
+      "groupMs": {
+        "mean": 1.315,
+        "p95": 1.432,
+        "max": 1.432
+      },
+      "connectionMs": {
+        "mean": 0.002,
+        "p95": 0.002,
+        "max": 0.002
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 1,
+      "envelopes": 5,
+      "sizes": {
+        "1": 5
+      },
+      "bytesOut": 1250,
+      "bytesBack": 960,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 5,
+      "elapsedMs": 15.505,
+      "callMs": {
+        "mean": 14.77,
+        "p95": 15.105,
+        "max": 15.105
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.002,
+        "max": 0.002
+      },
+      "connectionMs": {
+        "mean": 0,
+        "p95": 0.002,
+        "max": 0.002
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 91392,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 724.566,
+      "callMs": {
+        "mean": 234.847,
+        "p95": 400.419,
+        "max": 413.44
+      },
+      "groupMs": {
+        "mean": 0.09,
+        "p95": 0.125,
+        "max": 5.46
+      },
+      "connectionMs": {
+        "mean": 98.238,
+        "p95": 237.695,
+        "max": 259.235
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 8,
+      "envelopes": 9,
+      "sizes": {
+        "3": 1,
+        "29": 1,
+        "32": 7
+      },
+      "bytesOut": 65210,
+      "bytesBack": 57950,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 5,
+      "elapsedMs": 498.537,
+      "callMs": {
+        "mean": 214.845,
+        "p95": 239.745,
+        "max": 256.034
+      },
+      "groupMs": {
+        "mean": 3.96,
+        "p95": 27.062,
+        "max": 27.629
+      },
+      "connectionMs": {
+        "mean": 0.04,
+        "p95": 0.345,
+        "max": 0.345
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 416.394,
+      "callMs": {
+        "mean": 156.45,
+        "p95": 193.003,
+        "max": 200.592
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.019
+      },
+      "connectionMs": {
+        "mean": 50.625,
+        "p95": 95.619,
+        "max": 104.237
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 91392,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 586.685,
+      "callMs": {
+        "mean": 199.507,
+        "p95": 271.48,
+        "max": 289.059
+      },
+      "groupMs": {
+        "mean": 0.023,
+        "p95": 0.065,
+        "max": 0.24
+      },
+      "connectionMs": {
+        "mean": 83.613,
+        "p95": 159.19,
+        "max": 177.278
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 8,
+      "envelopes": 8,
+      "sizes": {
+        "32": 8
+      },
+      "bytesOut": 65104,
+      "bytesBack": 57920,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 4,
+      "elapsedMs": 348.704,
+      "callMs": {
+        "mean": 152.018,
+        "p95": 162.724,
+        "max": 164.927
+      },
+      "groupMs": {
+        "mean": 0.809,
+        "p95": 2.152,
+        "max": 2.748
+      },
+      "connectionMs": {
+        "mean": 0.002,
+        "p95": 0.004,
+        "max": 0.004
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 535.447,
+      "callMs": {
+        "mean": 190.084,
+        "p95": 248.871,
+        "max": 255.439
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.016
+      },
+      "connectionMs": {
+        "mean": 65.181,
+        "p95": 123.764,
+        "max": 132.703
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 110,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 92928,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 727.134,
+      "callMs": {
+        "mean": 257.709,
+        "p95": 473.612,
+        "max": 479.28
+      },
+      "groupMs": {
+        "mean": 0.024,
+        "p95": 0.058,
+        "max": 0.183
+      },
+      "connectionMs": {
+        "mean": 103.586,
+        "p95": 272.833,
+        "max": 312.854
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 110,
+      "envelopes": 117,
+      "sizes": {
+        "1": 39,
+        "2": 38,
+        "3": 24,
+        "4": 12,
+        "5": 3,
+        "6": 1
+      },
+      "bytesOut": 77360,
+      "bytesBack": 61190,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 555.125,
+      "callMs": {
+        "mean": 202.294,
+        "p95": 299.224,
+        "max": 302.13
+      },
+      "groupMs": {
+        "mean": 5.516,
+        "p95": 8.218,
+        "max": 8.633
+      },
+      "connectionMs": {
+        "mean": 66.925,
+        "p95": 175.828,
+        "max": 176.924
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 110,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 370.566,
+      "callMs": {
+        "mean": 138.004,
+        "p95": 177.363,
+        "max": 184.971
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.066
+      },
+      "connectionMs": {
+        "mean": 37.59,
+        "p95": 76.095,
+        "max": 82.005
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 110,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 92928,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 520.509,
+      "callMs": {
+        "mean": 174.29,
+        "p95": 239.158,
+        "max": 269.506
+      },
+      "groupMs": {
+        "mean": 0.03,
+        "p95": 0.078,
+        "max": 0.335
+      },
+      "connectionMs": {
+        "mean": 86.517,
+        "p95": 152.46,
+        "max": 170.144
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 110,
+      "envelopes": 129,
+      "sizes": {
+        "1": 51,
+        "2": 43,
+        "3": 25,
+        "4": 7,
+        "5": 2,
+        "6": 1
+      },
+      "bytesOut": 78704,
+      "bytesBack": 61550,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 426.852,
+      "callMs": {
+        "mean": 159.839,
+        "p95": 206.576,
+        "max": 215.878
+      },
+      "groupMs": {
+        "mean": 2.818,
+        "p95": 4.69,
+        "max": 4.889
+      },
+      "connectionMs": {
+        "mean": 54.112,
+        "p95": 95.201,
+        "max": 102.244
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 110,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 498.152,
+      "callMs": {
+        "mean": 166.56,
+        "p95": 238.486,
+        "max": 253.709
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.205
+      },
+      "connectionMs": {
+        "mean": 79.51,
+        "p95": 156.338,
+        "max": 168.409
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 251,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 94464,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 465.05,
+      "callMs": {
+        "mean": 164.081,
+        "p95": 218.279,
+        "max": 228.52
+      },
+      "groupMs": {
+        "mean": 0.03,
+        "p95": 0.077,
+        "max": 0.586
+      },
+      "connectionMs": {
+        "mean": 63.401,
+        "p95": 118.131,
+        "max": 127.458
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 251,
+      "envelopes": 252,
+      "sizes": {
+        "1": 248,
+        "2": 4
+      },
+      "bytesOut": 93992,
+      "bytesBack": 65240,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 453.816,
+      "callMs": {
+        "mean": 167.143,
+        "p95": 238.395,
+        "max": 260.766
+      },
+      "groupMs": {
+        "mean": 4.75,
+        "p95": 6.887,
+        "max": 7.417
+      },
+      "connectionMs": {
+        "mean": 46.92,
+        "p95": 94.67,
+        "max": 107.448
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 251,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 422.469,
+      "callMs": {
+        "mean": 151.581,
+        "p95": 174.083,
+        "max": 189.213
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.05
+      },
+      "connectionMs": {
+        "mean": 41.084,
+        "p95": 82.855,
+        "max": 90.524
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 251,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 94464,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 513.847,
+      "callMs": {
+        "mean": 177.116,
+        "p95": 252.221,
+        "max": 275.443
+      },
+      "groupMs": {
+        "mean": 0.047,
+        "p95": 0.079,
+        "max": 5.576
+      },
+      "connectionMs": {
+        "mean": 81.681,
+        "p95": 141.189,
+        "max": 158.248
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 251,
+      "envelopes": 253,
+      "sizes": {
+        "1": 250,
+        "2": 3
+      },
+      "bytesOut": 94110,
+      "bytesBack": 65270,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 695.275,
+      "callMs": {
+        "mean": 237.686,
+        "p95": 390.748,
+        "max": 414.61
+      },
+      "groupMs": {
+        "mean": 5.907,
+        "p95": 11.979,
+        "max": 13.028
+      },
+      "connectionMs": {
+        "mean": 101.179,
+        "p95": 235.436,
+        "max": 258.09
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 251,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 856.029,
+      "callMs": {
+        "mean": 342.612,
+        "p95": 580.987,
+        "max": 592.107
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.002,
+        "max": 0.047
+      },
+      "connectionMs": {
+        "mean": 126.532,
+        "p95": 238.811,
+        "max": 252.095
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 87296,
+      "bytesBack": 69120,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 8,
+      "elapsedMs": 580.043,
+      "callMs": {
+        "mean": 205.728,
+        "p95": 277.62,
+        "max": 280.095
+      },
+      "groupMs": {
+        "mean": 0.029,
+        "p95": 0.139,
+        "max": 0.261
+      },
+      "connectionMs": {
+        "mean": 70.41,
+        "p95": 154.921,
+        "max": 173.694
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 8,
+      "envelopes": 9,
+      "sizes": {
+        "6": 1,
+        "26": 1,
+        "32": 7
+      },
+      "bytesOut": 58150,
+      "bytesBack": 61710,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 5,
+      "elapsedMs": 412.208,
+      "callMs": {
+        "mean": 192.272,
+        "p95": 196.861,
+        "max": 204.526
+      },
+      "groupMs": {
+        "mean": 1.336,
+        "p95": 2.259,
+        "max": 24.138
+      },
+      "connectionMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.001
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 56832,
+      "bytesBack": 61184,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 8,
+      "elapsedMs": 384.89,
+      "callMs": {
+        "mean": 143.976,
+        "p95": 183.263,
+        "max": 187.994
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.094
+      },
+      "connectionMs": {
+        "mean": 38.714,
+        "p95": 85.669,
+        "max": 93.616
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 87296,
+      "bytesBack": 69120,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 8,
+      "elapsedMs": 660.953,
+      "callMs": {
+        "mean": 240.18,
+        "p95": 374.645,
+        "max": 391.861
+      },
+      "groupMs": {
+        "mean": 0.039,
+        "p95": 0.128,
+        "max": 0.842
+      },
+      "connectionMs": {
+        "mean": 89.569,
+        "p95": 185.286,
+        "max": 196.83
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 8,
+      "envelopes": 10,
+      "sizes": {
+        "1": 1,
+        "14": 1,
+        "18": 1,
+        "31": 1,
+        "32": 6
+      },
+      "bytesOut": 58268,
+      "bytesBack": 61740,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 5,
+      "elapsedMs": 430.076,
+      "callMs": {
+        "mean": 171.887,
+        "p95": 235.701,
+        "max": 239.436
+      },
+      "groupMs": {
+        "mean": 2.023,
+        "p95": 10.141,
+        "max": 10.539
+      },
+      "connectionMs": {
+        "mean": 0.001,
+        "p95": 0.002,
+        "max": 0.002
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 56832,
+      "bytesBack": 61184,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 8,
+      "elapsedMs": 783.704,
+      "callMs": {
+        "mean": 307.027,
+        "p95": 424.499,
+        "max": 446.007
+      },
+      "groupMs": {
+        "mean": 0.004,
+        "p95": 0.002,
+        "max": 0.91
+      },
+      "connectionMs": {
+        "mean": 74.738,
+        "p95": 136.258,
+        "max": 144.888
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 1,
+      "envelopes": 1,
+      "sizes": {
+        "5": 1
+      },
+      "bytesOut": 1361,
+      "bytesBack": 995,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 1,
+      "elapsedMs": 17.236,
+      "callMs": {
+        "mean": 16.765,
+        "p95": 17.193,
+        "max": 17.193
+      },
+      "groupMs": {
+        "mean": 2.256,
+        "p95": 2.384,
+        "max": 2.384
+      },
+      "connectionMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.001
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 1,
+      "envelopes": 5,
+      "sizes": {
+        "1": 5
+      },
+      "bytesOut": 1250,
+      "bytesBack": 960,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 5,
+      "elapsedMs": 23.582,
+      "callMs": {
+        "mean": 22.473,
+        "p95": 22.838,
+        "max": 22.838
+      },
+      "groupMs": {
+        "mean": 0.002,
+        "p95": 0.004,
+        "max": 0.004
+      },
+      "connectionMs": {
+        "mean": 0,
+        "p95": 0,
+        "max": 0
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 1,
+      "envelopes": 5,
+      "sizes": {
+        "1": 5
+      },
+      "bytesOut": 1785,
+      "bytesBack": 1115,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 5,
+      "elapsedMs": 10.984,
+      "callMs": {
+        "mean": 9.739,
+        "p95": 10.519,
+        "max": 10.519
+      },
+      "groupMs": {
+        "mean": 0.136,
+        "p95": 0.514,
+        "max": 0.514
+      },
+      "connectionMs": {
+        "mean": 0,
+        "p95": 0,
+        "max": 0
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 1,
+      "envelopes": 1,
+      "sizes": {
+        "5": 1
+      },
+      "bytesOut": 1361,
+      "bytesBack": 995,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 1,
+      "elapsedMs": 21.437,
+      "callMs": {
+        "mean": 21.134,
+        "p95": 21.39,
+        "max": 21.39
+      },
+      "groupMs": {
+        "mean": 2.295,
+        "p95": 2.579,
+        "max": 2.579
+      },
+      "connectionMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.001
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 1,
+      "envelopes": 5,
+      "sizes": {
+        "1": 5
+      },
+      "bytesOut": 1250,
+      "bytesBack": 960,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 5,
+      "elapsedMs": 15.932,
+      "callMs": {
+        "mean": 14.88,
+        "p95": 15.288,
+        "max": 15.288
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.003,
+        "max": 0.003
+      },
+      "connectionMs": {
+        "mean": 0,
+        "p95": 0,
+        "max": 0
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 1,
+      "envelopes": 5,
+      "sizes": {
+        "1": 5
+      },
+      "bytesOut": 1785,
+      "bytesBack": 1115,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 5,
+      "elapsedMs": 16.817,
+      "callMs": {
+        "mean": 15.469,
+        "p95": 16.262,
+        "max": 16.262
+      },
+      "groupMs": {
+        "mean": 0.029,
+        "p95": 0.057,
+        "max": 0.057
+      },
+      "connectionMs": {
+        "mean": 0,
+        "p95": 0,
+        "max": 0
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 8,
+      "envelopes": 8,
+      "sizes": {
+        "32": 8
+      },
+      "bytesOut": 65104,
+      "bytesBack": 57920,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 4,
+      "elapsedMs": 537.642,
+      "callMs": {
+        "mean": 231.993,
+        "p95": 282.699,
+        "max": 286.723
+      },
+      "groupMs": {
+        "mean": 0.904,
+        "p95": 2.811,
+        "max": 5.687
+      },
+      "connectionMs": {
+        "mean": 0,
+        "p95": 0.001,
+        "max": 0.001
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 700.331,
+      "callMs": {
+        "mean": 259.571,
+        "p95": 329.03,
+        "max": 359.782
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.011
+      },
+      "connectionMs": {
+        "mean": 83.659,
+        "p95": 174.008,
+        "max": 182.544
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 91392,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 625.807,
+      "callMs": {
+        "mean": 228.042,
+        "p95": 334.716,
+        "max": 351.026
+      },
+      "groupMs": {
+        "mean": 0.03,
+        "p95": 0.076,
+        "max": 0.815
+      },
+      "connectionMs": {
+        "mean": 98.935,
+        "p95": 192.912,
+        "max": 203.496
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 8,
+      "envelopes": 8,
+      "sizes": {
+        "32": 8
+      },
+      "bytesOut": 65104,
+      "bytesBack": 57920,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 4,
+      "elapsedMs": 510.616,
+      "callMs": {
+        "mean": 219.894,
+        "p95": 304.197,
+        "max": 310.348
+      },
+      "groupMs": {
+        "mean": 1.147,
+        "p95": 3.054,
+        "max": 10.579
+      },
+      "connectionMs": {
+        "mean": 0,
+        "p95": 0.001,
+        "max": 0.001
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 757.546,
+      "callMs": {
+        "mean": 275.924,
+        "p95": 345.075,
+        "max": 372.748
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.003,
+        "max": 0.069
+      },
+      "connectionMs": {
+        "mean": 83.451,
+        "p95": 143.607,
+        "max": 153.931
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 91392,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 836.008,
+      "callMs": {
+        "mean": 299.076,
+        "p95": 391.419,
+        "max": 417.374
+      },
+      "groupMs": {
+        "mean": 0.029,
+        "p95": 0.074,
+        "max": 0.892
+      },
+      "connectionMs": {
+        "mean": 118.706,
+        "p95": 210.93,
+        "max": 242.506
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 110,
+      "envelopes": 127,
+      "sizes": {
+        "1": 47,
+        "2": 44,
+        "3": 25,
+        "4": 9,
+        "5": 2
+      },
+      "bytesOut": 78480,
+      "bytesBack": 61490,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 785.89,
+      "callMs": {
+        "mean": 283.7,
+        "p95": 383.457,
+        "max": 398.595
+      },
+      "groupMs": {
+        "mean": 11.175,
+        "p95": 18.883,
+        "max": 19.799
+      },
+      "connectionMs": {
+        "mean": 85.15,
+        "p95": 186.348,
+        "max": 201.163
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 110,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 1050.688,
+      "callMs": {
+        "mean": 431.111,
+        "p95": 593.15,
+        "max": 613.896
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.002,
+        "max": 0.04
+      },
+      "connectionMs": {
+        "mean": 100.341,
+        "p95": 171.98,
+        "max": 179.577
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 110,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 92928,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 916.224,
+      "callMs": {
+        "mean": 322.734,
+        "p95": 433.58,
+        "max": 455.403
+      },
+      "groupMs": {
+        "mean": 0.125,
+        "p95": 0.21,
+        "max": 9.593
+      },
+      "connectionMs": {
+        "mean": 138.099,
+        "p95": 244.883,
+        "max": 253.629
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 110,
+      "envelopes": 121,
+      "sizes": {
+        "1": 44,
+        "2": 40,
+        "3": 22,
+        "4": 10,
+        "5": 4,
+        "6": 1
+      },
+      "bytesOut": 77808,
+      "bytesBack": 61310,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 554.007,
+      "callMs": {
+        "mean": 213.723,
+        "p95": 319.571,
+        "max": 329.879
+      },
+      "groupMs": {
+        "mean": 3.928,
+        "p95": 7.068,
+        "max": 7.557
+      },
+      "connectionMs": {
+        "mean": 57.928,
+        "p95": 109.177,
+        "max": 115.593
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 110,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 848.384,
+      "callMs": {
+        "mean": 263.465,
+        "p95": 480.715,
+        "max": 506.127
+      },
+      "groupMs": {
+        "mean": 0.003,
+        "p95": 0.001,
+        "max": 0.552
+      },
+      "connectionMs": {
+        "mean": 144.828,
+        "p95": 378.591,
+        "max": 390.917
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 110,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 92928,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 1001.517,
+      "callMs": {
+        "mean": 369.112,
+        "p95": 569.46,
+        "max": 587.898
+      },
+      "groupMs": {
+        "mean": 0.142,
+        "p95": 0.125,
+        "max": 10.231
+      },
+      "connectionMs": {
+        "mean": 137.37,
+        "p95": 235.07,
+        "max": 241.525
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 251,
+      "envelopes": 251,
+      "sizes": {
+        "1": 246,
+        "2": 5
+      },
+      "bytesOut": 93874,
+      "bytesBack": 65210,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 871.482,
+      "callMs": {
+        "mean": 306.832,
+        "p95": 466.709,
+        "max": 504.604
+      },
+      "groupMs": {
+        "mean": 15.347,
+        "p95": 19.773,
+        "max": 20.303
+      },
+      "connectionMs": {
+        "mean": 112.22,
+        "p95": 213.333,
+        "max": 228.544
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 251,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 438.066,
+      "callMs": {
+        "mean": 163.309,
+        "p95": 220.903,
+        "max": 227.414
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.048
+      },
+      "connectionMs": {
+        "mean": 41.002,
+        "p95": 81.015,
+        "max": 98.668
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 251,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 94464,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 571.198,
+      "callMs": {
+        "mean": 199.709,
+        "p95": 291.279,
+        "max": 306.714
+      },
+      "groupMs": {
+        "mean": 0.034,
+        "p95": 0.067,
+        "max": 3.364
+      },
+      "connectionMs": {
+        "mean": 78.187,
+        "p95": 182.679,
+        "max": 201.196
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 251,
+      "envelopes": 251,
+      "sizes": {
+        "1": 246,
+        "2": 5
+      },
+      "bytesOut": 93874,
+      "bytesBack": 65210,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 752.073,
+      "callMs": {
+        "mean": 230.108,
+        "p95": 392.234,
+        "max": 416.186
+      },
+      "groupMs": {
+        "mean": 4.248,
+        "p95": 6.772,
+        "max": 7.051
+      },
+      "connectionMs": {
+        "mean": 102.802,
+        "p95": 271.477,
+        "max": 287.187
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 251,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 507.624,
+      "callMs": {
+        "mean": 169.783,
+        "p95": 233.101,
+        "max": 257.274
+      },
+      "groupMs": {
+        "mean": 0.002,
+        "p95": 0.001,
+        "max": 0.159
+      },
+      "connectionMs": {
+        "mean": 73.079,
+        "p95": 136.507,
+        "max": 144.221
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 251,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 94464,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 506.183,
+      "callMs": {
+        "mean": 168.728,
+        "p95": 239.03,
+        "max": 258.143
+      },
+      "groupMs": {
+        "mean": 0.02,
+        "p95": 0.064,
+        "max": 0.187
+      },
+      "connectionMs": {
+        "mean": 74.918,
+        "p95": 145.567,
+        "max": 154.751
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 8,
+      "envelopes": 9,
+      "sizes": {
+        "4": 1,
+        "28": 1,
+        "32": 7
+      },
+      "bytesOut": 58150,
+      "bytesBack": 61710,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 5,
+      "elapsedMs": 431.594,
+      "callMs": {
+        "mean": 197.467,
+        "p95": 253.563,
+        "max": 254.63
+      },
+      "groupMs": {
+        "mean": 1.009,
+        "p95": 1.904,
+        "max": 17.512
+      },
+      "connectionMs": {
+        "mean": 0,
+        "p95": 0.001,
+        "max": 0.001
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 56832,
+      "bytesBack": 61184,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 8,
+      "elapsedMs": 382.139,
+      "callMs": {
+        "mean": 141.499,
+        "p95": 183.544,
+        "max": 199.516
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.014
+      },
+      "connectionMs": {
+        "mean": 42.874,
+        "p95": 80.636,
+        "max": 88.102
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 87296,
+      "bytesBack": 69120,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 8,
+      "elapsedMs": 440.675,
+      "callMs": {
+        "mean": 158.093,
+        "p95": 207.579,
+        "max": 221.864
+      },
+      "groupMs": {
+        "mean": 0.024,
+        "p95": 0.067,
+        "max": 0.301
+      },
+      "connectionMs": {
+        "mean": 56.113,
+        "p95": 105.987,
+        "max": 109.624
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 8,
+      "envelopes": 8,
+      "sizes": {
+        "32": 8
+      },
+      "bytesOut": 58032,
+      "bytesBack": 61680,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 4,
+      "elapsedMs": 371.381,
+      "callMs": {
+        "mean": 166.069,
+        "p95": 187.024,
+        "max": 191.851
+      },
+      "groupMs": {
+        "mean": 0.871,
+        "p95": 2.925,
+        "max": 3.301
+      },
+      "connectionMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.001
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 56832,
+      "bytesBack": 61184,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 8,
+      "elapsedMs": 489.638,
+      "callMs": {
+        "mean": 165.725,
+        "p95": 234.615,
+        "max": 252.785
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.022
+      },
+      "connectionMs": {
+        "mean": 69.869,
+        "p95": 132.774,
+        "max": 147.943
+      }
+    },
+    {
+      "storage": "memory",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 87296,
+      "bytesBack": 69120,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 8,
+      "elapsedMs": 544.039,
+      "callMs": {
+        "mean": 189.617,
+        "p95": 254.627,
+        "max": 265.684
+      },
+      "groupMs": {
+        "mean": 0.02,
+        "p95": 0.052,
+        "max": 0.145
+      },
+      "connectionMs": {
+        "mean": 78.627,
+        "p95": 142.798,
+        "max": 151.257
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 1,
+      "envelopes": 5,
+      "sizes": {
+        "1": 5
+      },
+      "bytesOut": 1250,
+      "bytesBack": 960,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 5,
+      "elapsedMs": 15.131,
+      "callMs": {
+        "mean": 13.638,
+        "p95": 14.466,
+        "max": 14.466
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.003,
+        "max": 0.003
+      },
+      "connectionMs": {
+        "mean": 0,
+        "p95": 0.001,
+        "max": 0.001
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 1,
+      "envelopes": 5,
+      "sizes": {
+        "1": 5
+      },
+      "bytesOut": 1785,
+      "bytesBack": 1115,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 5,
+      "elapsedMs": 9.024,
+      "callMs": {
+        "mean": 8.056,
+        "p95": 8.646,
+        "max": 8.646
+      },
+      "groupMs": {
+        "mean": 0.053,
+        "p95": 0.088,
+        "max": 0.088
+      },
+      "connectionMs": {
+        "mean": 0,
+        "p95": 0.001,
+        "max": 0.001
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 1,
+      "envelopes": 1,
+      "sizes": {
+        "5": 1
+      },
+      "bytesOut": 1361,
+      "bytesBack": 995,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 1,
+      "elapsedMs": 15.288,
+      "callMs": {
+        "mean": 14.808,
+        "p95": 15.252,
+        "max": 15.252
+      },
+      "groupMs": {
+        "mean": 2.213,
+        "p95": 2.291,
+        "max": 2.291
+      },
+      "connectionMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.001
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 1,
+      "envelopes": 5,
+      "sizes": {
+        "1": 5
+      },
+      "bytesOut": 1250,
+      "bytesBack": 960,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 5,
+      "elapsedMs": 17.356,
+      "callMs": {
+        "mean": 16.113,
+        "p95": 16.694,
+        "max": 16.694
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.003,
+        "max": 0.003
+      },
+      "connectionMs": {
+        "mean": 0,
+        "p95": 0,
+        "max": 0
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 1,
+      "envelopes": 5,
+      "sizes": {
+        "1": 5
+      },
+      "bytesOut": 1785,
+      "bytesBack": 1115,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 5,
+      "elapsedMs": 18.376,
+      "callMs": {
+        "mean": 16.362,
+        "p95": 17.906,
+        "max": 17.906
+      },
+      "groupMs": {
+        "mean": 0.058,
+        "p95": 0.2,
+        "max": 0.2
+      },
+      "connectionMs": {
+        "mean": 0,
+        "p95": 0.001,
+        "max": 0.001
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 1,
+      "envelopes": 1,
+      "sizes": {
+        "5": 1
+      },
+      "bytesOut": 1361,
+      "bytesBack": 995,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 1,
+      "elapsedMs": 23.454,
+      "callMs": {
+        "mean": 23.095,
+        "p95": 23.402,
+        "max": 23.402
+      },
+      "groupMs": {
+        "mean": 2.276,
+        "p95": 2.361,
+        "max": 2.361
+      },
+      "connectionMs": {
+        "mean": 0,
+        "p95": 0,
+        "max": 0
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 527.96,
+      "callMs": {
+        "mean": 194.59,
+        "p95": 251.29,
+        "max": 263.938
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.015
+      },
+      "connectionMs": {
+        "mean": 66.629,
+        "p95": 122.089,
+        "max": 132.601
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 91392,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 651.422,
+      "callMs": {
+        "mean": 228.203,
+        "p95": 334.296,
+        "max": 349.264
+      },
+      "groupMs": {
+        "mean": 0.071,
+        "p95": 0.147,
+        "max": 8.116
+      },
+      "connectionMs": {
+        "mean": 96.755,
+        "p95": 213.007,
+        "max": 224.009
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 8,
+      "envelopes": 8,
+      "sizes": {
+        "32": 8
+      },
+      "bytesOut": 65104,
+      "bytesBack": 57920,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 4,
+      "elapsedMs": 446.686,
+      "callMs": {
+        "mean": 202.576,
+        "p95": 248.336,
+        "max": 249.767
+      },
+      "groupMs": {
+        "mean": 2.858,
+        "p95": 13.983,
+        "max": 14.518
+      },
+      "connectionMs": {
+        "mean": 0.001,
+        "p95": 0.002,
+        "max": 0.002
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 744.562,
+      "callMs": {
+        "mean": 239.899,
+        "p95": 394.511,
+        "max": 421.307
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.064
+      },
+      "connectionMs": {
+        "mean": 105.437,
+        "p95": 247.01,
+        "max": 278.522
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 91392,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 882.788,
+      "callMs": {
+        "mean": 335.565,
+        "p95": 486.478,
+        "max": 537.437
+      },
+      "groupMs": {
+        "mean": 0.03,
+        "p95": 0.054,
+        "max": 0.896
+      },
+      "connectionMs": {
+        "mean": 107.194,
+        "p95": 206.832,
+        "max": 219.421
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 8,
+      "envelopes": 8,
+      "sizes": {
+        "32": 8
+      },
+      "bytesOut": 65104,
+      "bytesBack": 57920,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 4,
+      "elapsedMs": 717.098,
+      "callMs": {
+        "mean": 326.655,
+        "p95": 504.504,
+        "max": 509.059
+      },
+      "groupMs": {
+        "mean": 1.537,
+        "p95": 9.704,
+        "max": 10.121
+      },
+      "connectionMs": {
+        "mean": 0.001,
+        "p95": 0.002,
+        "max": 0.002
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 110,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 712.572,
+      "callMs": {
+        "mean": 252.804,
+        "p95": 425.817,
+        "max": 441.185
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.002,
+        "max": 0.028
+      },
+      "connectionMs": {
+        "mean": 112.821,
+        "p95": 297.904,
+        "max": 310.727
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 110,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 92928,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 668.691,
+      "callMs": {
+        "mean": 232.841,
+        "p95": 330.604,
+        "max": 343.039
+      },
+      "groupMs": {
+        "mean": 0.046,
+        "p95": 0.182,
+        "max": 0.866
+      },
+      "connectionMs": {
+        "mean": 97.901,
+        "p95": 192.791,
+        "max": 206.526
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 110,
+      "envelopes": 141,
+      "sizes": {
+        "1": 64,
+        "2": 47,
+        "3": 23,
+        "4": 6,
+        "5": 1
+      },
+      "bytesOut": 80048,
+      "bytesBack": 61910,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 681.893,
+      "callMs": {
+        "mean": 269.055,
+        "p95": 340.327,
+        "max": 355.437
+      },
+      "groupMs": {
+        "mean": 11.771,
+        "p95": 25.47,
+        "max": 26.777
+      },
+      "connectionMs": {
+        "mean": 72.658,
+        "p95": 140.026,
+        "max": 148.687
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 110,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 630.892,
+      "callMs": {
+        "mean": 231.005,
+        "p95": 308.587,
+        "max": 324.521
+      },
+      "groupMs": {
+        "mean": 0.004,
+        "p95": 0.001,
+        "max": 0.853
+      },
+      "connectionMs": {
+        "mean": 79.306,
+        "p95": 148.001,
+        "max": 157.182
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 110,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 92928,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 599.301,
+      "callMs": {
+        "mean": 199.92,
+        "p95": 278.673,
+        "max": 301.667
+      },
+      "groupMs": {
+        "mean": 0.032,
+        "p95": 0.083,
+        "max": 0.829
+      },
+      "connectionMs": {
+        "mean": 89.17,
+        "p95": 172.714,
+        "max": 186.046
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 110,
+      "envelopes": 124,
+      "sizes": {
+        "1": 47,
+        "2": 40,
+        "3": 23,
+        "4": 11,
+        "5": 2,
+        "6": 1
+      },
+      "bytesOut": 78144,
+      "bytesBack": 61400,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 513.647,
+      "callMs": {
+        "mean": 184.462,
+        "p95": 235.709,
+        "max": 246.952
+      },
+      "groupMs": {
+        "mean": 3.892,
+        "p95": 6.202,
+        "max": 6.318
+      },
+      "connectionMs": {
+        "mean": 63.108,
+        "p95": 122.671,
+        "max": 131.382
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 251,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 598.591,
+      "callMs": {
+        "mean": 209.14,
+        "p95": 302.941,
+        "max": 308.433
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.002,
+        "max": 0.018
+      },
+      "connectionMs": {
+        "mean": 79.153,
+        "p95": 179.233,
+        "max": 187.829
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 251,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 94464,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 639.311,
+      "callMs": {
+        "mean": 214.179,
+        "p95": 335.103,
+        "max": 350.93
+      },
+      "groupMs": {
+        "mean": 0.031,
+        "p95": 0.08,
+        "max": 0.874
+      },
+      "connectionMs": {
+        "mean": 85.642,
+        "p95": 191.492,
+        "max": 203.813
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 251,
+      "envelopes": 251,
+      "sizes": {
+        "1": 246,
+        "2": 5
+      },
+      "bytesOut": 93874,
+      "bytesBack": 65210,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 655.931,
+      "callMs": {
+        "mean": 231.594,
+        "p95": 310.084,
+        "max": 324.894
+      },
+      "groupMs": {
+        "mean": 13.263,
+        "p95": 24.48,
+        "max": 24.76
+      },
+      "connectionMs": {
+        "mean": 85.755,
+        "p95": 175.276,
+        "max": 189.995
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 251,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 608.554,
+      "callMs": {
+        "mean": 211.438,
+        "p95": 282.801,
+        "max": 302.433
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.015
+      },
+      "connectionMs": {
+        "mean": 86.833,
+        "p95": 157.923,
+        "max": 173.471
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 251,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 94464,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 909.573,
+      "callMs": {
+        "mean": 350.253,
+        "p95": 529.26,
+        "max": 548.608
+      },
+      "groupMs": {
+        "mean": 0.032,
+        "p95": 0.116,
+        "max": 0.584
+      },
+      "connectionMs": {
+        "mean": 119.731,
+        "p95": 239.043,
+        "max": 263.316
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 251,
+      "envelopes": 252,
+      "sizes": {
+        "1": 248,
+        "2": 4
+      },
+      "bytesOut": 93992,
+      "bytesBack": 65240,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 940.581,
+      "callMs": {
+        "mean": 334.617,
+        "p95": 540.489,
+        "max": 564.4
+      },
+      "groupMs": {
+        "mean": 7.325,
+        "p95": 13.602,
+        "max": 14.016
+      },
+      "connectionMs": {
+        "mean": 134.318,
+        "p95": 304.101,
+        "max": 335.218
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 56832,
+      "bytesBack": 61184,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 8,
+      "elapsedMs": 666.45,
+      "callMs": {
+        "mean": 239.041,
+        "p95": 367.441,
+        "max": 373.544
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.065
+      },
+      "connectionMs": {
+        "mean": 99.205,
+        "p95": 235.361,
+        "max": 247.307
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 87296,
+      "bytesBack": 69120,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 8,
+      "elapsedMs": 652.381,
+      "callMs": {
+        "mean": 231.954,
+        "p95": 304.136,
+        "max": 315.881
+      },
+      "groupMs": {
+        "mean": 0.057,
+        "p95": 0.214,
+        "max": 1.684
+      },
+      "connectionMs": {
+        "mean": 88.312,
+        "p95": 160.113,
+        "max": 167.181
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 8,
+      "envelopes": 10,
+      "sizes": {
+        "6": 1,
+        "9": 1,
+        "23": 1,
+        "26": 1,
+        "32": 6
+      },
+      "bytesOut": 58268,
+      "bytesBack": 61740,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 5,
+      "elapsedMs": 388.434,
+      "callMs": {
+        "mean": 168.77,
+        "p95": 181.915,
+        "max": 189.192
+      },
+      "groupMs": {
+        "mean": 4.232,
+        "p95": 16.146,
+        "max": 16.548
+      },
+      "connectionMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.001
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 56832,
+      "bytesBack": 61184,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 8,
+      "elapsedMs": 577.878,
+      "callMs": {
+        "mean": 199.658,
+        "p95": 267.182,
+        "max": 281.923
+      },
+      "groupMs": {
+        "mean": 0.003,
+        "p95": 0.001,
+        "max": 0.354
+      },
+      "connectionMs": {
+        "mean": 80.72,
+        "p95": 154.737,
+        "max": 169.629
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 87296,
+      "bytesBack": 69120,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 8,
+      "elapsedMs": 783.05,
+      "callMs": {
+        "mean": 255.033,
+        "p95": 373.155,
+        "max": 414.035
+      },
+      "groupMs": {
+        "mean": 0.06,
+        "p95": 0.072,
+        "max": 8.294
+      },
+      "connectionMs": {
+        "mean": 112.377,
+        "p95": 209.946,
+        "max": 284.587
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 0,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 8,
+      "envelopes": 9,
+      "sizes": {
+        "5": 1,
+        "27": 1,
+        "32": 7
+      },
+      "bytesOut": 58150,
+      "bytesBack": 61710,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 5,
+      "elapsedMs": 706.761,
+      "callMs": {
+        "mean": 306.646,
+        "p95": 344.07,
+        "max": 348.514
+      },
+      "groupMs": {
+        "mean": 3.187,
+        "p95": 11.785,
+        "max": 59.962
+      },
+      "connectionMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.001
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 1,
+      "envelopes": 5,
+      "sizes": {
+        "1": 5
+      },
+      "bytesOut": 1785,
+      "bytesBack": 1115,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 5,
+      "elapsedMs": 30.413,
+      "callMs": {
+        "mean": 27.044,
+        "p95": 29.901,
+        "max": 29.901
+      },
+      "groupMs": {
+        "mean": 0.073,
+        "p95": 0.106,
+        "max": 0.106
+      },
+      "connectionMs": {
+        "mean": 0,
+        "p95": 0,
+        "max": 0
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 1,
+      "envelopes": 1,
+      "sizes": {
+        "5": 1
+      },
+      "bytesOut": 1361,
+      "bytesBack": 995,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 1,
+      "elapsedMs": 20.911,
+      "callMs": {
+        "mean": 20.52,
+        "p95": 20.86,
+        "max": 20.86
+      },
+      "groupMs": {
+        "mean": 2.269,
+        "p95": 2.39,
+        "max": 2.39
+      },
+      "connectionMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.001
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 1,
+      "envelopes": 5,
+      "sizes": {
+        "1": 5
+      },
+      "bytesOut": 1250,
+      "bytesBack": 960,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 5,
+      "elapsedMs": 27.642,
+      "callMs": {
+        "mean": 24.286,
+        "p95": 27.097,
+        "max": 27.097
+      },
+      "groupMs": {
+        "mean": 0.002,
+        "p95": 0.004,
+        "max": 0.004
+      },
+      "connectionMs": {
+        "mean": 0,
+        "p95": 0,
+        "max": 0
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 1,
+      "envelopes": 5,
+      "sizes": {
+        "1": 5
+      },
+      "bytesOut": 1785,
+      "bytesBack": 1115,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 5,
+      "elapsedMs": 30.702,
+      "callMs": {
+        "mean": 27.437,
+        "p95": 28.594,
+        "max": 28.594
+      },
+      "groupMs": {
+        "mean": 0.708,
+        "p95": 3.443,
+        "max": 3.443
+      },
+      "connectionMs": {
+        "mean": 0,
+        "p95": 0.001,
+        "max": 0.001
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 1,
+      "envelopes": 1,
+      "sizes": {
+        "5": 1
+      },
+      "bytesOut": 1361,
+      "bytesBack": 995,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 1,
+      "elapsedMs": 36.32,
+      "callMs": {
+        "mean": 35.62,
+        "p95": 36.267,
+        "max": 36.267
+      },
+      "groupMs": {
+        "mean": 1.545,
+        "p95": 1.649,
+        "max": 1.649
+      },
+      "connectionMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.001
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 1,
+      "envelopes": 5,
+      "sizes": {
+        "1": 5
+      },
+      "bytesOut": 1250,
+      "bytesBack": 960,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 5,
+      "elapsedMs": 19.025,
+      "callMs": {
+        "mean": 18.151,
+        "p95": 18.511,
+        "max": 18.511
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.004,
+        "max": 0.004
+      },
+      "connectionMs": {
+        "mean": 0,
+        "p95": 0,
+        "max": 0
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 91392,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 804.529,
+      "callMs": {
+        "mean": 300.725,
+        "p95": 405.733,
+        "max": 426.551
+      },
+      "groupMs": {
+        "mean": 0.096,
+        "p95": 0.158,
+        "max": 6.858
+      },
+      "connectionMs": {
+        "mean": 107.649,
+        "p95": 199.097,
+        "max": 207.406
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 8,
+      "envelopes": 9,
+      "sizes": {
+        "6": 1,
+        "26": 1,
+        "32": 7
+      },
+      "bytesOut": 65210,
+      "bytesBack": 57950,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 5,
+      "elapsedMs": 482.364,
+      "callMs": {
+        "mean": 212.041,
+        "p95": 251.033,
+        "max": 251.526
+      },
+      "groupMs": {
+        "mean": 2.384,
+        "p95": 15.33,
+        "max": 15.838
+      },
+      "connectionMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.001
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 468.894,
+      "callMs": {
+        "mean": 169.899,
+        "p95": 218.869,
+        "max": 224.92
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.054
+      },
+      "connectionMs": {
+        "mean": 63.259,
+        "p95": 115.097,
+        "max": 122.202
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 91392,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 621.626,
+      "callMs": {
+        "mean": 215.336,
+        "p95": 309.576,
+        "max": 332.31
+      },
+      "groupMs": {
+        "mean": 0.033,
+        "p95": 0.131,
+        "max": 0.49
+      },
+      "connectionMs": {
+        "mean": 96.307,
+        "p95": 177.784,
+        "max": 190.039
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 8,
+      "envelopes": 8,
+      "sizes": {
+        "32": 8
+      },
+      "bytesOut": 65104,
+      "bytesBack": 57920,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 4,
+      "elapsedMs": 409.337,
+      "callMs": {
+        "mean": 185.091,
+        "p95": 210.731,
+        "max": 214.734
+      },
+      "groupMs": {
+        "mean": 0.73,
+        "p95": 1.625,
+        "max": 2.321
+      },
+      "connectionMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.001
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 535.224,
+      "callMs": {
+        "mean": 186.223,
+        "p95": 254.304,
+        "max": 270.057
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.145
+      },
+      "connectionMs": {
+        "mean": 71.687,
+        "p95": 138.452,
+        "max": 150.084
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 110,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 92928,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 577.861,
+      "callMs": {
+        "mean": 206.494,
+        "p95": 268.368,
+        "max": 283.407
+      },
+      "groupMs": {
+        "mean": 0.036,
+        "p95": 0.077,
+        "max": 1.282
+      },
+      "connectionMs": {
+        "mean": 75.906,
+        "p95": 134.581,
+        "max": 150.809
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 110,
+      "envelopes": 138,
+      "sizes": {
+        "1": 59,
+        "2": 51,
+        "3": 18,
+        "4": 9,
+        "5": 1
+      },
+      "bytesOut": 79712,
+      "bytesBack": 61820,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 480.216,
+      "callMs": {
+        "mean": 177.222,
+        "p95": 238.546,
+        "max": 246.362
+      },
+      "groupMs": {
+        "mean": 4.542,
+        "p95": 7.268,
+        "max": 9.648
+      },
+      "connectionMs": {
+        "mean": 47.07,
+        "p95": 103.711,
+        "max": 112.774
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 110,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 463.554,
+      "callMs": {
+        "mean": 169.421,
+        "p95": 222.813,
+        "max": 237.323
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.021
+      },
+      "connectionMs": {
+        "mean": 58.917,
+        "p95": 110.129,
+        "max": 116.775
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 110,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 92928,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 660.213,
+      "callMs": {
+        "mean": 214.875,
+        "p95": 306.687,
+        "max": 343.698
+      },
+      "groupMs": {
+        "mean": 0.023,
+        "p95": 0.036,
+        "max": 1.973
+      },
+      "connectionMs": {
+        "mean": 99.144,
+        "p95": 210.952,
+        "max": 239.912
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 110,
+      "envelopes": 131,
+      "sizes": {
+        "1": 55,
+        "2": 44,
+        "3": 20,
+        "4": 8,
+        "5": 3,
+        "6": 1
+      },
+      "bytesOut": 78928,
+      "bytesBack": 61610,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 570.588,
+      "callMs": {
+        "mean": 206.339,
+        "p95": 289.874,
+        "max": 307.164
+      },
+      "groupMs": {
+        "mean": 2.896,
+        "p95": 7.143,
+        "max": 7.412
+      },
+      "connectionMs": {
+        "mean": 72.791,
+        "p95": 170.448,
+        "max": 180.273
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 110,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 930.055,
+      "callMs": {
+        "mean": 311.38,
+        "p95": 440.069,
+        "max": 471.015
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.047
+      },
+      "connectionMs": {
+        "mean": 128.262,
+        "p95": 299.507,
+        "max": 323.386
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 251,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 94464,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 498.076,
+      "callMs": {
+        "mean": 178.542,
+        "p95": 258.713,
+        "max": 267.823
+      },
+      "groupMs": {
+        "mean": 0.024,
+        "p95": 0.076,
+        "max": 0.279
+      },
+      "connectionMs": {
+        "mean": 72.188,
+        "p95": 149.981,
+        "max": 155.955
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 251,
+      "envelopes": 252,
+      "sizes": {
+        "1": 248,
+        "2": 4
+      },
+      "bytesOut": 93992,
+      "bytesBack": 65240,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 516.418,
+      "callMs": {
+        "mean": 179.468,
+        "p95": 248.033,
+        "max": 267.091
+      },
+      "groupMs": {
+        "mean": 6.215,
+        "p95": 14.127,
+        "max": 14.468
+      },
+      "connectionMs": {
+        "mean": 72.811,
+        "p95": 135.407,
+        "max": 148.769
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 251,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 523.293,
+      "callMs": {
+        "mean": 190.456,
+        "p95": 260.789,
+        "max": 273.708
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.104
+      },
+      "connectionMs": {
+        "mean": 51.719,
+        "p95": 107.111,
+        "max": 112.706
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 251,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 94464,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 713.597,
+      "callMs": {
+        "mean": 232.967,
+        "p95": 337.305,
+        "max": 362.131
+      },
+      "groupMs": {
+        "mean": 0.032,
+        "p95": 0.102,
+        "max": 0.381
+      },
+      "connectionMs": {
+        "mean": 93.008,
+        "p95": 177.306,
+        "max": 214.969
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 251,
+      "envelopes": 252,
+      "sizes": {
+        "1": 248,
+        "2": 4
+      },
+      "bytesOut": 93992,
+      "bytesBack": 65240,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 639.381,
+      "callMs": {
+        "mean": 214.132,
+        "p95": 297.578,
+        "max": 312.082
+      },
+      "groupMs": {
+        "mean": 3.788,
+        "p95": 5.415,
+        "max": 5.802
+      },
+      "connectionMs": {
+        "mean": 88.763,
+        "p95": 170.003,
+        "max": 196.669
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 251,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 624.075,
+      "callMs": {
+        "mean": 219.596,
+        "p95": 318.674,
+        "max": 340.622
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.02
+      },
+      "connectionMs": {
+        "mean": 85.739,
+        "p95": 169.017,
+        "max": 182.919
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 87296,
+      "bytesBack": 69120,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 8,
+      "elapsedMs": 1582.661,
+      "callMs": {
+        "mean": 572.869,
+        "p95": 898.89,
+        "max": 1042.325
+      },
+      "groupMs": {
+        "mean": 0.04,
+        "p95": 0.077,
+        "max": 1.534
+      },
+      "connectionMs": {
+        "mean": 290.045,
+        "p95": 607.046,
+        "max": 630.105
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 8,
+      "envelopes": 8,
+      "sizes": {
+        "32": 8
+      },
+      "bytesOut": 58032,
+      "bytesBack": 61680,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 4,
+      "elapsedMs": 676.838,
+      "callMs": {
+        "mean": 307.591,
+        "p95": 371.781,
+        "max": 376.956
+      },
+      "groupMs": {
+        "mean": 1.354,
+        "p95": 2.935,
+        "max": 5.158
+      },
+      "connectionMs": {
+        "mean": 0.001,
+        "p95": 0.002,
+        "max": 0.002
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 56832,
+      "bytesBack": 61184,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 8,
+      "elapsedMs": 856.792,
+      "callMs": {
+        "mean": 288.636,
+        "p95": 412.956,
+        "max": 439.791
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.002,
+        "max": 0.032
+      },
+      "connectionMs": {
+        "mean": 104.903,
+        "p95": 230.217,
+        "max": 243.125
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 87296,
+      "bytesBack": 69120,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 8,
+      "elapsedMs": 847.147,
+      "callMs": {
+        "mean": 294.921,
+        "p95": 402.718,
+        "max": 425.149
+      },
+      "groupMs": {
+        "mean": 0.05,
+        "p95": 0.164,
+        "max": 1.641
+      },
+      "connectionMs": {
+        "mean": 111.22,
+        "p95": 208.157,
+        "max": 231.973
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 8,
+      "envelopes": 8,
+      "sizes": {
+        "32": 8
+      },
+      "bytesOut": 58032,
+      "bytesBack": 61680,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 4,
+      "elapsedMs": 491.67,
+      "callMs": {
+        "mean": 224.236,
+        "p95": 246.491,
+        "max": 247.592
+      },
+      "groupMs": {
+        "mean": 0.901,
+        "p95": 1.8,
+        "max": 2.637
+      },
+      "connectionMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.001
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 1,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 56832,
+      "bytesBack": 61184,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 8,
+      "elapsedMs": 527.98,
+      "callMs": {
+        "mean": 180.691,
+        "p95": 246.573,
+        "max": 265.384
+      },
+      "groupMs": {
+        "mean": 0.003,
+        "p95": 0.001,
+        "max": 0.509
+      },
+      "connectionMs": {
+        "mean": 72.109,
+        "p95": 139.466,
+        "max": 150.279
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 1,
+      "envelopes": 1,
+      "sizes": {
+        "5": 1
+      },
+      "bytesOut": 1361,
+      "bytesBack": 995,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 1,
+      "elapsedMs": 10.925,
+      "callMs": {
+        "mean": 10.335,
+        "p95": 10.89,
+        "max": 10.89
+      },
+      "groupMs": {
+        "mean": 1.279,
+        "p95": 1.457,
+        "max": 1.457
+      },
+      "connectionMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.001
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 1,
+      "envelopes": 5,
+      "sizes": {
+        "1": 5
+      },
+      "bytesOut": 1250,
+      "bytesBack": 960,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 5,
+      "elapsedMs": 9.007,
+      "callMs": {
+        "mean": 7.363,
+        "p95": 8.069,
+        "max": 8.069
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.003,
+        "max": 0.003
+      },
+      "connectionMs": {
+        "mean": 0,
+        "p95": 0,
+        "max": 0
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 1,
+      "envelopes": 5,
+      "sizes": {
+        "1": 5
+      },
+      "bytesOut": 1785,
+      "bytesBack": 1115,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 5,
+      "elapsedMs": 8.242,
+      "callMs": {
+        "mean": 6.605,
+        "p95": 7.747,
+        "max": 7.747
+      },
+      "groupMs": {
+        "mean": 0.024,
+        "p95": 0.052,
+        "max": 0.052
+      },
+      "connectionMs": {
+        "mean": 0,
+        "p95": 0,
+        "max": 0
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 1,
+      "envelopes": 1,
+      "sizes": {
+        "5": 1
+      },
+      "bytesOut": 1361,
+      "bytesBack": 995,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 1,
+      "elapsedMs": 18.91,
+      "callMs": {
+        "mean": 18.678,
+        "p95": 18.872,
+        "max": 18.872
+      },
+      "groupMs": {
+        "mean": 2.403,
+        "p95": 2.476,
+        "max": 2.476
+      },
+      "connectionMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.001
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 1,
+      "envelopes": 5,
+      "sizes": {
+        "1": 5
+      },
+      "bytesOut": 1250,
+      "bytesBack": 960,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 5,
+      "elapsedMs": 16.023,
+      "callMs": {
+        "mean": 14.948,
+        "p95": 15.504,
+        "max": 15.504
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.003,
+        "max": 0.003
+      },
+      "connectionMs": {
+        "mean": 0,
+        "p95": 0,
+        "max": 0
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "five",
+      "depth": 0,
+      "total": 5,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 1,
+      "envelopes": 5,
+      "sizes": {
+        "1": 5
+      },
+      "bytesOut": 1785,
+      "bytesBack": 1115,
+      "received": 5,
+      "checked": 5,
+      "approved": 4,
+      "read": 4,
+      "denied": 1,
+      "peak": 5,
+      "elapsedMs": 17.304,
+      "callMs": {
+        "mean": 16.499,
+        "p95": 16.798,
+        "max": 16.798
+      },
+      "groupMs": {
+        "mean": 0.032,
+        "p95": 0.093,
+        "max": 0.093
+      },
+      "connectionMs": {
+        "mean": 0,
+        "p95": 0,
+        "max": 0
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 8,
+      "envelopes": 8,
+      "sizes": {
+        "32": 8
+      },
+      "bytesOut": 65104,
+      "bytesBack": 57920,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 4,
+      "elapsedMs": 371.519,
+      "callMs": {
+        "mean": 168.335,
+        "p95": 182.694,
+        "max": 183.703
+      },
+      "groupMs": {
+        "mean": 0.808,
+        "p95": 1.839,
+        "max": 3.21
+      },
+      "connectionMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.001
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 452.483,
+      "callMs": {
+        "mean": 162.632,
+        "p95": 208.596,
+        "max": 215.596
+      },
+      "groupMs": {
+        "mean": 0,
+        "p95": 0.001,
+        "max": 0.019
+      },
+      "connectionMs": {
+        "mean": 55.459,
+        "p95": 106.519,
+        "max": 114.111
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 91392,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 687.782,
+      "callMs": {
+        "mean": 241.113,
+        "p95": 305.724,
+        "max": 321.895
+      },
+      "groupMs": {
+        "mean": 0.047,
+        "p95": 0.096,
+        "max": 4.42
+      },
+      "connectionMs": {
+        "mean": 77.748,
+        "p95": 146.319,
+        "max": 151.818
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 8,
+      "envelopes": 8,
+      "sizes": {
+        "32": 8
+      },
+      "bytesOut": 65104,
+      "bytesBack": 57920,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 4,
+      "elapsedMs": 426.647,
+      "callMs": {
+        "mean": 195.674,
+        "p95": 211.264,
+        "max": 212.268
+      },
+      "groupMs": {
+        "mean": 1.388,
+        "p95": 4.214,
+        "max": 5.201
+      },
+      "connectionMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.001
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 676.549,
+      "callMs": {
+        "mean": 235.477,
+        "p95": 313.08,
+        "max": 326.997
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.002,
+        "max": 0.019
+      },
+      "connectionMs": {
+        "mean": 87.599,
+        "p95": 188.954,
+        "max": 209.379
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 0,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 91392,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 599.788,
+      "callMs": {
+        "mean": 190.383,
+        "p95": 298.787,
+        "max": 316.094
+      },
+      "groupMs": {
+        "mean": 0.021,
+        "p95": 0.041,
+        "max": 0.357
+      },
+      "connectionMs": {
+        "mean": 87.129,
+        "p95": 164.238,
+        "max": 210.691
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 110,
+      "envelopes": 123,
+      "sizes": {
+        "1": 44,
+        "2": 42,
+        "3": 23,
+        "4": 11,
+        "5": 3
+      },
+      "bytesOut": 78032,
+      "bytesBack": 61370,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 470.815,
+      "callMs": {
+        "mean": 180.662,
+        "p95": 233.06,
+        "max": 237.656
+      },
+      "groupMs": {
+        "mean": 8.753,
+        "p95": 15.906,
+        "max": 16.178
+      },
+      "connectionMs": {
+        "mean": 49.51,
+        "p95": 101.313,
+        "max": 105.174
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 110,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 531.047,
+      "callMs": {
+        "mean": 163.672,
+        "p95": 293.416,
+        "max": 320.218
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.061
+      },
+      "connectionMs": {
+        "mean": 50.063,
+        "p95": 187.886,
+        "max": 214.282
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 110,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 92928,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 430.017,
+      "callMs": {
+        "mean": 142.226,
+        "p95": 229.615,
+        "max": 232.684
+      },
+      "groupMs": {
+        "mean": 0.015,
+        "p95": 0.038,
+        "max": 0.427
+      },
+      "connectionMs": {
+        "mean": 80.21,
+        "p95": 184.085,
+        "max": 186.417
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 110,
+      "envelopes": 110,
+      "sizes": {
+        "1": 29,
+        "2": 39,
+        "3": 25,
+        "4": 12,
+        "5": 4,
+        "6": 1
+      },
+      "bytesOut": 76576,
+      "bytesBack": 60980,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 782.125,
+      "callMs": {
+        "mean": 344.071,
+        "p95": 530.446,
+        "max": 537.648
+      },
+      "groupMs": {
+        "mean": 6.658,
+        "p95": 16.873,
+        "max": 17.284
+      },
+      "connectionMs": {
+        "mean": 128.747,
+        "p95": 299.68,
+        "max": 302.114
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 110,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 499.186,
+      "callMs": {
+        "mean": 165.191,
+        "p95": 260.373,
+        "max": 276.708
+      },
+      "groupMs": {
+        "mean": 0,
+        "p95": 0.001,
+        "max": 0.055
+      },
+      "connectionMs": {
+        "mean": 87.685,
+        "p95": 176.355,
+        "max": 188.501
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 6,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 110,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 92928,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 562.789,
+      "callMs": {
+        "mean": 195.933,
+        "p95": 297.117,
+        "max": 309.987
+      },
+      "groupMs": {
+        "mean": 0.017,
+        "p95": 0.032,
+        "max": 0.981
+      },
+      "connectionMs": {
+        "mean": 82.262,
+        "p95": 160.409,
+        "max": 166.312
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 251,
+      "envelopes": 252,
+      "sizes": {
+        "1": 248,
+        "2": 4
+      },
+      "bytesOut": 93992,
+      "bytesBack": 65240,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 417.675,
+      "callMs": {
+        "mean": 136.68,
+        "p95": 251.651,
+        "max": 256.797
+      },
+      "groupMs": {
+        "mean": 5.558,
+        "p95": 11.197,
+        "max": 11.304
+      },
+      "connectionMs": {
+        "mean": 59.897,
+        "p95": 184.759,
+        "max": 191.906
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 251,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 411.142,
+      "callMs": {
+        "mean": 136.117,
+        "p95": 194.506,
+        "max": 200.734
+      },
+      "groupMs": {
+        "mean": 0.001,
+        "p95": 0.001,
+        "max": 0.096
+      },
+      "connectionMs": {
+        "mean": 48.783,
+        "p95": 105.649,
+        "max": 118.346
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 251,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 94464,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 762.789,
+      "callMs": {
+        "mean": 280.592,
+        "p95": 395.361,
+        "max": 413.438
+      },
+      "groupMs": {
+        "mean": 0.051,
+        "p95": 0.09,
+        "max": 2.753
+      },
+      "connectionMs": {
+        "mean": 81.662,
+        "p95": 167.876,
+        "max": 180.18
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 251,
+      "envelopes": 251,
+      "sizes": {
+        "1": 246,
+        "2": 5
+      },
+      "bytesOut": 93874,
+      "bytesBack": 65210,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 702.234,
+      "callMs": {
+        "mean": 221.419,
+        "p95": 348.107,
+        "max": 407.687
+      },
+      "groupMs": {
+        "mean": 9.249,
+        "p95": 22.038,
+        "max": 22.211
+      },
+      "connectionMs": {
+        "mean": 100.605,
+        "p95": 198.458,
+        "max": 214.963
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 251,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 64000,
+      "bytesBack": 57424,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 764.563,
+      "callMs": {
+        "mean": 282.326,
+        "p95": 354.066,
+        "max": 364.702
+      },
+      "groupMs": {
+        "mean": 0,
+        "p95": 0.001,
+        "max": 0.04
+      },
+      "connectionMs": {
+        "mean": 91.36,
+        "p95": 184.484,
+        "max": 197.506
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "people",
+      "depth": 12,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 251,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 94464,
+      "bytesBack": 65360,
+      "received": 256,
+      "checked": 256,
+      "approved": 240,
+      "read": 240,
+      "denied": 16,
+      "peak": 8,
+      "elapsedMs": 761.785,
+      "callMs": {
+        "mean": 245.819,
+        "p95": 432.125,
+        "max": 441.29
+      },
+      "groupMs": {
+        "mean": 0.031,
+        "p95": 0.085,
+        "max": 1.116
+      },
+      "connectionMs": {
+        "mean": 148.977,
+        "p95": 344.626,
+        "max": 355.837
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "timer",
+      "ideal": 8,
+      "envelopes": 8,
+      "sizes": {
+        "32": 8
+      },
+      "bytesOut": 58032,
+      "bytesBack": 61680,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 4,
+      "elapsedMs": 216.339,
+      "callMs": {
+        "mean": 99.545,
+        "p95": 106.916,
+        "max": 107.278
+      },
+      "groupMs": {
+        "mean": 1.246,
+        "p95": 4.7,
+        "max": 4.936
+      },
+      "connectionMs": {
+        "mean": 0,
+        "p95": 0.001,
+        "max": 0.001
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "single",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 56832,
+      "bytesBack": 61184,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 8,
+      "elapsedMs": 234.654,
+      "callMs": {
+        "mean": 84.689,
+        "p95": 109.901,
+        "max": 115.491
+      },
+      "groupMs": {
+        "mean": 0,
+        "p95": 0.001,
+        "max": 0.02
+      },
+      "connectionMs": {
+        "mean": 24.408,
+        "p95": 50.406,
+        "max": 57.724
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 0,
+      "mode": "microtask",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 87296,
+      "bytesBack": 69120,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 8,
+      "elapsedMs": 299.416,
+      "callMs": {
+        "mean": 106.348,
+        "p95": 151.902,
+        "max": 155.749
+      },
+      "groupMs": {
+        "mean": 0.016,
+        "p95": 0.058,
+        "max": 0.476
+      },
+      "connectionMs": {
+        "mean": 41.765,
+        "p95": 78.426,
+        "max": 84.001
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "timer",
+      "ideal": 8,
+      "envelopes": 8,
+      "sizes": {
+        "32": 8
+      },
+      "bytesOut": 58032,
+      "bytesBack": 61680,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 4,
+      "elapsedMs": 228.629,
+      "callMs": {
+        "mean": 101.509,
+        "p95": 109.446,
+        "max": 110.295
+      },
+      "groupMs": {
+        "mean": 0.499,
+        "p95": 1.732,
+        "max": 2.833
+      },
+      "connectionMs": {
+        "mean": 0,
+        "p95": 0,
+        "max": 0
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "single",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 56832,
+      "bytesBack": 61184,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 8,
+      "elapsedMs": 475.339,
+      "callMs": {
+        "mean": 158.653,
+        "p95": 248.246,
+        "max": 261.548
+      },
+      "groupMs": {
+        "mean": 0,
+        "p95": 0.001,
+        "max": 0.04
+      },
+      "connectionMs": {
+        "mean": 96.934,
+        "p95": 189.195,
+        "max": 203.277
+      }
+    },
+    {
+      "storage": "sqlite",
+      "actors": "agent",
+      "depth": 12,
+      "total": 256,
+      "repeat": 2,
+      "injectedMs": 8,
+      "mode": "microtask",
+      "ideal": 8,
+      "envelopes": 256,
+      "sizes": {
+        "1": 256
+      },
+      "bytesOut": 87296,
+      "bytesBack": 69120,
+      "received": 256,
+      "checked": 256,
+      "approved": 256,
+      "read": 256,
+      "denied": 0,
+      "peak": 8,
+      "elapsedMs": 637.363,
+      "callMs": {
+        "mean": 192.533,
+        "p95": 300.572,
+        "max": 331.456
+      },
+      "groupMs": {
+        "mean": 0.039,
+        "p95": 0.09,
+        "max": 3.479
+      },
+      "connectionMs": {
+        "mean": 80.946,
+        "p95": 184.807,
+        "max": 219.917
+      }
+    }
+  ]
+}

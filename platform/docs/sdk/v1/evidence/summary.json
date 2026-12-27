@@ -102,6 +102,69 @@
     "lookups": 40000,
     "memberships": 10000
   },
+  "directoryBatches": {
+    "services": {
+      "node22": {
+        "byMode": {
+          "microtask": {
+            "approved": 11760,
+            "bytesBack": 3195780,
+            "bytesOut": 4414380,
+            "denied": 588,
+            "envelopes": 12348,
+            "total": 12348
+          },
+          "single": {
+            "approved": 11760,
+            "bytesBack": 2812992,
+            "bytesOut": 3000984,
+            "denied": 588,
+            "envelopes": 12348,
+            "total": 12348
+          },
+          "timer": {
+            "approved": 11760,
+            "bytesBack": 2968530,
+            "bytesOut": 3565986,
+            "denied": 588,
+            "envelopes": 4773,
+            "total": 12348
+          }
+        },
+        "trials": 180
+      },
+      "node24": {
+        "byMode": {
+          "microtask": {
+            "approved": 11760,
+            "bytesBack": 3195780,
+            "bytesOut": 4414380,
+            "denied": 588,
+            "envelopes": 12348,
+            "total": 12348
+          },
+          "single": {
+            "approved": 11760,
+            "bytesBack": 2812992,
+            "bytesOut": 3000984,
+            "denied": 588,
+            "envelopes": 12348,
+            "total": 12348
+          },
+          "timer": {
+            "approved": 11760,
+            "bytesBack": 2972640,
+            "bytesOut": 3581300,
+            "denied": 588,
+            "envelopes": 4910,
+            "total": 12348
+          }
+        },
+        "trials": 180
+      }
+    },
+    "waveCases": 44
+  },
   "discovery": {
     "directAdapterReads": 2,
     "first": {
