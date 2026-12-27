@@ -84,6 +84,10 @@ test ! -e "$work/bad"
 cd "$work/field-notes"
 npm install --no-audit --no-fund --ignore-scripts >/dev/null
 npm test
+# The optional Python wheel has its own dependency set. Run it in platform CI.
+if [[ "${ADMETOS_REVIEW_PYTHON:-0}" == 1 ]]; then
+  bash "$guide/../../../scripts/sdk-python-review.sh" "$work/field-notes"
+fi
 # Test real SDK clients and the terminal on two isolated generated projects.
 node "$guide/../../../e2e/scripts/sdk-result-matrix.mjs" --check
 node "$guide/../../../e2e/scripts/sdk-stdio.mjs" "$work/field-notes" --check

@@ -22,7 +22,7 @@ gateway = ["httpx>=0.28.1,<1", "PyJWT[crypto]>=2.13,<3"]
 packages = ["src/admetos_agent"]
 
 [tool.hatch.build.targets.sdist]
-include = ["/src", "/tests", "/examples", "/README.md", "/pyproject.toml"]
+include = ["/src", "/tests", "/tests-gateway", "/examples", "/README.md", "/pyproject.toml", "/requirements-build.txt"]
 
 [tool.mypy]
 python_version = "3.11"

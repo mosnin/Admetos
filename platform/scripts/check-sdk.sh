@@ -8,6 +8,7 @@ node scripts/sdk-api.mjs
 node scripts/sdk-python-profile.mjs
 node scripts/sdk-wire.mjs --check
 python3 scripts/geometry-vectors.py --check
+(cd python && PYTHONPATH=src python3 -BS -m unittest discover -s tests)
 python3 -IBS scripts/sdk-intervals.py
 python3 -IBS scripts/sdk-view-sql.py --check
 # CI uses Node 22. The installed ESM entry points also work on Node 20.
