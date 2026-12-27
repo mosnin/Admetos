@@ -715,7 +715,7 @@
     "valid": 2
   },
   "offlineBundleBytes": {
-    "agent": 187703,
+    "agent": 188112,
     "app": 218516,
     "demand": 7338,
     "discovery": 142761,
@@ -726,7 +726,7 @@
     "lab": 10597,
     "mcp": 4069,
     "metrics": 6435,
-    "model": 192696,
+    "model": 193106,
     "rangeDirectory": 3114,
     "ranges": 16071,
     "routing": 6808,
@@ -1242,6 +1242,14 @@
       "processes": 16,
       "reusedReadRuns": 1999023
     }
+  },
+  "residents": {
+    "before": 8,
+    "controls": 34,
+    "controlsWithRead": 8,
+    "durable": 8,
+    "installed": 12,
+    "takeovers": 12
   },
   "retirement": {
     "beforePayloadBytes": {
