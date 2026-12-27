@@ -22,11 +22,13 @@ import { records } from "@admetos/sdk/records";
 import { taskExample } from "./sdk-consumers.js";
 import { pythonExample } from "./sdk-python.js";
 import { jobs, firstReadExample } from "./sdk-reader.js";
+import { saveInterruptions, type DirectoryBoundary } from "./sdk-interruptions.js";
 import { followingNotes } from "../../packages/conformance/templates/notes/src/worker.js";
 import { linkedExample } from "./sdk-graph.js";
 import { connectGateway } from "@admetos/sdk/gateway";
 import { describeAppTool, installedApps, searchAppTools } from "@admetos/sdk/discovery";
 import { memoryStore } from "@admetos/sdk/storage";
+import { memoryLimiter } from "@admetos/sdk/ratelimit";
 import { Note, notes, webhook } from "../../packages/conformance/templates/notes/src/contract.js";
 import { createService, createPublisher, registry } from "../../packages/conformance/templates/notes/src/server.js";
 import { linkedNotes } from "../../packages/conformance/templates/notes/src/graph.js";
@@ -83,7 +85,7 @@ function mcpServer(appId: string, jwks: JWTVerifyGetKey, tools: Tool[], call: (n
   };
 }
 
-async function world(modern = false, eventClock?: () => number) {
+async function world(modern = false, eventClock?: () => number, boundary?: { directory: DirectoryBoundary; window: () => number }) {
   // ---- Accounts, the event bus and the gateway, wired to each other in process.
   let bus!: ReturnType<typeof createBus>;
   const busFetch = ((input: RequestInfo | URL, init?: RequestInit) => bus.request(String(input), init)) as typeof fetch;
@@ -206,7 +208,12 @@ async function world(modern = false, eventClock?: () => number) {
       graphReads.push({ app, orgId: org.id, role: org.role, scope });
       return busFetch(url, init);
     } }),
-    accounts: httpAccounts({ issuer: ISSUER, clientId: gatewayClient.clientId, clientSecret: gatewayClient.clientSecret!, fetch: accountsFetch }),
+    // Exercise a fresh app listing and downstream session for each interrupted change.
+    ...(boundary ? { listCacheMs: 0, sessionCacheMs: 0, limiter: memoryLimiter({ now: boundary.window }) } : {}),
+    accounts: httpAccounts({
+      issuer: ISSUER, clientId: gatewayClient.clientId, clientSecret: gatewayClient.clientSecret!,
+      fetch: boundary ? (input, init) => boundary.directory(new URL(String(input)).pathname, () => accountsFetch(input, init)) : accountsFetch,
+    }),
     fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
       const req = new Request(String(input), init);
       const app = appsByHost[new URL(req.url).host];
@@ -437,6 +444,22 @@ describe("the demo", () => {
 export type DemoWorld = Awaited<ReturnType<typeof world>>;
 
 describe("application SDK", () => {
+  it.each([false, true])("observes saves across service interruptions (per-request MCP %s)", async modern => {
+    // Give each independent scenario its own minute on the local rate limiter.
+    let time = 0;
+    const fixture: { directory: DirectoryBoundary; window: () => number } = { directory: (_path, run) => run(), window: () => time };
+    const w = await world(modern, undefined, fixture);
+    const product = await w.register(notes.manifest);
+    const owner = await signUpAndCreateOrg(w.env, { name: "Ada", email: "ada@acme.example", org: "Acme", slug: "acme" });
+    await installApp(owner.browser, "govern", "Govern", owner.orgId);
+    await installApp(owner.browser, product.appId, notes.manifest.name, owner.orgId);
+    const installation = await activeInstallation((await w.env.auth.$context).adapter, owner.orgId, product.appId);
+    await saveInterruptions(w, {
+      modern, product, installation: installation!, agentId: AGENT.id, bus: EVENTS_URL,
+      directory(f) { time += 60_000; fixture.directory = f; },
+    });
+  }, 180_000);
+
   it.each([false, true])("reads one existing product as an installed person and agent (per-request MCP %s)", async modern => {
     const w = await world(modern);
     const product = await w.register(jobs.manifest);
