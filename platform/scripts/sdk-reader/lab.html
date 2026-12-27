@@ -49,3 +49,42 @@
   <figcaption>Equal weights give every profile one unit. Weighted demand gives the first million profiles 90% of all units. The ratio compares each busiest group with its own mean.</figcaption>
 </figure>
 <p>These counts describe a synthetic population. The <a href="#verification">SQLite trials</a> separately measure local writes. A reliable capacity plan also needs the workload, policy and hosting details in <a href="#operations">operations</a>.</p>
+
+<h2 id="lab--joint" tabindex="-1">Choose two limits for one billion profiles</h2>
+<p>Each square represents one of the 4,096 starting groups. The first million profiles are the busy set. Change their weight and the two limits to see which groups need to split. Everyone else contributes one unit.</p>
+<div class="fields joint-fields">
+  <label>Profiles per group<input data-squircle type="number" id="profile-cap" min="1" max="1000000000" step="1" value="244300"></label>
+  <label>Units per group<input data-squircle type="number" id="activity-cap" min="1" max="10000000000000" step="1" value="2500000"></label>
+  <label>Units per busy profile<input data-squircle type="number" id="busy-weight" min="1" max="1000000" step="1" value="8991"></label>
+</div>
+<div class="examples">
+  <button data-squircle data-limits="joint">Recorded limits</button>
+  <button data-squircle data-limits="equal">Equal weights</button>
+  <button data-squircle data-limits="activity">Activity pressure</button>
+  <button data-squircle data-limits="room">More headroom</button>
+  <button data-squircle data-limits="deep">Tight limits</button>
+</div>
+<div id="map-outcome" role="status"></div>
+<figure class="census" data-squircle id="map-result">
+  <div class="joint-body">
+    <div class="joint-visual">
+      <canvas width="1024" height="1024" id="map-grid" aria-hidden="true"></canvas>
+      <label>Inspect group <input id="map-index" type="range" min="0" max="4095" step="1" value="0" aria-describedby="map-help"></label>
+    </div>
+    <div class="joint-detail">
+      <div id="map-totals">
+        <button type="button" data-kind="0" data-squircle><i></i>Within limits<b id="within-count"></b></button>
+        <button type="button" data-kind="1" data-squircle><i></i>Profiles only<b id="profiles-count"></b></button>
+        <button type="button" data-kind="2" data-squircle><i></i>Activity only<b id="activity-count"></b></button>
+        <button type="button" data-kind="3" data-squircle><i></i>Both exceeded<b id="both-count"></b></button>
+      </div>
+      <div id="map-info" aria-live="polite" aria-atomic="true">
+        <strong id="group-number"></strong>
+        <div id="group-detail"></div>
+        <dl id="group-loads"></dl>
+      </div>
+    </div>
+  </div>
+  <figcaption id="map-help">Select a square, move the slider or choose a category to visit a matching group. Left and right move one group, up and down move one row. Six high bits give the row and the next six give the column.</figcaption>
+</figure>
+<p class="fine">The browser combines <a href="#data~evidence/workload-ranges.json">8,192 measured child counts</a>. It can verify a proposed cut only when one more bit is enough. Otherwise it reports a lower bound. The <a href="#data~evidence/workload-joint.json">recorded review</a> used the complete home stream. Changing these inputs never changes a live layout.</p>
