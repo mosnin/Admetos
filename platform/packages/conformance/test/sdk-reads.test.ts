@@ -383,3 +383,45 @@ describe("read queue lifetime", () => {
     expect(await outcome(full.read(a))).toBe("capacity_exhausted");
   });
 });
+
+describe("observation boundaries", () => {
+  it("can fill the default group under the default per-workspace admission limit", async () => {
+    const [a] = await callers();
+    vi.useFakeTimers({ toFake: ["setTimeout","clearTimeout"] });
+    const group = groupReads({ ...base, waitMs: 5 });
+    const work = Array.from({ length: 16 },() => group.read(a));
+    expect(vi.getTimerCount()).toBe(0);
+    expect(await Promise.all(work)).toHaveLength(16);
+    expect(group.stats()).toEqual(idle);
+  });
+
+  it("does not tell a denied reader that someone else's permitted load failed", async () => {
+    const [a,b] = await callers();
+    for (const load of [() => { throw new Error("corrupt job"); }, () => { throw new StoreFull(); }]) {
+      const group = groupReads({ ...base, current: (_tx,c) => c.principal.kind==="agent" ? null : grant, load });
+      const results = await Promise.all([outcome(group.read(a)),outcome(group.read(b))]);
+      expect(results[1]).toBe("forbidden");
+      expect(["capacity_exhausted","Error"]).toContain(results[0]);
+    }
+  });
+
+  it("requires a single observation during the synchronous transaction", async () => {
+    const [a] = await callers();
+    const store = memoryStore();
+    const load = vi.fn(base.load);
+    let finish!: () => unknown;
+    const delayed = groupReads({ ...base, load, store: { transaction(work) {
+      finish = () => store.transaction(work);
+      throw new Error("deferred dispatch");
+    } } });
+    expect(await outcome(delayed.read(a))).toBe("Error");
+    expect(finish).toThrow();
+    expect(load).not.toHaveBeenCalled();
+    const twice = groupReads({ ...base, load, store: { transaction(work) {
+      store.transaction(work);
+      return store.transaction(work);
+    } } });
+    expect(await outcome(twice.read(a))).toBe("Error");
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+});
