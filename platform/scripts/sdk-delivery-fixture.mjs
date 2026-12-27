@@ -24,9 +24,13 @@ export default {async fetch(request,env) {
     },
   };
   const publisher="notes", reader="field-notes";
+  const installation={id:"inst_"+org,generation:1};
   const deps={
     db:env.DB, queue, now, inflightLimits:{[org]:1}, realtime:memoryProvider(),
-    secretKey:()=>importSecretKey(btoa("fixture-".repeat(4))),
+    async secretKey(){
+      if(control==="seal") await env.GATE.fetch("https://barrier.example.org");
+      return importSecretKey(btoa("fixture-".repeat(4)));
+    },
     quietTimers:{
       async arm() {
         if(control==="arm") await env.GATE.fetch("https://barrier.example.org");
@@ -43,8 +47,8 @@ export default {async fetch(request,env) {
     installations:{async grant(workspace,app) {
       if(workspace!==org) throw Error("workspace mismatch");
       if(app===reader && control==="removed") return null;
-      if(app===reader && control==="narrow") return {scopes:["events:subscribe"],subscribes:["com.admetos.notes.note.reviewed"]};
-      return app===reader ? {scopes:["events:subscribe"],subscribes:["com.admetos.notes.note.*","com.admetos.events.subscription.quiet"]} :
+      if(app===reader && control==="narrow") return {installation,scopes:["events:subscribe"],subscribes:["com.admetos.notes.note.reviewed"]};
+      return app===reader ? {installation:control==="reinstall"?{...installation,generation:2}:installation,scopes:["events:subscribe"],subscribes:["com.admetos.notes.note.*","com.admetos.events.subscription.quiet"]} :
         app===publisher ? {scopes:["events:publish"],subscribes:[]} : null;
     }},
     async verify(token) {
@@ -52,7 +56,7 @@ export default {async fetch(request,env) {
       const reading=token==="test-reader",app=reading?reader:publisher;
       return {app,sub:reading?reader:"usr_example1",client_id:app,aud:"urn:admetos:events",
         scope:reading?"events:subscribe":"events:publish",
-        org:{id:org,name:"Samples",slug:"samples",role:reading?"app":"member"},
+        org:{id:org,name:"Samples",slug:"samples",role:reading?"app":"member",...(reading && {installation})},
         ...(token==="test-delegate" && {act:{sub:"agt_reviewer1"}})};
     },
   };

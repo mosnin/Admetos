@@ -1,0 +1,2088 @@
+{
+  "experiment": 1,
+  "node": "v24.22.3",
+  "runtime": {
+    "wrangler": "4.171.0",
+    "miniflare": "5.20261201.0-beta",
+    "workerd": "1.20261201.1"
+  },
+  "store": "b45e268c6583ce0a3bb2f9d183c5c55b0d87f53b315ec76afd68b5cbd2e32452",
+  "schema": "ed822fb52f597a4332c30a21cdab753d29cea9378fcd0d198dbb14d5a697a753",
+  "cases": [
+    {
+      "history": 0,
+      "other": 0,
+      "foreign": 0,
+      "expired": 0,
+      "open": 0,
+      "before": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 0,
+          "written": 5
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        }
+      },
+      "after": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 6
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        },
+        "prepare": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 4
+        },
+        "prepared": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "activate": {
+          "calls": 1,
+          "statements": 3,
+          "read": 54,
+          "written": 7
+        },
+        "active": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "retireStaged": {
+          "calls": 1,
+          "statements": 2,
+          "read": 1,
+          "written": 2
+        },
+        "prune": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 0
+        }
+      }
+    },
+    {
+      "history": 100,
+      "other": 0,
+      "foreign": 0,
+      "expired": 0,
+      "open": 0,
+      "before": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 149,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 0,
+          "written": 5
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        }
+      },
+      "after": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 6
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        },
+        "prepare": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 4
+        },
+        "prepared": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "activate": {
+          "calls": 1,
+          "statements": 3,
+          "read": 54,
+          "written": 7
+        },
+        "active": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "retireStaged": {
+          "calls": 1,
+          "statements": 2,
+          "read": 1,
+          "written": 2
+        },
+        "prune": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 0
+        }
+      }
+    },
+    {
+      "history": 0,
+      "other": 100,
+      "foreign": 0,
+      "expired": 0,
+      "open": 0,
+      "before": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 0,
+          "written": 5
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        }
+      },
+      "after": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 6
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        },
+        "prepare": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 4
+        },
+        "prepared": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "activate": {
+          "calls": 1,
+          "statements": 3,
+          "read": 54,
+          "written": 7
+        },
+        "active": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "retireStaged": {
+          "calls": 1,
+          "statements": 2,
+          "read": 1,
+          "written": 2
+        },
+        "prune": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 0
+        }
+      }
+    },
+    {
+      "history": 0,
+      "other": 0,
+      "foreign": 100,
+      "expired": 0,
+      "open": 0,
+      "before": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 0,
+          "written": 5
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        }
+      },
+      "after": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 51,
+          "written": 6
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        },
+        "prepare": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 4
+        },
+        "prepared": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "activate": {
+          "calls": 1,
+          "statements": 3,
+          "read": 55,
+          "written": 7
+        },
+        "active": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "retireStaged": {
+          "calls": 1,
+          "statements": 2,
+          "read": 1,
+          "written": 2
+        },
+        "prune": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 0
+        }
+      }
+    },
+    {
+      "history": 100,
+      "other": 100,
+      "foreign": 0,
+      "expired": 0,
+      "open": 0,
+      "before": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 149,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 0,
+          "written": 5
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        }
+      },
+      "after": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 6
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        },
+        "prepare": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 4
+        },
+        "prepared": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "activate": {
+          "calls": 1,
+          "statements": 3,
+          "read": 54,
+          "written": 7
+        },
+        "active": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "retireStaged": {
+          "calls": 1,
+          "statements": 2,
+          "read": 1,
+          "written": 2
+        },
+        "prune": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 0
+        }
+      }
+    },
+    {
+      "history": 0,
+      "other": 0,
+      "foreign": 0,
+      "expired": 100,
+      "open": 0,
+      "before": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 0,
+          "written": 5
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        }
+      },
+      "after": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 6
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        },
+        "prepare": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 4
+        },
+        "prepared": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "activate": {
+          "calls": 1,
+          "statements": 3,
+          "read": 54,
+          "written": 7
+        },
+        "active": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "retireStaged": {
+          "calls": 1,
+          "statements": 2,
+          "read": 1,
+          "written": 2
+        },
+        "prune": {
+          "calls": 1,
+          "statements": 1,
+          "read": 400,
+          "written": 100
+        }
+      }
+    },
+    {
+      "history": 0,
+      "other": 0,
+      "foreign": 0,
+      "expired": 100,
+      "open": 49,
+      "before": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 0,
+          "written": 5
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        }
+      },
+      "after": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 6
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        },
+        "prepare": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 4
+        },
+        "prepared": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "activate": {
+          "calls": 1,
+          "statements": 3,
+          "read": 54,
+          "written": 7
+        },
+        "active": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "retireStaged": {
+          "calls": 1,
+          "statements": 2,
+          "read": 1,
+          "written": 2
+        },
+        "prune": {
+          "calls": 1,
+          "statements": 1,
+          "read": 401,
+          "written": 100
+        }
+      }
+    },
+    {
+      "history": 1000,
+      "other": 0,
+      "foreign": 0,
+      "expired": 0,
+      "open": 0,
+      "before": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1049,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 0,
+          "written": 5
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        }
+      },
+      "after": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 6
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        },
+        "prepare": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 4
+        },
+        "prepared": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "activate": {
+          "calls": 1,
+          "statements": 3,
+          "read": 54,
+          "written": 7
+        },
+        "active": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "retireStaged": {
+          "calls": 1,
+          "statements": 2,
+          "read": 1,
+          "written": 2
+        },
+        "prune": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 0
+        }
+      }
+    },
+    {
+      "history": 0,
+      "other": 1000,
+      "foreign": 0,
+      "expired": 0,
+      "open": 0,
+      "before": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 0,
+          "written": 5
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        }
+      },
+      "after": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 6
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        },
+        "prepare": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 4
+        },
+        "prepared": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "activate": {
+          "calls": 1,
+          "statements": 3,
+          "read": 54,
+          "written": 7
+        },
+        "active": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "retireStaged": {
+          "calls": 1,
+          "statements": 2,
+          "read": 1,
+          "written": 2
+        },
+        "prune": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 0
+        }
+      }
+    },
+    {
+      "history": 0,
+      "other": 0,
+      "foreign": 1000,
+      "expired": 0,
+      "open": 0,
+      "before": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 0,
+          "written": 5
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        }
+      },
+      "after": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 51,
+          "written": 6
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        },
+        "prepare": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 4
+        },
+        "prepared": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "activate": {
+          "calls": 1,
+          "statements": 3,
+          "read": 55,
+          "written": 7
+        },
+        "active": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "retireStaged": {
+          "calls": 1,
+          "statements": 2,
+          "read": 1,
+          "written": 2
+        },
+        "prune": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 0
+        }
+      }
+    },
+    {
+      "history": 1000,
+      "other": 1000,
+      "foreign": 0,
+      "expired": 0,
+      "open": 0,
+      "before": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1049,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 0,
+          "written": 5
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        }
+      },
+      "after": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 6
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        },
+        "prepare": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 4
+        },
+        "prepared": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "activate": {
+          "calls": 1,
+          "statements": 3,
+          "read": 54,
+          "written": 7
+        },
+        "active": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "retireStaged": {
+          "calls": 1,
+          "statements": 2,
+          "read": 1,
+          "written": 2
+        },
+        "prune": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 0
+        }
+      }
+    },
+    {
+      "history": 0,
+      "other": 0,
+      "foreign": 0,
+      "expired": 1000,
+      "open": 0,
+      "before": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 0,
+          "written": 5
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        }
+      },
+      "after": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 6
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        },
+        "prepare": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 4
+        },
+        "prepared": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "activate": {
+          "calls": 1,
+          "statements": 3,
+          "read": 54,
+          "written": 7
+        },
+        "active": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "retireStaged": {
+          "calls": 1,
+          "statements": 2,
+          "read": 1,
+          "written": 2
+        },
+        "prune": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2000,
+          "written": 500
+        }
+      }
+    },
+    {
+      "history": 0,
+      "other": 0,
+      "foreign": 0,
+      "expired": 1000,
+      "open": 49,
+      "before": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 0,
+          "written": 5
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        }
+      },
+      "after": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 6
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        },
+        "prepare": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 4
+        },
+        "prepared": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "activate": {
+          "calls": 1,
+          "statements": 3,
+          "read": 54,
+          "written": 7
+        },
+        "active": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "retireStaged": {
+          "calls": 1,
+          "statements": 2,
+          "read": 1,
+          "written": 2
+        },
+        "prune": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2000,
+          "written": 500
+        }
+      }
+    },
+    {
+      "history": 10000,
+      "other": 0,
+      "foreign": 0,
+      "expired": 0,
+      "open": 0,
+      "before": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 10049,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 0,
+          "written": 5
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        }
+      },
+      "after": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 6
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        },
+        "prepare": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 4
+        },
+        "prepared": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "activate": {
+          "calls": 1,
+          "statements": 3,
+          "read": 54,
+          "written": 7
+        },
+        "active": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "retireStaged": {
+          "calls": 1,
+          "statements": 2,
+          "read": 1,
+          "written": 2
+        },
+        "prune": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 0
+        }
+      }
+    },
+    {
+      "history": 0,
+      "other": 10000,
+      "foreign": 0,
+      "expired": 0,
+      "open": 0,
+      "before": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 0,
+          "written": 5
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        }
+      },
+      "after": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 6
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        },
+        "prepare": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 4
+        },
+        "prepared": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "activate": {
+          "calls": 1,
+          "statements": 3,
+          "read": 54,
+          "written": 7
+        },
+        "active": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "retireStaged": {
+          "calls": 1,
+          "statements": 2,
+          "read": 1,
+          "written": 2
+        },
+        "prune": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 0
+        }
+      }
+    },
+    {
+      "history": 0,
+      "other": 0,
+      "foreign": 10000,
+      "expired": 0,
+      "open": 0,
+      "before": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 0,
+          "written": 5
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        }
+      },
+      "after": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 51,
+          "written": 6
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        },
+        "prepare": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 4
+        },
+        "prepared": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "activate": {
+          "calls": 1,
+          "statements": 3,
+          "read": 55,
+          "written": 7
+        },
+        "active": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "retireStaged": {
+          "calls": 1,
+          "statements": 2,
+          "read": 1,
+          "written": 2
+        },
+        "prune": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 0
+        }
+      }
+    },
+    {
+      "history": 10000,
+      "other": 10000,
+      "foreign": 0,
+      "expired": 0,
+      "open": 0,
+      "before": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 10049,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 0,
+          "written": 5
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        }
+      },
+      "after": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 6
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        },
+        "prepare": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 4
+        },
+        "prepared": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "activate": {
+          "calls": 1,
+          "statements": 3,
+          "read": 54,
+          "written": 7
+        },
+        "active": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "retireStaged": {
+          "calls": 1,
+          "statements": 2,
+          "read": 1,
+          "written": 2
+        },
+        "prune": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 0
+        }
+      }
+    },
+    {
+      "history": 0,
+      "other": 0,
+      "foreign": 0,
+      "expired": 10000,
+      "open": 0,
+      "before": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 0,
+          "written": 5
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        }
+      },
+      "after": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 6
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        },
+        "prepare": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 4
+        },
+        "prepared": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "activate": {
+          "calls": 1,
+          "statements": 3,
+          "read": 54,
+          "written": 7
+        },
+        "active": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "retireStaged": {
+          "calls": 1,
+          "statements": 2,
+          "read": 1,
+          "written": 2
+        },
+        "prune": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2000,
+          "written": 500
+        }
+      }
+    },
+    {
+      "history": 0,
+      "other": 0,
+      "foreign": 0,
+      "expired": 10000,
+      "open": 49,
+      "before": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 0,
+          "written": 5
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        }
+      },
+      "after": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 6
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        },
+        "prepare": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 4
+        },
+        "prepared": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "activate": {
+          "calls": 1,
+          "statements": 3,
+          "read": 54,
+          "written": 7
+        },
+        "active": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "retireStaged": {
+          "calls": 1,
+          "statements": 2,
+          "read": 1,
+          "written": 2
+        },
+        "prune": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2000,
+          "written": 500
+        }
+      }
+    },
+    {
+      "history": 50000,
+      "other": 0,
+      "foreign": 0,
+      "expired": 0,
+      "open": 0,
+      "before": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50049,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 0,
+          "written": 5
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        }
+      },
+      "after": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 6
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        },
+        "prepare": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 4
+        },
+        "prepared": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "activate": {
+          "calls": 1,
+          "statements": 3,
+          "read": 54,
+          "written": 7
+        },
+        "active": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "retireStaged": {
+          "calls": 1,
+          "statements": 2,
+          "read": 1,
+          "written": 2
+        },
+        "prune": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 0
+        }
+      }
+    },
+    {
+      "history": 0,
+      "other": 50000,
+      "foreign": 0,
+      "expired": 0,
+      "open": 0,
+      "before": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 0,
+          "written": 5
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        }
+      },
+      "after": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 6
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        },
+        "prepare": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 4
+        },
+        "prepared": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "activate": {
+          "calls": 1,
+          "statements": 3,
+          "read": 54,
+          "written": 7
+        },
+        "active": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "retireStaged": {
+          "calls": 1,
+          "statements": 2,
+          "read": 1,
+          "written": 2
+        },
+        "prune": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 0
+        }
+      }
+    },
+    {
+      "history": 0,
+      "other": 0,
+      "foreign": 50000,
+      "expired": 0,
+      "open": 0,
+      "before": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 0,
+          "written": 5
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        }
+      },
+      "after": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 51,
+          "written": 6
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        },
+        "prepare": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 4
+        },
+        "prepared": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "activate": {
+          "calls": 1,
+          "statements": 3,
+          "read": 55,
+          "written": 7
+        },
+        "active": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "retireStaged": {
+          "calls": 1,
+          "statements": 2,
+          "read": 1,
+          "written": 2
+        },
+        "prune": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 0
+        }
+      }
+    },
+    {
+      "history": 50000,
+      "other": 50000,
+      "foreign": 0,
+      "expired": 0,
+      "open": 0,
+      "before": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50049,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 0,
+          "written": 5
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        }
+      },
+      "after": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 6
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        },
+        "prepare": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 4
+        },
+        "prepared": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "activate": {
+          "calls": 1,
+          "statements": 3,
+          "read": 54,
+          "written": 7
+        },
+        "active": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "retireStaged": {
+          "calls": 1,
+          "statements": 2,
+          "read": 1,
+          "written": 2
+        },
+        "prune": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 0
+        }
+      }
+    },
+    {
+      "history": 0,
+      "other": 0,
+      "foreign": 0,
+      "expired": 50000,
+      "open": 0,
+      "before": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 0,
+          "written": 5
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        }
+      },
+      "after": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 6
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        },
+        "prepare": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2,
+          "written": 4
+        },
+        "prepared": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "activate": {
+          "calls": 1,
+          "statements": 3,
+          "read": 54,
+          "written": 7
+        },
+        "active": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "retireStaged": {
+          "calls": 1,
+          "statements": 2,
+          "read": 1,
+          "written": 2
+        },
+        "prune": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2000,
+          "written": 500
+        }
+      }
+    },
+    {
+      "history": 0,
+      "other": 0,
+      "foreign": 0,
+      "expired": 50000,
+      "open": 49,
+      "before": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 0,
+          "written": 5
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        }
+      },
+      "after": {
+        "count": {
+          "calls": 1,
+          "statements": 1,
+          "read": 49,
+          "written": 0
+        },
+        "register": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 6
+        },
+        "retire": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 2
+        },
+        "prepare": {
+          "calls": 1,
+          "statements": 1,
+          "read": 50,
+          "written": 4
+        },
+        "prepared": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "activate": {
+          "calls": 1,
+          "statements": 3,
+          "read": 54,
+          "written": 7
+        },
+        "active": {
+          "calls": 1,
+          "statements": 1,
+          "read": 1,
+          "written": 0
+        },
+        "retireStaged": {
+          "calls": 1,
+          "statements": 2,
+          "read": 1,
+          "written": 2
+        },
+        "prune": {
+          "calls": 1,
+          "statements": 1,
+          "read": 2000,
+          "written": 500
+        }
+      }
+    }
+  ]
+}

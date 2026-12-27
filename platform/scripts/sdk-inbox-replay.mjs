@@ -10,7 +10,7 @@ import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { compileEvents, eventOptions, localEvents, localVersions, migrate, migrations } from "./sdk-worker-sql.mjs";
+import { compileEvents, eventOptions, oldSelection, localEvents, localVersions, migrate, migrations } from "./sdk-worker-sql.mjs";
 
 import { deliveryWorker as source, deliveryClient } from "./sdk-delivery-fixture.mjs";
 
@@ -42,6 +42,7 @@ const baseline={
   queue:"637eac7ee550593c16a048405df33c1e8d8c9aead1e31402f0f800dbefd72fc7",
 };
 const prior=control && await compileEvents(source,{plugins:[{name:"previous",setup(build){
+  oldSelection(build);
   build.onLoad({filter:/\/events\/src\/(app|backpressure|failures|queue)\.ts$/},({path})=>{
     const name=path.split("/").at(-1).slice(0,-3);
     const contents=readFileSync(join(control,name+".ts"),"utf8");
