@@ -399,7 +399,7 @@ function insufficient(short: number): Outcome<never> {
 
 type Prior = { kind: "none" } | { kind: "replay"; resultId: string } | { kind: "conflict" };
 
-async function prior(db: D1Database, p: Principal, key: string, route: string, fp: string): Promise<Prior> {
+export async function prior(db: D1Database, p: Principal, key: string, route: string, fp: string): Promise<Prior> {
   const row = await db
     .prepare("SELECT route, fingerprint, result_id FROM requests WHERE org_id = ? AND app = ? AND idem_key = ?")
     .bind(p.orgId, p.app, key)
