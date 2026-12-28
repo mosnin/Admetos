@@ -380,6 +380,32 @@ class Turns(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.service.log), 1)
         self.assertIsNotNone(self.log.lookup(NOTE, KEY))
 
+    async def test_scope_on_each_dispatch(self) -> None:
+        value = claims()
+
+        async def verify(token: str) -> VerifiedToken:
+            return VerifiedToken("at+jwt", value)
+
+        async with self.turn(replace(self.service.gateway(), verify=verify)) as turn:
+            value["scope"] = "context:read"
+            await turn.read("get", {"urn": NOTE})
+            before = self.service.posts
+            with self.assertRaisesRegex(AdmetosError, "forbidden"):
+                await turn.submit("save", INPUT, operation=KEY, expected_version=1)
+            self.assertEqual(self.service.posts, before)
+        self.assertEqual(len(self.service.log), 1)
+        self.assertIsNotNone(self.log.lookup(NOTE, KEY))
+
+        # The previous turn acquired one credential without sending it.
+        # This double expects a new sequence for the independent turn.
+        other = Service()
+        value["scope"] = "context:write"
+        async with self.turn(replace(other.gateway(), verify=verify)) as turn:
+            before = other.posts
+            with self.assertRaisesRegex(AdmetosError, "forbidden"):
+                await turn.read("get", {"urn": NOTE})
+            self.assertEqual(other.posts, before)
+
     async def test_verification_policy(self) -> None:
         raw = claims()
         org = raw["org"]
@@ -397,6 +423,11 @@ class Turns(unittest.IsolatedAsyncioTestCase):
             {"org": org | {"slug": "other"}},
             {"org": org | {"role": "admin"}},
             {"org": org | {"teams": []}},
+            {"org": org | {"installation": {"id": "install", "generation": 3}}},
+            {"scope": ""},
+            {"scope": "org:admin"},
+            {"scope": "unknown"},
+            {"scope": "context:read  context:write"},
             {"iss": "https://example.invalid"},
             {"sub": "usr_someone"},
             {"agent": {"id": "agt_87654321", "name": "other"}},

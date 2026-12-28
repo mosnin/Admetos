@@ -38,7 +38,7 @@ interface Message {
 async function fixture(descriptor?: (entry: Record<string, unknown>) => Record<string, unknown>) {
   const issuer = await mockIssuer();
   const store = memoryStore();
-  const credentials = await issuer.agentToken({ audience });
+  const credentials = await issuer.agentToken({ audience, scope: "context:read context:write" });
   const sent: Message[] = [];
   const reviews: AgentReview[] = [];
   const settings: Options = {
@@ -193,6 +193,21 @@ describe("bounded agent host", () => {
     }
     await expect(turn({ slug: "wrong" })).rejects.toMatchObject({ code: "unauthenticated", sent: false });
     expect(sent).toEqual([]);
+  });
+
+  it("requires the current tool scopes on every credential before dispatch, including after renewal", async () => {
+    const { issuer, turn, sent, credentials } = await fixture();
+    const read = await issuer.agentToken({ audience, scope: "context:read" });
+    const write = await issuer.agentToken({ audience, scope: "context:write" });
+    let token = credentials;
+    const current = await turn({ token: () => token });
+    token = read;
+    await expect(current.read("read", { urn })).resolves.toMatchObject({ kind: "result" });
+    await expect(current.submit("change", input, fixed)).rejects.toMatchObject({ code: "forbidden", sent: false });
+    expect(current.status().phase).toBe("closed");
+    const second = await turn({ token: () => write });
+    await expect(second.read("read", { urn })).rejects.toMatchObject({ code: "forbidden", sent: false });
+    expect(sent.map(m => m.params.name)).toEqual(["demo_read"]);
   });
 
   it("stops on local denial, cancellation, expiration, budget exhaustion or input mismatch", async () => {
@@ -616,7 +631,7 @@ const graph = {
 async function withBrief() {
   const base = await projection();
   const { issuer, sent, host } = base;
-  const credentials = await issuer.agentToken({ audience, scope: "org:read events:read" });
+  const credentials = await issuer.agentToken({ audience, scope: "context:read context:write events:read" });
   const label = { app: "admetos", tool: "admetos_brief", since: new Date().toISOString() };
   const result = { content: [{ type: "text", text: "Do not forward" }], structuredContent: graph,
     _meta: { [UNTRUSTED_OUTPUT_META]: label } };

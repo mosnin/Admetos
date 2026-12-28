@@ -44,7 +44,7 @@ class Demo:
                 "iat": now,
                 "exp": now + 60,
                 "app": "govern",
-                "scope": "org:read",
+                "scope": "context:read context:write",
                 "jti": "local-fixture",
                 "client_id": "local",
                 "org": {"id": a.org_id, "slug": a.slug, "role": "agent", "name": "Alpine"},
