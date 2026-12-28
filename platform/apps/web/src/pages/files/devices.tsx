@@ -14,7 +14,7 @@ const choices = Object.entries(scope).map(([v, label]) => (
   </option>
 ));
 type Duration = 1 | 8 | 24;
-type Change = Exclude<DeviceCommand, { op: "deviceStatus" }>;
+type Change = Exclude<DeviceCommand, { op: "deviceStatus" | "encryptionCheck" }>;
 export default function Devices({ close, refresh }: { close: () => void; refresh: () => void }) {
   const { viewer } = useShell(),
     client = useClient(),
@@ -34,7 +34,7 @@ export default function Devices({ close, refresh }: { close: () => void; refresh
   const [draft, set] = useState<FileDevicePolicy>(),
     [confirmed, confirm] = useState(false);
   const actor = { person: viewer?.person.id ?? "", workspace: viewer?.workspace.id ?? "" };
-  async function run(action: DeviceCommand, message = "") {
+  async function run(action: Exclude<DeviceCommand, { op: "encryptionCheck" }>, message = "") {
     if (busy) return;
     wait(true);
     fail("");
@@ -76,7 +76,10 @@ export default function Devices({ close, refresh }: { close: () => void; refresh
   const dirty = !!(
     draft &&
     policy &&
-    (draft.exports !== policy.exports || draft.offline !== policy.offline || draft.transfers !== policy.transfers)
+    (draft.exports !== policy.exports ||
+      draft.offline !== policy.offline ||
+      draft.transfers !== policy.transfers ||
+      draft.encrypted !== policy.encrypted)
   );
   function apply(options: Omit<Change, "actor" | "revision"> & Partial<Change>, message: string) {
     if (!policy) return;
@@ -122,6 +125,8 @@ export default function Devices({ close, refresh }: { close: () => void; refresh
                 <dd>{info.exports ? "Available" : "Restricted"}</dd>
                 <dt>Offline copies and folder sync</dt>
                 <dd>{info.offline ? "Available" : "Restricted"}</dd>
+                <dt>Encrypted uploads (age)</dt>
+                <dd>{policy.encrypted ? "Allowed" : "Restricted"}</dd>
                 <dt>Account transfers</dt>
                 <dd>{policy.transfers && info.exports ? "Allowed by policy" : "Restricted"}</dd>
               </dl>
@@ -274,6 +279,22 @@ export default function Devices({ close, refresh }: { close: () => void; refresh
                     Access requires permission in both accounts. Offline access also requires access to the original. Previously downloaded files
                     cannot be recalled. Disconnected tabs check when they reconnect or their local grant expires.
                   </p>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={draft.encrypted}
+                      disabled={busy}
+                      onChange={(e) => {
+                        confirm(false);
+                        set({ ...draft, encrypted: e.target.checked });
+                      }}
+                    />
+                    Allow age-encrypted uploads
+                  </label>
+                  <p>
+                    Files can check the encrypted envelope only. The contents remain hidden from inspection, text search and policy matching.
+                    Existing files stay available. Other encrypted formats have separate handling.
+                  </p>
                   {dirty && (
                     <>
                       <label>
@@ -286,7 +307,13 @@ export default function Devices({ close, refresh }: { close: () => void; refresh
                         disabled={!confirmed}
                         onClick={() =>
                           apply(
-                            { op: "devicePolicy", exports: draft.exports, offline: draft.offline, transfers: draft.transfers },
+                            {
+                              op: "devicePolicy",
+                              exports: draft.exports,
+                              offline: draft.offline,
+                              transfers: draft.transfers,
+                              encrypted: draft.encrypted,
+                            },
                             "Workspace policy updated. Existing approvals cleared.",
                           )
                         }

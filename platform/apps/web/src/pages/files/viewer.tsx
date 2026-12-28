@@ -1,5 +1,5 @@
 import {OpenWith} from "./open-with";
-import { useEffect, useRef, useState } from "react";
+import { lazy,Suspense,useEffect, useRef, useState } from "react";
 import { ProtectedPreview, DeliveryNotice, PrintPreview } from "./delivery";
 import { type DriveFileDetail, type DriveItem } from "../../client/types";
 import { Discussion, PresenceStack } from "../../components/collab";
@@ -33,6 +33,7 @@ import { ChangeNote, CompareVersions, Suggestions } from "./file-changes";
 import { compareLimit } from "./comparison";
 import { StorageAndRetention, ReleaseEstimate } from "./version-storage";
 
+const Encryption=lazy(()=>import("./encryption"));
 interface Props {
   destination: ArchiveDestination;
   choose?: (item: DriveItem) => void;
@@ -134,7 +135,7 @@ export function Viewer(props: Props) {
                   !historical &&
                   !pending &&
                   !resource.data.item.readOnly &&
-                  !protectedFile &&
+                  !protectedFile && resource.data.mediaType!=="application/x-age" &&
                   !controls.blocked &&
                   resource.data.item.app === "drive" &&
                   !!resource.data.item.versionId &&
@@ -183,7 +184,7 @@ export function Viewer(props: Props) {
                     Share
                   </Button>
                 )}
-                {!denied.includes("print") && !historical && !/^(audio|video)\//.test(resource.data.mediaType) && (
+                {!denied.includes("print") && resource.data.mediaType!=="application/x-age" && !historical && !/^(audio|video)\//.test(resource.data.mediaType) && (
                   <PrintPreview item={resource.data.item} />
                 )}
                 {!protectedFile && (
@@ -249,7 +250,7 @@ export function Viewer(props: Props) {
 }
 
 function Versions({
-  controls,
+  choose, controls,
   review,
   file,
   destination,
@@ -296,6 +297,8 @@ function Versions({
   const writable = !item.readOnly;
   const canOpen = !file.delivery?.denied.includes("download");
   const canCopy = !file.delivery?.denied.includes("copy");
+  const [privateFile,encrypt]=useState<DriveItem>();
+  const canSeal=canOpen&&canCopy&&!file.delivery?.denied.includes("offline")&&!choose&&!file.external&&!item.trashedAt&&item.app==="drive"&&!!item.versionId;
   const editable = writable && !controls.blocked && canOpen;
   const checkout = controls.lock?.mode === "checkout" && controls.lock.mine;
   const action = async (what: string, work: () => Promise<unknown>, done?: string) => {
@@ -405,6 +408,10 @@ function Versions({
           <div className="files-stage">
             {!canOpen && item.versionId ? (
               <ProtectedPreview id={item.id} version={item.versionId} current={current} />
+            ) : item.mediaType==="application/x-age" ? (
+              <div className="files-message"><SymbolIcon name="lock" size={34}/><h3>Encrypted file</h3>
+              <p>Only a matching private age key can open this version. Scans cover the encrypted envelope only.</p>
+              {canSeal?<Button onClick={()=>encrypt(item)}>Open with key</Button>:<p>To open on this device, download the file if allowed and use age.</p>}</div>
             ) : (
               <Preview
                 key={item.versionId ?? item.id}
@@ -463,6 +470,7 @@ function Versions({
                 )}
               </dd>
             </dl>
+            {details&&canSeal&&item.mediaType!=="application/x-age"&&<Button size="sm" onClick={()=>encrypt(item)}><SymbolIcon name="lock" size={15}/>Make encrypted copy</Button>}
             {!file.external && details && (
               <RevisionPanel
                 key={file.item.versionId}
@@ -634,6 +642,7 @@ function Versions({
           </aside>
         </div>
       </FileReview.Provider>
+      {privateFile&&<Suspense fallback={<p role="status">Opening local encryption…</p>}><Encryption key={privateFile.versionId} cloud={privateFile} saved={onChange} close={()=>encrypt(undefined)}/></Suspense>}
       {compare && v && file.versions.length > 1 && <CompareVersions file={file} active={v} close={() => showCompare(false)} />}
       {note && <ChangeNote file={file.item.id} version={note} close={() => annotate(undefined)} refresh={onChange} />}
       {checkIn&&<Modal open title="Review check-in" onClose={()=>reviewLocal(undefined)} footer={<div className="files-approval-actions">

@@ -45,7 +45,7 @@ export function IndexDetails({ item }: { item: DriveItem }) {
             : info.status === "partial"
               ? "Partial text · " + displayBytes(info.bytes)
               : "Searchable text · " + displayBytes(info.bytes)}
-        {info.status === "name" && !item.readOnly && (
+        {info.status === "name" && item.mediaType !== "application/x-age" && !item.readOnly && (
           <button type="button" disabled={busy} className="files-link block" onClick={() => void retry()}>
             Refresh index
           </button>
@@ -59,6 +59,7 @@ export function IndexDetails({ item }: { item: DriveItem }) {
           : info.inspection === "basic-stream"
             ? "Basic checks · streamed"
             : "Basic file checks"}
+        {item.mediaType === "application/x-age" && " · Encrypted envelope only"}
       </dd>
     </>
   );

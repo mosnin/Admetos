@@ -50,6 +50,7 @@ export function format(file: Pick<DriveItem, "kind" | "name" | "mediaType">): Fo
     label: label.length > 0 && label.length <= 6 ? label : fallback,
   });
   if (file.kind === "folder") return { kind: "folder", reader: "download", label: "Folder" };
+  if (mime === "application/x-age") return {kind:"other",reader:"download",label:"Encrypted"};
   if (mime === "image/svg+xml" || ext === "svg") return typed("code", "code", "SVG");
   if (mime === "application/pdf" || ext === "pdf") return { kind: "pdf", reader: "pdf", label: "PDF" };
   if (mime.startsWith("image/") || /^(png|jpe?g|webp|gif|avif|bmp|ico|heic|tiff?)$/.test(ext) || file.kind === "image")

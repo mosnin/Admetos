@@ -47,6 +47,7 @@ function isUtf8(head: Uint8Array): boolean {
 
 /** The media type of a file whose first bytes are `head` (up to 512). */
 export function sniff(head: Uint8Array, declared?: string | null): string {
+  if(ascii(head,0,22)==="age-encryption.org/v1\n" || ascii(head,0,34)==="-----BEGIN AGE ENCRYPTED FILE-----")return "application/x-age";
   for (const m of MAGIC) if (startsWith(head, m.bytes, m.at)) return m.type;
   if (ascii(head, 0, 4) === "RIFF" && ascii(head, 8, 12) === "WEBP") return "image/webp";
   if (ascii(head, 0, 4) === "RIFF" && ascii(head, 8, 12) === "WAVE") return "audio/wav";

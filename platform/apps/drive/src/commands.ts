@@ -78,6 +78,7 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
     case "syncFiles":
     case "syncComplete":
       return handleSync(d,p,request);
+    case "encryptionCheck":
     case "deviceStatus":
     case "devicePolicy":
     case "requestDevice":

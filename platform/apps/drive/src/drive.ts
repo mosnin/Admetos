@@ -607,6 +607,9 @@ export async function startUpload(
   if (!Number.isSafeInteger(input.bytes) || input.bytes < 0) throw new DriveError("invalid", "bytes must be a whole number");
   checkSize(d,input.bytes);
   await ensureOrg(d, p.orgId, p.kind !== "agent" && p.personal);
+  if(input.mediaType==="application/x-age"&&(p.kind!=="person"||p.guest||input.product||
+     !await d.db.prepare("SELECT 1 FROM files_accept_encrypted WHERE org_id=?").bind(p.orgId).first()))
+    throw new DriveError("forbidden","Encrypted uploads are disabled in this workspace");
   if(p.kind==="app"&&p.selection&&(!input.baseVersionId||input.replaceFileId!==p.selection.file))throw new DriveError("forbidden","Select a current file to replace");
   if(p.kind==="person"&&p.guest&&(!input.replaceFileId||!input.baseVersionId||input.replaceFileId!==p.guest.item))throw new DriveError("forbidden","An invited editor may replace only the selected revision");
   let place: { kind: FileRow["space_kind"]; ref: string; folderId: string | null };
@@ -627,7 +630,7 @@ export async function startUpload(
   if(input.sync&&(input.product||p.kind!=="person"||p.guest||input.folderId!==place.folderId))throw new DriveError("forbidden","Choose a sync folder");
   const sync=input.sync&&p.kind==="person"?await beginSync(d,p,input.sync,{...input,name:name.data,folderId:place.folderId}):undefined;
   const product=input.product&&p.kind==="person"?await beginProduct(d,p,input.product,place,name.data,input.bytes,input.mediaType):undefined;
-  return openUpload(d, p.orgId, place, fileId, { name: name.data, bytes: input.bytes, mediaType: input.mediaType, replaceFileId: input.replaceFileId, baseVersionId: input.baseVersionId, resumable: !sync && !product && !!input.resumable && p.kind === "person" && !input.replaceFileId }, actorOf(p), `${d.publicUrl}/v1/uploads`, p.kind === "person" ? p.role : null,p.kind==="person"?p.guest?.invitation:undefined,p.kind==="app"?p.selection?.id:undefined,product,sync);
+  return openUpload(d, p.orgId, place, fileId, { name: name.data, bytes: input.bytes, mediaType: input.mediaType, replaceFileId: input.replaceFileId, baseVersionId: input.baseVersionId, resumable: !sync && !product && input.mediaType!=="application/x-age" && !!input.resumable && p.kind === "person" && !input.replaceFileId }, actorOf(p), `${d.publicUrl}/v1/uploads`, p.kind === "person" ? p.role : null,p.kind==="person"?p.guest?.invitation:undefined,p.kind==="app"?p.selection?.id:undefined,product,sync);
 }
 
 /**
@@ -1065,6 +1068,14 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
   const sha256 = parts.length === 1 ? parts[0]!.sha256 : await sha256Bytes(unhex(parts.map((p) => p.sha256).join("")));
   const head = unhex(u.head_hex ?? "");
   const mediaType = sniff(head, u.declared_type);
+  // An inspector can check the encrypted envelope only. Keep it out of
+  // public intake and never silently downgrade an explicit encrypted job.
+  if((u.declared_type==="application/x-age"&&mediaType!=="application/x-age")||
+   (mediaType==="application/x-age"&&(u.by_type!=="user"||u.guest_invite||u.product_review||
+    !await d.db.prepare("SELECT 1 FROM files_accept_encrypted WHERE org_id=?").bind(u.org_id).first()))){
+    await abort(d,u,"completing");
+    throw new DriveError("forbidden","Check encrypted uploads under Devices and transfers");
+  }
   const text = await readText(d, u.object_key, mediaType, u.bytes);
   const external=u.by_type==="link"||!!u.guest_invite||!!u.app_grant||!!u.product_review||!!u.account_copy;
   const required=u.requires_engine===1 || !!d.scanner?.managed || !!d.requireScanner;
@@ -1191,6 +1202,10 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
     const published=await d.db.batch(stmts);
     shared=reuse>=0&&!!published[reuse]?.meta.changes;
   } catch (err) {
+    if(String(err).includes("files_encrypted_disabled")){
+      await abort(d,u,"completing");
+      throw new DriveError("forbidden","Encrypted uploads are disabled in this workspace");
+    }
     if (String(err).includes("files_content_locked")) {
       await abort(d,u,"completing");
       lockConflict(err);

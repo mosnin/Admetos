@@ -1,0 +1,28 @@
+# Private keys in Files
+
+Use **New → Encrypted file** to upload an encrypted copy from your device. In a preview, **Details → Make encrypted copy** does the same for a saved version you can export. The source stays where it is. Existing plaintext originals, older versions and previously shared copies retain their current access.
+
+## Before uploading
+
+1. Use **Create a key** and save the private identity outside Files and outside any synced or shared directory. Make a second secure backup. Select the saved key again to verify it. To reuse an identity choose **Use my key**. Choose **Public recipient** to encrypt directly for another person.
+2. Share only the **public recipient** text. Compare the displayed fingerprint with the intended recipient through a trusted channel. The fingerprint is the first 16 bytes of SHA-256 over the exact public recipient string without surrounding whitespace. A separate recovery recipient can use its own private key to open the file independently. Both recipients must use compatible formats. Losing every matching private key loses access to the contents.
+3. Pick a neutral name ending in `.age`. Review the recipients, workspace and cost before sending. Files writes a new encrypted original to **My files** in a personal account or **Only me** in a managed workspace. Use the normal sharing controls to give a recipient access to the encrypted bytes.
+4. To change keys, open the encrypted file and choose **Open with key → Change recipients**. Use the current identity and the new public recipient or a newly verified key. This creates a separate copy. Check the new copy with the new identity before deciding what to do with earlier files. Remove obsolete shares separately. Revocation cannot invalidate copies someone already has.
+
+## Opening an encrypted file
+
+Choose **Open with key** in the preview, or **New → Encrypted file → Open from device** for a downloaded original. Select the matching private identity. A preview up to 32 MiB can show UTF-8 text up to 4 MiB, compatible media, PDFs and simplified Office documents up to 24 MiB. Authenticated content can still contain malware. Only open files you trust.
+
+On supported browsers **Save decrypted file** streams to a local file using a staged write. Choose a fresh destination away from your key, original and synced folders. The browser may use temporary disk space. Close the view when finished. Restore the original extension after saving when needed. The age format does not carry an original filename. Use the [age app](https://age-encryption.org/) for a larger file on other browsers, passphrases, SSH identities and hardware plugins.
+
+## Scope and trust
+
+- Personal uploads are enabled by default. Managed workspaces require an administrator to opt in under **Devices and transfers → Workspace export policy**. The service recognizes binary and ASCII-armored age headers and checks policy at reservation for declared jobs, during completion and in the publication transaction. Public intake, guest, agent and product uploads cannot introduce recognized envelopes. Existing encrypted versions remain available under their delivery rules. This control cannot classify every opaque or disguised format.
+- The server sees the visible filename, exact encrypted size, account, access and activity metadata. It can inspect the envelope only. Search, content policies, preview generation, connected apps, agents, records export and preservation cannot recover the plaintext. Ordinary comments, names and labels remain visible to their authorized audiences. Searchable copies of any earlier unencrypted originals remain subject to their normal retention rules.
+- Encryption and opening run in a one-operation browser worker using the established [age-encryption](https://github.com/FiloSottile/typage) library. Production serves that worker without network or script import permissions. The client uses standard binary age v1 with no Files-specific wrapper. New identities use the library's hybrid default. Import accepts one age-keygen native identity up to 8 KiB. Armored input is bounded at 32 MiB. Outputs count against ordinary per-file, storage and billing limits including encryption overhead. Multipart uploads do not persist a resumable local key or plaintext.
+- Account, exact source version, export, copy and offline checks apply before reading and again before publishing or closing a local write. A failed final authentication discards the pending output. An idle dialog clears after five minutes. A best-effort check in the normal Files uploader catches accidental selection of a small age identity. It cannot prevent an intentional upload, an archive containing keys or backups made by other software.
+- The device, browser, extensions and delivered application code must be trusted. In-memory cleanup cannot guarantee erasure of browser-managed copies, downloads, screenshots or operating system caches. Files does not escrow keys, certify managed hardware or integrate an enterprise key service. For independent verification or when you cannot trust the web client, encrypt locally with age before upload and decrypt the downloaded original with age.
+
+## Verification
+
+The drive and web tests cover workspace rules, late policy changes, actor and version binding, identity selection, stream bounds and recovery. The loopback browser suite runs `e2e/files/encryption.mjs`. Set `FILES_AGE_DIR` to a directory containing official `age` and `age-keygen` v1.4 binaries to also check both directions with an independent implementation. All keys are disposable synthetic fixtures. Run this check only with the local test server.

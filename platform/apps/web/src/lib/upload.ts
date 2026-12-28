@@ -89,7 +89,15 @@ export async function uploadToRequest(client: AdmetosClient, token: string, file
   );
 }
 
+export class PrivateIdentityError extends ClientError {
+  constructor() { super("blocked"); }
+}
+
 async function send<T>(t: Transfer<T>, file: Blob, opts: UploadOptions): Promise<T> {
+  // Catch an accidental drag of the downloaded age-keygen identity, including
+  // after a rename. The encrypted uploader uses its own ciphertext stream.
+  if (file.size >= 70 && file.size <= 8192 &&
+    /^AGE-SECRET-KEY-(?:PQ-)?1[A-Z0-9]{50,100}\s*$/m.test(await file.text())) throw new PrivateIdentityError();
   const sleep = opts.sleep ?? pause;
   const ticket = opts.handle ? null : await t.start();
   const handle = opts.handle ?? ticket!.handle;

@@ -32,6 +32,7 @@
     "@noble/hashes": "2.5.0",
     "@number-flow/react": "0.6.0",
     "@zip.js/zip.js": "2.29.0",
+    "age-encryption": "0.4.0",
     "diff": "10.0.1",
     "figma-squircle": "^1.1.0",
     "jiggicons": "0.1.3",

@@ -34,6 +34,8 @@ Copy a newly issued URL before closing the dialog. The database keeps its digest
 
 ## Readers and editors
 
+For client-side encryption, key backup and recovery, see [Private keys in Files](files-encryption.md).
+
 The document toolbar writes Markdown for headings, emphasis, links, inline code, lists, tasks and quotes. Use Ctrl or Command with B, I or K for bold, italic or a link. **Preview** renders the document. Use **Write** to keep editing and Ctrl or Command with S to save.
 
 In a spreadsheet, **Find** or Ctrl/Command+F searches the loaded worksheets, including rows and columns on other pages. Enter an address such as `AA90` to jump to a cell in the current sheet. In a CSV or TSV editor, **Sort rows** uses a column of your choice and can keep the header fixed. Use **Undo sort** before the next edit to revert it. Save to commit changes.

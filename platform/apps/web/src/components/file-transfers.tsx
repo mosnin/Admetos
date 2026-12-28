@@ -3,7 +3,7 @@ import { type AdmetosClient, ClientError, type FilesActor } from "../client/port
 import { Button, ERROR_COPY } from "./ui";
 import { useClient } from "../lib/data";
 import { useShell } from "../lib/shell-context";
-import { type UploadTarget, uploadFile } from "../lib/upload";
+import { type UploadTarget, uploadFile, PrivateIdentityError } from "../lib/upload";
 import { checkSources, type SourceEntry } from "../lib/file-drop";
 import { displayBytes } from "../lib/file-format";
 import "./file-transfers.css";
@@ -164,7 +164,7 @@ export class TransferQueue {
             return;
           }
           row.state = "failed";
-          row.error = e instanceof ClientError ? ERROR_COPY[e.code] : "Upload failed. Try again.";
+          row.error = e instanceof PrivateIdentityError ? "This looks like a private age key. Keep it outside Files." : e instanceof ClientError ? ERROR_COPY[e.code] : "Upload failed. Try again.";
           if (e instanceof ClientError && ["not_found", "conflict", "blocked"].includes(e.code)) {
             if (!job.recovered) job.handle = undefined;
             row.sent = 0;

@@ -1,5 +1,6 @@
 import type { DeviceCommand, FileDevice, FileDevicePolicy, FileDevices } from "@admetos/contracts";
-import { auditStmt, actorOf, canRead, canWrite, DriveError, type Drive } from "./drive.js";
+import { enforce } from "./delivery.js";
+import { fileFor, VIEWER, auditStmt, actorOf, canRead, canWrite, DriveError, type Drive } from "./drive.js";
 import type { Person } from "./guest.js";
 import { constantTimeEqual, hmacSha256Hex, newId } from "./util.js";
 
@@ -13,10 +14,12 @@ const codeFor = async (d: Drive, org: string, id: string) =>
 type Row = { id: string; user_id: string; label: string; proposed: number; expires: number; granted: number; session_key: string };
 export async function devicePolicy(d: Drive, p: Person): Promise<FileDevicePolicy> {
   const row = await d.db
-    .prepare("SELECT exports,offline,transfers,revision FROM files_device_policy WHERE org_id=?")
+    .prepare("SELECT exports,offline,transfers,encrypted,revision FROM files_device_policy WHERE org_id=?")
     .bind(p.orgId)
-    .first<Omit<FileDevicePolicy, "transfers"> & { transfers: number }>();
-  return row ? { ...row, transfers: !!row.transfers } : { exports: "all", offline: "all", transfers: p.personal, revision: 0 };
+    .first<Omit<FileDevicePolicy, "transfers" | "encrypted"> & { transfers: number; encrypted: number | null }>();
+  return row
+    ? { ...row, transfers: !!row.transfers, encrypted: row.encrypted === null ? p.personal : !!row.encrypted }
+    : { exports: "all", offline: "all", transfers: p.personal, encrypted: p.personal, revision: 0 };
 }
 export function admitted(policy: FileDevicePolicy, approved: boolean) {
   const allows = (mode: FileDevicePolicy["exports"]) => mode === "all" || (mode === "approved" && approved);
@@ -56,10 +59,29 @@ async function status(d: Drive, p: Person): Promise<FileDevices> {
   const current = rows.find((r) => r.current);
   return { policy, rows, manager: manager(p), ...(current ? { current } : {}), ...admitted(policy, !!current?.approved) };
 }
-export async function handleDevices(d: Drive, p: Person, a: DeviceCommand): Promise<FileDevices> {
+export async function handleDevices(d: Drive, p: Person, a: DeviceCommand): Promise<FileDevices | { enabled: boolean; personal: boolean }> {
   if (!canRead(p) || p.guest || !p.filesSession || !/^[A-Za-z0-9_-]{43}$/.test(p.filesSession)) throw denied();
   if (a.op === "deviceStatus") return status(d, p);
-  if (!canWrite(p) || a.actor.workspace !== p.orgId || a.actor.person !== p.userId) throw denied();
+  if (a.actor.workspace !== p.orgId || a.actor.person !== p.userId) throw denied();
+  if (a.op === "encryptionCheck") {
+    if (a.source) {
+      const { file } = await fileFor(d, p, a.source.file, VIEWER);
+      if (
+        file.org_id !== p.orgId ||
+        file.scan !== "clean" ||
+        !(await d.db
+          .prepare("SELECT 1 FROM file_version WHERE id=? AND file_id=? AND scan='clean'")
+          .bind(a.source.version, a.source.file)
+          .first())
+      )
+        throw denied();
+      await enforce(d, p, p.orgId, file.id, ["copy", "download", "offline"]);
+    }
+    const access = await deviceAccess(d, p);
+    if (a.source && !access.offline) throw denied();
+    return { enabled: canWrite(p) && access.policy.encrypted, personal: p.personal };
+  }
+  if (!canWrite(p)) throw denied();
   const now = d.now(),
     org = p.orgId;
   const audit = (label: string, id: string, detail: Record<string, string | number> = {}) =>
@@ -74,13 +96,19 @@ export async function handleDevices(d: Drive, p: Person, a: DeviceCommand): Prom
       await commit(
         d.db
           .prepare(
-            `INSERT INTO files_device_policy(org_id,exports,offline,transfers,revision)
-    SELECT ?1,?2,?3,?4,1 WHERE (?5=0 OR EXISTS(SELECT 1 FROM files_device_policy WHERE org_id=?1 AND revision=?5))
+            `INSERT INTO files_device_policy(org_id,exports,offline,transfers,revision,encrypted)
+    SELECT ?1,?2,?3,?4,1,?6 WHERE (?5=0 OR EXISTS(SELECT 1 FROM files_device_policy WHERE org_id=?1 AND revision=?5))
     AND NOT EXISTS(SELECT 1 FROM org_usage WHERE org_id=?1 AND deleting=1)
-    ON CONFLICT(org_id) DO UPDATE SET exports=excluded.exports,offline=excluded.offline,transfers=excluded.transfers,revision=revision+1 WHERE revision=?5`,
+    ON CONFLICT(org_id) DO UPDATE SET exports=excluded.exports,offline=excluded.offline,transfers=excluded.transfers,encrypted=coalesce(excluded.encrypted,encrypted),revision=revision+1 WHERE revision=?5`,
           )
-          .bind(org, a.exports, a.offline, +a.transfers, a.revision),
-        audit("policy", org, { revision: a.revision + 1, exports: a.exports, offline: a.offline, transfers: +a.transfers }),
+          .bind(org, a.exports, a.offline, +a.transfers, a.revision, a.encrypted === undefined ? null : +a.encrypted),
+        audit("policy", org, {
+          revision: a.revision + 1,
+          exports: a.exports,
+          offline: a.offline,
+          transfers: +a.transfers,
+          ...(a.encrypted === undefined ? {} : { encrypted: +a.encrypted }),
+        }),
       );
       break;
     }
