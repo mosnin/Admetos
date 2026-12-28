@@ -454,10 +454,12 @@ export interface DriveCaller {
 
 export type DriveResult<T> = { ok: true; value: T } | { ok: false; code: string; message: string };
 
-export type FilesView = "recent" | "starred" | "shared" | "apps" | "storage" | "search";
+export type FilesView = "recent" | "starred" | "shared" | "apps" | "storage" | "search" | "collection";
 /** Advanced search filters apply to all visible candidates before paging.
  * Date limits are inclusive UTC calendar days. Size is in bytes. */
 export interface FilesFilters {
+  label?: string;
+  value?: string;
   type?: "folder" | "document" | "sheet" | "slides" | "pdf" | "image" | "video" | "audio" | "code" | "zip" | "other";
   in?: "workspace" | "private" | "team" | "apps" | "shared";
   by?: "me" | "others" | "agent" | "app" | "link";
@@ -486,6 +488,8 @@ export const FilesBrowseInput = z.strictObject({
   sort: z.enum(["name","type","size","updated","default"]),
   ascending: z.boolean(),
   filters: z.strictObject({
+    label:z.string().regex(/^lbl_[a-zA-Z0-9]{16,40}$/).optional(),
+    value:z.string().min(1).max(80).optional(),
     type: z.enum(["folder","document","sheet","slides","pdf","image","video","audio","code","zip","other"]).optional(),
     by: z.enum(["me","others","agent","app","link"]).optional(),
     creator: z.string().regex(/^usr_[A-Za-z0-9]{1,64}$/).optional(),
@@ -501,6 +505,8 @@ export interface FilesDirectory {
   browse?: FilesBrowse;
 }
 export interface FilesQuery {
+  collection?: string;
+  highlights?: "folders" | "files";
   filters?: FilesFilters;
   view: FilesView;
   browse?: FilesBrowse;
@@ -550,6 +556,9 @@ export interface FilePreference {
 }
 
 export interface DriveListing {
+  /** Only the current parent, when the viewer can open it. Null masks a restricted location. */
+  locations?:Record<string,{id:string;name:string}|null>;
+  labels?:Record<string,{id:string;name:string;value:string}[]>;
   /** Count before pagination, under the caller's current grants. */
   total?: number;
   snippets?: Record<string, string>;

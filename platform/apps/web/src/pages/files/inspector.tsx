@@ -1,0 +1,220 @@
+import { useEffect, useRef, useState } from "react";
+import type { DriveItem } from "../../client/types";
+import { Button } from "../../components/ui";
+import { useClient, useResource } from "../../lib/data";
+import { stamp } from "../../lib/format";
+import { activityLine, Author } from "./actions";
+import { displayBytes, format } from "./formats";
+import { Tile } from "./browser";
+import { Place, useOrganizer } from "./organization";
+import { SymbolIcon } from "./symbol";
+
+const sources = {
+  workspace: "Workspace members",
+  team: "Team members",
+  private: "Your private space",
+  app: "App access",
+  direct: "Direct access",
+  folder: "Shared folder",
+  group: "Group membership",
+  archive: "Team archive",
+  invite: "Invitation",
+};
+const roles = { none: "No access", viewer: "Can view", commenter: "Can comment", editor: "Can edit" };
+export function Inspector({ d, onOpen }: { d: DriveItem; onOpen: (item: DriveItem) => void }) {
+  const client = useClient();
+  const { profile, rootName, closeDetails, commands, select, tick } = useOrganizer();
+  const resource = useResource("files:inspect:" + d.id, async (c) => {
+    const [meta, access, history] = await Promise.all([
+      c.files({ op: "metadata", id: d.id }),
+      c.files({ op: "access", id: d.id }),
+      c.driveActivity(d.id),
+    ]);
+    return { meta, access, history: history.items };
+  });
+  const [draft, change] = useState<string>();
+  const [tab, show] = useState<"details" | "activity">("details");
+  const [error, report] = useState("");
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    close.current?.focus({ preventScroll: true });
+  }, []);
+  useEffect(() => {
+    if (tick) resource.reload();
+  }, [tick]);
+  const data = resource.data;
+  const latest = data?.history.find((r) =>
+    ["file.versioned", "file.created", "file.version_restored", "file.copied", "folder.renamed", "folder.created", "folder.moved"].includes(
+      r.action,
+    ),
+  );
+  return (
+    <aside className="files-inspector" aria-label="Item details">
+      <header>
+        <h3 dir="auto">{d.name}</h3>
+        <button ref={close} className="files-glyph" aria-label="Close details" onClick={closeDetails}>
+          <SymbolIcon name="close" />
+        </button>
+      </header>
+      <div className="files-inspector-tabs">
+        <button aria-pressed={tab === "details"} onClick={() => show("details")}>
+          Details
+        </button>
+        <button aria-pressed={tab === "activity"} onClick={() => show("activity")}>
+          Activity
+        </button>
+      </div>
+      {resource.error ? (
+        <div className="files-form-stack">
+          <p role="alert">Details unavailable. Check your access.</p>
+          <Button onClick={resource.reload}>Try again</Button>
+        </div>
+      ) : !data ? (
+        <p role="status">Loading details…</p>
+      ) : tab === "details" ? (
+        <>
+          <button className="files-inspect-tile" aria-label={"Open " + d.name} onClick={() => onOpen(d)}>
+            <Tile d={d} large />
+          </button>
+          <dl className="files-info-list">
+            <div>
+              <dt>Type</dt>
+              <dd>{format(d).label}</dd>
+            </div>
+            {d.sizeBytes !== null && (
+              <div>
+                <dt>Size</dt>
+                <dd>{displayBytes(d.sizeBytes)}</dd>
+              </div>
+            )}
+            <div>
+              <dt>Location</dt>
+              <dd>
+                <Place d={d} />
+              </dd>
+            </div>
+            <div>
+              <dt>Space</dt>
+              <dd>{rootName(d)}</dd>
+            </div>
+            <div>
+              <dt>Added by</dt>
+              <dd>
+                <Author d={d} />
+              </dd>
+            </div>
+            <div>
+              <dt>Modified</dt>
+              <dd>{stamp(d.updatedAt)}</dd>
+            </div>
+            {latest && (
+              <div>
+                <dt>Last editor</dt>
+                <dd>{latest.by.name ?? (latest.by.kind === "user" ? "Workspace member" : latest.by.kind)}</dd>
+              </div>
+            )}
+          </dl>
+          <section>
+            <h4>Your access</h4>
+            <p>
+              {roles[data.access.role]}
+              {data.access.manager ? " · Manager" : ""}
+            </p>
+            <small>{[...new Set(data.access.sources.map((s) => sources[s.via]))].join(" · ")}</small>
+            {data.meta.writable && (
+              <button className="files-link" onClick={() => commands.setSharing(d)}>
+                Manage access
+              </button>
+            )}
+          </section>
+          <section className="files-form-stack">
+            <label>
+              Description
+              {data.meta.writable ? (
+                <textarea
+                  aria-label="Description"
+                  rows={3}
+                  maxLength={2000}
+                  placeholder="Add a description"
+                  value={draft ?? data.meta.description}
+                  onChange={(e) => change(e.target.value)}
+                />
+              ) : (
+                <p>{data.meta.description || "No description"}</p>
+              )}
+            </label>
+            {draft !== undefined && draft !== data.meta.description && (
+              <>
+                <p>Visible to everyone with access.</p>
+                <div className="files-form-footer">
+                  <Button size="sm" onClick={() => change(undefined)}>
+                    Cancel
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={async () => {
+                      try {
+                        const meta = await client.files({ op: "metadata", id: d.id, description: draft });
+                        resource.set({ ...data, meta });
+                        change(undefined);
+                        commands.refresh();
+                        report("");
+                      } catch {
+                        report("Couldn’t save. Check your access or try again.");
+                      }
+                    }}
+                  >
+                    Save description
+                  </Button>
+                </div>
+              </>
+            )}
+            {error && <p role="alert">{error}</p>}
+          </section>
+          {!!profile.labels.length && (
+            <section>
+              <h4>Workspace labels</h4>
+              {profile.labels
+                .filter((l) => data.meta.labels[l.id])
+                .map((l) => (
+                  <p key={l.id}>
+                    {l.name} · {data.meta.labels[l.id]}
+                  </p>
+                ))}
+              {data.meta.writable && (
+                <button className="files-link" onClick={() => select({ action: "label", items: [d] })}>
+                  Edit labels
+                </button>
+              )}
+            </section>
+          )}
+          <section>
+            <h4>My collections</h4>
+            {profile.collections
+              .filter((c) => data.meta.collections.includes(c.id))
+              .map((c) => (
+                <p key={c.id}>{c.name}</p>
+              ))}
+            <button className="files-link" onClick={() => select({ action: "collect", items: [d] })}>
+              Add to collection
+            </button>
+          </section>
+        </>
+      ) : (
+        <ol className="files-history">
+          {data.history.map((row) => {
+            const text = activityLine(row, false);
+            return text ? (
+              <li key={row.id}>
+                <span>{text}</span>
+                <small>{stamp(row.at)}</small>
+              </li>
+            ) : null;
+          })}
+          {!data.history.length && <li>No activity yet.</li>}
+        </ol>
+      )}
+    </aside>
+  );
+}

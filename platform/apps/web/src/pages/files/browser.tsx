@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useOrganizer, Place, forGroups } from "./organization";
+import { SymbolIcon } from "./symbol";
 import type { BrowseControls } from "./browse";
 import type { FilesView } from "../../client/port";
 import type { DriveItem } from "../../client/types";
@@ -155,6 +157,7 @@ export function Filter({ label, value, onChange, options }: { label: string; val
 }
 
 interface Props {
+  collection?: string;
   controls: BrowseControls;
   total?: number;
   collect: () => Promise<DriveItem[] | undefined>;
@@ -193,9 +196,20 @@ const distinct = (items: DriveItem[], read: (item: DriveItem) => string) => [...
 export function Browser(props: Props) {
   const { items, view, draft, editing, display, onName, onOpen, onAction, busy } = props;
   const client = useClient();
+  const org = useOrganizer();
   const trash = view === "trash";
+  const locations = view !== "home" && view !== "apps";
+  const removeRefs = async (items: DriveItem[]) => {
+    if (!props.collection) return;
+    await org.update(
+      "Removing from collection",
+      () =>
+        forGroups(items, (group) => client.files({ op: "bookmark", location: props.collection!, ids: group.map((i) => i.id), remove: true })),
+      "Removed from collection. Originals kept.",
+    );
+  };
   const {
-    chips: { kind, author, product, days },
+    chips: { kind, author, product, days, label, value: labelValue },
     change,
     clear: clearFilters,
     filtered,
@@ -285,15 +299,20 @@ export function Browser(props: Props) {
       return [...(d.readOnly ? [] : [action("Restore", "restore")]), action("Delete forever", "purge", { danger: true, separator: true })];
     const list: MenuItem[] = [{ label: folder ? "Open folder" : "Preview", onSelect: () => open(d) }];
     if (props.choose && !folder && d.versionId) list.unshift({ label: "Choose file", onSelect: () => props.choose?.(d) });
+    list.push({ label: "View details", onSelect: () => org.inspect(d) });
     if (folder) list.push(action("Search in folder", "within"));
     if (!folder) list.push({ label: "File details and versions", onSelect: () => open(d, true) });
-    if (view !== "home" && (d.folder || d.space)) list.push(action("Show file location", "location"));
+    if (view !== "home" && !d.restrictedParent && (d.folder || d.space)) list.push(action("Show file location", "location"));
     list.push({
       label: folder ? "Download as ZIP" : "Download",
       href: folder ? zipUrl(d.id) : client.driveContentUrl(d.id, { version: d.versionId, download: true }),
     });
     if (!d.readOnly) list.push(action("Share", "share", { separator: true }));
     list.push(action("Copy link", "link"), action(d.starred ? "Remove from starred" : "Add to starred", d.starred ? "unstar" : "star"));
+    list.push({ label: "Add to collection", onSelect: () => org.select({ action: "collect", items: [d] }) });
+    if (props.collection) list.push({ label: "Remove from collection", onSelect: () => void removeRefs([d]) });
+    if (org.profile.labels.length && !d.readOnly)
+      list.push({ label: "Apply label", onSelect: () => org.select({ action: "label", items: [d] }) });
     if (folder) list.push(action("Folder color…", "color"));
     if (view === "recent") list.push(action("Remove from recent", "forget"));
     if (!d.readOnly) {
@@ -454,6 +473,7 @@ export function Browser(props: Props) {
             </span>
             <span className="files-filename">
               <span dir="auto">{d.name}</span>
+              {!!d.labels?.length && <em className="files-row-tags">{d.labels.map((l) => l.name + " · " + l.value).join("  /  ")}</em>}
               {d.snippet && (
                 <em className="files-match" dir="auto">
                   {d.snippet}
@@ -469,12 +489,27 @@ export function Browser(props: Props) {
         )}
         {!isDraft && (
           <>
-            <div className="files-person">{view === "apps" ? appName(d.app) : <Author d={d} />}</div>
+            <div className="files-person">{locations ? <Place d={d} /> : view === "apps" ? appName(d.app) : <Author d={d} />}</div>
             <span className="files-date" title={new Date(date).toLocaleString()}>
               {stamp(date)}
             </span>
             <span className="files-bytes tabular">{d.sizeBytes === null ? "—" : displayBytes(d.sizeBytes)}</span>
             <div className="files-entry-actions">
+              {!trash && (
+                <div className="files-quick">
+                  {!d.readOnly && (
+                    <button className="files-glyph" aria-label={"Share " + d.name} title="Share" onClick={() => onAction("share", [d])}>
+                      <SymbolIcon name="person" size={16} />
+                    </button>
+                  )}
+                  <button className="files-glyph" aria-label={"Copy link to " + d.name} title="Copy link" onClick={() => onAction("link", [d])}>
+                    <SymbolIcon name="link" size={16} />
+                  </button>
+                  <button className="files-glyph" aria-label={"Inspect " + d.name} title="View details" onClick={() => org.inspect(d)}>
+                    <SymbolIcon name="info" size={16} />
+                  </button>
+                </div>
+              )}
               {!trash && (
                 <button
                   aria-label={title}
@@ -586,6 +621,20 @@ export function Browser(props: Props) {
                 <Button variant="ghost" size="sm" disabled={busy} onClick={() => batch(chosen.every((d) => d.starred) ? "unstar" : "star")}>
                   {chosen.every((d) => d.starred) ? "Unstar" : "Star"}
                 </Button>
+                <Options
+                  label="Organize"
+                  items={[
+                    { label: "Add to collection", onSelect: () => org.select({ action: "collect", items: chosen }) },
+                    ...(props.collection ? [{ label: "Remove from collection", onSelect: () => void removeRefs(chosen) }] : []),
+                    ...(org.profile.labels.length
+                      ? [{ label: "Apply label", onSelect: () => org.select({ action: "label", items: chosen }) }]
+                      : []),
+                    ...(chosen.length === 1 ? [{ label: "View details", onSelect: () => org.inspect(chosen[0]!) }] : []),
+                  ]}
+                  buttonClass="files-sort"
+                >
+                  Organize
+                </Options>
                 {chosen.length === 1 && (
                   <Button variant="ghost" size="sm" disabled={busy} onClick={() => batch("copy")}>
                     Copy
@@ -630,6 +679,25 @@ export function Browser(props: Props) {
                 options={trash ? [{ value: "", label: "Trashed" }, ...timeFilters.slice(1)] : timeFilters}
                 onChange={(value) => change({ days: value })}
               />
+              {!!org.profile.labels.length && (
+                <Filter
+                  label="Label"
+                  value={label}
+                  onChange={(label) => change({ label, value: "" })}
+                  options={[{ value: "", label: "Label" }, ...org.profile.labels.map((l) => ({ value: l.id, label: l.name }))]}
+                />
+              )}
+              {label && (
+                <Filter
+                  label="Label value"
+                  value={labelValue}
+                  onChange={(value) => change({ value })}
+                  options={[
+                    { value: "", label: "Any value" },
+                    ...(org.profile.labels.find((l) => l.id === label)?.choices ?? []).map((value) => ({ value, label: value })),
+                  ]}
+                />
+              )}
               {(products.length > 1 || product) && (
                 <Filter
                   label="Product"
@@ -658,9 +726,11 @@ export function Browser(props: Props) {
               </Options>
               <div className="files-toggle" role="group" aria-label="Layout">
                 <button aria-pressed={layout === "list"} onClick={() => display.change({ layout: "list" })}>
+                  <SymbolIcon name="list" size={16} />
                   List
                 </button>
                 <button aria-pressed={layout === "grid"} onClick={() => display.change({ layout: "grid" })}>
+                  <SymbolIcon name="grid" size={16} />
                   Grid
                 </button>
               </div>
@@ -696,7 +766,7 @@ export function Browser(props: Props) {
                 {everyone ? "Clear selection" : "Select all"}
               </button>
             )}
-            <span className="files-person">{view === "apps" ? "Product" : "Added by"}</span>
+            <span className="files-person">{locations ? "Location" : view === "apps" ? "Product" : "Added by"}</span>
             <button className="files-date" onClick={() => order("updated")}>
               {trash ? "Trashed" : view === "recent" && sort === "default" ? "Last opened" : "Modified"}
               {arrow("updated")}

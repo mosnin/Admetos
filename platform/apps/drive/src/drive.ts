@@ -260,7 +260,7 @@ function eventStmt(d: Drive, orgId: string, type: DriveEventType, subject: strin
   return d.db.prepare("INSERT INTO outbox (id, org_id, type, subject, data, trace_id, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM file_version WHERE id = ?)").bind(...values, ifVersion);
 }
 /** `ifVersion`: written only when that version row exists by then (and, given a key, reads that object). */
-function auditStmt(d: Drive, orgId: string, actor: Actor, action: string, target: string, detail: Record<string, string | number | null> = {}, ifVersion?: string | { id: string; key: string } | Guard): D1PreparedStatement {
+export function auditStmt(d: Drive, orgId: string, actor: Actor, action: string, target: string, detail: Record<string, string | number | null> = {}, ifVersion?: string | { id: string; key: string } | Guard): D1PreparedStatement {
   const values = [newId("aud"), d.now(), orgId, actor.type, actor.id, action, target, JSON.stringify(detail), outboundTraceparent() ?? null];
   const insert = "INSERT INTO audit_log (id, at, org_id, actor_type, actor_id, action, target, detail, trace_id)";
   if (ifVersion === undefined) return d.db.prepare(`${insert} VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(...values);
@@ -401,7 +401,7 @@ async function folderFor(d: Drive, p: Principal, id: string, need: number): Prom
 }
 
 /** The space `p` writes into when it names `space` and `folderId`, checked. An app always writes into its own. */
-async function placeFor(d: Drive, p: Principal, space: DriveSpace | undefined, folderId: string | null): Promise<{ kind: FileRow["space_kind"]; ref: string; folderId: string | null }> {
+export async function placeFor(d: Drive, p: Principal, space: DriveSpace | undefined, folderId: string | null): Promise<{ kind: FileRow["space_kind"]; ref: string; folderId: string | null }> {
   if (!canWrite(p)) throw new DriveError("forbidden", "This token cannot write to Files");
   if (folderId) {
     const { folder } = await folderFor(d, p, folderId, EDITOR);

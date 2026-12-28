@@ -61,7 +61,7 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     policies: pending("policies"),
     audit: pending("audit"),
     files: input=>post("/api/drive/actions",input),
-    drive: (at = {}) => get(`/api/drive${q({ folder: at.folder, browse: at.browse ? JSON.stringify(at.browse) : undefined, space: at.space && at.space !== "workspace" ? at.space : undefined, trash: at.trash ? "1" : undefined, view: at.view, q: at.query, cursor: at.cursor })}`),
+    drive: (at = {}) => get(`/api/drive${q({ folder: at.folder, collection:at.collection,highlights:at.highlights,browse: at.browse ? JSON.stringify(at.browse) : undefined, space: at.space && at.space !== "workspace" ? at.space : undefined, trash: at.trash ? "1" : undefined, view: at.view, q: at.query, cursor: at.cursor })}`),
     driveContentUrl,
     driveRead: async (id, opts) => {
       const response = await fetcher(driveContentUrl(id, opts), { credentials: "same-origin", signal: opts.signal });

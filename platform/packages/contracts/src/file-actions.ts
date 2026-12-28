@@ -6,7 +6,55 @@ import type { DriveCaller, DriveRole } from "./drive.js";
 const item = z.string().regex(/^(?:fil|fld)_[a-zA-Z0-9]{16,40}$/);
 const user = z.string().regex(/^usr_[a-zA-Z0-9]{1,64}$/);
 const role = z.enum(["viewer", "commenter", "editor"]);
+const title = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .regex(/^[^\x00-\x1f\x7f]+$/);
+const col = z.string().regex(/^col_[a-zA-Z0-9]{16,40}$/);
+const label = z.string().regex(/^lbl_[a-zA-Z0-9]{16,40}$/);
+const ref = z.string().regex(/^ref_[a-zA-Z0-9]{16,40}$/);
+const root = z.string().regex(/^(workspace|private|team:tem_[a-zA-Z0-9]{1,64}|fld_[a-zA-Z0-9]{16,40})$/);
+const selection = z.array(item).min(1).max(100);
+export const FilesSettings = z.strictObject({
+  start: z.enum(["overview", "workspace", "private", "recent", "starred", "shared"]),
+  density: z.enum(["comfortable", "compact", "spacious"]),
+  rail: z.boolean(),
+  suggestions: z.boolean(),
+});
+export type FilesSettings = z.infer<typeof FilesSettings>;
+export interface FilesLabel {
+  id: string;
+  name: string;
+  choices: string[];
+}
+export interface FileShortcut {
+  id: string;
+  target?: { id: string; name: string; folder: boolean };
+}
+export interface FilesProfile {
+  settings: FilesSettings;
+  collections: { id: string; name: string; count: number }[];
+  labels: FilesLabel[];
+}
+export interface ItemMetadata {
+  writable: boolean;
+  description: string;
+  labels: Record<string, string>;
+  collections: string[];
+}
 export const FilesCommand = z.discriminatedUnion("op", [
+  z.strictObject({ op: z.literal("profile"), settings: FilesSettings.optional() }),
+  z.strictObject({ op: z.literal("dismiss"), id: item.nullable() }),
+  z.strictObject({ op: z.literal("collection"), id: col.optional(), name: title.nullable() }),
+  z.strictObject({ op: z.literal("bookmark"), location: z.union([col, root]), ids: selection, remove: z.boolean().optional() }),
+  z.strictObject({ op: z.literal("shortcuts"), location: root }),
+  z.strictObject({ op: z.literal("unlink"), id: ref }),
+  z.strictObject({ op: z.literal("metadata"), id: item, description: z.string().trim().max(2000).optional() }),
+  z.strictObject({ op: z.literal("defineLabel"), name: title.max(60), choices: z.array(title).min(1).max(30) }),
+  z.strictObject({ op: z.literal("deleteLabel"), id: label }),
+  z.strictObject({ op: z.literal("label"), id: label, ids: selection, value: title.nullable() }),
   z.strictObject({ op: z.literal("quarantine") }),
   z.strictObject({
     op: z.literal("inspectUpload"),
@@ -52,6 +100,16 @@ export interface FileCollision {
 }
 export type HeldSubmission = { id: string; name: string; bytes: number; state: "blocked" | "waiting"; attempts: number; at: string };
 export interface FilesReplies {
+  profile: FilesProfile;
+  dismiss: null;
+  collection: { id: string };
+  bookmark: { changed: number };
+  shortcuts: FileShortcut[];
+  unlink: null;
+  metadata: ItemMetadata;
+  defineLabel: FilesLabel;
+  deleteLabel: null;
+  label: { changed: number; skipped: string[] };
   quarantine: { engine: "managed" | "basic" | "required"; items: HeldSubmission[] };
   inspectUpload: null;
   index: { inspection: string; status: "name" | "pending" | "text" | "partial"; bytes: number; max: number; ocr: boolean };

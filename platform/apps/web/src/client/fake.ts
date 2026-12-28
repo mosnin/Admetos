@@ -472,6 +472,10 @@ export const PREVIEW_REQUEST = `dfr_${"preview".padEnd(40, "0")}`;
  * shares change, so previews and tests drive the page the way Drive would answer it.
  */
 function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) {
+  const personalFiles:import("@admetos/contracts").FilesProfile={settings:{start:"overview",density:"comfortable",suggestions:true,rail:true},collections:[],labels:[]};
+  const refs=new Map<string,{id:string;target:string;location:string}>();
+  const hiddenHome=new Set<string>();
+  const descriptions=new Map<string,string>();
   let filesDisplay: import("@admetos/contracts").FilesDisplay = { layout: "list", sort: "name", ascending: true };
   const nodes = new Map<string, DriveNode>();
   let seq = 0;
@@ -541,6 +545,51 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
     },
     // Fixture accounts have no installed third-party recipients.
     files: async (input:import("@admetos/contracts").FilesCommand):Promise<never>=>{
+      if (input.op==="profile") {if(input.settings)personalFiles.settings=input.settings;return structuredClone(personalFiles) as never;}
+      if(input.op==="dismiss"){if(input.id)hiddenHome.add(input.id);else hiddenHome.clear();return null as never;}
+      if(input.op==="collection"){
+        const id=input.id??"col_"+crypto.randomUUID().replaceAll("-","");
+        personalFiles.collections=personalFiles.collections.filter(c=>c.id!==id);
+        if(input.name)personalFiles.collections.push({id,name:input.name,count:[...refs.values()].filter(r=>r.location===id).length});
+        return {id} as never;
+      }
+      if(input.op==="bookmark"){
+        for(const target of input.ids){
+          const key=input.location+":"+target;
+          if(input.remove)refs.delete(key);else refs.set(key,{id:key,location:input.location,target});
+        }
+        const c=personalFiles.collections.find(g=>g.id===input.location);
+        if(c)c.count=[...refs.values()].filter(r=>r.location===c.id).length;
+        return {changed:input.ids.length} as never;
+      }
+      if(input.op==="shortcuts")return [...refs.values()].filter(r=>r.location===input.location).map(r=>{
+        const node=nodes.get(r.target);
+        return {id:r.id,target:node&&!hidden(node)?{id:node.item.id,name:node.item.name,folder:node.item.kind==="folder"}:undefined};
+      }) as never;
+      if(input.op==="unlink"){refs.delete(input.id);return null as never;}
+      if(input.op==="metadata"){
+        const item=need(input.id).item;
+        if(input.description!==undefined)descriptions.set(item.id,input.description);
+        return {writable:true,description:descriptions.get(item.id)??"",labels:Object.fromEntries((item.labels??[]).map(l=>[l.id,l.value])),collections:personalFiles.collections.filter(c=>refs.has(c.id+":"+item.id)).map(c=>c.id)} as never;
+      }
+      if(input.op==="defineLabel"){
+        const label={id:"lbl_"+crypto.randomUUID().replaceAll("-",""),name:input.name,choices:input.choices};
+        personalFiles.labels.push(label);return label as never;
+      }
+      if(input.op==="deleteLabel"){
+        personalFiles.labels=personalFiles.labels.filter(l=>l.id!==input.id);
+        for (const n of nodes.values())n.item.labels=n.item.labels?.filter(l=>l.id!==input.id);
+        return null as never;
+      }
+      if(input.op==="label"){
+        const label=personalFiles.labels.find(l=>l.id===input.id)!;
+        for(const id of input.ids) {
+          const item=need(id).item;
+          item.labels=(item.labels??[]).filter(l=>l.id!==input.id);
+          if(input.value)item.labels.push({id:label.id,name:label.name,value:input.value});
+        }
+        return {changed:input.ids.length,skipped:[]} as never;
+      }
       if (input.op==="index") return {inspection:"basic",bytes:0,status:"name",max:524288,ocr:false} as never;
       if (input.op==="quarantine") return {engine:"basic",items:[]} as never;
       if (input.op==="preflight") return [...nodes.values()].filter(n=>!hidden(n)&&n.parent===input.folder&&n.space===input.space&&input.names.includes(n.item.name))
@@ -577,14 +626,14 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
       bulk.set(plan, entries);
       return { plan, digest: "0".repeat(64), count: entries.length, refused: 0, unchanged: 0 };
     }),
-    drive: ({ folder, space = "workspace", trash = false, view: collection, query, browse }: DriveAt = {}) =>
+    drive: ({ folder, space = "workspace", trash = false, view: collection, collection:group,highlights,query,browse }: DriveAt = {}) =>
       wait(() => {
         const visible = (): {items:DriveItem[];folder:{id:string;name:string;space?:DriveSpaceChoice}|null;path:{id:string;name:string}[]} => {
         if (collection === "apps" && trash) return { folder: null, items: [...nodes.values()].filter(n => n.trashedAt && n.item.app !== "drive" && (n.parent === null || !hidden(need(n.parent)))).map(view).sort(newest), path: [] };
         if (collection) {
           const { query: term, filters } = parseSearch(query ?? "");
           const match = ({ item, space, shares }: DriveNode) => {
-            if (term && !item.name.toLowerCase().includes(term.toLowerCase())) return false;
+            if (term && !(item.name+" "+(descriptions.get(item.id)??"")).toLowerCase().includes(term.toLowerCase())) return false;
             if (!filters) return !!term;
             const { type, by, after, before, minimumBytes, starred, extension } = filters;
             const actor = item.by.kind !== "user" ? item.by.kind : item.by.name === ME.name ? "me" : "others";
@@ -596,14 +645,16 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
               && (!filters.in || (filters.in === "shared" ? shares.some(s => s.kind === "workspace") : location === filters.in));
           };
           const items = [...nodes.values()].filter((n) => !hidden(n) && (
-            collection === "recent" ? n.item.openedAt :
+            collection==="collection" ? refs.has(group+":"+n.item.id) :
+              highlights ? !hiddenHome.has(n.item.id) && (highlights==="folders")===(n.item.kind==="folder") :
+              collection === "recent" ? n.item.openedAt :
               collection === "starred" ? n.item.starred :
                 collection === "storage" ? n.item.kind !== "folder" :
                   collection === "shared" ? n.shares.some((s) => s.kind === "workspace") :
                     collection === "apps" ? !n.parent && n.item.app !== "drive" :
                       match(n)
           )).map(view);
-          return { folder: null, items: items.sort(collection === "storage" ? (a, b) => (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0) : collection === "recent" ? (a, b) => b.openedAt!.localeCompare(a.openedAt!) : newest), path: [] };
+          return { folder: null, items: items.sort(collection === "storage" ? (a, b) => (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0) : !highlights && collection === "recent" ? (a, b) => b.openedAt!.localeCompare(a.openedAt!) : newest), path: [] };
         }
         if (trash) return { folder: null, items: [...nodes.values()].filter((n) => n.trashedAt && n.space === space && (n.parent === null || !hidden(need(n.parent)))).map(view).sort(newest), path: [] };
         if (folder && (hidden(need(folder)) || need(folder).item.kind !== "folder")) throw new ClientError("not_found");
@@ -613,9 +664,11 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
         return { folder: folder ? { id: folder, name: need(folder).item.name, space: need(folder).space } : null, items, path };
         };
         const result = visible();
+        if(highlights)result.items=result.items.slice(0,highlights==="folders"?4:6);
+        for(const item of result.items)if(item.folder)item.parentName=nodes.get(item.folder)?.item.name;
         if (!browse) return result;
         const f=browse.filters;
-        const items = result.items.filter(d=>(!f?.type || format(d).kind===f.type)
+        const items = result.items.filter(d=>(!f?.label||d.labels?.some(l=>l.id===f.label&&(!f.value||l.value===f.value)))&&(!f?.type || format(d).kind===f.type)
           && (!f?.modifiedSince || Date.parse(d.trashedAt ?? d.updatedAt)>=f.modifiedSince)
           && (!f?.product || d.app===f.product)
           && (!f?.by || (d.by.kind==="user" ? d.by.name===ME.name?"me":"others" : d.by.kind)===f.by)

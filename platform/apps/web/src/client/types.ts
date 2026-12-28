@@ -226,6 +226,9 @@ export interface Team {
 }
 
 export interface DriveItem {
+  parentName?:string;
+  restrictedParent?:true;
+  labels?:{id:string;name:string;value:string}[];
   snippet?: string;
   color?: FolderColor;
   mediaType?: string;

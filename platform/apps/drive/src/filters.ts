@@ -31,6 +31,15 @@ const detected = {
 export function searchConditions(filters: FilesFilters, bindings: (string | number)[]) {
   const bind = (value: string | number) => "?" + bindings.push(value);
   const clauses: string[] = [];
+  if (filters.label) {
+    if (!/^lbl_[A-Za-z0-9]{16,40}$/.test(filters.label)) throw new DriveError("invalid", "Invalid label");
+    clauses.push(
+      "n.id IN (SELECT target_id FROM file_assignment WHERE org_id=?1 AND label_id=" +
+        bind(filters.label) +
+        (filters.value ? " AND value=" + bind(filters.value) : "") +
+        ")",
+    );
+  }
   const day = (value: string) => {
     const epoch = Date.parse(value);
     if (!Number.isFinite(epoch) || new Date(epoch).toISOString().slice(0, 10) !== value) throw new DriveError("invalid", "Invalid date");

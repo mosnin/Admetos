@@ -44,13 +44,15 @@ import type {
 } from "./types";
 
 export type FilesActor = { workspace: string; person: string };
-export type FilesView = "recent" | "starred" | "shared" | "apps" | "storage" | "search";
+export type FilesView = "recent" | "starred" | "shared" | "apps" | "storage" | "search" | "collection";
 export type PreferenceAction = FilePreferenceAction;
 export type BulkInput = { op: "trash" | "restore" | "move"; files: string[]; folder?: string | null };
 export type ContentOptions = { folderToken?: string; version?: string; download?: boolean };
 export type ReadOptions = ContentOptions & { limit: number; signal?: AbortSignal };
 
 export interface DriveAt {
+  collection?:string;
+  highlights?:"folders"|"files";
   browse?: FilesBrowse;
   view?: FilesView;
   query?: string;

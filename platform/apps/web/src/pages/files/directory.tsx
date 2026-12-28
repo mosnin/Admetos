@@ -18,11 +18,15 @@ import { displayBytes } from "./formats";
 import { useBrowse, type BrowseControls } from "./browse";
 import { usePages } from "./paging";
 import { Quarantine } from "./inspection";
+import { useOrganizer } from "./organization";
+import { Suggestions, Shortcuts } from "./navigation";
+import { SymbolIcon } from "./symbol";
 import { StorageSummary } from "./storage";
 import { Recovery } from "./recovery";
 import type { useUploads } from "../../components/file-transfers";
 
 interface Props {
+  overview: boolean;
   choose?: (item: DriveItem) => void;
   at: DriveAt;
   view: View;
@@ -38,6 +42,7 @@ interface Props {
 }
 
 const headings: Record<View, string> = {
+  collection: "Collection",
   home: "My files",
   recent: "Recent",
   starred: "Starred",
@@ -48,6 +53,7 @@ const headings: Record<View, string> = {
   search: "Search results",
 };
 const states: Record<View, [string, string]> = {
+  collection: ["Collect items here", "Choose Add to collection on any file or folder you can access."],
   home: ["No files yet", "Drag files or a folder here, or create a document to get started."],
   recent: ["No recent files", "Files you open will appear here."],
   starred: ["No starred items", "Use the star beside a file or folder to keep it here."],
@@ -59,7 +65,8 @@ const states: Record<View, [string, string]> = {
 };
 
 export function Directory(props: Props) {
-  const { at, tick, view, space, go, usage } = props;
+  const { at, tick, view, space, go, usage, overview } = props;
+  const org = useOrganizer();
   const { viewer } = useShell();
   const personal = viewer?.workspace.personal ?? true;
   const members = useResource(personal ? "members:none" : "members", (c) =>
@@ -86,7 +93,11 @@ export function Directory(props: Props) {
   const folder = resource.data?.folder;
   const outside = folder?.app ? "apps" : folder?.sharedSpace ? "shared" : undefined;
   const teamLabel = spaces.find((s) => s.value === home)?.label;
-  const title = folder?.name ?? headings[view];
+  const collection = org.profile.collections.find((c) => c.id === at.collection);
+  const title =
+    folder?.name ??
+    collection?.name ??
+    (overview ? "Home" : view === "home" && !personal ? org.spaceName(home) + (home === "workspace" ? " workspace" : "") : headings[view]);
   const workspace = viewer?.workspace.name || "Workspace";
   const audience =
     home === "workspace"
@@ -121,7 +132,12 @@ export function Directory(props: Props) {
           <div className="files-title">
             <h2 title={title}>{title}</h2>
             {!outside && !personal && view === "home" && (
-              <Filter label="Space" value={home} options={spaces} onChange={(v) => go({ space: v as DriveSpaceChoice, view })} />
+              <Filter
+                label="Space"
+                value={home}
+                options={spaces.map((s) => (s.value === "workspace" ? { ...s, label: workspace + " workspace" } : s))}
+                onChange={(v) => go({ space: v as DriveSpaceChoice, view, overview })}
+              />
             )}
             {view === "trash" && trashSpaces.length > 1 && (
               <Filter
@@ -133,6 +149,7 @@ export function Directory(props: Props) {
             )}
           </div>
         </div>
+        {collection && <Button onClick={() => org.editGroup(collection)}>Edit collection</Button>}
         {view === "trash" && resource.data && !controls.filtered && resource.data.items.length > 0 && (
           <Button
             disabled={props.commands.busy}
@@ -151,12 +168,26 @@ export function Directory(props: Props) {
       </div>
       {!personal && !outside && view === "home" && resource.data && (
         <div className="files-audience">
-          <span>{audience}</span>
+          <span>
+            <SymbolIcon name={home === "private" ? "lock" : "people"} size={15} />
+            {audience}
+          </span>
           {home !== "private" && (
-            <button className="files-link" onClick={() => go({ view: "home", space: "private" })}>
+            <button className="files-link" onClick={() => go({ view: "home", space: "private", overview })}>
               Switch to Only me
             </button>
           )}
+        </div>
+      )}
+      {view === "collection" && (
+        <p className="files-notice">Personal collection · Removing a reference keeps the original and its access settings.</p>
+      )}
+      {overview && org.settings.suggestions && <Suggestions open={props.onOpen} />}
+      {view === "home" && resource.data && <Shortcuts key={at.folder ?? home} location={at.folder ?? home} open={props.onOpen} />}
+      {overview && (
+        <div className="files-suggest-title files-home-heading">
+          <h3>{personal ? "My files" : org.spaceName(home) + (home === "workspace" ? " workspace" : "")}</h3>
+          <button onClick={() => go({ space: home })}>Open location</button>
         </div>
       )}
       {view === "storage" && (
@@ -169,7 +200,7 @@ export function Directory(props: Props) {
           trash={() => go({ view: "trash" })}
         />
       )}
-      {view==="storage" && <Quarantine tick={tick} refresh={props.commands.refresh}/>}
+      {view === "storage" && <Quarantine tick={tick} refresh={props.commands.refresh} />}
       {(view === "storage" || view === "home") && props.uploads.available && (view === "storage" || !!usage.data?.reservedBytes) && (
         <Recovery
           tick={tick}
@@ -258,6 +289,7 @@ function Contents(
 ) {
   const { data, home, spaceLabel, view, at, usage, commands, display, go, uploads, onOpen } = props;
   const client = useClient();
+  const org = useOrganizer();
   const { viewer } = useShell();
   const personal = viewer?.workspace.personal ?? true;
   const here: DrivePlace = { space: home, folder: at.folder ?? null };
@@ -345,6 +377,7 @@ function Contents(
       }}
     >
       <Browser
+        collection={props.at.collection}
         controls={props.controls}
         total={data.total}
         collect={() => props.pages.collect(true)}
@@ -369,7 +402,7 @@ function Contents(
           const d = selected[0]!;
           if (action === "within") go({ folder: d.id, space: d.space ?? home, searchFolder: true });
           else if (action === "rename") edit(d.id);
-          else if (action === "location") go({ folder: d.folder ?? undefined, space: d.space ?? home });
+          else if (action === "location") org.locate(d);
           else commands.run(action, selected, here, to);
         }}
         onDropFiles={drop}

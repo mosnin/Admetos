@@ -129,7 +129,10 @@ export async function driveApi(
       if (folder && !idOk(folder, "fld_")) return json({ error: "not_found" }, 404);
       const trash = url.searchParams.get("trash") === "1";
       const view = url.searchParams.get("view");
-      if (view && (!["recent", "starred", "shared", "apps", "storage", "search"].includes(view) || folder || (trash && view !== "apps"))) return json({ error: "invalid" }, 400);
+      if (view && (!["recent", "starred", "shared", "apps", "storage", "search","collection"].includes(view) || folder || (trash && view !== "apps"))) return json({ error: "invalid" }, 400);
+      const highlights=url.searchParams.get("highlights");
+      const collection=url.searchParams.get("collection");
+      if ((highlights && (view!=="recent" || !["folders","files"].includes(highlights))) || (view==="collection" && !/^col_[a-zA-Z0-9]{16,40}$/.test(collection??""))) return json({error:"invalid"},400);
       const raw = url.searchParams.get("browse");
       let parsed: unknown;
       try { if (raw) parsed = JSON.parse(raw); } catch { return json({ error: "invalid" },400); }
@@ -137,7 +140,7 @@ export async function driveApi(
       if (!state.success) return json({ error: "invalid" },400);
       const browse = state.data ? { browse: state.data } : {};
       const r = view
-        ? await drive.library(c, { ...browse, view: view as FilesView, ...(trash ? { trashed: true } : {}), ...(view === "search" ? parseSearch(url.searchParams.get("q") ?? "") : {}), cursor: url.searchParams.get("cursor") ?? undefined })
+        ? await drive.library(c, { ...browse, view: view as FilesView, ...(view==="collection" ? {collection:collection!}:{}),...(highlights==="folders" || highlights==="files"?{highlights}:{}), ...(trash ? { trashed: true } : {}), ...(view === "search" ? parseSearch(url.searchParams.get("q") ?? "") : {}), cursor: url.searchParams.get("cursor") ?? undefined })
         : await drive.list(c, { ...browse, space: spaceOf(url.searchParams.get("space"), c), folderId: folder || null, ...(trash ? { trashed: true } : {}), ...(url.searchParams.has("cursor") ? { cursor: url.searchParams.get("cursor")! } : {}) });
       const names = r.ok && [...r.value.folders, ...r.value.files].some(f => f.createdBy?.type === "user" && f.createdBy.id !== viewer.id)
         ? await people() : null;

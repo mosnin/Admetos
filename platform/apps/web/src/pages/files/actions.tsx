@@ -97,7 +97,7 @@ export async function finishEdit(
 
 /** The cache key of one listing, so the page, the move picker and tests agree on it. */
 export function driveKey(at: DriveAt): string {
-  if (at.browse) return JSON.stringify(["browse", at]);
+  if (at.browse || at.highlights || at.collection) return JSON.stringify(["browse", at]);
   if (at.view) return JSON.stringify(["files", at.view, at.query ?? "", at.cursor ?? "", !!at.trash]);
   const mine = at.space && at.space !== "workspace" ? `:${at.space}` : "";
   return at.trash ? `drive:trash${mine}` : at.folder ? `drive:${at.folder}` : `drive${mine}`;
@@ -139,6 +139,8 @@ export function History({ target }: { target: string }) {
 // Each action in plain words, given what it was done to ("Reports", or "this folder" on the item's own history).
 // An action with no phrase here is not shown at all, so an internal name never reaches the page.
 const ACTION_WORD: Record<string, (it: string | null) => string> = {
+  "file.described": it=>it?"updated the description of "+it:"updated the description",
+  "file.labeled":it=>it?"changed labels on "+it:"changed a label",
   "file.created": (it) => (it ? `added ${it}` : "added it"),
   "file.versioned": (it) => (it ? `added a version of ${it}` : "added a version"),
   "file.copied": (it) => (it ? `made ${it} as a copy` : "made it as a copy"),

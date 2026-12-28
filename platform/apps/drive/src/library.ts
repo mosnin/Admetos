@@ -9,6 +9,7 @@ import type {
   FolderColor,
 } from "@admetos/contracts";
 import { ftsQuery } from "./search.js";
+import { checkCollection } from "./organize.js";
 import { kindSql, searchConditions } from "./filters.js";
 import { DriveError, type Drive, type Principal, listFolder, visibleItem, visiblePage } from "./drive.js";
 
@@ -47,7 +48,7 @@ export async function preference(d: Drive, p: Principal, id: string, action: Fil
       .bind(p.orgId, p.userId, id, when),
     d.db
       .prepare(
-        "DELETE FROM file_preference WHERE org_id = ? AND user_id = ? AND target_id = ? AND starred_at IS NULL AND opened_at IS NULL AND color IS NULL",
+        "DELETE FROM file_preference WHERE org_id = ? AND user_id = ? AND target_id = ? AND starred_at IS NULL AND opened_at IS NULL AND color IS NULL AND dismissed_at IS NULL",
       )
       .bind(p.orgId, p.userId, id),
   ]);
@@ -126,6 +127,7 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
   const args: (number | string)[] = [p.orgId, p.userId, d.now(), p.role === "member" ? 0 : 1];
   const bind = (v: string | number) => "?" + args.push(v);
   const views: Record<FilesQuery["view"], [string, string]> = {
+    collection: ["0", "n.modified"],
     recent: ["pref.opened_at IS NOT NULL", "pref.opened_at"],
     starred: ["pref.starred_at IS NOT NULL", "pref.starred_at"],
     shared: ["n.id IN (SELECT id FROM direct)", "n.modified"],
@@ -135,6 +137,15 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
   };
   if (!Object.hasOwn(views, at.view)) throw new DriveError("invalid", "Invalid view");
   let [filter, order] = views[at.view];
+  if (at.view === "collection") {
+    await checkCollection(d, p, at.collection ?? "");
+    filter = `n.id IN (SELECT target_id FROM file_reference WHERE org_id=?1 AND user_id=?2 AND location=${bind(at.collection!)})`;
+  }
+  if (at.highlights) {
+    if (at.view !== "recent" || scope || trash) throw new DriveError("invalid", "Invalid suggestions");
+    filter = `n.bytes IS ${at.highlights === "folders" ? "" : "NOT "}NULL AND (pref.dismissed_at IS NULL OR max(coalesce(pref.opened_at,0),n.modified)>pref.dismissed_at)`;
+    order = "max(coalesce(pref.opened_at,0),n.modified)";
+  }
   let terms: string | null = null;
   if (scope) {
     filter =
@@ -146,6 +157,7 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
     const inName = `instr(lower(n.name),lower(${word}))`;
     filter = inName;
     if (!at.filters?.nameOnly) {
+      filter += ` OR n.id IN (SELECT target_id FROM file_details WHERE org_id=?1 AND instr(lower(description),lower(${word})))`;
       terms = ftsQuery(query);
       if (terms) filter += ` OR n.id IN (SELECT file_id FROM file_text WHERE file_text MATCH ${bind(terms)} AND org_id=?1)`;
       if (d.semantic) {
@@ -200,7 +212,7 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
       ) AND (?4 OR n.space_kind<>'team' OR n.space_ref NOT IN (SELECT team_id FROM team WHERE org_id=?1 AND deleted_at IS NOT NULL))
     )
     SELECT * FROM authorized ${after}
-    ORDER BY grp, keyval ${desc ? "DESC" : "ASC"}, tie, target_id LIMIT ${PAGE + 1} OFFSET ?`,
+    ORDER BY grp, keyval ${desc ? "DESC" : "ASC"}, tie, target_id LIMIT ${at.highlights ? (at.highlights === "folders" ? 4 : 6) : PAGE + 1} OFFSET ?`,
     )
     .bind(...args, offset)
     .all<Candidate>();
@@ -235,6 +247,37 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
       .bind(terms, p.orgId, JSON.stringify(out.files.map((f) => f.id)))
       .all<{ file_id: string; body: string }>();
     out.snippets = Object.fromEntries(snippets.results.filter((r) => r.body).map((r) => [r.file_id, r.body.slice(0, 260)]));
+  }
+  if (out.order!.length) {
+    const keys = JSON.stringify(out.order);
+    if (!scope || trash) {
+      const parents = [...out.files.map((f) => [f.id, f.folderId] as const), ...out.folders.map((f) => [f.id, f.parentId] as const)];
+      const resolved = await visiblePage(d, p, [...new Set(parents.flatMap(([, id]) => (id ? [id] : [])))]);
+      out.locations = {};
+      for (const [id, parent] of parents) {
+        if (!parent) continue;
+        const location = resolved.get(parent)?.folder;
+        out.locations[id] = location ? { id: location.id, name: location.name } : null;
+      }
+    }
+    const labels = await d.db
+      .prepare(
+        `SELECT a.target_id,l.id,l.name,a.value FROM file_assignment a JOIN files_label l ON a.label_id=l.id AND l.org_id=a.org_id
+       WHERE a.org_id=? AND a.target_id IN (SELECT value FROM json_each(?)) ORDER BY l.name`,
+      )
+      .bind(p.orgId, keys)
+      .all<{ target_id: string; id: string; name: string; value: string }>();
+    for (const { target_id, ...label } of labels.results) ((out.labels ??= {})[target_id] ??= []).push(label);
+    if (query && !at.filters?.nameOnly) {
+      const rows = await d.db
+        .prepare(
+          `SELECT target_id, description,instr(lower(description),lower(?)) AS pos FROM file_details WHERE org_id=? AND target_id IN (SELECT value FROM json_each(?)) AND pos>0`,
+        )
+        .bind(query, p.orgId, keys)
+        .all<{ target_id: string; description: string; pos: number }>();
+      for (const r of rows.results)
+        (out.snippets ??= {})[r.target_id] = (r.pos > 55 ? "…" : "") + r.description.slice(Math.max(0, r.pos - 55), r.pos + 156);
+    }
   }
   return out;
 }

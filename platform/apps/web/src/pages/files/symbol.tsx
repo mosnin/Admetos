@@ -1,0 +1,49 @@
+/** Compact, theme-aware icons for the Files workspace. */
+const paths = {
+  home: "M3 10l9-7.2 9 7.2v9a1 1 0 0 1-1 1h-5.5v-6.5h-5V20H4a1 1 0 0 1-1-1Z",
+  folder: "M2.5 8.8h19m-17-4.5h5l2.1 2.2h8a2 2 0 0 1 1.9 2v9a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2V6.3a2 2 0 0 1 2-2Z",
+  lock: "M7 10V7a5 5 0 0 1 10 0v3M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Zm6 4v3",
+  people: "M12.8 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0ZM2 20v-1c0-3 3-5 7.3-5s7.2 2 7.2 5v1m.3-15.5a3.5 3.5 0 0 1 0 6.3m1.4 3.3q4 1.3 4 5.9",
+  person: "M12 8a3.7 3.7 0 1 1-7.4 0A3.7 3.7 0 0 1 12 8ZM1.8 20a6.5 6 0 0 1 13 0M19 7v7m-3.5-3.5h7",
+  recent: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9-5v5l3.2 2",
+  star: "m12 2.7 3 6 6.5.9-4.7 4.6 1.1 6.5-5.9-3-5.9 3 1.1-6.5-4.7-4.6L9 8.7Z",
+  grid: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+  list: "M4 5h.5M8 5h12M4 12h.5M8 12h12M4 19h.5M8 19h12",
+  bin: "M3 6h18M9 6V3h6v3m-10 0 .9 13a2 2 0 0 0 2 2h8.2a2 2 0 0 0 2-2L19 6m-9.5 4 .3 7m4.7-7-.3 7",
+  collection: "M12 2.8 22 8l-10 5L2 8Zm-10 10 10 5.1 10-5.1M2 17l10 5 10-5",
+  add: "M5 12h14M12 5v14",
+  search: "M16.6 9.9a6.7 6.7 0 1 1-13.4 0 6.7 6.7 0 0 1 13.4 0ZM15 15l6 6",
+  filters: "M3 7h4m5 0h9M3 17h10m5 0h3M12 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Zm6 10a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z",
+  nav: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM9 4v16",
+  info: "M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 0 1 19 0ZM12 11v5.2M12 7.8V8",
+  link: "M8.8 10 6 13a3.8 3.8 0 0 0 5.3 5.5l3.1-3.1m.8-1.4 2.9-3a3.8 3.8 0 0 0-5.4-5.4l-3.1 3.1M9.5 14.5l5-5",
+  right: "m9 5 7 7-7 7",
+  down: "m5 9 7 7 7-7",
+  close: "m6 6 12 12M6 18 18 6",
+  shortcut: "M4 19v-5a5 5 0 0 1 5-5h11M14 3l6 6-6 6",
+  download: "M12 3v12m-5-5 5 5 5-5M3 15v4a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-4",
+  inbox: "M3 14h5l2 3h4l2-3h5M3 14l2-9h14l2 9v6H3Z",
+  label: "M3 3h8l10 10-8 8L3 11Zm4 4 .2.2",
+  check: "m4 12 5 5 11-11",
+  file: "M5 3h9l5 5v13H5Zm9 0v6h5M9 13h6M9 17h4",
+  refresh: "M4 4v6h6M4 10a8.3 8.3 0 1 1 0 5",
+};
+export type Glyph = keyof typeof paths;
+export function SymbolIcon({ name, size = 18 }: { name: Glyph; size?: number }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      style={{ flex: "none" }}
+    >
+      <path d={paths[name]} />
+    </svg>
+  );
+}
