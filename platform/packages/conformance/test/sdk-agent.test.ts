@@ -21,6 +21,13 @@ const demo = defineApp({
       output: z.strictObject({ receipt: RecordReceipt.nullable() }) },
   },
 });
+const production = defineApp({
+  manifest,
+  tools: {
+    ...demo.tools,
+    change: { ...demo.tools.change, policy: { ...demo.tools.change.policy, environment: "production" } },
+  },
+});
 const input = { urn, requestId: "intent-1", version: 0, title: "Private work" };
 const fixed = { expectedVersion: 0, idempotencyKey: input.requestId };
 const old = { app: "demo", tool: "memory", since: "2026-02-02T00:00:00.000Z" };
@@ -123,6 +130,33 @@ describe("bounded agent host", () => {
       await expect(turn({ catalogCheck: bad })).rejects.toMatchObject({ code: "invalid_argument" });
     }
     await expect(turn({ catalogCheck: "individual", allow: new Array(26).fill("read") })).rejects.toMatchObject({ code: "invalid_argument" });
+  });
+
+  it("stops a fixed production change before negotiation, and a resolved one before a write or review", async () => {
+    const { settings, sent, reviews } = await fixture();
+    const token = vi.fn(settings.token);
+    await expect(openAgentTurn(production, { ...settings, allow: ["change"], token }))
+      .rejects.toMatchObject({ code: "forbidden" });
+    expect(token).not.toHaveBeenCalled();
+    const selected = defineApp({
+      manifest,
+      tools: {
+        change: { ...demo.tools.change, policy: { ...demo.tools.change.policy, environment: { argument: "title" } } },
+      },
+    });
+    const start = () => openAgentTurn(selected, { ...settings, allow: ["change"] });
+    for (const title of ["production", "unknown"]) {
+      const turn = await start();
+      await expect(turn.submit("change", { ...input, title }, fixed)).rejects.toMatchObject({ code: "forbidden" });
+      expect(turn.status().phase).toBe("closed");
+    }
+    expect(reviews).toHaveLength(0);
+    expect(sent.filter(m => m.params.name === "demo_change")).toHaveLength(0);
+    // The refused attempts left the claim free for a permitted deployment.
+    await expect((await start()).submit("change", { ...input, title: "staging" }, fixed))
+      .resolves.toMatchObject({ kind: "attempted" });
+    expect(reviews).toHaveLength(1);
+    expect(reviews[0]!.action.environment).toBe("staging");
   });
 
   it("limits the surface statically and dynamically before acquiring a token", async () => {
@@ -847,6 +881,15 @@ describe("separate agent host after an approval", () => {
     expect(await resumeAgentChange(demo, { ...opts, permit: () => { throw Error("No new review"); } }))
       .toMatchObject({ kind: "confirmed", via: "receipt" });
     expect(log.filter((v) => v === "admetos_approval")).toHaveLength(1);
+  });
+
+  it("can still check a receipt but never resumes into production after policy changes", async () => {
+    const { opts, log } = await heldAgent();
+    const permit = vi.fn(() => true);
+    await expect(resumeAgentChange(production, { ...opts, permit }))
+      .resolves.toMatchObject({ kind: "blocked", reason: "declined" });
+    expect(log).toEqual(["demo_change", "demo_receipt", "status"]);
+    expect(permit).not.toHaveBeenCalled();
   });
 
   it("stops if the credential changes after host review and never asks twice", async () => {
