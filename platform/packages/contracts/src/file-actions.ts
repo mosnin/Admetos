@@ -9,6 +9,7 @@ import {BudgetActions,type BudgetReplies} from "./files-budgets.js";
 import {ImportActions,type ImportReplies} from "./files-imports.js";
 import {ProductActions,type ProductReplies} from "./files-products.js";
 import {PropertyActions,type PropertyReplies} from "./files-properties.js";
+import {LinkedActions,type LinkedReplies} from "./files-linked.js";
 import {LiveActions,type LiveReplies} from "./files-live.js";
 import {HandoffActions,type HandoffReplies} from "./files-handoff.js";
 import {AdminActions,type AdminReplies} from "./files-admin.js";
@@ -78,6 +79,7 @@ export const FilesCommand = z.discriminatedUnion("op", [
   ...ImportActions,
   ...ProductActions,
   ...PropertyActions,
+  ...LinkedActions,
   ...LiveActions,
   ...HandoffActions,
   ...AdminActions,
@@ -158,7 +160,7 @@ export interface FileCollision {
   matches: number;
 }
 export type HeldSubmission = { id: string; name: string; bytes: number; state: "blocked" | "waiting"; attempts: number; at: string };
-export interface FilesReplies extends PropertyReplies, ProductReplies, ImportReplies, BudgetReplies, LibraryRoleReplies, AssistReplies, RecordReplies, DigestReplies, FileWorkReplies, DeliveryReplies, LiveReplies, HandoffReplies, AdminReplies, SourceReplies, ArchiveReplies, RecoveryReplies, ChangeReplies, ApprovalReplies, InboxReplies, DraftReplies, ReaderReplies {
+export interface FilesReplies extends LinkedReplies, PropertyReplies, ProductReplies, ImportReplies, BudgetReplies, LibraryRoleReplies, AssistReplies, RecordReplies, DigestReplies, FileWorkReplies, DeliveryReplies, LiveReplies, HandoffReplies, AdminReplies, SourceReplies, ArchiveReplies, RecoveryReplies, ChangeReplies, ApprovalReplies, InboxReplies, DraftReplies, ReaderReplies {
   agentAccess: { role:DriveRole|"none"; versionId:string; canShare:boolean; canPin:boolean; canCopy:boolean };
   profile: FilesProfile;
   dismiss: null;
@@ -188,4 +190,4 @@ export interface FilesReplies extends PropertyReplies, ProductReplies, ImportRep
 }
 export type FilesReply = FilesReplies[keyof FilesReplies];
 /** Set by trusted session code after looking up a member in Accounts. */
-export type FilesContext = { members?:{userId:string;role:DriveCaller["role"]}[]; app?:{id:string;origin:string}; verifiedEmail?: string; memberRole?: DriveCaller["role"] };
+export type FilesContext = { cards?:import("./files-linked.js").FileLinkCard[]; members?:{userId:string;role:DriveCaller["role"]}[]; app?:{id:string;origin:string}; verifiedEmail?: string; memberRole?: DriveCaller["role"] };

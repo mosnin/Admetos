@@ -794,6 +794,8 @@ export interface FileVersionInfo {
 }
 
 export interface DriveService {
+  /** Private Web binding. Resolve this page against Events as the person before calling command. */
+  referenceIndex?(caller:DriveCaller,input:import("./files-linked.js").LinkedCommand):Promise<DriveResult<string[]>>;
   searchablePdf(caller:DriveCaller,bytes:Uint8Array):Promise<DriveResult<Uint8Array>>;
   command(caller:DriveCaller, input:FilesCommand, context?:FilesContext):Promise<DriveResult<FilesReply>>;
   list(caller: DriveCaller, at: FilesDirectory): Promise<DriveResult<DriveListing>>;

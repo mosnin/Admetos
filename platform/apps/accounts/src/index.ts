@@ -14,7 +14,7 @@ import { createAuth, type Auth } from "./auth.js";
 import { handOver, withCardVault } from "./cards.js";
 import { googleFromEnv } from "./google.js";
 import { turnstile, turnstileFromEnv } from "./turnstile.js";
-import { fileInstallation } from "./files.js";
+import { fileInstallation,fileTarget } from "./files.js";
 import { installationGrant, removedInstallationGrant } from "./installations.js";
 import { driveRetirements } from "./keys.js";
 import { mailerFromEnv } from "./mailer.js";
@@ -185,6 +185,10 @@ async function scheduled(env: Env): Promise<void> {
  * bound to it can ask.
  */
 export class InstallationDirectory extends WorkerEntrypoint<Env> {
+  async fileTarget(orgId:string,urn:string) {
+    return withQueryMeter(async () => fileTarget((await instanceFor(this.env).auth.$context).adapter,orgId,urn));
+  }
+
   async fileInstallation(orgId:string,app:string,origin:string) {
     return withQueryMeter(async () => fileInstallation((await instanceFor(this.env).auth.$context).adapter,orgId,app,origin));
   }

@@ -349,7 +349,7 @@ describe("Files picker", () => {
   it("requires an exact web origin, a current workspace installation and the requested grant", async () => {
     const w = await world();
     const actions = { create: [{ id:"note",label:"Save a note",type:"text/plain",extensions:[".txt"],maxBytes:50000 }],share:true };
-    const addon = await register(w.env, { ...manifest({ id: "papers", scopes: ["openid", "org:read", "drive:app", "drive:read"] }) as object, fileActions:actions });
+    const addon = await register(w.env, { ...manifest({ id: "papers", scopes: ["openid", "org:read", "drive:app", "drive:read"] }) as object, fileActions:actions, objects:[{kind:"paper",is:"document",url:"https://papers.example.com/paper/{id}"}] });
     const db = (await w.env.auth.$context).adapter;
     const token = await accountsToken(w, w.acme.owner, "acme", w.acme.id);
     const path = (origin: string, mode = "reference", org = w.acme.id) =>
@@ -359,7 +359,11 @@ describe("Files picker", () => {
     await install(db, { orgId: w.acme.id, appId: addon.appId, declared: ["org:read", "drive:app"], by: w.acme.owner.id });
     expect(await (await call(w.env, path(site), token)).json()).toMatchObject({ app: "papers", origin: site, mode: "reference", workspace: w.acme.id });
     expect((await call(w.env, path(site, "copy"), token)).status).toBe(200);
-    const {fileInstallation}=await import("../src/files.js");
+    const {fileInstallation,fileTarget}=await import("../src/files.js");
+    const ref="urn:admetos:papers:paper:123";
+    expect(await fileTarget(db,w.acme.id,ref)).toMatchObject({url:site+"/paper/123",app:"papers",is:"document"});
+    expect(await fileTarget(db,w.globex.id,ref)).toBeNull();
+    expect(await fileTarget(db,w.acme.id,"urn:admetos:papers:paper:..")).toBeNull();
     expect((await call(w.env,path(site,"grant"),token)).status).toBe(200);
     expect((await call(w.env,path(site,"folder"),token)).status).toBe(200);
     expect(await fileInstallation(db,w.acme.id,"papers",site)).toMatchObject({epoch:expect.any(String),actions});
@@ -371,5 +375,6 @@ describe("Files picker", () => {
     w.env.sqlite.prepare('UPDATE "appInstallation" SET "status" = ? WHERE "appId" = ?').run("removed", addon.appId);
     expect((await call(w.env, path(site, "copy"), token)).status).toBe(404);
     expect(await fileInstallation(db,w.acme.id,"papers",site)).toBeNull();
+    expect(await fileTarget(db,w.acme.id,ref)).toBeNull();
   });
 });

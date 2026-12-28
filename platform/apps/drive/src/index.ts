@@ -61,7 +61,7 @@ export interface Env extends TracingEnv {
   FILES_SCANNER?: Fetcher;
   FILES_SCAN_LIMIT_MIB?: string;
   FILES_REQUIRE_SCANNER?: string;
-  FILES_ACCOUNTS?: {fileInstallation(org:string,app:string,origin:string):Promise<import("@admetos/contracts").InstalledFileProduct|null>};
+  FILES_ACCOUNTS?: {fileTarget(org:string,urn:string):Promise<import("@admetos/contracts").FileLinkTarget|null>;fileInstallation(org:string,app:string,origin:string):Promise<import("@admetos/contracts").InstalledFileProduct|null>};
   RATE_LIMITER?: DurableObjectNamespace;
 }
 
@@ -85,6 +85,7 @@ function driveFor(env: Env, ctx?: { waitUntil(p: Promise<unknown>): void }): Dri
   return {
     db: env.DB,
     live: env.LIVE_TEXT ? key=>env.LIVE_TEXT!.get(env.LIVE_TEXT!.idFromName(key)):undefined,
+    fileTarget:env.FILES_ACCOUNTS ? (org,urn)=>env.FILES_ACCOUNTS!.fileTarget(org,urn):undefined,
     fileInstallation:env.FILES_ACCOUNTS ? (org,app,origin)=>env.FILES_ACCOUNTS!.fileInstallation(org,app,origin):undefined,
     blobs,
     text: d1FullText(env.DB),
@@ -163,6 +164,7 @@ export class DriveStore extends WorkerEntrypoint<Env> {
     return driveService(drive, { limiter: limiterFor(this.env) });
   }
   searchablePdf(c:DriveCaller,bytes:Uint8Array){return this.service().searchablePdf(c,bytes);}
+  referenceIndex(c: DriveCaller,input:import("@admetos/contracts").LinkedCommand){return this.service().referenceIndex!(c,input);}
   command(c:DriveCaller,input:FilesCommand,context?:FilesContext) {return this.service().command(c,input,context);}
   list(c: DriveCaller, at: FilesDirectory) {
     return this.service().list(c, at);

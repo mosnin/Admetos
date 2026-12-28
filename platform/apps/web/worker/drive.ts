@@ -112,6 +112,7 @@ export async function driveApi(
   openers: (urn: string, mediaType: string) => Promise<DriveOpener[] | null> = async () => null,
   recipient: (input: FileRecipient) => Promise<FilesPickerAnswer | null> = async () => null,
   tasks?:Partial<import("@admetos/contracts").FileWorkBinding>,
+  fileCard?: (urn:string)=>Promise<import("@admetos/contracts").FileLinkCard|null>,
 ): Promise<Response | null> {
   const p = url.pathname;
   if (p !== "/api/drive" && !p.startsWith("/api/drive/")) return null;
@@ -327,6 +328,14 @@ export async function driveApi(
     if (!parsed.success) return json({error:"invalid"},400);
     const action=parsed.data;
     if(action.op==="saveDraft")return json({error:"invalid"},400);
+    if(action.op==="linkedItems"||action.op==="openLinked"||action.op==="pinLinked"||action.op==="previewLinked"){
+      if(!drive.referenceIndex||!fileCard)return json({error:"unavailable"},503);
+      const ids=await drive.referenceIndex(c,action);
+      if(!ids.ok)return answer(ids,()=>null);
+      if(ids.value.length>8)return json({error:"invalid"},400);
+      const cards=(await Promise.all(ids.value.map(urn=>fileCard(urn).catch(()=>null)))).flatMap(card=>card?[card]:[]);
+      return answer(await drive.command(c,action,{cards}),v=>v);
+    }
     if(action.op==="fileTasks"||action.op==="taskList"||action.op==="assignTask"||action.op==="unassignTask"){
       if(!tasks?.fileWork)return json({error:"unavailable"},503);
       const role=action.op==="assignTask"&&action.assignee!==c.userId?(await people())?.roles?.get(action.assignee):undefined;

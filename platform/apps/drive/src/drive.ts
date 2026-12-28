@@ -87,6 +87,7 @@ import { canonicalJson, constantTimeEqual, hmacSha256Hex, newId, randomText, sha
  */
 export interface Drive {
   live?:import("./live-session.js").LiveSpace|undefined;
+  fileTarget?:((orgId:string,urn:string)=>Promise<import("@admetos/contracts").FileLinkTarget|null>)|undefined;
   fileInstallation?:((orgId:string,appId:string,origin:string)=>Promise<import("@admetos/contracts").InstalledFileProduct|null>)|undefined;
   db: D1Database;
   blobs: BlobStore;
@@ -3226,6 +3227,7 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
     case ACCOUNTS_EVENT_TYPES.installationRemoved:
       // The app's attachments stay the workspace's; its owners and admins see them in the app's space.
       stmts.push(d.db.prepare("UPDATE files_app_grant SET revoked_at=? WHERE org_id=? AND app_id=? AND revoked_at IS NULL").bind(d.now(),org,data.appId),
+        d.db.prepare("UPDATE files_linked_item SET urn=NULL,installation=NULL WHERE org_id=? AND app_id=? AND substr(installation,1,instr(installation,'.')-1)=?").bind(org,data.appId,data.installationId??""),
         auditStmt(d, org, actor, "installation.removed", data.appId!));
       break;
     case ACCOUNTS_EVENT_TYPES.organizationDeleted:

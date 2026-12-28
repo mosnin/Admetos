@@ -500,3 +500,13 @@ function productWindow(options:FilesActionOptions,mode:{product:"create";action:
   signal?.addEventListener("abort",abort,{once:true});
  });
 }
+
+/** A consent screen to pin an installed app's record in the person's own
+ * library. The app must already publish an audience-aware card to Events. */
+export function filesReferenceUrl(urn:string,workspace:string,webOrigin=defaultApp){
+ if(!/^urn:admetos:[a-z][a-z0-9-]{1,39}:[a-z][a-z0-9_]{0,39}:[A-Za-z0-9._~-]{1,128}$/.test(urn)||
+  urn.startsWith("urn:admetos:drive:")||!/^org_[a-zA-Z0-9_-]{1,100}$/.test(workspace))throw new TypeError("Supply an Admetos record URN and workspace");
+ const url=new URL("/files",origin(webOrigin));
+ url.search=new URLSearchParams({reference:urn,workspace}).toString();
+ return url.href;
+}

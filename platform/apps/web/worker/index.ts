@@ -7,7 +7,7 @@ import { FilePush, type FilePushEnv } from "./file-push";
 import { type Client, discover, exchangeCode, refresher, revoke, verifyIdToken, verifyLogoutToken } from "./oidc";
 import { cookie, open, randomToken, readCookie, seal, sealKey, sha256url } from "./seal";
 import { type SessionRecord, Vault, type VaultStorage } from "./vault";
-import { ACCOUNTS_AUDIENCE, AgentColorState, colorOrb, type DriveService, type FileRecipient, type FilesPickerAnswer, orbColor, orgEventsChannel, PersonConnections, SlackChannelsPageView, SlackChoiceView, WorkspaceMembers } from "@admetos/contracts";
+import { ObjectCard, parseUrn, ACCOUNTS_AUDIENCE, AgentColorState, colorOrb, type DriveService, type FileRecipient, type FilesPickerAnswer, orbColor, orgEventsChannel, PersonConnections, SlackChannelsPageView, SlackChoiceView, WorkspaceMembers } from "@admetos/contracts";
 import { ablyBrowserFeed } from "@admetos/sdk/realtime";
 import { returnPath } from "./paths";
 import type {FileWorkBinding} from "@admetos/contracts";
@@ -217,6 +217,16 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     return (Array.isArray(list) ? (list as { app: string; label: string; url: string }[]) : []).filter((o) => typeof o?.url === "string" && o.url.startsWith("https://"));
   };
 
+  const fileCard=async(urn:string)=>{
+    // A user's Events grant carries both membership and team audience.
+    // Never look up a card with the provider's own (unrestricted) token.
+    const record=await call(env.EVENTS_URL,"/v1/objects/"+encodeURIComponent(urn),vault,AUDIENCE.events);
+    if(record instanceof Response||!record||typeof record!=="object")return null;
+    const r=record as Record<string,unknown>,parsed=ObjectCard.safeParse(r.card);
+    if(!parsed.success||r.urn!==urn||r.app!==parseUrn(urn)?.app||typeof r.eventId!=="string"||!("title" in parsed.data))return null;
+    return {urn,is:parsed.data.is,title:parsed.data.title,event:r.eventId};
+  };
+
   const recipient = async ({ workspace, app, origin, mode }: FileRecipient) => {
     if (!record.org || workspace !== record.org.id) return null;
     const v = await call(env.ISSUER, `/v1/orgs/${encodeURIComponent(workspace)}/files/recipient?${new URLSearchParams({ app, origin, mode })}`, vault, AUDIENCE.accounts);
@@ -231,7 +241,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (req.method === "POST") {
     // Writes come only from this origin's own pages.
     if (req.headers.get("origin") !== env.APP_ORIGIN) return json({ error: "forbidden" }, 403);
-    const files = await driveApi(req, env.DRIVE, record, url, env.SESSION_KEY, people, openers, recipient,env.COLLAB);
+    const files = await driveApi(req, env.DRIVE, record, url, env.SESSION_KEY, people, openers, recipient,env.COLLAB,fileCard);
     if (files) return files;
     if (p === "/api/realtime") return realtime(env, vault, record.org?.id);
     if (p === "/api/setup") return saveSetup(req, env, vault, record.org?.id);
@@ -255,7 +265,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (l instanceof Response) return l;
     return json(toWallet(w as Parameters<typeof toWallet>[0], l as Parameters<typeof toWallet>[1]));
   }
-  const files = await driveApi(req, env.DRIVE, record, url, env.SESSION_KEY, people, openers, recipient,env.COLLAB);
+  const files = await driveApi(req, env.DRIVE, record, url, env.SESSION_KEY, people, openers, recipient,env.COLLAB,fileCard);
   if (files) return files;
   if (p === "/api/connections") {
     const r = await accountsConnections(env, vault, record.org?.id, "GET", "");

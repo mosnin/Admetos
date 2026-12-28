@@ -5,7 +5,8 @@ import { useLocation, useNavigate, useSearchParams } from "react-router";
 import type { DriveAt } from "../client/port";
 import type { DriveItem, DriveSpaceChoice } from "../client/types";
 import { PageHead, type MenuItem } from "../components/data";
-import { Button } from "../components/ui";
+import { Button, Modal } from "../components/ui";
+import {LinkedItems,LinkRecord} from "./files/linked";
 import { ResourceScope, useResource } from "../lib/data";
 import { useShell } from "../shell";
 import { ActivitySheet, driveKey, focusRow, EndEditLinksSheet, mayAllowEditLinks, ShareSheet, spaceFrom } from "./files/actions";
@@ -168,6 +169,7 @@ function Files() {
   const { uploads, dialog, review, checking } = useIntake(queue, commands.setError);
   const display = useDisplay(commands.setError);
   const [gallery, setGallery] = useState<DriveItem[]>([]);
+  const [linked, manageLinks] = useState(false);
   const [connected, manageApps] = useState(false);
   const [activity, setActivity] = useState(false);
   const [endLinks, setEndLinks] = useState(false);
@@ -259,6 +261,7 @@ function Files() {
       : []),
     ...(org.hasTeams&&!org.personal?[{label:"Team library roles",onSelect:()=>org.show("teamRoles")}]:[]),
     { label: "Access review", onSelect: () => org.show("accessReview") },
+    { label: "App shortcuts", onSelect: () => manageLinks(true) },
     { label: "Connected apps", onSelect: () => manageApps(true) },
     { label: "Storage", onSelect: () => go({ view: "storage" }) },
     { label: "Refresh files", onSelect: refresh },
@@ -442,6 +445,12 @@ function Files() {
         {dialog}
         {picker.confirm}
         {drafts.modal}
+        {linked&&<Modal open title="App shortcuts" onClose={()=>manageLinks(false)} footer={<Button onClick={()=>manageLinks(false)}>Done</Button>}>
+          <LinkedItems tick={tick} changed={refresh}/>
+        </Modal>}
+        {params.get("reference")&&!params.has("pick")&&!id&&<LinkRecord key={params.get("reference")!} initial={params.get("reference")!}
+          location={personal?"workspace":"private"} close={()=>go({space:personal?"workspace":"private"})}
+          added={()=>{refresh();go({space:personal?"workspace":"private"});commands.setStatus({text:"App shortcut added for you."});}}/>}
         {commands.sharing && (
           <ShareSheet
             item={commands.sharing}

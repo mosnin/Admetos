@@ -19,7 +19,7 @@ export async function checkCollection(d: Drive, p: Person, where: string) {
   )
     throw unavailable();
 }
-async function checkLocation(d: Drive, p: Person, where: string) {
+export async function checkLocation(d: Drive, p: Person, where: string) {
   if (where.startsWith("col_")) return checkCollection(d, p, where);
   if (where.startsWith("fld_")) {
     if (!(await visibleItem(d, p, where))?.folder) throw unavailable();

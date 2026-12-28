@@ -27,6 +27,7 @@ import { handleBudgets } from "./budgets.js";
 import { handleImports } from "./imports.js";
 import { handleProducts } from "./products.js";
 import { ownerDetails } from "./properties.js";
+import { handleLinked } from "./linked.js";
 import { handleLive } from "./live.js";
 import { handleHandoff } from "./handoff.js";
 import { handleAdmin } from "./admin.js";
@@ -46,6 +47,12 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
   if (p.kind !== "person" || !parsed.success) throw new DriveError("invalid", "Invalid Files action");
   const request = parsed.data;
   switch (request.op) {
+    case "previewLinked":
+    case "pinLinked":
+    case "linkedItems":
+    case "openLinked":
+    case "removeLinked":
+      return handleLinked(d,p,request,context);
     case "appDetails":
       return ownerDetails(d,p,request);
     case "productInfo":

@@ -4,6 +4,7 @@ import { createLogger, errorFields } from "@admetos/sdk/trace";
 import { DEFAULT_REQUEST_LIMITS, takeRequest, type RequestLimits } from "./request-limits.js";
 import {searchable} from "./capture.js";
 import { directory, display, library, personalize, preference } from "./library.js";
+import { referenceIndex } from "./linked.js";
 import { command } from "./commands.js";
 import { readPart } from "./archive-parts.js";
 import { browseLink, linkedContent } from "./folder-links.js";
@@ -103,6 +104,7 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
     });
   return {
     searchablePdf:(c,bytes)=>result(()=>searchable(d,person(c),bytes)),
+    referenceIndex:(c,input)=>result(()=>referenceIndex(d,person(c),input)),
     command:(c,input,context)=>result(()=>command(d,person(c),input,context)),
     list: (c, at) => result(async () => at.browse ? directory(d, person(c), at) : personalize(d, c, await listFolder(d, person(c), at, { cursor: at.cursor }))),
     library: (c, at) => result(() => library(d, person(c), at)),

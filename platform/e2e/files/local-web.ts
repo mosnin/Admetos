@@ -82,6 +82,8 @@ export default {
           ? { ...target, name: "Notes" }
           : target.app==="candor"&&target.workspace==="org_studio"&&target.origin==="https://candor.sh"&&target.mode==="copy"?{...target,name:"Candor"}:null,
         env.COLLAB,
+        async urn=>record.org?.id==="org_studio"&&person!=="member"&&urn==="urn:admetos:notes:paper:example"&&request.headers.get("x-test-card")!=="removed"
+         ?{urn,is:"document",title:"River study",event:"evt_01"}:null,
       );
       return response ?? new Response(null, { status: 404 });
     }
@@ -104,6 +106,9 @@ export default {
 };
 
 export class LocalFilesDirectory extends WorkerEntrypoint {
+ async fileTarget(org:string,urn:string){
+  return org==="org_studio"&&urn==="urn:admetos:notes:paper:example"?{name:"Notes",app:"notes",is:"document",url:"https://notes.example.test/paper/example",epoch:"ins_test.1"}:null;
+ }
  async fileInstallation(org:string,app:string,origin:string) {
   return org==="org_studio"&&app==="notes"&&origin==="https://notes.example.test"?{name:"Notes",epoch:"ins_test.1",actions:{share:true,create:[{id:"note",label:"Save a note",type:"text/plain",extensions:[".txt"],maxBytes:50000}]}}:null;
  }
