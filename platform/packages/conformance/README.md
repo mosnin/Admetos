@@ -45,6 +45,14 @@ npx --no-install admetos-conformance --review-catalog manifest.json list.json .a
 
 The default treats missing names as unobserved. Add `--inventory` only for an unfiltered product build. Exit 0 means a report was produced. Exit 2 indicates invalid inputs. No report approves a migration. Keep the files private. See [the review guide](../../docs/sdk/v1/adoption.md) for the `reviewCatalog` API, interpretation, limits and handler checks.
 
+Compare two local manifests for the same app before changing a registration. Pin a separately approved baseline. Treat a `www` subdomain and its parent as distinct. The comparison includes exact callback paths, endpoint-to-filter bindings and object templates.
+
+```sh
+npx --no-install admetos-conformance --compare-routes approved.json candidate.json --json
+```
+
+Exit 0 means the routes are identical. Exit 1 flags a change and exit 2 indicates invalid or incomparable files. Check both nonzero codes. See [rollout review](../../docs/sdk/v1/assurance.md) for `reviewManifestRoutes`, the independent policy review and agent checks.
+
 ## Check the next build
 
 Keep the generated `.admetos/contract.v1.json` in private release storage. It describes the complete catalog, including tools individual callers cannot see. Use a reviewed baseline from the same application.

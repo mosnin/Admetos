@@ -9,6 +9,13 @@ await runBlocks("assurance", 2, async (output, library) => {
   const { checkProduct } = await output(1);
   const { mockIssuer, CLIENT_PROFILE_RULES, REACTION_RULES } = await library("@admetos/conformance");
   const { manifest, tools } = JSON.parse(readFileSync(resolve(process.argv[2], ".admetos/contract.v1.json"), "utf8"));
+  const { reviewManifestRoutes } = await library("@admetos/conformance/review");
+  const baseline = JSON.stringify(manifest);
+  const candidate = JSON.stringify({ ...manifest, mcp: { ...manifest.mcp, url: manifest.mcp.url + "?private-check" } });
+  const route = await reviewManifestRoutes(baseline, candidate);
+  assert.equal(route.status, "changed");
+  assert.deepEqual(route.changes, [{ field: "mcp.url", added: 1, removed: 1, reorderedOnly: false, authoritiesChanged: false }]);
+  assert(!JSON.stringify(route).includes("private-check"));
   const person = { tools: tools.map(({ name, description, inputSchema, outputSchema }) =>
     ({ name, description, inputSchema, outputSchema })) };
   assert(person.tools.length > 1);
@@ -28,5 +35,5 @@ await runBlocks("assurance", 2, async (output, library) => {
     }
     return true;
   });
-  console.log("Verified caller views and incomplete stateful-app evidence.");
+  console.log("Verified registration routes, caller views and incomplete stateful-app evidence.");
 });
