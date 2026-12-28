@@ -1,0 +1,87 @@
+# Review an application before rollout
+
+[Architecture](README.md) · [Versions](versions.md) · [Operating guide](operations.md) · [Verification history](verification.md)
+
+**Revision 1.25 · assurance profile 1 · 28 December 2026**
+
+Use this preview in an isolated development environment. An operator who admits an app takes responsibility for its actual handlers, deployment, dependency set and recovery procedures. A green SDK test is evidence for one step in that review. Only the platform and product owners can authorize a pilot.
+
+## Acquire and pin a release
+
+1. Get the exact archive digest through an independent, authenticated channel. Check the archive before extraction or running any bundled code. For instance, compute `sha256sum "$archive"` on Linux and compare every digit. Reject a mismatch. A digest delivered alongside a substituted archive would give no protection.
+2. Extract into a new private directory with a trusted extractor that rejects absolute paths, traversal, duplicate names, links and special files. Run `node verify.mjs --clean` from that directory. A fresh kit has no build output, installed dependencies or generated contract. After using a sample, `node verify.mjs` still verifies source inputs but skips the generated outputs. Neither mode attests the publisher. Work outside any directory a different user can modify.
+3. Use matching versions of the three JavaScript packages and the corresponding Python wheel. Keep the generated lock, use `npm ci --offline --ignore-scripts --no-audit --no-fund` and inspect any extra dependencies separately. Keep the optional Python adapter in its own environment. Use its [pinned requirements](python.md) and PyJWT 2.15.1 or later. Replace old environments and caches. Recheck current advisories on each build, including the host application's dependencies.
+4. Pin the source revision, package digests, public [declarations](api.json), [Python signatures](python-api.json), tool catalog, configuration revision and grant under review. Keep credentials, tokens, private endpoints, records and raw test responses outside review reports.
+
+## Test each distinct caller
+
+The [catalog review](adoption.md) compares a complete product inventory with the manifest. For products with different person, agent or API key views, preserve each caller's actual result separately. Keep each listing within one installation, revision, policy snapshot and role. Collect all pages with a bounded page count and reject cursor loops or a changed revision. Strip transport envelopes. Supply each listing as `{ tools: [...] }`. Never concatenate role inventories to resolve mismatches.
+
+```ts
+import { reviewCatalogViews } from "@admetos/conformance/review";
+
+export async function compareViews(manifest: unknown, person: unknown, agent: unknown) {
+  const report = await reviewCatalogViews({
+    manifest,
+    views: [
+      { name: "person", listing: person },
+      { name: "agent", listing: agent },
+    ],
+  });
+  return report.tools.filter(t => !t.declared || t.visibleIn.length !== 2 || t.differences.length > 0);
+}
+```
+
+The SDK accepts 1–16 distinct public role labels. Use no personal identifiers. The same name in two different views can be legitimate. A duplicated name in one view, a remaining cursor or an incomplete descriptor requires a new capture. Review differences in visibility, effects, descriptors, scopes and schemas with the product owner. Test actual handler refusals for hidden tools and compare the principal's effective grants. A listing alone cannot establish access. A name-only list provides no type evidence. Do not synthesize missing schemas.
+
+## Require one complete conformance run
+
+Run the application's real test adapters with an isolated store and mock issuer. Retain individual fixture tests during development. Use the stateful profile separately as a stricter precondition for review. It adds no network activity by itself. The supplied adapters can perform I/O, so run them in a test environment without production credentials.
+
+```ts
+import type { AppUnderTest, MockIssuer } from "@admetos/conformance";
+import { REACTION_RULES } from "@admetos/conformance";
+import { runAssurance } from "@admetos/conformance/assurance";
+
+export async function checkProduct(app: AppUnderTest, issuer: MockIssuer, reacts: boolean) {
+  const report = await runAssurance(app, {
+    issuer,
+    alsoRequire: reacts ? REACTION_RULES : [],
+  });
+  if (!report.readyForReview) throw new Error(JSON.stringify(report));
+  return report;
+}
+```
+
+A `stateful-app` needs person token refusals, signed webhook checks, replay and ordering checks, membership and session invalidation, and the required access event subscriptions. Supply the adapters for those checks, including `sessionLive`. The suite adds the appropriate rules for MCP, agent grants and holds, logout, publication, claims, objects and quiet notices. Exercise MCP with the real `mcpEndpoint`. Extend the requirements for product-specific capabilities, including event reactions. A read-only stateless service may need a separately reviewed profile.
+
+| Evidence field | How to use it |
+|---|---|
+| `failed` | Resolve every failure, including optional checks that ran and failed. |
+| `unproven` | A required check was omitted or marked inapplicable. Provide the actual adapter or change the design under review. |
+| `missingSubscriptions` | A required authorization event cannot reach the app as declared. Fix the manifest and test delivery. |
+| `problems` | Reject unknown rules, duplicate or contradictory results, invalid requirements and invalid manifests. |
+| `unreported`, `notApplicable` | Inspect optional capability gaps and require each one the product actually uses. |
+| `readyForReview` | All required checks have recorded success in this run. Continue with the independent checks below. |
+
+Use `assessConformance` only on trusted results from one run. The SDK cannot tell whether a caller fabricated results, supplied a stub, filtered a list or combined several contexts. Generate the evidence yourself in controlled CI. Keep one report per role and build. The report excludes exception details and free-form adapter explanations. Handle product-written logs separately.
+
+## Upgrade from the previous preview
+
+- **Registration.** Validate both the runtime manifest and the exported JSON Schema with format checks enabled. Treat `{id}` and `{urn}` as literal slots following a fixed HTTPS authority. Each appears exactly once in its own template. Encode the substitution. Configure an HTTPS endpoint without user information or a fragment. Native redirects register a literal portless loopback IP. Match redirect destinations and callback state on the server.
+- **Authorization.** Omit a scope request only when deliberately accepting the issuer's default. Supply an explicit, nonempty least-privilege list otherwise. Handle narrower grants. Do not log token errors verbatim. Exchange and refresh once per attempt, then reconcile an uncertain result with the owner. Service bases, key sources, transports, secret providers and time sources are trusted host configuration. Use a network egress policy in addition to URL validation.
+- **Access.** Keep person, application, agent, ID and logout credentials separate. Verify issuer, audience, token type, lifetime and required permissions. Access token clock tolerance defaults to 30 seconds in the TypeScript verifier and can be reduced to zero. Propagate signing key retirement to every verifier. Enforce current installation generation, membership, holds, logout and authority at the actual product boundary, including cached reads. A locally verified token can outlive an authorization change.
+- **Agents.** Require fresh credentials with the tool's scopes at each typed dispatch. Bind audience, workspace and agent independently. Never grant agent access using a human's token. Keep the model away from bearer tokens, raw private responses and journal keys. Enforce tool selection, ceilings, approvals, storage isolation and replay receipts in the trusted host and at the resource owner.
+- **Packages.** Prefer named imports. A consumer that seals its complete runtime export list must explicitly review additions or use a local, pinned list of previously approved named re-exports. That compatibility shim does not add missing handlers or translate policy decisions. Rebuild any vendored bundle from the exact reviewed sources.
+
+## Rollout and rollback
+
+| Owner | Evidence required before advancing |
+|---|---|
+| Platform | Isolated tenant installation, removal, reinstall and grant narrowing. Test membership removal, agent holds, logout, delayed or reordered events, signer rotation and revocation. Measure propagation and fail closed past the approved window. |
+| Product | Negative tests at the real handler with two independent workspaces, denied identities, stale state, changed permissions, wrong resources, mixed sessions and retries. Repeat with the exact deployable package and data store. |
+| Release engineering | Rebuild in a clean runner, compare inventory, verify package ownership and provenance, review licenses and current advisories, and record the approved immutable build. Restrict publishing credentials and access to the evidence. |
+| Operations | Set an error budget, rate limits, bounds on queue and state growth, retention and recovery procedures. Rehearse restore, isolation and owner transfer under load. Recheck hot workspaces independently of total registered profiles. |
+| Security and privacy | Review the trust boundaries, secret rotation and deletion procedure. Set the scope and expiry of the pilot. Require independent assessment before admitting outside publishers. |
+
+If a grant widens, cross-workspace data appears, a retired key is accepted, or a write loses its receipt, stop the affected route. Freeze new grants, withdraw the affected release, isolate its store, end sessions and reconcile outstanding operations. Preserve a minimal access-controlled record. Restore a known-good build with current dependency fixes and compatible stored state. Restart with a single approved installation after the owner validates revocation and replay. Keep the public rollout paused until every owner supplies evidence.

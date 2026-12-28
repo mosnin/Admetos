@@ -2,6 +2,10 @@
 
 [Architecture](README.md) · [Test protocols](experiments.md) · [Operations](operations.md) · [Machine-readable results](evidence/summary.json)
 
+For revision 1.25 follow the [security and migration guide](assurance.md). The archived measurements below describe the specific releases, runtimes and fixtures recorded with them. Recheck the exact dependency lock, loaded packages, authority and deployment independently before rollout.
+
+## Recorded experiments with the previous preview
+
 **27 December 2026 · preview 0.9.0 · Linux x64.** The strongest scale result is a complete placement census of one billion synthetic profiles in a single workspace. The strongest persistence result is a four-writer SQLite trial with interruption, replay and revocation controls. The strongest integration result is an in-process installation using the real Admetos services and an independent, restartable Workers fixture. They answer different questions.
 
 The [developer kit](kit.md) includes the same streaming JavaScript experiment and independent C++ recount. Use `node checks/sdk-census.mjs field-notes --billion` from the installed kit to regenerate all seven rows. The check drops timing and host memory from comparison, preserves the full histograms' digests and verifies every reported membership count.

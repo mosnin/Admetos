@@ -62,6 +62,15 @@ On 27 December 2026 the local catalog replay was aligned with the four products 
 
 Independent versions prevent an application deploy from quietly changing the address of a receipt or treating a stale grant as current.
 
+## From architecture 1.24 to 1.25
+
+The prior primary snapshot is `a1f23cb`. Keep its [observations](verification.md) labeled with their original builds. Version 1.25 adds a 57th import, `@admetos/conformance/assurance`. The 43 schema artifacts and wire identities retain their versions. Manifest URL validation is stricter. No change to placement, ordering, receipt keys, writer ownership or stored data is required. Adoption still needs a [security and migration review](assurance.md).
+
+1. Rebuild all three packages and the Python host together. Compare the public inventories. Use a new environment for the optional Python dependencies. Treat each launch candidate as a separate build.
+2. Validate both the schema and the runtime manifest. `parseManifestDocument` and `readManifest` throw on malformed, duplicate, deep or oversized JSON. `checkManifest` handles a decoded value. `fetchManifestAt` accepts a trusted document location. Use a DNS-pinned transport for untrusted destinations. For private fetches, `assertResponse` rejects late, redirected and misdirected responses. Callers still check the status and read a bounded body.
+3. Use explicit nonempty scope requests, independent typed dispatch checks, bounded calls and a current key source. A gateway host may inspect the required scopes in the optional second argument to its token provider. Remove dependence on response extensions or raw error descriptions.
+4. Run `reviewCatalogViews` for different caller inventories and `runAssurance` over one complete adapter fixture. A missing adapter can make a green subset test insufficient. Preserve product-specific checks alongside the shared rules.
+
 ## From architecture 1.23 to 1.24
 
 The 1.23 checkpoint is `db82ffe`. The preview still has 56 public imports and 43 schemas. The [quota decision](protocol.md) keeps the same TypeScript signatures. The [inventory](api.json) adds the private declaration for the deadline index. The behavior of `TokenBuckets`, the memory adapter and the Durable Object changes at capacity and at fractional refill times.
@@ -710,9 +719,20 @@ This amendment adds a local `demo:inbox` to new Field Notes projects. Existing i
 | `9256230` | Retain original controls and compare both installed runtimes with integer work, reachable decisions and index access counts. |
 | `f37b776` | Compile the example in the application protocol and run the exact checks in the packed consumer. |
 
+### Revision 1.25
+
+| Primary checkpoint | Evidence and change |
+|---|---|
+| `c4c190e` | Reconcile HTTPS URI templates with generated schemas and test runtime policy. |
+| `8263e7a`, `02f4c41` | Update the optional Python gateway and platform HTTP dependencies, then align workspace test tooling. |
+| `e24e07c`, `c1a1e44`, `3bc1e3e`, `4b343f9` | Check scope names, constrain token and manifest handling and exercise service clients against platform handlers. |
+| `348cb04`, `95582d1` | Add the stateful application profile and distinct catalog views. |
+| `219cfa0`, `7bc452b` | Check dispatch authority on every typed agent call and retire signing keys in the Python verifier. |
+| `9e20963`, `8b0fe8c`, `43ccc5b` | Retain versioned measurements, validate declaration output and require clean release inventories. |
+
 ## Graduation criteria
 
-**Proposed decision for v1.24** — use the kit for local development and review one approved pilot. External distribution still needs an independent product, a supported release channel and operating evidence.
+**Proposed decision for v1.25** — use the kit for isolated development and require [review evidence](assurance.md) before a pilot. External distribution still needs an independent product, a supported release channel and operating evidence.
 
 | Decision | Evidence already available | What the team still needs |
 |---|---|---|
