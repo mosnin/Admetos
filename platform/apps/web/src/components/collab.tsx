@@ -11,6 +11,7 @@ import { Orb } from "./agent";
 import { Bell } from "./icons";
 import { Avatar, Button } from "./ui";
 import { Sheet } from "./sheet";
+import { SymbolIcon } from "../pages/files/symbol";
 import { DigestCard, useFileDigest } from "./file-digest";
 
 /** Who is drawn for a principal: an orb for an agent, initials and the presence dot for a person. */
@@ -75,7 +76,7 @@ function FilesBell() {
   if (!count && !open) return null;
   return <>
     <button className="press hit flex h-8 items-center gap-1.5 px-2 text-sm" type="button" aria-label="Files digest" onClick={()=>setOpen(true)}><Bell size={16}/>{count || null}</button>
-    <Sheet open={open} onClose={()=>setOpen(false)} title="Inbox">
+    <Sheet open={open} onClose={()=>setOpen(false)} closeIcon={<SymbolIcon name="close"/>} title="Inbox">
       {count ? <DigestCard digest={digest} close={()=>setOpen(false)}/> : <p className="empty-line">{digest.error?"Couldn’t check your digest.":digest.data?"All caught up.":"Checking your digest…"}</p>}
     </Sheet>
   </>;
@@ -110,6 +111,7 @@ function Bellwether() {
         open={open}
         onClose={() => setOpen(false)}
         title="Inbox"
+        closeIcon={digest.data?.settings?<SymbolIcon name="close"/>:undefined}
         aside={
           items.some((n) => n.unread && !n.id.startsWith("ask:")) ? (
             <Button size="sm" variant="ghost" onClick={() => void port.markRead("all")}>

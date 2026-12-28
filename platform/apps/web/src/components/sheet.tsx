@@ -8,7 +8,7 @@ import { Dismiss as X } from "./icons";
 import { useVeiled } from "./preloader/veil";
 import { Button } from "./ui";
 
-export function Sheet({ open, onClose, title, children, label, aside, footer }: { open: boolean; onClose: () => void; title: ReactNode; label?: string; children: ReactNode; aside?: ReactNode; footer?: ReactNode }) {
+export function Sheet({ open, onClose, title, children, label, aside, footer, closeIcon }: { closeIcon?: ReactNode; open: boolean; onClose: () => void; title: ReactNode; label?: string; children: ReactNode; aside?: ReactNode; footer?: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const veiled = useVeiled();
   useEffect(() => {
@@ -39,7 +39,7 @@ export function Sheet({ open, onClose, title, children, label, aside, footer }: 
             <div className="min-w-0 flex-1 truncate text-[15px] font-medium">{title}</div>
             {aside}
             <Button variant="ghost" size="icon" className="-mr-2 size-8" onClick={onClose} aria-label="Close" title="Close">
-              <X className="size-4" />
+              {closeIcon ?? <X className="size-4" />}
             </Button>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>

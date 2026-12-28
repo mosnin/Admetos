@@ -327,7 +327,6 @@ export async function driveApi(
     if (!parsed.success) return json({error:"invalid"},400);
     const action=parsed.data;
     if(action.op==="saveDraft")return json({error:"invalid"},400);
-    if(action.op==="taskFiles")return json({error:"invalid"},400);
     if(action.op==="fileTasks"||action.op==="taskList"||action.op==="assignTask"||action.op==="unassignTask"){
       if(!tasks?.fileWork)return json({error:"unavailable"},503);
       const role=action.op==="assignTask"&&action.assignee!==c.userId?(await people())?.roles?.get(action.assignee):undefined;

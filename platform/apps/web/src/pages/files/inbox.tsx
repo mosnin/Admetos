@@ -1,5 +1,7 @@
+import { Decision, RoleChoice, type Job } from "./access-decision";
+import { CommentAlerts, useCommentAlerts } from "./activity";
 import { useEffect, useState } from "react";
-import type { DriveRole, FilesInvite, FilesInbox, FilesPolicy, SharedTarget } from "@admetos/contracts";
+import type { DriveRole, FilesInvite, FilesPolicy, SharedTarget } from "@admetos/contracts";
 import { Button, Modal } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { stamp } from "../../lib/format";
@@ -20,30 +22,6 @@ const expiryDate = (value: string) =>
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const issuerHint = "Sign in again with a verified Admetos email to use account invitations.";
 
-function RoleChoice({
-  role,
-  set,
-  edit,
-  comment = true,
-  label = "Invitation role",
-}: {
-  role: DriveRole;
-  set: (r: DriveRole) => void;
-  edit: boolean;
-  comment?: boolean;
-  label?: string;
-}) {
-  return (
-    <label>
-      Role
-      <select aria-label={label} value={role} onChange={(e) => set(e.target.value as DriveRole)}>
-        <option value="viewer">Can view</option>
-        {comment && <option value="commenter">Can comment</option>}
-        {edit && <option value="editor">Can edit</option>}
-      </select>
-    </label>
-  );
-}
 export function InviteAccounts({ item, folder, refresh, paused }: { paused?: boolean; item: string; folder: boolean; refresh: () => void }) {
   const { inbox, policy, manager } = useOrganizer();
   const grants = useResource("files:invitations:" + item, (c) => c.files({ op: "invitations", id: item }));
@@ -540,44 +518,11 @@ function InvitationFolder({ invite, close, open }: { invite: FilesInvite; close:
   );
 }
 
-type Job = (work: () => Promise<unknown>, done?: () => void) => void;
-function Decision({ request, run }: { request: FilesInbox["requests"][number]; run: Job }) {
-  const client = useClient(),
-    { policy } = useOrganizer();
-  const [role, level] = useState<DriveRole>("viewer");
-  return (
-    <li>
-      <div className="files-inbox-info">
-        <b>{request.email}</b>
-        <p>
-          Requested “{names[request.role]}” for <strong dir="auto">{request.target.name}</strong> · {stamp(request.at)}
-        </p>
-        {request.note && <blockquote dir="auto">{request.note}</blockquote>}
-        <small>Approving gives this account access for 30 days.</small>
-      </div>
-      <div className="files-inbox-buttons">
-        <RoleChoice
-          role={role}
-          set={level}
-          label="Approve role"
-          comment={request.role !== "viewer"}
-          edit={request.role === "editor" && !!policy.data?.externalEdits}
-        />
-        <Button size="sm" onClick={() => run(() => client.files({ op: "decideAccess", id: request.id, role: null }))}>
-          Decline
-        </Button>
-        <Button size="sm" variant="primary" onClick={() => run(() => client.files({ op: "decideAccess", id: request.id, role }))}>
-          Approve
-        </Button>
-      </div>
-    </li>
-  );
-}
-
 export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean }) {
-  const { assignments,inbox, awaiting, handoffs, personal, workspace, visit, manager, show, commands } = useOrganizer();
+  const { policy,assignments,inbox, awaiting, handoffs, personal, workspace, visit, manager, show, commands } = useOrganizer();
   const client = useClient();
-  const [page, choose] = useState<"attention" | "reviews" | "sent" | "blocked" | "approvals" | "handoffs" | "assignments">("attention");
+  const alerts=useCommentAlerts(!shared);
+  const [page, choose] = useState<"comments" | "attention" | "reviews" | "sent" | "blocked" | "approvals" | "handoffs" | "assignments">("attention");
   const [thread, follow] = useState("");
   const [invite, explore] = useState<FilesInvite>();
   const [busy, wait] = useState(false),
@@ -603,7 +548,7 @@ export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean
   const pending = data?.incoming.filter((a) => a.state === "pending") ?? [];
   const accepted = data?.incoming.filter((a) => a.state === "accepted") ?? [];
   if (shared && !accepted.length) return null;
-  const noWaiting = !assignments.count&&!handoffs.data?.incoming && !awaiting && !pending.length && !data?.requests.length && !data?.notices.length && !unseen;
+  const noWaiting = !alerts.unread&&!assignments.count&&!handoffs.data?.incoming && !awaiting && !pending.length && !data?.requests.length && !data?.notices.length && !unseen;
   return (
     <section className="files-inbox" aria-label={shared ? "Accepted invitations" : "Files inbox"} aria-busy={busy}>
       {!shared && (
@@ -628,6 +573,7 @@ export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean
                 Handoffs{handoffs.data?.incoming ? " (" + handoffs.data.incoming + ")" : ""}
               </button>
             )}
+            {alerts.on&&<button aria-pressed={page==="comments"} onClick={()=>choose("comments")}>Comments{alerts.unread?" ("+alerts.unread+")":""}</button>}
             {assignments.on&&<button aria-pressed={page==="assignments"} onClick={()=>choose("assignments")}>Assignments{assignments.count?" ("+assignments.count+(assignments.more?"+":"")+")":""}</button>}
             <button aria-pressed={page === "reviews"} onClick={() => choose("reviews")}>
               Reviews{unseen ? " (" + unseen + ")" : ""}
@@ -656,6 +602,7 @@ export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean
         </p>
       )}
       {!shared && !personal && (page === "attention" || page === "handoffs") && <HandoffQueue incomingOnly={page === "attention"} />}
+      {!shared&&(page==="comments"||page==="attention")&&<CommentAlerts alerts={alerts} compact={page==="attention"} showAll={()=>choose("comments")}/>}
       {!shared&&page==="assignments"&&<FileAssignments/>}
       {!shared&&page==="attention"&&!!assignments.count&&<FileAssignments compact/>}
       {!shared && page === "approvals" && <ApprovalQueue />}
@@ -705,7 +652,7 @@ export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean
               {noWaiting && <p className="files-notice">You’re caught up. Invitations and access requests will appear here.</p>}
               <ul className="files-inbox-list">
                 {data.requests.map((request) => (
-                  <Decision key={request.id} request={request} run={run} />
+                  <Decision key={request.id} request={request} edit={!!policy.data?.externalEdits} run={run} />
                 ))}
                 {data.notices.map((n) => (
                   <li key={n.id}>

@@ -15,6 +15,7 @@ import { Badge, Button, buttonCls, Empty, Segmented } from "../components/ui";
 import { intentKey, useClient, useOnline, useResource } from "../lib/data";
 import { money, relative, short } from "../lib/format";
 import { domainCard } from "../lib/genui";
+import { FileActivity } from "./files/activity";
 import { AskFiles } from "./files/sources";
 import { ChooseFromFiles, FileCard, ReviewAudience, SaveToFiles } from "./files/embedded";
 import { AttachmentError, draftRefs, reviewAttachments, sendWithFiles, type Attachment, type Review, type Resolution } from "./files/attachments";
@@ -45,7 +46,7 @@ export function ChatListPage() {
   return (
     <div className="panel-scroll">
       <div className="page">
-        <PageHead title="Chat" actions={<AskFiles/>} sub={agents.status === "ready" && agents.data.length ? chatSummary(agents.data, asks.length) : " "} />
+        <PageHead title="Chat" actions={<><FileActivity/><AskFiles/></>} sub={agents.status === "ready" && agents.data.length ? chatSummary(agents.data, asks.length) : " "} />
         <Load r={agents} rows={6}>
           {(list) =>
             list.length ? (
@@ -237,13 +238,11 @@ function Conversation({ id }: { id: string }) {
             </span>
           }
           sub={a ? [STATE_WORD[a.state], a.state === "working" && a.doing ? a.doing : null, `runs in ${a.home.label}`].filter(Boolean).join(" · ") : " "}
-          actions={
-            a ? (
+          actions={<><FileActivity/>{a ? (
               <Link to={`/agents/${a.id}`} className={buttonCls("secondary", "sm")}>
                 Agent page
               </Link>
-            ) : null
-          }
+            ) : null}</>}
         />
         <div className="chat-grid">
           <div className="chat-col">

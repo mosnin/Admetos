@@ -4,7 +4,7 @@
 // the person's token and calls the collab Worker over its service binding), and the memory transport in
 // `collab-memory.ts` runs the same service in process for previews and tests. When collab is not
 // configured the port is absent and nothing collaborative is drawn.
-import { fileRoomId } from "@admetos/collab/files";
+import { fileIdOfRoom, fileRoomId } from "@admetos/collab/files";
 import { mentionToken } from "@admetos/collab/mentions";
 import type { LiveFeed, LiveHandlers, LiveMessage, LiveTarget } from "./collab-live";
 
@@ -217,8 +217,13 @@ export function toNotices(raw: RawNotification[], rooms: Map<string, RawRoom>): 
     const last = n.activity.at(-1);
     const custom = n.kind.startsWith("$");
     const kind: Notice["kind"] = custom ? (n.kind === "$approval.requested" ? "approval" : "other") : n.activity.some((a) => a.reason === "mention") ? "mention" : "reply";
-    const subject = custom && n.data?.kind ? subjectOf(n.data) : subjectOf(n.roomId ? rooms.get(n.roomId)?.metadata : undefined);
-    if(!custom&&subject?.kind==="file"&&n.threadId)subject.threadId=n.threadId;
+    const meta = custom && n.data?.kind ? subjectOf(n.data) : subjectOf(n.roomId ? rooms.get(n.roomId)?.metadata : undefined);
+    // File activity comes only from the reserved room for that file. A
+    // product-supplied title, reference or custom card is never authoritative.
+    const file = !custom && n.roomId ? fileIdOfRoom(n.roomId) : null;
+    const subject:Subject|null = file
+      ? {kind:"file",id:file,title:"",...(n.threadId?{threadId:n.threadId}:{})}
+      : meta?.kind==="file"? null : meta;
     const settled = custom ? n.data?.state : undefined;
     return { id: n.id, kind, at: iso(n.updatedAt), unread: n.readAt === undefined, by: last && last.by !== "system" ? { id: last.by, name: null } : null, subject, ...(settled ? { settled } : {}) };
   });
