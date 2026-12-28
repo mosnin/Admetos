@@ -838,12 +838,18 @@ export function createGateway(deps: GatewayDeps) {
           observe = { call: reader.call, fields, ...(d.observe.precondition ? { precondition: d.observe.precondition } : {}) };
         }
       }
-      if ("call" in compensation && new TextEncoder().encode(JSON.stringify({ call: compensation.call, observe })).length > MAX_JOURNAL_CALL_BYTES) {
+      let readAction: PolicyRequest["action"] | undefined;
+      if (observe && caller.kind === "agent") {
+        const { tool, arguments: input } = observe.call;
+        readAction = await toolAction(app.id, tool, declaration(app, tool), input);
+      }
+      if ("call" in compensation && new TextEncoder().encode(JSON.stringify({ call: compensation.call, observe, readAction })).length > MAX_JOURNAL_CALL_BYTES) {
         compensation = { manual: "too_large" };
         observe = undefined;
+        readAction = undefined;
       }
       meta[COMPENSATION_META] = "call" in compensation ? compensation.call : "manual";
-      const entry = await journaled(caller, app, tool, compensation, receiptId, observe);
+      const entry = await journaled(caller, app, tool, compensation, receiptId, observe, readAction);
       if (entry) meta[JOURNAL_META] = entry;
     }
     const rest = { ...(result as Record<string, unknown>) };
@@ -851,8 +857,18 @@ export function createGateway(deps: GatewayDeps) {
     return Object.keys(meta).length > 0 ? { ...rest, _meta: meta } : rest;
   }
 
+  function journalAuthority(caller: Caller, app: CatalogApp): Promise<string> {
+    const actor = policyPrincipal(caller);
+    return argumentsHash({
+      version: "admetos.mcp.journal-authority.v1", catalogBinding: app.catalogBinding,
+      membershipVersion: caller.org.membershipVersion, actor: {
+        ...actor, scopes: [...new Set(actor.scopes)].sort(), teams: [...new Set(actor.teams)].sort(),
+      },
+    });
+  }
+
   /** Write one journal entry; its id, or undefined when there is no journal or it could not be written (the call stands). */
-  async function journaled(caller: Caller, app: CatalogApp, tool: string, compensation: JournalEntry["compensation"], receiptId?: string, observe?: JournalEntry["observe"]): Promise<string | undefined> {
+  async function journaled(caller: Caller, app: CatalogApp, tool: string, compensation: JournalEntry["compensation"], receiptId?: string, observe?: JournalEntry["observe"], readAction?: PolicyRequest["action"]): Promise<string | undefined> {
     if (!deps.journal) return undefined;
     const agentId = caller.kind === "agent" ? agentIdFromSubject(caller.sub) : null;
     const at = now();
@@ -860,6 +876,8 @@ export function createGateway(deps: GatewayDeps) {
       id: randomJournalId(),
       orgId: caller.org.id,
       installationBinding: app.installationBinding,
+      authorityBinding: await journalAuthority(caller, app),
+      ...(readAction ? { readAction } : {}),
       principal: { kind: caller.kind, sub: caller.sub, id: agentId ?? caller.sub },
       app: app.id,
       tool,
@@ -999,6 +1017,14 @@ export function createGateway(deps: GatewayDeps) {
     args: Record<string, unknown>,
     extra: { approval?: string; mandate?: string; compensates?: PolicyContext["compensates"] } = {},
   ): Promise<PolicyRequest> {
+    return policyForAction(caller, await toolAction(app.id, tool, declaration(app, tool), args), extra);
+  }
+
+  async function policyForAction(
+    caller: Caller,
+    action: PolicyRequest["action"],
+    extra: { approval?: string; mandate?: string; compensates?: PolicyContext["compensates"] },
+  ): Promise<PolicyRequest> {
     const traceId = currentTrace()?.traceId ?? startTrace().traceId;
     const principal = policyPrincipal(caller);
     // The label is the gateway's own record (ADR 0040); a store that cannot answer fails the check closed.
@@ -1006,7 +1032,7 @@ export function createGateway(deps: GatewayDeps) {
     return {
       version: POLICY_VERSION,
       principal,
-      action: await toolAction(app.id, tool, declaration(app, tool), args),
+      action,
       context: {
         traceId,
         at: new Date(now()).toISOString(),
@@ -1363,7 +1389,9 @@ export function createGateway(deps: GatewayDeps) {
     if (decision.decision === "deny") return heldView(await refuse(held, "policy_denied", receipt));
     if (decision.decision === "require_approval") {
       const now_ = decision.obligations.filter((o): o is ApprovalObligation => o.type === "approval");
-      const covered = now_.every((o) => o.argumentsHash === held!.argumentsHash) && approvalSatisfied(now_, state.votes, requesterIds(request.principal));
+      const excluded = requesterIds(request.principal);
+      const covered = now_.every((o) => o.argumentsHash === held!.argumentsHash) &&
+        approvalSatisfied(now_, state.votes, excluded) && !approvalRefused(now_, state.votes, excluded);
       if (!covered) return heldView(await refuse(held, "policy_changed", receipt));
     }
 
@@ -1590,15 +1618,43 @@ export function createGateway(deps: GatewayDeps) {
     }
     // Someone else's call reads exactly like one that does not exist, unless a person asks about an agent's call:
     // then the decision point says whether they may take it back (owner, admin, the agent's owner).
-    const own = entry !== undefined && entry.principal.sub === caller.sub;
-    if (!entry || entry.orgId !== caller.org.id || (!own && !(caller.kind === "person" && entry.principal.kind === "agent"))) return fail(`No journaled call is named ${id}.`);
+    const missing = () => fail(`No journaled call is named ${id}.`);
+    const by = principalOf(caller);
+    const own = entry !== undefined && entry.principal.sub === caller.sub &&
+      entry.principal.kind === by.kind && entry.principal.id === by.id;
+    if (!entry || entry.id !== id || entry.orgId !== caller.org.id || !(now() < Date.parse(entry.expiresAt)) ||
+        (!own && !(caller.kind === "person" && entry.principal.kind === "agent"))) return missing();
     if (approval && entry.approval !== approval) return fail(`No held call is named ${approval}.`);
+    // Every branch, including manual advice, pending events and terminal
+    // results, must still be in the installation that received the call.
+    const [app] = await catalog(caller, token, entry.app);
+    if (!app) return missing();
+    if (!entry.installationBinding || app.installationBinding !== entry.installationBinding) {
+      return fail("The original installation could not be confirmed. Check the app before taking this call back.");
+    }
+    if (!entry.authorityBinding || (own && entry.authorityBinding !== await journalAuthority(caller, app))) return missing();
+    const of = { kind: entry.principal.kind, id: entry.principal.id };
+    const compensates: NonNullable<PolicyContext["compensates"]> = { call: id, principal: of };
+    if (!own) {
+      // Ask Govern about the read in its compensation context before
+      // inspecting product state, publishing or disclosing journal data.
+      // No read exists for a manual entry. Only a workspace administrator
+      // can receive that advice for an agent on this live installation.
+      if ("manual" in entry.compensation) {
+        if (caller.org.role !== "admin" && caller.org.role !== "owner") return missing();
+      } else {
+        const action = entry.readAction;
+        if (!action || action.app !== app.id || action.effect !== "read" ||
+            declaration(app, action.tool)?.effect !== "read") return missing();
+        const request = await policyForAction(caller, action, { compensates }).catch(() => undefined);
+        const access = request && await decideNow(request);
+        if (!access) return fail("The current permission could not be checked.");
+        if (access.decision !== "allow") return fail(`Refused by policy (${access.reasons.map(r => r.code).join(", ")}).`);
+      }
+    }
     await republish(entry);
     if ("manual" in entry.compensation) return undoView(entry, MANUAL_REASONS[entry.compensation.manual]);
     const inverse = entry.compensation.call;
-    const by = principalOf(caller);
-    const of = { kind: entry.principal.kind, id: entry.principal.id };
-    const compensates: NonNullable<PolicyContext["compensates"]> = { call: id, principal: of };
     const base = { org: entry.orgId, app: entry.app, tool: entry.tool, inverse: inverse.tool, entry: id, principal: caller.kind, by: by.id, of: of.id };
     setSpanAttributes({ "admetos.app": entry.app });
 
@@ -1618,19 +1674,10 @@ export function createGateway(deps: GatewayDeps) {
         if (held?.pendingReport && now() >= held.pendingReport.retryAt &&
             sameCaller(held, caller, entry.approval) && held.request.context.compensates?.call === id &&
             held.app === entry.app && held.tool === inverse.tool && held.catalogBinding && entry.installationBinding) {
-          const [current] = await catalog(caller, token, entry.app).catch(() => []);
-          if (current?.catalogBinding === held.catalogBinding && current.installationBinding === entry.installationBinding) {
-            await retryReport(held);
-          }
+          if (app.catalogBinding === held.catalogBinding) await retryReport(held);
         }
       }
       return undoView(entry);
-    }
-    if (now() >= Date.parse(entry.expiresAt)) return undoView(entry, "This call is past the journal's 30 days and cannot be taken back here.");
-    const app = (await catalog(caller, token, entry.app))[0];
-    if (!app) return undoView(entry, `${entry.app} is not reachable on this connection; nothing was run.`);
-    if (!entry.installationBinding || app.installationBinding !== entry.installationBinding) {
-      return undoView(entry, "The original installation or its tool declarations changed. Check the app before taking this call back.");
     }
     const listing = await appTools(caller, token, app).catch((): Tool[] => []);
     const names = new Set(listing.map(tool => tool.name));
@@ -1752,6 +1799,9 @@ export function createGateway(deps: GatewayDeps) {
     // Entries journaled before the check existed: never taken back unchecked.
     if (!observe) return { stop: undoView(entry, MANUAL_REASONS.unchecked) };
     const tryAgain = (why: string) => ({ stop: undoView(entry, `${why} Nothing was run; try again shortly.`) });
+    if (declaration(app, observe.call.tool)?.effect !== "read") {
+      return { stop: fail("This installation cannot confirm a read-only check. Inspect the record at the product.") };
+    }
     if (!served(observe.call.tool)) return { stop: undoView(entry, `The record cannot be checked before taking the call back: ${observe.call.tool} is not one the app lets you call. Nothing was run.`) };
     let request: PolicyRequest;
     try {

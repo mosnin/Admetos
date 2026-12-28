@@ -1932,6 +1932,20 @@ describe("the approval waitpoint (ADR 0026)", () => {
     expect(appCalls()).toHaveLength(0);
   });
 
+  it("applies a refusal from a voter made eligible by the new policy", async () => {
+    const { id, agent } = await heldCall();
+    h.approvals.vote(id, person("usr_bob00001", "admin"));
+    h.approvals.vote(id, person("usr_cat00001", "admin"));
+    const state = (await h.approvals.state(ACME.id, id))!;
+    state.obligations[0]!.role = "admin";
+    state.votes.push({ ...person("usr_reject01"), decision: "deny" });
+    h.approvals.state = async () => state;
+    expect(await (await observe(id, agent)).json()).toMatchObject({ status: "approved" });
+    expect((await follow(agent, id)).structuredContent).toMatchObject({ id, status: "policy_changed" });
+    expect(h.approvals.reports).toMatchObject([{ handle: id, outcome: { outcome: "refused", reason: "policy_changed" } }]);
+    expect(appCalls()).toHaveLength(0);
+  });
+
   it("does not change a pending waitpoint on an unavailable or missing decision", async () => {
     const { id, agent } = await heldCall();
     const read = async () => ApprovalObservation.parse(await (await observe(id, agent)).json());

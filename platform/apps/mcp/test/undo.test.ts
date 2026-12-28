@@ -255,6 +255,80 @@ describe("taking a call back (ADR 0032)", () => {
     expect(w.journal.entries.get(journal)!.status).toBe("recorded");
   });
 
+  it("authorizes the actor before accessing an agent's journal, even after completion", async () => {
+    const { journal } = await openPullRequest();
+    const unrelated = await personToken("member", "usr_bob00001");
+    const before = w.calls.length;
+    const request = () => w.tool(unrelated, "admetos_undo", { call: journal });
+    expect((await request()).structuredContent).toBeUndefined();
+    expect(w.calls).toHaveLength(before);
+    expect(w.journal.entries.get(journal)!.status).toBe("recorded");
+    w.owners.set(AGENT.id, "usr_bob00001");
+    w.events.failNext = 1;
+    expect((await request()).structuredContent).toMatchObject({ status: "compensated" });
+    const closed = w.journal.entries.get(journal)!;
+    expect(closed.eventPending).toBe(true);
+    expect(closed.observe).toBeUndefined();
+    expect(closed.compensation).toEqual({ call: { tool: "github_close_pull_request", arguments: {} } });
+    expect(JSON.stringify(closed)).not.toContain("acme-inc");
+    w.owners.clear();
+    expect((await request()).structuredContent).toBeUndefined();
+    expect(w.events.published).toHaveLength(0);
+    w.owners.set(AGENT.id, "usr_bob00001");
+    expect((await request()).structuredContent).toMatchObject({ status: "compensated" });
+    expect(w.events.published).toHaveLength(1);
+    expect(w.calls.filter(c => c.name === "github_close_pull_request")).toHaveLength(1);
+  });
+
+  it("checks current authority before revealing manual and completed entries or publishing pending events", async () => {
+    const agent = await agentToken();
+    const issue = await w.tool(agent, "connections_github_create_an_issue", { owner: "acme-inc", repo: "site", title: "Flaky test" });
+    const manual = issue._meta?.[JOURNAL_META] as string;
+    const { journal } = await openPullRequest(agent);
+    w.events.failNext = 1;
+    expect((await w.tool(agent, "admetos_undo", { call: journal })).structuredContent).toMatchObject({ status: "compensated" });
+    const original = w.catalog[0]!;
+    for (const change of ["grant", "installation", "missing"] as const) {
+      w.catalog.splice(0);
+      if (change !== "missing") w.catalog.push({ ...original,
+        ...(change === "grant" ? {catalogBinding: "sha256:" + "c".repeat(64)} : {installationBinding: "sha256:" + "d".repeat(64)}) });
+      for (const call of [manual, journal]) {
+        const result = await w.tool(agent, "admetos_undo", { call });
+        expect(result.isError).toBe(true);
+        expect(result.structuredContent).toBeUndefined();
+      }
+    }
+    expect(w.events.published).toHaveLength(0);
+    w.catalog.push(original);
+    expect((await w.tool(agent, "admetos_undo", { call: journal })).structuredContent).toMatchObject({ status: "compensated" });
+    expect(w.events.published).toHaveLength(1);
+  });
+
+  it("requires the original caller's full grant and client even when app membership is unchanged", async () => {
+    const who = await personToken();
+    const { journal } = await openPullRequest(who);
+    const request = (t: string) => w.tool(t, "admetos_undo", { call: journal });
+    const grant = { client_id: "cl_claude", scope: "openid org:read context:read context:write", org: ACME };
+    const before = w.calls.length;
+    for (const patch of [{ client_id: "cl_another" }, { scope: "openid org:read" }, { org: { ...ACME, membershipVersion: 2 } }]) {
+      const other = await sign({ ...grant, ...patch }, MCP_AUDIENCE, "usr_ada00001");
+      expect((await request(other)).structuredContent).toBeUndefined();
+    }
+    expect(w.calls).toHaveLength(before);
+    const renewed = await sign({ ...grant, scope: "org:read context:write context:read openid" }, MCP_AUDIENCE, "usr_ada00001");
+    expect((await request(renewed)).structuredContent).toMatchObject({ status: "compensated" });
+  });
+
+  it("refuses to use a changed effect as a read for undo", async () => {
+    const token = await agentToken();
+    const { journal } = await openPullRequest(token);
+    w.catalog[0]!.tools!.find(d => d.name === "github_get_pull_request")!.effect = "write";
+    const calls = w.calls.length;
+    expect((await w.tool(token, "admetos_undo", { call: journal })).isError).toBe(true);
+    expect(w.calls).toHaveLength(calls);
+    expect(w.journal.entries.get(journal)!.status).toBe("recorded");
+  });
+
   it("refuses a call a person must take back, with the reason, and runs nothing", async () => {
     const agent = await agentToken();
     const issue = await w.tool(agent, "connections_github_create_an_issue", { owner: "acme-inc", repo: "site", title: "Flaky test" });
