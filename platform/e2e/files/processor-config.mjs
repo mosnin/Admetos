@@ -7,6 +7,7 @@ await writeFile(
   process.argv[2],
   template
     .replaceAll("../../apps/drive/", cwd)
+    .replace('"local-store.ts"',JSON.stringify(fileURLToPath(new URL("local-store.ts",import.meta.url))))
     .replace("[vars]", process.argv.includes("--scanner") ? '[vars]\nFILES_REQUIRE_SCANNER = "1"' : "[vars]") +
     (process.argv.includes("--scanner") ? ["SCANNER"] : ["RENDERER", "OCR"])
       .map((k) => '\n[[services]]\nbinding = "FILES_' + k + '"\nservice = "files-test-web"\nentrypoint = "LocalFilesProcessor"\n')

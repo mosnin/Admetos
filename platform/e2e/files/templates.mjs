@@ -1,5 +1,7 @@
 // A registered form and excerpt editor are separate HTTPS test pages.
 // Keep product-specific code out of the Files origin and worker.
+import { media } from "./fixtures.mjs";
+import { filesClient } from "../../packages/sdk/dist/files.js";
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
@@ -23,6 +25,14 @@ const ctx = await browser.newContext({
 });
 ctx.setDefaultTimeout(14500);
 const sdk = await readFile(new URL("../../packages/sdk/dist/files.js", import.meta.url), "utf8");
+const product = filesClient({
+  apiOrigin: "https://store.example.test",
+  accessToken: async () => "loopback-notes",
+  fetch: async (input, options) => {
+    const u = new URL(input);
+    return fetch(server + u.pathname + u.search, options);
+  },
+});
 const errors = [],
   commands = [],
   external = [];
@@ -34,6 +44,57 @@ await ctx.route("**/*", async (route) => {
     external.push(req.url());
     if (url.pathname === "/sdk.js") return route.fulfill({ contentType: "text/javascript", body: sdk });
     if (url.pathname.startsWith("/responses/")) return route.fulfill({ contentType: "text/html", body: "<h1>Private response page</h1>" });
+    if (url.pathname === "/selection") {
+      const grant = req.headers()["x-file-selection"];
+      const result = await product.selection(grant);
+      assert.equal(result.file.tracking, "keep");
+      assert.equal(result.viewerAction, "trim");
+      const media = await product.read(result.file);
+      return route.fulfill({
+        body: Buffer.from(await media.arrayBuffer()),
+        contentType: result.file.mediaType,
+        headers: { "x-version": result.file.versionId },
+      });
+    }
+    if (url.pathname === "/clip")
+      return route.fulfill({
+        contentType: "text/html",
+        body: `<!DOCTYPE html>
+    <video muted playsinline></video><button disabled>Return a file</button><output></output>
+    <script type="module">
+      import {takeFileAction,createInFiles} from "/sdk.js";
+      const grant=takeFileAction();
+      const response=await fetch("/selection",{headers:{"x-file-selection":grant}});
+      const version=response.headers.get("x-version");
+      const v=document.querySelector("video");
+      v.src=URL.createObjectURL(await response.blob());
+      const canvas=document.createElement("canvas");
+      canvas.width=320;canvas.height=180;
+      const stream=canvas.captureStream(12);
+      const recorder=new MediaRecorder(stream,{mimeType:"video/webm;codecs=vp8"});
+      const frames=[];
+      recorder.ondataavailable=ev=>frames.push(ev.data);
+      const done=new Promise(resolve=>recorder.onstop=resolve);
+      await v.play();
+      if(v.videoWidth!==640)throw Error("Wrong source");
+      recorder.start();
+      for(let frame=0;frame<7;frame++){
+        canvas.getContext("2d").drawImage(v,0,0,320,180);
+        await new Promise(resolve=>setTimeout(resolve,85));
+      }
+      v.pause();recorder.stop();await done;
+      for(const track of stream.getTracks())track.stop();
+      const button=document.querySelector("button");
+      button.disabled=false;
+      window.initial=grant;
+      button.onclick=async()=>{
+        const answer=await createInFiles({app:"notes",workspace:"org_studio",person:"usr_robin",webOrigin:"${files}",
+          action:"clip",material:{kind:"derivative",grant,version},
+          file:new File(frames,"Short clip ${tag}.webm",{type:"video/webm"})});
+        document.querySelector("output").textContent=JSON.stringify(answer);
+      };
+    </script>`,
+      });
     return route.fulfill({
       contentType: "text/html",
       body: `<!DOCTYPE html><button disabled>Return a file</button><output></output>
@@ -80,7 +141,7 @@ async function template() {
   await page.getByRole("menuitem", { name: "Templates and forms", exact: true }).click();
   await page.getByText("Team survey", { exact: true }).waitFor();
 }
-async function save(app, mode) {
+async function save(app, mode, base = source) {
   active = app;
   await app.waitForFunction(() => window.initial);
   assert.equal(new URL(app.url()).hash, "");
@@ -91,7 +152,7 @@ async function save(app, mode) {
   await popup.getByText(mode === "form" ? "Form responses" : "Save as a separate file", { exact: true }).waitFor();
   await popup.getByText(folder.name, { exact: true }).first().waitFor();
   if (mode === "form") await popup.setViewportSize({ width: 390, height: 850 });
-  else await popup.getByText(source.name, { exact: true }).waitFor();
+  else await popup.getByText(base.name, { exact: true }).waitFor();
   await snap(popup, mode + "-review");
   await btn(popup, "Save to Files").click();
   await app.locator("output").filter({ hasText: /fil_/ }).waitFor();
@@ -145,9 +206,31 @@ try {
   assert.notEqual(saved.id, result.id);
   assert.notEqual(saved.id, source.id);
   assert.equal((await owner.get("/files/" + source.id)).version, 1);
+  const fixture = await media(page);
+  const video = await upload("Interview " + tag + ".webm", fixture["Motion.webm"], { space: "private", folder: folder.id });
+  await page.goto(files + "/files?item=" + encodeURIComponent(video.urn));
+  await btn(page, "Open with").click();
+  await page.getByRole("menuitem", { name: /Trim clip/ }).click();
+  const [tool] = await Promise.all([page.waitForEvent("popup"), btn(page, "Allow and open").click()]);
+  active = tool;
+  await tool.waitForFunction(() => window.initial);
+  const grant = await tool.evaluate(() => window.initial);
+  const clip = await save(tool, "clip", video);
+  assert.equal(clip.mediaType, "video/webm");
+  await page.waitForFunction(() => document.querySelector(".files-stage video")?.videoWidth === 320);
+  const actual = await page.getByRole("link", { name: new RegExp(video.name) }).getAttribute("href");
+  assert.equal(new URL(actual, files).searchParams.get("version"), video.versionId);
+  await snap(page, "clip");
+  assert.equal((await owner.get("/files/" + video.id)).version, 1);
+  const chosen = await product.selection(grant);
+  assert.deepEqual(Buffer.from(await (await product.read(chosen.file)).arrayBuffer()), fixture["Motion.webm"]);
+  await owner.post("/actions", { op: "disconnect", id: grant });
+  await assert.rejects(async () => product.read(chosen.file));
   assert.ok(!external.some((s) => s.includes("tpl_") || s.includes("usr_") || s.includes("fld_") || s.includes("fga_")));
   assert.deepEqual(errors, []);
-  console.log("Local template, installed form and creator link, reviewed derivative and source revision verified across HTTPS origins");
+  console.log(
+    "Local template, installed form and creator link, text and video derivatives, exact source, SDK stream and revocation verified across HTTPS origins",
+  );
 } catch (e) {
   console.error(
     errors,

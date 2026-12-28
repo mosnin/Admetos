@@ -10,6 +10,7 @@ import { memoryStorage, type SessionRecord, Vault } from "../../apps/web/worker/
 
 const survey={name:"Notes",app:"notes",action:"form",label:"Team survey",start:{kind:"form",url:"https://notes.example.test/designer",purpose:"Collect responses from a team",responses:"https://notes.example.test/responses"}};
 const excerptTool={id:"excerpt",label:"Make an excerpt",types:["text/plain"],purpose:"Save an independent excerpt",access:"read",creates:"note",url:"https://notes.example.test/excerpt"};
+const clipTool={id:"trim",label:"Trim clip",types:["video/webm"],purpose:"Save a separate clip in Files",access:"read",creates:"clip",url:"https://notes.example.test/clip"};
 const viewerTool={id:"format",label:"Format text",types:["text/plain"],purpose:"Format this note and save a revision",access:"edit",url:"https://notes.example.test/format"};
 const key = btoa(String.fromCharCode(...new Uint8Array(32).fill(11)));
 const identity = (which: string | null): SessionRecord => {
@@ -40,6 +41,7 @@ export default {
     if (env.TEST_ONLY !== "files-loopback" || !["127.0.0.1", "localhost"].includes(url.hostname)) return new Response(null, { status: 404 });
     const path = url.pathname;
     if (path === "/api/test-only/ready") return new Response("files-loopback");
+    if(path.startsWith("/v1/selections/")&&request.headers.get("authorization")==="Bearer loopback-notes")return env.STORE.fetch(request);
     if (/^\/(?:z|l|c)\//.test(path)) return env.STORE.fetch(request);
     if (!path.startsWith("/api/") && !path.startsWith("/r/")) return env.ASSETS.fetch(request);
     const person = request.headers.get("x-fixture-person");
@@ -76,7 +78,7 @@ export default {
     if (!path.startsWith("/r/") && path!=="/api/test-only/alerts" && !/^\/api\/(session|drive|requests|collab)(\/|$)/.test(path))
       return Response.json({ error: "pending", waitingOn: "Unrelated test surface" }, { status: 501 });
     if(path.endsWith("/open-with")&&request.headers.get("x-test-viewer")==="notes"&&request.method==="GET"&&person!=="guest"){
-      return (await driveApi(request,env.DRIVE,record,url,key,undefined,async(_,type)=>[viewerTool,excerptTool].filter(t=>t.types.includes(type)).map(t=>({app:"notes",label:t.label,action:t.id,url:t.url}))))??new Response(null,{status:404});
+      return (await driveApi(request,env.DRIVE,record,url,key,undefined,async(_,type)=>[viewerTool,excerptTool,clipTool].filter(t=>t.types.includes(type)).map(t=>({app:"notes",label:t.label,action:t.id,url:t.url}))))??new Response(null,{status:404});
     }
     if (path === "/api/drive/picker" || path === "/api/drive/actions" || (path.startsWith("/api/drive/") && path.endsWith("/shares") && request.method==="POST")) {
       if (person === "guest") return new Response(null, { status: 401 });
@@ -117,7 +119,7 @@ export class LocalFilesDirectory extends WorkerEntrypoint {
   return org==="org_studio"&&urn==="urn:admetos:notes:paper:example"?{name:"Notes",app:"notes",is:"document",url:"https://notes.example.test/paper/example",epoch:"ins_test.1"}:null;
  }
  async fileInstallation(org:string,app:string,origin:string) {
-  return org==="org_studio"&&app==="notes"&&origin==="https://notes.example.test"?{name:"Notes",epoch:"ins_test.1",actions:{share:true,run:[viewerTool,excerptTool],create:[{id:survey.action,label:survey.label,start:survey.start,type:"text/plain",extensions:[".txt"],maxBytes:50000},{id:"note",label:"Save a note",type:"text/plain",extensions:[".txt"],maxBytes:50000}]}}:null;
+  return org==="org_studio"&&app==="notes"&&origin==="https://notes.example.test"?{name:"Notes",epoch:"ins_test.1",actions:{share:true,run:[viewerTool,excerptTool,clipTool],create:[{id:"clip",label:"Save a clip",type:"video/webm",extensions:[".webm"],maxBytes:1000000},{id:survey.action,label:survey.label,start:survey.start,type:"text/plain",extensions:[".txt"],maxBytes:50000},{id:"note",label:"Save a note",type:"text/plain",extensions:[".txt"],maxBytes:50000}]}}:null;
  }
 }
 
