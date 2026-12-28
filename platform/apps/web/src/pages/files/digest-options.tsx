@@ -111,7 +111,7 @@ function Edit({ initial, close }: { initial: FileDigest; close: () => void }) {
               </label>
               <label>
                 <input checked={cfg.reviews} type="checkbox" onChange={(e) => set({ reviews: e.target.checked })} />
-                Review notes and approvals
+                Review notes, approvals and document requests
               </label>
             </fieldset>
             <div className="file-digest-pair">

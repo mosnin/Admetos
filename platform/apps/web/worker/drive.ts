@@ -335,9 +335,10 @@ export async function driveApi(
     }
     const user=action.op==="access"?action.user:action.op==="offerHandoff"?action.recipient:action.op==="answerHandoff"?action.sender:undefined;
     const memberRole=user ? user===c.userId ? c.role : (await people())?.roles?.get(user) :undefined;
-    const members=action.op==="requestApproval"?await people():undefined;
-    return answer(await drive.command(c,action,{...(members&&action.op==="requestApproval"?{members:action.reviewers.flatMap(userId=>{
-      const role=members.roles?.get(userId);
+    const participants=action.op==="requestApproval"?action.reviewers:action.op==="requestRecord"?action.recipients:undefined;
+    const members=participants?.some(id=>id!==c.userId)?await people():undefined;
+    return answer(await drive.command(c,action,{...(participants?{members:participants.flatMap(userId=>{
+      const role=userId===c.userId?c.role:members?.roles?.get(userId);
       return role?[{userId,role}]:[];
     })}:{}),...(memberRole?{memberRole}:{}),...(record.emailVerified===true?{verifiedEmail:record.email}:{})}),v=>v);
   }

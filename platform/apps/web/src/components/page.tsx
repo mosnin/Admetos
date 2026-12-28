@@ -28,7 +28,7 @@ export function PageHeader({ title, subtitle, lead, children, className }: { tit
       {subtitle ? <p className="min-w-0 truncate text-[13px] text-muted-foreground max-sm:hidden">{subtitle}</p> : null}
       <div className="ml-auto flex shrink-0 items-center gap-2">
         {children}
-        <InboxBell />
+        {title === "Files" ? <div className="flex min-w-10 shrink-0 justify-end"><InboxBell /></div> : <InboxBell />}
       </div>
     </header>
   );

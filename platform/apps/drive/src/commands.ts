@@ -20,6 +20,7 @@ import { apps, connect, disconnect } from "./connections.js";
 import { planArchive } from "./archive-parts.js";
 import { handleDelivery } from "./delivery.js";
 import { handleDigest } from "./digest.js";
+import { handleRecords } from "./records.js";
 import { handleLive } from "./live.js";
 import { handleHandoff } from "./handoff.js";
 import { handleAdmin } from "./admin.js";
@@ -39,6 +40,15 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
   if (p.kind !== "person" || !parsed.success) throw new DriveError("invalid", "Invalid Files action");
   const request = parsed.data;
   switch (request.op) {
+    case "recordQueue":
+    case "documentRecords":
+    case "requestRecord":
+    case "prepareRecord":
+    case "answerRecord":
+    case "cancelRecord":
+    case "exportRecord":
+    case "verifyRecord":
+      return handleRecords(d,p,request,context);
     case "digest":
     case "digestSettings":
     case "digestRead":

@@ -79,6 +79,7 @@ export interface VersionStorage {
   reason?: string;
   undoUntil?: string;
   approvals: number;
+  signatures: number;
   apps: number;
   drafts: number;
   proposals: number;

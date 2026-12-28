@@ -11,6 +11,7 @@ import { useOrganizer } from "./organization";
 import { DigestOptions } from "./digest-options";
 import { FileAssignments } from "./work-items";
 import { HandoffQueue } from "./handoff";
+import {RecordQueue} from "./record-queue";
 import { ApprovalQueue } from "./approval-queue";
 import { SymbolIcon } from "./symbol";
 
@@ -520,12 +521,12 @@ function InvitationFolder({ invite, close, open }: { invite: FilesInvite; close:
 }
 
 export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean }) {
-  const { policy,assignments,inbox, awaiting, handoffs, personal, workspace, visit, manager, show, commands } = useOrganizer();
+  const { records,policy,assignments,inbox, awaiting, handoffs, personal, workspace, visit, manager, show, commands } = useOrganizer();
   const client = useClient();
   const alerts=useCommentAlerts(!shared);
   const [params]=useSearchParams();
   const focus=params.get("activity");
-  const [page, choose] = useState<"comments" | "attention" | "reviews" | "sent" | "blocked" | "approvals" | "handoffs" | "assignments">(focus==="comments"?"comments":focus==="approvals"&&!personal?"approvals":"attention");
+  const [page, choose] = useState<"records" | "comments" | "attention" | "reviews" | "sent" | "blocked" | "approvals" | "handoffs" | "assignments">(focus==="records"?"records":focus==="comments"?"comments":focus==="approvals"&&!personal?"approvals":"attention");
   const [thread, follow] = useState("");
   const [invite, explore] = useState<FilesInvite>();
   const [busy, wait] = useState(false),
@@ -551,7 +552,7 @@ export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean
   const pending = data?.incoming.filter((a) => a.state === "pending") ?? [];
   const accepted = data?.incoming.filter((a) => a.state === "accepted") ?? [];
   if (shared && !accepted.length) return null;
-  const noWaiting = !alerts.unread&&!assignments.count&&!handoffs.data?.incoming && !awaiting && !pending.length && !data?.requests.length && !data?.notices.length && !unseen;
+  const noWaiting = !records.count&&!alerts.unread&&!assignments.count&&!handoffs.data?.incoming && !awaiting && !pending.length && !data?.requests.length && !data?.notices.length && !unseen;
   return (
     <section className="files-inbox" aria-label={shared ? "Accepted invitations" : "Files inbox"} aria-busy={busy}>
       {!shared && (
@@ -577,6 +578,7 @@ export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean
                 Handoffs{handoffs.data?.incoming ? " (" + handoffs.data.incoming + ")" : ""}
               </button>
             )}
+            <button aria-pressed={page==="records"} onClick={()=>choose("records")}>Reading &amp; signatures{records.count?" ("+records.count+")":""}</button>
             {alerts.on&&<button aria-pressed={page==="comments"} onClick={()=>choose("comments")}>Comments{alerts.unread?" ("+alerts.unread+")":""}</button>}
             {assignments.on&&<button aria-pressed={page==="assignments"} onClick={()=>choose("assignments")}>Assignments{assignments.count?" ("+assignments.count+(assignments.more?"+":"")+")":""}</button>}
             <button aria-pressed={page === "reviews"} onClick={() => choose("reviews")}>
@@ -607,6 +609,7 @@ export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean
       )}
       {!shared && !personal && (page === "attention" || page === "handoffs") && <HandoffQueue incomingOnly={page === "attention"} />}
       {!shared&&(page==="comments"||page==="attention")&&<CommentAlerts alerts={alerts} compact={page==="attention"} showAll={()=>choose("comments")}/>}
+      {!shared&&(page==="records"||page==="attention"&&!!records.count)&&<RecordQueue compact={page==="attention"}/>}
       {!shared&&page==="assignments"&&<FileAssignments/>}
       {!shared&&page==="attention"&&!!assignments.count&&<FileAssignments compact/>}
       {!shared && page === "approvals" && <ApprovalQueue />}

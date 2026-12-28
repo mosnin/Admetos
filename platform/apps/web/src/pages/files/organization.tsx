@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { FilesProfile, FilesSettings } from "@admetos/contracts";
 import type { DriveItem, DriveSpaceChoice } from "../../client/types";
+import {useRecordsPage} from "./record-queue";
 import {useTaskList} from "./work-items";
 import { useClient, useResource } from "../../lib/data";
 import { useShell } from "../../shell";
@@ -37,9 +38,10 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
     personal ? Promise.resolve(null) : c.files({ op: "approvalQueue", view: "mine" }),
   "fresh");
   const awaiting = approvals.error ? 0 : (approvals.data?.items.length ?? 0);
+  const records=useRecordsPage();
   const assignments=useTaskList();
   const pending =
-    assignments.count+(handoffs.data?.incoming??0)+awaiting +
+    assignments.count+records.count+(handoffs.data?.incoming??0)+awaiting +
     (inbox.data?.incoming.filter((a) => a.state === "pending").length ?? 0) +
     (inbox.data?.requests.length ?? 0) +
     (inbox.data?.notices.length ?? 0) +
@@ -147,7 +149,7 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
     return () => window.removeEventListener("keydown", shortcut);
   }, [details?.id]);
   return {
-    assignments,inbox,handoffs,handoff,offer,
+    records,assignments,inbox,handoffs,handoff,offer,
     awaiting,
     policy,
     pending,

@@ -67,6 +67,7 @@ async function lifecycle(
     .prepare(
       `SELECT v.bytes,v.retained_by,v.retained_for,v.retained_at,v.retain_until,v.retain_reason,v.undo_until,
    CASE WHEN NOT EXISTS(SELECT 1 FROM file_version o WHERE o.object_key=v.object_key AND o.id<>v.id) THEN v.bytes ELSE 0 END AS exclusive_bytes,
+   (SELECT count(*) FROM files_record WHERE version_id=v.id AND kind='signature' AND state='completed') AS signatures,
    (SELECT count(*) FROM files_approval WHERE version_id=v.id AND (state='approved' OR (state='pending' AND due_at>?1))) AS approvals,
    (SELECT count(*) FROM files_app_grant WHERE file_id=v.file_id AND version_id=v.id AND expires_at>?1 AND revoked_at IS NULL) AS apps,
    (SELECT count(*) FROM files_suggestion WHERE file_id=v.file_id AND version_id=v.id AND state='pending') AS proposals,
@@ -86,11 +87,12 @@ async function lifecycle(
       exclusive_bytes: number;
       apps: number;
       approvals: number;
+      signatures: number;
       drafts: number;
       proposals: number;
     }>();
   if (!v) throw unavailable();
-  const canChange = (!v.retained_by || manager || v.retained_by === p.userId) && !v.approvals && !v.apps && !v.retained_for;
+  const canChange = (!v.retained_by || manager || v.retained_by === p.userId) && !v.approvals && !v.signatures && !v.apps && !v.retained_for;
   if (a.op === "versionStorage") {
     return {
       bytes: v.bytes,
@@ -100,6 +102,7 @@ async function lifecycle(
       ...(v.retain_reason ? { reason: v.retain_reason } : {}),
       ...(v.undo_until && v.undo_until > now ? { undoUntil: iso(v.undo_until) } : {}),
       approvals: v.approvals,
+      signatures: v.signatures,
       apps: v.apps,
       proposals: v.proposals,
       drafts: v.drafts,
@@ -113,6 +116,7 @@ async function lifecycle(
       .prepare(
         `UPDATE file_version SET retained_by=COALESCE(retained_by,?),retained_at=COALESCE(retained_at,?),retain_reason=?,retain_until=?
     WHERE id=? AND file_id=? AND org_id=? AND retained_at IS ? AND retain_until IS ? AND retain_reason IS ? AND retained_for IS NULL
+    AND NOT EXISTS(SELECT 1 FROM files_record WHERE version_id=file_version.id AND kind='signature' AND state='completed')
     AND NOT EXISTS(SELECT 1 FROM files_approval WHERE version_id=file_version.id AND (state='approved' OR (state='pending' AND due_at>?)))
     AND EXISTS(SELECT 1 FROM file WHERE id=? AND trashed_at IS NULL AND scan='clean')`,
       )

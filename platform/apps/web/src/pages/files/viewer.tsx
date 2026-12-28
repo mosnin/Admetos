@@ -23,6 +23,7 @@ import { FileReview } from "../../lib/file-review";
 import { useShell } from "../../shell";
 import { linkPath } from "./attachments";
 import { SymbolIcon } from "./symbol";
+import { DocumentRecords } from "./records";
 import { RevisionPanel, useRevisionControls } from "./approvals";
 import { ClientError } from "../../client/port";
 import { ChangeNote, CompareVersions, Suggestions } from "./file-changes";
@@ -486,6 +487,7 @@ function Versions({
                 }}
               />
             )}
+            {details&&!file.external&&!item.trashedAt&&item.app==="drive"&&<DocumentRecords key={"records:"+file.item.id} file={file} active={item.versionId} refresh={onChange} canDownload={canOpen} />}
             <section>
               <div className="files-side-heading">
                 <h3>Versions</h3>

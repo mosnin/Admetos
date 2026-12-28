@@ -3,6 +3,7 @@ import { DriveError, canRead, type Drive } from "./drive.js";
 import type { Person } from "./guest.js";
 import { inbox } from "./inbox.js";
 import { queue } from "./approvals.js";
+import { recordQueue } from "./records.js";
 
 type State = {
   settings: string;
@@ -81,6 +82,8 @@ export async function digestCandidates(d: Drive, p: Person, ctx: FilesContext, c
   if (cfg.reviews) {
     for (const c of box.conversations)
       if (c.unread > 0) entries.set([c.invitation, c.file, c.at].join("/"), { kind: "review", at: c.at, name: c.name });
+    const records = await recordQueue(d, p, { op: "recordQueue", view: "mine" });
+    for (const r of records.items) if (r.mine) entries.set(r.id, { kind: r.kind, at: r.created, due: r.due, name: r.name, file: r.file });
     if (!p.personal) {
       const due = await queue(d, p, { op: "approvalQueue", view: "mine" });
       for (const { file, name, review } of due.items) {

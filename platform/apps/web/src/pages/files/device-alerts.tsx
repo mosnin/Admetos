@@ -134,7 +134,7 @@ function Subscription({ device, update }: { device: FilePushDevice; update: (val
         <fieldset disabled={busy}>
           {check("mentions", "Mentions in file comments")}
           {check("requests", "Requests for access")}
-          {!viewer.workspace.personal && check("deadlines", "Approvals due within 24 hours")}
+          {!viewer.workspace.personal && check("deadlines", "Approvals and document requests due within 24 hours")}
           {check("quiet", "Mute from 22:00 to 08:00 (" + settings.zone + ")")}
           <p>Checks every 15 minutes. At most one alert an hour and eight per day. These settings save separately from your digest.</p>
         </fieldset>

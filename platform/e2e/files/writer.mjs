@@ -187,6 +187,7 @@ try {
   await click("Keep draft");
   await page.locator(".files-window[data-editor=true]").waitFor({ state: "hidden" });
   await page.reload();
+  await page.getByRole("button",{name:/^Inbox(,|$)/}).waitFor();
   await click("Files settings");
   await page.getByRole("menuitem", { name: "Private drafts", exact: true }).click();
   await page.locator(".files-working-list section").filter({ hasText: name }).getByRole("button", { name: "Resume editing" }).click();

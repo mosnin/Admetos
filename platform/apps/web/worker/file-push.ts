@@ -1,7 +1,7 @@
 import { buildPushPayload, type PushSubscription, type VapidKeys } from "@block65/webcrypto-web-push";
 import { fileIdOfRoom } from "@admetos/collab/files";
 import { z } from "zod";
-import type { DriveCaller, FilesInbox, ApprovalReplies } from "@admetos/contracts";
+import type { DriveCaller, FilesInbox, ApprovalReplies, RecordReplies } from "@admetos/contracts";
 import { driveCallerOf, collabPrincipalOf } from "./shapes";
 import { randomToken } from "./seal";
 import type { SessionRecord } from "./vault";
@@ -39,7 +39,7 @@ export interface PushStorage {
   deleteAlarm(): Promise<void>;
   setAlarm(at: number): Promise<void>;
 }
-type Focus = "approvals" | "comments" | "attention";
+type Focus = "records" | "approvals" | "comments" | "attention";
 export type Membership = DriveCaller["role"] | "retry" | "gone";
 type Authorize = (s: SessionRecord) => Promise<Membership>;
 const urlKey = (size: number) => z.string().regex(new RegExp("^[A-Za-z0-9_-]{" + size + "}$"));
@@ -137,6 +137,12 @@ export async function signals(env: WorkerEnv, s: SessionRecord, opts: FilePushTo
     for (const a of box.requests) items.set(a.id, "attention");
   }
   if (opts.deadlines && !c.personal) {
+    const records = await d.command(c, { op: "recordQueue", view: "mine" });
+    if (!records.ok) throw new Error("Unavailable");
+    for (const t of (records.value as RecordReplies["recordQueue"]).items) {
+      const due = Date.parse(t.due);
+      if (t.mine && due > now && due <= now + day) items.set(t.id, "records");
+    }
     const r = await d.command(c, { op: "approvalQueue", view: "mine" });
     if (!r.ok) throw new Error("Unavailable");
     for (const { review } of (r.value as ApprovalReplies["approvalQueue"]).items) {

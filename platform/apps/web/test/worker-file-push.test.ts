@@ -52,6 +52,7 @@ function setup() {
   };
   const requests: { id: string; name: string }[] = [];
   const items: { review: { id: string; mayVote: boolean; due: string; name?: string } }[] = [];
+  const records: { id: string; due: string; mine: boolean }[] = [];
   const notifications: { id: string; roomId: string; threadId: string; updatedAt: number; readAt?: number; activity: { reason: string }[] }[] =
     [];
   const roles: string[] = [];
@@ -62,6 +63,7 @@ function setup() {
     DRIVE: {
       command: async (c: DriveCaller, a: FilesCommand) => {
         roles.push(c.role);
+        if (a.op === "recordQueue") return { ok: true, value: { items: records } };
         if (a.op === "inbox") return { ok: true, value: { requests } };
         return { ok: true, value: { items } };
       },
@@ -95,6 +97,7 @@ function setup() {
     store,
     roles,
     requests,
+    records,
     items,
     notifications,
     add,
@@ -194,6 +197,17 @@ describe("Device alerts for Files", () => {
     request.id = "done";
     await w.push.alarm();
     expect(w.send).toHaveBeenCalledTimes(1);
+  });
+  it("routes a named document request approaching its deadline without putting the file in the link", async () => {
+    const w = setup();
+    await w.push.device(enable);
+    w.records.push({ id: "rcd_001", mine: true, due: new Date(w.time() + 2 * hour).toISOString() });
+    await w.push.alarm();
+    expect(await w.push.target(w.send.mock.calls[0]![2])).toBe("/files?workspace=org_studio&view=inbox&activity=records");
+    w.records.length = 0;
+    w.tick(hour);
+    await w.push.alarm();
+    expect(w.state()?.seen).toEqual([]);
   });
   it("handles quiet hours, transient provider errors, rate limits and an expired endpoint", async () => {
     const w = setup();

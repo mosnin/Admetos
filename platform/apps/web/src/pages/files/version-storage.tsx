@@ -15,6 +15,7 @@ function useStorage(id: string, version: string) {
 function Facts({ data, version }: { data: VersionStorage; version: Version }) {
   const holds = [
     data.apps ? data.apps + " active app connection" + (data.apps === 1 ? "" : "s") : "",
+    data.signatures ? "Signed record · kept with this file" : "",
     data.approvals ? data.approvals + " active approval" + (data.approvals === 1 ? "" : "s") : "",
     data.proposals ? data.proposals + " open suggestion" + (data.proposals === 1 ? "" : "s") : "",
     data.drafts ? data.drafts + " of your drafts" : "",

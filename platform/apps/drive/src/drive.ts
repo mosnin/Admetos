@@ -1443,7 +1443,9 @@ export async function versionAction(d:Drive,p:Principal,id:string,version:string
     d.db.prepare(`UPDATE file_version SET retained_at=${keep?"COALESCE(retained_at,?)":"?"},retained_by=${keep?"COALESCE(retained_by,?)":"?"},retained_for=${keep?"COALESCE(retained_for,?)":"?"}
       ,retain_until=NULL ${keep?"":",retain_reason=NULL"}
       WHERE id=? AND file_id=? AND scan='clean' AND EXISTS(SELECT 1 FROM file WHERE id=? AND trashed_at IS NULL AND scan='clean'${app?" AND version_id=?":""})
-      ${keep?"":`AND retained_at IS NOT NULL AND retained_by=? AND NOT EXISTS(SELECT 1 FROM files_approval a
+      ${keep?"":`AND retained_at IS NOT NULL AND retained_by=?
+       AND NOT EXISTS(SELECT 1 FROM files_record WHERE version_id=file_version.id AND kind='signature' AND state='completed')
+       AND NOT EXISTS(SELECT 1 FROM files_approval a
        WHERE a.version_id=file_version.id AND (a.state='approved' OR (a.state='pending' AND a.due_at>?)))`}`)
       .bind(keep ? d.now():null,keep?p.userId:null,app??null,version,id,id,...(app?[version]:[]),...(keep?[]:[record.retained_by,d.now()])),
     audit,
@@ -1464,7 +1466,8 @@ export async function writeFile(d: Drive, p: Principal, input: { space?: DriveSp
 export async function getFile(d: Drive, p: Principal, id: string): Promise<{ file: DriveFile; level: number; versions: FileVersionInfo[]; shares: DriveShare[] }> {
   const { file, level } = await fileFor(d, p, id, VIEWER);
   const { results } = await d.db.prepare(`SELECT id, version, bytes, media_type, created_at,retained_at,retained_by,retained_for,created_by_type,created_by,change_note,note_revision,undo_until,retain_until,retain_reason,
-    EXISTS(SELECT 1 FROM files_approval a WHERE a.version_id=file_version.id AND (a.state='approved' OR (a.state='pending' AND a.due_at>?))) AS protected
+    EXISTS(SELECT 1 FROM files_record WHERE version_id=file_version.id AND kind='signature' AND state='completed')
+    OR EXISTS(SELECT 1 FROM files_approval a WHERE a.version_id=file_version.id AND (a.state='approved' OR (a.state='pending' AND a.due_at>?))) AS protected
     FROM file_version WHERE file_id = ? AND scan='clean' ORDER BY version DESC`)
     .bind(d.now(),file.id).all<{ id: string; version: number; bytes: number; media_type: string; created_at: number;retained_at:number|null;retained_by:string|null;retained_for:string|null;created_by_type:"user"|"agent"|"app"|"link";created_by:string;change_note:string|null;note_revision:number;protected:number;undo_until:number|null;retain_until:number|null;retain_reason:string|null }>();
   const invited=p.kind==="person"&&!!p.guest;
@@ -4138,6 +4141,7 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     d.db.prepare("DELETE FROM files_draft_stage WHERE object_key IN (SELECT object_key FROM files_draft_stage WHERE expires_at<=? LIMIT 100)").bind(now),
     d.db.prepare("DELETE FROM files_rendition WHERE rowid IN (SELECT rowid FROM files_rendition WHERE expires_at<=? LIMIT 100)").bind(now),
     d.db.prepare("DELETE FROM files_position WHERE rowid IN (SELECT rowid FROM files_position WHERE updated_at<=? LIMIT 1000)").bind(now-90*86400000),
+    d.db.prepare("DELETE FROM files_record WHERE id IN (SELECT id FROM files_record WHERE due_at<=? AND (kind='read' OR state<>'completed') LIMIT 100)").bind(now-180*86400000),
   ]);
   const out = { aborted: 0, finished: 0, purged: 0, previews: 0 };
   const expiredVersions=await d.db.prepare(`SELECT id,file_id,org_id,created_by_type FROM file_version
@@ -4147,6 +4151,7 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
       d.db.prepare("UPDATE file_version SET undo_until=NULL WHERE id=? AND undo_until<=?").bind(v.id,now),
       d.db.prepare(`UPDATE file_version SET retained_by=NULL,retained_at=NULL,retain_reason=NULL,retain_until=NULL
         WHERE id=? AND retain_until<=? AND retained_for IS NULL
+        AND NOT EXISTS(SELECT 1 FROM files_record WHERE version_id=file_version.id AND kind='signature' AND state='completed')
         AND NOT EXISTS(SELECT 1 FROM files_approval a WHERE a.version_id=file_version.id AND
           (a.state='approved' OR (a.state='pending' AND a.due_at>?)))`).bind(v.id,now,now),
       auditStmt(d,v.org_id,{type:"system",id:DRIVE_APP},"version.expired",v.file_id,{version:v.id},{when:"changes()=1",args:[]}),

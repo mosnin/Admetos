@@ -63,6 +63,7 @@ describe("client port", () => {
       "driveUploadStatus",
       "driveUsage",
       "driveVersionAction",
+      "filePush",
       "fileRequest",
       "files",
       "folderLink",

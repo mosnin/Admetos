@@ -22,7 +22,7 @@ export const DigestActions = [
 ] as const;
 export type DigestCommand = z.infer<(typeof DigestActions)[number]>;
 export type DigestEntry = {
-  kind: "share" | "invite" | "request" | "decision" | "review" | "approval";
+  kind: "share" | "invite" | "request" | "decision" | "review" | "approval" | "read" | "signature";
   at: string;
   name?: string;
   file?: string;

@@ -14,6 +14,8 @@ const names: Record<DigestEntry["kind"], string> = {
   decision: "Access request answered",
   review: "New review note",
   approval: "Review requested",
+  signature: "Signature requested",
+  read: "Required reading",
 };
 
 /** No activity titles are kept in the shell while the sheet is closed.
