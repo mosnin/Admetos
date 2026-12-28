@@ -710,7 +710,7 @@ it.skipIf(!project)(
         ]),
       ).toEqual([...labels, 'published'].map((k: string) => [k, 'match']))
       expect(JSON.stringify(responses)).not.toContain(products.privateText)
-      expect([...products.called].sort()).toEqual(labels.sort())
+      expect([...products.called].sort()).toEqual([...products.tools].sort())
       expect(sourceHost.remaining).toBe(0)
       if (process.env.POGGLE_INCIDENT_E2E) {
         const configured = await command('objective.save', {

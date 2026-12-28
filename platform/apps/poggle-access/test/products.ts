@@ -18,10 +18,12 @@ export async function productFixtures(auth: Env, team: { id: string; slug: strin
         JSON.parse(readFileSync(resolve(project, 'generated/contracts/product-tools.json'), 'utf8')),
       ) as { name: string; inputSchema: object }[])
     : []
-  const sites = new Map<string, Route>()
-  for (const item of Object.values(fixtures) as Route[]) {
-    const { app, name } = item
+  // Register an app once even if a host reads several of its record kinds.
+  const sites = new Map<string, Route[]>()
+  const routes = Object.values(fixtures) as Route[]
+  for (const app of new Set(routes.map((x) => x.app))) {
     const url = 'https://' + app + '.example.com/mcp'
+    const group = routes.filter((x) => x.app === app)
     const base = manifest({
       id: app,
       firstParty: true,
@@ -30,7 +32,7 @@ export async function productFixtures(auth: Env, team: { id: string; slug: strin
     })
     await register(auth, {
       ...(base as object),
-      mcp: { url, tools: [{ name, effect: 'read', output: 'untrusted' }] },
+      mcp: { url, tools: group.map(({ name }) => ({ name, effect: 'read', output: 'untrusted' })) },
     })
     await installFirstPartyApp(
       auth.auth,
@@ -38,9 +40,14 @@ export async function productFixtures(auth: Env, team: { id: string; slug: strin
       { org: team.slug, appId: app },
       { headers: auth.operator },
     )
-    const published = profiles.find((x) => x.name === name)
-    if (process.env.POGGLE_PRODUCT_CONTRACTS) expect(published?.inputSchema).toBeDefined()
-    sites.set(url, { ...item, schema: published?.inputSchema ?? item.schema })
+    sites.set(
+      url,
+      group.map((item) => {
+        const published = profiles.find((x) => x.name === item.name)
+        if (process.env.POGGLE_PRODUCT_CONTRACTS) expect(published?.inputSchema).toBeDefined()
+        return { ...item, schema: published?.inputSchema ?? item.schema }
+      }),
+    )
   }
   const jwks = createLocalJWKSet(
     (await (await auth.app.request(ISSUER + '/.well-known/jwks.json')).json()) as JSONWebKeySet,
@@ -49,7 +56,7 @@ export async function productFixtures(auth: Env, team: { id: string; slug: strin
   const send = async (req: Request) => {
     const site = sites.get(req.url)
     if (!site) throw Error('Unknown test app')
-    const { app, name, args, data, schema } = site
+    const { app } = site[0]!
     const access = await verifyAgentToken(req.headers.get('authorization')!.slice(7), {
       issuer: ISSUER,
       audience: appAudience(app),
@@ -72,23 +79,24 @@ export async function productFixtures(auth: Env, team: { id: string; slug: strin
     if (method === 'notifications/initialized') return new Response(null, { status: 202 })
     if (method === 'tools/list')
       return answer({
-        tools: [
-          {
-            name,
-            inputSchema: schema,
-            annotations: { readOnlyHint: true },
-            _meta: { 'com.admetos/scopes': ['context:read'] },
-          },
-        ],
+        tools: site.map(({ name, schema }) => ({
+          name,
+          inputSchema: schema,
+          annotations: { readOnlyHint: true },
+          _meta: { 'com.admetos/scopes': ['context:read'] },
+        })),
       })
     expect(method).toBe('tools/call')
+    const matched = site.find((s) => s.name === params.name)
+    if (!matched) throw Error('Unexpected product tool')
+    const { name, args, data } = matched
     expect(params.name).toBe(name)
     expect(params.arguments).toEqual(args)
-    called.push(app)
+    called.push(app + '.' + name)
     return answer({
       content: [{ type: 'text', text: JSON.stringify(data) }],
       ...(app === 'scalar' ? {} : { structuredContent: data }),
     })
   }
-  return { checks, called, privateText, send }
+  return { checks, called, tools: routes.map((r) => r.app + '.' + r.name), privateText, send }
 }
