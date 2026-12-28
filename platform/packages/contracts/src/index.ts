@@ -29,6 +29,7 @@ export * from "./proposals.js";
 export * from "./corrections.js";
 export * from "./drive.js";
 export * from "./file-actions.js";
+export * from "./files-work.js";
 export * from "./files-drafts.js";
 export * from "./files-reader.js";
 export * from "./files-approvals.js";

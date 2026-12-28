@@ -2,6 +2,7 @@ import { FilesCommand, type FilesContext, type FilesReply } from "@admetos/contr
 import {
   limitedFolder,
   visiblePage,
+  roleFor,
   agentAccess,
   sharingControls,
   inspectUpload,
@@ -120,6 +121,19 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
       return indexStatus(d, p, request.id, request.retry);
     case "preflight":
       return preflight(d, p, request);
+    case "fileTasks":
+    case "assignTask":
+    case "unassignTask":
+    case "taskList":
+      throw new DriveError("unavailable","Assignments require the Collab binding");
+    case "taskFiles": {
+      const levels=new Map<string,number>();
+      const visible=await visiblePage(d,p,request.ids,false,levels);
+      return [...visible].flatMap(([id,v])=>{
+        const role=roleFor(levels.get(id)??0);
+        return v.file&&role!=="none"?[{id,name:v.file.name,role}]:[];
+      });
+    }
     case "recentPeople": {
       if (p.personal||p.guest)return {users:[]};
       const recent=await d.db.prepare(`SELECT grantee_id,target_id FROM share

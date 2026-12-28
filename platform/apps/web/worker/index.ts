@@ -9,6 +9,7 @@ import { type SessionRecord, Vault, type VaultStorage } from "./vault";
 import { ACCOUNTS_AUDIENCE, AgentColorState, colorOrb, type DriveService, type FileRecipient, type FilesPickerAnswer, orbColor, orgEventsChannel, PersonConnections, SlackChannelsPageView, SlackChoiceView, WorkspaceMembers } from "@admetos/contracts";
 import { ablyBrowserFeed } from "@admetos/sdk/realtime";
 import { returnPath } from "./paths";
+import type {FileWorkBinding} from "@admetos/contracts";
 import { driveApi, requestApi } from "./drive";
 import { type CollabPrincipal, collabPrincipalOf, peopleNames, toConnections, toMembers, toSetupResult, toWallet, toWorkPage, viewerOf } from "./shapes";
 import type { SetupInput, SetupState } from "../src/client/types";
@@ -33,7 +34,7 @@ export interface Env {
 }
 
 /** What the web Worker needs of the collab service: one REST route run as a principal this Worker vouches for. */
-export interface CollabBinding {
+export interface CollabBinding extends Partial<FileWorkBinding> {
   request(principal: CollabPrincipal, method: string, path: string, body?: unknown): Promise<{ status: number; body: unknown }>;
 }
 
@@ -210,7 +211,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (req.method === "POST") {
     // Writes come only from this origin's own pages.
     if (req.headers.get("origin") !== env.APP_ORIGIN) return json({ error: "forbidden" }, 403);
-    const files = await driveApi(req, env.DRIVE, record, url, env.SESSION_KEY, people, openers, recipient);
+    const files = await driveApi(req, env.DRIVE, record, url, env.SESSION_KEY, people, openers, recipient,env.COLLAB);
     if (files) return files;
     if (p === "/api/realtime") return realtime(env, vault, record.org?.id);
     if (p === "/api/setup") return saveSetup(req, env, vault, record.org?.id);
@@ -234,7 +235,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (l instanceof Response) return l;
     return json(toWallet(w as Parameters<typeof toWallet>[0], l as Parameters<typeof toWallet>[1]));
   }
-  const files = await driveApi(req, env.DRIVE, record, url, env.SESSION_KEY, people, openers, recipient);
+  const files = await driveApi(req, env.DRIVE, record, url, env.SESSION_KEY, people, openers, recipient,env.COLLAB);
   if (files) return files;
   if (p === "/api/connections") {
     const r = await accountsConnections(env, vault, record.org?.id, "GET", "");

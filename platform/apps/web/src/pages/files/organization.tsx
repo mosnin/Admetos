@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { FilesProfile, FilesSettings } from "@admetos/contracts";
 import type { DriveItem, DriveSpaceChoice } from "../../client/types";
+import {useTaskList} from "./work-items";
 import { useClient, useResource } from "../../lib/data";
 import { useShell } from "../../shell";
 import { Button, Modal } from "../../components/ui";
@@ -28,16 +29,17 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
   );
   const spaces = spaceOptions(members.data ?? null, viewer?.person.id);
   const source = useResource("files:profile", (c) => c.files({ op: "profile" }));
-  const inbox = useResource("files:inbox", (c) => c.files({ op: "inbox" }));
+  const inbox = useResource("files:inbox", (c) => c.files({ op: "inbox" }),"fresh");
   const policy = useResource("files:policy", (c) => c.files({ op: "policy" }));
   const [handoff,offer]=useState<string>();
-  const handoffs=useResource("files:handoffs",c=>personal?Promise.resolve(null):c.files({op:"handoffs"}));
+  const handoffs=useResource("files:handoffs",c=>personal?Promise.resolve(null):c.files({op:"handoffs"}),"fresh");
   const approvals = useResource("files:approval-count", (c) =>
     personal ? Promise.resolve(null) : c.files({ op: "approvalQueue", view: "mine" }),
-  );
+  "fresh");
   const awaiting = approvals.error ? 0 : (approvals.data?.items.length ?? 0);
+  const assignments=useTaskList();
   const pending =
-    (handoffs.data?.incoming??0)+awaiting +
+    assignments.count+(handoffs.data?.incoming??0)+awaiting +
     (inbox.data?.incoming.filter((a) => a.state === "pending").length ?? 0) +
     (inbox.data?.requests.length ?? 0) +
     (inbox.data?.notices.length ?? 0) +
@@ -139,7 +141,7 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
     return () => window.removeEventListener("keydown", shortcut);
   }, [details?.id]);
   return {
-    inbox,handoffs,handoff,offer,
+    assignments,inbox,handoffs,handoff,offer,
     awaiting,
     policy,
     pending,

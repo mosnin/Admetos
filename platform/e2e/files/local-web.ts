@@ -71,6 +71,7 @@ export default {
         target.app === "notes" && target.workspace === "org_studio" && target.origin === "https://notes.example.test"
           ? { ...target, name: "Notes" }
           : target.app==="candor"&&target.workspace==="org_studio"&&target.origin==="https://candor.sh"&&target.mode==="copy"?{...target,name:"Candor"}:null,
+        env.COLLAB,
       );
       return response ?? new Response(null, { status: 404 });
     }

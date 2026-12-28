@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { FilesFilters } from "@admetos/contracts";
 import { Button, Modal, inputCls } from "../../components/ui";
-import { creators, locations, parseSearch, searchText, types, validDay } from "../../lib/files-search";
+import { creators, locations, parseSearch, searchText, taskLabels, types, validDay } from "../../lib/files-search";
 import { useResource } from "../../lib/data";
 import { useOrganizer } from "./organization";
 import { useShell } from "../../shell";
@@ -15,6 +15,7 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
   const { viewer } = useShell();
   const personal = viewer?.workspace.personal;
   const people = useMembers();
+  const { assignments, profile } = useOrganizer();
   const initial = parseSearch(value, true);
   const [words, setWords] = useState(initial.query);
   const [filters, set] = useState<FilesFilters>(initial.filters ?? {});
@@ -39,7 +40,11 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
                 : filters.after && filters.before && filters.after > filters.before
                   ? "Choose an end date on or after the start date."
                   : "";
-  const choice = (key: "type" | "in" | "by" | "creator" | "recipient", label: string, options: Record<string, string>) => (
+  const choice = (
+    key: "type" | "in" | "by" | "creator" | "recipient" | "tasks" | "label" | "value",
+    label: string,
+    options: Record<string, string>,
+  ) => (
     <label>
       {label}
       <select
@@ -48,7 +53,7 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
         onChange={(e) =>
           set({
             ...filters,
-            ...(key === "creator" ? { by: undefined } : key === "by" ? { creator: undefined } : {}),
+            ...(key === "creator" ? { by: undefined } : key === "by" ? { creator: undefined } : key === "label" ? { value: undefined } : {}),
             [key]: e.target.value || undefined,
           })
         }
@@ -101,6 +106,14 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
           <input autoFocus value={words} className={inputCls} maxLength={200} onChange={(e) => setWords(e.target.value)} />
         </label>
         {choice("type", "File type", types)}
+        {profile.labels.length > 0 && choice("label", "Workspace label", Object.fromEntries(profile.labels.map((l) => [l.id, l.name])))}
+        {filters.label &&
+          choice(
+            "value",
+            "Label value",
+            Object.fromEntries((profile.labels.find((l) => l.id === filters.label)?.choices ?? []).map((v) => [v, v])),
+          )}
+        {(assignments.count > 0 || filters.tasks) && choice("tasks", "File assignments", taskLabels)}
         <label>
           Extension
           <input
@@ -190,6 +203,7 @@ export function QueryChips({ value, apply }: { value: string; apply: (q: string)
   const person = (id: string) => people.find((m) => m.id === id)?.name ?? "Member";
   const labels: Partial<Record<keyof FilesFilters, string>> = {
     type: f.type && types[f.type],
+    tasks: f.tasks && taskLabels[f.tasks],
     in: f.in && locations[f.in],
     by: f.by && "By " + creators[f.by],
     within: f.within && "In " + (folder.data || "this folder"),

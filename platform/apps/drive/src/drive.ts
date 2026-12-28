@@ -320,7 +320,7 @@ interface Node {
 }
 
 /** What `p` may do with `node`: nothing, view, edit, or manage (share outside, empty the trash). */
-function roleFor(level:number): DriveRole|"none" {
+export function roleFor(level:number): DriveRole|"none" {
   if (level>=EDITOR) return "editor";
   if (level===COMMENTER) return "commenter";
   return level>=VIEWER?"viewer":"none";

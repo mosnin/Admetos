@@ -111,6 +111,7 @@ export async function driveApi(
   people: () => Promise<PeopleNames> = async () => null,
   openers: (urn: string, mediaType: string) => Promise<DriveOpener[] | null> = async () => null,
   recipient: (input: FileRecipient) => Promise<FilesPickerAnswer | null> = async () => null,
+  tasks?:Partial<import("@admetos/contracts").FileWorkBinding>,
 ): Promise<Response | null> {
   const p = url.pathname;
   if (p !== "/api/drive" && !p.startsWith("/api/drive/")) return null;
@@ -140,8 +141,16 @@ export async function driveApi(
       const state = FilesBrowseInput.optional().safeParse(parsed);
       if (!state.success) return json({ error: "invalid" },400);
       const browse = state.data ? { browse: state.data } : {};
+      const search=view==="search"?parseSearch(url.searchParams.get("q")??"",true):undefined;
+      let taskCandidates:string[]|undefined;
+      if(search?.filters?.tasks){
+        if(!tasks?.taskCandidates)return json({error:"unavailable"},503);
+        const candidates=await tasks.taskCandidates(c,search.filters.tasks);
+        if(!candidates.ok)return answer(candidates,v=>v);
+        taskCandidates=candidates.value;
+      }
       const r = view
-        ? await drive.library(c, { ...browse, view: view as FilesView, ...(view==="collection" ? {collection:collection!}:{}),...(highlights==="folders" || highlights==="files"?{highlights}:{}), ...(trash ? { trashed: true } : {}), ...(view === "search" ? parseSearch(url.searchParams.get("q") ?? "", true) : {}), cursor: url.searchParams.get("cursor") ?? undefined })
+        ? await drive.library(c, { ...browse, view: view as FilesView, ...(view==="collection" ? {collection:collection!}:{}),...(highlights==="folders" || highlights==="files"?{highlights}:{}), ...(trash ? { trashed: true } : {}), ...search,...(taskCandidates?{taskCandidates}:{}), cursor: url.searchParams.get("cursor") ?? undefined })
         : await drive.list(c, { ...browse, space: spaceOf(url.searchParams.get("space"), c), folderId: folder || null, ...(trash ? { trashed: true } : {}), ...(url.searchParams.has("cursor") ? { cursor: url.searchParams.get("cursor")! } : {}) });
       const names = r.ok && [...r.value.folders, ...r.value.files].some(f => f.createdBy?.type === "user" && f.createdBy.id !== viewer.id)
         ? await people() : null;
@@ -318,6 +327,13 @@ export async function driveApi(
     if (!parsed.success) return json({error:"invalid"},400);
     const action=parsed.data;
     if(action.op==="saveDraft")return json({error:"invalid"},400);
+    if(action.op==="taskFiles")return json({error:"invalid"},400);
+    if(action.op==="fileTasks"||action.op==="taskList"||action.op==="assignTask"||action.op==="unassignTask"){
+      if(!tasks?.fileWork)return json({error:"unavailable"},503);
+      const role=action.op==="assignTask"&&action.assignee!==c.userId?(await people())?.roles?.get(action.assignee):undefined;
+      if(action.op==="assignTask"&&action.assignee!==c.userId&&!role)return json({error:"not_found"},404);
+      return answer(await tasks.fileWork(c,action,role),v=>v);
+    }
     const user=action.op==="access"?action.user:action.op==="offerHandoff"?action.recipient:action.op==="answerHandoff"?action.sender:undefined;
     const memberRole=user ? user===c.userId ? c.role : (await people())?.roles?.get(user) :undefined;
     const members=action.op==="requestApproval"?await people():undefined;

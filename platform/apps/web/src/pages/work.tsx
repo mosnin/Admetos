@@ -2,7 +2,7 @@
 // the piece of work that needs them. The records are one table (state tabs, search, product, agent, date);
 // under it, the activity feed says who did what, day by day.
 import { useMemo, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import type { WorkFilter } from "../client/port";
 import type { Agent, LiveWork, WorkItem } from "../client/types";
 import { actorName, FeedRow } from "../components/feed";
@@ -11,6 +11,7 @@ import { FilterMenu, PageHead, SearchField, Section, Sparkbars, StatTile, TickMe
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
 import { buttonCls, Empty, Segmented } from "../components/ui";
+import { FileAssignments } from "./files/work-items";
 import { WorkTable } from "../components/work-table";
 import { useClient, useResource } from "../lib/data";
 import { appName, money, now, sentence } from "../lib/format";
@@ -54,6 +55,19 @@ export function workSummary(list: LiveWork[]): string {
 }
 
 export function WorkPage() {
+  const [params] = useSearchParams();
+  if (params.get("fileWork") === "open") return (
+    <div className="panel-scroll">
+      <div className="page">
+        <PageHead title="Work" actions={<Link to="/work" className={buttonCls("secondary", "sm")}>All work</Link>} />
+        <FileAssignments work />
+      </div>
+    </div>
+  );
+  return <AllWork />;
+}
+
+function AllWork() {
   const records = useResource("records", (c) => c.records());
   const agents = useResource("agents", (c) => c.agents());
   const waiting = records.status === "ready" ? records.data.filter((w) => w.state === "waiting").length : 0;
@@ -71,6 +85,7 @@ export function WorkPage() {
             ) : null
           }
         />
+        <FileAssignments work />
         <Load r={records} rows={8}>
           {(list) =>
             list.length ? (
@@ -80,7 +95,7 @@ export function WorkPage() {
                 <Activity agents={agents.status === "ready" ? agents.data : []} />
               </>
             ) : (
-              <Empty title="No work yet">What your agents do in any product shows up here as it happens: deals, pull requests, calls, tasks.</Empty>
+              <Empty title="No work yet from agents">What your agents do in any product shows up here as it happens: deals, pull requests, calls, tasks.</Empty>
             )
           }
         </Load>

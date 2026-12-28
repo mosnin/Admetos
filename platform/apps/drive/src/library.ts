@@ -11,7 +11,7 @@ import type {
 import { corrections, mayCorrect, reason, relevance } from "./relevance.js";
 import { checkCollection } from "./organize.js";
 import { kindSql, searchConditions } from "./filters.js";
-import { DriveError, type Drive, type Principal, listFolder, visibleItem, visiblePage } from "./drive.js";
+import { DriveError, type Drive, type Principal, roleFor, listFolder, visibleItem, visiblePage } from "./drive.js";
 
 type Preference = { color: FolderColor | null; target_id: string; starred_at: number | null; opened_at: number | null };
 
@@ -168,6 +168,10 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
     }
   }
   let conditions = "";
+  if (at.filters?.tasks) {
+    if (!at.taskCandidates || at.taskCandidates.length > 3000) throw new DriveError("unavailable", "Assignment search unavailable");
+    conditions += " AND n.id IN (SELECT value FROM json_each(" + bind(JSON.stringify(at.taskCandidates)) + "))";
+  }
   for (const filters of [at.filters, browse?.filters]) {
     if (!filters) continue;
     if (filters.within && !(await visibleItem(d, p, filters.within))?.folder) throw new DriveError("not_found", "Folder unavailable");
@@ -276,11 +280,13 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
     const last = page[PAGE - 1]!;
     out.cursor = browse ? JSON.stringify([last.grp, last.keyval, last.tie, last.target_id]) : String(offset + PAGE);
   }
+  const levels = new Map<string, number>();
   const visible = await visiblePage(
     d,
     p,
     page.map((r) => r.target_id),
     trash,
+    levels,
   );
   for (const r of page) {
     const node = visible.get(r.target_id);
@@ -291,6 +297,7 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
     const match = reason(r.score);
     if (match) (out.matches ??= {})[r.target_id] = match;
     if (!node.writable) out.readOnly!.push(r.target_id);
+    if (node.file && roleFor(levels.get(r.target_id) ?? 0) === "commenter") (out.commentOnly ??= []).push(r.target_id);
     if (r.color || r.opened_at !== null || r.starred_at !== null) out.preferences![r.target_id] = describe(r);
   }
   if (terms && out.files.length) {

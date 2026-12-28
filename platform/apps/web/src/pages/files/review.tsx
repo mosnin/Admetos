@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router";
 import { fileAnchor, parseFileAnchor, type FilePosition, type FileRegion, type ParsedFileAnchor } from "@admetos/collab/files";
 import type { DriveFileDetail } from "../../client/types";
 import type { CollabThread } from "../../client/collab";
+import { ThreadTask, useThreadTasks } from "./work-items";
 import { useCollab, useThreads } from "../../lib/collab";
 import { useResource } from "../../lib/data";
 import { useFileReview, type ReviewTools } from "../../lib/file-review";
@@ -35,6 +36,7 @@ export function useReview(
     enabled ? (await c.files({ op: "access", id })).role : "none",
   );
   const canComment = !!auth.data && !auth.error && ["editor", "commenter"].includes(auth.data) && !file.item.trashedAt;
+  const work = useThreadTasks(id, enabled && !!source.threads?.length && !source.failed && !file.item.trashedAt);
   const [selected, select] = useState<{ anchor: string; point: ParsedFileAnchor; thread?: string }>();
   const focused = useRef<string | undefined>(undefined);
   const threadId = query.get("thread");
@@ -56,7 +58,7 @@ export function useReview(
     return parts.join(" · ");
   };
   const jump = (thread: CollabThread) => {
-    const anchor = thread.anchor;
+    const anchor = thread.anchor || (version ? fileAnchor(version) : null);
     const point = anchor && parseFileAnchor(anchor);
     if (!anchor || !point || !file.versions.some((v) => v.id === point.versionId)) {
       report("The original version of this comment is no longer available.");
@@ -93,6 +95,22 @@ export function useReview(
   return {
     source,
     canComment,
+    assignment: work
+      ? (thread) => {
+          const task = work.items.find((w) => w.thread === thread.id);
+          if (!thread.comments.some((c) => !c.deleted) || (!task && (!canComment || auth.data !== "editor"))) return null;
+          return (
+            <ThreadTask
+              label={work.label}
+              file={id}
+              thread={thread.id}
+              task={task}
+              resolved={thread.resolved}
+              edit={canComment && auth.data === "editor"}
+            />
+          );
+        }
+      : undefined,
     points,
     label,
     target,

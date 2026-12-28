@@ -8,6 +8,7 @@ import type { useThreads } from "./collab";
 export interface ReviewTools {
   source: ReturnType<typeof useThreads>;
   canComment: boolean;
+  assignment?: (thread:CollabThread)=>import("react").ReactNode;
   anchor?: string;
   active?: string;
   target?: ParsedFileAnchor;

@@ -510,13 +510,13 @@ export function Browser(props: Props) {
               )}
               <small>
                 {format(d).label} · {stamp(date)}
-                {d.readOnly ? " · View only" : ""}
+                {d.commentOnly ? " · Can comment" : d.readOnly ? " · View only" : ""}
               </small>
             </span>
             {!!restricted[d.id]?.denied.length&&<span className="files-exposure" title="Some actions are restricted"><SymbolIcon name="lock" size={14}/></span>}
             <Exposure rows={exposures[d.id]} id={d.id}/>
             {offline?.has(d.id)&&<span className="files-saved-icon" title="Available offline in this tab"><SymbolIcon name="offline" size={15}/></span>}
-            {d.readOnly && <span className="files-view-only">View only</span>}
+            {d.readOnly && <span className="files-view-only">{d.commentOnly ? "Can comment" : "View only"}</span>}
           </button>
         )}
         {!isDraft && (

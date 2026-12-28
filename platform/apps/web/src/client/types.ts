@@ -239,6 +239,7 @@ export interface DriveItem {
   starred?: boolean;
   openedAt?: string;
   readOnly?: boolean;
+  commentOnly?: boolean;
   id: string;
   urn: ObjectUrn;
   name: string;

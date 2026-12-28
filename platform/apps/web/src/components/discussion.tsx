@@ -129,6 +129,7 @@ function Thread({ t, fresh }: { t: CollabThread; fresh: ReadonlySet<string> }) {
           </div>
         </div>
       ))}
+      {review?.assignment?.(t)}
       {editable&&<div className="disc-a">
         {t.resolved ? null : (
           <Button size="sm" variant="ghost" onClick={() => setReplying((r) => !r)} aria-expanded={replying}>

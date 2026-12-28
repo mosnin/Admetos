@@ -1,5 +1,11 @@
 import type { FilesFilters } from "@admetos/contracts";
 
+export const taskLabels = {
+  open: "Assigned to me",
+  sent: "Assigned by me",
+  done: "Completed for me",
+  overdue: "Overdue for me",
+} satisfies Record<NonNullable<FilesFilters["tasks"]>, string>;
 export const types = {
   document: "Documents",
   sheet: "Spreadsheets",
@@ -57,6 +63,10 @@ export function parseSearch(input: string, keepQuotes = false): { query: string;
       filters.within = original;
       return "";
     }
+    if (op === "task" && Object.hasOwn(taskLabels, value)) {
+      filters.tasks = value as FilesFilters["tasks"];
+      return "";
+    }
     if (op === "label" && /^lbl_[A-Za-z0-9]{16,40}$/.test(original)) {
       filters.label = original;
       return "";
@@ -99,6 +109,7 @@ export function parseSearch(input: string, keepQuotes = false): { query: string;
 export function searchText(query: string, filters: FilesFilters) {
   const tokens = [query.trim()];
   for (const key of ["type", "by", "in", "after", "before"] as const) if (filters[key]) tokens.push(key + ":" + filters[key]);
+  if (filters.tasks) tokens.push("task:" + filters.tasks);
   if (filters.label) {
     tokens.push("label:" + filters.label);
     if (filters.value) tokens.push("option:" + encodeURIComponent(filters.value));

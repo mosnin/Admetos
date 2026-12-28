@@ -460,6 +460,7 @@ export type FilesView = "recent" | "starred" | "shared" | "apps" | "storage" | "
 /** Advanced search filters apply to all visible candidates before paging.
  * Date limits are inclusive UTC calendar days. Size is in bytes. */
 export interface FilesFilters {
+  tasks?:import("./files-work.js").FileWorkView;
   label?: string;
   value?: string;
   type?: "folder" | "document" | "sheet" | "slides" | "pdf" | "image" | "video" | "audio" | "code" | "zip" | "other";
@@ -508,6 +509,8 @@ export interface FilesDirectory {
   browse?: FilesBrowse;
 }
 export interface FilesQuery {
+  /** Private binding-only mask. Never accepted from a page or used as authority. */
+  taskCandidates?:string[];
   collection?: string;
   highlights?: "folders" | "files";
   filters?: FilesFilters;
@@ -623,6 +626,7 @@ export interface DriveListing {
   cursor?: string;
   order?: string[];
   readOnly?: string[];
+  commentOnly?: string[];
   folder: DriveFolder | null;
   /** The folders above `folder`, outermost first, as far up as the caller may see (breadcrumbs). */
   path?: DriveFolder[];

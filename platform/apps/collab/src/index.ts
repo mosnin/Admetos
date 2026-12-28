@@ -6,12 +6,15 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Principal } from "@admetos/collab";
 import { type CollabEnv, collabServerFor, collabWorker, forwardToRoom } from "@admetos/collab/cloudflare";
+import { fileWork,taskCandidates,type WorkEnv } from "./file-work.js";
+import type {DriveCaller,FileWorkRequest,FileWorkView} from "@admetos/contracts";
 import { principalVerifier } from "./verify.js";
 
 export { CollabRoom } from "@admetos/collab/cloudflare";
 
 export interface Env extends CollabEnv {
   ISSUER: string;
+  DRIVE?:NonNullable<WorkEnv["DRIVE"]>;
 }
 
 let verifier: { issuer: string; v: ReturnType<typeof principalVerifier> } | undefined;
@@ -31,6 +34,8 @@ export interface CollabReply {
  * principal; only Workers with a service binding to this one can call it.
  */
 export class CollabService extends WorkerEntrypoint<Env> {
+  fileWork(c:DriveCaller,request:FileWorkRequest,role?:DriveCaller["role"]){return fileWork(this.env,c,request,role);}
+  taskCandidates(c:DriveCaller,view:FileWorkView){return taskCandidates(this.env,c,view);}
   async request(principal: Principal, method: string, path: string, body?: unknown): Promise<CollabReply> {
     if (!path.startsWith("/v1/")) return { status: 404, body: { error: { code: "not_found", message: "no such route" } } };
     const req = new Request(`https://collab.internal${path}`, { method, headers: body === undefined ? {} : { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });

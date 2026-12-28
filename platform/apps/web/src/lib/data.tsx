@@ -42,11 +42,16 @@ export type Resource<T> =
   | { status: "ready"; data: T; error: ClientError | undefined; reload: () => void }
   | { status: "error"; data: undefined; error: ClientError; reload: () => void };
 
-export function useResource<T>(key: string, load: (c: AdmetosClient) => Promise<T>): Resource<T> & { set: (t: T) => void } {
+/** "fresh" is for access-sensitive views such as a list of private file
+ * comments. Keep realtime reloads, but never repopulate them from a previous
+ * visit, query or session, and drop the old result on an error. */
+export function useResource<T>(key: string, load: (c: AdmetosClient) => Promise<T>, mode: "cached" | "fresh" = "cached"): Resource<T> & { set: (t: T) => void } {
   const ctx = useContext(DataContext);
   if (!ctx) throw new Error("useResource outside DataProvider");
-  const cached = ctx.cache.get(key) as T | undefined;
-  const [state, setState] = useState<{ data: T | undefined; error: ClientError | undefined }>({ data: cached, error: undefined });
+  const fresh = mode === "fresh";
+  const token = useMemo(() => ({}), [ctx, key, mode]);
+  const cached = fresh ? undefined : ctx.cache.get(key) as T | undefined;
+  const [state, setState] = useState<{ token: object; data: T | undefined; error: ClientError | undefined }>({ token, data: cached, error: undefined });
   const loadRef = useRef(load);
   loadRef.current = load;
   const seq = useRef(0);
@@ -56,33 +61,34 @@ export function useResource<T>(key: string, load: (c: AdmetosClient) => Promise<
     loadRef.current(ctx.client).then(
       (data) => {
         if (n !== seq.current) return;
-        ctx.cache.set(key, data);
-        setState({ data, error: undefined });
+        if (!fresh) ctx.cache.set(key, data);
+        setState({ token, data, error: undefined });
       },
       (e: unknown) => {
         if (n !== seq.current) return;
         const error = e instanceof ClientError ? e : new ClientError("unavailable");
-        setState((s) => ({ data: s.data, error }));
+        setState((s) => ({ token, data: fresh ? undefined : s.data, error }));
       },
     );
-  }, [ctx, key]);
+  }, [ctx, key, fresh, token]);
 
   useEffect(() => {
-    setState({ data: ctx.cache.get(key) as T | undefined, error: undefined });
+    setState({ token, data: fresh ? undefined : ctx.cache.get(key) as T | undefined, error: undefined });
     reload();
     const onNudge = () => reload();
     ctx.bus.addEventListener("nudge", onNudge);
     return () => ctx.bus.removeEventListener("nudge", onNudge);
-  }, [ctx, key, reload]);
+  }, [ctx, key, fresh, token, reload]);
 
   const set = useCallback(
     (data: T) => {
-      ctx.cache.set(key, data);
-      setState({ data, error: undefined });
+      if (!fresh) ctx.cache.set(key, data);
+      setState({ token, data, error: undefined });
     },
-    [ctx, key],
+    [ctx, key, fresh, token],
   );
 
+  if (fresh && state.token !== token) return { status: "loading", data: undefined, error: undefined, reload, set };
   if (state.data !== undefined) return { status: "ready", data: state.data, error: state.error, reload, set };
   if (state.error) return { status: "error", data: undefined, error: state.error, reload, set };
   return { status: "loading", data: undefined, error: undefined, reload, set };
