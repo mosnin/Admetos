@@ -34,6 +34,7 @@ import { CatchUp, SearchAnswers } from "./sources";
 import { Recovery } from "./recovery";
 import type { useUploads } from "../../components/file-transfers";
 
+const Imports=lazy(()=>import("./imports"));
 const Capture=lazy(()=>import("./capture"));
 interface Props {
   review:import("./intake").Review;
@@ -289,8 +290,9 @@ export function Directory(props: Props) {
 
 // The controls and directory body share the same keyed location. A picker
 // opened in one folder cannot silently retarget after a navigation.
-function CreateButtons({ commands, here, uploads, onCreate, usage, limitedAllowed,review,scanLabel,scanAudience }: Props & { here: DrivePlace; limitedAllowed: boolean;scanLabel:string;scanAudience:string }) {
+function CreateButtons({ go, choose:picker, chooseFolder, commands, here, uploads, onCreate, usage, limitedAllowed,review,scanLabel,scanAudience }: Props & { here: DrivePlace; limitedAllowed: boolean;scanLabel:string;scanAudience:string }) {
   const [capture,scan]=useState(false);
+  const [importing,migrate]=useState(false);
   const [guide,showGuide]=useState(false);
   const [limited, ask] = useState(false);
   const [name, update] = useState("");
@@ -355,6 +357,7 @@ function CreateButtons({ commands, here, uploads, onCreate, usage, limitedAllowe
               ]
             : []),
           { label: "Upload folder", onSelect: () => directory.current?.click() },
+          ...(!picker&&!chooseFolder?[{label:"Import from Drive",onSelect:()=>migrate(true)}]:[]),
           { label: "Scan document", onSelect:()=>scan(true) },
           { label: "Document · Word", onSelect: () => onCreate({...newDraft("text"),name:"Untitled.docx",writer:{kind:"blank"}},here), separator:true },
           { label: "Document · Markdown", onSelect: () => onCreate(newDraft("markdown"), here) },
@@ -376,6 +379,7 @@ function CreateButtons({ commands, here, uploads, onCreate, usage, limitedAllowe
         <Upload size={16} />
         Upload
       </Button>
+      {importing&&<Suspense fallback={<p role="status">Loading import…</p>}><Imports close={()=>{migrate(false);commands.refresh()}} open={(folder,personal)=>{migrate(false);commands.refresh();go({folder,space:personal?"workspace":"private"})}}/></Suspense>}
       {capture&&<Suspense fallback={<p role="status">Opening scanner…</p>}><Capture destination={here} label={scanLabel} audience={scanAudience} ocr={!!usage.data?.ocr} review={review} close={()=>scan(false)} done={commands.refresh}/></Suspense>}
       {guide && <Guide usage={usage.data} close={()=>showGuide(false)}/>}
       {limited && (

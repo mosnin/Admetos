@@ -24,6 +24,7 @@ import { handleRecords } from "./records.js";
 import { handleAssist } from "./assist.js";
 import { handleLibraryRoles } from "./library-roles.js";
 import { handleBudgets } from "./budgets.js";
+import { handleImports } from "./imports.js";
 import { handleLive } from "./live.js";
 import { handleHandoff } from "./handoff.js";
 import { handleAdmin } from "./admin.js";
@@ -43,6 +44,10 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
   if (p.kind !== "person" || !parsed.success) throw new DriveError("invalid", "Invalid Files action");
   const request = parsed.data;
   switch (request.op) {
+    case "compareImport":
+    case "verifyImport":
+    case "importShortcut":
+      return handleImports(d,p,request);
     case "storageBudgets":
     case "allowance":
     case "setBudget":

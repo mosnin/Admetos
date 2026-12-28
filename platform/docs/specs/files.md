@@ -6,6 +6,8 @@ See also the [service contract](drive.md), [design decisions](../adr/0053-admeto
 
 ## Using Files
 
+To start from an existing export, see [Bringing an export into Files](files-import.md). For measured performance and storage limits, see [Planning a Files library](../testing/files-scale.md).
+
 - Use **New** for a folder, Markdown document, spreadsheet, code snippet or text file. **Upload** accepts multiple files. Upload a folder from **New** or drop its contents onto a writable folder. Directory uploads preserve relative paths. Dropping a folder also preserves its empty subfolders where the browser exposes directory entries. The file chooser can only return folders with files.
 - Use **My files** to browse folders. In a team workspace, **Workspace** is shared with members, **Only me** is personal to the signed-in member unless shared, and team spaces have their own membership. In a personal account, My files is the personal root.
 - Files remembers your layout, preferred folder sorting and folder colors separately in each workspace. Use **Folder color** from a folder’s actions menu. Other members keep their own choices.

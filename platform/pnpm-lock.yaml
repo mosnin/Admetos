@@ -395,6 +395,9 @@ importers:
       '@ironcalc/wasm-xlsx':
         specifier: 0.9.1
         version: 0.9.1
+      '@noble/hashes':
+        specifier: 2.5.0
+        version: 2.5.0
       '@number-flow/react':
         specifier: 0.6.0
         version: 0.6.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

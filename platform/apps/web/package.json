@@ -29,6 +29,7 @@
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.5",
     "@ironcalc/wasm-xlsx": "0.9.1",
+    "@noble/hashes": "2.5.0",
     "@number-flow/react": "0.6.0",
     "@zip.js/zip.js": "2.29.0",
     "diff": "10.0.1",

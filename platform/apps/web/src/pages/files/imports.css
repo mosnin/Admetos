@@ -1,0 +1,196 @@
+.files-import {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.files-import h3 {
+  font-size: 16px;
+  letter-spacing: -0.018em;
+  font-weight: 550;
+  margin-bottom: 4px;
+}
+.files-import-source {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 1fr 1fr;
+}
+.files-import-source button {
+  display: grid;
+  gap: 4px;
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--card));
+  padding: 18px;
+  text-align: left;
+  color: hsl(var(--foreground));
+  border-radius: 15px;
+}
+.files-import-source button:hover,
+.files-import-source button:focus-visible {
+  border-color: hsl(var(--primary));
+  background: color-mix(in srgb, hsl(var(--primary)) 5%, hsl(var(--card)));
+}
+.files-import-source svg {
+  color: hsl(var(--primary));
+  margin-bottom: 14px;
+}
+.files-import b {
+  font-weight: 550;
+}
+.files-import-source small,
+.files-import dt,
+.files-import-rows small {
+  color: hsl(var(--muted-foreground));
+  font-size: 12px;
+}
+.files-import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  width: 100%;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.files-import-actions > :first-child:not(:last-child) {
+  margin-right: auto;
+}
+.files-import details summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+.files-import details :is(p, label) {
+  margin-top: 9px;
+}
+.files-import-progress {
+  display: grid;
+  gap: 12px;
+}
+.files-import-progress progress {
+  width: 100%;
+  height: 9px;
+  accent-color: hsl(var(--primary));
+}
+.files-import-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  border-radius: 14px;
+  background: hsl(var(--muted));
+  padding: 13px 16px;
+}
+.files-import-totals dd {
+  font-weight: 550;
+  font-size: 18px;
+  letter-spacing: -0.02em;
+}
+.files-import-choices {
+  display: grid;
+  gap: 10px;
+}
+.files-import-filter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 170px;
+  gap: 10px;
+  align-items: center;
+}
+.files-import-rows {
+  max-height: min(35dvh, 380px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.files-import-rows li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 105px 110px;
+  align-items: center;
+  padding: 9px 2px;
+  border-top: 1px solid hsl(var(--border));
+  gap: 8px;
+}
+.files-import-rows span:first-child {
+  display: grid;
+}
+.files-import-rows li > span:last-child {
+  text-align: right;
+  font-size: 12px;
+}
+.files-import-rows li[data-result="verified"] > span:last-child,
+.files-import-rows li[data-result="linked"] > span:last-child {
+  color: hsl(var(--primary));
+  font-weight: 600;
+}
+.files-import-rows li[data-result="skipped"] > span:last-child {
+  color: hsl(var(--muted-foreground));
+}
+.files-import-rows
+  li:is([data-result="failed"], [data-result="changed"], [data-result="shared"], [data-result="unavailable"])
+  > span:last-child {
+  color: hsl(var(--destructive));
+}
+@media (max-width: 580px) {
+  .files-import-rows li {
+    grid-template-columns: 1fr auto;
+  }
+  .files-import-rows li > :first-child {
+    grid-column: 1/-1;
+  }
+  .files-import-filter {
+    grid-template-columns: minmax(0, 1fr) 132px;
+  }
+  .files-import-rows {
+    max-height: 40dvh;
+  }
+  .files-import-source button {
+    padding: 13px;
+  }
+  .files-import-totals {
+    padding: 12px;
+  }
+  .files-import-totals dt {
+    font-size: 11px;
+  }
+  .files-import-totals dd {
+    font-size: 15px;
+  }
+  .files-import-actions button {
+    padding: 8px 12px;
+    min-height: 36px;
+  }
+}
+
+/* Keep the actions reachable even with a long results list or the soft
+   keyboard open. Scroll one region for both choices and individual rows. */
+.t-modal[open]:has(.files-import) > div {
+  display: flex;
+  flex-direction: column;
+  max-height: min(90dvh, 90vh);
+  overflow: hidden;
+}
+.t-modal .files-form-stack.files-import {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 3px;
+  scroll-padding-block: 10px;
+}
+.files-import > * {
+  flex-shrink: 0;
+}
+.files-import .files-import-rows {
+  max-height: none;
+  overflow: visible;
+}
+@media (max-width: 580px) {
+  .t-modal[open]:has(.files-import) > div {
+    padding: 16px;
+  }
+  .files-import .files-import-rows li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .files-import-actions {
+    gap: 5px;
+  }
+  .files-import-actions button {
+    padding: 7px 10px;
+    font-size: 12px;
+  }
+}
