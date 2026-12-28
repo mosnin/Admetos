@@ -16,6 +16,7 @@ import { FormatsButton, useUnsupported } from "./guide";
 import { family } from "./support";
 import { useFileReview } from "../../lib/file-review";
 
+const WriterReader = lazy(() => import("./writer/reader"));
 const Player = lazy(() => import("./player"));
 const Pdf = lazy(() => import("./pdf"));
 const TextView = lazy(() => import("./text").then((m) => ({ default: m.TextView })));
@@ -123,14 +124,7 @@ function DocumentView({ doc, item, onEdit }: { doc: OfficeDocument; item: DriveI
           onEdit &&
           !sheet.truncated && (
             <>
-              {doc.nativeBook ? (
-                <Button
-                  size="sm"
-                  onClick={() => onEdit({ mode: "table", text: "", name, item, book: { kind: "native", book: doc.nativeBook! } })}
-                >
-                  Edit workbook
-                </Button>
-              ) : (
+              {!doc.nativeBook && (
                 <Button
                   size="sm"
                   onClick={() =>
@@ -160,10 +154,24 @@ function DocumentView({ doc, item, onEdit }: { doc: OfficeDocument; item: DriveI
         }
       />
     );
+  const lines = () =>
+    doc.blocks.flatMap((block) =>
+      block.kind === "break" ? [""] : block.kind === "table" ? block.rows.map((r) => r.join("\t")) : [block.runs.map((r) => r.text).join("")],
+    );
   return (
     <div className="files-reader">
       <div className="files-reader-tools">
-        <span>Text preview</span>
+        <span>{doc.nativeDocument ? "Word document" : "Text preview"}</span>
+        {!doc.nativeDocument && onEdit && doc.blocks.length > 0 ? (
+          <Button
+            size="sm"
+            onClick={() =>
+              onEdit({ mode: "text", name: base + " copy.docx", text: "", writer: { kind: "copy", lines: lines() }, imported: "text" })
+            }
+          >
+            Create Word copy
+          </Button>
+        ) : null}
         {onEdit && doc.blocks.length > 0 && (
           <Button
             size="sm"
@@ -185,44 +193,48 @@ function DocumentView({ doc, item, onEdit }: { doc: OfficeDocument; item: DriveI
         )}
       </div>
       <div className="files-reader-body">
-        <ReviewPaper>
-          {doc.blocks.length ? (
-            doc.blocks.map((block, i) => {
-              if (block.kind === "break") return <hr key={i} />;
-              if (block.kind === "table")
+        {doc.nativeDocument ? (
+          <WriterReader doc={doc.nativeDocument} />
+        ) : (
+          <ReviewPaper>
+            {doc.blocks.length ? (
+              doc.blocks.map((block, i) => {
+                if (block.kind === "break") return <hr key={i} />;
+                if (block.kind === "table")
+                  return (
+                    <div className="files-scroll" key={i}>
+                      <table>
+                        <tbody>
+                          {block.rows.map((row, r) => (
+                            <tr key={r}>
+                              {row.map((cell, c) => (
+                                <td key={c}>{cell}</td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  );
+                const Tag = (["p", "h1", "h2", "h3", "h4", "h5", "h6"] as const)[block.level] ?? "p";
                 return (
-                  <div className="files-scroll" key={i}>
-                    <table>
-                      <tbody>
-                        {block.rows.map((row, r) => (
-                          <tr key={r}>
-                            {row.map((cell, c) => (
-                              <td key={c}>{cell}</td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <Tag key={i}>
+                    {block.runs.map((r, j) => (
+                      <span
+                        key={j}
+                        style={{ fontWeight: r.bold ? "bold" : undefined, fontStyle: r.italic ? "italic" : undefined, whiteSpace: "pre-wrap" }}
+                      >
+                        {r.text}
+                      </span>
+                    ))}
+                  </Tag>
                 );
-              const Tag = (["p", "h1", "h2", "h3", "h4", "h5", "h6"] as const)[block.level] ?? "p";
-              return (
-                <Tag key={i}>
-                  {block.runs.map((r, j) => (
-                    <span
-                      key={j}
-                      style={{ fontWeight: r.bold ? "bold" : undefined, fontStyle: r.italic ? "italic" : undefined, whiteSpace: "pre-wrap" }}
-                    >
-                      {r.text}
-                    </span>
-                  ))}
-                </Tag>
-              );
-            })
-          ) : (
-            <p>No readable text. Download the original to see all content.</p>
-          )}
-        </ReviewPaper>
+              })
+            ) : (
+              <p>No readable text. Download the original to see all content.</p>
+            )}
+          </ReviewPaper>
+        )}
       </div>
     </div>
   );

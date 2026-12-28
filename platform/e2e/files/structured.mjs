@@ -50,7 +50,7 @@ const minimal = (extra = {}) =>
     ...extra,
   });
 try {
-  const conflict = await start("Early draft.docx", "Edit document text", await minimal());
+  const conflict = await start("Early draft.docx", "Edit document", await minimal());
   await field("Paragraph 1").fill("A competing change");
   await click("Cancel");
   await click("Keep editing");
@@ -69,12 +69,12 @@ try {
   await editor.waitFor({ state: "hidden" });
   const copy = (await owner.get("?space=private")).items.find((r) => r.name === "Keep " + folder.id + ".docx");
   assert(copy && copy.id !== conflict.file.id);
-  const unsafe = await start("Protected.docx", "Edit document text", await minimal({ "word/vbaProject.bin": "placeholder" }));
+  const unsafe = await start("Protected.docx", "Edit document", await minimal({ "word/vbaProject.bin": "placeholder" }));
   await editor.getByText(/needs another editor/).waitFor();
   assert(await btn("Save version").isDisabled());
   await click("Cancel");
   if (src) {
-    const excel = await start("Visitor totals.xlsx", "Edit cells");
+    const excel = await start("Visitor totals.xlsx", "Edit workbook");
     assert.equal(await field("A2").inputValue(), "April");
     await field("B2").fill("Invalid");
     assert(await btn("Save version").isDisabled());
@@ -87,11 +87,11 @@ try {
     await save(excel);
     await click("Page layout");
     await page.locator(".pdf-letters span").filter({ hasText: "1002" }).first().waitFor();
-    const doc = await start("Field report.docx", "Edit document text");
+    const doc = await start("Field report.docx", "Edit document");
     await field("Paragraph 1").fill("Summer research report");
     await snap("word-edit");
     await save(doc);
-    const deck = await start("Harbor.pptx", "Edit slide text");
+    const deck = await start("Harbor.pptx", "Edit slides");
     await field("Paragraph 1").fill("Tour of the harbor");
     await save(deck);
     const pdf = await start("Registration.pdf", "Fill form");

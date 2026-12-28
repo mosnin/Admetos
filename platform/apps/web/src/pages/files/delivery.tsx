@@ -481,7 +481,13 @@ export function PrintPreview({ item }: { item: DriveItem }) {
       paper.append(heading);
       const page = stage.querySelector<HTMLCanvasElement>(".files-pdf canvas[aria-label]");
       const image = stage.querySelector<HTMLImageElement>("img:not([hidden])");
-      if (page || (image && image.naturalWidth)) {
+      const documentBody=stage.querySelector<HTMLElement>("article.writer-page");
+      if(documentBody){
+        const {printDocument}=await import("./writer/reader");
+        paper.replaceChildren(printDocument(documentBody));
+        await Promise.all(Array.from(paper.querySelectorAll("img")).map(img=>img.decode()));
+        if(!stage.isConnected||!button.current?.isConnected)return;
+      } else if (page || (image && image.naturalWidth)) {
         const out = document.createElement("canvas");
         out.width = page?.width ?? image!.naturalWidth;
         out.height = page?.height ?? image!.naturalHeight;

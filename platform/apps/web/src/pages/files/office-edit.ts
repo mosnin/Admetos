@@ -229,10 +229,24 @@ async function inspect(archive: Archive, extension: string, changes?: Map<string
   return { fields, patched };
 }
 
-export async function officeFields(bytes: ArrayBuffer, extension: string, signal: AbortSignal): Promise<FieldModel> {
+type NativeModel = { native: Pick<import("./draft").Draft, "book" | "writer" | "mode"> };
+export async function officeFields(bytes: ArrayBuffer, extension: string, signal: AbortSignal): Promise<FieldModel | NativeModel> {
   const archive = await openArchive(bytes, signal);
   let fields: PartField[];
   try {
+    if (archive.entries.has("customXml/admetos-source.xml") && (extension === "docx" || extension === "xlsx")) {
+      // The native model is useful only when the entire Office package still
+      // matches it. Never replace an externally edited original from stale data.
+      requirePart(!Array.from(archive.entries.keys()).some(protectedPart));
+      const { reopen } = await import("./native-package");
+      const source = await reopen(archive, extension === "docx" ? "writer" : "workbook");
+      signal.throwIfAborted();
+      if (source !== undefined) {
+        if (extension === "docx")
+          return { native: { mode: "text", writer: { kind: "native", doc: (await import("./writer/model")).parseWriter(source) } } };
+        return { native: { mode: "table", book: { kind: "native", book: (await import("./workbook/model")).parseBook(source) } } };
+      }
+    }
     fields = (await inspect(archive, extension)).fields;
   } finally {
     await archive.close();

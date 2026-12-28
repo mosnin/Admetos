@@ -46,6 +46,7 @@ export function useWorkingDraft(draft: Draft, target: UploadTarget, name: string
             revision: revision.current,
             name,
             mode: draft.mode,
+            ...(draft.writer ? {editor:"writer" as const} : {}),
             ...(draft.book ? { editor: "workbook" as const } : {}),
             space: target.space ?? "workspace",
             folder: target.folder,
@@ -167,6 +168,7 @@ export function useDrafts(resume: (state: Recovered) => void, tick: number) {
         draft: {
           name: original ? file.item.name : meta.name,
           mode: meta.mode,
+          ...(meta.editor === "writer" ? { writer: {kind:"blank" as const} } : {}),
           ...(meta.editor === "workbook" ? { book: { kind: "blank" as const } } : {}),
           text,
           imported: meta.imported,

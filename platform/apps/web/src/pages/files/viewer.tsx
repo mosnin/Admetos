@@ -156,12 +156,12 @@ export function Viewer(props: Props) {
                   !!resource.data.item.versionId &&
                   (resource.data.item.sizeBytes ?? 0) <= 24 * 1024 * 1024 &&
                   /^(xlsx|docx|pptx)$/.test(extension(resource.data.item.name)) && (
-                    <Button size="sm" onClick={() => props.onStructured(resource.data!.item)}>
+                    <Button size="sm" title="Edit in Files. Uploaded Office files support changes to simple text or values." onClick={() => props.onStructured(resource.data!.item)}>
                       {extension(resource.data.item.name) === "xlsx"
-                        ? "Edit cells"
+                        ? "Edit workbook"
                         : extension(resource.data.item.name) === "pptx"
-                          ? "Edit slide text"
-                          : "Edit document text"}
+                          ? "Edit slides"
+                          : "Edit document"}
                     </Button>
                   )}
                 {!denied.includes("apps") && !resource.data.external && !historical && <OpenWith id={id} />}

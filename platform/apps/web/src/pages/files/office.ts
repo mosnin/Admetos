@@ -8,7 +8,8 @@ import { cellLimit, columnLimit, rowLimit, type Worksheet } from "./table";
 type Paragraph = { kind: "paragraph"; level: number; runs: { text: string; bold?: boolean; italic?: boolean }[] };
 export type Block = Paragraph | { kind: "table"; rows: string[][] } | { kind: "break" };
 export type OfficeDocument =
-  { kind: "document"; blocks: Block[] } | { kind: "workbook"; sheets: Worksheet[]; nativeBook?: import("./workbook/model").Book };
+  | { kind: "document"; blocks: Block[]; nativeDocument?: import("prosemirror-model").Node }
+  | { kind: "workbook"; sheets: Worksheet[]; nativeBook?: import("./workbook/model").Book };
 
 type Tree = Document | Element;
 const descendants = (e: Tree, name: string) => Array.from(e.getElementsByTagNameNS("*", name));
@@ -212,7 +213,19 @@ export async function readOffice(data: ArrayBuffer, signal: AbortSignal, compare
       return result;
     }
     const word = await xml("word/document.xml");
-    if (word) return wordDocument(word);
+    if (word) {
+      const result = wordDocument(word);
+      if (!compare && result.kind === "document" && archive.entries.has("customXml/admetos-source.xml")) {
+        try {
+          const { reopen } = await import("./native-package");
+          const data = await reopen(archive, "writer");
+          if (data) result.nativeDocument = (await import("./writer/model")).parseWriter(data);
+        } catch {
+          /* Another editor may have updated the document. Use the regular view. */
+        }
+      }
+      return result;
+    }
     const odf = await xml("content.xml");
     if (odf) return openDocument(odf);
     const slides = [...archive.entries.keys()]

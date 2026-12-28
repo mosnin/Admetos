@@ -1,0 +1,417 @@
+.writer {
+  background: hsl(var(--muted));
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  font-size: 14px;
+}
+.writer-bar,
+.writer-foot,
+.writer-templates,
+.writer-body aside header,
+.writer-body aside div {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 3px;
+}
+.writer-templates {
+  width: max-content;
+  max-width: 100%;
+  margin: 18px auto -3px;
+  flex-wrap: wrap;
+  justify-content: center;
+  font-size: 13px;
+  color: hsl(var(--muted-foreground));
+  gap: 8px;
+}
+.writer-bar,
+.writer-foot {
+  padding: 7px 14px;
+  border-bottom: var(--file-hair);
+  background: var(--file-paper);
+  font-size: 13px;
+  overflow: auto;
+  white-space: nowrap;
+  scrollbar-width: thin;
+}
+.writer-bar > * {
+  flex: none;
+}
+.writer-bar > i {
+  margin: 0 5px;
+  height: 20px;
+  border-inline-start: var(--file-hair);
+}
+.writer :is(.writer-bar, aside, .writer-templates) button,
+.writer-bar select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  line-height: 1.3;
+  min-height: 32px;
+  min-width: 30px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  gap: 6px;
+}
+.writer button:disabled {
+  opacity: 0.36;
+}
+.writer button:not(:disabled):hover,
+.writer-bar select:hover,
+.writer button[aria-pressed="true"] {
+  background: color-mix(in srgb, hsl(var(--primary)) 10%, var(--file-paper));
+  color: hsl(var(--primary));
+}
+.writer .writer-bar select {
+  appearance: auto;
+  cursor: pointer;
+  background-color: var(--file-paper);
+  padding-inline-end: 5px;
+}
+.writer .writer-templates button {
+  background: var(--file-paper);
+  border: var(--file-hair);
+  padding: 8px 13px;
+  box-shadow: 0 1px 2px #23325508;
+}
+.writer .writer-bar .writer-icon {
+  font-size: 19px;
+}
+.writer .writer-bar .writer-bold {
+  font-weight: 780;
+  font-size: 15px;
+}
+.writer .writer-bar .writer-italic {
+  font: italic bold 17px Georgia;
+}
+.writer .writer-bar .writer-underline {
+  text-decoration: underline;
+}
+.writer .writer-bar .writer-strike {
+  text-decoration: line-through;
+}
+.writer .writer-bar .writer-highlight {
+  text-decoration: underline 3px #f2ca52;
+}
+.writer .writer-bar .writer-code {
+  font-family: monospace;
+  letter-spacing: -0.05em;
+}
+.writer-aux {
+  padding-block: 2px;
+}
+.writer-aux button {
+  font-size: 12px;
+}
+.writer-foot {
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 0;
+  border-top: var(--file-hair);
+  padding: 8px 18px;
+  font-size: 12px;
+  color: hsl(var(--muted-foreground));
+}
+.writer-body {
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+}
+.writer-body aside {
+  width: 245px;
+  flex: none;
+  background: var(--file-paper);
+  border-right: var(--file-hair);
+  font-size: 13px;
+  overflow: auto;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.writer-body aside header {
+  font-size: 14px;
+  letter-spacing: -0.01em;
+  font-weight: 600;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.writer-body aside p {
+  color: hsl(var(--muted-foreground));
+}
+.writer .writer-body aside > button {
+  flex: none;
+  justify-content: flex-start;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: start;
+  display: block;
+}
+.writer-body aside input {
+  border: var(--file-hair);
+  padding: 7px 10px;
+  border-radius: 8px;
+  min-width: 0;
+}
+.writer-scroller {
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.writer-mount {
+  padding: 22px 28px 18vh;
+}
+.writer-page {
+  margin: auto;
+  background: white;
+  color: #202735;
+  box-shadow:
+    0 0 0 1px #34415b16,
+    0 2px 8px #2e416613;
+  width: min(100%, 51em);
+  min-height: 72em;
+  padding: 5.3em 5.55em;
+  font:
+    normal 1em/1.6 Calibri,
+    Carlito,
+    Arial,
+    sans-serif;
+  overflow-wrap: anywhere;
+  letter-spacing: normal;
+  cursor: text;
+  border-radius: 2px;
+  white-space: pre-wrap;
+}
+.writer-mount .writer-page {
+  font-size: 1.105em;
+}
+.writer-page:focus {
+  outline: none;
+}
+.files-reader-body > article.writer-page {
+  font-size: 16px;
+  margin-block: 20px;
+  width: min(51em, 100% - 32px);
+}
+.writer-page :is(h1, h2, h3) {
+  font-weight: 670;
+  line-height: 1.26;
+  margin: 1.1em 0 0.42em;
+  letter-spacing: -0.025em;
+  color: #172338;
+  break-after: avoid;
+}
+.writer-page h1 {
+  font-size: 2.1em;
+}
+.writer-page h2 {
+  font-size: 1.54em;
+}
+.writer-page h3 {
+  font-size: 1.22em;
+  color: #415678;
+}
+.writer-page :first-child {
+  margin-top: 0;
+}
+.writer-page p,
+.writer-page blockquote {
+  min-height: 1.5em;
+  margin-bottom: 0.7em;
+}
+.writer-page blockquote {
+  margin-inline: 0.5em 0;
+  border-left: 3px solid #93a6c1;
+  padding-inline-start: 0.95em;
+  font-style: italic;
+  color: #435976;
+}
+.writer-page :is(ol, ul) {
+  padding-inline-start: 1.6em;
+}
+.writer-page ol {
+  list-style: decimal;
+}
+.writer-page ul {
+  list-style: disc;
+}
+.writer-page li p {
+  margin-block: 0 0.35em;
+}
+.writer-page [data-align="right"] {
+  text-align: right;
+}
+.writer-page [data-align="center"] {
+  text-align: center;
+}
+.writer-page [data-align="justify"] {
+  text-align: justify;
+}
+.writer-page code {
+  background: #ebeff5;
+  border-radius: 3px;
+  padding: 1px 3px;
+  font:
+    normal 0.92em Consolas,
+    monospace;
+}
+.writer-page mark {
+  background: #fff0a8;
+  color: inherit;
+}
+.writer-page a {
+  color: #234e94;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.writer-page.ProseMirror a {
+  cursor: text;
+}
+.writer-page hr {
+  border: 0;
+  border-top: 1px solid #adbed0;
+  margin-block: 1.25em;
+}
+.writer-page hr.writer-page-break {
+  border-top: 2px dashed #acbcd1;
+  margin: 3em 0;
+  break-after: page;
+}
+.writer-page figure {
+  margin: 1em 0;
+}
+.writer-page img {
+  display: inline-block;
+  height: auto;
+  max-width: 100%;
+  max-height: 50em;
+  object-fit: contain;
+}
+.writer-page table {
+  border-collapse: collapse;
+  margin-block: 1em;
+  table-layout: fixed;
+  width: 100%;
+  font-size: 0.96em;
+}
+.writer-page :is(th, td) {
+  position: relative;
+  min-width: 1em;
+  border: 1px solid #c2cede;
+  padding: 0.45em 0.6em;
+  vertical-align: top;
+  text-align: start;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  break-inside: avoid;
+}
+.writer-page :is(th, td) p:last-child {
+  margin-bottom: 0;
+}
+.writer-page th {
+  font-weight: 600;
+  background: #e7edf6;
+}
+.writer-page .selectedCell::after {
+  background: #4642f31c;
+}
+.writer-page.ProseMirror .ProseMirror-selectednode {
+  outline: 2px solid #5149cd;
+}
+.writer-form,
+.writer-form > label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.writer-form {
+  gap: 16px;
+  font-size: 14px;
+}
+.writer-form p {
+  font-size: 13px;
+  color: hsl(var(--muted-foreground));
+}
+.writer-form img {
+  max-height: 22dvh;
+  object-fit: contain;
+}
+@media (max-width: 780px) {
+  .writer-bar {
+    padding: 4px 7px;
+  }
+  .writer .writer-bar :is(button, select) {
+    min-height: 38px;
+    min-width: 34px;
+  }
+  .writer-body {
+    flex-direction: column;
+  }
+  .writer-body aside {
+    width: 100%;
+    max-height: 32dvh;
+    gap: 3px;
+    padding-block: 4px;
+  }
+  .writer-body aside header {
+    margin: 0;
+  }
+  .writer-templates {
+    padding-inline: 8px;
+    gap: 5px;
+  }
+  .writer-templates,
+  .writer .writer-templates button {
+    font-size: 12px;
+    padding-inline: 6px;
+  }
+  .writer-mount {
+    padding: 12px 9px 12vh;
+  }
+  .writer-page {
+    padding: 2em 1.2em;
+    min-height: 40em;
+  }
+  .writer-foot {
+    padding: 6px 9px;
+  }
+  #writer-hint {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(100%);
+  }
+}
+@media print {
+  .files-print-page .writer-page {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    min-height: 0;
+    font-size: 11pt;
+    box-shadow: none;
+  }
+  .files-print-page .writer-page hr.writer-page-break {
+    margin: 0;
+    border: none;
+  }
+  .files-print-page .writer-page h1 {
+    font-size: 2.1em;
+    border: 0;
+    padding: 0;
+  }
+  .files-print-page .writer-page figure {
+    break-inside: avoid;
+  }
+}

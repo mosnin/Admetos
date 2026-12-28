@@ -16,6 +16,7 @@ type Props = {
   review: Review;
   close: () => void;
   saved: (item: DriveItem) => void;
+  resume: (draft: import("./draft").Draft) => void;
 };
 
 function Control({ field, value, edit, disabled }: { field: PartField; value: string; edit: (s: string) => void; disabled: boolean }) {
@@ -63,7 +64,7 @@ function Control({ field, value, edit, disabled }: { field: PartField; value: st
   );
 }
 
-export default function StructuredEditor({ item, personal, review, close, saved }: Props) {
+export default function StructuredEditor({ item, personal, review, close, saved, resume }: Props) {
   const client = useClient();
   const ext = extension(item.name),
     pdf = ext === "pdf";
@@ -93,6 +94,10 @@ export default function StructuredEditor({ item, personal, review, close, saved 
       const editor = pdf
         ? await (await import("./pdf-fields")).pdfFields(bytes, signal)
         : await (await import("./office-edit")).officeFields(bytes, ext, signal);
+      if ("native" in editor) {
+        if (!signal.aborted) resume({ ...editor.native, item, text: "", name: item.name });
+        return;
+      }
       if (signal.aborted) {
         editor.close();
         return;
@@ -157,6 +162,15 @@ export default function StructuredEditor({ item, personal, review, close, saved 
     fail("");
     let handle: string | undefined;
     try {
+      const now = await client.driveFile(item.id);
+      if (
+        now.external ||
+        now.item.readOnly ||
+        now.item.trashedAt ||
+        now.delivery?.denied.includes("download") ||
+        (copy && now.delivery?.denied.includes("copy"))
+      )
+        throw new ClientError("forbidden");
       const bytes = await model.build(changes, signal);
       signal.throwIfAborted();
       const file = new File([bytes], copy ? name.trim() : item.name, { type: item.mediaType || "application/octet-stream" });

@@ -488,6 +488,7 @@ function Files() {
         )}
         {structured&&<Suspense fallback={null}>
           <StructuredEditor item={structured} personal={personal} review={review}
+           resume={draft=>{editStructured(undefined);setEditor({draft,target:{folder:null,space:personal?"workspace":"private"}});}}
            close={()=>editStructured(undefined)}
            saved={item=>{
              editStructured(undefined);

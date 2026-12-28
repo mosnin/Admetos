@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { fileAnchor, parseFileAnchor, type FilePosition, type FileRegion, type ParsedFileAnchor } from "@admetos/collab/files";
 import type { DriveFileDetail } from "../../client/types";
@@ -201,8 +201,11 @@ export function RegionOverlay({
 
 /** Only the paragraph's one-based position travels with a comment. Neither
  * the text nor the reader's selection goes into the room identifier. */
-export function ReviewPaper({ children }: { children: React.ReactNode }) {
+export function ReviewPaper({ children, mount }: { children?: React.ReactNode; mount?: (element: HTMLElement) => () => void }) {
   const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (mount && ref.current) return mount(ref.current);
+  }, [mount]);
   const review = useFileReview();
   const [selected, choose] = useState(0);
   const id = review?.target?.paragraph;
@@ -261,7 +264,7 @@ export function ReviewPaper({ children }: { children: React.ReactNode }) {
       )}
       <article
         ref={ref}
-        className="files-paper"
+        className={mount ? "writer-page" : "files-paper"}
         onClick={(e) => {
           if (!review?.canComment || !(e.target instanceof Element)) return;
           const n = Array.from(e.currentTarget.children).findIndex((c) => c.contains(e.target as Node));

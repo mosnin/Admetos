@@ -48,8 +48,8 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
       "DOCX, DOTX, DOCM, ODT",
       "Text and tables · 24 MiB" + pages,
       office,
-      "Simple DOCX text or a text copy",
-      "Original · Text" + pdf,
+      "Edit simple DOCX text or a copy. Files documents support images, links, tables and headings.",
+      "Original · DOCX · Text" + pdf,
     ),
     sheet: legend(
       "Workbooks",
