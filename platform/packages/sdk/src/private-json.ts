@@ -12,7 +12,7 @@ interface Policy {
   empty204?: boolean;
 }
 
-interface Reply {
+export interface Reply {
   status: number;
   data: Record<string, unknown>;
   retryAfter?: number;
