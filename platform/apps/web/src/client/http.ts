@@ -73,6 +73,14 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
       if(result.size!==size)throw new ClientError("invalid");
       return result;
     },
+    driveStream: async (id,version,actor,signal)=>{
+      const response=await fetcher(driveContentUrl(id,{version,offline:true,download:true}),{
+        credentials:"same-origin",redirect:"error",cache:"no-store",signal,
+        headers:{"x-files-person":actor.person,"x-files-workspace":actor.workspace}
+      });
+      if(response.status!==200||!response.body)throw new ClientError(STATUS[response.status]??"unavailable");
+      return response.body;
+    },
     driveRead: async (id, opts) => {
       const response = await fetcher(driveContentUrl(id, opts), { credentials: "same-origin", signal: opts.signal });
       if (!response.ok) throw new ClientError(STATUS[response.status] ?? "unavailable");

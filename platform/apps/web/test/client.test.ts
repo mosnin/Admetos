@@ -58,6 +58,7 @@ describe("client port", () => {
       "driveShare",
       "driveStartUpload",
       "driveStorage",
+      "driveStream",
       "driveTrash",
       "driveUnshare",
       "driveUploadStatus",

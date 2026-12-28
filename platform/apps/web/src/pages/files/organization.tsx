@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState } from "react";
 import type { FilesProfile, FilesSettings } from "@admetos/contracts";
 import type { DriveItem, DriveSpaceChoice } from "../../client/types";
 import {useRecordsPage} from "./record-queue";
@@ -15,6 +15,7 @@ import { failed, focusRow, spaceOptions } from "./actions";
 import { SymbolIcon } from "./symbol";
 import { appName } from "../../lib/format";
 
+const FolderSync=lazy(()=>import("./sync"));
 const defaultProfile: FilesProfile = {
   settings: { start: "overview", density: "comfortable", rail: true, suggestions: true },
   collections: [],
@@ -72,6 +73,7 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
   }, [tick, approvals.reload,handoffs.reload]);
   const profile = source.data ?? defaultProfile;
   const [panel, show] = useState<Panel>();
+  const [syncRoot,syncFolder]=useState<{root:string;name:string;space:DriveSpaceChoice}>();
   const [selection, select] = useState<Selection>();
   const [details, inspect] = useState<DriveItem>();
   const [drawer, openDrawer] = useState(false);
@@ -169,6 +171,7 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
     selection,
     show,
     panel,
+    syncRoot,syncFolder,
     inspect,
     details,
     drawer,
@@ -235,7 +238,7 @@ const shortcuts = [
   ["?", "Keyboard shortcuts"],
 ];
 export function OrganizationDialogs({ current }: { current?: string }) {
-  const { panel, show, selection, select, group, editGroup, settings, save, personal, workspace, dismiss, manager,commands } = useOrganizer();
+  const { panel, show, selection, select, group, editGroup, settings, save, personal, workspace, dismiss, manager,commands,syncRoot,syncFolder } = useOrganizer();
   const close = () => {
     show(undefined);
     editGroup(undefined);
@@ -318,6 +321,7 @@ export function OrganizationDialogs({ current }: { current?: string }) {
       )}
       {(group || panel === "addGroup") && <CollectionForm close={close} current={current} />}
       {panel==="devices"&&<Devices close={close} refresh={commands.refresh}/>}
+      {syncRoot&&<Suspense fallback={<p role="status">Opening folder sync…</p>}><FolderSync {...syncRoot} close={()=>syncFolder(undefined)} refresh={commands.refresh} recover={commands.showRestore}/></Suspense>}
       {panel === "teamRoles"&&!personal&&<TeamRoles close={close} refresh={commands.refresh}/>}
       {panel === "classification" && manager && <ClassificationReview close={close} />}
       {panel === "manageLabels" && manager && <LabelForm close={close} />}

@@ -186,6 +186,7 @@ export function Directory(props: Props) {
         {!props.choose&&!props.chooseFolder && resource.data && (folder || collection) && resource.data.items.some(d=>d.versionId&&d.app==="drive") && <Button onClick={()=>props.commands.ask({items:(resource.data?.items??[]).filter(d=>d.versionId&&d.app==="drive").slice(0,10),highlights:true,group:true})}>Highlights</Button>}
         {!props.choose&&!props.chooseFolder&&!outside&&view==="home"&&home.startsWith("team:")&&!at.folder&&<Button onClick={()=>openRoles(true)}>Team roles</Button>}
         {roles&&<TeamRoles initial={home.slice(5)} close={()=>openRoles(false)} refresh={props.commands.refresh}/>}
+        {folder&&!outside&&!folder.limited&&!props.choose&&!props.chooseFolder&&view==="home"&&<Button onClick={()=>org.syncFolder({root:folder.id,name:folder.name,space:home})}><SymbolIcon name="refresh" size={15}/>Sync folder</Button>}
         {collection && <Button onClick={() => org.editGroup(collection)}>Edit collection</Button>}
         {view === "trash" && resource.data && !controls.filtered && resource.data.items.length > 0 && resource.data.items.every(mayPurge) && (
           <Button

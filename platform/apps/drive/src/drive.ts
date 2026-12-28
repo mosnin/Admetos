@@ -76,6 +76,7 @@ import { checkRelocation,enforce, enforceTree, permissions, restricted } from ".
 import { appMayFinish } from "./connections.js";
 import { budgetAlerts } from "./budgets.js";
 import type { FileLibraryRole } from "@admetos/contracts";
+import { beginSync,publishSync } from "./sync.js";
 import { reviewedWhen, type MoveSeal } from "./move-review.js";
 import { canonicalJson, constantTimeEqual, hmacSha256Hex, newId, randomText, sha256Hex } from "./util.js";
 
@@ -217,6 +218,7 @@ interface FolderRow {
   remember_by?: string | null;
 }
 interface UploadRow {
+  sync_review:string|null;
   product_review:string|null;
   proposal_id:string|null;
   app_grant:string|null;
@@ -594,7 +596,7 @@ async function checkContentLock(d:Drive,id:string,p?:Principal,base?:string){
 export async function startUpload(
   d: Drive,
   p: Principal,
-  input: { space?: DriveSpace; folderId?: string | null; name: string; bytes: number; mediaType?: string | undefined; replaceFileId?: string | undefined; baseVersionId?: string; resumable?: boolean; product?: import("@admetos/contracts").FileCreationApproval },
+  input: { space?: DriveSpace; folderId?: string | null; name: string; bytes: number; mediaType?: string | undefined; replaceFileId?: string | undefined; baseVersionId?: string; resumable?: boolean; sync?:import("@admetos/contracts").SyncUpload; product?: import("@admetos/contracts").FileCreationApproval },
 ): Promise<DriveUploadTicket> {
   const name = DriveName.safeParse(input.name);
   if (!name.success) throw new DriveError("invalid", "A file needs a name without slashes");
@@ -618,8 +620,10 @@ export async function startUpload(
     fileId = newId("fil");
   }
   if(input.product&&(input.replaceFileId||p.kind!=="person"))throw new DriveError("forbidden","Create a new file as a person");
+  if(input.sync&&(input.product||p.kind!=="person"||p.guest||input.folderId!==place.folderId))throw new DriveError("forbidden","Choose a sync folder");
+  const sync=input.sync&&p.kind==="person"?await beginSync(d,p,input.sync,{...input,name:name.data,folderId:place.folderId}):undefined;
   const product=input.product&&p.kind==="person"?await beginProduct(d,p,input.product,place,name.data,input.bytes,input.mediaType):undefined;
-  return openUpload(d, p.orgId, place, fileId, { name: name.data, bytes: input.bytes, mediaType: input.mediaType, replaceFileId: input.replaceFileId, baseVersionId: input.baseVersionId, resumable: !product && !!input.resumable && p.kind === "person" && !input.replaceFileId }, actorOf(p), `${d.publicUrl}/v1/uploads`, p.kind === "person" ? p.role : null,p.kind==="person"?p.guest?.invitation:undefined,p.kind==="app"?p.selection?.id:undefined,product);
+  return openUpload(d, p.orgId, place, fileId, { name: name.data, bytes: input.bytes, mediaType: input.mediaType, replaceFileId: input.replaceFileId, baseVersionId: input.baseVersionId, resumable: !sync && !product && !!input.resumable && p.kind === "person" && !input.replaceFileId }, actorOf(p), `${d.publicUrl}/v1/uploads`, p.kind === "person" ? p.role : null,p.kind==="person"?p.guest?.invitation:undefined,p.kind==="app"?p.selection?.id:undefined,product,sync);
 }
 
 /**
@@ -639,6 +643,7 @@ async function openUpload(
   guestInvite?:string,
   appGrant?:string,
   product?:{review:string;request:string},
+  sync?:string,
 ): Promise<DriveUploadTicket> {
   const id = newId("upl");
   const token = `dut_${randomText(40)}`;
@@ -655,10 +660,10 @@ async function openUpload(
       d.db.prepare("INSERT INTO files_upload_hold(org_id,bytes,included,share_id,link_role,started) VALUES(?,?,?,?,?,?)")
         .bind(orgId,input.bytes,DRIVE_FREE_BYTES,actor.type==="link"?actor.id:null,actor.type==="link"?(input.replaceFileId?"editor":"upload"):null,d.now()),
       d.db.prepare(
-        `INSERT INTO upload (id, org_id, token_hash, space_kind, space_ref, folder_id, name, declared_type, bytes, parts, replace_file_id, base_version_id, file_id, version_id, object_key, store_upload_id, status, by_type, by_id, by_role, trace_id, created_at, expires_at,web_resume,guest_invite,app_grant,product_review,product_request)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?,?,?,?,?,?)`,
+        `INSERT INTO upload (id, org_id, token_hash, space_kind, space_ref, folder_id, name, declared_type, bytes, parts, replace_file_id, base_version_id, file_id, version_id, object_key, store_upload_id, status, by_type, by_id, by_role, trace_id, created_at, expires_at,web_resume,guest_invite,app_grant,product_review,product_request,sync_review)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?,?,?,?,?,?,?)`,
       )
-      .bind(id, orgId, await sha256Hex(token), place.kind, place.ref, place.folderId, input.name, input.mediaType?.slice(0, 100) ?? null, input.bytes, parts, input.replaceFileId ?? null, input.baseVersionId ?? null, fileId, versionId, key, storeUpload, actor.type, actor.id, role, outboundTraceparent() ?? null, d.now(), d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000, input.resumable ? 1 : 0,guestInvite??null,appGrant??null,product?.review??null,product?.request??null)
+      .bind(id, orgId, await sha256Hex(token), place.kind, place.ref, place.folderId, input.name, input.mediaType?.slice(0, 100) ?? null, input.bytes, parts, input.replaceFileId ?? null, input.baseVersionId ?? null, fileId, versionId, key, storeUpload, actor.type, actor.id, role, outboundTraceparent() ?? null, d.now(), d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000, input.resumable ? 1 : 0,guestInvite??null,appGrant??null,product?.review??null,product?.request??null,sync??null)
     ]);
   } catch (err) {
     if (storeUpload) await d.blobs.abortMultipart(key, storeUpload).catch(() => undefined);
@@ -1057,6 +1062,10 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
   }
   const key = u.object_key;
   const stmts: D1PreparedStatement[] = [d.db.prepare("INSERT INTO file_upload_guard(id) VALUES (?)").bind(u.id)];
+  if(u.sync_review){
+    try{stmts.push(...await publishSync(d,u,sha256));}
+    catch(e){await abort(d,u,"completing");throw e;}
+  }
   if(u.product_review){
     try{
       stmts.push(...await publishProduct(d,{...u,product_review:u.product_review},sha256,mediaType));
@@ -4191,6 +4200,7 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     d.db.prepare("DELETE FROM files_draft_stage WHERE object_key IN (SELECT object_key FROM files_draft_stage WHERE expires_at<=? LIMIT 100)").bind(now),
     d.db.prepare("DELETE FROM files_rendition WHERE rowid IN (SELECT rowid FROM files_rendition WHERE expires_at<=? LIMIT 100)").bind(now),
     d.db.prepare("DELETE FROM files_play WHERE rowid IN (SELECT rowid FROM files_play WHERE expires<=? LIMIT 2500)").bind(now),
+    d.db.prepare("DELETE FROM files_sync_pair WHERE id IN (SELECT id FROM files_sync_pair WHERE updated<=? ORDER BY updated LIMIT 10)").bind(now-90*86400000),
     d.db.prepare("DELETE FROM files_session_grant WHERE rowid IN (SELECT rowid FROM files_session_grant WHERE expires<=? LIMIT 500)").bind(now),
     d.db.prepare("DELETE FROM files_position WHERE rowid IN (SELECT rowid FROM files_position WHERE updated_at<=? LIMIT 1000)").bind(now-90*86400000),
     d.db.prepare("DELETE FROM files_record WHERE id IN (SELECT id FROM files_record WHERE due_at<=? AND (kind='read' OR state<>'completed') LIMIT 100)").bind(now-180*86400000),

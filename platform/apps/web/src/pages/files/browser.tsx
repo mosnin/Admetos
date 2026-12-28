@@ -330,6 +330,7 @@ export function Browser(props: Props) {
     if (!folder) list.push({ label: "File details and versions", onSelect: () => open(d, true) });
     if (view !== "home" && !d.restrictedParent && (d.folder || d.space)) list.push(action("Show file location", "location"));
     const blocked=restricted[d.id]?.denied??[];
+    if(folder&&!d.limited&&d.space&&!d.sharedSpace&&!props.choose&&!props.chooseFolder&&!blocked.includes("offline"))list.push({label:"Sync folder",onSelect:()=>org.syncFolder({root:d.id,name:d.name,space:d.space!})});
     if(blocked.length)list.push({label:"View restrictions",onSelect:()=>folder?org.inspect(d):open(d,true)});
     if(!blocked.includes("download"))list.push(folder?action("Download as ZIP","download"):{label:"Download",href:client.driveContentUrl(d.id,{version:d.versionId,download:true})});
     if(!blocked.includes("offline")&&!folder && !props.choose && offline && d.versionId && d.app==="drive" && !d.limited)list.push({label:offline.has(d.id)?"Manage offline copy":"Make available offline",onSelect:()=>offline.open(offline.has(d.id)?undefined:d)});

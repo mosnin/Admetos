@@ -171,6 +171,7 @@ try {
   await run(process.execPath, "e2e/files/handoff.mjs");
   await run(process.execPath, "e2e/files/delivery.mjs");
   await run(process.execPath, "e2e/files/export-sessions.mjs");
+  await run(process.execPath, "e2e/files/folder-sync.mjs");
   await run(process.execPath, "e2e/files/live.mjs");
   await run(process.execPath, "e2e/files/workbook.mjs");
   await run(process.execPath, "e2e/files/writer.mjs");

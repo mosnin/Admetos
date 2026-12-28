@@ -543,6 +543,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
     },
     filePush:async()=>({available:false}),
     driveScan: async ():Promise<never>=>{throw new ClientError("unavailable")},
+    driveStream:async(fid:string,version:string)=>contentOf(fid,version).stream(),
     driveRead: async (fid: string, opts: ReadOptions) => {
       const blob = contentOf(fid, opts.version);
       if (blob.size > opts.limit) throw new ClientError("too_large");

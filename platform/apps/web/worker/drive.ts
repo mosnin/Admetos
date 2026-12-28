@@ -2,7 +2,7 @@
 // the signed-in person, so no token reaches the browser and the page talks only to this origin. Upload parts
 // pass through here too: the page sends each 8 MiB part to /api, and this Worker hands it to Drive with the
 // upload's credential, which stays sealed inside an opaque handle bound to the person who started it.
-import { viewerMediaType, FileCreationApproval, ArchivePart, PickerSelection,matchesPicker,type FileReference,type GrantedFile,type DriveFile,type PickedFile,FilesCommand, FilesBrowseInput, TeamId, type DriveCaller, type DriveGrantee, type DriveResult, type DriveService, type FileRecipient, type FilesPickerAnswer, type DriveShare, type DriveSpace, type FilesView, type FilesDisplay, type FolderColor } from "@admetos/contracts";
+import { SyncUpload, viewerMediaType, FileCreationApproval, ArchivePart, PickerSelection,matchesPicker,type FileReference,type GrantedFile,type DriveFile,type PickedFile,FilesCommand, FilesBrowseInput, TeamId, type DriveCaller, type DriveGrantee, type DriveResult, type DriveService, type FileRecipient, type FilesPickerAnswer, type DriveShare, type DriveSpace, type FilesView, type FilesDisplay, type FolderColor } from "@admetos/contracts";
 import type { DriveActivityRow, DriveFolderView, DriveGranteeInput, DriveOpener, DriveUploadState, DriveUploadTicket } from "../src/client/types";
 import { open, seal, sealKey, sha256url } from "./seal";
 import { parseSearch } from "../src/lib/files-search";
@@ -222,6 +222,8 @@ export async function driveApi(
     // In-app viewers stream a single version through the session. Long videos
     // can keep seeking without an expiring redirect or cross-origin access.
     if (seg[0] === "files" && idOk(seg[1], "fil_") && seg[2] === "content" && seg.length === 3) {
+      if((req.headers.has("x-files-person")||req.headers.has("x-files-workspace"))&&
+        (req.headers.get("x-files-person")!==c.userId||req.headers.get("x-files-workspace")!==c.orgId))return json({error:"forbidden"},403);
       const version = url.searchParams.get("v");
       if (version !== null && !idOk(version, "ver_")) return json({ error: "not_found" }, 404);
       const rendition=url.searchParams.get("rendition");
@@ -484,9 +486,11 @@ export async function driveApi(
     const replace = b.replace === undefined || b.replace === null ? undefined : str(b.replace, 64);
     if (!name || !name.trim() || typeof bytes !== "number" || !Number.isSafeInteger(bytes) || bytes < 0 || (folder !== null && !idOk(folder, "fld_")) || (replace !== undefined && !idOk(replace ?? undefined, "fil_"))) return json({ error: "invalid" }, 400);
     if (b.baseVersionId !== undefined && (!replace || typeof b.baseVersionId !== "string" || !idOk(b.baseVersionId, "ver_"))) return json({ error: "invalid" }, 400);
+    const sync=b.sync===undefined?null:SyncUpload.safeParse(b.sync);
+    if(sync&&(!sync.success||!b.actor||b.product!==undefined))return json({error:"invalid"},400);
     const reviewed = b.product === undefined ? null : FileCreationApproval.safeParse(b.product);
     if(reviewed && (!b.actor || !reviewed.success || replace)) return json({error:"invalid"},400);
-    const r = await drive.startUpload(c, { ...(reviewed ? {product:reviewed.data}:b.actor && !replace ? { resumable: true } : {}), ...(b.baseVersionId ? { baseVersionId: b.baseVersionId } : {}), space: spaceOf(b.space, c), folderId: folder, name, bytes, ...(typeof b.mediaType === "string" && b.mediaType ? { mediaType: b.mediaType.slice(0, 100) } : {}), ...(replace ? { replaceFileId: replace } : {}) });
+    const r = await drive.startUpload(c, { ...(sync?{sync:sync.data}:reviewed ? {product:reviewed.data}:b.actor && !replace ? { resumable: true } : {}), ...(b.baseVersionId ? { baseVersionId: b.baseVersionId } : {}), space: spaceOf(b.space, c), folderId: folder, name, bytes, ...(typeof b.mediaType === "string" && b.mediaType ? { mediaType: b.mediaType.slice(0, 100) } : {}), ...(replace ? { replaceFileId: replace } : {}) });
     if (!r.ok) return answer(r, () => null);
     const ticket: DriveUploadTicket = { handle: await sealHandle(sessionKey, owner, { id: r.value.uploadId, token: r.value.token }), parts: r.value.parts, partBytes: r.value.partBytes };
     return json(ticket, 201);

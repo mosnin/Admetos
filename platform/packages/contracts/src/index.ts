@@ -39,6 +39,7 @@ export * from "./files-sources.js";
 export * from "./files-admin.js";
 export * from "./files-handoff.js";
 export * from "./files-live.js";
+export * from "./files-sync.js";
 export * from "./files-devices.js";
 export * from "./files-plays.js";
 export * from "./files-projects.js";

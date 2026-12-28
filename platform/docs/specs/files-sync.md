@@ -1,0 +1,31 @@
+# Sync a computer folder with Files
+
+Open the destination folder in **Files**, then choose **Sync folder**. Pick a computer folder you trust and give the pair a recognizable label. When you reconnect, choose the same folder again. A pair remembers the last matched versions. It cannot identify a local folder after you close the window.
+
+## Review each run
+
+1. Choose the direction for this run. You can back up to Files, receive changes on the computer or do both. Backups only need read access to the computer.
+2. Exclude names or extensions separated by commas, such as `scratch, *.tmp`. Use up to 20 rules. Hidden items, common credential files, system folders and the local recovery folder are skipped. Launchers and unsafe names are blocked. These rules cannot identify every secret. Review the actual list before transferring.
+3. Compare the folders. Review the direction, destination, access, transfer size and storage needed. A new upload inherits its folder’s audience. Replacing a file creates a new version. A download remains on this computer after sign-out.
+4. Select individual changes or use the suggested set. A missing file never authorizes deletion. Decide separately whether to restore a missing device file. If the Files copy disappeared, the device copy stays on the computer. Duplicate names, ambiguous capitalization and file versus folder mismatches need manual attention.
+5. When both copies changed, **Keep both** saves the computer version under a new name on both sides and downloads the Files version under the original name. Choosing the Files version over a local edit first saves the earlier local contents in **Admetos recovery** inside the computer folder. Check those files before removing them.
+6. Review and confirm. Changes apply one item at a time. If a transfer stops, earlier successful items remain. Compare again before retrying. Optional checks run every minute while the window is visible. Transfers always need review.
+
+**Pause** stops new work on that pair. **Disconnect** clears the remembered matches and leaves both folders intact. Before switching computers, close the window and check any files you saved locally.
+
+## Respond to an alert
+
+Unusual encrypted names, unexpected binary contents in common text files and many changes or disappearances together can pause a pair. These checks can miss attacks and can also flag legitimate bulk edits. Files blocks the suspicious entries and requires manual review. Never resume on a device you suspect is compromised.
+
+1. Isolate and check the affected computer. Keep the pair paused.
+2. Use **Open file recovery** from a trusted session. Choose the affected files and the last safe time. Check each proposed version, storage and permissions before restoring. Recovery writes new revisions and depends on retained history. Restore trashed files separately.
+3. Compare with a clean folder and review each change. Use the device recovery copies only after checking their contents. Keep a separate backup for versions outside the retention window.
+
+## Scope and limits
+
+Files uses the browser File System Access API in a secure context. The computer folder works in Finder or Explorer as ordinary files. There is no virtual mount, background service or placeholder download. Browsers without a directory picker can still upload a folder once or download a ZIP. Files has no remote wipe control over saved copies.
+
+- Each side allows 2,000 entries, 24 path levels and 8 GiB. A single file is limited to 5 GiB and any lower workspace or scanner limit. Storage, version and transfer policies continue to apply. Closed or expired transfers can require a fresh comparison.
+- Pairs are scoped to one user, workspace and folder. The service stores a label, state, timestamps, hashes of matched relative paths and the corresponding cloud version references and digests. Path hashes can be guessable. Folder handles remain in the tab. Up to 10 pairs per folder, 50 per user in a workspace and 4,000 path checkpoints per pair are allowed. The cleanup worker removes inactive pairs after 90 days.
+- App folders, limited folders and another user’s private folders are excluded. Export and offline session controls, file policies, locks and current access are checked. Staged local writes validate the incoming digest and recheck for local edits before closing. Avoid simultaneous edits by other desktop programs during a sync. Uploads check the reviewed folder, version, path, pair state and access again when publishing.
+- Browser tests use a temporary Chromium origin-private directory with real file handles and streams. Native permission prompts, removable disks, provider-specific filesystems and OS locking need separate device testing.

@@ -117,6 +117,9 @@ export interface AdmetosClient {
   filePush(action?:FilePushAction):Promise<FilePushDevice>;
   driveScan(actor:FilesActor,bytes:Blob,signal:AbortSignal):Promise<Blob>;
   driveRead(id: string, options: ReadOptions): Promise<ArrayBuffer>;
+  /** A user-selected local folder consumes a single pinned version, checked
+   * as both a download and an offline copy on the signed-in session. */
+  driveStream(id:string,version:string,actor:FilesActor,signal:AbortSignal):Promise<ReadableStream<Uint8Array>>;
   /** Files whose name or text matches, across every space the viewer can read. */
   driveSearch(query: string): Promise<DriveItem[]>;
   driveUsage(): Promise<DriveUsageView>;
@@ -129,7 +132,7 @@ export interface AdmetosClient {
   driveFolderShares(id: string): Promise<DriveShareView[]>;
   driveNewFolder(input: { actor?: FilesActor; name: string; parent: string | null; space?: DriveSpaceChoice }): Promise<DriveItem>;
   /** Begin an upload: a new file in a folder, or a new version of `replace`. Parts go next, then finish. */
-  driveStartUpload(input: { product?: import("@admetos/contracts").FileCreationApproval; actor?: FilesActor; name: string; bytes: number; mediaType?: string; folder: string | null; space?: DriveSpaceChoice; replace?: string; baseVersionId?: string }): Promise<DriveUploadTicket>;
+  driveStartUpload(input: { sync?:import("@admetos/contracts").SyncUpload; product?: import("@admetos/contracts").FileCreationApproval; actor?: FilesActor; name: string; bytes: number; mediaType?: string; folder: string | null; space?: DriveSpaceChoice; replace?: string; baseVersionId?: string }): Promise<DriveUploadTicket>;
   /** Part n (from 1). Sending a part again replaces it, which is how an upload resumes. */
   driveSendPart(handle: string, n: number, bytes: Blob): Promise<void>;
   /** Which parts Drive holds; once finished, the version it made (finishing again answers the same file). */
@@ -240,6 +243,7 @@ export const SURFACES: Record<Surface, { status: "live" | "pending"; source: str
   filePush:{status:"live",source:"Optional Web Push subscription in the signed-in session vault"},
   driveScan: { status:"live",source:"DriveStore.searchablePdf, optional private recognition" },
   driveRead: { status: "live", source: "DriveStore.content" },
+  driveStream: { status: "live", source: "DriveStore.content" },
   driveSearch: { status: "live", source: "Drive service binding, DriveStore.search (ADR 0053)" },
   driveArchive: { status: "live", source: "DriveStore.archive, checked files and folders streamed as a ZIP" },
   driveStorage: { status: "live", source: "DriveStore.storage, workspace storage by retention purpose" },
