@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { MCP_TOOL_SCOPES_META, argumentsHash } from "@admetos/contracts";
-import { captureAppContract, compareAppContracts, formatAppContract, reviewCatalog } from "../src/review.js";
+import { captureAppContract, compareAppContracts, formatAppContract, reviewCatalog, reviewCatalogViews } from "../src/review.js";
 import { runCli } from "../src/run.js";
 import { app, manifest } from "./sdk-fixture.js";
 import { notes } from "../templates/notes/src/contract.js";
@@ -13,6 +13,34 @@ const sampled = { manifest: app.manifest, listing: { tools: app.catalog } };
 const next = captureAppContract(app);
 const known = { schema: "same", upgrade: "contained", rollback: "contained" };
 const unresolved = { schema: "unresolved", upgrade: "unresolved", rollback: "unresolved" };
+
+it("compares caller views without merging permission sets or inferring access", async () => {
+  const read = app.catalog.find(t => t.name === "read")!;
+  const agentOnly = app.catalog.find(t => t.name === "write")!;
+  const hidden = "private description detail";
+  const alternative = {
+    ...read, description: hidden, _meta: { ...read._meta, [MCP_TOOL_SCOPES_META]: ["context:write"] },
+    inputSchema: { ...read.inputSchema, title: hidden },
+  };
+  const agent = { name: "agent", listing: { tools: [read, agentOnly] } };
+  const person = { name: "person", listing: { tools: [alternative] } };
+  const inspect = (...views: { name: string; listing: unknown }[]) => reviewCatalogViews({ manifest: app.manifest, views });
+  const report = await inspect(person, agent);
+  expect(report).toEqual(await inspect(agent, person));
+  expect(report.views.map(v => [v.name, v.report.coverage])).toEqual([["agent", "view"], ["person", "view"]]);
+  expect(report.tools.find(t => t.tool === "read")).toEqual({
+    tool: "read", declared: true, visibleIn: ["agent", "person"], differences: ["description", "inputSchema", "scopes"],
+  });
+  expect(report.tools.find(t => t.tool === "write")?.visibleIn).toEqual(["agent"]);
+  expect(report.tools.find(t => t.tool === "private")?.visibleIn).toEqual([]);
+  expect(JSON.stringify(report)).not.toContain(hidden);
+  expect((await inspect(agent, { name: "person", listing: { tools: [read] } })).sourceDigest).not.toBe(report.sourceDigest);
+  await expect(inspect()).rejects.toThrow();
+  await expect(inspect(agent, agent)).rejects.toThrow();
+  await expect(inspect({ ...agent, name: "not a label" })).rejects.toThrow();
+  await expect(inspect({ ...agent, listing: { tools: [read, read] } })).rejects.toThrow();
+  await expect(inspect({ ...agent, listing: { tools: [read], nextCursor: "more" } })).rejects.toThrow();
+});
 
 it("leaves integration facts open even when the inventory matches every declaration", async () => {
   for (const product of [jobs, notes, app]) {

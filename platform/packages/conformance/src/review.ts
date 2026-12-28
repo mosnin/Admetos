@@ -1,5 +1,5 @@
 import {
-  AppContract, argumentsHash, canonicalJson, pendingToolChanges, toolChanges, toolsDigest,
+  AppContract, MCP_TOOL_SCOPES_META, argumentsHash, canonicalJson, pendingToolChanges, toolChanges, toolsDigest,
   type ToolChange, type ToolPolicyDeclaration,
 } from "@admetos/contracts";
 import type { Application } from "@admetos/sdk/app";
@@ -166,6 +166,87 @@ export async function reviewCatalog(source: CatalogSource, candidate?: unknown):
     contractDigest: await argumentsHash(proposal), declarationChanges: declarations(manifest, proposal.manifest),
   };
   return report;
+}
+
+export interface CatalogViewsSource {
+  manifest: unknown;
+  /** Stable role labels, never an account id, subject, credential or installation key. */
+  views: readonly { name: string; listing: unknown }[];
+}
+
+type ViewField = "description" | "inputSchema" | "outputSchema" | "annotations" | "scopes" | "metadata" | "extensions";
+
+export interface CatalogViewsReview {
+  catalogViewsVersion: 1;
+  appId: string;
+  sourceDigest: string;
+  views: { name: string; report: CatalogReview }[];
+  /** Observed differences can be intentional. Review each in the caller's context. */
+  tools: { tool: string; declared: boolean; visibleIn: string[]; differences: ViewField[] }[];
+}
+
+function viewFields(item: Record<string, unknown>): Record<ViewField, string> {
+  const { name: _name, description, inputSchema, outputSchema, annotations, _meta, ...extensions } = item;
+  const { [MCP_TOOL_SCOPES_META]: scopes, ...metadata } = (_meta ?? {}) as Record<string, unknown>;
+  // An omitted field is distinct from a present JSON null.
+  const field = (value: unknown) => value === undefined ? "" : canonicalJson(value);
+  return {
+    description: field(description), inputSchema: field(inputSchema), outputSchema: field(outputSchema),
+    annotations: field(annotations), scopes: field(scopes), metadata: field(metadata), extensions: field(extensions),
+  };
+}
+
+/**
+ * Compare several complete, paginated caller views from one local build.
+ * A name may repeat across roles. A duplicate inside a role, a page with
+ * an outstanding cursor or an incomplete descriptor is an input error.
+ * Observations never prove inventory completeness or effective access.
+ */
+export async function reviewCatalogViews(source: CatalogViewsSource): Promise<CatalogViewsReview> {
+  if (!Array.isArray(source.views) || !source.views.length || source.views.length > 16) {
+    throw new TypeError("Expected one to sixteen caller views");
+  }
+  // Snapshot all views together before hashing or awaiting a caller's next mutation.
+  json(source);
+  const wire = JSON.parse(bounded(canonicalJson(source))) as CatalogViewsSource;
+  const names = new Set<string>();
+  const prepared = wire.views.map(({ name, listing }) => {
+    if (typeof name !== "string" || !/^[a-z][a-z0-9-]{0,31}$/.test(name) || names.has(name)) {
+      throw new TypeError("Expected unique public role labels");
+    }
+    names.add(name);
+    return { name, ...catalogInputs(wire.manifest, listing) };
+  }).sort((a, b) => a.name < b.name ? -1 : 1);
+  const manifest = prepared[0]!.manifest;
+  const seen = new Map<string, { reference?: Record<ViewField, string>; declared: boolean; visibleIn: string[]; differences: Set<ViewField> }>();
+  for (const tool of manifest.mcp.tools ?? []) {
+    seen.set(tool.name, { declared: true, visibleIn: [], differences: new Set() });
+  }
+  const views: CatalogViewsReview["views"] = [];
+  for (const { name, listing } of prepared) {
+    const report = await reviewCatalog({ manifest, listing });
+    views.push({ name, report });
+    for (const descriptor of listing.tools) {
+      if (!seen.has(descriptor.name)) {
+        seen.set(descriptor.name, { declared: false, visibleIn: [], differences: new Set() });
+      }
+      const row = seen.get(descriptor.name)!;
+      row.visibleIn.push(name);
+      const fields = viewFields(descriptor);
+      row.reference ??= fields;
+      for (const field of Object.keys(fields) as ViewField[]) {
+        if (row.reference[field] !== fields[field]) row.differences.add(field);
+      }
+    }
+  }
+  const sourceDigest = await argumentsHash({
+    catalogViewsVersion: 1, views: views.map(v => ({ name: v.name, sourceDigest: v.report.sourceDigest })),
+  });
+  const tools = [...seen.keys()].sort().map(tool => {
+    const { declared, visibleIn, differences } = seen.get(tool)!;
+    return { tool, declared, visibleIn, differences: [...differences].sort() };
+  });
+  return { catalogViewsVersion: 1, appId: manifest.id, sourceDigest, tools, views };
 }
 
 /**
