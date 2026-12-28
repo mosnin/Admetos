@@ -28,7 +28,7 @@ async function access(aud: string | string[], extra?: object) {
   return jwt(aud, "at+jwt", { client_id: clientId, app: "demo", scope: "openid", jti: "jti_12345678", ...extra });
 }
 
-function setup(opts: Partial<SignInOptions> = {}, overrides: { identity?: object; access?: object; aud?: string[] } = {}) {
+function setup(opts: Partial<SignInOptions> = {}, overrides: { identity?: object; access?: object; aud?: string[]; reply?: object } = {}) {
   const metrics: object[] = [];
   let sent = 0;
   let start: URL;
@@ -47,9 +47,10 @@ function setup(opts: Partial<SignInOptions> = {}, overrides: { identity?: object
       expect(init?.redirect).toBe("manual");
       expect(new Headers(init?.headers).get("authorization")).toBe("Basic " + btoa(clientId + ":" + clientSecret));
       return Response.json({
-        token_type: "Bearer",
+        token_type: "Bearer", expires_in: 300, scope: "openid",
         access_token: await access(overrides.aud ?? [audience, userinfo], overrides.access),
         id_token: await jwt(clientId, "JWT", { nonce: start.searchParams.get("nonce"), ...overrides.identity }),
+        ...overrides.reply,
       });
     },
     ...opts,
@@ -105,6 +106,8 @@ it("requires the exact callback, a unique state, the response issuer and the rig
 
 it("rejects inconsistent signed identity, scope, workspace, client and audience claims", async () => {
   for (const invalid of [
+    { reply: { error: "access_denied" } }, { reply: { expires_in: 0 } },
+    { reply: { scope: "openid context:write" } }, { reply: { scope: "context:write" } },
     { identity: { nonce: "wrong" } }, { identity: { at_hash: "wrong" } }, { identity: { azp: "other" } },
     { identity: { email: "a@example.com", email_verified: false } },
     { access: { app: "other" } }, { access: { client_id: "other" } },

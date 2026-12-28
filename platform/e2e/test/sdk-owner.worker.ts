@@ -104,7 +104,7 @@ export class RecordHome extends DurableObject<Env> {
         policy: { baseDelayMs: 100 }, onRequest() {},
         async fetch(target, init) {
           if (String(target) === issuer + "/oauth2/token") {
-            return Response.json({ token_type: "Bearer", access_token: "fixture", scope: "events:publish" });
+            return Response.json({ token_type: "Bearer", access_token: "fixture", expires_in: 900, scope: "events:publish" });
           }
           if (String(target) !== "https://events.example.com/v1/events") throw new Error("Unexpected destination");
           const { events } = JSON.parse(String(init?.body)) as { events: { id: string }[] };

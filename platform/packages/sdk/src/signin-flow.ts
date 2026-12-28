@@ -21,10 +21,14 @@ const Pending = z.strictObject({
   browser: Opaque, verifier: Opaque, nonce: Opaque, expires: z.number().int().positive(),
   expectedOrgId: OrgId.optional(),
 });
+const token = z.string().max(16384).regex(/^[\x21-\x7e]+$/);
 const Tokens = z.object({
+  error: z.never().optional(),
+  expires_in: z.number().int().positive().optional(),
+  scope: z.string().min(1).max(16384).optional(),
   token_type: z.string().regex(/^bearer$/i),
-  access_token: z.string().min(1).max(16384), id_token: z.string().min(1).max(16384),
-  refresh_token: z.string().min(1).max(16384).optional(),
+  access_token: token, id_token: token,
+  refresh_token: token.optional(),
 });
 const deny = (): never => { throw new AdmetosError("unauthenticated"); };
 
@@ -134,6 +138,12 @@ export function authorization(
       }
       try {
         const tokens = Tokens.parse(res.data);
+        // A successful authorization code exchange must agree with the
+        // approved scope set. The signed access claim is checked below too.
+        if (tokens.scope !== undefined) {
+          const declared = new Set(tokens.scope.split(" "));
+          if (declared.size !== scopes.length || scopes.some((name) => !declared.has(name))) return deny();
+        }
         const access = await verifier.verifyAccessToken(tokens.access_token, scopes);
         const { payload, protectedHeader } = await jwtVerify(tokens.id_token, jwks, {
           issuer, audience: clientId, algorithms: ["ES256"], clockTolerance: 30,
