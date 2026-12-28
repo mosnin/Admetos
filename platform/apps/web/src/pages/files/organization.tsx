@@ -54,7 +54,13 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
       }
     };
     window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
+    window.addEventListener("files:refresh-activity", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("files:refresh-activity", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, [inbox.reload, policy.reload, approvals.reload,handoffs.reload]);
   useEffect(() => {
     if (tick){ approvals.reload();handoffs.reload() }

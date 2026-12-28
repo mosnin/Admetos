@@ -280,7 +280,7 @@ async function conversations(d: Drive, p: Person): Promise<FilesInbox["conversat
   }));
 }
 
-async function inbox(d: Drive, p: Person, ctx: FilesContext): Promise<FilesInbox> {
+export async function inbox(d: Drive, p: Person, ctx: FilesContext): Promise<FilesInbox> {
   const now = d.now(),
     verified = email(ctx);
   const [incoming, outgoing, blocked, requests, replies, notices, discussions] = await Promise.all([

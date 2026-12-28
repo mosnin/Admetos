@@ -3070,6 +3070,7 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
       if (f.mark) stmts.push(f.mark);
       stmts.push(guarded(f.guard, "DELETE FROM file_preference WHERE org_id = ? AND user_id = ?", org, data.userId));
       stmts.push(guarded(f.guard, "DELETE FROM files_display WHERE org_id = ? AND user_id = ?", org, data.userId));
+      stmts.push(guarded(f.guard, "DELETE FROM files_digest WHERE org_id = ? AND user_id = ?", org, data.userId));
       // Their file requests and their edit links (decision 24), each recorded as unshared from its own target.
       const theirs = "s.org_id = ? AND s.grantee_kind = 'link' AND (s.role IN ('upload', 'editor') OR (s.role='viewer' AND s.target_kind='folder' AND s.maker_role IS NOT NULL)) AND s.created_by_type = 'user' AND s.created_by = ?";
       const { results: open } = await d.db
@@ -3191,6 +3192,7 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
       break;
     case ACCOUNTS_EVENT_TYPES.organizationDeleted:
       await ensureOrg(d, org, false);
+      stmts.push(d.db.prepare("DELETE FROM files_digest WHERE org_id=?").bind(org));
       stmts.push(d.db.prepare("DELETE FROM files_display WHERE org_id=?").bind(org), d.db.prepare("DELETE FROM file_preference WHERE org_id=?").bind(org));
       stmts.push(d.db.prepare("UPDATE org_usage SET deleting = 1 WHERE org_id = ?").bind(org), d.db.prepare("DELETE FROM share WHERE org_id = ? OR (grantee_kind = 'workspace' AND grantee_id = ?)").bind(org, org), auditStmt(d, org, actor, "organization.deleting", org));
       break;

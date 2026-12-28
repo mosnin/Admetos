@@ -11,6 +11,7 @@ import { Orb } from "./agent";
 import { Bell } from "./icons";
 import { Avatar, Button } from "./ui";
 import { Sheet } from "./sheet";
+import { DigestCard, useFileDigest } from "./file-digest";
 
 /** Who is drawn for a principal: an orb for an agent, initials and the presence dot for a person. */
 export function Face({ who, size = 24, online }: { who: Pick<Who, "id" | "kind" | "name">; size?: 16 | 20 | 24 | 32; online?: boolean }) {
@@ -63,14 +64,29 @@ const SETTLED: Record<string, string> = { approved: "Approved", denied: "Denied"
 /** The header bell: a count of what is unread or waiting, and the inbox behind it. Absent without collab. */
 export function InboxBell() {
   const port = useCollab();
-  if (!port) return null;
+  if (!port) return <FilesBell/>;
   return <Bellwether />;
+}
+
+function FilesBell() {
+  const [open, setOpen] = useState(false);
+  const digest = useFileDigest(open);
+  const count = digest.data?.unread ?? 0;
+  if (!count && !open) return null;
+  return <>
+    <button className="press hit flex h-8 items-center gap-1.5 px-2 text-sm" type="button" aria-label="Files digest" onClick={()=>setOpen(true)}><Bell size={16}/>{count || null}</button>
+    <Sheet open={open} onClose={()=>setOpen(false)} title="Inbox">
+      {count ? <DigestCard digest={digest} close={()=>setOpen(false)}/> : <p className="empty-line">{digest.error?"Couldn’t check your digest.":digest.data?"All caught up.":"Checking your digest…"}</p>}
+    </Sheet>
+  </>;
 }
 
 function Bellwether() {
   const port = useCollab()!;
   const [open, setOpen] = useState(false);
-  const { items, count } = useInbox(open);
+  const { items, count: notices } = useInbox(open);
+  const digest = useFileDigest(open);
+  const count = notices + Number(!!digest.data?.unread);
   const everyone = useMentionable();
   const names = useMemo(() => new Map(everyone.map((w) => [w.id, w])), [everyone]);
   const navigate = useNavigate();
@@ -97,11 +113,12 @@ function Bellwether() {
         aside={
           items.some((n) => n.unread && !n.id.startsWith("ask:")) ? (
             <Button size="sm" variant="ghost" onClick={() => void port.markRead("all")}>
-              Mark all read
+              {digest.data?.unread?"Mark other notices read":"Mark all read"}
             </Button>
           ) : null
         }
       >
+        <DigestCard digest={digest} close={()=>setOpen(false)}/>
         {items.length ? (
           <ul className="inbox">
             {items.map((n) => {
@@ -126,7 +143,7 @@ function Bellwether() {
             })}
           </ul>
         ) : (
-          <p className="empty-line">Nothing yet.</p>
+          digest.data?.unread ? null : <p className="empty-line">Nothing yet.</p>
         )}
       </Sheet>
     </>

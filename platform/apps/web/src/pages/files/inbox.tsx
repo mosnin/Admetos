@@ -5,6 +5,7 @@ import { useClient, useResource } from "../../lib/data";
 import { stamp } from "../../lib/format";
 import { failed } from "./actions";
 import { useOrganizer } from "./organization";
+import { DigestOptions } from "./digest-options";
 import { FileAssignments } from "./work-items";
 import { HandoffQueue } from "./handoff";
 import { ApprovalQueue } from "./approval-queue";
@@ -611,7 +612,7 @@ export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean
             <div className="files-title">
               <h2>Files inbox</h2>
             </div>
-            {manager && <Button onClick={() => show("policy")}>Sharing policy</Button>}
+            <div className="flex flex-wrap items-center gap-2"><DigestOptions/>{manager && <Button onClick={() => show("policy")}>Sharing policy</Button>}</div>
           </div>
           <div className="files-inbox-tabs">
             <button aria-pressed={page === "attention"} onClick={() => choose("attention")}>

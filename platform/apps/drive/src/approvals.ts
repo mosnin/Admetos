@@ -59,7 +59,7 @@ function summary(row: Row, votes: Vote[], user: string, manager: boolean, now: n
   };
 }
 
-async function queue(d: Drive, p: Person, a: Extract<ApprovalCommand, { op: "approvalQueue" }>): Promise<ApprovalReplies["approvalQueue"]> {
+export async function queue(d: Drive, p: Person, a: Extract<ApprovalCommand, { op: "approvalQueue" }>): Promise<ApprovalReplies["approvalQueue"]> {
   const filter =
     a.view === "closed"
       ? "(a.requester=?2 OR v.reviewer IS NOT NULL) AND (a.state<>'pending' OR a.due_at<=?3 OR v.decision IS NOT NULL)"
