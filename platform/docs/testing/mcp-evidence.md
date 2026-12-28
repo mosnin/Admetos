@@ -1,6 +1,6 @@
 # Evidence for the global MCP candidate
 
-**Local engineering evidence, 27 December 2026.** These checks exercise the Admetos code and controlled dependencies. They do not attest to any live tenant, production geography, marketplace review, regulatory certification or universal optimality. For acceptance criteria see [verification](mcp.md) and the [operator runbook](../runbooks/mcp.md).
+**Local engineering evidence, 27–28 December 2026.** These checks exercise the Admetos code and controlled dependencies. They do not attest to any live tenant, production geography, marketplace review, regulatory certification or universal optimality. For acceptance criteria see [verification](mcp.md) and the [operator runbook](../runbooks/mcp.md).
 
 ## The release boundary
 
@@ -907,3 +907,16 @@ Two independent local calculations supplemented the public reference. Pro's exac
 With a 1,000 ppm ceiling, a 50,000 ppm risk and one rate, the computed minimum is 2,995 observations with no failures or 4,742 with at most one. With a single rate of 100 ppm, 64 allowed failures and the same risk it is 788,043. The latter requires independent checking of export size limits.
 
 The [file tests](../../integrations/mcp/test/sample.test.mjs) and [browser fixture](../../integrations/mcp/test/console.test.mjs) include a changed approval digest, too few or too many records, excessive bad counts that still meet the empirical rates, missing pages and an infeasible plan. Browser tests in both themes at 390 and 1,440 pixels verified the downloaded plan, the 880-request passing export, the 879-request refusal and clearing the selected targets. Both desktop and CLI reports use the exact target bytes. The file name and raw log are absent from the plan.
+
+## Compiled deployment targets
+
+28 December 2026. The [target compiler](../runbooks/mcp-targets.md) was exercised with synthetic deployment identifiers and no deployment credentials. The [13 offline tests](../../integrations/mcp/test/target_test.py) include all 256 product suspension sets and all 128 optional Events and Billing link sets, tested as separate families. They check changes to every generated file, duplicate and malformed inputs, origin isolation, symlinks and hard links, independent review IDs, cross-owner resource collisions and rollout differences. A locally edited overlay still fails against the prior ID even when the file hash and review ID inside the edited tree are both recomputed.
+
+The [Worker rehearsal](../../e2e/workerd/targets.mjs) parses 13 rendered Wrangler configurations. A pair of reviews with every optional service link present differed only in the gateway's Wrangler file among the 24 output files. The other difference was the review itself. It compiled 11 local Workers, then ran [the same bundle bytes](../../e2e/test/mcp-target-workers.test.ts) with fresh storage, an extra gateway mount path and the same eight product installations in each run. The second configuration suspends Drive at the gateway. The test compares exact tool names against the inventory and actor, including a synthetic Linear grant for the agent. Counts below include ten gateway tools.
+
+| Local gateway configuration | Owner | Agent | Owner after personal access was switched off |
+| --- | --- | --- | --- |
+| Eight active products | 65 | 58 | 10 |
+| Drive suspended | 44 | 39 | 10 |
+
+The application inventory contains 125 tools. An individual session sees a subset. Ranked Drive search and a Drive read followed the suspension. A Billing wallet read worked before the user's cutoff and failed after it with the same key. The agent retained the same tool set after each personal change. The harness recorded zero unexpected outbound requests. This covers local behavior with an ephemeral Accounts registration, local policy and provider substitutes. It does not establish the deployed identities, test Edge ingress, run Web, send provider events, process actual payments or measure multi-region latency.

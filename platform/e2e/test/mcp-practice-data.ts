@@ -7,6 +7,14 @@ import { listingFixtures } from "./mcp-fixtures.js";
 // outside the data needed to rehearse discovery. Do not call an endpoint or load
 // a submitted candidate, customer record or private worksheet.
 export async function practiceData(registry: unknown, discovery: unknown) {
+  const { products, policy } = await reviewedProducts(registry, discovery);
+  // Keep the practice artifact independent of registration details.
+  return { products: products.map(({ manifest: _manifest, ...sample }) => sample), policy };
+}
+
+/** Local source material only. Both the practice server and target
+ * compiler must reproduce every static definition and authority pin. */
+export async function reviewedProducts(registry: unknown, discovery: unknown) {
   if (!record(discovery) || discovery.format !== "admetos.mcp-discovery" || discovery.version !== 1 ||
     !Array.isArray(discovery.products)) throw Error("Expected the discovery record");
   const reviewed = McpDefinitionPolicy.parse(registry);
@@ -33,7 +41,7 @@ export async function practiceData(registry: unknown, discovery: unknown) {
         result.report.registeredBinding !== pin[0].registeredBinding || result.report.listingDigest !== pin[0].listingDigest) {
       throw Error("Practice listing or authority is out of date");
     }
-    products.push({ name, product, listing, release: result.report.releaseId });
+    products.push({ name, product, listing, release: result.report.releaseId, manifest: source });
   }
   return { products, policy };
 }

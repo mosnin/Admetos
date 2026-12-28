@@ -1,0 +1,79 @@
+"""Build or reproduce a local Admetos MCP target overlay. Never deploys."""
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+# Run with -I -B -S. Resolve only the trusted release's local modules.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from target.inputs import (
+    FILE_LIMIT,
+    Invalid,
+    example,
+    pretty,
+    products,
+    read_local,
+    require,
+    schema,
+)
+from target.review import FORMAT, candidate, publish_local, summary, verify
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise Invalid("command arguments")
+
+
+def run() -> dict:
+    parser = Parser(description=__doc__, allow_abbrev=False)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--template", action="store_true", help="Print an isolated, synthetic example")
+    mode.add_argument("--schema", action="store_true", help="Print the expected input shape for this source")
+    mode.add_argument("--plan", action="store_true", help="Compile, check and print a redacted review with its id")
+    mode.add_argument("--render", type=Path, metavar="NEW", help="Write a pinned overlay in a new directory")
+    mode.add_argument("--check", type=Path, metavar="DIR", help="Reproduce and compare an existing pinned overlay")
+    parser.add_argument("--input", type=Path, metavar="JSON", help="Private file containing only the public target settings")
+    parser.add_argument("--expect", metavar="ID", help="Independently approved sha256 review id for --render or --check")
+    options = [word.split("=", 1)[0] for word in sys.argv[1:] if word.startswith("-")]
+    require(len(options) == len(set(options)), "duplicate arguments")
+    args = parser.parse_args()
+    if args.template or args.schema:
+        require(args.input is None and args.expect is None, "command arguments")
+        return (example if args.template else schema)(products())
+    require(args.input is not None, "missing input")
+    if args.plan:
+        require(args.expect is None, "command arguments")
+    else:
+        require(args.expect is not None and re.fullmatch(r"sha256:[0-9a-f]{64}", args.expect), "required review id")
+    content = read_local(args.input, FILE_LIMIT)
+    review, files, checks = candidate(content)
+    if args.plan:
+        return summary(review, checks, "plan")
+    require(review["id"] == args.expect and read_local(args.input, FILE_LIMIT) == content, "review id or input changed")
+    if args.render:
+        publish_local(args.render, files)
+        return summary(review, checks, "render")
+    verify(args.check, files)
+    return summary(review, checks, "check")
+
+
+def main() -> int:
+    os.umask(0o077)
+    try:
+        sys.stdout.buffer.write(pretty(run()))
+        return 0
+    except (OSError, ValueError, KeyError, AttributeError, IndexError, RuntimeError, TypeError, subprocess.SubprocessError) as exc:
+        reason = str(exc) if isinstance(exc, Invalid) else "Missing, malformed or inaccessible input or output"
+        sys.stdout.buffer.write(pretty({
+            "format": FORMAT, "ok": False, "error": reason, "approved": False, "deployed": False, "verifiedLive": False,
+        }))
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

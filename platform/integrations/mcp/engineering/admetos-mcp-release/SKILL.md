@@ -13,6 +13,10 @@ Use the target deployment's change process. Local verification is independent of
 4. Build host packages into a fresh directory with a non-routable fixture first. Validate checksums and host-specific manifests. Use `python3 -B integrations/mcp/verify.py` from a separate trusted checkout with the expected issuer, base, workspace, surface and host. Reject a mismatch before opening the package. Verify the real resource URL and issuer on the reviewed private stage. Do not bundle secrets or set broad auto-approval flags.
 5. Measure cold and warm discovery, direct calls, timeouts and dependency counts. Compare the same fixture and concurrency. Local timings do not predict cross-region p99. Keep unresolved external tests in the release record.
 
+## Reproduce a first-party deployment
+
+Follow `docs/runbooks/mcp-targets.md`. Run `pnpm mcp:target:test` and `pnpm mcp:target:rehearse` in an isolated checkout. Use `mcp:target --plan` on a private file containing only public configuration. Have a second reviewer reproduce the ID. Use the approved ID with `--render` in a new directory and `--check` before building. Compare pinned trees with `mcp:target:compare` for staging isolation and rollout changes. Pause on shared resources, moved state, ownership or migration changes, unexplained optional links or stale IDs. Check protected operator settings, domain routes, actual deployed bindings and startup separately. A generated review grants no permission to deploy. Never infer approval from a file's own digest.
+
 ## Coordinate a rollout
 
 - Check backup and restore, migration order, product command retention, issuer keys and client registration, policy and audit health, browser origins, graph access, durable bindings, network controls and on-call ownership. Leave the enterprise profile enabled.

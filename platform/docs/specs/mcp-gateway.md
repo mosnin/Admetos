@@ -4,6 +4,8 @@ The default address is `https://mcp.admetos.org/<org slug>`. People and agents s
 
 This document describes the enterprise Worker in `apps/mcp`. The Accounts implementation is in `apps/accounts/src/mcp.ts`. Public types live in `@admetos/contracts`. The explicit development profile exists for local compatibility testing. Covering the enterprise requirements on an old gateway requires migration.
 
+The [target compiler](../runbooks/mcp-targets.md) keeps the [gateway registration](../../apps/mcp/admetos.app.json), reviewed tool definitions, service bindings, issuer, Workers and product manifests aligned when a deployment moves. Review the destination in Accounts again before allowing a changed installation.
+
 ## A shared hostname
 
 A deployment can keep a dedicated host or publish the gateway under a fixed path. Set Accounts’ `MCP_ORIGIN` and the gateway’s `PUBLIC_ORIGIN` to the same absolute HTTPS base. Accounts’ `ISSUER` remains unchanged. Use the base in setup, in any copied server URL, and for authorization and refresh. The routes below assume the dedicated host.

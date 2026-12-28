@@ -2,6 +2,8 @@
 
 Use these gates together. [Evidence and limitations](mcp-evidence.md) records what was measured. For setup, see the [system overview](../mcp.md) and [operator runbook](../runbooks/mcp.md). Keep production keys, accounts, data and remote write targets out of all fixtures.
 
+Use the [target procedure](../runbooks/mcp-targets.md) to reproduce a reviewed overlay and compare stage isolation or rollout changes. The local tests below exercise synthetic inputs only.
+
 ## Release verification
 
 Start at `platform` with Node.js 24, pnpm 10.28.0, Python 3.11+, Java 11+ and the frozen lockfile. Installation, package smoke tests and the first TLC download require dependency access or a trusted cache. The tests themselves use local fixtures. Run the entire sequence on a clean candidate.
@@ -16,6 +18,8 @@ pnpm mcp:clients:test
 pnpm mcp:rehearse
 pnpm mcp:preflight --source
 pnpm mcp:preflight:test
+pnpm mcp:target:test
+pnpm mcp:target:rehearse
 pnpm mcp:schema --source
 pnpm mcp:schema:test
 pnpm mcp:schema:local

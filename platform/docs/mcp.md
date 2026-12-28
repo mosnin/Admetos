@@ -175,6 +175,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D361–D368](adr/0147-mcp-build-materials.md) | How can we identify the exact Worker bundles and reproduce the Python wheel? | [Release checks](runbooks/mcp.md#build-materials) and [measurements](testing/mcp-evidence.md#build-reproduction) |
 | [D369–D376](adr/0148-mcp-fixed-sample.md) | When is an error-rate sample large enough for a release check? | [Fixed trials](runbooks/mcp-health.md#plan-a-fixed-trial) and [independent checks](testing/mcp-evidence.md#fixed-sample-verification) |
 | [D377–D384](adr/0149-mcp-ranked-windows.md) | How can ordinary hosts compare the strongest matches across more apps in one call? | [Ranked search](specs/mcp-gateway.md#compare-the-best-hits-in-one-call) and [measurements](testing/mcp-evidence.md#ranked-directory-requests) |
+| [D385–D394](adr/0150-mcp-targets.md) | How can an operator reproduce a deployment or detect shared state before a rollout? | [Target procedure](runbooks/mcp-targets.md) and [local Worker checks](testing/mcp-evidence.md#compiled-deployment-targets) |
 
 ## Limits that affect a rollout
 

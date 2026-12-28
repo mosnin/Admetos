@@ -1,0 +1,9 @@
+{
+  "manifestVersion": 1,
+  "id": "mcp",
+  "name": "Admetos MCP",
+  "description": "One MCP address per organization.",
+  "homepage": "https://mcp.admetos.org",
+  "publisher": { "name": "Admetos", "url": "https://admetos.org", "firstParty": true },
+  "auth": { "redirectUris": ["https://mcp.admetos.org/callback"], "scopes": ["openid"] }
+}

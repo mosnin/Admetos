@@ -13,7 +13,6 @@ export const apps = ["mcp", "accounts", "events", "billing", "candor", "cards",
   "collab", "connections", "drive", "messaging", "research"];
 
 const dir = name => fileURLToPath(new URL("../../apps/" + name + "/", import.meta.url));
-const worker = name => "admetos-" + name;
 const pairs = (rows, make) => Object.fromEntries((rows ?? []).map(make));
 
 // Miniflare's D1 supports batch, not full migration scripts with multiline
@@ -46,7 +45,15 @@ async function seed(db, source) {
   assert.deepEqual((await db.prepare("PRAGMA foreign_key_check").all()).results, []);
 }
 
-export async function start({ bundles, sqlite, issuer, gateway, decide, compare }) {
+export async function start({ bundles, sqlite, issuer, gateway, decide, compare, rehearsal }) {
+  // The optional tree is generated for an isolated target. Treat even
+  // the local fixture's origins as constants, never read them from a plan.
+  const suffix = rehearsal ? ".admetos.invalid" : ".admetos.org";
+  const site = name => "https://" + name + suffix;
+  const worker = name => (rehearsal ? "admetos-rehearsal-" : "admetos-") + name;
+  const jwks = site("accounts") + "/.well-known/jwks.json";
+  const govern = rehearsal ? site("policy") : "https://govern.sh";
+  assert(!rehearsal || !compare);
   const databases = new Map();
   const unexpected = [];
   const reject = () => {
@@ -54,7 +61,7 @@ export async function start({ bundles, sqlite, issuer, gateway, decide, compare 
     return new Response(null, { status: 503 });
   };
   const policy = async req => {
-    if (req.method !== "POST" || req.url !== "https://govern.sh/api/v2/enforce") return reject();
+    if (req.method !== "POST" || req.url !== govern + "/api/v2/enforce") return reject();
     const token = req.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
     if (!token) return new Response(null, { status: 401 });
     const body = await decide(token, await req.json());
@@ -67,7 +74,7 @@ export async function start({ bundles, sqlite, issuer, gateway, decide, compare 
     serviceBindings: { ISSUER: worker("accounts"), UNMAPPED: reject },
     outboundService: reject,
     script: `export default { fetch(req, env) {
-      if (req.method === "GET" && req.url === "https://accounts.admetos.org/.well-known/jwks.json")
+      if (req.method === "GET" && req.url === ${JSON.stringify(jwks)})
         return env.ISSUER.fetch(req);
       return env.UNMAPPED.fetch(req);
     } };`,
@@ -86,7 +93,7 @@ export async function start({ bundles, sqlite, issuer, gateway, decide, compare 
     ...relay, name: "fixture-connection-relay",
     serviceBindings: { ...relay.serviceBindings, SCHEMAS: schemas },
     script: `export default { fetch(req, env) {
-      if (req.method === "GET" && req.url === "https://accounts.admetos.org/.well-known/jwks.json")
+      if (req.method === "GET" && req.url === ${JSON.stringify(jwks)})
         return env.ISSUER.fetch(req);
       return env.SCHEMAS.fetch(req);
     } };`,
@@ -98,7 +105,7 @@ export async function start({ bundles, sqlite, issuer, gateway, decide, compare 
     drive: { DRIVE_URL_SECRET: randomBytes(32).toString("base64url") },
   };
   const workers = apps.map(app => {
-    const root = dir(app);
+    const root = rehearsal ? resolve(rehearsal, "apps", app) : dir(app);
     const cfg = readConfig({ config: resolve(root, "wrangler.toml") });
     assert.equal(cfg.name, worker(app));
     assert.equal(cfg.d1_databases.length, 1);
@@ -108,7 +115,7 @@ export async function start({ bundles, sqlite, issuer, gateway, decide, compare 
     const entries = readdirSync(bundle).filter(s => s.endsWith(".js"));
     assert.equal(entries.length, 1);
     return {
-      routes: app === "accounts" || app === "mcp" ? [app + ".admetos.org/*"] : [],
+      routes: app === "accounts" || app === "mcp" ? [app + suffix + "/*"] : [],
       name: cfg.name, compatibilityDate: cfg.compatibility_date, compatibilityFlags: cfg.compatibility_flags,
       modules: true, modulesRoot: bundle, scriptPath: resolve(bundle, entries[0]),
       bindings: { ...cfg.vars, ...fixtures[app] },
@@ -184,7 +191,7 @@ export async function start({ bundles, sqlite, issuer, gateway, decide, compare 
       },
       replica: async (input, options) => {
         const req = new Request(input, options);
-        assert.equal(new URL(req.url).origin, "https://mcp.admetos.org");
+        assert.equal(new URL(req.url).origin, site("mcp"));
         assert(!req.headers.has("origin"));
         observer.request();
         return (await mf.getWorker(replica.name)).fetch(req);
@@ -193,7 +200,7 @@ export async function start({ bundles, sqlite, issuer, gateway, decide, compare 
       // its own Origin rules, unrelated to a browser submitting this form.
       send: (name, url, options) => {
         assert(["accounts", "mcp"].includes(name));
-        assert.equal(new URL(url).origin, "https://" + name + ".admetos.org");
+        assert.equal(new URL(url).origin, site(name));
         if (name === "mcp") observer.request();
         return mf.dispatchFetch(url, { ...options, redirect: "manual" });
       },

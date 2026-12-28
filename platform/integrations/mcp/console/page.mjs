@@ -241,6 +241,7 @@ const areas = new Map([
   ["0147", "Build evidence"],
   ["0148", "Sample sizing"],
   ["0149", "Rank across groups"],
+  ["0150", "Deployment targets"],
 ]);
 options("area", areas);
 function decisions() {

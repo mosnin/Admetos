@@ -1,0 +1,106 @@
+# Prepare and compare a first-party MCP target
+
+Use this procedure in `platform` for the eight product Workers covered by this release. One public configuration document determines the 13 Worker configs, ten registration documents, reviewed definition registry and a separate review file. The tools work locally. They make no API calls to Cloudflare, Accounts, a provider or a deployment service. Keep the consoles closed to traffic until [the deployment procedure](mcp.md) is complete. Read [the decisions and comparison rules](../adr/0150-mcp-targets.md) for the proof boundary.
+
+## Try a disposable rehearsal
+
+Start from a trusted checkout with frozen dependencies, Python 3.11+ and Node.js 22 or 24. Use a private directory outside the platform tree, on a local filesystem you control. The commands assume a POSIX shell. Use physical paths without links. Run the rehearsal without cloud credentials.
+
+```sh
+umask 077
+export WRANGLER_SEND_METRICS=false DO_NOT_TRACK=1 MCPJAM_TELEMETRY_DISABLED=1
+work="$(mktemp -d)"
+work="$(cd "$work" && pwd -P)"
+pnpm --silent mcp:target --template > "$work/example.json"
+pnpm --silent mcp:target --schema > "$work/schema.json"
+pnpm --silent mcp:target --input "$work/example.json" --plan > "$work/plan.json"
+cat "$work/plan.json"
+pnpm mcp:target:test
+pnpm mcp:target:rehearse
+```
+
+`--template` produces a non-routable rehearsal using synthetic account, database and client IDs. The schema describes the shape for this checkout. The compiler also enforces relationships and calls the existing application checks. Inputs are UTF-8 JSON objects up to 64 KiB. Duplicate keys, unknown fields, origin aliases, malformed values, duplicate identities and partial lists of required fields fail. Pass the file path only. Never put a credential, user identifier, connection handle or customer record in the input, shell arguments or review. The compiler recognizes several credential prefixes but cannot classify arbitrary strings as safe.
+
+The following two commands check the mechanics on the **disposable example only**. They take the ID from the same local plan, so they cannot demonstrate independent review. Keep the artifacts private and remove the disposable directory according to local retention rules.
+
+```sh
+fixture_id="$(python3 -I -B -S -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$work/plan.json")"
+pnpm --silent mcp:target --input "$work/example.json" --expect "$fixture_id" --render "$work/full"
+pnpm --silent mcp:target --input "$work/example.json" --expect "$fixture_id" --check "$work/full"
+pnpm --silent mcp:preflight --root "$work/full"
+```
+
+The rehearsal with Workers accepts no settings file. It creates two more synthetic targets, enables all seven optional service links, mounts the gateway at `/tools/mcp` and removes Drive from the second gateway only. It parses every configuration with Wrangler, bundles eleven Workers with `--dry-run`, registers the temporary manifests in local Accounts and exercises both configurations with fresh local storage. It uses the local issuer's generated gateway client and secret in place of the fixture ID. It uses an in-memory policy service, a synthetic connection and local external-service substitutes. It never runs the Web or Edge Worker, triggers live background jobs, tests the hosting control plane or verifies a tenant's client ID. See [observations](../testing/mcp-evidence.md#compiled-deployment-targets).
+
+## Prepare a real configuration
+
+Use separate settings, accounts, data stores, credentials and provider projects for staging and production. Treat account, database and client identifiers and the full topology as restricted deployment data even though they cannot authorize actions alone. Keep a versioned copy of the input and approved ID in the change record. Do not commit them to this repository.
+
+| Input | Requirement |
+| --- | --- |
+| `format` and `tier` | Use `admetos.mcp-target/v1` and select `staging` or `production`. Replace every fixture identifier and host. Staging rejects the unqualified `admetos` namespace and known production service hosts, including browser trust of those hosts. |
+| `accountId` and `namespace` | The intended 32-character lowercase hexadecimal Cloudflare account ID and a lowercase DNS-style prefix up to 32 characters as specified by the schema. Changing this prefix can move state. Check the entire account for existing objects before assigning it. |
+| `databaseIds` | A different canonical UUID for each D1 role, including suspended products. Verify the actual name, binding, owner, schema and recovery point in the deployment system. |
+| `clientIds` | Distinct registered public client identifiers for `mcp` and `web`. Keep client secrets in the protected binding system. For new clients, review proposed callback origins with the identity operator first. After authorization to register, compile again using the assigned IDs and compare the resulting registration documents to what Accounts holds. |
+| `origins` | Distinct canonical HTTPS DNS origins for the products, Accounts, Events, Web, Govern (`policy`) and gateway. No credentials, port, trailing slash, wildcard, IP, punycode or query string. The gateway alone accepts a path. When sharing the Accounts host use exactly `/mcp/workspaces` and both [required ingress routes](../specs/mcp-gateway.md#a-shared-hostname). |
+| `gateway.browserOrigins` | Empty for server-side use. Up to 128 unique exact HTTPS origins for browser use, subject to 16 KiB in canonical JSON. Verify each host owner, CORS behavior and redirect setup. A permitted origin conveys no workspace grant. |
+| `gateway.searchView` | `supported`, `compatible`, `chatgpt` or `off`. Confirm the [view requirements](../specs/mcp-gateway.md) in the actual host. |
+| `gateway.metadataCache` and `gateway.batchDiscovery` | `credential`, `token` or `off` for metadata. Use `on` for grouped discovery after both sides support it. Set `off` during a mixed upgrade. Neither selection bypasses fresh access checks. |
+| `gateway.keyRecheck` and `gateway.publicRecheck` | `compare` or `read`. Review both issuer paths. Confirm revocation after each change. |
+| `links.eventPublishers` | Opt in any subset of Billing, Cards, Connections, Drive and Messaging using lowercase app IDs. Adds that Worker's `EVENTS_URL`. Check pending outboxes and Messaging approvals before enabling a link. |
+| `links.billingClients` | Opt in Connections and Drive independently. Adds `BILLING_URL` for existing wallet and storage metering code. Reconcile the billing window and any queued work first. Existing required routes in other services remain in place. |
+| `suspended` | List lowercase app IDs to remove from the gateway's routes and private product bindings. Retain storage, manifests and non-gateway dependencies. Suspending Drive leaves Collab's own Drive binding intact. A suspension does not kill scheduled work or direct product access. |
+
+## Review, render and reproduce
+
+In the next commands `INPUT` points to the operator's private approved settings file. `OUT` names a new directory under a pre-existing trusted parent. `REVIEW_ID` comes from an independently authenticated change record and includes the `sha256:` prefix.
+
+```sh
+pnpm --silent mcp:target --plan --input "$INPUT"
+# Obtain the independently reviewed ID before continuing.
+pnpm --silent mcp:target --render "$OUT" --input "$INPUT" --expect "$REVIEW_ID"
+pnpm --silent mcp:target --check "$OUT" --input "$INPUT" --expect "$REVIEW_ID"
+```
+
+1. Review the settings, release revision and exact installed lockfile. Confirm the active products, provider-input exceptions, target tier, public settings, expected link changes and deployment ownership. Reproduce the plan from an independent trusted checkout at the same revision. Review it through the normal authenticated change process.
+2. Save the approved ID separately. The ID binds a canonical JSON review without its `id` field, hashed with SHA-256. It covers the exact input bytes including whitespace, hashes of selected source files and generated files, and release evidence. Source selection includes the lockfile, compiler and registration checks, manifests, configurations, app and package source, migrations and static files. It excludes local dependencies, secrets, generated licensed Web icons and the deployed Worker bytecode. For the precise set see [sources](../../integrations/mcp/target/review.py). Record the Git revision and verify [actual build materials](mcp.md#build-materials) separately.
+3. Render once to a fresh directory. Refuse stale pins, aliases, unexpected files and partial trees. If output fails, discard the entire new directory under the change procedure and repeat after diagnosis. Never use an existing directory as a render destination. `--check` recompiles from the trusted source, then compares the exact contents of all files including `target-review.json`. It never executes the output tree.
+4. Check the 24 generated files against the target owners' records. This is an overlay. Preserve the separate verified tree. Assemble a fresh build from the approved checkout and the relative files under `apps/`. Build the Worker against the generated registration documents and definition registry. Billing for instance compares the compiled homepage with its public origin. Re-run preflight against the assembled configuration, with one `--suspend APP` per suspended product. Validate the complete deployed environment separately.
+5. The review leaves `approved`, `deployed` and `verifiedLive` false. `ok` is the result of a local check. Never change the stored record to masquerade as an approval. Keep operator signatures and deployment evidence in the independent change record.
+
+## Compare two pinned trees
+
+Use the ID from each tree's own trusted change record. Reproduce each tree with `--check` against its original source first. The comparison can work across revisions of this format. It checks both record pins, reconstructed file allowlists, sizes, digests and exact trees. It reads no code or paths selected by a configuration. A mismatched pin, malformed tree or finding returns an unsuccessful exit status. Treat the output as confidential review evidence.
+
+```sh
+# Stage and production must have separate infrastructure.
+pnpm --silent mcp:target:compare --mode isolation --require-separate-accounts \
+  --before "$PROD" --before-id "$PROD_ID" \
+  --after "$STAGE" --after-id "$STAGE_ID"
+
+# Compare two releases of the same environment in order.
+pnpm --silent mcp:target:compare --mode rollout \
+  --before "$CURRENT" --before-id "$CURRENT_ID" \
+  --after "$NEXT" --after-id "$NEXT_ID"
+```
+
+| Result | Operator action |
+| --- | --- |
+| `shared.*` | Check every shared Worker, D1 ID, queue, bucket, client, service host or service trusted as a browser by the other tier. Require separate accounts for a high-assurance stage. Without that flag, shared accounts are reported independently. Count overlaps across applications, including suspended services. |
+| `changed.tier` or `changed.account` | Stop the ordinary rollout. Check the environment and change record. |
+| `moved.*` or `changed.durableStorage` | Review state transfer, service moves, removed links, migration history, retention and recovery with owners. The tool supplies no override. Client rotations appear as a change requiring review. |
+| `changed`, `addedOrigins`, `newlyEnabled` or `addedLinks` | Inspect the corresponding privately held files. Review even if `ok` is true. A new grant, host, publisher or billing client can affect existing users. Require an explanation for every other delta, including registration, source and definition changes. |
+
+A collision test sees the declared identities only. Two hostnames can resolve to the same backend. Secrets, extra Workers, custom routes, grant tables and provider accounts are invisible to this comparison. Confirm real routing, deployed object ownership, cross-account access, credential rotation and delivery policy with the platform and identity operators.
+
+## Before opening traffic
+
+- Protect `OPERATOR_USER_IDS` for Accounts and Billing with the same reviewed operator list, `MAIL_FROM` on Accounts and `ROUTES` on Edge outside the generated vars. Migrate any existing plaintext settings into the approved protected binding process **before** switching configurations. Check names and authorization with the operator. A missing operator list grants nobody this role, missing mail settings can block sign-in, and missing Edge routes can cause errors. The template deliberately provides no default for these bindings.
+- Verify protected settings for the issuer, gateway, Web, policy, signing, providers and each service. Reconcile pre-existing vars and secret names privately, including optional link URLs. Do not retain local development, fake provider or policy fallback flags. Confirm the deployed environment has exactly the intended settings after any deployment-system merge. Never send secret values to this tool.
+- The generated Cards config targets sandbox. Keep it away from live card credentials or an existing production Cards deployment. Live money movement needs a separate product-owned release. Review Billing's `base` network, facilitator, schedules, outbox state, metering and payment controls before enabling any credential. Review retention, mail, telemetry, rate overrides and realtime settings independently.
+- Verify queue consumers, Durable Object classes, D1 migrations, R2 access, domains, TLS, private bindings and preflight. Supply separately reviewed Web assets and routing. Disable ingress during incompatible upgrades. Compare actual registrations and installation grants, current provider roles and signed runtime cases in staging.
+- Use [dependency order and recovery](mcp.md#dependency-order) to decide the actual rollout. Re-test discovery, permissions, revocation, approval, reconciliation and failure handling with a disposable workspace first. Preserve the prior ID, release files, protected binding versions and recovery points. Restoring an older gateway cannot undo provider effects or a schema migration.
+
+## Extend the target
+
+Admit a product through [the existing product workflow](../specs/mcp-product-guide.md). Confirm private service ownership, new Worker and storage topology, manifest filename and endpoint mappings, service dependencies, credential ownership, migrations and limits. Extend the local [compiler](../../integrations/mcp/target/workers.py) and [registration checks](../../e2e/test/mcp-target-data.ts) for new types. Re-run all gates, compare authority and publish evidence through the normal change process. The compiler refuses to promote a public or disabled entry to a local service. An independently hosted product uses [its own adoption evidence](../specs/mcp-ecosystem.md) and [the rendered preflight](mcp.md) until that deployment is explicitly reviewed.

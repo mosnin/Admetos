@@ -71,6 +71,9 @@ export async function setup(
     passwordHasher?: AuthDeps["passwordHasher"];
     clientMetadataFetcher?: AuthDeps["clientMetadataFetcher"];
     google?: GoogleConfig;
+    /** Local target rehearsal. Changes the issuer and synthetic browser
+     * origin together. No request leaves the in-memory application. */
+    rehearsalIssuer?: "https://accounts.admetos.invalid";
     mcpOrigin?: string;
     keyRecheck?: "read" | "compare";
     publicRecheck?: "read" | "compare";
@@ -88,7 +91,7 @@ export async function setup(
   for (const sql of MIGRATIONS) sqlite.exec(sql);
   const deliveries: { uri: string; token: string }[] = [];
   const mailer = recordingMailer();
-  const env = { ISSUER, MCP_KEY_RECHECK: opts.keyRecheck, MCP_PUBLIC_RECHECK: opts.publicRecheck, BETTER_AUTH_SECRET: "test-only-secret-not-for-production-use-000", OPERATOR_USER_IDS: "" };
+  const env = { ISSUER: opts.rehearsalIssuer ?? ISSUER, MCP_KEY_RECHECK: opts.keyRecheck, MCP_PUBLIC_RECHECK: opts.publicRecheck, BETTER_AUTH_SECRET: "test-only-secret-not-for-production-use-000", OPERATOR_USER_IDS: "" };
   const auth = createAuth(
     env,
     {
@@ -104,8 +107,8 @@ export async function setup(
       clientMetadataFetcher: opts.clientMetadataFetcher ?? { fetch: async () => { throw new Error("no network in tests"); }, resolve: async () => [] },
     },
   );
-  const { breachedPasswordCheck: _, passwordHasher: _hasher, clientMetadataFetcher: _cimd, ...appOpts } = opts;
-  const app = createApp(auth, ISSUER, { mailer, forgotFloorMs: 0, operators: env, ...appOpts });
+  const { breachedPasswordCheck: _, passwordHasher: _hasher, clientMetadataFetcher: _cimd, rehearsalIssuer: _local, ...appOpts } = opts;
+  const app = createApp(auth, env.ISSUER, { mailer, forgotFloorMs: 0, operators: env, ...appOpts });
 
   // A platform operator, the only principal allowed to register apps.
   const { headers, response } = await auth.api.signUpEmail({
@@ -158,11 +161,11 @@ export class Browser {
   async fetch(url: string, init: RequestInit = {}): Promise<Response> {
     const headers = new Headers(init.headers);
     if (this.jar.size) headers.set("cookie", this.cookieHeader());
-    const target = new URL(url, ISSUER).toString();
+    const target = new URL(url, this.env.config.ISSUER).toString();
     this.urls.push(target);
     const res = await this.env.app.request(target, { ...init, headers });
     const loc = res.headers.get("location");
-    if (loc) this.urls.push(new URL(loc, ISSUER).toString());
+    if (loc) this.urls.push(new URL(loc, this.env.config.ISSUER).toString());
     for (const sc of res.headers.getSetCookie()) {
       const [pair] = sc.split(";");
       const eq = pair!.indexOf("=");
@@ -177,7 +180,7 @@ export class Browser {
   post(path: string, form: Record<string, string>): Promise<Response> {
     return this.fetch(path, {
       method: "POST",
-      headers: { origin: ISSUER, "content-type": "application/x-www-form-urlencoded" },
+      headers: { origin: this.env.config.ISSUER, "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams(form).toString(),
     });
   }

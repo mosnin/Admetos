@@ -1,0 +1,215 @@
+"""Closed public inputs for compiling a target from a trusted workspace."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import stat
+from pathlib import Path
+from urllib.parse import urlsplit
+from uuid import UUID
+
+import preflight
+
+SOURCE = preflight.SOURCE
+FORMAT = "admetos.mcp-target/v1"
+FILE_LIMIT = 64 * 1024
+EXAMPLE_ACCOUNT = "0" * 32
+EXAMPLE_NAMESPACE = "admetos-rehearsal"
+SYNTHETIC = "00000000-0000-4000-8000-"
+ADAPTERS = {"accounts", "mcp", "events", "web", "edge"}
+MANIFEST_NAMES = {"web": "admetos-app.json", "research": "admetos-app.json", "candor": "admetos-app.json"}
+ID = r"[A-Za-z0-9][A-Za-z0-9_-]{7,127}"
+ACCOUNT = r"[a-f0-9]{32}"
+NAMESPACE = r"[a-z][a-z0-9]{1,15}(?:-[a-z0-9]{1,15})*"
+DATABASE = r"[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}"
+# Off unless explicitly selected. These existing Worker ports can trigger
+# real work (billing, approval prompts, pending events) with live credentials.
+LINKS = {
+    "eventPublishers": ("EVENTS_URL", ["billing", "cards", "connections", "drive", "messaging"]),
+    "billingClients": ("BILLING_URL", ["connections", "drive"]),
+}
+CHOICES = {
+    "searchView": ["supported", "compatible", "off", "chatgpt"],
+    "metadataCache": ["credential", "token", "off"],
+    "batchDiscovery": ["on", "off"],
+    "keyRecheck": ["compare", "read"],
+    "publicRecheck": ["compare", "read"],
+}
+
+
+class Invalid(ValueError):
+    """Only stable, trusted field labels may appear in diagnostics."""
+
+
+def require(condition: object, label: str) -> None:
+    if not condition:
+        raise Invalid(label)
+
+
+def canonical(value: object) -> bytes:
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
+
+
+def pretty(value: object) -> bytes:
+    return (json.dumps(value, sort_keys=True, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode()
+
+
+def digest(content: bytes) -> str:
+    return "sha256:" + hashlib.sha256(content).hexdigest()
+
+
+def read_local(path: Path, limit: int) -> bytes:
+    # Reject a path through a link, path alias or special file. Use a
+    # private directory under the operator's control for the entire run.
+    require(path.absolute() == path.resolve(strict=True), "file path")
+    before = path.lstat()
+    require(stat.S_ISREG(before.st_mode) and before.st_nlink == 1 and 0 < before.st_size <= limit, "file type or size")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        current = os.fstat(stream.fileno())
+        require(os.path.samestat(before, current) and current.st_nlink == 1, "file identity")
+        data = stream.read(limit + 1)
+        require(len(data) == before.st_size and stream.read(1) == b"", "file size")
+        return data
+
+
+def unique(values: list) -> bool:
+    return len(values) == len(set(values))
+
+
+def shape(value: object, fields, label: str) -> None:
+    require(isinstance(value, dict) and value.keys() == set(fields), label)
+
+
+def products() -> list[str]:
+    rows = preflight.definitions(SOURCE)
+    # Public egress and non-local owners have independent evidence. This
+    # compiler must never turn an external route into a local binding.
+    require(rows and all(item["transport"] == "service" for item in rows.values()), "local product set")
+    require(not ADAPTERS.intersection(rows), "service identity")
+    return sorted(rows)
+
+
+def origins(apps: list[str]) -> list[str]:
+    return sorted(set(apps) | {"accounts", "events", "policy", "web", "mcp"})
+
+
+def databases(apps: list[str]) -> list[str]:
+    return sorted((set(apps) | ADAPTERS) & preflight.LOCAL_STORAGE)
+
+
+def example(apps: list[str]) -> dict:
+    return {
+        "format": FORMAT, "tier": "rehearsal", "accountId": EXAMPLE_ACCOUNT, "namespace": EXAMPLE_NAMESPACE,
+        "clientIds": {"mcp": "rehearsal_gateway", "web": "rehearsal_web"},
+        "databaseIds": {app: SYNTHETIC + f"{i:012d}" for i, app in enumerate(databases(apps), 1)},
+        "origins": {k: "https://" + k + ".admetos.invalid" for k in origins(apps)},
+        "gateway": {**{k: v[0] for k, v in CHOICES.items()}, "browserOrigins": []},
+        "links": {k: [] for k in LINKS},
+        "suspended": [],
+    }
+
+
+def schema(apps: list[str]) -> dict:
+    def obj(properties):
+        return {"type": "object", "additionalProperties": False, "properties": properties, "required": sorted(properties)}
+
+    def string(pattern, maximum):
+        return {"type": "string", "pattern": "^" + pattern + "$", "maxLength": maximum}
+
+    def array(items, maximum):
+        return {"type": "array", "items": items, "uniqueItems": True, "maxItems": maximum}
+
+    host = string(r"https://[a-z0-9.-]+", 261)
+    return {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "Admetos MCP deployment target",
+        "description": "Public inputs only. Run the target compiler for identity, isolation, route and authority checks.",
+        **obj({
+            "format": {"const": FORMAT}, "tier": {"enum": ["rehearsal", "staging", "production"]},
+            "accountId": string(ACCOUNT, 32), "namespace": string(NAMESPACE, 32),
+            "clientIds": obj({app: string(ID, 128) for app in ["mcp", "web"]}),
+            "databaseIds": obj({app: string(DATABASE, 36) for app in databases(apps)}),
+            "origins": obj({app: string(r"https://[a-z0-9.-]+(?:/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*", 2048)
+                            if app == "mcp" else host for app in origins(apps)}),
+            "gateway": obj({**{k: {"enum": v} for k, v in CHOICES.items()}, "browserOrigins": array(host, 128)}),
+            "links": obj({k: array({"enum": options}, len(options)) for k, (_, options) in LINKS.items()}),
+            "suspended": array({"enum": apps}, len(apps)),
+        }),
+    }
+
+
+def valid_host(url: object, tier: str, mount: bool = False) -> bool:
+    if not isinstance(url, str) or not preflight.base(url, origin=not mount) or url.endswith("/"):
+        return False
+    parsed = urlsplit(url)
+    host = parsed.hostname
+    if parsed.port is not None or not host or any(label.startswith("xn--") for label in host.split(".")):
+        return False
+    if tier == "rehearsal":
+        return host.endswith(".invalid")
+    if host.endswith((".invalid", ".test", ".example", ".onion", ".alt", ".arpa")):
+        return False
+    return not any(host == h or host.endswith("." + h) for h in ("example.com", "example.net", "example.org"))
+
+
+def validate(target: dict, apps: list[str]) -> None:
+    fixture = example(apps)
+    shape(target, fixture, "target fields")
+    require(target["format"] == FORMAT, "target format")
+    tier = target["tier"]
+    require(tier in ("rehearsal", "staging", "production"), "target tier")
+    account, namespace = target["accountId"], target["namespace"]
+    require(isinstance(account, str) and re.fullmatch(ACCOUNT, account), "account id")
+    require(isinstance(namespace, str) and len(namespace) <= 32 and re.fullmatch(NAMESPACE, namespace), "namespace")
+    if tier == "rehearsal":
+        require(account == EXAMPLE_ACCOUNT and namespace == EXAMPLE_NAMESPACE, "rehearsal identity")
+    else:
+        require(account != EXAMPLE_ACCOUNT and namespace != EXAMPLE_NAMESPACE, "replace rehearsal identity")
+        require(tier != "staging" or namespace != "admetos", "stage namespace")
+    for key in ["clientIds", "databaseIds", "gateway", "origins", "links"]:
+        shape(target[key], fixture[key], key + " fields")
+    for key, (_, accepted) in LINKS.items():
+        entries = target["links"][key]
+        require(isinstance(entries, list) and all(e in accepted and e in apps for e in entries)
+                and unique(entries), "links." + key)
+    clients = target["clientIds"]
+    require(unique(list(clients.values())), "distinct clients")
+    for client in clients.values():
+        require(isinstance(client, str) and re.fullmatch(ID, client) and not client.lower().startswith("replace"), "client id")
+        if tier != "rehearsal":
+            require(not client.lower().startswith("rehearsal"), "replace rehearsal clients")
+    ids = list(target["databaseIds"].values())
+    require(unique(ids), "distinct database ids")
+    for ident in ids:
+        require(isinstance(ident, str) and re.fullmatch(DATABASE, ident) and UUID(ident).int != 0, "database id")
+        require(ident.startswith(SYNTHETIC) == (tier == "rehearsal"), "database tier")
+    settings = target["gateway"]
+    for name, choices in CHOICES.items():
+        require(settings[name] in choices, "gateway." + name)
+    browser = settings["browserOrigins"]
+    require(isinstance(browser, list) and len(browser) <= 128 and all(valid_host(s, tier) for s in browser)
+            and unique(browser) and len(canonical(browser)) <= 16384, "browser origins")
+    suspended = target["suspended"]
+    require(isinstance(suspended, list) and all(app in apps for app in suspended) and unique(suspended), "suspension set")
+    current = target["origins"]
+    for app, url in current.items():
+        require(valid_host(url, tier, app == "mcp"), "origins." + app)
+    # The documented shared-host layout reserves /mcp and /mcp/apps for
+    # Accounts. A new shared mount needs an ingress review. Dedicated
+    # hosts can still use any canonical mcpMount path.
+    hosts = [urlsplit(v).hostname for k, v in current.items() if k != "mcp"]
+    address = urlsplit(current["mcp"])
+    require(unique(hosts) and (address.hostname not in hosts or
+            (address.path == "/mcp/workspaces" and address.hostname == urlsplit(current["accounts"]).hostname)),
+            "origin isolation")
+    if tier == "staging":
+        live = set()
+        for name in sorted(ADAPTERS | set(apps)):
+            for value in preflight.load(SOURCE, name)["vars"].values():
+                if isinstance(value, str) and value.startswith("https://"):
+                    live.add(urlsplit(value).hostname)
+        require(not live.intersection([*hosts, address.hostname, *(urlsplit(s).hostname for s in browser)]),
+                "stage origin or browser trust")

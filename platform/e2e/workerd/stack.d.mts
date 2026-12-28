@@ -4,6 +4,7 @@ import type { setup } from "@admetos/accounts/test/helpers.js";
 export declare const apps: readonly string[];
 export declare function start(input: {
   bundles: string;
+  rehearsal?: string;
   compare?: "keys" | "public";
   sqlite: Awaited<ReturnType<typeof setup>>["sqlite"];
   issuer: { BETTER_AUTH_SECRET: string };
