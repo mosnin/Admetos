@@ -12,7 +12,7 @@ import { Button } from "../../components/ui";
 import { folderColor, type DisplaySettings } from "./display";
 import { useClient } from "../../lib/data";
 import { appName, stamp } from "../../lib/format";
-import { Author, NameEdit, NEW_FOLDER, recentFirst, zipUrl } from "./actions";
+import { Author, NameEdit, NEW_FOLDER, recentFirst } from "./actions";
 import { displayBytes, format, MiB, names, type SortKey } from "./formats";
 
 export type View = FilesView | "trash" | "home";
@@ -313,10 +313,8 @@ export function Browser(props: Props) {
     if (folder) list.push(action("Search in folder", "within"));
     if (!folder) list.push({ label: "File details and versions", onSelect: () => open(d, true) });
     if (view !== "home" && !d.restrictedParent && (d.folder || d.space)) list.push(action("Show file location", "location"));
-    list.push({
-      label: folder ? "Download as ZIP" : "Download",
-      href: folder ? zipUrl(d.id) : client.driveContentUrl(d.id, { version: d.versionId, download: true }),
-    });
+    if(folder) list.push(action("Download as ZIP","download"));
+    else list.push({label:"Download",href:client.driveContentUrl(d.id,{version:d.versionId,download:true})});
     if(!folder && !props.choose && offline && d.versionId && d.app==="drive" && !d.limited)list.push({label:offline.has(d.id)?"Manage offline copy":"Make available offline",onSelect:()=>offline.open(offline.has(d.id)?undefined:d)});
     if (!d.readOnly) list.push(action("Share", "share", { separator: true }));
     list.push(action("Copy link", "link"), action(d.starred ? "Remove from starred" : "Add to starred", d.starred ? "unstar" : "star"));
@@ -660,6 +658,7 @@ export function Browser(props: Props) {
                   items={[
                     { label: "Add to collection", onSelect: () => org.select({ action: "collect", items: chosen }) },
                     { label: "Add shortcut…", onSelect: () => batch("shortcut") },
+                    ...(chosen.length<=250?[{label:"Download options",onSelect:()=>org.commands.showDownload({ids:chosen.map(item=>item.id)})}]:[]),
                     { label: "Copy to clipboard", onSelect: () => batch("clipboard") },
                     ...(chosen.length<=100&&chosen.every(item=>item.kind!=="folder")?[{label:"Restore by time",onSelect:()=>org.commands.showRestore(chosen.map(item=>item.id))}]:[]),
                     ...(sameSpace && canWrite ? [{ label: "Cut", onSelect: () => batch("cut") }] : []),

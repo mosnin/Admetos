@@ -1,0 +1,61 @@
+.files-export {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  font-size: 14px;
+}
+.files-export-row,
+.files-export-row label,
+.files-export li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.files-export-row select {
+  background: var(--file-paper);
+  border: var(--file-hair);
+  border-radius: 9px;
+  padding: 7px 12px;
+  color: inherit;
+}
+.files-export p,
+.files-export small {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--file-muted);
+  display: block;
+}
+.files-export-summary {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--file-tint);
+}
+.files-export-summary strong {
+  font-size: 16px;
+  font-weight: 550;
+}
+.files-export :is(a, .files-link) {
+  color: var(--file-brand);
+  font-weight: 550;
+  font-size: 13px;
+}
+.files-export a {
+  padding: 8px 13px;
+  display: inline-block;
+  border-radius: 22px;
+  background: var(--file-tint);
+}
+.files-export ul {
+  overflow: auto;
+  max-height: 35dvh;
+}
+.files-export li {
+  border-bottom: var(--file-hair);
+  padding: 12px 4px;
+  overflow-wrap: anywhere;
+}
+.files-export [role="alert"] {
+  color: hsl(var(--destructive));
+}

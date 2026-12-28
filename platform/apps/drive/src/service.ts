@@ -5,6 +5,7 @@ import { DEFAULT_REQUEST_LIMITS, takeRequest, type RequestLimits } from "./reque
 import {searchable} from "./capture.js";
 import { directory, display, library, personalize, preference } from "./library.js";
 import { command } from "./commands.js";
+import { readPart } from "./archive-parts.js";
 import { browseLink, linkedContent } from "./folder-links.js";
 import { THUMBNAIL_TYPE } from "./preview.js";
 import {
@@ -89,7 +90,7 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
       return { ok: false, code: "unavailable", message: "Files is unavailable right now. Try again." };
     }
   }
-  const person = (c: DriveCaller): Principal => ({ kind: "person", orgId: c.orgId, userId: c.userId, role: c.role, personal: c.personal, scopes: [DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE] });
+  const person = (c: DriveCaller): Extract<Principal,{kind:"person"}> => ({ kind: "person", orgId: c.orgId, userId: c.userId, role: c.role, personal: c.personal, scopes: [DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE] });
   const done = () => null;
   /** A file request's endpoints: counted against its token and the address the app saw, then answered. */
   const asHolder = <T>(at: DriveRequestAt, work: () => Promise<T>): Promise<DriveResult<T>> =>
@@ -139,7 +140,7 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
     share: (c, id, input) => result(() => share(d, person(c), id, input)),
     unshare: (c, id) => result(() => unshare(d, person(c), id).then(done)),
     thumbnail: (c, id) => result(() => withGuest(d,person(c),id,async p=>({ bytes: new Uint8Array(await new Response((await readThumbnail(d,p,id)).object.body).arrayBuffer()), mediaType: THUMBNAIL_TYPE }))),
-    archive: (c, ids) => result(() => streamSelection(d, person(c), ids)),
+    archive: (c, ids) => result(() => Array.isArray(ids)?streamSelection(d, person(c), ids):readPart(d,person(c),ids)),
     content: (c, id, opts) => result(() => withGuest(d,person(c),id,p=>streamContent(d,p,id,opts))),
     contentUrl: (c, id, opts) => result(() => signedUrl(d, person(c), id, opts ?? {})),
     requestFiles: (c, folderId, input) => result(() => requestFiles(d, person(c), folderId, input)),

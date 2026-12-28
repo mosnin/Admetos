@@ -168,7 +168,7 @@ export class DriveStore extends WorkerEntrypoint<Env> {
   planBulk(c: DriveCaller, input: { op: "move" | "trash" | "restore"; files: string[]; folderId?: string | null }) {
     return this.service().planBulk(c, input);
   }
-  archive(c: DriveCaller, files: string[]) {
+  archive(c: DriveCaller, files: string[]|import("@admetos/contracts").ArchivePart) {
     return this.service().archive(c, files);
   }
   content(c: DriveCaller, id: string, opts: DriveReadOptions) {

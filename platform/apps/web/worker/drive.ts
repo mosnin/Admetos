@@ -2,7 +2,7 @@
 // the signed-in person, so no token reaches the browser and the page talks only to this origin. Upload parts
 // pass through here too: the page sends each 8 MiB part to /api, and this Worker hands it to Drive with the
 // upload's credential, which stays sealed inside an opaque handle bound to the person who started it.
-import { PickerSelection,matchesPicker,type FileReference,type GrantedFile,type DriveFile,type PickedFile,FilesCommand, FilesBrowseInput, TeamId, type DriveCaller, type DriveGrantee, type DriveResult, type DriveService, type FileRecipient, type FilesPickerAnswer, type DriveShare, type DriveSpace, type FilesView, type FilesDisplay, type FolderColor } from "@admetos/contracts";
+import { ArchivePart, PickerSelection,matchesPicker,type FileReference,type GrantedFile,type DriveFile,type PickedFile,FilesCommand, FilesBrowseInput, TeamId, type DriveCaller, type DriveGrantee, type DriveResult, type DriveService, type FileRecipient, type FilesPickerAnswer, type DriveShare, type DriveSpace, type FilesView, type FilesDisplay, type FolderColor } from "@admetos/contracts";
 import type { DriveActivityRow, DriveFolderView, DriveGranteeInput, DriveOpener, DriveUploadState, DriveUploadTicket } from "../src/client/types";
 import { open, seal, sealKey, sha256url } from "./seal";
 import { parseSearch } from "../src/lib/files-search";
@@ -197,6 +197,12 @@ export async function driveApi(
       const r = await drive.getFolder(c, seg[1]);
       const names = r.ok ? await namesFor(r.value.shares, viewer.id, people) : null;
       return answer(r, (f) => ({ shares: f.shares.map((s) => toDriveShare(s, workspace, names, viewer)) }));
+    }
+    if (seg[0] === "archive" && seg.length===3) {
+      const ref=ArchivePart.safeParse({plan:seg[1],part:Number(seg[2])});
+      if(!ref.success)return json({error:"not_found"},404);
+      const result=await drive.archive(c,ref.data);
+      return result.ok?result.value:answer(result,()=>null);
     }
     if (seg[0] === "archive" && seg.length === 1) {
       const files = url.searchParams.getAll("file");

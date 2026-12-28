@@ -15,6 +15,7 @@ import {
 } from "./drive.js";
 
 import { apps, connect, disconnect } from "./connections.js";
+import { planArchive } from "./archive-parts.js";
 import { handleRecovery } from "./recovery.js";
 import { handleChanges } from "./changes.js";
 import { handleApprovals } from "./approvals.js";
@@ -30,6 +31,7 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
   if (p.kind !== "person" || !parsed.success) throw new DriveError("invalid", "Invalid Files action");
   const request = parsed.data;
   switch (request.op) {
+    case "archivePlan":return planArchive(d,p,request.ids,request.mib);
     case "retention":
     case "versionStorage":
     case "previewRecovery":

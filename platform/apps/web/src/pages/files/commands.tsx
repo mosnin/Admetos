@@ -4,11 +4,12 @@ import type { BulkInput } from "../../client/port";
 import type { DriveItem, DrivePlace } from "../../client/types";
 import { Button, Modal } from "../../components/ui";
 import { useClient } from "../../lib/data";
-import { failed, moveFrom, MoveSheet, withRecent, zipUrl } from "./actions";
+import { failed, moveFrom, MoveSheet, withRecent } from "./actions";
 import { ClientError } from "../../client/port";
 import type { Action } from "./browser";
 import { fileLink } from "./formats";
 import { ColorDialog } from "./display";
+import { ArchiveDownload, partUrl, type DownloadRequest } from "./download-parts";
 import { RestoreHistory } from "./restore-history";
 
 type Undo = () => Promise<void>;
@@ -25,6 +26,7 @@ export function useCommands(refresh: () => void) {
     setEditing(id);
   };
   const [clip, setClip] = useState<ClipboardItems>();
+  const [downloadRequest, showDownload] = useState<DownloadRequest>();
   const [restoreFiles, showRestore] = useState<string[]>();
   const [delivery, setDelivery] = useState<Delivery>();
   const [error, setError] = useState("");
@@ -207,38 +209,48 @@ export function useCommands(refresh: () => void) {
         break;
       }
       case "download": {
-        if (items.length > 1 && items.reduce((sum, item) => sum + (item.sizeBytes ?? 0), 0) > 2 * 1024 ** 3) {
-          setError("Select up to 2 GiB per ZIP, or download large files individually.");
-          return;
-        }
-        const download = (url: string) => {
+        const download = (url: string, name: string) => {
           const a = document.createElement("a");
           a.href = url;
-          a.download = items.length === 1 ? d.name + (d.kind === "folder" ? ".zip" : "") : "Files.zip";
+          a.download = name;
           a.click();
         };
-        if (items.length === 1 && !d.limited)
-          download(d.kind === "folder" ? zipUrl(d.id) : client.driveContentUrl(d.id, { version: d.versionId, download: true }));
-        else {
-          setBusy(true);
-          setError("");
-          void client
-            .driveArchive(items.map((item) => item.id))
-            .then(download, (e: unknown) => {
-              setError(
-                e instanceof ClientError && e.code === "too_large"
-                  ? "A combined ZIP holds up to 100 items including folder contents, or 2 GiB. Download large folders individually."
-                  : "Couldn’t prepare this ZIP. Check your access and try again.",
-              );
-            })
-            .finally(() => setBusy(false));
+        if (items.length === 1 && d.kind !== "folder") {
+          download(client.driveContentUrl(d.id, { version: d.versionId, download: true }), d.name);
+          break;
         }
+        if (items.length > 250) {
+          setError("Choose up to 250 items at a time. Folders can contain up to 4,000 entries in total.");
+          break;
+        }
+        const ids = items.map((i) => i.id);
+        setBusy(true);
+        setError("");
+        void client
+          .files({ op: "archivePlan", ids, mib: 2048 })
+          .then(
+            (plan) => {
+              if (plan.parts.length === 1 && !plan.skipped && !plan.entries.some((e) => e.individual) && items.length > 1) {
+                download(partUrl(plan, 1), "Files.zip");
+                setStatus({ text: plan.files + " files · " + plan.folders + " folders. Check the ZIP manifest for any changes." });
+              } else showDownload({ ids, plan });
+            },
+            (err) =>
+              setError(
+                err instanceof ClientError && err.code === "too_large"
+                  ? "Select fewer folders. A prepared download holds up to 4,000 entries."
+                  : "Couldn’t prepare the download. Check your access and try again.",
+              ),
+          )
+          .finally(() => setBusy(false));
         break;
       }
     }
   };
   return {
     restoreFiles,
+    showDownload,
+    downloadRequest,
     showRestore,
     clip,
     setClip,
@@ -282,6 +294,7 @@ export function CommandDialogs({ commands: c }: { commands: Commands }) {
   const first = moving?.items[0];
   return (
     <>
+      {c.downloadRequest && <ArchiveDownload request={c.downloadRequest} close={() => c.showDownload(undefined)} />}
       {c.delivery && <ReviewDelivery commands={c} request={c.delivery} />}
       {c.restoreFiles && <RestoreHistory files={c.restoreFiles} close={() => c.showRestore(undefined)} refresh={c.refresh} />}
       {coloring && (

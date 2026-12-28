@@ -3748,6 +3748,12 @@ function uniquePath(taken: Set<string>, dir: string, name: string): string {
   return path;
 }
 
+export async function archiveTree(d:Drive,p:Principal,id:string,max:number) {
+  const {folder}=await folderFor(d,p,id,VIEWER);
+  if(folder.org_id!==p.orgId || folder.trashed_at!==null)throw new DriveError("not_found","Folder unavailable");
+  return treeOf(d,folder,max,"A prepared download");
+}
+
 /** Unlike a public link, a multi-selection never creates a bearer ticket.
  * Authorize every file before streaming, pin each version, and skip anything
  * that changes or becomes unavailable by the time its turn comes. */
@@ -4005,6 +4011,7 @@ async function removeSearch(d: Drive, org: string, ids: string[]) {
 export async function sweep(d: Drive): Promise<{ aborted: number; finished: number; purged: number; previews: number }> {
   const now = d.now();
   await d.db.batch([
+    d.db.prepare("DELETE FROM files_archive_part WHERE rowid IN (SELECT rowid FROM files_archive_part WHERE expires_at<=? LIMIT 500)").bind(now),
     d.db.prepare("DELETE FROM files_rewind WHERE id IN (SELECT id FROM files_rewind WHERE expires_at<=? LIMIT 200)").bind(now),
     // Byte-days continue when no one uploads. Fill only today's record
     // from live usage, never infer a peak for a day missed in the past.

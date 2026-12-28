@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { buildCompensatingCall, DRIVE_COPY_MAX_ITEMS, DRIVE_TOOLS, driveUrn } from "@admetos/contracts";
 import { applyBulkPlan, copyFile, createFolder, getFile, listFolder, planCopy, purge, purgeCheck, readContent, share, streamSelection, trash, unshare, writeFile, zipUrl, ZIP_NOTE } from "../src/drive.js";
+import { command } from "../src/commands.js";
+import type { ArchivePlan } from "@admetos/contracts";
 import { crc32, zipStream } from "../src/zip.js";
 import { ADA, AGENT, agent, BOB, CAROL, http, ORG, person, text, world } from "./harness.js";
 
@@ -342,5 +344,67 @@ describe("folder downloads (decision 21)", () => {
     const big = await writeFile(w.drive, person(ADA), { folderId: mine.id, name: "big.bin", bytes: text("x") });
     w.raw.prepare("UPDATE file SET bytes = ? WHERE id = ?").run(3 * 1024 ** 3, big.id);
     await expect(zipUrl(w.drive, person(ADA), mine.id)).rejects.toMatchObject({ code: "too_large" });
+  });
+});
+
+describe("account-bound ZIP parts", () => {
+  const caller = (userId: string) => ({ userId, role: "member" as const, orgId: ORG, personal: false });
+  it("partitions large selections without flattening, repeating or losing empty folders", async () => {
+    const w = world(), d = w.drive, p = person(ADA);
+    const folder = await createFolder(d, p, { parentId: null, name: "Summer" });
+    const empty = await createFolder(d, p, { parentId: folder.id, name: "Empty" });
+    const nested = await createFolder(d, p, { parentId: folder.id, name: "Nested" });
+    for (let i = 0; i < 80; i++) await createFolder(d, p, { parentId: folder.id, name: "Row " + i });
+    const file = await writeFile(d, p, { folderId: nested.id, name: "CON.txt", bytes: text("One") });
+    await writeFile(d, p, { folderId: nested.id, name: "con.txt", bytes: text("Two") });
+    const plan = await command(d,p,{op:"archivePlan",ids:[file.id,empty.id,nested.id,folder.id],mib:128}) as ArchivePlan;
+    expect(plan).toMatchObject({files:2,folders:83,bytes:6,skipped:0});
+    expect(plan.parts).toHaveLength(2);
+    const result = new Map<string,string>();
+    for (const part of plan.parts) {
+      const r = await w.service.archive(caller(ADA), {plan:plan.id,part:part.number});
+      if (!r.ok) throw new Error(r.code);
+      const archive = unzip(new Uint8Array(await r.value.arrayBuffer()));
+      expect(JSON.parse(archive.get("Files manifest " + part.number + ".json")!).omitted).toBe(0);
+      for (const [name,bytes] of archive) {
+        expect(result.has(name)).toBe(false);
+        result.set(name,bytes);
+      }
+    }
+    expect(result.get("Summer/Empty/")).toBe("");
+    expect(result.get("Summer/Nested/_CON.txt")).toBe("One");
+    expect(result.get("Summer/Nested/_con (2).txt")).toBe("Two");
+  });
+  it("rechecks each entry, redacts unavailable names, and enforces account and expiry", async () => {
+    const w=world(),d=w.drive,p=person(ADA);
+    const folder=await createFolder(d,p,{space:{kind:"private",userId:ADA},name:"Folder",parentId:null});
+    const f=await writeFile(d,p,{folderId:folder.id,name:"Confidential.txt",bytes:text("private")});
+    const grant=await share(d,p,folder.id,{grantee:{kind:"person",userId:BOB},role:"viewer"});
+    const plan=await command(d,person(BOB),{op:"archivePlan",ids:[folder.id],mib:512}) as ArchivePlan;
+    const ref={plan:plan.id,part:1};
+    expect(await w.service.archive(caller(ADA),ref)).toMatchObject({ok:false,code:"not_found"});
+    const started=await w.service.archive(caller(BOB),ref);
+    if(!started.ok)throw new Error(started.code);
+    await unshare(d,p,grant.shareId);
+    const result=unzip(new Uint8Array(await started.value.arrayBuffer()));
+    expect([...result.keys()]).toEqual(["Files manifest 1.json"]);
+    expect(result.get("Files manifest 1.json")).not.toContain(f.name);
+    expect(JSON.parse(result.get("Files manifest 1.json")!).omitted).toBe(2);
+    w.clock.t+=3600000;
+    expect(await w.service.archive(caller(BOB),ref)).toMatchObject({ok:false,code:"not_found"});
+  });
+  it("splits by byte budget, offers oversized files directly and never substitutes a newer version",async()=>{
+    const w=world(),d=w.drive,p=person(ADA);
+    const files=await Promise.all(["A","B","C"].map(name=>writeFile(d,p,{name:name+".txt",bytes:text(name)})));
+    for(const [i,f] of files.entries())w.raw.prepare("UPDATE file SET bytes=? WHERE id=?").run((i===2?150:75)*1024**2,f.id);
+    const plan=await command(d,p,{op:"archivePlan",ids:files.map(f=>f.id),mib:128}) as ArchivePlan;
+    expect(plan.parts).toHaveLength(2);
+    expect(plan.entries[2]?.individual?.version).toBe(files[2]!.versionId);
+    await writeFile(d,p,{replaceFileId:files[0]!.id,name:"A.txt",bytes:text("New")});
+    const result=await w.service.archive(caller(ADA),{plan:plan.id,part:1});
+    if(!result.ok)throw new Error(result.code);
+    const zip=unzip(new Uint8Array(await result.value.arrayBuffer()));
+    expect([...zip.keys()]).toEqual(["Files manifest 1.json"]);
+    expect(JSON.parse(zip.get("Files manifest 1.json")!).omitted).toBe(1);
   });
 });
