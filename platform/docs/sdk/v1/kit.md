@@ -72,6 +72,8 @@ Run `npm run test:owners` for an on-disk example. Five notes move from one write
 
 Run `npm run test:ranges` to divide a shared home. In this fixture a person and an agent in separate workspaces use the same operation key. Check the receipts on two writers and again after [returning to one writer](contraction.md). From the kit root use `python3 -IBS checks/sdk-range-suite.py` for the small placement and migration tests. See `architecture/ranges.md` and `architecture/range-checks.md` for limits, platforms and larger replays.
 
+After building Field Notes, run `node checks/sdk-assurance-guide.mjs field-notes` from the kit root. The check compiles the [review examples](assurance.md), compares two distinct role listings and confirms the stateful profile blocks a manifest-only test.
+
 From the kit root run `node checks/sdk-counter-guide.mjs field-notes` to share one workspace allowance between a person and an agent. Check the retained [capacity measurements](verification.md) with `python3 -IBS checks/sdk-counter-evidence.py`.
 
 ## Attach a file

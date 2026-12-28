@@ -212,6 +212,7 @@ npm run demo:web
 node "$guide/../../../scripts/sdk-local.mjs" "$work/offline-notes"
 node "$guide/../../../scripts/sdk-attachment-guide.mjs" "$work/offline-notes"
 node "$guide/../../../scripts/sdk-census.mjs" "$work/offline-notes" > "$work/placement.json"
+node "$guide/../../../scripts/sdk-assurance-guide.mjs" "$work/offline-notes"
 node "$guide/../../../scripts/sdk-counter-guide.mjs" "$work/offline-notes"
 node "$guide/../../../scripts/sdk-counter.mjs" "$work/offline-notes" > "$work/counter.json"
 python3 -IBS "$guide/../../../scripts/sdk-counter-evidence.py" "$work/counter.json"
