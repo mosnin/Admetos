@@ -3,6 +3,7 @@
 // Object per Accounts session), and answers /api with the app's shapes (src/client/types.ts) by calling
 // the platform with per-audience tokens. The browser holds one sealed, httpOnly cookie naming its vault.
 import { DurableObject } from "cloudflare:workers";
+import { FilePush, type FilePushEnv } from "./file-push";
 import { type Client, discover, exchangeCode, refresher, revoke, verifyIdToken, verifyLogoutToken } from "./oidc";
 import { cookie, open, randomToken, readCookie, seal, sealKey, sha256url } from "./seal";
 import { type SessionRecord, Vault, type VaultStorage } from "./vault";
@@ -14,7 +15,7 @@ import { driveApi, requestApi } from "./drive";
 import { type CollabPrincipal, collabPrincipalOf, peopleNames, toConnections, toMembers, toSetupResult, toWallet, toWorkPage, viewerOf } from "./shapes";
 import type { SetupInput, SetupState } from "../src/client/types";
 
-export interface Env {
+export interface Env extends FilePushEnv {
   ASSETS: Fetcher;
   VAULT: DurableObjectNamespace<SessionVault>;
   ISSUER: string;
@@ -71,6 +72,12 @@ export default {
         if (req.method !== "GET" && req.headers.get("origin") !== env.APP_ORIGIN) return json({ error: "forbidden" }, 403);
         return (await requestApi(req, env.DRIVE, url, env.SESSION_KEY, req.headers.get("cf-connecting-ip") ?? "")) ?? json({ error: "not_found" }, 404);
       }
+      if (p === "/api/drive/file-alerts/open" && req.method === "GET") {
+        const s = await sessionOf(req, env);
+        const t = url.searchParams.get("ticket");
+        const path = s && t && /^[A-Za-z0-9_-]{24}$/.test(t) ? await vaultFor(env, s.sid).fileAlertTarget(s.sub, t) : null;
+        return new Response(null, {status:303, headers:{location:path ?? "/files?view=inbox&activity=expired","cache-control":"no-store","referrer-policy":"no-referrer"}});
+      }
       if (p.startsWith("/api/drive/calculation/")) return await filesCalculation(req,env.ASSETS);
       if (p.startsWith("/api/")) return await api(req, env, url);
       // The page a file request's link opens: its token is in the path, so nothing it loads may carry it on.
@@ -85,7 +92,7 @@ export default {
     } catch (e) {
       // Public links and sealed transfer handles can appear in the path.
       // Keep both the URL and exceptions quoting it out of diagnostic logs.
-      if (p.startsWith("/r/") || p.startsWith("/api/requests/") || p.startsWith("/api/drive/uploads/")) console.error("web: Files request failed");
+      if (p.startsWith("/r/") || p.startsWith("/api/requests/") || p.startsWith("/api/drive/file-alerts") || p.startsWith("/api/drive/uploads/")) console.error("web: Files request failed");
       else console.error(`web: ${req.method} ${p} failed: ${e instanceof Error ? e.message : "unknown"}`);
       return p.startsWith("/api/") ? json({ error: "unavailable" }, 503) : new Response("Sign-in is unavailable. Try again in a moment.", { status: 503 });
     }
@@ -180,6 +187,19 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   const record = await vault.session();
   if (!record || record.sub !== s.sub) return json({ error: "unauthenticated" }, 401, { "set-cookie": cookie(SESSION_COOKIE, "", 0) });
   const p = url.pathname;
+  if (p === "/api/drive/file-alerts") {
+    if (req.method !== "GET" && req.method !== "POST") return json({error:"not_found"},404);
+    if (req.method === "POST" && req.headers.get("origin") !== env.APP_ORIGIN) return json({error:"forbidden"},403);
+    if (req.method === "GET" && !env.FILES_PUSH_PUBLIC_KEY) return json({available:false});
+    let body: unknown;
+    if (req.method === "POST") {
+      const raw = await readCapped(req,4096);
+      if (!raw) return json({error:"invalid"},400);
+      try { body=JSON.parse(raw) } catch { return json({error:"invalid"},400) }
+    }
+    const status = await vault.fileDevice(body);
+    return status ? json(status) : json({error:"invalid"},400);
+  }
   // Accounts' members, asked at most once per request and only by a route that needs them.
   let members: Promise<WorkspaceMembers | Response> | undefined;
   const membersNow = () => (members ??= workspaceMembers(env, vault, record.org?.id));
@@ -510,7 +530,7 @@ async function realtime(env: Env, vault: VaultStub, orgId: string | undefined): 
   return json({ url: typeof body.token === "string" ? ablyBrowserFeed().url(body.token, [channel]) : null });
 }
 
-type VaultStub = Pick<Vault, "session" | "token" | "end" | "create">;
+type VaultStub = Pick<Vault, "session" | "token" | "end" | "create"> & Pick<SessionVault,"fileDevice"|"fileAlertTarget">;
 
 function vaultFor(env: Env, sid: string): VaultStub {
   return env.VAULT.get(env.VAULT.idFromName(sid)) as unknown as VaultStub;
@@ -519,12 +539,29 @@ function vaultFor(env: Env, sid: string): VaultStub {
 /** One vault per Accounts session: strongly consistent storage, and every refresh for it runs here, in order. */
 export class SessionVault extends DurableObject<Env> {
   private vault: Vault;
+  private filePush: FilePush;
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     const storage: VaultStorage = { get: (k) => ctx.storage.get(k), put: (k, v) => ctx.storage.put(k, v), deleteAll: () => ctx.storage.deleteAll() };
     this.vault = new Vault(storage, refresher(client(env)));
+    this.filePush = new FilePush(ctx.storage, env, () => this.vault.session(), async (s) => {
+      const roster = await workspaceMembers(env, this, s.org?.id);
+      if (roster instanceof Response) return [401,403,404].includes(roster.status) ? "gone" : "retry";
+      return roster.members.find(m=>m.userId===s.sub)?.role ?? "gone";
+    });
   }
-  create(record: SessionRecord) {
+  async fileAlertTarget(sub:string,ticket:string) {
+    return (await this.vault.session())?.sub===sub ? this.filePush.target(ticket) : null;
+  }
+  fileDevice(input?:unknown) {
+    return this.filePush.device(input);
+  }
+  async alarm() {
+    // A retry is already scheduled. Never log a provider endpoint or key.
+    await this.filePush.alarm().catch(()=>undefined);
+  }
+  async create(record: SessionRecord) {
+    await this.ctx.storage.deleteAlarm();
     return this.vault.create(record);
   }
   session() {
@@ -533,7 +570,8 @@ export class SessionVault extends DurableObject<Env> {
   token(resource: string) {
     return this.vault.token(resource);
   }
-  end() {
+  async end() {
+    await this.ctx.storage.deleteAlarm();
     return this.vault.end();
   }
 }

@@ -1,6 +1,7 @@
 // Loopback integration fixture. Imported only by the e2e config. Production
 // session verification and Files routes run unchanged. The identity provider,
 // members directory, unrelated panels and other workspace products are stubs.
+import {localDevice} from "./local-device";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import web, { type Env, SESSION_COOKIE } from "../../apps/web/worker/index";
 import { driveApi } from "../../apps/web/worker/drive";
@@ -60,7 +61,7 @@ export default {
         })),
       });
     if (path === "/api/agents") return Response.json([]);
-    if (!path.startsWith("/r/") && !/^\/api\/(session|drive|requests|collab)(\/|$)/.test(path))
+    if (!path.startsWith("/r/") && path!=="/api/test-only/alerts" && !/^\/api\/(session|drive|requests|collab)(\/|$)/.test(path))
       return Response.json({ error: "pending", waitingOn: "Unrelated test surface" }, { status: 501 });
     if (path === "/api/drive/picker" || path === "/api/drive/actions" || (path.startsWith("/api/drive/") && path.endsWith("/shares") && request.method==="POST")) {
       if (person === "guest") return new Response(null, { status: 401 });
@@ -77,11 +78,13 @@ export default {
     }
     const vault = new Vault(memoryStorage(), async () => ({ error: "invalid_grant" }));
     await vault.create(record);
+    const push=request.headers.get("x-files-device")==="local"&&person!=="guest"?localDevice(env,record,vault):undefined;
+    if(path==="/api/test-only/alerts")return push?push.check():new Response(null,{status:404});
     const fixture = {
-      ...env,
+      ...env,...push?.keys,
       APP_ORIGIN: url.origin,
       SESSION_KEY: key,
-      VAULT: { idFromName: (s: string) => s, get: () => vault },
+      VAULT: { idFromName: (s: string) => s, get: () => push?.vault??vault },
     } as unknown as Env;
     const headers = new Headers(request.headers);
     headers.delete("cookie");

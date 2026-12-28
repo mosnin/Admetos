@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router";
 import { Decision, RoleChoice, type Job } from "./access-decision";
 import { CommentAlerts, useCommentAlerts } from "./activity";
 import { useEffect, useState } from "react";
@@ -522,7 +523,9 @@ export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean
   const { policy,assignments,inbox, awaiting, handoffs, personal, workspace, visit, manager, show, commands } = useOrganizer();
   const client = useClient();
   const alerts=useCommentAlerts(!shared);
-  const [page, choose] = useState<"comments" | "attention" | "reviews" | "sent" | "blocked" | "approvals" | "handoffs" | "assignments">("attention");
+  const [params]=useSearchParams();
+  const focus=params.get("activity");
+  const [page, choose] = useState<"comments" | "attention" | "reviews" | "sent" | "blocked" | "approvals" | "handoffs" | "assignments">(focus==="comments"?"comments":focus==="approvals"&&!personal?"approvals":"attention");
   const [thread, follow] = useState("");
   const [invite, explore] = useState<FilesInvite>();
   const [busy, wait] = useState(false),
@@ -559,6 +562,7 @@ export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean
             </div>
             <div className="flex flex-wrap items-center gap-2"><DigestOptions/>{manager && <Button onClick={() => show("policy")}>Sharing policy</Button>}</div>
           </div>
+          {focus==="expired"&&<p className="files-notice" role="status">That notification expired or belongs to another sign-in. You’re viewing your current inbox.</p>}
           <div className="files-inbox-tabs">
             <button aria-pressed={page === "attention"} onClick={() => choose("attention")}>
               Needs attention

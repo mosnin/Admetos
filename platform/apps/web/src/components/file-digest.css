@@ -101,3 +101,20 @@
 .file-digest [role="alert"] {
   color: hsl(var(--destructive));
 }
+.files-device-alerts {
+  border: 1px solid hsl(var(--border));
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+.files-device-alerts summary {
+  cursor: pointer;
+  font-weight: 530;
+}
+.files-device-alerts > div {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+.files-device-alerts fieldset {
+  padding-top: 10px;
+}

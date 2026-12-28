@@ -1,3 +1,4 @@
+import { DeviceAlerts } from "./device-alerts";
 import { useState } from "react";
 import type { DigestSettings, FileDigest } from "@admetos/contracts";
 import { Button, Modal, inputCls } from "../../components/ui";
@@ -91,6 +92,7 @@ function Edit({ initial, close }: { initial: FileDigest; close: () => void }) {
       }
     >
       <div className="file-digest-options">
+        <DeviceAlerts />
         <label>
           <input type="checkbox" checked={enabled} onChange={(e) => enable(e.target.checked)} />
           Group updates into a Files digest

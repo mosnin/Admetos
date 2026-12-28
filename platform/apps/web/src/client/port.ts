@@ -44,6 +44,14 @@ import type {
 } from "./types";
 
 export type FilesActor = { workspace: string; person: string };
+export type FilePushTopics = { mentions:boolean; requests:boolean; deadlines:boolean; zone:string; quiet:boolean };
+export type FilePushDevice = {
+  available:boolean; publicKey?:string; settings?:FilePushTopics; until?:number;
+};
+export type FilePushAction = {actor:FilesActor} & (
+  | {action:"disable"}
+  | {action:"enable";settings:FilePushTopics; subscription:{endpoint:string;expirationTime:number|null;keys:{auth:string;p256dh:string}}}
+);
 export type FilesView = "recent" | "starred" | "shared" | "apps" | "storage" | "search" | "collection";
 export type PreferenceAction = FilePreferenceAction;
 export type BulkInput = { op: "trash" | "restore" | "move"; files: string[]; folder?: string | null };
@@ -106,6 +114,7 @@ export interface AdmetosClient {
   drivePlanBulk(input: BulkInput): Promise<{ plan: string; digest: string; count: number; unchanged: number; refused: number }>;
   driveContentUrl(id: string, options?: ContentOptions): string;
   /** A bounded buffer for document readers. Media uses a streaming URL instead. */
+  filePush(action?:FilePushAction):Promise<FilePushDevice>;
   driveScan(actor:FilesActor,bytes:Blob,signal:AbortSignal):Promise<Blob>;
   driveRead(id: string, options: ReadOptions): Promise<ArrayBuffer>;
   /** Files whose name or text matches, across every space the viewer can read. */
@@ -227,6 +236,7 @@ export const SURFACES: Record<Surface, { status: "live" | "pending"; source: str
   drivePreference: { status: "live", source: "DriveStore.preference" },
   drivePlanBulk: { status: "live", source: "DriveStore.planBulk" },
   driveContentUrl: { status: "live", source: "DriveStore.content" },
+  filePush:{status:"live",source:"Optional Web Push subscription in the signed-in session vault"},
   driveScan: { status:"live",source:"DriveStore.searchablePdf, optional private recognition" },
   driveRead: { status: "live", source: "DriveStore.content" },
   driveSearch: { status: "live", source: "Drive service binding, DriveStore.search (ADR 0053)" },

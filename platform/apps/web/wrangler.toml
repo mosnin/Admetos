@@ -46,3 +46,7 @@ entrypoint = "CollabService"
 # Secrets (set with `wrangler secret put`, never committed):
 #   CLIENT_SECRET  the confidential client's secret, from registering the app in Accounts
 #   SESSION_KEY    32 random bytes, base64: seals the session and sign-in cookies
+
+# Optional device alerts for Files, all set with wrangler secret put.
+#   FILES_PUSH_PUBLIC_KEY / FILES_PUSH_PRIVATE_KEY   VAPID key pair (base64url)
+#   FILES_PUSH_SUBJECT   monitored mailto: contact for browser push services

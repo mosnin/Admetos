@@ -20,6 +20,7 @@
     "@admetos/contracts": "workspace:*",
     "@admetos/sdk": "workspace:*",
     "@admetos/site-kit": "workspace:*",
+    "@block65/webcrypto-web-push": "2.0.0",
     "@codemirror/collab": "6.1.1",
     "@codemirror/commands": "6.11.2",
     "@codemirror/lang-markdown": "6.5.3",

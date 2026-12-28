@@ -63,6 +63,7 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     files: input=>post(input.op==="liveSync"?"/api/drive/live":input.op==="saveDraft"?"/api/drive/drafts":input.op==="updateTrack"?"/api/drive/captions":"/api/drive/actions",input),
     drive: (at = {}) => get(`/api/drive${q({ folder: at.folder, collection:at.collection,highlights:at.highlights,browse: at.browse ? JSON.stringify(at.browse) : undefined, space: at.space && at.space !== "workspace" ? at.space : undefined, trash: at.trash ? "1" : undefined, view: at.view, q: at.query, cursor: at.cursor })}`),
     driveContentUrl,
+    filePush:input=>input?post("/api/drive/file-alerts",input):get("/api/drive/file-alerts"),
     driveScan:async(actor,bytes,signal)=>{
       const response=await fetcher("/api/drive/scans",{method:"POST",credentials:"same-origin",redirect:"manual",headers:{"content-type":"application/pdf","x-files-person":actor.person,"x-files-workspace":actor.workspace},body:bytes,signal});
       if(!response.ok)throw new ClientError(STATUS[response.status]??"unavailable");
