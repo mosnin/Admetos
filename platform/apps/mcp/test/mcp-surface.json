@@ -68,6 +68,9 @@
     "experimental": {
       "com.admetos/catalog": {
         "catalogVersion": 1
+      },
+      "com.admetos/qualified-call": {
+        "callVersion": 1
       }
     },
     "tools": {
@@ -89,6 +92,9 @@
       "experimental": {
         "com.admetos/catalog": {
           "catalogVersion": 1
+        },
+        "com.admetos/qualified-call": {
+          "callVersion": 1
         }
       },
       "tools": {

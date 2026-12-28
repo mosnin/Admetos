@@ -207,6 +207,30 @@ def meter_vectors(data, validators):
     print("Verified 17 application meter bindings and decision pairs.")
 
 
+def qualified_vectors(cases):
+    """Recover the exact ordinary tool request and check the rollout barrier without importing the SDK."""
+    selected = [r for r in cases if r["schema"] == "qualified-call.v1.schema.json"]
+    require(len(selected) == 25 and len({r["name"] for r in selected}) == 25, "qualified fixtures")
+    accepted = {r["name"]: r["value"] for r in selected if r["runtime"]}
+    require(len(accepted) == 5, "qualified targets")
+    for name, value in accepted.items():
+        target = value["name"]
+        require("/" in target.partition("_")[0], "must not address a previous app")
+        version, product = target.split("/", 1)
+        app, local = product.split("_", 1)
+        require(version == "v1" and 2 <= len(app) <= 40 and app != "admetos" and 1 <= len(local) <= 128, name)
+        packet = value["arguments"]
+        require(isinstance(packet["input"], dict) and set(packet) - {"input"}, name)
+        require(set(packet) <= {"input", "idempotencyKey", "untrusted"}, name)
+        if app == "warehouse":
+            require(local == "shipments.inspect" and packet["input"] == {"shipment": "example", "checks": ["Ångström", "雪"]}, name)
+    first = accepted["qualified key"]["arguments"]
+    second = accepted["qualified source"]["arguments"]
+    merged = accepted["qualified claim and both controls"]
+    require(first["idempotencyKey"] == "lookup-17" and second["untrusted"]["tool"] == "mail.read", "qualified options")
+    require(merged["arguments"] == {**first, **second} and merged["mandate"] == "mnd_" + "a" * 26, "combined controls")
+
+
 def verify(path=FIXTURES, schemas=ROOT / "schemas"):
     data = json.loads(path.read_text(encoding="utf-8"))
     require(data["fixtureVersion"] == 1, "fixture version")
@@ -231,6 +255,7 @@ def verify(path=FIXTURES, schemas=ROOT / "schemas"):
     require(len(runtime) == 111, "missing semantic controls")
     meter_vectors(data, validators)
     transfer_vectors(data["contracts"])
+    qualified_vectors(data["contracts"])
     for row in data["contracts"]:
         if not row["schema"].startswith("webhook-") or not row["structural"]:
             continue

@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
-  ETAG_META, IDEMPOTENCY_META, INDETERMINATE_META, JOURNAL_META, MANDATE_META, MCP_TOOL_ERROR_META, PENDING_APPROVAL_META,
+  ETAG_META, IDEMPOTENCY_META, INDETERMINATE_META, JOURNAL_META, MANDATE_META, MCP_TOOL_ERROR_META, MCP_QUALIFIED_META, PENDING_APPROVAL_META,
   UNTRUSTED_INPUT_META, UNTRUSTED_OUTPUT_META, argumentsHash,
 } from "@admetos/contracts";
 import { connectGateway, type GatewayOptions, type RequestMetric } from "@admetos/sdk/gateway";
@@ -19,6 +19,7 @@ const reply = (msg: Args, result: unknown) => Response.json({ jsonrpc: "2.0", id
 async function open(
   respond: (msg: Args, req: Request) => Response | Promise<Response>,
   opts: Partial<GatewayOptions> = {},
+  experimental: Record<string, unknown> = {},
 ) {
   const seen: Request[] = [];
   const gateway = await connectGateway({
@@ -27,7 +28,7 @@ async function open(
       const req = new Request(url, init);
       seen.push(req);
       const msg = req.body ? await req.json() as Args : { method: "GET", id: 0, params: {} };
-      if (msg.method === "initialize") return reply(msg, { protocolVersion: "2025-06-18", capabilities: { tools: {} } });
+      if (msg.method === "initialize") return reply(msg, { protocolVersion: "2025-06-18", capabilities: { tools: {}, experimental } });
       if (msg.method === "notifications/initialized") return new Response(null, { status: 202 });
       return respond(msg, req);
     },
@@ -145,6 +146,83 @@ describe("typed gateway", () => {
     expect(seen.every((req) => new URL(req.url).host === "gateway.example")).toBe(true);
     pending.argumentsHash = await argumentsHash({});
     expect((await gateway.call(app, "remove", change, { idempotencyKey: "two" })).kind).toBe("indeterminate");
+  });
+
+  it("checks the exact qualified call, including an uncertain result and a response for the wrong target", async () => {
+    const name = "demo_notes.remove";
+    const hash = await argumentsHash(change);
+    const reason = "floor.irreversible_two_agents";
+    const wrapper = { name, arguments: change };
+    const pending = {
+      status: "pending_approval", tool: name, argumentsHash: hash, traceId,
+      reasons: [{ code: reason }], receipt: { id: "r", at: expiresAt }, approval: { id, expiresAt, url: "https://example.test/" },
+      obligations: [{ type: "approval", reason, count: 2, approvers: ["agent", "person"], distinctRoles: true,
+        excludeRequester: true, argumentsHash: hash }],
+    };
+    const uncertain = { status: "indeterminate", effect: "destructive", argumentsHash: hash, tool: name, traceId };
+    const cases = [
+      pending, { ...pending, tool: "demo_other" },
+      { ...pending, tool: "admetos_call", argumentsHash: await argumentsHash(wrapper) },
+      { ...pending, argumentsHash: await argumentsHash({}) },
+      { ...pending, obligations: [{ ...pending.obligations[0], argumentsHash: await argumentsHash({}) }] },
+      uncertain, { ...uncertain, tool: "demo_other" }, { ...uncertain, argumentsHash: await argumentsHash({}) },
+    ];
+    const requests: unknown[] = [];
+    const { gateway } = await open(msg => {
+      requests.push(msg.params);
+      const detail = cases.shift()!;
+      const marker = detail.status === "pending_approval" ? PENDING_APPROVAL_META : INDETERMINATE_META;
+      return reply(msg, { content, isError: true, _meta: { [marker]: true, [MCP_TOOL_ERROR_META]: detail } });
+    });
+    const first = { ...wrapper, arguments: { ...change } };
+    const submitted = gateway.invoke("admetos_call", first);
+    first.arguments.title = "Different";
+    first.name = "demo_another";
+    expect(await submitted).toMatchObject({ kind: "pending_approval", pending });
+    const issue = () => gateway.invoke("admetos_call", wrapper);
+    const invalid = { kind: "indeterminate", reason: "invalid_response" };
+    for (let i = 0; i < 4; i++) expect(await issue()).toMatchObject(invalid);
+    expect(await issue()).toMatchObject({ kind: "indeterminate", reason: "gateway", call: uncertain });
+    for (let i = 0; i < 2; i++) expect(await issue()).toMatchObject(invalid);
+    expect(requests).toEqual(Array(8).fill({ name: "admetos_call", arguments: wrapper }));
+  });
+
+  it("keeps explicit qualified invocation separate from core commands, metadata conflicts and unsupported versions", async () => {
+    const name = "demo_long.name";
+    for (const offered of [undefined, null, 1, { callVersion: 2 }, { callVersion: "1" }]) {
+      const { gateway, seen } = await open(msg => reply(msg, body), {}, { [MCP_QUALIFIED_META]: offered });
+      for (const args of [
+        {}, { name: "admetos_approval", arguments: { id } }, { name: "admetos_call" }, { name: "admetos_undo" },
+        { name: "v1/" + name }, { name: "NONE_a" }, { name: "demo_" }, { name, arguments: null },
+        { name, arguments: [] }, { name, params: {} }, { name, mandate: "invalid" },
+      ]) await expect(gateway.invoke("admetos_call", args)).rejects.toMatchObject({ code: "invalid_argument", sent: false });
+      await expect(gateway.invoke("admetos_call", { name, mandate }, { mandate: "mnd_" + "d".repeat(26) }))
+        .rejects.toMatchObject({ code: "invalid_argument", sent: false });
+      for (const options of [{ idempotencyKey: "key" }, { untrusted: label }]) {
+        await expect(gateway.invoke("admetos_call", { name }, options)).rejects.toMatchObject({ code: "unavailable", sent: false });
+      }
+      expect(seen).toHaveLength(2);
+      expect(await gateway.invoke("admetos_call", { name }, { mandate })).toMatchObject({ kind: "result" });
+      expect(seen).toHaveLength(3);
+    }
+  });
+
+  it("sends the mandate in an older gateway's supported field and never retries a protected submission", async () => {
+    const name = "demo_long.name";
+    const requests: unknown[] = [];
+    const { gateway } = await open(msg => {
+      requests.push(msg.params);
+      if (requests.length > 1) throw new TypeError("no reply");
+      return reply(msg, body);
+    }, {}, { [MCP_QUALIFIED_META]: { callVersion: 1 } });
+    expect(await gateway.invoke("admetos_call", { name }, { mandate })).toMatchObject({ kind: "result" });
+    expect(await gateway.invoke("admetos_call", { name, arguments: change }, { mandate, untrusted: label, idempotencyKey: "k" }))
+      .toMatchObject({ kind: "indeterminate" });
+    expect(requests).toEqual([
+      { name: "admetos_call", arguments: { name, mandate } },
+      { name: "admetos_call", arguments: { name: "v1/" + name, mandate,
+        arguments: { input: change, untrusted: label, idempotencyKey: "k" } } },
+    ]);
   });
 
   it("reads either wire format without relying on human text, carrying the label in both", async () => {

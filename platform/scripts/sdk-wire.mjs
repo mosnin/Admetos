@@ -386,6 +386,32 @@ add("catalog-selection.v1", contracts.CatalogSelection, "platform core prefix", 
 add("catalog-observation.v1", contracts.CatalogObservation, "same page of two descriptions", observation);
 add("catalog-observation.v1", contracts.CatalogObservation, "missing page digest", selection, false);
 add("catalog-observation.v1", contracts.CatalogObservation, "unknown observation version", { ...observation, catalogVersion: 2 }, false);
+
+{
+  const idempotencyKey = "lookup-17";
+  const input = { shipment: "example", checks: ["Ångström", "雪"] };
+  const untrusted = { since: time, app: "demo", tool: "mail.read" };
+  const name = "v1/warehouse_shipments.inspect";
+  const item = { name, arguments: { input, idempotencyKey } };
+  const example = (title, body, ok) => add("qualified-call.v1", contracts.QualifiedCallV1, title, body, ok);
+  example("qualified key", item, true);
+  example("qualified source", { name, arguments: { input, untrusted } }, true);
+  example("qualified claim and both controls", { name, arguments: { input, untrusted, idempotencyKey }, mandate: "mnd_" + "a".repeat(26) }, true);
+  example("qualified longest name", { ...item, name: "v1/" + "a".repeat(40) + "_" + "a".repeat(128) }, true);
+  example("qualified shortest name", { ...item, name: "v1/ab_x" }, true);
+  for (const [title, target] of Object.entries({
+    plain: name.slice(3), unknown: "v2/warehouse_shipments.inspect", empty: "v1/ab_", platform: "v1/admetos_approval",
+    nested: "v1/" + name, path: "v1/ab_tool/op", trailing: "v1/a-_x", short: "v1/a_x",
+    long: "v1/" + "a".repeat(41) + "_x", overflow: "v1/ab_" + "a".repeat(129),
+  })) example("qualified target " + title, { ...item, name: target }, false);
+  for (const [title, args] of Object.entries({
+    absent: { input }, incomplete: { idempotencyKey }, list: { input: [], idempotencyKey }, null: { input: null, idempotencyKey },
+    key: { input, idempotencyKey: "not a key" }, extra: { input, idempotencyKey, other: 1 },
+    incompleteLabel: { input, untrusted: { app: "demo" } }, extraLabel: { input, untrusted: { ...untrusted, other: true } },
+  })) example("qualified arguments " + title, { name, arguments: args }, false);
+  example("qualified unknown field", { ...item, args: {} }, false);
+  example("qualified malformed mandate", { ...item, mandate: "not a mandate" }, false);
+}
 const inventory = {
   archiveVersion: 1, appId, orgId, snapshotId: "dec-27",
   kinds: [

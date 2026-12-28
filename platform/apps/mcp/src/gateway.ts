@@ -3,6 +3,9 @@ import {
   CLIENT_TOOL_NAME,
   CatalogSelection,
   MCP_CATALOG_META,
+  MCP_QUALIFIED_META,
+  QUALIFIED_CALL_PREFIX,
+  QualifiedCallV1,
   MCP_TOOL_ERROR_META,
   toolErrorDetails,
   MCP_CORS_EXPOSED_HEADERS,
@@ -919,6 +922,12 @@ export function createGateway(deps: GatewayDeps) {
   /** `o` with `_meta[UNTRUSTED_OUTPUT_META]` set to `label`, or removed; an `_meta` left empty is dropped. */
   function withLabel(o: Record<string, unknown>, label: TaintLabel | undefined): Record<string, unknown> {
     const meta = o._meta && typeof o._meta === "object" && !Array.isArray(o._meta) ? { ...(o._meta as Record<string, unknown>) } : {};
+    // Only the gateway issues a hold, records uncertainty or observes a catalog.
+    // Keep product data, including its own error details, separate from these signals.
+    delete meta[PENDING_APPROVAL_META];
+    delete meta[INDETERMINATE_META];
+    delete meta[MCP_CATALOG_META];
+    delete meta[MCP_QUALIFIED_META];
     delete meta[UNTRUSTED_OUTPUT_META];
     if (label) meta[UNTRUSTED_OUTPUT_META] = label;
     const rest = { ...o };
@@ -1655,14 +1664,44 @@ export function createGateway(deps: GatewayDeps) {
     return result;
   }
 
-  async function call(caller: Caller, token: string, args: Record<string, unknown>): Promise<ToolResult> {
-    const name = typeof args.name === "string" ? args.name : "";
-    const inner = args.arguments && typeof args.arguments === "object" && !Array.isArray(args.arguments) ? (args.arguments as Record<string, unknown>) : {};
+  async function call(caller: Caller, token: string, args: Record<string, unknown>, rawMeta: unknown, modern: boolean): Promise<ToolResult> {
+    // Only the three existing policy inputs may cross this boundary. Never
+    // forward client session metadata or treat malformed arguments as {}.
+    const invalid = () => fail("Invalid qualified call. Nothing was run.");
+    if (typeof args.name !== "string" || Object.keys(args).some(k => !["name", "arguments", "mandate"].includes(k))) return invalid();
+    if (args.arguments !== undefined && (!args.arguments || typeof args.arguments !== "object" || Array.isArray(args.arguments))) return invalid();
+    if (rawMeta !== undefined && (!rawMeta || typeof rawMeta !== "object" || Array.isArray(rawMeta))) return invalid();
+    const meta: Record<string, unknown> = {};
+    for (const key of [MANDATE_META, IDEMPOTENCY_META, UNTRUSTED_INPUT_META]) {
+      if (rawMeta && Object.hasOwn(rawMeta, key)) meta[key] = (rawMeta as Record<string, unknown>)[key];
+    }
+    let name = args.name;
+    let inner = (args.arguments ?? {}) as Record<string, unknown>;
+    if (name.startsWith(QUALIFIED_CALL_PREFIX)) {
+      const parsed = QualifiedCallV1.safeParse(args);
+      if (!parsed.success || Object.keys(meta).length) return invalid();
+      name = parsed.data.name.slice(QUALIFIED_CALL_PREFIX.length);
+      const { input, idempotencyKey, untrusted } = parsed.data.arguments;
+      inner = input;
+      if (idempotencyKey !== undefined) meta[IDEMPOTENCY_META] = idempotencyKey;
+      if (untrusted !== undefined) meta[UNTRUSTED_INPUT_META] = untrusted;
+    }
+    if (args.mandate !== undefined) {
+      if (meta[MANDATE_META] !== undefined && meta[MANDATE_META] !== args.mandate) return invalid();
+      meta[MANDATE_META] = args.mandate;
+    }
     if (name === "admetos_call") return fail("admetos_call cannot call itself.");
-    if (CORE_NAMES.has(name)) return core(caller, token, name, inner);
-    const { result, error } = await callTool(caller, token, { name, arguments: inner, ...(args.mandate !== undefined ? { _meta: { [MANDATE_META]: args.mandate } } : {}) });
+    if (CORE_NAMES.has(name)) return Object.keys(meta).length ? invalid() : core(caller, token, name, inner);
+    const { result, error } = await callTool(caller, token, { name, arguments: inner, _meta: meta }, modern);
     // Through the meta tool an app's refusal is a tool result, which a model reads and can recover from.
-    if (error) return fail(error.code === -32602 && error.message.startsWith("Unknown tool") ? `No tool is named ${name}. Find one with admetos_search.` : error.message);
+    if (error) {
+      const source = labelIn(error.data);
+      const refusal = fail(error.code === -32602 && error.message.startsWith("Unknown tool")
+        ? `No tool is named ${name}. Find one with admetos_search.` : error.message);
+      // As on a resumed call, carry only the gateway's source label from
+      // the RPC error. App-provided error data does not become tool metadata.
+      return source ? { ...refusal, _meta: { [UNTRUSTED_OUTPUT_META]: source } } : refusal;
+    }
     return result as ToolResult;
   }
 
@@ -1807,14 +1846,14 @@ export function createGateway(deps: GatewayDeps) {
     return withLabel(result as unknown as Record<string, unknown>, label) as unknown as ToolResult;
   }
 
-  function core(caller: Caller, token: string, name: string, args: Record<string, unknown>): Promise<ToolResult> {
+  function core(caller: Caller, token: string, name: string, args: Record<string, unknown>, meta?: unknown, modern = false): Promise<ToolResult> {
     switch (name) {
       case "admetos_search":
         return search(caller, token, args);
       case "admetos_describe":
         return describe(caller, token, args);
       case "admetos_call":
-        return call(caller, token, args);
+        return call(caller, token, args, meta, modern);
       case "admetos_object":
         return graphRead(caller, name, object(caller, token, args));
       case "admetos_brief":
@@ -1849,7 +1888,7 @@ export function createGateway(deps: GatewayDeps) {
       }
     };
     if (method === "server/discover") return reply({ result: {
-      capabilities: { tools: {}, extensions: { [MCP_CATALOG_META]: { catalogVersion: 1 } } },
+      capabilities: { tools: {}, extensions: { [MCP_CATALOG_META]: { catalogVersion: 1 }, [MCP_QUALIFIED_META]: { callVersion: 1 } } },
       instructions: INSTRUCTIONS,
     } });
     const params = msg.params && typeof msg.params === "object" ? (msg.params as Record<string, unknown>) : {};
@@ -1858,7 +1897,7 @@ export function createGateway(deps: GatewayDeps) {
         const asked = params.protocolVersion;
         const protocolVersion = (PROTOCOL_VERSIONS as readonly unknown[]).includes(asked) ? asked : PROTOCOL_VERSIONS[0];
         return reply({ result: { protocolVersion, capabilities: {
-          tools: { listChanged: false }, experimental: { [MCP_CATALOG_META]: { catalogVersion: 1 } },
+          tools: { listChanged: false }, experimental: { [MCP_CATALOG_META]: { catalogVersion: 1 }, [MCP_QUALIFIED_META]: { callVersion: 1 } },
         }, serverInfo: SERVER_INFO, instructions: INSTRUCTIONS } });
       }
       case "ping":
@@ -1885,7 +1924,7 @@ export function createGateway(deps: GatewayDeps) {
             }
             return reply({ result: await describe(caller, token, args, candidate.data) });
           }
-          return reply({ result: await core(caller, token, name, args) });
+          return reply({ result: await core(caller, token, name, args, params._meta, !!method) });
         }
         return reply(await callTool(caller, token, params, !!method));
       }
