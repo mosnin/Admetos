@@ -2128,6 +2128,7 @@
         "refinement.d.ts": "3c230c7fdc8ebfcccb45992fb54677f5b01bd94c0c174d6e29d8d2bf9a4434eb",
         "request-base.d.ts": "7ac8e48a0d57458a44c38da5cd87eca6f71e40ee62f5e32e692133ad408b6f1c",
         "resident-view.d.ts": "fa61d0864a329b7722d7931b188228307d6fad50e3b974ae8c618101068e765e",
+        "response-source.d.ts": "d9d697d8222963bf38ce7a90039e6dadbb8d1850c449d89100382621f1452572",
         "retirement.d.ts": "d23ecda4fbb0923f940cfaab4dad817d764d6b9c88be9dcb4edac2f2c3fb9c8a",
         "safety.d.ts": "2c97d9d4f1b5ab2d7167a1cb88731f6baa9011d21a829523be073dbfd67176b2",
         "service-observation.d.ts": "d5c6a5548b3b10c28ef8a700d49bb6bf7380212e730db8b20b3e19b51fd2fc8d",
@@ -2281,12 +2282,14 @@
           "ContractReview",
           "Inclusion",
           "MAX_CONTRACT_BYTES",
+          "ManifestRouteReview",
           "captureAppContract",
           "compareAppContracts",
           "formatAppContract",
           "readAppContract",
           "reviewCatalog",
-          "reviewCatalogViews"
+          "reviewCatalogViews",
+          "reviewManifestRoutes"
         ],
         "@admetos/conformance/stdio": [
           "LocalAgentHost",
@@ -2300,8 +2303,8 @@
         "admetos-create": "./dist/create.js"
       },
       "declarations": {
-        "adoption.d.ts": "23344d09e0e6e97c57c12bef94e11c24f91638690bf5338382b65b22dc5aad31",
-        "assurance.d.ts": "7cfbe79fea2839ccc07c7ecbf5c0bf8a75affb8608d59f3113082c041a5551cb",
+        "adoption.d.ts": "2956bba1af2b59b688c0d4493f816e15ceb5f9c1bf20e40ca97b0770c43d8d21",
+        "assurance.d.ts": "38565e3265b7056eaf2e2d0b42f9e9b4bbe992170dc93a00008c97a611de9450",
         "bus.d.ts": "30e64540d209f7d0ab4723a85fc83443ecacc4bae65d8674025764d5612a7a7b",
         "check.d.ts": "2e03e74be882c5fca13d0ada9151f32828be098372cc0cbb9f61ed439674f6df",
         "cli.d.ts": "43e818adf60173644896298637f47b01d5819b17eda46eaa32d0c7d64724d012",
@@ -2318,8 +2321,9 @@
         "policy.d.ts": "63e8a8b3e68eb4eb092c621f834556abf520e3458379d6533c742ab70fb30600",
         "project.d.ts": "6f8516abdde9e2446cccf92f088da495effdce3c533ecb58c22668ca35f774dd",
         "ratelimit.d.ts": "83e83d1ffbc0b209d05ae8718531773f241016b4646249945db07a92fae27797",
-        "review.d.ts": "ffb86245cb8e3c879eb87aaf8e007bf9a1514b95be155986806f596dda843627",
-        "run.d.ts": "644dd9a5ec8b4f187f26a205ce139a1c625029bfa1de31f9a0b11018206e64b3",
+        "review.d.ts": "318281be68751de4dd9d4625469c868204ee5763d048d945fc205f1f27b20e4d",
+        "routes.d.ts": "8e5ff11270e5ae5e55f88acb1abc7b6d7a951d960d3527dcced1764efddb5781",
+        "run.d.ts": "6f6725a0eb969e79337867432acc69b8414c796487297bb41618157c11ffa0b8",
         "shape-inclusion.d.ts": "4d9075d5ff91fef65fc5621a4404b249df0eb7a39dd834982651244f4d6fd668",
         "stdio.d.ts": "77a4f62438cc796b8f148565e4e55935696a070f5dd2037ab808483ba86f7786",
         "web.d.ts": "8d97d7bfad2c706cf890502e2ec0ed3a8308edd1c05d66f5fce151f4bfd80e9a"
