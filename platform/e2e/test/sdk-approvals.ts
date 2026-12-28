@@ -2,6 +2,7 @@ import { expect } from "vitest";
 import { ISSUER } from "@admetos/accounts/test/helpers.js";
 import type { Installation } from "@admetos/accounts/src/installations.js";
 import { MCP_AUDIENCE } from "@admetos/contracts";
+import { setAgentStatus } from "@admetos/accounts/src/agents.js";
 import { memoryPolicy } from "@admetos/mcp/src/policy.js";
 import { defineApp, serveApp } from "@admetos/sdk/app";
 import { connectGateway } from "@admetos/sdk/gateway";
@@ -123,6 +124,19 @@ export async function approvalExample(w: DemoWorld, { modern, orgId, agentId, in
   expect(w.waitpoints.calls.get(local)?.status).toBe("failed");
   expect([posts, saves, sensitive]).toEqual([4, 2, 0]);
   expect(await client.call(notes, "get", { urn })).toMatchObject({ kind: "result", value: { version: 2, value: second.value } });
+  const renewed = await connectGateway({
+    mcp, token: (await w.governMints("acme", MCP_AUDIENCE)).access_token, fetch, slug: "acme",
+  });
+  expect(await renewed.approval(held)).toMatchObject({ kind: "approval", state: { status: "executed" } });
+  await setAgentStatus((await w.env.auth.$context).adapter, agentId, "revoked");
+  for (const gateway of [client, renewed]) {
+    await expect(gateway.approval(held)).rejects.toMatchObject({ code: "unauthenticated" });
+    if (!gateway.recordHold) throw new Error("missing record observation");
+    await expect(gateway.recordHold(held)).rejects.toMatchObject({ code: "unauthenticated" });
+    expect(await gateway.resume(held)).toMatchObject({ kind: "refused", code: 401 });
+    expect(await gateway.call(notes, "get", { urn })).toMatchObject({ kind: "refused", code: 401 });
+  }
+  expect([posts, saves, sensitive]).toEqual([6, 2, 0]);
   const persisted = JSON.stringify(host.store.snapshotForTests());
   for (const privateData of [token, "https://", first.value.text, second.value.text]) expect(persisted.includes(privateData)).toBe(false);
 }

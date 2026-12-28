@@ -9,7 +9,7 @@ import { httpAccounts } from "@admetos/mcp/src/accounts.js";
 import { createGateway, gatewayTokenVerifier } from "@admetos/mcp/src/gateway.js";
 import { memoryPolicy } from "@admetos/mcp/src/policy.js";
 import { activeInstallation } from "@admetos/accounts/src/installations.js";
-import { currentMembershipVersion } from "@admetos/accounts/src/security.js";
+import { bumpMembershipVersion, currentMembershipVersion } from "@admetos/accounts/src/security.js";
 import { memoryStore } from "@admetos/sdk/storage";
 import { connectGateway } from "@admetos/sdk/gateway";
 import { saveNote } from "../../packages/conformance/templates/notes/src/client.js";
@@ -236,8 +236,10 @@ describe("any AI connects once: the client matrix against the gateway", () => {
       });
       const reads: string[] = [];
       const refusals: number[] = [];
+      let productRequests = 0;
       let current = "";
       applications.set(notes.manifest.mcp.url, async request => {
+        productRequests++;
         const rpc = await request.clone().json() as { method: string; params?: { name?: string } };
         const reply = await app.fetch(request);
         if (!reply.ok) refusals.push(reply.status);
@@ -261,7 +263,7 @@ describe("any AI connects once: the client matrix against the gateway", () => {
       });
       seeding = false;
       const pasted = async () => `Bearer ${await mintKey(owner.browser, "acme")}`;
-      const { ep } = endpoint(local, owner.browser, MCP_ORIGIN + "/acme/all", pasted);
+      const { ep, tokens } = endpoint(local, owner.browser, MCP_ORIGIN + "/acme/all", pasted);
       const { review, delivery } = await exerciseNotes({
         ...ep, call: { name: appId + "_get", arguments: { urn } },
         async token(profile) {
@@ -280,6 +282,11 @@ describe("any AI connects once: the client matrix against the gateway", () => {
         kind: "result", value: { version: 1, value: { text: content } },
       });
       expect(refusals).toEqual([]);
+      const reader = await connectGateway({
+        slug: "acme", token: tokens[0]!.accessToken, mcp: mcp20260728,
+        fetch: async (input, init) => writerNetwork(new Request(input, init)),
+      });
+      expect(await reader.call(notes, "get", { urn })).toMatchObject({ kind: "result", value: { version: 1 } });
       store.transaction(tx => registry.install(tx, {
         orgId, accountsId: grant!.id, accountsGeneration: grant!.generation,
         scopes: grant!.scopes.filter(scope => scope !== "context:read"), expectedRevision: 1,
@@ -289,6 +296,15 @@ describe("any AI connects once: the client matrix against the gateway", () => {
       expect(refusal.kind).toBe("tool_error");
       expect(JSON.stringify(refusal)).not.toContain(content);
       expect(refusals).toEqual([403]);
+
+      // A role or team change advances the membership. Even warm sessions
+      // must check live authority before making a request to the product.
+      const before = productRequests;
+      await bumpMembershipVersion(env.auth.security.db, orgId, owner.id);
+      for (const client of [reader, writer]) {
+        expect(await client.call(notes, "get", { urn })).toMatchObject({ kind: "refused", code: 401 });
+        expect(productRequests).toBe(before);
+      }
     } finally {
       env.sqlite.close();
     }
