@@ -734,6 +734,10 @@ This amendment adds a local `demo:inbox` to new Field Notes projects. Existing i
 | `3fe0028`, `117c5fd`, `c3ea86b` | Constrain token replies and gateway dependencies, then check signing snapshots during cross-language calls. |
 | `7f9c76e`, `ab067f1`, `53d9db0` | Constrain production writes and review requirements. Separate agent registry notices from token revocation. |
 | `a462b5c`, `e13feb6`, `860b374` | Check response sources on Workers and browsers, exercise installed client profiles and compare registration routes offline. |
+| `8e56f55`, `b74b820`, `90eb670`, `a7df1f9` | Exercise grant narrowing against a persisted record, separate client and issuer refusals and freeze public inventories. |
+| `e937663`, `05b10f3`, `89495fb`, `5cb67e3` | Update build tooling, compare constrained type parameters and bind key retirement to trusted issuer configuration. |
+| `48bb577`, `cb2b276` | Apply the record name limit to schemas and agents. Verify canonical UTF-8 delivery bytes, clocks and signature fields. |
+| `ffd1be1`, `f7171bb` | Pin the optional guide toolchain. Capture each delivery effect before a session check can record activity. |
 
 ## Graduation criteria
 
