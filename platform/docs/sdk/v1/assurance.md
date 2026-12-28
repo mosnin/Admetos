@@ -95,6 +95,18 @@ The Field Notes generated test calls `exerciseNotes()` from `src/checks.ts`. Its
 - **Agents.** Require fresh credentials with the tool's scopes at each typed dispatch. Bind audience, workspace and agent independently. Never grant agent access using a human's token. The TypeScript host refuses a fixed production change before obtaining a credential and resolves an argument-selected environment before reserving or sending a write. Unknown values of that argument count as production. During recovery it can still check the original receipt. The Python profile does not accept environment selectors. Keep the model away from bearer tokens, raw private responses and journal keys. Enforce tool selection, ceilings, approvals, storage isolation and replay receipts in the trusted host and at the resource owner.
 - **Packages.** Prefer named imports. A consumer that seals its complete runtime export list must explicitly review additions or use a local, pinned list of previously approved named re-exports. That compatibility shim does not add missing handlers or translate policy decisions. Rebuild any vendored bundle from the exact reviewed sources.
 
+### Keep signing key retirements effective
+
+Choose the issuer and verification keys in trusted host configuration. Do not load keys from token headers. The SDK refuses embedded keys, supplied certificate chains, key URLs and unsupported critical extensions. An injected resolver must bind each identifier to the correct public signing key in the configured issuer's current set.
+
+Apply a verified Accounts retirement with `forgetRetiredKey(event, verifier)`. Keep one resolver function per issuer and pass every independent target. A call to `verifier.forget(kid)` records the refusal on that resolver object for subsequent SDK verifications, including agent verifications with the same function. The SDK rechecks after verification. A plain resolver that previously accepted tokens without key identifiers refuses those tokens after its first retirement. Cache eviction hooks are synchronous. If one fails, the helper attempts the remaining targets and reports failure. Keep the failed service out of rotation until it reconciles.
+
+This state lives in one module instance. The helper also reaches the default Accounts resolver before first use and existing shared resolvers. For custom issuers, initialize the verifier and replay the issuer's own verified retirements before serving. Reconcile each process after a restart or a resolver change. A separate resolver, raw JOSE call, duplicate package installation or another region does not inherit the local record. Store retirements durably and distribute them separately. After 4,096 different retirements on one resolver, the next new identifier blocks the entire set. Rebuild from an authoritative public set and verified retirement history. Never clear the record to recover availability.
+
+### Migrate local conformance types
+
+Import `EventEnvelope` from `@admetos/contracts`. If a local test helper called this type `Envelope`, a temporary import such as `import type { EventEnvelope as Envelope } from "@admetos/contracts"` preserves the name. Parse untrusted data with the runtime `EventEnvelope` schema before using it. The old local type may have accepted partial objects. Do not make a cast stand in for validation. Test a complete delivery, including its signature, against the actual product.
+
 ## Rollout and rollback
 
 | Owner | Evidence required before advancing |

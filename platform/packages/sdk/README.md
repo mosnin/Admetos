@@ -78,6 +78,8 @@ const claims = await admetos.verifyAccessToken(bearer, ["org:read"]);
 Back-channel logout tokens are addressed to the OAuth client id instead, so
 pass `clientId` to verify them with `verifyLogoutToken`.
 
+Pin the issuer and its keys in the host. Route verified Accounts retirements to `forgetRetiredKey(event, admetos)` and to every independent resolver. A verifier with injected keys records retirements on the resolver function even without a cache hook. Bind each key to its identifier, keep hooks synchronous and use one resolver per issuer. Replay durable retirements before opening a fresh instance. See the [retirement procedure](../../docs/sdk/v1/assurance.md#keep-signing-key-retirements-effective).
+
 ## Publishing an event
 
 The bus accepts only tokens for its own audience (`EVENTS_AUDIENCE`,

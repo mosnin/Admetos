@@ -33,6 +33,13 @@ class Adapter(unittest.IsolatedAsyncioTestCase):
         verified = await verify(signed)
         self.assertEqual(verified.claims, CLAIMS)
         self.assertEqual(verified.token_type, "at+jwt")
+        for key, hint in [("jku", "https://unused.invalid"), ("x5u", "https://unused.invalid"),
+                          ("x5c", ["unused"]), ("jwk", entry)]:
+            other = jwt.encode(
+                CLAIMS, current, algorithm="ES256", headers={"kid": "current", "typ": "at+jwt", key: hint},
+            )
+            with self.assertRaisesRegex(AdmetosError, "unauthenticated"):
+                await verify(other)
         snapshot.append(entry)
         with self.assertRaisesRegex(AdmetosError, "unauthenticated"):
             await verify(signed)
