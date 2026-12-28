@@ -134,7 +134,7 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   }
   if (problems.length) throw new ManifestRejected(problems);
 
-  const scopes = manifest.auth.scopes.filter((s): s is Scope => s in SCOPES);
+  const scopes = manifest.auth.scopes.filter((s): s is Scope => Object.hasOwn(SCOPES, s));
   const audience = appAudience(manifest.id);
   const agentScopes = manifest.auth.agents ? machineScopes(manifest.auth.agents.scopes) : undefined;
   const metadata: { admetos: AppMetadata } = {

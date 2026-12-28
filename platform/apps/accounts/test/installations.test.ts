@@ -8,9 +8,14 @@ import { importSecretKey } from "../../events/src/secrets.js";
 import { httpBusPublisher } from "../src/outbox.js";
 import { MACHINE_TOKEN_TTL_SECONDS } from "../src/auth.js";
 import { installFirstPartyApp, InstallRefused, type RegisteredApp } from "../src/clients.js";
-import { install, installationGrant, removeInstallation, removedInstallationGrant } from "../src/installations.js";
+import { install, machineScopes, installationGrant, removeInstallation, removedInstallationGrant } from "../src/installations.js";
 import { handleQueue } from "../../events/src/queue.js";
 import { Browser, ISSUER, appAudience, location, manifest, org, register, setup, tokenRequest, verifier, type Env } from "./helpers.js";
+
+it("grants machines only declared non-person scope names", () => {
+  expect(machineScopes(["constructor", "toString", "__proto__", "org:admin", "context:read", "context:read"]))
+    .toEqual(["context:read"]);
+});
 
 const MACHINE = ["openid", "profile", "email", "offline_access", "org:read", "org:admin", "context:read", "events:publish", "events:subscribe"];
 
