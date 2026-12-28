@@ -2,7 +2,7 @@
 
 Preview 0.9.0 · Architecture v1.24 · 27 December 2026
 
-Use Node 22.24 or Node 24 and npm. Start in the extracted directory. Verify the files before editing them. Both projects work offline.
+Use Node 22.24 or Node 24 and npm. Follow the [security and migration guide](assurance.md) to authenticate the archive before extraction. In the fresh directory run `node verify.mjs --clean` before installing anything. Both projects work offline. After an install, `node verify.mjs` still checks the sources and excludes generated build and dependency directories.
 
 ## Create your own project
 

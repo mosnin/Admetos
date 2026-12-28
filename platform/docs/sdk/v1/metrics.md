@@ -122,7 +122,7 @@ An HTTP 200 can carry an accepted result, a JSON-RPC error or a known tool refus
 
 Use the existing [receipt procedure](approvals.md) after uncertainty. Neither a metric nor the release of a slot proves whether a mutation committed. Do not retry a write on this evidence.
 
-### Export contract for preview 0.9.0
+### Export contract for the SDK preview
 
 All names below start with `admetos.sdk.`. Attribute names start with `admetos.`. Resource attributes are a fixed deployment `service.name` (2–40 lowercase letters, digits or hyphens, starting with a letter), `service.namespace=admetos` and a fresh random UUID for `service.instance.id`. Use one writer per process instance and service. Reuse the meter throughout the instance. The scope is `@admetos/sdk` and its package version.
 
