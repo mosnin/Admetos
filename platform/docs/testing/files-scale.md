@@ -32,17 +32,17 @@ In this local Linux run, the seeded SQLite database occupied 149.6 MiB. Common n
 
 | Operation | Median ms | 95th percentile ms | Max statements |
 | --- | ---: | ---: | ---: |
-| Open workspace folder | 63.18 | 80.75 | 7 |
-| Continue sorted page | 73.65 | 97.04 | 7 |
-| Open team folder | 28.33 | 51.93 | 8 |
-| Open inherited folder | 26.47 | 57.43 | 12 |
-| Ranked content search | 417.27 | 641.33 | 11 |
-| Search frequent name | 525.41 | 994.74 | 10 |
-| Shared with me | 22.55 | 42.94 | 8 |
-| Sort storage | 336.69 | 488.16 | 8 |
-| Grant, check, revoke, recheck | 4.25 | 8.83 | 16 |
-| Restore an older version | 8.55 | 29.95 | 32 |
-| Trash and purge with history | 9.58 | 27.75 | 24 |
+| Open workspace folder | 56.21 | 126.09 | 7 |
+| Continue sorted page | 69.76 | 96.23 | 7 |
+| Open team folder | 32.24 | 75.58 | 8 |
+| Open inherited folder | 19.78 | 21.64 | 12 |
+| Ranked content search | 215.74 | 311.73 | 11 |
+| Search frequent name | 343.90 | 470.39 | 10 |
+| Shared with me | 7.98 | 14.54 | 8 |
+| Sort storage | 141.34 | 181.50 | 8 |
+| Grant, check, revoke, recheck | 2.54 | 3.30 | 16 |
+| Restore an older version | 5.23 | 7.24 | 32 |
+| Trash and purge with history | 3.58 | 6.46 | 24 |
 
 A page of inherited files previously prepared 211 statements. This run prepares 12. Each page resolves its own membership, current grants, archived teams and departed accounts in a bounded batch. Opening content still performs a separate access check.
 
