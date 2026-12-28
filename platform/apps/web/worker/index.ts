@@ -125,6 +125,7 @@ async function callback(req: Request, env: Env, url: URL): Promise<Response> {
     sid: claims.sid!,
     name: claims.name ?? claims.email ?? "",
     email: claims.email ?? "",
+    emailVerified:claims.email_verified===true,
     org: claims.org ? { id: claims.org.id, slug: claims.org.slug ?? "", name: claims.org.name ?? "", role: claims.org.role ?? "member", personal: false } : null,
     refreshToken: tokens.refreshToken,
     createdAt: Date.now(),

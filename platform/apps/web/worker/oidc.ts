@@ -79,6 +79,7 @@ export interface IdClaims extends JWTPayload {
   nonce?: string;
   name?: string;
   email?: string;
+  email_verified?:boolean;
   org?: { id: string; slug?: string; name?: string; role?: string; personal?: boolean };
 }
 

@@ -16,6 +16,7 @@ import { useCommands, CommandDialogs } from "./files/commands";
 import type { Draft } from "./files/draft";
 import { Directory } from "./files/directory";
 import { useFilePicker } from "./files/picker";
+import { Inbox, SharingPolicy } from "./files/inbox";
 import { Navigation, NavigationToggle } from "./files/navigation";
 import { Organizer, useOrganization, OrganizationDialogs } from "./files/organization";
 import { Inspector } from "./files/inspector";
@@ -55,6 +56,7 @@ const tabs = [
 ] as const;
 const reserved = ["scenario", "pick", "request", "origin", "app", "workspace"];
 export interface Destination {
+  inbox?: boolean;
   overview?: boolean;
   collection?: string;
   view?: View;
@@ -226,6 +228,8 @@ function Files() {
     if (start === "private" && !personal) effective.set("space", "private");
     else if (start !== "workspace") effective.set("view", start);
   }
+  if (!personal && (bare || effective.get("view") === "overview") && org.policy.data?.privateStart !== false) effective.set("space", "private");
+  const inInbox = effective.get("view") === "inbox" && !effective.get("q");
   const { at, view, space } = listingAt(effective, personal);
   const overview = effective.get("view") === "overview" && view === "home" && !at.folder && !params.has("pick");
   const queue = useUploads(refresh, commands.setError, usage.data?.maxFileBytes);
@@ -236,7 +240,7 @@ function Files() {
   const [endLinks, setEndLinks] = useState(false);
   const [editor, setEditor] = useState<{ draft: Draft; target: { folder: string | null; space: DriveSpaceChoice } }>();
   const panel = useRef<HTMLDivElement>(null);
-  const key = (overview ? "overview:" : "") + driveKey(at);
+  const key = inInbox ? "files:inbox" : (overview ? "overview:" : "") + driveKey(at);
   useEffect(() => {
     commands.edit(null);
     org.inspect(undefined);
@@ -247,12 +251,16 @@ function Files() {
     if (!id && previousId.current) focusRow(previousId.current, 5);
     previousId.current = id;
   }, [id]);
-  const go = ({ view: next, folder, space: home = space, appTrash, searchFolder, overview: landing, collection }: Destination) => {
+  const go = ({ view: next, folder, space: home = space, appTrash, searchFolder, overview: landing, collection, inbox }: Destination) => {
     const p = new URLSearchParams();
     for (const k of reserved) if (params.has(k)) p.set(k, params.get(k)!);
-    if (landing) p.set("view", "overview");
+    if (inbox) {
+      p.set("view", "inbox");
+      org.inbox.reload();
+    } else if (landing) p.set("view", "overview");
     else if (next && next !== "home") p.set("view", next);
     else if (!folder && home === "workspace") p.set("view", "home");
+    if (next === "shared") org.inbox.reload();
     if (collection) p.set("collection", collection);
     if (folder) p.set("folder", folder);
     if (searchFolder && folder) {
@@ -282,10 +290,23 @@ function Files() {
     setParams(p, { replace });
     if (!d && view === "recent") refresh();
   };
+  const openIncoming = (id: string) => {
+    setGallery([]);
+    const p = new URLSearchParams(effective);
+    p.set("item", "urn:admetos:drive:file:" + id);
+    p.set("details", "1");
+    p.delete("version");
+    setParams(p);
+  };
   const others: MenuItem[] = [
     { label: "Preferences", onSelect: () => org.show("options") },
     { label: "Keyboard shortcuts", onSelect: () => org.show("keys") },
-    ...(org.manager ? [{ label: "Workspace labels", onSelect: () => org.show("manageLabels") }] : []),
+    ...(org.manager
+      ? [
+          { label: "Sharing policy", onSelect: () => org.show("policy") },
+          { label: "Workspace labels", onSelect: () => org.show("manageLabels") },
+        ]
+      : []),
     { label: "Storage", onSelect: () => go({ view: "storage" }) },
     { label: "Refresh files", onSelect: refresh },
   ];
@@ -305,13 +326,24 @@ function Files() {
           }
         />
         <div className="files-frame" data-rail={org.settings.rail} data-inspect={!!org.details}>
-          <Navigation at={at} space={space} view={view} overview={overview} usage={usage.data} />
+          <Navigation inbox={inInbox} at={at} space={space} view={view} overview={overview} usage={usage.data} />
           <div className="files-page">
             {picker.banner}
             <div className="files-top">
               <NavigationToggle />
               <FileSearch value={at.query ?? ""} onSearch={search} />
-              <button type="button" className="files-glyph files-refresh" aria-label="Refresh" title="Refresh" onClick={refresh}>
+              <button
+                type="button"
+                className="files-glyph files-refresh"
+                aria-label="Refresh"
+                title="Refresh"
+                onClick={() => {
+                  refresh();
+                  org.inbox.reload();
+                  org.policy.reload();
+                  org.reload();
+                }}
+              >
                 <SymbolIcon name="refresh" />
               </button>
             </div>
@@ -329,7 +361,10 @@ function Files() {
                 Uploads are paused. Check workspace billing to resume storage.
               </p>
             )}
-            {!bare || org.ready ? (
+            {view === "shared" && <Inbox shared open={openIncoming} />}
+            {inInbox ? (
+              <Inbox open={openIncoming} />
+            ) : !bare || org.ready ? (
               <Directory
                 overview={overview}
                 choose={picker.choose}
@@ -369,6 +404,7 @@ function Files() {
             />
           )}
         </div>
+        {org.panel === "policy" && <SharingPolicy close={() => org.show(undefined)} />}
         <OrganizationDialogs current={at.collection} />
         <CommandDialogs commands={commands} />
         {id && (

@@ -17,6 +17,7 @@ import { droppedFiles, sourceFiles } from "../../lib/file-drop";
 import { displayBytes } from "./formats";
 import { useBrowse, type BrowseControls } from "./browse";
 import { usePages } from "./paging";
+import { AskForAccess } from "./inbox";
 import { ClipboardBar } from "./transfer-actions";
 import { Quarantine } from "./inspection";
 import { useOrganizer } from "./organization";
@@ -221,9 +222,13 @@ export function Directory(props: Props) {
         <p className="files-notice">You can view this folder. Ask an editor to add files.</p>
       )}
 
-      <Load r={resource} rows={6}>
-        {(data) => <Contents {...props} controls={controls} pages={pages} data={data} home={home} spaceLabel={teamLabel} />}
-      </Load>
+      {at.folder && resource.status === "error" && ["not_found", "forbidden"].includes(resource.error.code) ? (
+        <AskForAccess id={at.folder} refresh={resource.reload} />
+      ) : (
+        <Load r={resource} rows={6}>
+          {(data) => <Contents {...props} controls={controls} pages={pages} data={data} home={home} spaceLabel={teamLabel} />}
+        </Load>
+      )}
     </>
   );
 }

@@ -257,7 +257,7 @@ export class DriveStore extends WorkerEntrypoint<Env> {
   restoreVersion(c: DriveCaller, id: string, versionId: string) {
     return this.service().restoreVersion(c, id, versionId);
   }
-  share(c: DriveCaller, id: string, input: { grantee: DriveGrantee; role: DriveRole; expiresAt?: string }) {
+  share(c: DriveCaller, id: string, input: { grantee: DriveGrantee; role: DriveRole; expiresAt?: string;message?:string }) {
     return this.service().share(c, id, input);
   }
   unshare(c: DriveCaller, shareId: string) {

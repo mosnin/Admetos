@@ -16,6 +16,7 @@ export interface SessionRecord {
   sid: string;
   name: string;
   email: string;
+  emailVerified?:boolean;
   org: { id: string; slug: string; name: string; role: string; personal: boolean } | null;
   refreshToken: string;
   createdAt: number;

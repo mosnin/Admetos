@@ -7,11 +7,11 @@ const columns = (raw: DatabaseSync, table: string) => (raw.prepare(`PRAGMA table
 describe("migrations", () => {
   it("apply from empty in order", () => {
     const files = migrationFiles();
-    expect(files).toEqual(["0001_init.sql", "0002_dedupe.sql", "0003_previews.sql", "0004_bulk_plans.sql", "0005_file_requests.sql", "0006_team_spaces.sql", "0007_copies_and_zips.sql", "0008_activity_links_memory.sql", "0009_files.sql", "0010_trash.sql", "0011_files_consistency.sql", "0012_transfer_recovery.sql", "0013_files_display.sql", "0014_folder_view_links.sql", "0015_retained_versions.sql", "0016_commenter.sql", "0017_search.sql", "0018_quarantine.sql", "0019_organize.sql"]);
+    expect(files).toEqual(["0001_init.sql", "0002_dedupe.sql", "0003_previews.sql", "0004_bulk_plans.sql", "0005_file_requests.sql", "0006_team_spaces.sql", "0007_copies_and_zips.sql", "0008_activity_links_memory.sql", "0009_files.sql", "0010_trash.sql", "0011_files_consistency.sql", "0012_transfer_recovery.sql", "0013_files_display.sql", "0014_folder_view_links.sql", "0015_retained_versions.sql", "0016_commenter.sql", "0017_search.sql", "0018_quarantine.sql", "0019_organize.sql", "0020_invitations.sql", "0021_review_receipts.sql"]);
     const raw = new DatabaseSync(":memory:");
     migrate(raw, files);
     const tables = (raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'file_text_%' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
-    expect(tables).toEqual(["audit_log", "bulk_plan", "bulk_plan_item", "departed", "file", "file_assignment", "file_cleanup", "file_collection", "file_deletion", "file_details", "file_preference", "file_reference", "file_text", "file_version", "files_display", "files_label", "files_personal", "folder", "idempotency", "member_mark", "memory_file", "org_usage", "outbox", "preview", "received_event", "share", "storage_day", "team", "team_member", "upload", "upload_part", "zip_ticket"].sort());
+    expect(tables).toEqual(["audit_log", "bulk_plan", "bulk_plan_item", "departed", "file", "file_access_request", "file_assignment", "file_block", "file_cleanup", "file_collection", "file_deletion", "file_details", "file_guest_note", "file_invitation", "file_preference", "file_reference", "file_text", "file_version", "files_display", "files_label", "files_notice", "files_personal", "files_policy", "files_throttle", "folder", "idempotency", "member_mark", "memory_file", "org_usage", "outbox", "preview", "received_event", "share", "storage_day", "team", "team_member", "upload", "upload_part", "zip_ticket"].sort());
   });
 
   it("keep the audit log append-only", () => {

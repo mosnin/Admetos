@@ -1,3 +1,4 @@
+import { InboxActions, type InboxReplies } from "./files-inbox.js";
 import { z } from "zod";
 import type { DriveCaller, DriveRole } from "./drive.js";
 
@@ -45,6 +46,7 @@ export interface ItemMetadata {
   collections: string[];
 }
 export const FilesCommand = z.discriminatedUnion("op", [
+  ...InboxActions,
   z.strictObject({ op: z.literal("profile"), settings: FilesSettings.optional() }),
   z.strictObject({ op: z.literal("dismiss"), id: item.nullable() }),
   z.strictObject({ op: z.literal("collection"), id: col.optional(), name: title.nullable() }),
@@ -99,7 +101,7 @@ export interface FileCollision {
   matches: number;
 }
 export type HeldSubmission = { id: string; name: string; bytes: number; state: "blocked" | "waiting"; attempts: number; at: string };
-export interface FilesReplies {
+export interface FilesReplies extends InboxReplies {
   profile: FilesProfile;
   dismiss: null;
   collection: { id: string };
@@ -119,4 +121,4 @@ export interface FilesReplies {
 }
 export type FilesReply = FilesReplies[keyof FilesReplies];
 /** Set by trusted session code after looking up a member in Accounts. */
-export type FilesContext = { memberRole?: DriveCaller["role"] };
+export type FilesContext = { verifiedEmail?: string; memberRole?: DriveCaller["role"] };

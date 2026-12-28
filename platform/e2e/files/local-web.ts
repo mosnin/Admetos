@@ -16,6 +16,7 @@ const identity = (which: string | null): SessionRecord => {
     sid: "session_" + who + "_" + workspace,
     name: who,
     email: who.toLowerCase() + "@example.test",
+    emailVerified:which!=="unverified",
     createdAt: Date.now(),
     refreshToken: "local-fixture",
     org: {
@@ -53,7 +54,7 @@ export default {
     if (path === "/api/agents") return Response.json([]);
     if (!path.startsWith("/r/") && !/^\/api\/(session|drive|requests)(\/|$)/.test(path))
       return Response.json({ error: "pending", waitingOn: "Unrelated test surface" }, { status: 501 });
-    if (path === "/api/drive/picker" || path === "/api/drive/actions") {
+    if (path === "/api/drive/picker" || path === "/api/drive/actions" || (path.startsWith("/api/drive/") && path.endsWith("/shares") && request.method==="POST")) {
       if (person === "guest") return new Response(null, { status: 401 });
       if (request.method !== "POST" || request.headers.get("origin") !== url.origin) return new Response(null, { status: 403 });
       const same=[identity(null),identity("member"),identity("other"),identity("personal")].filter(r=>r.org?.id===record.org?.id);

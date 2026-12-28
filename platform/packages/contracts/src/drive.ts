@@ -731,7 +731,7 @@ export interface DriveService {
   display(caller: DriveCaller, settings?: FilesDisplay): Promise<DriveResult<FilesDisplay>>;
   preference(caller: DriveCaller, id: string, action: FilePreferenceAction): Promise<DriveResult<null>>;
   planBulk(caller: DriveCaller, input: { op: "move" | "trash" | "restore"; files: string[]; folderId?: string | null }): Promise<DriveResult<{ plan: string; digest: string; count: number; refused: number; unchanged: number }>>;
-  get(caller: DriveCaller, fileId: string): Promise<DriveResult<DriveFile & { writable: boolean; versions: FileVersionInfo[]; shares: DriveShare[] }>>;
+  get(caller: DriveCaller, fileId: string): Promise<DriveResult<DriveFile & { external?:import("./files-inbox.js").GuestAccess; writable: boolean; versions: FileVersionInfo[]; shares: DriveShare[] }>>;
   search(caller: DriveCaller, query: string): Promise<DriveResult<DriveFile[]>>;
   createFolder(caller: DriveCaller, input: { space: DriveSpace; parentId: string | null; name: string }): Promise<DriveResult<DriveFolder>>;
   startUpload(caller: DriveCaller, input: { space: DriveSpace; folderId: string | null; name: string; bytes: number; mediaType?: string; replaceFileId?: string; baseVersionId?: string; resumable?: boolean }): Promise<DriveResult<DriveUploadTicket>>;
@@ -762,7 +762,7 @@ export interface DriveService {
   purge(caller: DriveCaller, fileId: string): Promise<DriveResult<{ lastCopy: boolean }>>;
   versionAction(caller:DriveCaller, fileId:string, versionId:string, action:VersionAction, app?:string):Promise<DriveResult<null>>;
   restoreVersion(caller: DriveCaller, fileId: string, versionId: string): Promise<DriveResult<null>>;
-  share(caller: DriveCaller, fileId: string, input: { grantee: DriveGrantee; role: DriveRole; expiresAt?: string }): Promise<DriveResult<{ shareId: string; linkUrl?: string }>>;
+  share(caller: DriveCaller, fileId: string, input: { grantee: DriveGrantee; role: DriveRole; expiresAt?: string;message?:string }): Promise<DriveResult<{ shareId: string; linkUrl?: string }>>;
   unshare(caller: DriveCaller, shareId: string): Promise<DriveResult<null>>;
   /** A file's thumbnail (WebP), under the same check as its bytes: not_found when there is none or the caller may not read the file. */
   thumbnail(caller: DriveCaller, fileId: string): Promise<DriveResult<{ bytes: Uint8Array; mediaType: string }>>;

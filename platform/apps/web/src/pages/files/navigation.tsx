@@ -85,6 +85,7 @@ function Tree({ space, parent, depth = 0 }: { space: DriveSpaceChoice; parent?: 
 }
 
 interface NavProps {
+  inbox: boolean;
   at: DriveAt;
   view: View;
   overview: boolean;
@@ -110,8 +111,8 @@ export function Navigation(props: NavProps) {
     </>
   );
 }
-function NavBody({ at, view, space, overview, usage }: NavProps) {
-  const { personal, workspace, visit, profile, show, editGroup, spaces, openDrawer } = useOrganizer();
+function NavBody({ at, view, space, overview, usage, inbox }: NavProps) {
+  const { personal, workspace, visit, profile, pending, show, editGroup, spaces, openDrawer } = useOrganizer();
   const [branch, expand] = useState<string>();
   const [teams, setTeams] = useState(false);
   const link = (symbol: Glyph, label: string, to: Destination, active: boolean, aria = label, right?: ReactNode) => (
@@ -129,7 +130,7 @@ function NavBody({ at, view, space, overview, usage }: NavProps) {
         icon,
         label,
         { view: "home", space: key },
-        !overview && view === "home" && key === space,
+        !inbox && !overview && view === "home" && key === space,
         key === "workspace" ? "My files" : label,
         <button
           aria-label={(branch === key ? "Collapse " : "Expand ") + label}
@@ -161,6 +162,7 @@ function NavBody({ at, view, space, overview, usage }: NavProps) {
           </>
         )}
         <hr />
+        {link("inbox", "Inbox" + (pending ? " (" + pending + ")" : ""), { inbox: true }, inbox, "Files inbox")}
         {link("people", "Shared with me", { view: "shared" }, view === "shared")}
         {link("recent", "Recent", { view: "recent" }, view === "recent")}
         {link("star", "Starred", { view: "starred" }, view === "starred")}

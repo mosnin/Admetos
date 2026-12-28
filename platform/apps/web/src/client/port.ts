@@ -155,7 +155,7 @@ export interface AdmetosClient {
   /** The apps that open this file (ADR 0053 decision 25). */
   driveOpenWith(fileId: string): Promise<DriveOpener[]>;
   /** A link share answers its URL once; it is never shown again. */
-  driveShare(id: string, to: DriveGranteeInput, role: "viewer" | "commenter" | "editor"): Promise<{ share: DriveShareView; linkUrl: string | null }>;
+  driveShare(id: string, to: DriveGranteeInput, role: "viewer" | "commenter" | "editor",options?:{message?:string;expiresAt?:string}): Promise<{ share: DriveShareView; linkUrl: string | null }>;
   driveUnshare(shareId: string): Promise<void>;
   /** A file request on a folder (ADR 0053 decision 18): its link answers once and is never shown again. */
   driveRequestFiles(folderId: string, input: { days: number; note?: string }): Promise<{ share: DriveShareView; linkUrl: string }>;

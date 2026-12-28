@@ -15,7 +15,7 @@ const defaultProfile: FilesProfile = {
   collections: [],
   labels: [],
 };
-type Panel = "options" | "keys" | "addGroup" | "manageLabels";
+type Panel = "policy" | "options" | "keys" | "addGroup" | "manageLabels";
 type Selection = { action: "collect" | "label"; items: DriveItem[] };
 export function useOrganization(go: (to: Destination) => void, commands: Commands, tick: number) {
   const client = useClient(),
@@ -28,6 +28,23 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
   );
   const spaces = spaceOptions(members.data ?? null, viewer?.person.id);
   const source = useResource("files:profile", (c) => c.files({ op: "profile" }));
+  const inbox = useResource("files:inbox", (c) => c.files({ op: "inbox" }));
+  const policy = useResource("files:policy", (c) => c.files({ op: "policy" }));
+  const pending =
+    (inbox.data?.incoming.filter((a) => a.state === "pending").length ?? 0) +
+    (inbox.data?.requests.length ?? 0) +
+    (inbox.data?.notices.length ?? 0) +
+    (inbox.data?.conversations.filter((c) => c.unread > 0).length ?? 0);
+  useEffect(() => {
+    const refresh = () => {
+      if (!document.hidden) {
+        inbox.reload();
+        policy.reload();
+      }
+    };
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [inbox.reload, policy.reload]);
   const profile = source.data ?? defaultProfile;
   const [panel, show] = useState<Panel>();
   const [selection, select] = useState<Selection>();
@@ -110,12 +127,15 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
     return () => window.removeEventListener("keydown", shortcut);
   }, [details?.id]);
   return {
+    inbox,
+    policy,
+    pending,
     manager,
     personal,
     workspace,
     spaces,
     profile,
-    ready: source.status !== "loading",
+    ready: source.status !== "loading" && policy.status !== "loading",
     settings,
     save,
     select,

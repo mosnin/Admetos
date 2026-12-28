@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import {InviteAccounts} from "./inbox";
 import { Destinations } from "./destinations";
 import { usePages } from "./paging";
 import { useShell } from "../../shell";
@@ -717,6 +718,8 @@ export function ShareSheet({
   onClose: () => void;
 }) {
   const client = useClient();
+  const [external,outside]=useState(false);
+  const [notify,setNotify]=useState(false),[message,setMessage]=useState(""),[expiry,expire]=useState("");
   const isFile = item.kind !== "folder";
   const detail = useResource(isFile ? `drive:file-shares:${item.id}` : `drive:folder-shares:${item.id}`, (c) =>
     isFile ? c.driveFile(item.id).then((d) => d.shares) : c.driveFolderShares(item.id),
@@ -785,14 +788,14 @@ export function ShareSheet({
     setError(null);
     try {
       const r = grantee
-        ? await client.driveShare(item.id, grantee, role)
+        ? await client.driveShare(item.id, grantee, role,{...(grantee.kind==="person"&&notify?{message}:{}),...(["person","agent"].includes(grantee.kind)&&expiry?{expiresAt:new Date(expiry).toISOString()}:{})})
         : await client.driveRequestFiles(item.id, { days: Number(days), ...(note.trim() ? { note: note.trim() } : {}) });
       setAdded((a) => [...a, r.share]);
       detail.reload();
       setIssued(r.linkUrl ? { id: r.share.id, url: r.linkUrl } : null);
       setWho("");
       setFind("");
-      setNote("");
+      setNote("");setMessage("");setNotify(false);expire("");
       onChange();
     } catch (e) {
       setError(failed(e, "Sharing"));
@@ -817,7 +820,7 @@ export function ShareSheet({
       footer={
         <>
           <Button onClick={onClose}>Done</Button>
-          {!issued && (
+          {!external&&!issued && (
             <Button variant="primary" disabled={!ready || busy} onClick={() => void share()}>
               Share
             </Button>
@@ -827,11 +830,13 @@ export function ShareSheet({
     >
       <div className="files-share flex flex-col gap-4" aria-busy={busy} inert={busy}>
         <p className="files-scope">{baseAudience(item,workspace,solo)}</p>
+        {item.app==="drive"&&<div><button type="button" className="files-link" onClick={()=>outside(!external)}>{external?"‹ Other sharing options":"Invite an Admetos account by email"}</button></div>}
+        {external?<InviteAccounts item={item.id} folder={!isFile} refresh={onChange}/>:<>
         <Segmented
           label="Share with"
           value={to === "request" ? "link" : to}
           onChange={(v) => {
-            setTo(v);
+            setTo(v);setNotify(false);setMessage("");expire("");
             setWho("");
             setFind("");
             setIssued(null);
@@ -1003,6 +1008,11 @@ export function ShareSheet({
           />
         )}
         {to==="person" && picked && <AccessLine id={item.id} user={who} proposed={role}/>}
+        {(to==="person"||to==="agent")&&who&&<div className="files-form-stack">
+          <label>Expires (optional) · {Intl.DateTimeFormat().resolvedOptions().timeZone}<input type="datetime-local" aria-label="Grant expiry" value={expiry} onChange={e=>expire(e.target.value)}/></label>
+          {to==="person"&&<><label><input type="checkbox" checked={notify} onChange={e=>setNotify(e.target.checked)}/> Notify in Files inbox</label>
+          {notify&&<label>Message (optional)<textarea rows={2} aria-label="Share message" maxLength={500} value={message} onChange={e=>setMessage(e.target.value)}/></label>}</>}
+        </div>}
         {to === "request" ? (
           <label className="flex flex-col gap-1.5">
             <span className="t-meta text-faint">Note</span>
@@ -1064,6 +1074,7 @@ export function ShareSheet({
             />
           </div>
         ) : null}
+        </>}
       </div>
     </Modal>
   );

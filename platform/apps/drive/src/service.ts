@@ -66,6 +66,8 @@ import {
   type Principal,
 } from "./drive.js";
 
+import {withGuest} from "./guest.js";
+
 const log = createLogger("drive");
 
 /**
@@ -105,17 +107,18 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
       const { plan, digest, count, refused, unchanged } = await planBulk(d, person(c), input);
       return { plan, digest, count, refused: refused.length, unchanged: unchanged.length };
     }),
-    get: (c, id) => result(async () => {
-      const g = await getFile(d, person(c), id);
-      return { ...g.file, writable: g.level >= EDITOR, versions: g.versions, shares: g.shares };
-    }),
+    get: (c,id)=>result(()=>withGuest(d,person(c),id,async p=>{
+      const g=await getFile(d,p,id);
+      const external=p.kind==="person"?p.guest:undefined;
+      return {...g.file,writable:g.level>=EDITOR,versions:g.versions,shares:g.shares,...(external?{external:{invitation:external.invitation,role:external.role,expiresAt:external.expiresAt,sender:external.sender}}:{})};
+    })),
     getFolder: (c, id) => result(async () => {
       const g = await getFolder(d, person(c), id);
       return { ...g.folder, shares: g.shares };
     }),
     search: (c, q) => result(() => search(d, person(c), q)),
     createFolder: (c, input) => result(() => createFolder(d, person(c), input)),
-    startUpload: (c, input) => result(() => startUpload(d, person(c), { ...input, replaceFileId: input.replaceFileId })),
+    startUpload: (c, input) => result(() => input.replaceFileId?withGuest(d,person(c),input.replaceFileId,p=>startUpload(d,p,input)):startUpload(d,person(c),input)),
     pendingTransfers: (c) => result(() => pendingTransfers(d, person(c))),
     resumeTransfer: (c, input) => result(() => resumeTransfer(d, person(c), input)),
     discardTransfer: (c, id, revision) => result(() => discardTransfer(d, person(c), id, revision).then(done)),
@@ -133,9 +136,9 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
     restoreVersion: (c, id, v) => result(() => restoreVersion(d, person(c), id, v).then(done)),
     share: (c, id, input) => result(() => share(d, person(c), id, input)),
     unshare: (c, id) => result(() => unshare(d, person(c), id).then(done)),
-    thumbnail: (c, id) => result(async () => ({ bytes: new Uint8Array(await new Response((await readThumbnail(d, person(c), id)).object.body).arrayBuffer()), mediaType: THUMBNAIL_TYPE })),
+    thumbnail: (c, id) => result(() => withGuest(d,person(c),id,async p=>({ bytes: new Uint8Array(await new Response((await readThumbnail(d,p,id)).object.body).arrayBuffer()), mediaType: THUMBNAIL_TYPE }))),
     archive: (c, ids) => result(() => streamSelection(d, person(c), ids)),
-    content: (c, id, opts) => result(() => streamContent(d, person(c), id, opts)),
+    content: (c, id, opts) => result(() => withGuest(d,person(c),id,p=>streamContent(d,p,id,opts))),
     contentUrl: (c, id, opts) => result(() => signedUrl(d, person(c), id, opts ?? {})),
     requestFiles: (c, folderId, input) => result(() => requestFiles(d, person(c), folderId, input)),
     folderLink: (at, folder, cursor) => asHolder(at, () => browseLink(d, at.token, folder, cursor)),

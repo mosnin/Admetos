@@ -12,6 +12,7 @@ import type { Draft } from "./draft";
 import { displayBytes, fileLink, format } from "./formats";
 import type { ArchiveDestination } from "./unpack";
 import { Preview } from "./preview";
+import { AskForAccess, GuestNotes } from "./inbox";
 import { IndexDetails } from "./inspection";
 import { AccessLine } from "./access";
 import { FilesWindow } from "./window";
@@ -76,7 +77,7 @@ export function Viewer(props: Props) {
   useEffect(() => {
     if (resource.status === "ready" && !resource.error && !visited.current) {
       visited.current = true;
-      void client.drivePreference(id, "open").catch(() => undefined);
+      if (!resource.data.external) void client.drivePreference(id, "open").catch(() => undefined);
     }
   }, [resource.status, resource.error, id, client]);
   return (
@@ -105,15 +106,15 @@ export function Viewer(props: Props) {
           <h2 title={resource.data?.item.name}>{resource.data?.item.name ?? "Preview"}</h2>
           {resource.data && !resource.error && !missing && (
             <>
-              <PresenceStack subject={{ kind: "file", id, title: resource.data.item.name }} />
+              {!resource.data.external && <PresenceStack subject={{ kind: "file", id, title: resource.data.item.name }} />}
               <div className="files-head-actions">
-                {!historical && props.choose && resource.data.item.versionId && (
+                {!resource.data.external && !historical && props.choose && resource.data.item.versionId && (
                   <Button size="sm" variant="primary" onClick={() => props.choose?.(resource.data!.item)}>
                     Choose file
                   </Button>
                 )}
-                {!historical && <OpenWith id={id} />}
-                {!historical && !resource.data.item.readOnly && (
+                {!resource.data.external && !historical && <OpenWith id={id} />}
+                {!resource.data.external && !historical && !resource.data.item.readOnly && (
                   <Button size="sm" onClick={() => props.onShare(resource.data!.item)}>
                     Share
                   </Button>
@@ -132,7 +133,9 @@ export function Viewer(props: Props) {
             </>
           )}
         </header>
-        {missing ? (
+        {resource.status === "error" && (resource.error.code === "not_found" || resource.error.code === "forbidden") ? (
+          <AskForAccess id={id} refresh={resource.reload} />
+        ) : missing ? (
           <div className="files-message" role="alert">
             This saved version is unavailable.
             <Button onClick={() => setVersion(undefined)}>Open latest version</Button>
@@ -233,10 +236,13 @@ function Versions({
       : { folder: null, space: personal ? "workspace" : "private" };
     let checked;
     try {
-      checked=review?await review(source,target):{file:source,target};
+      checked = review ? await review(source, target) : { file: source, target };
       if (!checked) return;
-    } catch { setError("Couldn’t check storage or access."); return; }
-    const upload=checked;
+    } catch {
+      setError("Couldn’t check storage or access.");
+      return;
+    }
+    const upload = checked;
     let handle: string | undefined;
     await action(
       "Saving",
@@ -313,10 +319,16 @@ function Versions({
             </dd>
             <dt>{current ? "Modified" : "Version saved"}</dt>
             <dd>{stamp(current ? file.item.updatedAt : v!.at)}</dd>
-            {current && details && <IndexDetails item={item}/>}
+            {!file.external && current && details && <IndexDetails item={item} />}
             <dt>Access</dt>
             <dd>
-              <AccessLine id={item.id} />
+              {file.external ? (
+                <span>
+                  {file.external.role} · {file.external.sender} · Until {stamp(file.external.expiresAt)}
+                </span>
+              ) : (
+                <AccessLine id={item.id} />
+              )}
             </dd>
           </dl>
           <section>
@@ -377,7 +389,7 @@ function Versions({
                             "Link copied. Access is unchanged.",
                           ),
                       },
-                      ...(!one.retained && writable
+                      ...(!file.external && !one.retained && writable
                         ? [
                             {
                               label: "Keep this version",
@@ -411,20 +423,25 @@ function Versions({
               ))}
             </ul>
           </section>
-          <section>
-            <h3>Shared with</h3>
-            {file.shares.length ? (
-              <Shares
-                id={item.id}
-                reload={writable ? onChange : undefined}
-                shares={file.shares}
-                onRemove={writable && !busy ? (s) => void action("Removing access", () => client.driveUnshare(s.id)) : undefined}
-              />
-            ) : (
-              <p>Access follows the containing folder and space.</p>
-            )}
-          </section>
-          {details && (
+          {!file.external && (
+            <section>
+              <h3>Shared with</h3>
+              {file.shares.length ? (
+                <Shares
+                  id={item.id}
+                  reload={writable ? onChange : undefined}
+                  shares={file.shares}
+                  onRemove={writable && !busy ? (s) => void action("Removing access", () => client.driveUnshare(s.id)) : undefined}
+                />
+              ) : (
+                <p>Access follows the containing folder and space.</p>
+              )}
+            </section>
+          )}
+          {details && file.external && item.versionId && (
+            <GuestNotes id={file.external.invitation} file={item.id} version={item.versionId} writable={file.external.role !== "viewer"} />
+          )}
+          {!file.external && details && (
             <>
               <History target={item.id} />
               <Discussion subject={fileSubject({ ...file, versions: file.versions.map((one) => ({ ...one, current: one.id === v?.id })) })} />

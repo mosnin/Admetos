@@ -181,6 +181,7 @@ export async function driveApi(
     if (seg[0] === "files" && idOk(seg[1], "fil_") && seg[2] === "open-with" && seg.length === 3) {
       const r = await drive.get(c, seg[1]);
       if (!r.ok) return answer(r, () => null);
+      if(r.value.external)return json([]);
       const media = r.value.mediaType;
       const type = media === "application/zip" ? packageTypes.get(r.value.name.split(".").pop()!.toLowerCase()) ?? media : media;
       return json(await openers(r.value.urn, type).then((o) => o ?? []).catch(() => []));
@@ -285,7 +286,7 @@ export async function driveApi(
     const action=parsed.data;
     const user=action.op==="access"?action.user:undefined;
     const memberRole=user ? user===c.userId ? c.role : (await people())?.roles?.get(user) :undefined;
-    return answer(await drive.command(c,action,memberRole ? {memberRole}:{}),v=>v);
+    return answer(await drive.command(c,action,{...(memberRole?{memberRole}:{}),...(record.emailVerified===true?{verifiedEmail:record.email}:{})}),v=>v);
   }
 
   // A queue may outlive the page that created it. The actor can only narrow
@@ -348,7 +349,7 @@ export async function driveApi(
     const r = mode === "copy" ? await drive.attach(c, chosen.id, chosen.versionId, app) : await drive.get(c, chosen.id);
     if (!r.ok) return answer(r, () => null);
     const f = r.value;
-    if (f.orgId !== c.orgId || f.trashedAt || f.scan !== "clean" || (mode === "reference" && f.versionId !== chosen.versionId))
+    if (("external" in f&&f.external) || f.orgId !== c.orgId || f.trashedAt || f.scan !== "clean" || (mode === "reference" && f.versionId !== chosen.versionId))
       return json({ error: "conflict" }, 409);
     // A version-specific reply must survive history rotation. Never silently
     // downgrade a caller who cannot retain a revision to a moving reference.
@@ -436,7 +437,13 @@ export async function driveApi(
         if (g?.grantee.kind === "link" && role === "editor" && !EDIT_LINK_DAYS.includes((b.to as { days?: number }).days ?? 0)) return json({ error: "invalid" }, 400);
         // Only file links allow replacements. A folder has separate view and upload links.
         if (!g || !role || (g.grantee.kind === "link" && role === "editor" && !id.startsWith("fil_"))) return json({ error: "invalid" }, 400);
-        const r = await drive.share(c, id, { grantee: g.grantee, role, ...(g.expiresAt ? { expiresAt: g.expiresAt } : {}) });
+        if(b.message!==undefined&&(g.grantee.kind!=="person"||typeof b.message!=="string"||b.message.length>500))return json({error:"invalid"},400);
+        if(g.grantee.kind==="person" && b.message!==undefined && !(await people())?.has(g.grantee.userId))return json({error:"not_found"},404);
+        if(b.expiresAt!==undefined){
+          if(!["person","agent"].includes(g.grantee.kind)||typeof b.expiresAt!=="string"||b.expiresAt.length>32||!Number.isFinite(Date.parse(b.expiresAt))||Date.parse(b.expiresAt)<=Date.now())return json({error:"invalid"},400);
+          g.expiresAt=new Date(b.expiresAt).toISOString();
+        }
+        const r = await drive.share(c, id, { grantee: g.grantee, role, ...(g.expiresAt ? { expiresAt: g.expiresAt } : {}),...(typeof b.message==="string"?{message:b.message}:{}) });
         const names = r.ok ? await namesFor([g], viewer.id, people) : null;
         return answer(r, (v) => ({
           share: toDriveShare({ id: v.shareId, target: { kind: id.startsWith("fil_") ? "file" : "folder", id }, grantee: g.grantee, role, expiresAt: g.expiresAt ?? null, createdAt: new Date().toISOString() }, workspace, names, viewer),
