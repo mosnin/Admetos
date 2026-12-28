@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { Slug } from "./ids.js";
+import { httpsTemplate } from "./manifest-url.js";
 import { TeamIds } from "./teams.js";
 import { OBJECT_URN_PATTERN, parseUrn, type ParsedUrn } from "./placement.js";
 export { OBJECT_URN_PATTERN, parseUrn, type ParsedUrn };
@@ -226,11 +227,7 @@ export type ObjectCard = z.infer<typeof ObjectCard>;
 export const ObjectDeclaration = z.object({
   kind: ObjectKind,
   is: UniversalKind,
-  url: z
-    .string()
-    .url()
-    .max(300)
-    .refine((u) => u.startsWith("https://") && u.split("{id}").length === 2, "https template with exactly one {id}"),
+  url: httpsTemplate("id", 300),
   description: z.string().max(200).optional(),
 });
 export type ObjectDeclaration = z.infer<typeof ObjectDeclaration>;

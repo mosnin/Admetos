@@ -15,6 +15,8 @@
     "snyk:monitor": "npx --yes snyk monitor --all-projects --detection-depth=4"
   },
   "devDependencies": {
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
     "fast-check": "^4.11.0",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
