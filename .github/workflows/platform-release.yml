@@ -64,10 +64,7 @@ jobs:
         run: bash scripts/check-sdk.sh
       - name: Pack
         run: |
-          mkdir -p "$RUNNER_TEMP/packs"
-          for p in contracts sdk conformance; do
-            (cd "packages/$p" && pnpm pack --pack-destination "$RUNNER_TEMP/packs")
-          done
+          python3 -IBS scripts/sdk-pack.py "$RUNNER_TEMP/packs"
           for t in "$RUNNER_TEMP"/packs/*.tgz; do
             tar -tzf "$t" | grep -Fx 'package/dist/index.js' >/dev/null || { echo "::error::$t has no dist/index.js"; exit 1; }
           done
