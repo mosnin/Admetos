@@ -1,6 +1,6 @@
 import { InboxActions, type InboxReplies } from "./files-inbox.js";
 import { z } from "zod";
-import type { DriveCaller, DriveRole } from "./drive.js";
+import type { DriveCaller, DriveRole, GrantedFile } from "./drive.js";
 
 /** The session worker and Files use the same closed command language. Never
  * accept an actor, workspace role, storage key or caller-supplied authority. */
@@ -47,6 +47,9 @@ export interface ItemMetadata {
 }
 export const FilesCommand = z.discriminatedUnion("op", [
   ...InboxActions,
+  z.strictObject({op:z.literal("apps"),file:item.optional()}),
+  z.strictObject({op:z.literal("disconnect"),id:z.string().regex(/^fga_[a-z0-9]{32}$/)}),
+  z.strictObject({op:z.literal("connect"),id:item,version:z.string().regex(/^ver_[a-zA-Z0-9]{16,40}$/),tracking:z.enum(["keep","latest"]),action:z.enum(["read","edit"]),days:z.number().int().min(1).max(90)}),
   z.strictObject({op:z.literal("limited"),location:root,name:z.string().min(1).max(255)}),
   z.strictObject({op:z.literal("sharing"),id:item,editorsCanShare:z.boolean().optional()}),
   z.strictObject({ op: z.literal("profile"), settings: FilesSettings.optional() }),
@@ -114,6 +117,9 @@ export interface FilesReplies extends InboxReplies {
   defineLabel: FilesLabel;
   deleteLabel: null;
   label: { changed: number; skipped: string[] };
+  apps: GrantedFile[];
+  connect:GrantedFile;
+  disconnect:null;
   limited: {id:string};
   sharing: {manager:boolean;canShare:boolean;locked:boolean;inherited:boolean;limited:boolean;};
   quarantine: { engine: "managed" | "basic" | "required"; items: HeldSubmission[] };
@@ -125,4 +131,4 @@ export interface FilesReplies extends InboxReplies {
 }
 export type FilesReply = FilesReplies[keyof FilesReplies];
 /** Set by trusted session code after looking up a member in Accounts. */
-export type FilesContext = { verifiedEmail?: string; memberRole?: DriveCaller["role"] };
+export type FilesContext = { app?:{id:string;origin:string}; verifiedEmail?: string; memberRole?: DriveCaller["role"] };

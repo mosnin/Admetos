@@ -429,7 +429,7 @@ try {
   const client = await ctx.newPage();
   const reference = await pick(client, "reference");
   assert.equal(reference.name, title);
-  assert.deepEqual(Object.keys(reference).sort(), ["bytes", "id", "mediaType", "name", "urn", "versionId"]);
+  assert.deepEqual(Object.keys(reference).sort(), ["bytes", "id", "mediaType", "name", "tracking", "urn", "versionId","workspace"]);
   const copy = await pick(client, "copy");
   assert.equal(copy.name, title);
   assert.notEqual(copy.id, reference.id);

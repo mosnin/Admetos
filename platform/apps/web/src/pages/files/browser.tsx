@@ -166,7 +166,9 @@ interface Props {
   total?: number;
   collect: () => Promise<DriveItem[] | undefined>;
   collecting: boolean;
-  choose?: (item: DriveItem) => void;
+  choose?: import("./picker").Choose;
+  chooseFolder?: import("./picker").Choose;
+  multiple?:boolean;
   items: DriveItem[];
   view: View;
   draft: DriveItem | null;
@@ -302,6 +304,7 @@ export function Browser(props: Props) {
     if (trash)
       return [...(d.readOnly ? [] : [action("Restore", "restore")]), action("Delete forever", "purge", { danger: true, separator: true })];
     const list: MenuItem[] = [{ label: folder ? "Open folder" : "Preview", onSelect: () => open(d) }];
+    if (props.chooseFolder && folder && !d.limited) list.unshift({label:"Choose folder",onSelect:()=>props.chooseFolder?.(d)});
     if (props.choose && !folder && d.versionId) list.unshift({ label: "Choose file", onSelect: () => props.choose?.(d) });
     list.push({ label: "View details", onSelect: () => org.inspect(d) });
     if (folder) list.push(action("Search in folder", "within"));
@@ -636,9 +639,12 @@ export function Browser(props: Props) {
             )}
             {!trash && (
               <>
-                {props.choose && chosen.length === 1 && chosen[0]?.versionId && (
-                  <Button size="sm" variant="primary" onClick={() => props.choose?.(chosen[0]!)}>
-                    Choose file
+                {props.chooseFolder&&chosen.length===1&&chosen[0]?.kind==="folder"&&!chosen[0].limited&&(
+                  <Button size="sm" variant="primary" onClick={()=>props.chooseFolder?.(chosen[0]!)}>Choose folder</Button>
+                )}
+                {props.choose && (chosen.length === 1 || props.multiple) && chosen.every(d=>d.versionId) && (
+                  <Button size="sm" variant="primary" onClick={() => props.choose?.(chosen[0]!,...chosen.slice(1))}>
+                    {chosen.length===1?"Choose file":"Choose "+chosen.length+" files"}
                   </Button>
                 )}
                 <Button variant="ghost" size="sm" disabled={busy} onClick={() => batch(chosen.every((d) => d.starred) ? "unstar" : "star")}>

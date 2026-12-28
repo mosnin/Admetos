@@ -47,6 +47,11 @@ tag = "v1"
 new_sqlite_classes = ["RateLimitCounter"]
 
 # Abort stale uploads, empty the trash, bill finished days, publish events.
+[[services]]
+binding = "FILES_ACCOUNTS"
+service = "admetos-accounts"
+entrypoint = "InstallationDirectory"
+
 [triggers]
 crons = ["*/5 * * * *"]
 
@@ -57,3 +62,8 @@ d1_databases = [{ binding = "DB", database_name = "admetos-drive-preview", datab
 r2_buckets = [{ binding = "FILES", bucket_name = "admetos-drive-preview" }]
 durable_objects.bindings = [{ name = "RATE_LIMITER", class_name = "RateLimitCounter" }]
 triggers = { crons = ["*/5 * * * *"] }
+
+[[env.preview.services]]
+binding = "FILES_ACCOUNTS"
+service = "admetos-accounts-preview"
+entrypoint = "InstallationDirectory"

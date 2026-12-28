@@ -114,7 +114,7 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
     })),
     getFolder: (c, id) => result(async () => {
       const g = await getFolder(d, person(c), id);
-      return { ...g.folder, shares: g.shares };
+      return { ...g.folder,writable:g.level>=EDITOR, shares: g.shares };
     }),
     search: (c, q) => result(() => search(d, person(c), q)),
     createFolder: (c, input) => result(() => createFolder(d, person(c), input)),

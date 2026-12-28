@@ -1,21 +1,31 @@
 import { useEffect, useState } from "react";
-import type { FileRecipient, FilesPickerAnswer } from "@admetos/contracts";
+import {
+  PickConstraints,
+  matchesPicker,
+  type FileRecipient,
+  type FilesPickerAnswer,
+  type PickedFile,
+  type FileReference,
+} from "@admetos/contracts";
 import type { DriveItem } from "../../client/types";
 import { ClientError } from "../../client/port";
-import { Button, Modal } from "../../components/ui";
-import { useClient } from "../../lib/data";
+import { Button, Modal, inputCls } from "../../components/ui";
+import { useClient, useResource } from "../../lib/data";
+import { stamp } from "../../lib/format";
 import { displayBytes } from "./formats";
+import { SymbolIcon } from "./symbol";
 
-type Intent = { target: FileRecipient; request: string };
-
+type Intent = { target: FileRecipient; request: string; rules?: PickConstraints; multiple?: true; suggest?: string[] };
+type Choice = { item: DriveItem; tracking: "latest" | "keep"; action: "read" | "edit"; days: number };
+export type Choose = (file: DriveItem, ...rest: DriveItem[]) => void;
 /** Never use an unverified URL as a postMessage destination, even on cancel. */
 export function pickerIntent(query: URLSearchParams, workspace: string): Intent | null {
-  const mode = query.get("pick");
-  const app = query.get("app") ?? "";
-  const origin = query.get("origin") ?? "";
-  const request = query.get("request") ?? "";
+  const mode = query.get("pick"),
+    app = query.get("app") ?? "",
+    origin = query.get("origin") ?? "",
+    request = query.get("request") ?? "";
   if (
-    (mode !== "copy" && mode !== "reference") ||
+    (mode !== "reference" && mode !== "copy" && mode !== "grant" && mode !== "folder") ||
     !workspace ||
     workspace !== query.get("workspace") ||
     !/^[a-z][a-z0-9-]{1,39}$/.test(app) ||
@@ -26,27 +36,50 @@ export function pickerIntent(query: URLSearchParams, workspace: string): Intent 
     return null;
   const url = new URL(origin);
   if (url.protocol !== "https:" || url.origin !== origin) return null;
-  return { target: { app, origin, workspace, mode }, request };
+  const result: Intent = { target: { app, origin, workspace, mode }, request };
+  const raw = query.get("rules");
+  if (raw) {
+    if (raw.length > 4096) return null;
+    try {
+      result.rules = PickConstraints.parse(JSON.parse(raw));
+    } catch {
+      return null;
+    }
+  }
+  if ((mode === "grant" || mode === "folder") && !result.rules) return null;
+  if (query.has("multiple")) {
+    if (query.get("multiple") !== "1" || mode === "folder" || !result.rules?.maxFiles) return null;
+    result.multiple = true;
+  }
+  if (query.has("suggest")) {
+    const ids = query.get("suggest")!.split(",");
+    if (ids.length > (result.rules?.maxFiles ?? 1) || mode === "folder" || ids.some((id) => !/^fil_[a-zA-Z0-9]{16,40}$/.test(id))) return null;
+    result.suggest = [...new Set(ids)];
+  }
+  return result;
 }
-
-function matches(a: FileRecipient, b: FileRecipient) {
-  return a.app === b.app && a.workspace === b.workspace && a.mode === b.mode && a.origin === b.origin;
-}
+const matches = (a: FileRecipient, b: FileRecipient) =>
+  a.app === b.app && a.workspace === b.workspace && a.mode === b.mode && a.origin === b.origin;
+const total = (items: Choice[]) => items.reduce((n, c) => n + (c.item.sizeBytes ?? 0), 0);
+const asChoice = (item: DriveItem): Choice => ({ item, tracking: item.readOnly ? "latest" : "keep", action: "read", days: 7 });
 
 export function useFilePicker(query: URLSearchParams, workspace: string) {
-  const client = useClient();
-  const intent = pickerIntent(query, workspace);
+  const client = useClient(),
+    intent = pickerIntent(query, workspace);
   const [verified, setVerified] = useState<{ key: string; answer: FilesPickerAnswer | null }>();
-  const [item, setItem] = useState<DriveItem>();
-  const [tracking, setTracking] = useState<"latest" | "keep">("keep");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [done, setDone] = useState(false);
+  const [choices, select] = useState<Choice[]>([]);
+  const [show, review] = useState(false);
+  const [busy, wait] = useState(false);
+  const [error, report] = useState("");
+  const [done, finish] = useState(false);
+  const [result, delivered] = useState<FilesPickerAnswer>();
   const key = JSON.stringify(intent);
   useEffect(() => {
-    setItem(undefined);
-    setDone(false);
-    setError("");
+    select([]);
+    review(false);
+    finish(false);
+    report("");
+    delivered(undefined);
     if (!intent || !window.opener || window.opener.closed) {
       setVerified({ key, answer: null });
       return;
@@ -65,63 +98,183 @@ export function useFilePicker(query: URLSearchParams, workspace: string) {
     };
   }, [key, client]);
   const target = verified?.key === key ? verified.answer : null;
-  const choose =
-    target && !done
-      ? (file: DriveItem) => {
-          setError("");
-          setTracking(file.readOnly ? "latest" : "keep");
-          setItem(file);
+  const rules = intent?.rules ?? {},
+    multi = !!intent?.multiple,
+    folder = target?.mode === "folder",
+    grant = target?.mode === "grant",
+    copy = target?.mode === "copy";
+  const max = multi ? (rules.maxFiles ?? 1) : 1;
+  const add: Choose | undefined =
+    target && !done && !result
+      ? (first, ...rest) => {
+          const items = [first, ...rest];
+          const selected = multi ? [...choices] : [];
+          let warning = "";
+          for (const item of items) {
+            if (selected.some((c) => c.item.id === item.id)) continue;
+            if (folder !== (item.kind === "folder") || (folder && item.limited) || (!folder && !item.versionId)) {
+              warning = folder ? "Select an ordinary folder." : "Choose individual files.";
+              continue;
+            }
+            if (!folder && !matchesPicker({ name: item.name, bytes: item.sizeBytes ?? 0, mediaType: item.mediaType ?? "" }, rules)) {
+              warning = "Some items don’t match the requested types or size limit.";
+              continue;
+            }
+            if ((rules.writable || grant) && item.readOnly) {
+              warning = "Choose an item you can edit.";
+              continue;
+            }
+            if (selected.length >= max) {
+              warning = "Choose up to " + max + " items.";
+              continue;
+            }
+            if (total(selected) + (item.sizeBytes ?? 0) > (rules.maxTotalBytes ?? Infinity)) {
+              warning = "These files exceed the combined limit.";
+              continue;
+            }
+            selected.push(asChoice(item));
+          }
+          report(warning);
+          if (selected.length) {
+            select(selected);
+            review(true);
+          }
         }
       : undefined;
+  const suggested = async () => {
+    if (!intent?.suggest || !add || busy) return;
+    wait(true);
+    try {
+      const answers = await Promise.allSettled(intent.suggest.map((id) => client.driveFile(id)));
+      const items = answers.flatMap((r) => (r.status === "fulfilled" && !r.value.external ? [r.value.item] : []));
+      if (items[0]) add(items[0], ...items.slice(1));
+      if (items.length !== answers.length) report("Some suggested files are unavailable.");
+    } finally {
+      wait(false);
+    }
+  };
+  const change = (i: number, value: Partial<Omit<Choice, "item">>) =>
+    select((items) => items.map((choice, j) => (i === j ? { ...choice, ...value } : choice)));
   const back = (answer?: FilesPickerAnswer) => {
     if (!target || !intent || (answer && !matches(target, answer))) return;
     if (window.opener && !window.opener.closed) {
+      const selected = answer?.file;
+      const file = selected ? { ...selected, workspace } : null;
       window.opener.postMessage(
-        { type: "admetos.files.selection", request: intent.request, workspace, app: target.app, mode: target.mode, file: answer?.file ?? null },
+        {
+          type: "admetos.files.selection",
+          request: intent.request,
+          workspace,
+          app: target.app,
+          mode: target.mode,
+          ...(answer
+            ? folder
+              ? { folder: answer.folder }
+              : multi
+                ? { files: answer.files, failed: answer.failed ?? [] }
+                : { file }
+            : { file: null, canceled: true }),
+        },
         target.origin,
       );
     }
-    setDone(true);
-    setItem(undefined);
+    finish(true);
+    select([]);
+    review(false);
     window.close();
   };
   const send = async () => {
-    if (!intent || !target || !item || !item.versionId || busy) return;
+    const first = choices[0];
+    if (!intent || !target || !first || busy) return;
     if (!window.opener || window.opener.closed) {
-      setError("The requesting window closed. Choose the file again from the connected app.");
+      report("The requesting window closed. Choose again from the connected app.");
       return;
     }
-    setBusy(true);
+    if (result) {
+      back(result);
+      return;
+    }
+    wait(true);
+    report("");
     try {
-      // Recheck installation, workspace, file access and the exact displayed
-      // version immediately before returning the result.
+      const picked = choices.map(({ item, tracking, action, days }): PickedFile => ({
+        id: item.id,
+        versionId: item.versionId!,
+        ...(!copy ? { tracking } : {}),
+        ...(grant ? { action, days } : {}),
+      }));
       const answer = await client.drivePicker({
         ...intent.target,
-        file: { id: item.id, versionId: item.versionId, ...(target.mode === "reference" ? { tracking } : {}) },
+        ...(intent.rules ? { rules } : {}),
+        ...(folder ? { folder: first.item.id } : multi ? { files: picked } : { file: picked[0]! }),
       });
-      if (!answer.file || !matches(answer, target)) throw new Error("Recipient changed");
+      if (!matches(answer, target) || !(folder ? answer.folder : multi ? answer.files : answer.file)) throw new Error("Recipient changed");
+      if (answer.failed?.length) {
+        if (answer.files?.length) delivered(answer);
+        report(
+          answer.files?.length
+            ? "Only some items were accepted. Return the successful selections to the app."
+            : "These files could not be sent. Reopen the current versions and check access.",
+        );
+        return;
+      }
       back(answer);
     } catch (e) {
-      setError(
+      report(
         e instanceof ClientError && e.code === "conflict"
           ? "This version changed. Reopen the file and try again."
-          : "Unable to send the file. Check your workspace and app permissions.",
+          : e instanceof ClientError && e.code === "forbidden"
+            ? "The app or your account doesn’t have permission. Try a reference or contact a manager."
+            : "Unable to send the selection. Check your workspace and app permissions.",
       );
     } finally {
-      setBusy(false);
+      wait(false);
     }
   };
+  const prompt = folder ? "Choose a folder" : multi ? "Choose files" : "Choose a file";
   const banner =
     !query.has("pick") || done ? null : (
       <div role="status" className="files-pick">
         {target ? (
           <>
             <div>
-              <strong>Choose a file for {target.name}</strong>
+              <strong>
+                {prompt} for {target.name}
+              </strong>
               <span>
-                {target.origin} · {target.mode === "copy" ? "Send a separate copy" : "Use an existing file"}
+                {target.origin} ·{" "}
+                {copy
+                  ? "Send a separate copy"
+                  : grant
+                    ? "Grant access to the original"
+                    : folder
+                      ? "Return a folder reference"
+                      : "Use an existing file"}
               </span>
+              {(rules.accept || rules.maxBytes !== undefined || rules.maxTotalBytes !== undefined || multi) && (
+                <span>
+                  {[
+                    rules.accept?.join(", "),
+                    multi ? "Up to " + max + " files" : "",
+                    rules.maxBytes !== undefined ? displayBytes(rules.maxBytes) + " each" : "",
+                    rules.maxTotalBytes !== undefined ? displayBytes(rules.maxTotalBytes) + " total" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              )}
+              {!show && error && <strong role="alert">{error}</strong>}
             </div>
+            {intent?.suggest && (
+              <Button size="sm" disabled={busy} onClick={() => void suggested()}>
+                Review suggestions
+              </Button>
+            )}
+            {!!choices.length && (
+              <Button size="sm" variant="primary" onClick={() => review(true)}>
+                Review {choices.length}
+              </Button>
+            )}
             <Button size="sm" onClick={() => back()}>
               Cancel
             </Button>
@@ -133,67 +286,251 @@ export function useFilePicker(query: URLSearchParams, workspace: string) {
         )}
       </div>
     );
+  const title = folder
+    ? "Use this folder"
+    : multi
+      ? "Send " + choices.length + " files"
+      : copy
+        ? "Send a copy"
+        : grant
+          ? "Allow file access"
+          : "Use this file";
   const confirm =
-    target && item ? (
+    target && show && choices.length ? (
       <Modal
         open
-        title={target.mode === "copy" ? "Send a copy to " + target.name + "?" : "Use this file in " + target.name + "?"}
+        title={title + (grant || copy || multi ? " for " : " in ") + target.name + "?"}
         onClose={() => {
-          if (!busy) setItem(undefined);
+          if (!busy && !result) review(false);
         }}
         footer={
           <>
-            <Button disabled={busy} onClick={() => setItem(undefined)}>
-              Cancel
-            </Button>
+            {!result && (
+              <Button
+                disabled={busy}
+                onClick={() => {
+                  review(false);
+                  report("");
+                  if (!multi) select([]);
+                }}
+              >
+                {multi ? "Choose more" : "Cancel"}
+              </Button>
+            )}
             <Button loading={busy} variant="primary" onClick={() => void send()}>
-              {target.mode === "copy" ? "Send copy" : "Use file"}
+              {result
+                ? "Return " + result.files?.length + " items"
+                : folder
+                  ? "Use folder"
+                  : grant
+                    ? "Allow access"
+                    : copy
+                      ? multi
+                        ? "Send copies"
+                        : "Send copy"
+                      : multi
+                        ? "Use files"
+                        : "Use file"}
             </Button>
           </>
         }
       >
-        <div className="space-y-3 text-[13px] break-words">
-          <p className="font-medium">
-            {item.name} · {displayBytes(item.sizeBytes ?? 0)}
+        <div className="files-form-stack files-picker-review">
+          <p>
+            <strong>{target.name}</strong> · {target.origin}
           </p>
-          {target.mode === "reference" && (
-            <fieldset className="files-choice">
-              <legend>When the original changes</legend>
-              <label>
-                <input type="radio" name="reference" checked={tracking === "latest"} onChange={() => setTracking("latest")} /> Follow latest
-              </label>
-              <label>
-                <input
-                  type="radio"
-                  name="reference"
-                  disabled={item.readOnly}
-                  checked={tracking === "keep"}
-                  onChange={() => setTracking("keep")}
-                />{" "}
-                Keep this version
-              </label>
-              {item.readOnly ? (
-                <small>Only editors can keep versions.</small>
+          <p>
+            {copy
+              ? "The app and workspace administrators get an independent attachment. Changes to the original won’t sync. Removing the installation leaves this copy in App files."
+              : grant
+                ? "The app can read the files you choose until access expires. You can also allow it to save changes. Revoke access at any time in Files settings."
+                : folder
+                  ? "The app receives the folder name and a reference. This does not grant access to the folder or its contents."
+                  : "The app receives file details and a reference. Opening it still requires access. Deleting the file or losing access can break this attachment."}
+          </p>
+          {multi && (
+            <b>
+              {choices.length} selected · {displayBytes(total(choices))}
+            </b>
+          )}
+          {choices.map(({ item, tracking, action, days }, i) => (
+            <section key={item.id}>
+              <div className="files-picker-line">
+                <b dir="auto">{item.name}</b>
+                {!folder && <span>{displayBytes(item.sizeBytes ?? 0)}</span>}
+                {multi && !result && (
+                  <button
+                    className="files-glyph"
+                    aria-label={"Remove " + item.name}
+                    onClick={() => {
+                      select(choices.filter((c) => c.item.id !== item.id));
+                      if (choices.length === 1) review(false);
+                    }}
+                    disabled={busy}
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+              {result ? (
+                <small>{result.failed?.some((f) => f.id === item.id) ? "Couldn’t send" : "Ready"}</small>
               ) : (
-                tracking === "keep" && (
-                  <small>This version stays in workspace storage until released in Details or the file is permanently deleted.</small>
+                !copy &&
+                !folder && (
+                  <>
+                    <fieldset className="files-choice" disabled={busy}>
+                      <legend>When the original changes</legend>
+                      <label>
+                        <input
+                          type="radio"
+                          name={"reference" + i}
+                          checked={tracking === "latest"}
+                          onChange={() => change(i, { tracking: "latest" })}
+                        />{" "}
+                        Follow latest
+                      </label>
+                      <label>
+                        <input
+                          type="radio"
+                          name={"reference" + i}
+                          checked={tracking === "keep"}
+                          disabled={item.readOnly || action === "edit"}
+                          onChange={() => change(i, { tracking: "keep" })}
+                        />{" "}
+                        Keep this version
+                      </label>
+                      {item.readOnly ? (
+                        <small>Only editors can keep versions.</small>
+                      ) : (
+                        tracking === "keep" && (
+                          <small>This version stays in workspace storage until released in Details or the file is permanently deleted.</small>
+                        )
+                      )}
+                    </fieldset>
+                    {grant && (
+                      <div className="files-picker-line">
+                        <label>
+                          Access
+                          <select
+                            className={inputCls}
+                            value={action}
+                            disabled={busy}
+                            onChange={(e) => change(i, e.target.value === "edit" ? { action: "edit", tracking: "latest" } : { action: "read" })}
+                          >
+                            <option value="read">Read only</option>
+                            <option value="edit">Read and save changes</option>
+                          </select>
+                        </label>
+                        <label>
+                          Expires
+                          <select
+                            className={inputCls}
+                            value={days}
+                            disabled={busy}
+                            onChange={(e) => change(i, { days: Number(e.target.value) })}
+                          >
+                            {[1, 7, 30, 90].map((n) => (
+                              <option key={n} value={n}>
+                                {n === 1 ? "1 day" : n + " days"}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                    )}
+                  </>
                 )
               )}
-            </fieldset>
-          )}
-          <p>
-            {target.mode === "copy"
-              ? "This creates an independent attachment for the app and workspace administrators. Later changes to your original won’t sync."
-              : "The app receives file details and a reference. Opening it still requires access. Deleting the file or losing access can break this attachment."}
-          </p>
-          <p className="text-muted-foreground">{target.origin}</p>
+            </section>
+          ))}
           {error && (
-            <p className="text-destructive" role="alert">
+            <p role="alert" className="files-warning">
               {error}
             </p>
           )}
         </div>
       </Modal>
     ) : null;
-  return { choose, banner, confirm };
+  return { banner, confirm, choose: folder ? undefined : add, chooseFolder: folder ? add : undefined, multi };
+}
+
+export function ConnectedApps({ close, file }: { close?: () => void; file?: string }) {
+  const client = useClient();
+  const list = useResource("files:connected:" + (file ?? "all"), (c) => c.files({ op: "apps", ...(file ? { file } : {}) }));
+  const [selected, prompt] = useState<FileReference>(),
+    [error, report] = useState(""),
+    [busy, wait] = useState(false);
+  const revoke = async () => {
+    if (!selected?.grant || busy) return;
+    wait(true);
+    report("");
+    try {
+      await client.files({ op: "disconnect", id: selected.grant.id });
+      list.reload();
+      prompt(undefined);
+    } catch {
+      report("Couldn’t revoke access. Refresh and try again.");
+    } finally {
+      wait(false);
+    }
+  };
+  if (file && !list.data?.length && !list.error) return null;
+  const contents = (
+    <div className="files-form-stack files-picker-review">
+      {file ? <b>Connected apps</b> : <p>Apps with direct access to originals you selected. Independent attachments are in App files.</p>}
+      {list.error ? (
+        <p role="alert">
+          Couldn’t check permissions.{" "}
+          <button className="files-link" onClick={list.reload}>
+            Retry
+          </button>
+        </p>
+      ) : list.data ? (
+        list.data.length ? (
+          list.data.map((g) => (
+            <section key={g.grant.id}>
+              <div className="files-picker-line">
+                <SymbolIcon name="grid" size={18} />
+                <b>{g.name}</b> <span>{g.origin}</span>
+              </div>
+              <strong dir="auto">{g.file.name}</strong>
+              <p>
+                {g.grant.action === "edit" ? "Read and save" : "Read only"} · {g.file.tracking === "keep" ? "Fixed revision" : "Latest version"}{" "}
+                · Until {stamp(g.grant.expiresAt)}
+              </p>
+              {selected?.grant?.id === g.grant.id ? (
+                <>
+                  <p>Future reads and saves will stop. The app may already have downloaded a copy.</p>
+                  <div className="files-form-footer">
+                    <Button size="sm" disabled={busy} onClick={() => prompt(undefined)}>
+                      Cancel
+                    </Button>
+                    <Button size="sm" loading={busy} onClick={() => void revoke()}>
+                      Revoke access
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <Button size="sm" onClick={() => prompt(g.file)}>
+                  Stop access
+                </Button>
+              )}
+            </section>
+          ))
+        ) : (
+          <p>No active file permissions.</p>
+        )
+      ) : (
+        <p role="status">Checking permissions…</p>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+  return close ? (
+    <Modal open title="Connected apps" onClose={close} footer={<Button onClick={close}>Done</Button>}>
+      {contents}
+    </Modal>
+  ) : (
+    contents
+  );
 }

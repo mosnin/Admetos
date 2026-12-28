@@ -1,5 +1,6 @@
 /** Files in another Admetos product. The picker runs in a browser at the
  * registered product origin. Keep the API client and its grants server-side. */
+import type { PickConstraints } from "@admetos/contracts";
 import type {
   DriveFile,
   DriveFolder,
@@ -9,6 +10,9 @@ import type {
   DriveUploadTicket,
   DriveUsage,
   FileRecipient,
+  FolderReference,
+  FileChanges,
+  GrantedFile,
   FileReference,
 } from "@admetos/contracts";
 
@@ -17,6 +21,11 @@ const defaultApp = "https://app.admetos.org";
 const defaultApi = "https://drive.admetos.org";
 const fileId = /^fil_[a-zA-Z0-9]{16,40}$/;
 const folderId = /^fld_[a-zA-Z0-9]{16,40}$/;
+const grantId = /^fga_[a-z0-9]{32}$/;
+function grantPath(id: string) {
+  if (!grantId.test(id)) throw new TypeError("Invalid app selection");
+  return "selections/" + id;
+}
 const versionId = /^ver_[a-zA-Z0-9]{16,40}$/;
 
 function origin(value: string) {
@@ -33,24 +42,67 @@ function id(value: string, type: "file" | "folder") {
 }
 
 /** A durable deep link, carrying no access grant. */
-export function filesUrl(reference: string | Pick<FileReference,"urn"|"versionId"|"tracking">, webOrigin = defaultApp): string {
-  const urn=typeof reference==="string"?reference:reference.urn;
+export function filesUrl(
+  reference: string | Pick<FileReference, "urn" | "versionId" | "tracking" | "workspace"> | FolderReference,
+  webOrigin = defaultApp,
+): string {
+  const urn = typeof reference === "string" ? reference : reference.urn;
   const url = new URL("/files", origin(webOrigin));
   if (urn.startsWith("urn:admetos:drive:folder:") || urn.startsWith("fld_")) url.searchParams.set("folder", id(urn, "folder"));
   else url.searchParams.set("item", "urn:admetos:drive:file:" + id(urn, "file"));
-  if (typeof reference!=="string" && reference.tracking!=="latest") {
+  if (typeof reference !== "string" && reference.workspace) url.searchParams.set("workspace", reference.workspace);
+  if (typeof reference !== "string" && "versionId" in reference && reference.tracking !== "latest") {
     if (!versionId.test(reference.versionId)) throw new TypeError("Invalid version id");
-    url.searchParams.set("version",reference.versionId);
+    url.searchParams.set("version", reference.versionId);
   }
   return url.toString();
 }
 
+// This browser entry also runs as a standalone ES module in products
+// without a bundler. The picker server independently checks these limits.
+function validateRules(input: PickConstraints) {
+  if (
+    input.accept &&
+    (!Array.isArray(input.accept) ||
+      !input.accept.length ||
+      input.accept.length > 32 ||
+      input.accept.some(
+        (t) => typeof t !== "string" || t.length > 100 || !/^(?:\.[a-zA-Z0-9_-]{1,24}|[a-zA-Z0-9.+-]+\/(?:\*|[a-zA-Z0-9.+-]+))$/.test(t),
+      ))
+  )
+    throw new TypeError("Invalid file types");
+  for (const value of [input.maxBytes, input.maxTotalBytes])
+    if (value !== undefined && (!Number.isSafeInteger(value) || value < 0)) throw new TypeError("Invalid byte limit");
+  if (!Number.isInteger(input.maxFiles) || input.maxFiles! < 1 || input.maxFiles! > 20) throw new TypeError("Choose up to 20 files");
+  return input;
+}
+function matchesPicker(file: FileReference, rules: PickConstraints) {
+  const type = file.mediaType.split(";")[0]!.trim().toLowerCase();
+  return (
+    file.bytes <= (rules.maxBytes ?? Infinity) &&
+    (!rules.accept ||
+      rules.accept.some((value) => {
+        const match = value.toLowerCase();
+        return match.startsWith(".")
+          ? file.name.toLowerCase().endsWith(match)
+          : match.endsWith("/*")
+            ? type.startsWith(match.slice(0, -1))
+            : type === match;
+      }))
+  );
+}
 export interface PickerOptions {
   /** The OAuth application's manifest id and the signed-in Admetos workspace id. */
   app: string;
   workspace: string;
   /** reference uses the person's grant. copy targets a drive:app installation. */
-  mode?: FileRecipient["mode"];
+  mode?: Exclude<FileRecipient["mode"], "folder">;
+  /** Checked in the picker, on confirmation and on receipt. */
+  rules?: PickConstraints;
+  initialFolder?: string;
+  query?: string;
+  /** These IDs are suggestions. The user reviews every item before sending. */
+  selected?: string[];
   webOrigin?: string;
   signal?: AbortSignal;
 }
@@ -63,7 +115,8 @@ function validReference(value: unknown): value is FileReference {
     fileId.test(f.id) &&
     f.urn === "urn:admetos:drive:file:" + f.id &&
     typeof f.versionId === "string" &&
-    versionId.test(f.versionId) && (f.tracking===undefined || f.tracking==="latest" || f.tracking==="keep") &&
+    versionId.test(f.versionId) &&
+    (f.tracking === undefined || f.tracking === "latest" || f.tracking === "keep") &&
     typeof f.name === "string" &&
     typeof f.mediaType === "string" &&
     Number.isSafeInteger(f.bytes) &&
@@ -73,21 +126,53 @@ function validReference(value: unknown): value is FileReference {
 
 /** Call from a click handler. A closed or cancelled picker resolves to null.
  * The opener checks the sending window, target origin and one-use request. */
+export interface SelectionResult {
+  files: FileReference[];
+  failed: { id: string; error: string }[];
+}
 export async function pickFile(options: PickerOptions): Promise<FileReference | null> {
-  const { app, workspace, mode = "reference", signal } = options;
+  return openPicker(options, "file") as Promise<FileReference | null>;
+}
+export async function pickFiles(options: PickerOptions): Promise<SelectionResult | null> {
+  return openPicker(options, "files") as Promise<SelectionResult | null>;
+}
+export async function pickFolder(options: Omit<PickerOptions, "mode" | "selected">): Promise<FolderReference | null> {
+  return openPicker(options, "folder") as Promise<FolderReference | null>;
+}
+type PickerResult = FileReference | SelectionResult | FolderReference | null;
+async function openPicker(options: PickerOptions, kind: "file" | "folder" | "files"): Promise<PickerResult> {
+  const { app, workspace, signal } = options;
+  const mode = kind === "folder" ? "folder" : (options.mode ?? "reference");
+  const rules = validateRules({ ...options.rules, maxFiles: kind === "files" ? (options.rules?.maxFiles ?? 10) : 1 });
   signal?.throwIfAborted();
   const recipient = origin(window.location.origin);
   const webOrigin = origin(options.webOrigin ?? defaultApp);
-  if (!/^[a-z][a-z0-9-]{1,39}$/.test(app) || !workspace || (mode !== "copy" && mode !== "reference"))
+  if (
+    !/^[a-z][a-z0-9-]{1,39}$/.test(app) ||
+    !/^org_[a-zA-Z0-9_-]{1,128}$/.test(workspace) ||
+    !["copy", "reference", "folder", "grant"].includes(mode)
+  )
     throw new TypeError("Invalid Files picker options");
   const request = crypto.randomUUID();
   const url = new URL("/files", webOrigin);
   url.search = new URLSearchParams({ pick: mode, app, workspace, request, origin: recipient }).toString();
+  if (kind === "files") url.searchParams.set("multiple", "1");
+  if (options.rules || kind !== "file" || mode === "grant") url.searchParams.set("rules", JSON.stringify(rules));
+  if (options.initialFolder) url.searchParams.set("folder", id(options.initialFolder, "folder"));
+  if (options.query?.trim()) url.searchParams.set("q", options.query.trim().slice(0, 200));
+  if (options.selected?.length)
+    url.searchParams.set(
+      "suggest",
+      options.selected
+        .slice(0, rules.maxFiles)
+        .map((value) => id(value, "file"))
+        .join(","),
+    );
   const popup = window.open(url.href, "_blank", "popup,width=1050,height=760");
   if (!popup) throw new Error("Allow pop-ups to choose a file");
   return new Promise((resolve, reject) => {
     let finished = false;
-    const end = (file: FileReference | null, error?: unknown) => {
+    const end = (file: PickerResult, error?: unknown) => {
       if (finished) return;
       finished = true;
       clearInterval(poll);
@@ -109,7 +194,41 @@ export async function pickFile(options: PickerOptions): Promise<FileReference | 
         data.mode !== mode
       )
         return;
-      if (data.file === null || validReference(data.file)) end(data.file);
+      const valid = (value: unknown): value is FileReference => {
+        if (!validReference(value) || (value.workspace && value.workspace !== workspace) || !matchesPicker(value, rules)) return false;
+        const grant = value.grant;
+        return mode === "grant"
+          ? !!grant && grantId.test(grant.id) && ["read", "edit"].includes(grant.action) && Number.isFinite(Date.parse(grant.expiresAt))
+          : grant === undefined;
+      };
+      if (data.canceled === true) return end(null);
+      if (kind === "folder") {
+        const f = data.folder;
+        if (
+          f &&
+          typeof f.name === "string" &&
+          folderId.test(f.id) &&
+          f.urn === "urn:admetos:drive:folder:" + f.id &&
+          f.workspace === workspace &&
+          typeof f.writable === "boolean" &&
+          (!rules.writable || f.writable)
+        )
+          end(f);
+      } else if (kind === "files") {
+        const { files, failed } = data;
+        if (
+          !Array.isArray(files) ||
+          !Array.isArray(failed) ||
+          !files.length ||
+          files.length + failed.length > rules.maxFiles! ||
+          !files.every(valid) ||
+          new Set(files.map((f) => f.id)).size !== files.length ||
+          !failed.every((f) => f && fileId.test(f.id) && typeof f.error === "string") ||
+          files.reduce((n, f) => n + f.bytes, 0) > (rules.maxTotalBytes ?? Infinity)
+        )
+          return;
+        end({ files, failed });
+      } else if (data.file === null || (valid(data.file) && data.file.bytes <= (rules.maxTotalBytes ?? Infinity))) end(data.file);
     };
     const abort = () => end(null, signal?.reason ?? new DOMException("Cancelled", "AbortError"));
     const poll = setInterval(() => {
@@ -139,7 +258,7 @@ export interface UploadInput {
   folder?: string;
   space?: DriveSpace;
   /** Replacing a picked version fails on a concurrent change. */
-  replace?: Pick<FileReference, "id" | "versionId">;
+  replace?: Pick<FileReference, "id" | "versionId" | "grant">;
   signal?: AbortSignal;
   onProgress?: (sent: number, total: number) => void;
 }
@@ -179,7 +298,9 @@ export function filesClient(options: FilesClientOptions) {
     (
       await request(
         path,
-        body === undefined ? { signal } : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal },
+        body === undefined
+          ? { signal }
+          : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal },
       )
     ).json() as Promise<T>;
   return {
@@ -197,6 +318,13 @@ export function filesClient(options: FilesClientOptions) {
     createFolder(input: FolderInput): Promise<DriveFolder> {
       return json("folders", { ...input, parent: input.parent == null ? null : id(input.parent, "folder") });
     },
+    selection(grant: string): Promise<GrantedFile> {
+      return json(grantPath(grant));
+    },
+    changes(cursor = "0"): Promise<FileChanges> {
+      if (!/^(0|[1-9][0-9]{0,15})$/.test(cursor)) throw new TypeError("Invalid cursor");
+      return json("selections?cursor=" + cursor);
+    },
     metadata(file: string): Promise<FileMetadata> {
       return json("files/" + id(file, "file"));
     },
@@ -204,26 +332,31 @@ export function filesClient(options: FilesClientOptions) {
       return json("usage");
     },
     /** The original bytes as a stream. When passed a selection, pin that version. */
-    read(file: string | Pick<FileReference, "id" | "versionId" | "tracking">, opts: { range?: string; signal?: AbortSignal } = {}) {
+    read(file: string | Pick<FileReference, "id" | "versionId" | "tracking" | "grant">, opts: { range?: string; signal?: AbortSignal } = {}) {
       const key = id(typeof file === "string" ? file : file.id, "file");
       if (typeof file !== "string" && !versionId.test(file.versionId)) throw new TypeError("Invalid version id");
       const query = typeof file === "string" || file.tracking === "latest" ? "" : "?version=" + file.versionId;
-      return request("files/" + key + "/content" + query, { signal: opts.signal, headers: opts.range ? { range: opts.range } : {} });
+      const path = typeof file !== "string" && file.grant ? grantPath(file.grant.id) : "files/" + key;
+      return request(path + "/content" + query, { signal: opts.signal, headers: opts.range ? { range: opts.range } : {} });
     },
     async upload(input: UploadInput): Promise<DriveFile> {
       const { name, folder, space, replace, data, signal, onProgress } = input;
       signal?.throwIfAborted();
       if (replace && !versionId.test(replace.versionId)) throw new TypeError("Invalid base version id");
+      if (replace?.grant && (replace.grant.action !== "edit" || folder !== undefined || space !== undefined))
+        throw new TypeError("An editable selection saves only to its original");
       const ticket = await json<DriveUploadTicket>(
-        "uploads",
-        {
-          name,
-          bytes: data.size,
-          mediaType: data.type || undefined,
-          space,
-          folder: folder === undefined ? undefined : id(folder, "folder"),
-          ...(replace ? { replace: id(replace.id, "file"), baseVersionId: replace.versionId } : {}),
-        },
+        replace?.grant ? grantPath(replace.grant.id) + "/uploads" : "uploads",
+        replace?.grant
+          ? { version: replace.versionId, bytes: data.size, mediaType: data.type || undefined }
+          : {
+              name,
+              bytes: data.size,
+              mediaType: data.type || undefined,
+              space,
+              folder: folder === undefined ? undefined : id(folder, "folder"),
+              ...(replace ? { replace: id(replace.id, "file"), baseVersionId: replace.versionId } : {}),
+            },
         signal,
       );
       // Parts can only go to our configured API origin, even if a ticket

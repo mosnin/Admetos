@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import {ConnectedApps} from "./picker";
 import {InviteAccounts} from "./inbox";
 import { Destinations } from "./destinations";
 import { usePages } from "./paging";
@@ -846,6 +847,7 @@ export function ShareSheet({
         {rules.data?.manager&&!limited&&!rules.data.inherited&&<label className="flex gap-2 items-center t-meta"><input type="checkbox" checked={!rules.data.locked} onChange={e=>void changeRules(e.currentTarget.checked)}/>Allow editors to change sharing{isFile?"":" in this folder and its contents"}</label>}
         {rules.data?.inherited&&<p className="files-notice">A parent folder limits changes to managers.</p>}
         {readOnly?<><p className="files-notice">Ask a manager to change access.</p><Shares id={item.id} shares={shares}/></>:<>
+        {isFile&&item.app==="drive"&&!limited&&<ConnectedApps file={item.id}/>}
         {item.app==="drive"&&!limited&&<div><button type="button" className="files-link" onClick={()=>outside(!external)}>{external?"‹ Other sharing options":"Invite an Admetos account by email"}</button></div>}
         {external?<InviteAccounts item={item.id} folder={!isFile} refresh={onChange}/>:<>
         <Segmented

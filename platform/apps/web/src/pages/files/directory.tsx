@@ -29,7 +29,9 @@ import type { useUploads } from "../../components/file-transfers";
 
 interface Props {
   overview: boolean;
-  choose?: (item: DriveItem) => void;
+  choose?: import("./picker").Choose;
+  chooseFolder?: import("./picker").Choose;
+  multiple?:boolean;
   at: DriveAt;
   view: View;
   space: DriveSpaceChoice;
@@ -474,6 +476,8 @@ function Contents(
         collect={() => props.pages.collect(true)}
         collecting={loading}
         choose={props.choose}
+        chooseFolder={props.chooseFolder}
+        multiple={props.multiple}
         items={items}
         view={view}
         display={display}

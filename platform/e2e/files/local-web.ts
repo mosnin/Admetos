@@ -1,6 +1,7 @@
 // Loopback integration fixture. Imported only by the e2e config. Production
 // session verification and Files routes run unchanged. The identity provider,
 // members directory, unrelated panels and other workspace products are stubs.
+import { WorkerEntrypoint } from "cloudflare:workers";
 import web, { type Env, SESSION_COOKIE } from "../../apps/web/worker/index";
 import { driveApi } from "../../apps/web/worker/drive";
 import { seal, sealKey } from "../../apps/web/worker/seal";
@@ -81,3 +82,9 @@ export default {
     return web.fetch(new Request(request, { headers }), fixture);
   },
 };
+
+export class LocalFilesDirectory extends WorkerEntrypoint {
+ async fileInstallation(org:string,app:string,origin:string) {
+  return org==="org_studio"&&app==="notes"&&origin==="https://notes.example.test"?{name:"Notes",epoch:"ins_test.1"}:null;
+ }
+}

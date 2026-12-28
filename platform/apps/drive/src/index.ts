@@ -48,6 +48,7 @@ export interface Env extends TracingEnv {
   FILES_OCR?: Fetcher;
   FILES_SCANNER?: Fetcher;
   FILES_REQUIRE_SCANNER?: string;
+  FILES_ACCOUNTS?: {fileInstallation(org:string,app:string,origin:string):Promise<{name:string;epoch:string}|null>};
   RATE_LIMITER?: DurableObjectNamespace;
 }
 
@@ -70,6 +71,7 @@ function driveFor(env: Env, ctx?: { waitUntil(p: Promise<unknown>): void }): Dri
   if (!blobs || !env.DRIVE_URL_SECRET) return null;
   return {
     db: env.DB,
+    fileInstallation:env.FILES_ACCOUNTS ? (org,app,origin)=>env.FILES_ACCOUNTS!.fileInstallation(org,app,origin):undefined,
     blobs,
     text: d1FullText(env.DB),
     semantic: semanticFor(env),

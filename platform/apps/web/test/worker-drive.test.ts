@@ -737,3 +737,26 @@ describe("Files web routes", () => {
     expect(calls.at(-1)).toEqual({ method: "attach", args: [CALLER, FILE, VER, target.app] });
   });
 });
+
+describe("bounded Files selections",()=>{
+ it("checks every source before copying, reports partial failures and binds grants to a verified target",async()=>{
+    const { driveApi }=await import("../worker/drive");
+    const second="fil_bbbbbbbbbbbbbbbb";
+    const source=(id:string)=>file({id,orgId:"org_1",urn:("urn:admetos:drive:file:"+id) as DriveFile["urn"]});
+    const { DRIVE,calls }=setup({get:(_c,id)=>ok(source(id)), attach:(_c,id)=>ok(source(id)), command:()=>no("forbidden")});
+    const target={app:"notes",origin:"https://notes.example.com",workspace:"org_1",mode:"copy"};
+    const url=new URL(ORIGIN+"/api/drive/picker");
+    const ask=async (data:object)=>(await driveApi(new Request(url,{method:"POST",body:JSON.stringify({...target,...data})}),DRIVE,record,url,KEY,undefined,undefined,async v=>({...v,name:"Notes"})))!;
+    const one={id:FILE,versionId:VER},two={id:second,versionId:VER};
+    expect((await ask({files:[one,two],rules:{maxFiles:1}})).status).toBe(400);
+    expect((await ask({files:[one,one],rules:{maxFiles:3}})).status).toBe(400);
+    expect((await ask({files:[one,two],rules:{maxFiles:3,maxTotalBytes:13}})).status).toBe(413);
+    expect((await ask({file:one,rules:{accept:["image/*"]}})).status).toBe(400);
+    expect(calls.filter(c=>c.method==="attach")).toHaveLength(0);
+    const result=await (await ask({files:[one,{...two,versionId:"ver_aaaaaaaaaaaaaaaa"}],rules:{maxFiles:2}})).json();
+    expect(result).toMatchObject({files:[{id:FILE}],failed:[{id:second,error:"conflict"}]});
+    expect((await ask({mode:"grant",file:{...one,action:"edit",tracking:"keep",days:4}})).status).toBe(400);
+    expect((await ask({mode:"grant",file:{...one,action:"edit",tracking:"latest",days:4}})).status).toBe(403);
+    expect(calls.at(-1)).toMatchObject({method:"command",args:[CALLER,{op:"connect",action:"edit",id:FILE},{app:{id:"notes",origin:target.origin}}]});
+ });
+});

@@ -151,6 +151,7 @@ try {
   console.log("Persisted object, access controls and in-progress upload recovery after a workerd restart passed");
 
   await run(process.execPath, "e2e/files/browser.mjs");
+  await run(process.execPath, "e2e/files/picker.mjs");
   await run(process.execPath, "e2e/files/readers.mjs");
   await run(process.execPath, "e2e/files/links.mjs");
   await run(process.execPath, "e2e/files/recovery.mjs");

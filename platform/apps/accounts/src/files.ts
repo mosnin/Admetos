@@ -7,10 +7,13 @@ import { activeInstallation, list } from "./installations.js";
 import type { Db } from "./org.js";
 
 export async function fileRecipient(db: Db, orgId: string, app: string, origin: string, mode: string) {
-  if (!/^[a-z][a-z0-9-]{1,39}$/.test(app) || !["reference", "copy"].includes(mode)) return null;
+  return (await resolveFileProduct(db, orgId, app, origin, mode))?.recipient ?? null;
+}
+async function resolveFileProduct(db: Db, orgId: string, app: string, origin: string, mode: string) {
+  if (!/^[a-z][a-z0-9-]{1,39}$/.test(app) || !["reference", "copy", "grant", "folder"].includes(mode)) return null;
   if (!URL.canParse(origin) || new URL(origin).protocol !== "https:" || new URL(origin).origin !== origin) return null;
   const installation = await activeInstallation(db, orgId, app);
-  if (!installation || (mode === "copy" && !installation.scopes.includes(DRIVE_APP_SCOPE))) return null;
+  if (!installation || ((mode === "copy" || mode === "grant") && !installation.scopes.includes(DRIVE_APP_SCOPE))) return null;
   const client = await db.findOne<{
     name?: string | null;
     uri?: string | null;
@@ -27,7 +30,11 @@ export async function fileRecipient(db: Db, orgId: string, app: string, origin: 
   });
   if (!client || client.disabled || clientAppMetadata(client.metadata)?.appId !== app) return null;
   const scopes = list(client.scopes);
-  if (mode === "reference" ? !scopes.includes(DRIVE_READ_SCOPE) && !scopes.includes(DRIVE_WRITE_SCOPE) : !scopes.includes(DRIVE_APP_SCOPE))
+  if (
+    mode === "reference" || mode === "folder"
+      ? !scopes.includes(DRIVE_READ_SCOPE) && !scopes.includes(DRIVE_WRITE_SCOPE)
+      : !scopes.includes(DRIVE_APP_SCOPE)
+  )
     return null;
   const registered = [client.uri ?? "", ...list(client.redirectUris)];
   if (
@@ -38,5 +45,16 @@ export async function fileRecipient(db: Db, orgId: string, app: string, origin: 
     })
   )
     return null;
-  return { app, origin, mode, name: client.name || app, workspace: orgId };
+  return { recipient: { app, origin, mode, name: client.name || app, workspace: orgId }, installation };
+}
+
+// Only the private InstallationDirectory service receives this value.
+// Reinstalling or changing the installation invalidates old selections,
+// even if a teardown event hasn't yet reached the Files worker.
+export async function fileInstallation(db: Db, org: string, app: string, origin: string) {
+  const resolved = await resolveFileProduct(db, org, app, origin, "grant");
+  if (!resolved) return null;
+  const stamp = new Date(resolved.installation.updatedAt).getTime();
+  if (!Number.isFinite(stamp)) return null;
+  return { epoch: resolved.installation.id + "." + stamp, name: resolved.recipient.name };
 }

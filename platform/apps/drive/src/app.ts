@@ -44,6 +44,7 @@ import { library } from "./library.js";
 import { handleRpc } from "./mcp.js";
 import { DEFAULT_REQUEST_LIMITS, takeRequest, type RequestLimits } from "./request-limits.js";
 import { THUMBNAIL_TYPE } from "./preview.js";
+import { selectedContent, selectedFile, selectedUpload, selectionChanges } from "./connections.js";
 import { contentResponse, parseRange } from "./content.js";
 import { activityTarget } from "./service.js";
 
@@ -273,6 +274,34 @@ export function createApp(deps: Deps) {
     return c.json(reply);
   });
   app.get("/mcp", (c) => c.body(null, 405, { allow: "POST" }));
+
+  // Product selections do not grant rights on /v1/files, listing,
+  // history or sharing. An app token, the grant and the installation
+  // generation all have to match at the time of each request.
+  app.get("/v1/selections",async c=>{
+    const p=await caller(c);if(p instanceof Response)return p;
+    try{c.header("cache-control","no-store");return c.json(await selectionChanges(d,p,c.req.query("cursor")??"0"))}
+    catch(err){return failed(c,err)}
+  });
+  app.get("/v1/selections/:grant",async c=>{
+    const p=await caller(c);if(p instanceof Response)return p;
+    try{c.header("cache-control","no-store");return c.json(await selectedFile(d,p,c.req.param("grant")))}
+    catch(err){return failed(c,err)}
+  });
+  app.get("/v1/selections/:grant/content",async c=>{
+    const p=await caller(c);if(p instanceof Response)return p;
+    try{return await selectedContent(d,p,c.req.param("grant"),{range:c.req.header("range"),versionId:c.req.query("version")})}
+    catch(err){return failed(c,err)}
+  });
+  app.post("/v1/selections/:grant/uploads",async c=>{
+    const p=await caller(c);if(p instanceof Response)return p;
+    try{
+      const input=z.strictObject({version:DriveVersionId,bytes:z.number().int().nonnegative(),mediaType:z.string().max(100).optional()}).safeParse(await json(c));
+      if(!input.success)throw new DriveError("invalid","A selection save needs a version and byte count");
+      c.header("cache-control","no-store");
+      return c.json(await selectedUpload(d,p,c.req.param("grant"),input.data),201)
+    }catch(err){return failed(c,err)}
+  });
 
   // ---- uploads -----------------------------------------------------------------
 

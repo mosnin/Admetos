@@ -1,0 +1,242 @@
+import type { FileChanges, FilesCommand, FilesContext, GrantedFile, DriveReadOptions } from "@admetos/contracts";
+import {
+  actorOf,
+  auditStmt,
+  canRead,
+  canWrite,
+  DriveError,
+  getFile,
+  sharingControls,
+  startUpload,
+  streamVersion,
+  versionAction,
+  type Drive,
+  type Principal,
+} from "./drive.js";
+import type { Person } from "./guest.js";
+type Application = Extract<Principal, { kind: "app" }>;
+type Grant = {
+  id: string;
+  org_id: string;
+  app_id: string;
+  app_name: string;
+  origin: string;
+  installation: string;
+  owner: string;
+  file_id: string;
+  version_id: string | null;
+  action: "read" | "edit";
+  expires_at: number;
+};
+type Resolved = Grant & { name: string; revision: string; media_type: string; bytes: number; object_key: string };
+type Request<T extends FilesCommand["op"]> = Extract<FilesCommand, { op: T }>;
+const missing = () => new DriveError("not_found", "Selection unavailable");
+const day = 86400000;
+const active = `SELECT g.*,f.name,v.id revision,v.media_type,v.bytes,v.object_key
+ FROM files_app_grant g JOIN file f ON f.id=g.file_id AND f.org_id=g.org_id
+ JOIN file_version v ON v.file_id=f.id AND v.id=coalesce(g.version_id,f.version_id)
+ WHERE g.org_id=?1 AND g.expires_at>?2 AND g.revoked_at IS NULL
+ AND f.trashed_at IS NULL AND f.scan='clean' AND v.scan='clean'
+ AND f.space_kind<>'app' AND (f.space_kind<>'team' OR EXISTS(SELECT 1 FROM team WHERE org_id=f.org_id AND team_id=f.space_ref AND deleted_at IS NULL))
+ AND NOT EXISTS (SELECT 1 FROM file_deletion WHERE target_id=g.file_id)
+ AND NOT EXISTS (SELECT 1 FROM departed WHERE org_id=g.org_id AND user_id=g.owner)
+ AND NOT EXISTS (SELECT 1 FROM org_usage WHERE org_id=g.org_id AND deleting=1)`;
+
+function describe(row: Resolved): GrantedFile {
+  const grant = { id: row.id, action: row.action, expiresAt: new Date(row.expires_at).toISOString() };
+  return {
+    app: row.app_id,
+    name: row.app_name,
+    origin: row.origin,
+    grant,
+    file: {
+      id: row.file_id,
+      workspace: row.org_id,
+      urn: "urn:admetos:drive:file:" + row.file_id,
+      versionId: row.revision,
+      name: row.name,
+      bytes: row.bytes,
+      mediaType: row.media_type,
+      tracking: row.version_id ? "keep" : "latest",
+      grant,
+    },
+  };
+}
+
+async function installation(d: Drive, org: string, app: string, origin: string) {
+  if (!d.fileInstallation) throw new DriveError("unavailable", "The installation directory is unavailable");
+  const result = await d.fileInstallation(org, app, origin).catch(() => {
+    throw new DriveError("unavailable", "The installation directory is unavailable");
+  });
+  if (!result?.name || !result.epoch) throw missing();
+  return result;
+}
+
+/** Creation is accepted only from the verified Web picker. App and workspace
+ * identity never come from an untrusted Files action body. */
+export async function connect(d: Drive, p: Person, c: FilesContext, a: Request<"connect">): Promise<GrantedFile> {
+  if (!c.app || p.guest || !canWrite(p) || !canRead(p)) throw missing();
+  const { id: app, origin } = c.app;
+  if (!/^[a-z][a-z0-9-]{1,39}$/.test(app) || !URL.canParse(origin) || new URL(origin).protocol !== "https:" || new URL(origin).origin !== origin)
+    throw missing();
+  if (a.action === "edit" && a.tracking !== "latest") throw new DriveError("invalid", "Save-back requires a live selection");
+  const [recipient, detail, rule] = await Promise.all([installation(d, p.orgId, app, origin), getFile(d, p, a.id), sharingControls(d, p, a.id)]);
+  const f = detail.file;
+  if (f.orgId !== p.orgId || f.space.kind === "app" || f.trashedAt || f.scan !== "clean" || rule.limited) throw missing();
+  if (!rule.canShare || (!rule.manager && !(f.space.kind === "workspace" && f.createdBy.type === "user" && f.createdBy.id === p.userId)))
+    throw new DriveError("forbidden", "Ask the owner or a manager to allow app access");
+  if (f.versionId !== a.version) throw new DriveError("conflict", "The file changed");
+  const id = "fga_" + crypto.randomUUID().replaceAll("-", "");
+  const version = a.tracking === "keep" ? a.version : null;
+  const expires = d.now() + a.days * day;
+  if (version) await versionAction(d, p, f.id, version, "keep", app);
+  const [write] = await d.db.batch([
+    d.db
+      .prepare(
+        `INSERT INTO files_app_grant(id,org_id,app_id,app_name,origin,installation,owner,file_id,version_id,action,created_at,expires_at)
+   SELECT ?,?,?,?,?,?,?,?,?,?,?,? FROM file WHERE id=? AND org_id=? AND version_id=? AND trashed_at IS NULL AND scan='clean'
+   AND NOT EXISTS(SELECT 1 FROM departed WHERE org_id=? AND user_id=?)`,
+      )
+      .bind(
+        id,
+        p.orgId,
+        app,
+        recipient.name,
+        origin,
+        recipient.epoch,
+        p.userId,
+        f.id,
+        version,
+        a.action,
+        d.now(),
+        expires,
+        f.id,
+        p.orgId,
+        a.version,
+        p.orgId,
+        p.userId,
+      ),
+    auditStmt(
+      d,
+      p.orgId,
+      actorOf(p),
+      "app.connected",
+      f.id,
+      { id, app, action: a.action, tracking: a.tracking, expiresAt: expires },
+      { when: "changes()=1", args: [] },
+    ),
+  ]);
+  if (!write?.meta.changes) throw new DriveError("conflict", "The file changed");
+  const row = await d.db
+    .prepare(active + " AND g.id=?3")
+    .bind(p.orgId, d.now(), id)
+    .first<Resolved>();
+  if (!row) throw missing();
+  return describe(row);
+}
+export async function apps(d: Drive, p: Person, file?: string) {
+  if (!canRead(p) || p.guest) throw missing();
+  const manage = !!file && (await sharingControls(d, p, file)).manager;
+  const r = await d.db
+    .prepare(active + ` AND (g.owner=?3 OR ?4) AND (?5 IS NULL OR g.file_id=?5) ORDER BY g.created_at DESC LIMIT 200`)
+    .bind(p.orgId, d.now(), p.userId, manage ? 1 : 0, file ?? null)
+    .all<Resolved>();
+  return r.results.map(describe);
+}
+export async function disconnect(d: Drive, p: Person, id: string) {
+  if (!canWrite(p) || p.guest) throw missing();
+  const g = await d.db.prepare("SELECT * FROM files_app_grant WHERE id=? AND org_id=? AND revoked_at IS NULL").bind(id, p.orgId).first<Grant>();
+  if (!g || (g.owner !== p.userId && !(await sharingControls(d, p, g.file_id)).manager)) throw missing();
+  await d.db.batch([
+    d.db.prepare("UPDATE files_app_grant SET revoked_at=? WHERE id=? AND revoked_at IS NULL").bind(d.now(), id),
+    auditStmt(d, p.orgId, actorOf(p), "app.disconnected", g.file_id, { id, app: g.app_id }, { when: "changes()=1", args: [] }),
+  ]);
+  return null;
+}
+
+async function resolve(d: Drive, p: Principal, id: string) {
+  if (p.kind !== "app" || !/^fga_[a-z0-9]{32}$/.test(id)) throw missing();
+  const row = await d.db
+    .prepare(active + " AND g.app_id=?3 AND g.id=?4")
+    .bind(p.orgId, d.now(), p.appId, id)
+    .first<Resolved>();
+  if (!row) throw missing();
+  const bound = await installation(d, p.orgId, p.appId, row.origin);
+  if (bound.epoch !== row.installation) throw missing();
+  return row;
+}
+export async function selectedFile(d: Drive, p: Principal, id: string) {
+  return describe(await resolve(d, p, id));
+}
+export async function selectedContent(d: Drive, p: Principal, id: string, opts: DriveReadOptions) {
+  const row = await resolve(d, p, id);
+  if (opts.versionId && row.revision !== opts.versionId) throw missing();
+  return streamVersion(d, { name: row.name }, row, opts);
+}
+export async function selectedUpload(
+  d: Drive,
+  p: Principal,
+  id: string,
+  input: { bytes: number; mediaType?: string | undefined; version: string },
+) {
+  if (p.kind !== "app") throw missing();
+  const row = await resolve(d, p, id);
+  if (row.action !== "edit" || row.version_id) throw new DriveError("forbidden", "Read-only selection");
+  if (input.version !== row.revision) throw new DriveError("conflict", "The original changed. Review the latest version before saving.");
+  return startUpload(
+    d,
+    { ...p, selection: { id, file: row.file_id } },
+    { name: row.name, bytes: input.bytes, mediaType: input.mediaType, replaceFileId: row.file_id, baseVersionId: row.revision },
+  );
+}
+export async function appMayFinish(d: Drive, id: string, orgId: string, appId: string, file: string) {
+  const p: Application = { kind: "app", orgId, appId, personal: false };
+  try {
+    const row = await resolve(d, p, id);
+    return row.file_id === file && row.action === "edit" && !row.version_id;
+  } catch (e) {
+    if (e instanceof DriveError && e.code === "not_found") return false;
+    throw e;
+  }
+}
+
+/** Feed cursors are positions only. No file names or IDs are exposed here.
+ * Resolve each live selection afresh. A replayed ID can be ignored. */
+export async function selectionChanges(d: Drive, p: Principal, cursor: string): Promise<FileChanges> {
+  if (p.kind !== "app" || !/^(0|[1-9][0-9]{0,15})$/.test(cursor) || !Number.isSafeInteger(+cursor)) throw missing();
+  const r = await d.db
+    .prepare(
+      `SELECT e.seq,e.grant_id,e.kind,g.origin,g.installation,g.revoked_at,g.expires_at FROM files_app_event e
+    JOIN files_app_grant g ON g.id=e.grant_id WHERE e.org_id=? AND e.app_id=? AND e.seq>? ORDER BY e.seq LIMIT 101`,
+    )
+    .bind(p.orgId, p.appId, +cursor)
+    .all<{
+      seq: number;
+      grant_id: string;
+      kind: "selected" | "removed" | "changed";
+      origin: string;
+      installation: string;
+      revoked_at: number | null;
+      expires_at: number;
+    }>();
+  const page = r.results.slice(0, 100);
+  const epochs = new Map<string, string>();
+  const changes: FileChanges["changes"] = [];
+  for (const row of page) {
+    if (!epochs.has(row.origin)) {
+      try {
+        epochs.set(row.origin, (await installation(d, p.orgId, p.appId, row.origin)).epoch);
+      } catch (e) {
+        if (e instanceof DriveError && e.code === "not_found") epochs.set(row.origin, "");
+        else throw e;
+      }
+    }
+    if (row.installation !== epochs.get(row.origin)) continue;
+    changes.push({
+      id: String(row.seq),
+      grant: row.grant_id,
+      kind: row.revoked_at !== null || row.expires_at <= d.now() ? "removed" : row.kind,
+    });
+  }
+  return { cursor: page.length ? String(page.at(-1)!.seq) : cursor, more: r.results.length > 100, changes };
+}

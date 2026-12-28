@@ -15,7 +15,7 @@ import { useDisplay } from "./files/display";
 import { useCommands, CommandDialogs } from "./files/commands";
 import type { Draft } from "./files/draft";
 import { Directory } from "./files/directory";
-import { useFilePicker } from "./files/picker";
+import { ConnectedApps, useFilePicker } from "./files/picker";
 import { Inbox, SharingPolicy } from "./files/inbox";
 import { Navigation, NavigationToggle } from "./files/navigation";
 import { Organizer, useOrganization, OrganizationDialogs } from "./files/organization";
@@ -54,7 +54,7 @@ const tabs = [
   ["apps", "Apps"],
   ["trash", "Trash"],
 ] as const;
-const reserved = ["scenario", "pick", "request", "origin", "app", "workspace"];
+const reserved = ["scenario", "pick", "request", "origin", "app", "workspace", "rules", "multiple", "suggest"];
 export interface Destination {
   inbox?: boolean;
   overview?: boolean;
@@ -191,6 +191,23 @@ function FileSearch({ value, onSearch }: { value: string; onSearch: (q: string) 
 
 export function DrivePage() {
   const { viewer } = useShell();
+  const [query]=useSearchParams();
+  const requested=query.get("workspace");
+  if(viewer&&requested&&requested!==viewer.workspace.id&&/^[a-zA-Z0-9_-]{1,128}$/.test(requested)){
+    const target=viewer.workspaces.find(w=>w.id===requested);
+    const resume="/files?"+query.toString();
+    return <div className="panel-scroll files-panel">
+     <PageHead title="Files" crumb="Files" sub={viewer.workspace.name}/>
+     <div className="files-access-blocked">
+       <div className="files-form-stack">
+         <h2>Open in {target?.name??"another workspace"}</h2>
+         <p>You’re signed in to {viewer.workspace.name}. This link points to a different Admetos workspace. Switch to the account that has access to continue.</p>
+         <a className="files-link" href={"/auth/login?"+new URLSearchParams({org:target?.slug??requested,return_to:resume})}>Choose account and continue</a>
+         <a className="files-link" href="/files">Stay in {viewer.workspace.name}</a>
+       </div>
+     </div>
+    </div>;
+  }
   // A new person or workspace gets a fresh cache and no prior selections.
   return (
     <ResourceScope key={(viewer?.person.id ?? "") + "/" + (viewer?.workspace.id ?? "")}>
@@ -236,6 +253,7 @@ function Files() {
   const { uploads, dialog, review, checking } = useIntake(queue, commands.setError);
   const display = useDisplay(commands.setError);
   const [gallery, setGallery] = useState<DriveItem[]>([]);
+  const [connected, manageApps] = useState(false);
   const [activity, setActivity] = useState(false);
   const [endLinks, setEndLinks] = useState(false);
   const [editor, setEditor] = useState<{ draft: Draft; target: { folder: string | null; space: DriveSpaceChoice } }>();
@@ -307,6 +325,7 @@ function Files() {
           { label: "Workspace labels", onSelect: () => org.show("manageLabels") },
         ]
       : []),
+    { label: "Connected apps", onSelect: () => manageApps(true) },
     { label: "Storage", onSelect: () => go({ view: "storage" }) },
     { label: "Refresh files", onSelect: refresh },
   ];
@@ -368,6 +387,8 @@ function Files() {
               <Directory
                 overview={overview}
                 choose={picker.choose}
+                chooseFolder={picker.chooseFolder}
+                multiple={picker.multi}
                 key={key}
                 at={at}
                 view={view}
@@ -404,6 +425,7 @@ function Files() {
             />
           )}
         </div>
+        {connected && <ConnectedApps close={() => manageApps(false)} />}
         {org.panel === "policy" && <SharingPolicy close={() => org.show(undefined)} />}
         <OrganizationDialogs current={at.collection} />
         <CommandDialogs commands={commands} />

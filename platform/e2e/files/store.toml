@@ -23,3 +23,8 @@ class_name = "RateLimitCounter"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RateLimitCounter"]
+
+[[services]]
+binding = "FILES_ACCOUNTS"
+service = "files-test-web"
+entrypoint = "LocalFilesDirectory"

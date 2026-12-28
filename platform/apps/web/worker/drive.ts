@@ -2,7 +2,7 @@
 // the signed-in person, so no token reaches the browser and the page talks only to this origin. Upload parts
 // pass through here too: the page sends each 8 MiB part to /api, and this Worker hands it to Drive with the
 // upload's credential, which stays sealed inside an opaque handle bound to the person who started it.
-import { FilesCommand, FilesBrowseInput, TeamId, type DriveCaller, type DriveGrantee, type DriveResult, type DriveService, type FileRecipient, type FilesPickerAnswer, type DriveShare, type DriveSpace, type FilesView, type FilesDisplay, type FolderColor } from "@admetos/contracts";
+import { PickerSelection,matchesPicker,type FileReference,type GrantedFile,type DriveFile,type PickedFile,FilesCommand, FilesBrowseInput, TeamId, type DriveCaller, type DriveGrantee, type DriveResult, type DriveService, type FileRecipient, type FilesPickerAnswer, type DriveShare, type DriveSpace, type FilesView, type FilesDisplay, type FolderColor } from "@admetos/contracts";
 import type { DriveActivityRow, DriveFolderView, DriveGranteeInput, DriveOpener, DriveUploadState, DriveUploadTicket } from "../src/client/types";
 import { open, seal, sealKey, sha256url } from "./seal";
 import { parseSearch } from "../src/lib/files-search";
@@ -332,33 +332,96 @@ export async function driveApi(
   }
 
   if (seg[0] === "picker" && seg.length === 1) {
-    const { workspace, app, origin, mode, file } = b;
+    const { workspace, app, origin, mode } = b;
     if (workspace !== c.orgId || typeof app !== "string" || !/^[a-z][a-z0-9-]{1,39}$/.test(app)
-      || (mode !== "reference" && mode !== "copy") || typeof origin !== "string" || origin.length > 512 ||
+      || (mode !== "reference" && mode !== "copy" && mode!=="folder" && mode!=="grant") || typeof origin !== "string" || origin.length > 512 ||
       !URL.canParse(origin) || new URL(origin).protocol !== "https:" || new URL(origin).origin !== origin)
       return json({ error: "forbidden" }, 403);
     const verified = await recipient({ workspace, app, origin, mode });
     if (!verified || verified.app !== app || verified.origin !== origin || verified.workspace !== c.orgId || verified.mode !== mode || typeof verified.name !== "string")
       return json({ error: "forbidden" }, 403);
     const target = { workspace, app, origin, mode, name: verified.name };
-    if (file === undefined) return json(target);
-    const chosen = file as { id?: string; versionId?: string; tracking?: "latest"|"keep" } | null;
-    if (!chosen || typeof chosen.id !== "string" || typeof chosen.versionId !== "string" || !idOk(chosen.id, "fil_") || !idOk(chosen.versionId, "ver_"))
-      return json({ error: "invalid" }, 400);
-    if (chosen.tracking !== undefined && (mode !== "reference" || !["keep","latest"].includes(chosen.tracking)))
-      return json({ error:"invalid" },400);
-    const r = mode === "copy" ? await drive.attach(c, chosen.id, chosen.versionId, app) : await drive.get(c, chosen.id);
-    if (!r.ok) return answer(r, () => null);
-    const f = r.value;
-    if (("external" in f&&f.external) || f.orgId !== c.orgId || f.trashedAt || f.scan !== "clean" || (mode === "reference" && f.versionId !== chosen.versionId))
-      return json({ error: "conflict" }, 409);
-    // A version-specific reply must survive history rotation. Never silently
-    // downgrade a caller who cannot retain a revision to a moving reference.
-    if (mode==="reference" && chosen.tracking!=="latest") {
-      const kept=await drive.versionAction(c,chosen.id,chosen.versionId,"keep",app);
-      if (!kept.ok) return answer(kept,()=>null);
+    const selection=PickerSelection.safeParse({rules:b.rules,folder:b.folder,file:b.file,files:b.files});
+    if(!selection.success)return json({error:"invalid"},400);
+    const {folder,file,files,rules={}}=selection.data;
+    const inputs=[folder,file,files].filter(x=>x!==undefined);
+    if(!inputs.length)return json(target);
+    if(inputs.length!==1||!!folder!==(mode==="folder"))return json({error:"invalid"},400);
+    if(folder){
+      const r=await drive.getFolder(c,folder);
+      if(!r.ok)return answer(r,()=>null);
+      const f=r.value;
+      if(f.trashedAt||f.limited||f.orgId!==c.orgId||f.space.kind==="app"||rules.writable&&!f.writable)return json({error:"forbidden"},403);
+      return json({...target,folder:{id:f.id,urn:f.urn,name:f.name,workspace:c.orgId,writable:!!f.writable}});
     }
-    return json({ ...target, file: { ...(chosen.tracking ? {tracking:chosen.tracking} : {}), id: f.id, urn: f.urn, versionId: f.versionId, name: f.name, mediaType: f.mediaType, bytes: f.bytes } });
+    const selected=files??[file!];
+    if(selected.length>(rules.maxFiles??1)||new Set(selected.map(f=>f.id)).size!==selected.length||
+       selected.some(f=>mode==="copy"&&f.tracking || mode!=="grant"&&(f.days!==undefined||f.action!==undefined) ||
+         mode==="grant"&&(!f.days||!f.action||!f.tracking||f.action==="edit"&&f.tracking!=="latest")))return json({error:"invalid"},400);
+    const ready:{choice:PickedFile;value:DriveFile}[]=[];
+    const failures:{id:string;error:string}[]=[];
+    const reject=(id:string,error:string)=>{
+      failures.push({id,error});
+      const [status,label]=STATUS[error]??[503,"unavailable"];
+      return json({error:label},status);
+    };
+    let total=0;
+    // Resolve every source before any copies, version pins or grants.
+    for(const choice of selected){
+      const r=await drive.get(c,choice.id);
+      if(!r.ok){
+        const denied=reject(choice.id,r.code);
+        if(!files)return denied;
+        continue;
+      }
+      const f=r.value;
+      if(f.external||f.orgId!==c.orgId||f.trashedAt||f.scan!=="clean"||f.versionId!==choice.versionId||f.id!==choice.id){
+        const denied=reject(choice.id,"conflict");
+        if(!files)return denied;
+        continue;
+      }
+      if(!matchesPicker(f,rules)||rules.writable&&!f.writable){
+        const denied=reject(choice.id,"invalid");
+        if(!files)return denied;
+        continue;
+      }
+      total+=f.bytes;
+      ready.push({choice,value:f});
+    }
+    if(total>(rules.maxTotalBytes??Infinity))return json({error:"too_large"},413);
+    const accepted: FileReference[]=[];
+    for(const {choice,value} of ready){
+      let f=value;
+      if(mode==="grant"){
+        const r=await drive.command(c,{op:"connect",id:f.id,version:f.versionId,tracking:choice.tracking!,days:choice.days!,action:choice.action!},{app:{id:app,origin}});
+        if(!r.ok){
+          const denied=reject(choice.id,r.code);
+          if(!files)return denied;
+          continue;
+        }
+        accepted.push((r.value as GrantedFile).file);
+        continue;
+      }
+      if(mode==="copy"){
+        const r=await drive.attach(c,f.id,f.versionId,app);
+        if(!r.ok){
+          const denied=reject(choice.id,r.code);
+          if(!files)return denied;
+          continue;
+        }
+        f=r.value;
+        if(f.orgId!==c.orgId||f.trashedAt||f.scan!=="clean")return json({error:"conflict"},409);
+      }else if(choice.tracking!=="latest"){
+        const kept=await drive.versionAction(c,f.id,f.versionId,"keep",app);
+        if(!kept.ok){
+          const denied=reject(choice.id,kept.code);
+          if(!files)return denied;
+          continue;
+        }
+      }
+      accepted.push({...(choice.tracking?{tracking:choice.tracking}:{}),...(b.rules||files?{workspace:c.orgId}:{}),id:f.id,urn:f.urn,versionId:f.versionId,name:f.name,mediaType:f.mediaType,bytes:f.bytes});
+    }
+    return json({...target,...(files?{files:accepted,failed:failures}:{file:accepted[0]})});
   }
   if (seg[0] === "uploads" && seg.length === 1) {
     const name = str(b.name);

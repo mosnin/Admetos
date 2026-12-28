@@ -520,7 +520,26 @@ export interface FilesQuery {
 
 /** Picker replies contain no download capability. Reference mode preserves
  * the original's ACL. Copy mode names the new, separately managed attachment. */
+export interface FileGrant {
+  id:string;
+  action:"read"|"edit";
+  expiresAt:string;
+}
+export interface GrantedFile {
+  file:FileReference;
+  grant:FileGrant;
+  app:string;name:string;origin:string;
+}
+export interface FileChanges {
+  changes:{id:string;grant:string;kind:"selected"|"changed"|"removed"}[];
+  cursor:string;more:boolean;
+}
+export interface FolderReference {
+  id:string;name:string;urn:string;workspace:string;writable:boolean;
+}
 export interface FileReference {
+  workspace?:string;
+  grant?:FileGrant;
   /** Absent on legacy references. Latest resolves the current version on each read. */
   tracking?: "keep" | "latest";
   urn: string;
@@ -534,14 +553,41 @@ export interface FileRecipient {
   workspace: string;
   app: string;
   origin: string;
-  mode: "reference" | "copy";
+  mode: "reference" | "copy" | "grant" | "folder";
+}
+export const PickConstraints=z.strictObject({
+  accept:z.array(z.string().max(100).regex(/^(?:\.[a-zA-Z0-9_-]{1,24}|[a-zA-Z0-9.+-]+\/(?:\*|[a-zA-Z0-9.+-]+))$/)).min(1).max(32).optional(),
+  maxFiles:z.number().int().min(1).max(20).optional(),
+  maxBytes:z.number().int().nonnegative().safe().optional(),
+  maxTotalBytes:z.number().int().nonnegative().safe().optional(),
+  writable:z.boolean().optional(),
+});
+export type PickConstraints=z.infer<typeof PickConstraints>;
+export const PickedFile=z.strictObject({id:DriveFileId,versionId:DriveVersionId,tracking:z.enum(["keep","latest"]).optional(),action:z.enum(["read","edit"]).optional(),days:z.number().int().min(1).max(90).optional()});
+export type PickedFile=z.infer<typeof PickedFile>;
+export const PickerSelection=z.strictObject({
+  rules:PickConstraints.optional(),file:PickedFile.optional(),files:z.array(PickedFile).min(1).max(20).optional(),folder:DriveFolderId.optional()
+});
+export function matchesPicker(file:{name:string;bytes:number;mediaType:string},limits:PickConstraints) {
+ if(file.bytes>(limits.maxBytes??Infinity))return false;
+ const type=file.mediaType.split(";")[0]!.trim().toLowerCase();
+ return !limits.accept||limits.accept.some(value=>{
+   const expected=value.toLowerCase();
+   return expected.startsWith(".")?file.name.toLowerCase().endsWith(expected):expected.endsWith("/*")?type.startsWith(expected.slice(0,-1)):type===expected;
+ });
 }
 export interface FilesPickerInput extends FileRecipient {
-  file?: { id: string; versionId: string; tracking?: "keep" | "latest" };
+  file?: PickedFile;
+  folder?: string;
+  rules?:PickConstraints;
+  files?:PickedFile[];
 }
 export interface FilesPickerAnswer extends FileRecipient {
   name: string;
   file?: FileReference;
+  folder?:FolderReference;
+  files?:FileReference[];
+  failed?:{id:string;error:string}[];
 }
 
 export type FolderColor = "blue" | "teal" | "green" | "amber" | "coral" | "pink" | "violet" | "slate";
@@ -749,7 +795,7 @@ export interface DriveService {
   /** `status` is open, completing, completed or aborted; a completed upload names its file and version, and completing it again answers that file. */
   uploadStatus(uploadId: string, token: string): Promise<DriveResult<{ status: string; parts: number; received: number[]; expiresAt: string; fileId?: string; versionId?: string }>>;
   /** One folder and, for an editor, its grants (the share sheet lists and ends them). */
-  getFolder(caller: DriveCaller, folderId: string): Promise<DriveResult<DriveFolder & { shares: DriveShare[] }>>;
+  getFolder(caller: DriveCaller, folderId: string): Promise<DriveResult<DriveFolder & { writable?:boolean;shares: DriveShare[] }>>;
   completeUpload(uploadId: string, token: string): Promise<DriveResult<DriveFile>>;
   abortUpload(uploadId: string, token: string): Promise<DriveResult<null>>;
   rename(caller: DriveCaller, fileId: string, name: string): Promise<DriveResult<null>>;

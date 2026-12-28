@@ -358,11 +358,17 @@ describe("Files picker", () => {
     await install(db, { orgId: w.acme.id, appId: addon.appId, declared: ["org:read", "drive:app"], by: w.acme.owner.id });
     expect(await (await call(w.env, path(site), token)).json()).toMatchObject({ app: "papers", origin: site, mode: "reference", workspace: w.acme.id });
     expect((await call(w.env, path(site, "copy"), token)).status).toBe(200);
+    const {fileInstallation}=await import("../src/files.js");
+    expect((await call(w.env,path(site,"grant"),token)).status).toBe(200);
+    expect((await call(w.env,path(site,"folder"),token)).status).toBe(200);
+    expect(await fileInstallation(db,w.acme.id,"papers",site)).toMatchObject({epoch:expect.any(String)});
+    expect(await fileInstallation(db,w.acme.id,"papers","https://untrusted.test")).toBeNull();
     for (const value of [site + ":448", site + "/foo", site + ".example.org", "http://papers.example.com", "https://user@papers.example.com", "*"])
       expect((await call(w.env, path(value), token)).status).toBe(404);
     expect((await call(w.env, path(site, "reference", w.globex.id), token)).status).toBeGreaterThanOrEqual(401);
     expect((await w.env.app.request(ISSUER + path(site))).status).toBe(401);
     w.env.sqlite.prepare('UPDATE "appInstallation" SET "status" = ? WHERE "appId" = ?').run("removed", addon.appId);
     expect((await call(w.env, path(site, "copy"), token)).status).toBe(404);
+    expect(await fileInstallation(db,w.acme.id,"papers",site)).toBeNull();
   });
 });

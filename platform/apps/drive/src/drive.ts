@@ -70,6 +70,7 @@ import { isImage, isText, sniff } from "./sniff.js";
 import type { FullTextIndex, SemanticIndex } from "./search.js";
 import { contentResponse, parseRange } from "./content.js";
 import { zipStream } from "./zip.js";
+import { appMayFinish } from "./connections.js";
 import { canonicalJson, constantTimeEqual, hmacSha256Hex, newId, randomText, sha256Hex } from "./util.js";
 
 /**
@@ -79,6 +80,7 @@ import { canonicalJson, constantTimeEqual, hmacSha256Hex, newId, randomText, sha
  * through `BlobStore`; nothing here names R2.
  */
 export interface Drive {
+  fileInstallation?:((orgId:string,appId:string,origin:string)=>Promise<{name:string;epoch:string}|null>)|undefined;
   db: D1Database;
   blobs: BlobStore;
   text: FullTextIndex;
@@ -100,7 +102,7 @@ export interface Drive {
 export type Principal =
   | { kind: "person"; guest?:Guest; orgId: string; userId: string; role: "owner" | "admin" | "member"; personal: boolean; scopes: readonly string[]; consent?: string | undefined }
   | { kind: "agent"; orgId: string; agentId: string; scopes: readonly string[] }
-  | { kind: "app"; orgId: string; appId: string; personal: boolean };
+  | { kind: "app"; orgId: string; appId: string; personal: boolean; selection?:{id:string;file:string} };
 
 /** `link`: a file request acting for whoever holds it, by the request's share id. */
 type Actor = { type: "user" | "agent" | "app" | "link" | "system"; id: string };
@@ -134,7 +136,7 @@ export function actorOf(p: Principal): Actor {
 export function canRead(p: Principal): boolean {
   return p.kind === "app" ? true : p.scopes.includes(DRIVE_READ_SCOPE) || p.scopes.includes(DRIVE_WRITE_SCOPE);
 }
-function canWrite(p: Principal): boolean {
+export function canWrite(p: Principal): boolean {
   return p.kind === "app" ? true : p.scopes.includes(DRIVE_WRITE_SCOPE);
 }
 
@@ -183,6 +185,7 @@ interface FolderRow {
   remember_by?: string | null;
 }
 interface UploadRow {
+  app_grant:string|null;
   guest_invite:string|null;
   scan_wait: number;
   scan_attempts:number;
@@ -318,6 +321,7 @@ function roleFor(level:number): DriveRole|"none" {
   return level>=VIEWER?"viewer":"none";
 }
 async function levelOn(d: Drive, p: Principal, node: Node, sources?:FileAccessSource[]): Promise<number> {
+  if(p.kind==="app"&&p.selection)return p.orgId===node.org_id&&p.selection.file===node.id&&node.kind==="file"?EDITOR:NONE;
   if(p.kind==="person"&&p.guest)return p.guest.item===node.id && p.orgId===node.org_id ? ROLE_LEVEL[p.guest.role]:NONE;
   let base = NONE;
   if (node.space_kind === "team") {
@@ -522,6 +526,7 @@ export async function startUpload(
   if (!Number.isSafeInteger(input.bytes) || input.bytes < 0) throw new DriveError("invalid", "bytes must be a whole number");
   if (input.bytes > DRIVE_MAX_FILE_BYTES) throw new DriveError("too_large", "A file may be at most 5 GiB");
   await ensureOrg(d, p.orgId, p.kind !== "agent" && p.personal);
+  if(p.kind==="app"&&p.selection&&(!input.baseVersionId||input.replaceFileId!==p.selection.file))throw new DriveError("forbidden","Select a current file to replace");
   if(p.kind==="person"&&p.guest&&(!input.replaceFileId||!input.baseVersionId||input.replaceFileId!==p.guest.item))throw new DriveError("forbidden","An invited editor may replace only the selected revision");
   let place: { kind: FileRow["space_kind"]; ref: string; folderId: string | null };
   let fileId: string;
@@ -536,7 +541,7 @@ export async function startUpload(
     place = await placeFor(d, p, input.space, input.folderId ?? null);
     fileId = newId("fil");
   }
-  return openUpload(d, p.orgId, place, fileId, { name: name.data, bytes: input.bytes, mediaType: input.mediaType, replaceFileId: input.replaceFileId, baseVersionId: input.baseVersionId, resumable: !!input.resumable && p.kind === "person" && !input.replaceFileId }, actorOf(p), `${d.publicUrl}/v1/uploads`, [], p.kind === "person" ? p.role : null,p.kind==="person"?p.guest?.invitation:undefined);
+  return openUpload(d, p.orgId, place, fileId, { name: name.data, bytes: input.bytes, mediaType: input.mediaType, replaceFileId: input.replaceFileId, baseVersionId: input.baseVersionId, resumable: !!input.resumable && p.kind === "person" && !input.replaceFileId }, actorOf(p), `${d.publicUrl}/v1/uploads`, [], p.kind === "person" ? p.role : null,p.kind==="person"?p.guest?.invitation:undefined,p.kind==="app"?p.selection?.id:undefined);
 }
 
 /**
@@ -554,6 +559,7 @@ async function openUpload(
   release: D1PreparedStatement[] = [],
   role: "owner" | "admin" | "member" | null = null,
   guestInvite?:string,
+  appGrant?:string,
 ): Promise<DriveUploadTicket> {
   try {
     await reserve(d, orgId, input.bytes);
@@ -571,10 +577,10 @@ async function openUpload(
     if (parts > 1) storeUpload = await d.blobs.createMultipart(key, "application/octet-stream");
     await d.db
       .prepare(
-        `INSERT INTO upload (id, org_id, token_hash, space_kind, space_ref, folder_id, name, declared_type, bytes, parts, replace_file_id, base_version_id, file_id, version_id, object_key, store_upload_id, status, by_type, by_id, by_role, trace_id, created_at, expires_at,web_resume,guest_invite)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?,?,?)`,
+        `INSERT INTO upload (id, org_id, token_hash, space_kind, space_ref, folder_id, name, declared_type, bytes, parts, replace_file_id, base_version_id, file_id, version_id, object_key, store_upload_id, status, by_type, by_id, by_role, trace_id, created_at, expires_at,web_resume,guest_invite,app_grant)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?,?,?,?)`,
       )
-      .bind(id, orgId, await sha256Hex(token), place.kind, place.ref, place.folderId, input.name, input.mediaType?.slice(0, 100) ?? null, input.bytes, parts, input.replaceFileId ?? null, input.baseVersionId ?? null, fileId, versionId, key, storeUpload, actor.type, actor.id, role, outboundTraceparent() ?? null, d.now(), d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000, input.resumable ? 1 : 0,guestInvite??null)
+      .bind(id, orgId, await sha256Hex(token), place.kind, place.ref, place.folderId, input.name, input.mediaType?.slice(0, 100) ?? null, input.bytes, parts, input.replaceFileId ?? null, input.baseVersionId ?? null, fileId, versionId, key, storeUpload, actor.type, actor.id, role, outboundTraceparent() ?? null, d.now(), d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000, input.resumable ? 1 : 0,guestInvite??null,appGrant??null)
       .run();
   } catch (err) {
     if (storeUpload) await d.blobs.abortMultipart(key, storeUpload).catch(() => undefined);
@@ -818,11 +824,11 @@ export async function completeUpload(d: Drive, id: string, token: string, blocke
   if (u.status === "completed") {
     const current = await fileRow(d, u.file_id);
     if (!current) throw new DriveError("not_found", "The completed upload no longer exists");
-    if(u.guest_invite&&(!(await mayFinish(d,u))||current.version_id!==u.version_id))throw new DriveError("not_found","File unavailable");
-    return u.guest_invite?{...fileView(current),folderId:null}:fileView(current);
+    if((u.guest_invite||u.app_grant)&&(!(await mayFinish(d,u))||current.version_id!==u.version_id))throw new DriveError("not_found","File unavailable");
+    return (u.guest_invite||u.app_grant)?{...fileView(current),folderId:null}:fileView(current);
   }
   const saved=await finishOpen(d,u,blocked);
-  return u.guest_invite?{...saved,folderId:null}:saved;
+  return (u.guest_invite||u.app_grant)?{...saved,folderId:null}:saved;
 }
 
 /** Win the right to finish an open upload with all its parts, then finish it. */
@@ -849,6 +855,7 @@ async function finishOpen(d: Drive, u: UploadRow, blocked: "reject" | "retain" =
  * completed and when the cron finishes one a crash left.
  */
 async function mayFinish(d: Drive, u: UploadRow): Promise<boolean> {
+  if(u.app_grant)return !!u.replace_file_id && u.by_type==="app" && appMayFinish(d,u.app_grant,u.org_id,u.by_id,u.replace_file_id);
   if(u.guest_invite)return !!u.replace_file_id && stillInvited(d,u.guest_invite,u.by_id,u.replace_file_id,u.org_id);
   if (u.by_type === "link") return uploadStands(d, u);
   let p: Principal;
@@ -925,7 +932,7 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
   const head = unhex(u.head_hex ?? "");
   const mediaType = sniff(head, u.declared_type);
   const text = await readText(d, u.object_key, mediaType, u.bytes);
-  const external=u.by_type==="link"||!!u.guest_invite;
+  const external=u.by_type==="link"||!!u.guest_invite||!!u.app_grant;
   const required=u.requires_engine===1 || !!d.scanner?.managed || (external && d.requireScanner);
   let verdict:"clean"|"blocked";
   try {
@@ -1373,6 +1380,8 @@ export async function versionAction(d:Drive,p:Principal,id:string,version:string
   }
   if (action!=="release" && action!=="keep") throw new DriveError("invalid","Unknown version action");
   if (action==="release" && !manager && record.retained_by!==p.userId) throw new DriveError("forbidden","Only the person who retained it or a manager can release it");
+  if (action==="release" && await d.db.prepare("SELECT 1 FROM files_app_grant WHERE file_id=? AND version_id=? AND revoked_at IS NULL AND expires_at>?").bind(id,version,d.now()).first())
+    throw new DriveError("conflict","End app access to this version before releasing it");
   const keep=action==="keep";
   const [changed]=await d.db.batch([
     d.db.prepare(`UPDATE file_version SET retained_at=${keep?"COALESCE(retained_at,?)":"?"},retained_by=${keep?"COALESCE(retained_by,?)":"?"},retained_for=${keep?"COALESCE(retained_for,?)":"?"}
@@ -2926,6 +2935,8 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
         d.db.prepare(`INSERT OR IGNORE INTO departed (org_id, user_id, at) SELECT ?, ?, ? WHERE ${f.guard.when}`).bind(org, data.userId, d.now(), ...f.guard.args),
         guarded(f.guard, "DELETE FROM share WHERE org_id = ? AND grantee_kind = 'person' AND grantee_id = ?", org, data.userId),
         guarded(f.guard, "DELETE FROM team_member WHERE org_id = ? AND user_id = ?", org, data.userId),
+        guarded(f.guard,"UPDATE files_app_grant SET revoked_at=? WHERE org_id=? AND owner=? AND revoked_at IS NULL",d.now(),org,data.userId),
+        guarded(f.guard,"UPDATE file_invitation SET state='revoked',updated_at=? WHERE ((org_id=? AND sender_id=?) OR (accepted_org=? AND accepted_by=?)) AND state IN ('accepted','pending')",d.now(),org,data.userId,org,data.userId),
         auditStmt(d, org, actor, "member.departed", data.userId!, {}, f.guard),
       );
       break;
@@ -3017,7 +3028,8 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
       break;
     case ACCOUNTS_EVENT_TYPES.installationRemoved:
       // The app's attachments stay the workspace's; its owners and admins see them in the app's space.
-      stmts.push(auditStmt(d, org, actor, "installation.removed", data.appId!));
+      stmts.push(d.db.prepare("UPDATE files_app_grant SET revoked_at=? WHERE org_id=? AND app_id=? AND revoked_at IS NULL").bind(d.now(),org,data.appId),
+        auditStmt(d, org, actor, "installation.removed", data.appId!));
       break;
     case ACCOUNTS_EVENT_TYPES.organizationDeleted:
       await ensureOrg(d, org, false);
@@ -3935,6 +3947,7 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
   const now = d.now();
   const out = { aborted: 0, finished: 0, purged: 0, previews: 0 };
   await endTrashedEditLinks(d, null, { type: "system", id: DRIVE_APP });
+  await d.db.prepare("UPDATE files_app_grant SET revoked_at=? WHERE id IN (SELECT id FROM files_app_grant WHERE revoked_at IS NULL AND expires_at<=? LIMIT 250)").bind(now,now).run();
   const { results: expired } = await d.db.prepare("SELECT * FROM upload WHERE status = 'open' AND expires_at <= ? LIMIT 100").bind(now).all<UploadRow>();
   for (const u of expired) {
     await abort(d, u);

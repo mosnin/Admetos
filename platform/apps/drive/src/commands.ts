@@ -13,6 +13,7 @@ import {
   type Principal,
 } from "./drive.js";
 
+import { apps, connect, disconnect } from "./connections.js";
 import { handleInbox } from "./inbox.js";
 import { organize } from "./organize.js";
 
@@ -21,6 +22,9 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
   if (p.kind !== "person" || !parsed.success) throw new DriveError("invalid", "Invalid Files action");
   const request = parsed.data;
   switch (request.op) {
+    case "connect": return connect(d,p,context,request);
+    case "disconnect": return disconnect(d,p,request.id);
+    case "apps": return apps(d,p,request.file);
     case "limited": return limitedFolder(d,p,request.location,request.name);
     case "sharing": return sharingControls(d,p,request.id,request.editorsCanShare);
     case "policy":
