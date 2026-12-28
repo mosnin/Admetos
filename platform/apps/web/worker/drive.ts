@@ -33,6 +33,7 @@ const STATUS: Record<string, [number, string]> = {
   too_large: [413, "too_large"],
   payment_required: [402, "unpaid"],
   conflict: [409, "conflict"],
+  preserved:[423,"preserved"],
   upload_closed: [409, "conflict"],
   idempotency_conflict: [409, "conflict"],
   rate_limited: [429, "unavailable"],
@@ -200,6 +201,13 @@ export async function driveApi(
       const names = r.ok ? await namesFor(r.value.shares, viewer.id, people) : null;
       return answer(r, (f) => ({ shares: f.shares.map((s) => toDriveShare(s, workspace, names, viewer)) }));
     }
+    if(seg[0]==="preservation"&&seg.length===3){
+      const [_,ticket,format]=seg;
+      if(!record.emailVerified||!ticket||!/^xpt_[A-Za-z0-9]{24}$/.test(ticket)||(format!=="zip"&&format!=="item"&&format!=="manifest"))
+        return json({error:"not_found"},404);
+      const r=await drive.archive(c,{ticket,format});
+      return r.ok?r.value:answer(r,()=>null);
+    }
     if (seg[0] === "archive" && seg.length===3) {
       const ref=ArchivePart.safeParse({plan:seg[1],part:Number(seg[2])});
       if(!ref.success)return json({error:"not_found"},404);
@@ -336,7 +344,7 @@ export async function driveApi(
       if(action.op==="assignTask"&&action.assignee!==c.userId&&!role)return json({error:"not_found"},404);
       return answer(await tasks.fileWork(c,action,role),v=>v);
     }
-    const user=action.op==="access"||action.op==="setLibraryRole"?action.user:action.op==="offerHandoff"?action.recipient:action.op==="answerHandoff"?action.sender:undefined;
+    const user=action.op==="access"||action.op==="setLibraryRole"||action.op==="caseGrant"?action.user:action.op==="offerHandoff"?action.recipient:action.op==="answerHandoff"?action.sender:undefined;
     const memberRole=user ? user===c.userId ? c.role : (await people())?.roles?.get(user) :undefined;
     const participants=action.op==="reviewProject"||action.op==="createProject"?action.project.participants.map(m=>m.userId):action.op==="productShare"?action.recipients.map(r=>r.userId):action.op==="requestApproval"?action.reviewers:action.op==="requestRecord"?action.recipients:undefined;
     const members=participants?.some(id=>id!==c.userId)?await people():undefined;

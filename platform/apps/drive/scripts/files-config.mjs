@@ -104,12 +104,24 @@ function inspectionLimit(bindings) {
   check(!/^admetos-files-scanner(-preview)?$/.test(scanner.service) || limit <= 512, "The bundled scanner can accept up to 512 MiB");
   return String(limit);
 }
+function preservationScope() {
+  const key = preview ? "FILES_PREVIEW_PRESERVATION_ORGS" : "FILES_PRESERVATION_ORGS";
+  const raw = process.env[key];
+  if (!raw) return;
+  const ids = raw.split(",");
+  check(ids.length <= 100 && new Set(ids).size===ids.length && ids.every(id=>/^org_[a-zA-Z0-9_-]{2,80}$/.test(id)), key+" must contain up to 100 unique organization IDs separated by commas");
+  const other=process.env[preview?"FILES_PRESERVATION_ORGS":"FILES_PREVIEW_PRESERVATION_ORGS"]?.split(",");
+  check(!ids.some(id=>other?.includes(id)),"Use separate preview and production organizations for preservation");
+  return raw;
+}
 function withInspection(template, bindings) {
   const limit = inspectionLimit(bindings);
   if (limit)
     template = preview
       ? template.replace("vars = { ISSUER", 'vars = { FILES_SCAN_LIMIT_MIB = "' + limit + '", ISSUER')
       : template.replace("[vars]", '[vars]\nFILES_SCAN_LIMIT_MIB = "' + limit + '"');
+  const scope=preservationScope();
+  if(scope)template=preview?template.replace("vars = { ","vars = { FILES_PRESERVATION_ORGS = "+JSON.stringify(scope)+", "):template.replace("[vars]","[vars]\nFILES_PRESERVATION_ORGS = "+JSON.stringify(scope));
   for (const { binding, service } of bindings) {
     template +=
       "\n[[" +
@@ -139,6 +151,7 @@ function writeFiles(entries) {
     }
     const config = read("drive", preview ? "preview" : undefined, true);
     const db = resources(config, store);
+    check(config.vars.FILES_PRESERVATION_ORGS === preservationScope(), "Invalid preservation configuration");
     check(config.vars.FILES_SCAN_LIMIT_MIB === inspectionLimit(inspectors()), "Invalid inspection limit");
     for (const { binding, service } of inspectors()) {
       check(
@@ -199,6 +212,7 @@ async function run() {
   if (!preview && client)
     check(publicClient.test(client) && client !== "REPLACE_WITH_CLIENT_ID", "Provide the registered Web client id, never its secret");
   const missing = [];
+  if(preservationScope())console.log("Preservation scope configured. Verify fixed-term retention and closure terms for the selected organizations.");
   const bindings = inspectors();
   const limit = inspectionLimit(bindings);
   if (limit) console.log("Configured inspection capacity is " + limit + " MiB per file. Verify engine health and limits during staging.");

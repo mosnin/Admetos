@@ -255,6 +255,7 @@ function Files() {
     ...(org.manager
       ? [
           {label:"Data protection",onSelect:()=>org.show("dataRules")},
+          ...(!org.personal?[{label:"Preservation",onSelect:()=>org.show("preservation")}]:[]),
           { label: "Sharing policy", onSelect: () => org.show("policy") },
           ...(!org.personal?[{label:"Member and team departures",onSelect:()=>org.show("exits")}]:[]),
           { label: "Workspace labels", onSelect: () => org.show("manageLabels") },

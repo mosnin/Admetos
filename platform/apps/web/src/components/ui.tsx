@@ -286,6 +286,7 @@ export function useCrumb(title: string | null) {
 }
 
 export const ERROR_COPY: Record<ClientError["code"], string> = {
+  preserved: "A workspace hold protects one or more files. Keep them in Trash or contact the workspace owner.",
   unauthenticated: "Your session ended. Sign in again to continue.",
   forbidden: "Your role in this workspace does not include this.",
   not_found: "This no longer exists, or it belongs to another workspace.",

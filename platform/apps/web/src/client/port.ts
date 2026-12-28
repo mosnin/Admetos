@@ -190,7 +190,7 @@ export interface AdmetosClient {
 }
 
 /** Why a call failed, as a closed set. Screens choose their error copy from the code, never from server text. */
-export type ClientErrorCode = "unauthenticated" | "forbidden" | "not_found" | "conflict" | "invalid" | "full" | "too_large" | "unpaid" | "offline" | "unavailable" | "blocked" | "pending";
+export type ClientErrorCode = "preserved" | "unauthenticated" | "forbidden" | "not_found" | "conflict" | "invalid" | "full" | "too_large" | "unpaid" | "offline" | "unavailable" | "blocked" | "pending";
 
 export class ClientError extends Error {
   constructor(

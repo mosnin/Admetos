@@ -18,6 +18,7 @@ export async function api<T>(path: string, init: RequestInit = {}, fetcher: type
     const body = (await res.json().catch(() => ({}))) as { waitingOn?: string };
     throw new ClientError("pending", body.waitingOn);
   }
+  if (res.status === 423 && path.startsWith("/api/drive/")) throw new ClientError("preserved");
   if (res.status === 413) {
     // Too big for one file, or the workspace's storage is full: the Worker names which.
     const body = (await res.json().catch(() => ({}))) as { error?: string };

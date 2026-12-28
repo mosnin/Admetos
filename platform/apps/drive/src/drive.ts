@@ -76,6 +76,7 @@ import { checkRelocation,enforce, enforceTree, permissions, restricted } from ".
 import { appMayFinish } from "./connections.js";
 import { budgetAlerts } from "./budgets.js";
 import type { FileLibraryRole } from "@admetos/contracts";
+import { sweepHolds } from "./preservation.js";
 import { publishCopy } from "./transfers.js";
 import { beginSync,publishSync } from "./sync.js";
 import { reviewedWhen, type MoveSeal } from "./move-review.js";
@@ -88,6 +89,7 @@ import { canonicalJson, constantTimeEqual, hmacSha256Hex, newId, randomText, sha
  * through `BlobStore`; nothing here names R2.
  */
 export interface Drive {
+  preservationOrgs?: readonly string[] | undefined;
   live?:import("./live-session.js").LiveSpace|undefined;
   fileTemplates?:((orgId:string)=>Promise<import("@admetos/contracts").FileTemplateOption[]>)|undefined;
   fileTarget?:((orgId:string,urn:string)=>Promise<import("@admetos/contracts").FileLinkTarget|null>)|undefined;
@@ -122,7 +124,7 @@ type Actor = { type: "user" | "agent" | "app" | "link" | "system"; id: string };
 
 export class DriveError extends Error {
   constructor(
-    readonly code: "not_found" | "invalid" | "forbidden" | "quota_exceeded" | "payment_required" | "too_large" | "conflict" | "upload_closed" | "blocked" | "unavailable" | "idempotency_conflict" | "rate_limited" | "copy_widens" | "link_exhausted",
+    readonly code: "preserved" | "not_found" | "invalid" | "forbidden" | "quota_exceeded" | "payment_required" | "too_large" | "conflict" | "upload_closed" | "blocked" | "unavailable" | "idempotency_conflict" | "rate_limited" | "copy_widens" | "link_exhausted",
     message: string,
   ) {
     super(message);
@@ -1464,14 +1466,19 @@ export async function readFileText(d: Drive, p: Principal, id: string, max: numb
  */
 async function releaseObjects(d: Drive, keys: string[]): Promise<void> {
   if (!keys.length) return;
-  const rows = await d.db.prepare(`SELECT DISTINCT value AS key FROM json_each(?)
-    WHERE NOT EXISTS (SELECT 1 FROM file_version WHERE object_key=value)`).bind(JSON.stringify(keys)).all<{ key: string }>();
+  const rows = await d.db.prepare(`SELECT DISTINCT value AS key,
+    EXISTS(SELECT 1 FROM files_hold_archive WHERE object_key=value) held FROM json_each(?)
+    WHERE NOT EXISTS (SELECT 1 FROM file_version WHERE object_key=value)`).bind(JSON.stringify(keys)).all<{ key: string;held:number }>();
   const gone = rows.results.map(r => r.key);
   if (!gone.length) return;
+  const originals=rows.results.filter(r=>!r.held).map(r=>r.key);
   // Previews go with their bytes. The rows first: a preview being made right now then sees its row gone and deletes what it wrote.
   await d.db.prepare("DELETE FROM preview WHERE object_key IN (SELECT value FROM json_each(?))").bind(JSON.stringify(gone)).run();
-  await d.blobs.delete([...gone, ...gone.flatMap((k) => [previewKey(k, "thumbnail"), previewKey(k, "text")])]);
-  await d.db.prepare("DELETE FROM file_cleanup WHERE kind='object' AND ref IN (SELECT value FROM json_each(?))").bind(JSON.stringify(gone)).run();
+  await d.blobs.delete([...originals, ...gone.flatMap((k) => [previewKey(k, "thumbnail"), previewKey(k, "text")])]);
+  // A release racing the preview cleanup must keep its new delete job.
+  await d.db.prepare(`DELETE FROM file_cleanup WHERE kind='object' AND ref IN (SELECT value FROM json_each(?))
+    AND (ref IN (SELECT value FROM json_each(?)) OR EXISTS(SELECT 1 FROM files_hold_archive WHERE object_key=ref))`)
+    .bind(JSON.stringify(gone),JSON.stringify(originals)).run();
 }
 
 /**
@@ -1484,8 +1491,13 @@ async function releaseObjects(d: Drive, keys: string[]): Promise<void> {
  */
 // Check the pin and current version *inside* every statement of the D1
 // transaction, including accounting. A simultaneous pin wins if committed first.
+const preserved = () => new DriveError("preserved","An active preservation hold prevents permanent deletion");
+function holdConflict(err:unknown):never {
+ if(String(err).includes("files_preserved"))throw preserved();
+ throw err;
+}
 const releasable = (d:Drive) => `EXISTS (SELECT 1 FROM file_version r JOIN file f ON f.id=r.file_id
-  WHERE r.id=?1 AND r.retained_at IS NULL AND COALESCE(r.undo_until,0)<=${Math.trunc(d.now())} AND f.version_id<>r.id AND f.trashed_at IS NULL)`;
+  WHERE r.id=?1 AND NOT EXISTS(SELECT 1 FROM files_hold_item WHERE file_id=r.file_id) AND r.retained_at IS NULL AND COALESCE(r.undo_until,0)<=${Math.trunc(d.now())} AND f.version_id<>r.id AND f.trashed_at IS NULL)`;
 function forgetStmts(d: Drive, orgId: string, mine: { col: "id" | "file_id"; value: string }): D1PreparedStatement[] {
   const c = mine.col;
   const guard = c === "id" ? " AND " + releasable(d) : "";
@@ -1513,10 +1525,10 @@ const forgottenKeys = (out: D1Result[]): string[] => (out[0]?.results as { objec
 
 /** Each author class gets its own rolling history. Retained versions
  * survive outside that window and still count towards physical storage. */
-async function pruneVersions(d: Drive, fileId: string, byLink = false): Promise<void> {
+async function pruneVersions(d: Drive, fileId: string, byLink = false, limit=-1): Promise<void> {
   const { results } = await d.db
-    .prepare(`SELECT id,org_id FROM (SELECT id,org_id,retained_at,undo_until FROM file_version WHERE file_id = ? AND created_by_type ${byLink ? "=" : "<>"} 'link' ORDER BY version DESC LIMIT -1 OFFSET ?) WHERE retained_at IS NULL AND COALESCE(undo_until,0)<=?`)
-    .bind(fileId, DRIVE_MAX_VERSIONS,d.now())
+    .prepare(`SELECT id,org_id FROM (SELECT id,org_id,retained_at,undo_until FROM file_version WHERE file_id = ? AND NOT EXISTS(SELECT 1 FROM files_hold_item WHERE file_id=file_version.file_id) AND created_by_type ${byLink ? "=" : "<>"} 'link' ORDER BY version DESC LIMIT -1 OFFSET ?) WHERE retained_at IS NULL AND COALESCE(undo_until,0)<=? LIMIT ?`)
+    .bind(fileId, DRIVE_MAX_VERSIONS,d.now(),limit)
     .all<{ id: string; org_id: string }>();
   for (const v of results) await dropVersion(d, v);
 }
@@ -1543,6 +1555,7 @@ export async function versionAction(d:Drive,p:Principal,id:string,version:string
   const audit=auditStmt(d,file.org_id,actorOf(p),"version."+action,id,{version,app:app??null},{when:"changes()=1",args:[]});
   if (action==="delete") {
     if (!manager || level<REMOVE) throw new DriveError("forbidden","Only the file creator or manager with removal rights may remove history");
+    if(await d.db.prepare("SELECT 1 FROM files_hold_item WHERE file_id=?").bind(id).first())throw preserved();
     if (file.version_id===version || record.retained_at!==null || !(await dropVersion(d,{id:version,org_id:file.org_id},audit)))
       throw new DriveError("conflict","Current and retained versions cannot be deleted");
     return;
@@ -2019,6 +2032,7 @@ async function purgeFile(d: Drive, file: FileRow, actor: Actor, reason: "purged"
     eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileDeleted, driveUrn("file", file.id), { org: file.org_id, fileId: file.id, space: file.space_kind, by: evActor(actor), reason }),
     auditStmt(d, file.org_id, actor, "file.deleted", file.id, { reason, space: file.space_kind, ref: file.space_ref }),
   ]).catch(err => {
+    if (String(err).includes("files_preserved")) throw preserved();
     if (String(err).includes("file_changed_before_purge")) throw new DriveError("conflict", "The item changed before deletion");
     throw err;
   });
@@ -3243,6 +3257,8 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
         // What they asked Stored to remember is held to their role now too (decision 26).
         guarded(f.guard, "UPDATE folder SET remember_role = ? WHERE org_id = ? AND remember_by = ?", role, org, data.userId),
         guarded(f.guard, "DELETE FROM files_account_copy WHERE org_id=? AND user_id=?", org, data.userId),
+        guarded(f.guard, "DELETE FROM files_hold_grant WHERE org_id=? AND (user_id=? OR by_id=?)",org,data.userId,data.userId),
+        guarded(f.guard, "UPDATE files_hold SET requested_by=NULL,requested_at=NULL,revision=revision+1 WHERE org_id=? AND requested_by=? AND closed_at IS NULL",org,data.userId),
         // Their uploads still unfinished are completed under the role they hold now.
         guarded(f.guard, "UPDATE upload SET by_role = ? WHERE org_id = ? AND by_type = 'user' AND by_id = ? AND status IN ('open', 'completing')", role, org, data.userId),
       );
@@ -4180,7 +4196,7 @@ export async function deleteTrash(d: Drive, p: Principal, items: { id: string; t
     d.db.prepare("DELETE FROM share WHERE target_id IN (SELECT target_id FROM file_deletion WHERE batch_id=?)").bind(batch),
     d.db.prepare("SELECT count(*) AS n FROM file_deletion WHERE batch_id=?").bind(batch),
   ];
-  const result = await d.db.batch<{ n: number }>(statements);
+  const result = await d.db.batch<{ n: number }>(statements).catch(holdConflict);
   const total = Number(result.at(-1)?.results[0]?.n ?? 0);
   if (!total) throw new DriveError("conflict", "The trash changed. Refresh before deleting.");
   // A close or interrupted request cannot lose the work: sweep continues it.
@@ -4261,6 +4277,7 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     d.db.prepare("DELETE FROM files_record WHERE id IN (SELECT id FROM files_record WHERE due_at<=? AND (kind='read' OR state<>'completed') LIMIT 100)").bind(now-180*86400000),
   ]);
   const out = { aborted: 0, finished: 0, purged: 0, previews: 0 };
+  await sweepHolds(d,pruneVersions);
   const expiredVersions=await d.db.prepare(`SELECT id,file_id,org_id,created_by_type FROM file_version
     WHERE retain_until<=? OR undo_until<=? LIMIT 24`).bind(now,now).all<{id:string;file_id:string;org_id:string;created_by_type:string}>();
   for(const v of expiredVersions.results){
@@ -4307,7 +4324,7 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
   await drainCleanup(d);
   out.purged += await drainDeletions(d);
   const { results: old } = await d.db
-    .prepare("SELECT * FROM file WHERE ((trashed_at IS NOT NULL AND trashed_at <= ?) OR org_id IN (SELECT org_id FROM org_usage WHERE deleting = 1)) AND id NOT IN (SELECT target_id FROM file_deletion) LIMIT 60")
+    .prepare("SELECT * FROM file WHERE ((trashed_at IS NOT NULL AND trashed_at <= ? AND NOT EXISTS (SELECT 1 FROM files_hold_item WHERE file_id=file.id)) OR org_id IN (SELECT org_id FROM org_usage WHERE deleting = 1)) AND id NOT IN (SELECT target_id FROM file_deletion) LIMIT 60")
     .bind(now - DRIVE_TRASH_DAYS * 86_400_000)
     .all<FileRow>();
   const deleting = new Set((await d.db.prepare("SELECT org_id FROM org_usage WHERE deleting = 1").all<{ org_id: string }>()).results.map((r) => r.org_id));
@@ -4317,7 +4334,7 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
       out.purged++;
     } catch (err) {
       // A restore, rename, or another sweep won. Re-read any new state next time.
-      if (!(err instanceof DriveError && err.code === "conflict")) throw err;
+      if (!(err instanceof DriveError && (err.code === "conflict"||err.code==="preserved"))) throw err;
     }
   }
   // Empty folders of a deleted workspace, and folders past the trash window with nothing left in them (leaves first, one level a run).

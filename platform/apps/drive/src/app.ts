@@ -90,6 +90,7 @@ const STATUS: Record<DriveError["code"], 400 | 402 | 403 | 404 | 409 | 413 | 429
   payment_required: 402,
   too_large: 413,
   conflict: 409,
+  preserved:409,
   upload_closed: 409,
   blocked: 451,
   unavailable: 503,

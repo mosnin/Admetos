@@ -62,6 +62,7 @@ export interface Env extends TracingEnv {
   FILES_SCANNER?: Fetcher;
   FILES_SCAN_LIMIT_MIB?: string;
   FILES_REQUIRE_SCANNER?: string;
+  FILES_PRESERVATION_ORGS?: string;
   FILES_ACCOUNTS?: {fileTemplates(org:string):Promise<import("@admetos/contracts").FileTemplateOption[]>;fileTarget(org:string,urn:string):Promise<import("@admetos/contracts").FileLinkTarget|null>;fileInstallation(org:string,app:string,origin:string):Promise<import("@admetos/contracts").InstalledFileProduct|null>};
   RATE_LIMITER?: DurableObjectNamespace;
 }
@@ -96,6 +97,7 @@ function driveFor(env: Env, ctx?: { waitUntil(p: Promise<unknown>): void }): Dri
     renderer:env.FILES_RENDERER?privateRenderer(env.FILES_RENDERER):undefined,
     scanner: env.FILES_SCANNER ? managedScanner(env.FILES_SCANNER,env.FILES_SCAN_LIMIT_MIB):undefined,
     requireScanner: env.FILES_REQUIRE_SCANNER==="1",
+    preservationOrgs:env.FILES_PRESERVATION_ORGS?.split(",").filter(id=>/^org_[A-Za-z0-9_-]{2,80}$/.test(id)),
     ocr: env.FILES_OCR ? ocrService(env.FILES_OCR):undefined,
     thumbnailer: env.IMAGES ? imagesThumbnailer(env.IMAGES) : undefined,
     // Previews are made after the answer is sent; what this misses, the cron makes.
@@ -184,7 +186,7 @@ export class DriveStore extends WorkerEntrypoint<Env> {
   planBulk(c: DriveCaller, input: { op: "move" | "trash" | "restore"; files: string[]; folderId?: string | null }) {
     return this.service().planBulk(c, input);
   }
-  archive(c: DriveCaller, files: string[]|import("@admetos/contracts").ArchivePart) {
+  archive(c: DriveCaller, files: string[]|import("@admetos/contracts").ArchivePart|import("@admetos/contracts").HeldArchive) {
     return this.service().archive(c, files);
   }
   content(c: DriveCaller, id: string, opts: DriveReadOptions) {

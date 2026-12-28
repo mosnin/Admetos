@@ -34,6 +34,7 @@ import { plays } from "./plays.js";
 import { handleDevices } from "./devices.js";
 import { handleSync } from "./sync.js";
 import { handleTransfers } from "./transfers.js";
+import { handlePreservation } from "./preservation.js";
 import { handleLive } from "./live.js";
 import { handleHandoff } from "./handoff.js";
 import { handleAdmin } from "./admin.js";
@@ -54,6 +55,16 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
   if (p.kind !== "person" || !parsed.success) throw new DriveError("invalid", "Invalid Files action");
   const request = parsed.data;
   switch (request.op) {
+    case "caseList":
+    case "casePick":
+    case "casePreview":
+    case "caseCreate":
+    case "caseGrant":
+    case "caseDecision":
+    case "caseFind":
+    case "caseAudit":
+    case "caseExport":
+      return handlePreservation(d,p,request,context);
     case "accountCopies":
     case "offerCopy":
     case "cancelCopy":

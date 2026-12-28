@@ -15,6 +15,7 @@ import { failed, focusRow, spaceOptions } from "./actions";
 import { SymbolIcon } from "./symbol";
 import { appName } from "../../lib/format";
 
+const Preservation=lazy(()=>import("./preservation"));
 const AccountCopies=lazy(()=>import("./account-copies"));
 const FolderSync=lazy(()=>import("./sync"));
 const defaultProfile: FilesProfile = {
@@ -22,7 +23,7 @@ const defaultProfile: FilesProfile = {
   collections: [],
   labels: [],
 };
-type Panel = "devices" | "teamRoles" | "classification" | "dataRules" | "exits" | "accessReview" | "policy" | "options" | "keys" | "addGroup" | "manageLabels";
+type Panel = "preservation" | "devices" | "teamRoles" | "classification" | "dataRules" | "exits" | "accessReview" | "policy" | "options" | "keys" | "addGroup" | "manageLabels";
 type Selection = { action: "collect" | "label"; items: DriveItem[] };
 export function useOrganization(go: (to: Destination) => void, commands: Commands, tick: number) {
   const client = useClient(),
@@ -323,6 +324,7 @@ export function OrganizationDialogs({ current }: { current?: string }) {
         </Modal>
       )}
       {(group || panel === "addGroup") && <CollectionForm close={close} current={current} />}
+      {panel==="preservation"&&manager&&!personal&&<Suspense fallback={<p role="status">Loading preservation…</p>}><Preservation close={close} refresh={commands.refresh}/></Suspense>}
       {panel==="devices"&&<Devices close={close} refresh={commands.refresh}/>}
       {copySource!==undefined&&<Suspense fallback={<p role="status">Opening account copies…</p>}><AccountCopies file={copySource} close={()=>accountCopies(undefined)} refresh={commands.refresh} devices={()=>{accountCopies(undefined);show("devices")}}/></Suspense>}
       {syncRoot&&<Suspense fallback={<p role="status">Opening folder sync…</p>}><FolderSync {...syncRoot} close={()=>syncFolder(undefined)} refresh={commands.refresh} recover={commands.showRestore}/></Suspense>}

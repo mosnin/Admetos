@@ -859,7 +859,7 @@ export interface DriveService {
   completeRequestUpload(at: DriveRequestAt, uploadId: string, token: string): Promise<DriveResult<DriveRequestReceipt>>;
   abortRequestUpload(at: DriveRequestAt, uploadId: string, token: string): Promise<DriveResult<null>>;
   /** A bounded selection streamed from R2 under the caller's current grants. */
-  archive(caller: DriveCaller, files: string[]|import("./files-archive.js").ArchivePart): Promise<DriveResult<Response>>;
+  archive(caller: DriveCaller, files: string[]|import("./files-archive.js").ArchivePart|import("./files-preservation.js").HeldArchive): Promise<DriveResult<Response>>;
   /** Signed-in, version-pinned streaming content. No public URL or bearer token. */
   content(caller: DriveCaller, fileId: string, opts: DriveReadOptions): Promise<DriveResult<Response>>;
   /** A short-lived URL the page can put in an `<img>` or a download link. */

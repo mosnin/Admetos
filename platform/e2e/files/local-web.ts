@@ -14,7 +14,7 @@ const clipTool={id:"trim",label:"Trim clip",types:["video/webm"],purpose:"Save a
 const viewerTool={id:"format",label:"Format text",types:["text/plain"],purpose:"Format this note and save a revision",access:"edit",url:"https://notes.example.test/format"};
 const key = btoa(String.fromCharCode(...new Uint8Array(32).fill(11)));
 const identity = (which: string | null): SessionRecord => {
-  const who = which === "member" ? "Lena" : which === "other" ? "Eli" : "Robin";
+  const who = which === "reviewer" ? "Lee" : which === "member" ? "Lena" : which === "other" ? "Eli" : "Robin";
   const personal = which === "personal";
   const workspace = which === "other" ? "two" : personal ? "personal" : "studio";
   return {
@@ -29,7 +29,7 @@ const identity = (which: string | null): SessionRecord => {
       id: "org_" + workspace,
       name: personal ? "Robin’s files" : "Studio",
       slug: personal ? "p-123456789012" : workspace,
-      role: which === "member" ? "member" : "owner",
+      role: which === "reviewer" ? "admin" : which === "member" ? "member" : "owner",
       personal,
     },
   };
@@ -46,6 +46,7 @@ export default {
     if (!path.startsWith("/api/") && !path.startsWith("/r/")) return env.ASSETS.fetch(request);
     const person = request.headers.get("x-fixture-person");
     const record = identity(person);
+    const reviewers=request.headers.get("x-fixture-cases")==="enabled"?[identity("reviewer")]:[];
     if(request.headers.get("x-fixture-session")==="second")record.sid+="_second";
     const team="tem_0123456789abcdefghijklmnop";
     const inTeam=request.headers.get("x-fixture-team")==="design";
@@ -66,7 +67,7 @@ export default {
     if (path === "/api/members")
       return Response.json({
         teams: inTeam?[{id:team,name:"Design studio",members:1}]:[],
-        members: [identity(null), identity("member")].map((r) => ({
+        members: [identity(null), identity("member"),...reviewers].map((r) => ({
           id: r.sub,
           name: r.name,
           email: r.email,
@@ -84,7 +85,7 @@ export default {
     if (path === "/api/drive/picker" || path === "/api/drive/actions" || (path.startsWith("/api/drive/") && path.endsWith("/shares") && request.method==="POST")) {
       if (person === "guest") return new Response(null, { status: 401 });
       if (request.method !== "POST" || request.headers.get("origin") !== url.origin) return new Response(null, { status: 403 });
-      const same=[identity(null),identity("member"),identity("other"),identity("personal")].filter(r=>r.org?.id===record.org?.id);
+      const same=[identity(null),identity("member"),identity("other"),identity("personal"),...reviewers].filter(r=>r.org?.id===record.org?.id);
       const directory=async()=>Object.assign(new Map(same.map(r=>[r.sub,r.name])),{roles:new Map(same.map(r=>[r.sub,r.org!.role]))});
       const response = await driveApi(request, env.DRIVE, record, url, key, directory, undefined, async (target) =>
         target.app === "notes" && target.workspace === "org_studio" && target.origin === "https://notes.example.test"
