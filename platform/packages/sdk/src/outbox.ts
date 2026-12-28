@@ -1,10 +1,11 @@
 import {
   ADMETOS_ISSUER, DEFAULT_DELIVERY_POLICY, DeadLetter, EVENTS_AUDIENCE, EventEnvelope, GrantRevision,
   RECORD_VIEW_PATH, RECORD_VIEW_SCHEMA, recordViewOf,
-  claimDelivery, hasScope, publishVerdict, redriveDelivery, settleDelivery, type DeliveryPolicy, type PublishVerdict,
+  claimDelivery, publishVerdict, redriveDelivery, settleDelivery, type DeliveryPolicy, type PublishVerdict,
 } from "@admetos/contracts";
 import type { Application } from "./definition.js";
 import { basicAuth, machineForm } from "./oauth.js";
+import { tokenResult } from "./token-response.js";
 import { deadQueue, deliveryKey, pendingQueue, storeDelivery, type QueueEntry } from "./queue.js";
 import { sameGrant } from "./records.js";
 import type { AtomicStore, StoreReader, Transaction, DueKey } from "./storage.js";
@@ -195,10 +196,10 @@ export function outbox(options: OutboxOptions): Outbox {
       const verdict = publishVerdict(token.status);
       return { verdict: verdict === "published" ? "retry" : verdict, reason: "token_http_" + token.status, retryAfterMs: token.retryAfterMs };
     }
-    const data = token.data;
-    if (!isObject(data) || typeof data.access_token !== "string" || !/^[\x21-\x7e]{1,16384}$/.test(data.access_token) ||
-        typeof data.token_type !== "string" || data.token_type.toLowerCase() !== "bearer" ||
-        typeof data.scope !== "string" || !hasScope(data.scope, "events:publish")) {
+    const data = isObject(token.data) && tokenResult(token.data, "client_credentials");
+    // This request asked for a single publish-only credential. Never forward
+    // a wider grant, an unexpected refresh token or a contradictory success.
+    if (!data || data.access_token.length > 16384 || data.scope !== "events:publish") {
       return { verdict: "retry", reason: "invalid_token_response" };
     }
     const events = eligible(held);

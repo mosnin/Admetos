@@ -296,6 +296,27 @@ describe("outbox", () => {
     expect(result).toEqual(DELIVERY_RULES.map((id) => ({ id, ok: true })));
   });
 
+  it.each([
+    { scope: "events:publish events:subscribe" }, { scope: "events:publish events:publish" },
+    { error: "access_denied" }, { expires_in: 0 }, { expires_in: null }, { refresh_token: "unexpected" },
+  ])("keeps the delivery pending on an inconsistent machine grant %j", async (change) => {
+    const store = memoryStore();
+    await queued(store);
+    let tokenCalls = 0, otherCalls = 0;
+    const worker = outbox({
+      ...publish, store,
+      fetch: async (url) => {
+        if (String(url).endsWith("/oauth2/token")) tokenCalls++;
+        else otherCalls++;
+        return Response.json({
+          token_type: "Bearer", access_token: "at", scope: "events:publish", expires_in: 900, ...change,
+        });
+      },
+    });
+    expect(await worker.drain()).toMatchObject({ claimed: 1, pending: 1 });
+    expect([tokenCalls, otherCalls]).toEqual([1, 0]);
+  });
+
   it("never publishes if a grant changes during token acquisition or redrives it on a new grant", async () => {
     const store = memoryStore(), receipt = await queued(store);
     const bus = recordingBus({ app: "demo" });

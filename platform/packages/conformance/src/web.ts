@@ -62,7 +62,7 @@ export async function webFixture(input: AppManifest, clientId = "fixture." + inp
         body.get("redirect_uri") !== redirectUri) return bad();
     const { person: who, nonce } = held;
     return Response.json({
-      token_type: "Bearer",
+      token_type: "Bearer", expires_in: 900, scope: "openid",
       id_token: await sign(who, "JWT", clientId, 36_000, { nonce, org: who.org }),
       access_token: await sign(who, "at+jwt", [audience, issuer + "/oauth2/userinfo"], 900,
         { client_id: clientId, app: manifest.id, scope: "openid", org: who.org }),
