@@ -428,6 +428,7 @@ export default function Player({
         </div>
         {personal && show && tracks && (
           <Transcript
+            recording={editable&&version?{id,version}:undefined}
             tracks={tracks}
             choice={track}
             select={select}

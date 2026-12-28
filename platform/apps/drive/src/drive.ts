@@ -97,6 +97,7 @@ export interface Drive {
   scanner?: Scanner | undefined;
   requireScanner?:boolean;
   ocr?: OcrEngine | undefined;
+  speech?: Pick<Fetcher,"fetch"> | undefined;
   renderer?: import("./renditions.js").Renderer | undefined;
   /** Makes image thumbnails. Without one, images have none. */
   thumbnailer?: Thumbnailer | undefined;

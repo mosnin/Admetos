@@ -23,7 +23,7 @@ export async function api<T>(path: string, init: RequestInit = {}, fetcher: type
     const body = (await res.json().catch(() => ({}))) as { error?: string };
     throw new ClientError(body.error === "too_large" ? "too_large" : "full");
   }
-  throw new ClientError(STATUS[res.status] ?? "unavailable");
+  throw new ClientError(STATUS[res.status] ?? "unavailable", undefined, res.status);
 }
 
 export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {

@@ -63,7 +63,7 @@ export function containerEndpoint(paths: string[], maxBytes: number) {
       const path = new URL(req.url).pathname;
       if (!paths.includes(path) || req.method !== "POST" || !req.body) return refuse(404);
       const headers = new Headers();
-      for (const key of ["content-type", "x-files-extension", "x-files-format", "x-files-length"]) {
+      for (const key of ["content-type", "x-files-extension", "x-files-format", "x-files-length","x-files-language"]) {
         const value = req.headers.get(key);
         if (value) headers.set(key, value);
       }

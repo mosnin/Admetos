@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import type { CaptionTrack } from "@admetos/contracts";
+import { useClient, useResource } from "../../lib/data";
+import { useShell } from "../../shell";
+import type { SpeechLanguage, CaptionTrack } from "@admetos/contracts";
 import { Button, Input } from "../../components/ui";
 import { ClientError } from "../../client/port";
 import { duration } from "./review";
@@ -7,10 +9,23 @@ import { importLimit, parseVtt, writeVtt, vttLanguage } from "./captions";
 import { SymbolIcon } from "./symbol";
 
 export type Publish = (language: string, revision: number, track: Pick<CaptionTrack, "label" | "cues"> | null) => Promise<void>;
-function TrackEdit({ current, all, onClose, publish }: { current?: CaptionTrack; all: CaptionTrack[]; onClose: () => void; publish: Publish }) {
-  const [language, code] = useState(current?.language ?? "");
-  const [title, label] = useState(current?.label ?? "");
-  const [content, write] = useState(current ? writeVtt(current.cues) : "");
+function TrackEdit({
+  current,
+  draft,
+  all,
+  onClose,
+  publish,
+}: {
+  draft?: CaptionTrack;
+  current?: CaptionTrack;
+  all: CaptionTrack[];
+  onClose: () => void;
+  publish: Publish;
+}) {
+  const seed = current ?? draft;
+  const [language, code] = useState(seed?.language ?? "");
+  const [title, label] = useState(seed?.label ?? "");
+  const [content, write] = useState(seed ? writeVtt(seed.cues) : "");
   const [error, fail] = useState("");
   const [saving, busy] = useState(false);
   const read = async (file: File) => {
@@ -57,7 +72,10 @@ function TrackEdit({ current, all, onClose, publish }: { current?: CaptionTrack;
         void save();
       }}
     >
-      <h3>{current ? "Edit captions" : "Add captions"}</h3>
+      <h3>{current ? "Edit captions" : draft ? "Review generated captions" : "Add captions"}</h3>
+      {draft && (
+        <p role="status">Check the words and timing before sharing. Automatic captions can miss or invent speech. Cancel discards this draft.</p>
+      )}
       <p>
         Import WebVTT or paste timed captions below. Only words and timing are kept. Anyone with workspace access to this version can read them.
       </p>
@@ -123,7 +141,96 @@ function download(track: CaptionTrack) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
+type Recording = { id: string; version: string };
+const languageName = (value: string) => new Intl.DisplayNames(["en"], { type: "language" }).of(value) ?? value;
+function Speech({
+  recording,
+  languages,
+  tracks,
+  cancel,
+  ready,
+}: {
+  recording: Recording;
+  languages: SpeechLanguage[];
+  tracks: CaptionTrack[];
+  cancel: () => void;
+  ready: (track: CaptionTrack) => void;
+}) {
+  const { viewer } = useShell(),
+    client = useClient();
+  const [language, pick] = useState<SpeechLanguage>(languages.find((l) => !tracks.some((t) => t.language === l)) ?? "en");
+  const [consent, accept] = useState(false),
+    [busy, wait] = useState(false),
+    [error, fail] = useState("");
+  const pending = useRef(true);
+  useEffect(() => {
+    pending.current = true;
+    return () => {
+      pending.current = false;
+    };
+  }, []);
+  const exists = tracks.some((t) => t.language === language);
+  const run = async () => {
+    if (!consent || busy || !viewer || exists) return;
+    wait(true);
+    fail("");
+    try {
+      const cues = await client.files({
+        op: "transcribe",
+        ...recording,
+        actor: { person: viewer.person.id, workspace: viewer.workspace.id },
+        language,
+        consent: true,
+      });
+      if (!pending.current) return;
+      ready({ label: languageName(language), language, cues, revision: 0 });
+    } catch (e) {
+      fail(
+        e instanceof ClientError && e.status === 429
+          ? "Too many requests. Try later."
+          : "No captions were saved. Check permissions, recording length and speech quality, or import a WebVTT file.",
+      );
+      wait(false);
+    }
+  };
+  return (
+    <div className="files-track-edit">
+      <h3>Generate captions</h3>
+      <p>
+        Files sends this version to a private speech processor. It runs without internet access and deletes its working copy after processing. Up
+        to 4 minutes and 128 MiB.
+      </p>
+      <p>You’ll review an unsaved draft. Saved captions are searchable and visible to people who can open this version.</p>
+      <label>
+        Spoken language
+        <select value={language} disabled={busy} onChange={(e) => pick(e.target.value as SpeechLanguage)}>
+          {languages.map((l) => (
+            <option key={l} value={l}>
+              {languageName(l)}
+            </option>
+          ))}
+        </select>
+      </label>
+      {exists && <p>There’s already a track in this language. Choose another or edit the existing captions.</p>}
+      <label className="files-speech-consent">
+        <input type="checkbox" checked={consent} disabled={busy} onChange={(e) => accept(e.target.checked)} />I have permission to transcribe
+        this recording.
+      </label>
+      {error && <p role="alert">{error}</p>}
+      {busy && <p role="status">Listening for speech… You can discard the result while processing finishes.</p>}
+      <div className="files-player-actions">
+        <Button size="sm" onClick={cancel}>
+          {busy ? "Discard" : "Cancel"}
+        </Button>
+        <Button size="sm" variant="primary" disabled={!consent || exists || busy} onClick={() => void run()}>
+          Generate draft
+        </Button>
+      </div>
+    </div>
+  );
+}
 interface TranscriptProps {
+  recording?: Recording;
   tracks: CaptionTrack[];
   choice?: CaptionTrack;
   select: (lang: string) => void;
@@ -132,8 +239,15 @@ interface TranscriptProps {
   seek: (ms: number) => void;
   close: () => void;
 }
-export function Transcript({ tracks, choice, select, ms, seek, close, publish }: TranscriptProps) {
-  const [mode, show] = useState<"view" | "edit" | "add" | "delete">("view");
+export function Transcript({ tracks, choice, select, ms, seek, close, publish, recording }: TranscriptProps) {
+  const [draft, setDraft] = useState<CaptionTrack>();
+  const speech = useResource(
+    "files:speech:" + JSON.stringify(recording),
+    (c) => (recording ? c.files({ op: "speechInfo", ...recording }) : Promise.resolve({ languages: [] })),
+    "fresh",
+  );
+  const languages = speech.data?.languages ?? [];
+  const [mode, show] = useState<"view" | "edit" | "add" | "generate" | "delete">("view");
   const [error, fail] = useState("");
   const [saving, busy] = useState(false);
   const [search, filter] = useState("");
@@ -171,8 +285,28 @@ export function Transcript({ tracks, choice, select, ms, seek, close, publish }:
           </button>
         </header>
       )}
-      {publish && (mode === "edit" || mode === "add") ? (
-        <TrackEdit all={tracks} current={mode === "edit" ? selected : undefined} publish={publish} onClose={() => show("view")} />
+      {publish && recording && mode === "generate" ? (
+        <Speech
+          recording={recording}
+          tracks={tracks}
+          languages={languages}
+          cancel={() => show("view")}
+          ready={(t) => {
+            setDraft(t);
+            show("add");
+          }}
+        />
+      ) : publish && (mode === "edit" || mode === "add") ? (
+        <TrackEdit
+          draft={draft}
+          all={tracks}
+          current={mode === "edit" ? selected : undefined}
+          publish={publish}
+          onClose={() => {
+            setDraft(undefined);
+            show("view");
+          }}
+        />
       ) : mode === "delete" && selected ? (
         <div className="files-track-edit">
           <p>Remove the {selected.label} captions and transcript from this version for everyone?</p>
@@ -245,6 +379,11 @@ export function Transcript({ tracks, choice, select, ms, seek, close, publish }:
           </div>
           {publish && (
             <footer className="files-player-actions">
+              {tracks.length < 6 && languages.length > 0 && (
+                <Button size="sm" onClick={() => show("generate")}>
+                  Generate captions
+                </Button>
+              )}
               {tracks.length < 6 && (
                 <Button size="sm" onClick={() => show("add")}>
                   Add captions

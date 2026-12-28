@@ -30,7 +30,27 @@ export interface CaptionTrack {
   cues: SubtitleCue[];
 }
 export type Rendition = "paper" | "mobile";
+export const speechLanguages = ["en", "es", "fr", "de", "pt", "it", "nl", "ja", "ko", "zh", "hi", "ar", "ru", "pl", "tr", "uk", "sv"] as const;
+export type SpeechLanguage = (typeof speechLanguages)[number];
+export const SpeechCues = z
+  .array(cue)
+  .min(1)
+  .max(1600)
+  .refine((lines) =>
+    lines.every(
+      (c, i) =>
+        c.start < c.end && c.end <= 240000 && (!i || lines[i - 1]!.end <= c.start) && !/[\r\n\u202a-\u202e\u2066-\u2069]|-->/.test(c.text),
+    ),
+  );
 export const ReaderActions = [
+  z.strictObject({ op: z.literal("speechInfo"), ...ref }),
+  z.strictObject({
+    op: z.literal("transcribe"),
+    ...ref,
+    actor: z.strictObject({ workspace: z.string().min(1).max(128), person: z.string().min(1).max(128) }),
+    language: z.enum(speechLanguages),
+    consent: z.literal(true),
+  }),
   z.strictObject({ op: z.literal("rendition"), ...ref, format: z.enum(["paper", "mobile"]), prepare: z.boolean().optional() }),
   z.strictObject({ op: z.literal("position"), ...ref, position: target.nullable().optional() }),
   z.strictObject({ op: z.literal("captions"), ...ref }),
@@ -53,6 +73,8 @@ export const ReaderActions = [
   }),
 ] as const;
 export interface ReaderReplies {
+  speechInfo: { languages: SpeechLanguage[] };
+  transcribe: SubtitleCue[];
   rendition: { state: "available" | "working" | "ready" | "unavailable"; bytes?: number };
   position: ReaderPosition | null;
   captions: CaptionTrack[];

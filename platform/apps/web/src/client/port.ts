@@ -194,6 +194,7 @@ export class ClientError extends Error {
     readonly code: ClientErrorCode,
     /** For `pending`: the ADR whose backend this surface waits on. */
     readonly waitingOn?: string,
+    readonly status?: number,
   ) {
     super(code);
     this.name = "ClientError";

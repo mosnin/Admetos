@@ -79,7 +79,7 @@ function substituteDatabase(text, name, value) {
 function inspectors() {
   const prefix = preview ? "FILES_PREVIEW_" : "FILES_";
   const bindings = [];
-  for (const name of ["SCANNER", "OCR", "RENDERER"]) {
+  for (const name of ["SCANNER", "OCR", "RENDERER","SPEECH"]) {
     const key = prefix + name + "_SERVICE";
     const service = process.env[key];
     if (!service) continue;

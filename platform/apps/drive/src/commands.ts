@@ -41,6 +41,7 @@ import { handleInbox } from "./inbox.js";
 import { handleDrafts } from "./drafts.js";
 import { rendition } from "./renditions.js";
 import { storageHistory } from "./storage-history.js";
+import {handleSpeech} from "./speech.js";
 import { handleReader } from "./reader.js";
 import { organize } from "./organize.js";
 
@@ -152,6 +153,8 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
     case "unlockContent": return handleApprovals(d,p,context,request);
     case "storageHistory": return storageHistory(d,p,request.before);
     case "rendition": return rendition(d,p,request);
+    case "speechInfo":
+    case "transcribe": return handleSpeech(d,p,request);
     case "captions":
     case "updateTrack":
     case "position":

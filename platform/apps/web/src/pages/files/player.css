@@ -44,3 +44,7 @@
  .files-player .files-audio {gap:8px;padding:14px 10px}
  .files-player .files-audio h3 {font-size:14px}
 }
+
+.files-track-edit .files-speech-consent{display:flex;gap:10px;align-items:flex-start;line-height:1.5;font-size:13px}
+.files-speech-consent input{accent-color:var(--file-brand);height:18px;width:18px;flex-shrink:0}
+.files-track-edit select{padding:9px;border-radius:9px;border:1px solid hsl(var(--border));background:hsl(var(--background))}
