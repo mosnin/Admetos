@@ -11,7 +11,7 @@ import { durableObjectLimiter, memoryLimiter } from "@admetos/sdk/ratelimit";
 import { DEFAULT_GATEWAY_LIMITS, gatewayLimits, type GatewayLimits } from "./limits.js";
 import { httpPolicy } from "./policy.js";
 import { accountsServiceToken, httpApprovals, sharedSecret, type ServiceCredential } from "./govern.js";
-import { durableObjectWaitpoints } from "./waitpoint.js";
+import { durableObjectWaitpoints, HeldCallStore as StoredCall } from "./waitpoint.js";
 import { durableObjectJournal } from "./journal.js";
 import { httpCallEvents } from "./bus.js";
 import { durableObjectTaintLabels, memoryTaintLabels } from "./taint.js";
@@ -22,7 +22,17 @@ import { REPORT_MAX_DAYS, autonomyMeters, autonomyReport, d1MeterStore, type Aut
 // The rate limit counters (ADR 0023): one Durable Object per org, and one per unauthenticated address.
 export { RateLimitCounter } from "@admetos/sdk/ratelimit";
 // Held calls waiting for approval (ADR 0026): one Durable Object per handle.
-export { HeldCallStore } from "./waitpoint.js";
+export class HeldCallStore extends StoredCall {
+  constructor(state: DurableObjectState, env: Env) {
+    // Delivery of a recorded outcome uses only a short-lived service grant.
+    // Local shared-secret configurations keep explicit recovery only.
+    const enabled = env.POLICY_URL && env.ISSUER && env.MCP_CLIENT_ID && env.MCP_CLIENT_SECRET && !env.POLICY_SECRET;
+    super(state, {
+      ...(enabled ? { report: httpApprovals({ url: env.POLICY_URL!, credential: credentialFor(env), fetch: outbound }).report } : {}),
+      log: entry => log.info("waitpoint", entry),
+    });
+  }
+}
 export { JournalEntryStore } from "./journal.js";
 // Taint labels (ADR 0040): one Durable Object per principal chain.
 export { TaintLabelStore } from "./taint.js";
