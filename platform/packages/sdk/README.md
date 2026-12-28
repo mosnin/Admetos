@@ -94,7 +94,7 @@ export async function listReads(clientId: string, authorize: GatewayOAuthOptions
 The example domains are placeholders. Set up the exact callback before sign-in. `authorize({url, redirectUri, signal})` must present that URL in a trusted system browser and return the complete callback URL once for the same user session. Reject unrelated responses, close the listener on cancellation and keep all URLs out of logs, chat and analytics. Never automate consent. See the [desktop implementation](../../integrations/mcp/stdio/README.md) for a loopback alternative. In a linked account flow provide `expected: { organizationId, subject }` from trusted state. Create a separate session per person, client, workspace and surface.
 
 - `openid` is automatic. Supply the exact optional scopes. Read the granted subset from `session.info()`. `expiresAt` is Unix seconds. Select `surface: "all"` for named tools. Include `offline_access` only for renewal during a running session.
-- `session.request`, `search`, `readMany` and `inspectOperation` accept the same inputs as the [gateway client](#global-mcp) without `token`. Use `session.pages(signal)` to iterate. `session.approval(handle, signal)` returns an HTTP status response for that handle. No method automatically retries a refused request or an uncertain action.
+- `session.request`, `search`, `checkReads`, `readMany` and `inspectOperation` accept the same inputs as the [gateway client](#global-mcp) without `token`. Use `session.pages(signal)` to iterate. `session.approval(handle, signal)` returns an HTTP status response for that handle. No method automatically retries a refused request or an uncertain action.
 - For an official Streamable HTTP client, construct its transport with `new URL(session.url)` and `{ fetch: session.fetch }`. The function accepts bounded JSON-RPC POSTs at this exact URL. It refuses caller-supplied credentials and product credential opt-in. Do not combine it with a second OAuth provider. The SDK transport is trusted application code. Keep confirmation and output handling in the host.
 - At the start of an operation the SDK renews within 30 seconds of expiry if authorized. `session.refresh(signal)` requests early renewal. Concurrent requests share one exchange. A cancelled waiter leaves the exchange available to others. Allow enough time for a long search or paginated read to finish under its starting token.
 - `disconnect(signal)` closes locally and attempts one revocation of the current refresh credential. A concurrent caller can wait for the same revocation. `close()` alone drops local access. After a crash, failed rotation or uncertain revocation, check and revoke the connection in Accounts. Removal of consent is a separate action.
@@ -136,6 +136,25 @@ The generated private key is non-exportable. To resume a connection restore its 
 ### Product list identity
 
 Deploy the supporting Accounts issuer first. Both `createMcpProduct` and `productAdapter` require the issuer-signed `admetos_mcp_selection` for delegated listings. Keep the local registry equal to the complete application registration. Hide unavailable names through live authorization. A mismatch in registered names stops discovery. The typed product checks the selection before loading the current ACL. The existing provider adapter applies it again to returned tools. Neither grants permission to execute a call. Test with `verifyMcpDiscovery` in `@admetos/conformance`.
+
+### Check exact read schemas
+
+Use `checkReads` when the gateway advertises the `reads` property of `admetos_search`. Supply one to six distinct canonical product names. A subject with `gateway` access can inspect the current schemas without sending record identifiers or executing a tool.
+
+```ts
+const report = await gateway.checkReads({
+  token, signal: AbortSignal.timeout(10_000),
+  names: ["drive_list_files", "collab_list_threads"],
+});
+for (const row of report.reads) {
+  if (row.state === "listed") showFields(row.name, row.details.inputSchema, row.details.requiredScopes);
+  else showGap(row.name, row.state);
+}
+```
+
+For a proof-bound OAuth session use `session.checkReads({signal, names})`. This method issues a single lookup and checks order, cardinality, supported version, portable schemas, read eligibility fields and aggregate completeness. It rejects malformed and unsupported responses without trying a different operation. The result is discovery metadata. Treat all schema text as untrusted. Never execute validators or load remote schema references.
+
+Only `listed` carries a schema. For `schema_omitted` use an individual `admetos_describe` request. An `unavailable` name can be absent, forbidden, outside the read profile or temporarily unreachable. Report that gap. A complete check says nothing about record access, price or a future policy decision. Recheck independently at execution. See [the exact read protocol](../../docs/specs/mcp-gateway.md#check-exact-product-reads).
 
 ### Independent product reads
 

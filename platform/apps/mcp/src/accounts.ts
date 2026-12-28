@@ -2,6 +2,7 @@ import { base64url, decodeJwt, type JWTPayload } from "jose";
 import {
   ACCESS_TOKEN_TYPE, AccessTokenClaims, MCP_GRAPH_AUDIENCE, mcpGraphAuthority, EXCHANGED_TOKEN_TTL_SECONDS, MCP_ACCESS_KEY_GRANT, MCP_ACCESS_VERSION,
   MCP_CALL_TTL_SECONDS, MCP_DISCOVERY_RESOURCE, MCP_DISCOVERY_TYPE, MCP_DISCOVERY_WIDTH,
+  MCP_DIRECTORY_SELECTION_VERSION, MCP_CATALOG_PAGE_BYTES, McpDirectorySelection,
   McpDiscoveryEnvelope, McpDiscoveryRequest, TOKEN_EXCHANGE_GRANT, canonicalJson, mcpPermit,
   type McpPermit, type PolicyEffect,
 } from "@admetos/contracts";
@@ -22,9 +23,13 @@ export function httpAccounts(opts: { privateSubjects?: boolean; batchDiscovery?:
   const scheme = opts.privateSubjects ? "Admetos-Subject" : "Bearer";
   const enc = (v: string) => encodeURIComponent(v).replace(/%20/g, "+");
   const basic = () => `Basic ${btoa(`${enc(opts.clientId)}:${enc(opts.clientSecret)}`)}`;
-  async function directory(callerToken: string, signal: AbortSignal, workspace: CatalogWorkspace, only?: string, page?: PageRequest) {
+  async function directory(callerToken: string, signal: AbortSignal, workspace: CatalogWorkspace, only?: string, page?: PageRequest, targets?: readonly string[]) {
     const query = new URLSearchParams({ access: String(MCP_ACCESS_VERSION) });
     if (only !== undefined) query.set("app", only);
+    if (targets) {
+      query.set("selection", String(MCP_DIRECTORY_SELECTION_VERSION));
+      for (const id of targets) query.append("app", id);
+    }
     if (page) {
       query.set("page", "1");
       if (page.after) query.set("after", page.after);
@@ -32,14 +37,14 @@ export function httpAccounts(opts: { privateSubjects?: boolean; batchDiscovery?:
     }
     const res = await doFetch(`${opts.issuer}/mcp/apps?${query}`, { headers: { authorization: `${scheme} ${callerToken}`, accept: "application/json", "cache-control": "no-store" }, redirect: "manual", signal });
     if (!res.ok) throw new TokenRequestError(res.status === 401 ? "invalid_token" : `http_${res.status}`, "Accounts refused the catalog");
-    const body = await readJson(res, 4 * 1024 * 1024, signal);
+    const body = await readJson(res, targets ? MCP_CATALOG_PAGE_BYTES : 4 * 1024 * 1024, signal);
     // A successful response is still unusable if it belongs to a different
     // workspace. Check even compact views and empty pages before decoding.
     if (opts.requireAccessVersion && (!workspace?.id || !workspace.slug || !record(body) || !record(body.org) ||
         body.org.id !== workspace.id || body.org.slug !== workspace.slug)) {
       throw new TokenRequestError("invalid_catalog", "Invalid directory workspace");
     }
-    return decodeDirectory(body, !!opts.requireAccessVersion, page);
+    return decodeDirectory(body, !!opts.requireAccessVersion, page, targets);
   }
   async function exchange(callerToken: string, appId: string, signal: AbortSignal, permit?: McpPermit, product?: CatalogApp) {
     const issued = await exchangeToken({
@@ -144,6 +149,8 @@ export function httpAccounts(opts: { privateSubjects?: boolean; batchDiscovery?:
       return (await directory(callerToken, signal, workspace, only)).apps;
     },
     ...(opts.requireAccessVersion ? {
+      catalogSet: async (callerToken: string, signal: AbortSignal, ids: readonly string[], workspace: CatalogWorkspace) =>
+        (await directory(callerToken, signal, workspace, undefined, undefined, McpDirectorySelection.parse(ids))).apps,
       catalogPage: async (callerToken: string, signal: AbortSignal, after: string | undefined, effect: PolicyEffect | undefined, workspace: CatalogWorkspace) => {
         const { apps, next } = await directory(callerToken, signal, workspace, undefined, { after, view: effect });
         return { apps, next };

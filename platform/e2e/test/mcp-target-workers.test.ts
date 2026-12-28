@@ -86,12 +86,18 @@ for (const paused of [false, true]) {
         "admetos.read-list/v1 person\nbilling_wallet_summary billing:summary\n");
       const exact = await listed(fixed);
       expect(exact.filter(n => !n.startsWith("admetos_"))).toEqual(["billing_wallet_summary"]);
+      const check = (token: string) => api.checkReads({ token, signal: signal(), names: [
+        "drive_list_files", "billing_wallet_summary", "billing_org_budgets", "drive_create_folder",
+      ] });
+      expect((await check(key)).reads.map(r => r.state)).toEqual([paused ? "unavailable" : "listed", "listed", "listed", "unavailable"]);
+      expect((await check(fixed)).reads.map(r => r.state)).toEqual(["unavailable", "listed", "unavailable", "unavailable"]);
       expect((await read("billing_wallet_summary", fixed)).result?.structuredContent).toHaveProperty("availableMicros");
       expect((await read("billing_org_budgets", fixed)).result?.isError).toBe(true);
       await stack.submit(acme.owner.browser, "/mcp-permissions",
         new URLSearchParams({ org: "acme", target: "me", revision: "0", preset: "off" }));
       expect(await listed(key)).toHaveLength(10);
       expect(await listed(fixed)).toHaveLength(10);
+      expect((await check(fixed)).reads.every(r => r.state === "unavailable")).toBe(true);
       expect((await read("billing_wallet_summary", fixed)).result?.isError).toBe(true);
       expect((await read("billing_wallet_summary")).result?.isError).toBe(true);
       expect(await listed(machine)).toEqual(delegated);

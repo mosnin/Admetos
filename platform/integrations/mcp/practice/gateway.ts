@@ -76,6 +76,7 @@ export async function practiceGateway(data: Snapshot, { role, tools, reads }: Op
     },
     accounts: {
       catalog: async (_, _signal, only) => apps.filter(app => !only || app.id === only),
+      catalogSet: async (_, _signal, ids) => ids.flatMap(id => apps.find(app => app.id === id) ?? []),
       exchange: async (_, id, _signal, permit) => {
         const app = apps.find(a => a.id === id);
         if (permit?.purpose !== "list" || !app) return noService();

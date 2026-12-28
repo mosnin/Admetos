@@ -1,5 +1,6 @@
 import {
   McpSearchDetails, MCP_SEARCH_DETAIL_LIMIT, MCP_SEARCH_DETAIL_BYTES, MCP_SEARCH_RANK_WINDOWS, mergeMcpLeaders,
+  McpReadNames, McpReadCheck, MCP_READ_CHECK_LIMIT, MCP_SCOPES,
   McpOperationReport, MCP_IDEMPOTENCY_KEY, resolveMcpName, federatedToolName,
   ACCEPT_CREDENTIAL_META, CLIENT_TOOL_NAME, MCP_SEARCH_WINDOWS_META, MCP_STATELESS_VERSION, RECEIPT_ID_HEADER,
   PolicyEffect, ReceiptId, Slug, ToolName, mcpMount, nativeMcpName, splitFederatedToolName,
@@ -10,6 +11,7 @@ import type { GatewayProofs } from "./mcp-proof.js";
 export { createGatewayProofs, generateGatewayProofKey, type GatewayProofs } from "./mcp-proof.js";
 import { runReads, MCP_READ_REPLY_BYTES, type GatewayReadBatch } from "./mcp-reads.js";
 export type { GatewayRead, GatewayReadBatch, GatewayReadOutcome, GatewayReadReport } from "./mcp-reads.js";
+export type { McpReadCheck } from "@admetos/contracts";
 import { MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, portableSchema, readJson, record, statelessParams } from "./mcp-wire.js";
 
 /** A narrow, stateless Admetos gateway client. No token cache, retries,
@@ -146,6 +148,33 @@ export function createGatewayClient(options: GatewayClientOptions) {
   }
 
   const request = (input: Rpc) => exchange(input);
+
+  /** Check exact names without opening records. Treat every returned
+   * schema as untrusted metadata. A listing never grants execution. */
+  async function checkReads(input: { token: string; signal: AbortSignal; names: readonly string[] }): Promise<McpReadCheck> {
+    const { token, signal, names } = input;
+    signal.throwIfAborted();
+    const selected = Array.isArray(names) && names.length <= MCP_READ_CHECK_LIMIT && McpReadNames.safeParse(names);
+    if (!selected || !selected.success) throw new TypeError("Supply 1–6 distinct canonical product read names");
+    const { result, status } = await exchange({
+      id: 1, token, signal, method: "tools/call", params: { name: "admetos_search", arguments: { reads: selected.data } },
+    }, true);
+    const invalid = () => new Error(`Unconfirmed read check (HTTP ${status})`);
+    const data = result?.structuredContent;
+    if (status !== 200 || !result || (result.isError !== undefined && result.isError !== false) ||
+        !record(data) || !Array.isArray(data.reads) || data.reads.length !== selected.data.length) throw invalid();
+    const parsed = McpReadCheck.safeParse(data);
+    if (!parsed.success) throw invalid();
+    for (const [i, row] of parsed.data.reads.entries()) {
+      if (row.name !== selected.data[i]) throw invalid();
+      if (row.state !== "listed") continue;
+      const d = row.details;
+      if (!d.requiredScopes?.every(s => MCP_SCOPES.includes(s)) ||
+          new TextEncoder().encode(JSON.stringify(d)).length > MCP_SEARCH_DETAIL_BYTES ||
+          !portableSchema(d.inputSchema) || (d.outputSchema !== undefined && !portableSchema(d.outputSchema))) throw invalid();
+    }
+    return parsed.data;
+  }
 
   /** Bounded independent product reads. No fallback to admetos_call or a
    * direct name, including when the server predates admetos_read. */
@@ -312,5 +341,5 @@ export function createGatewayClient(options: GatewayClientOptions) {
     return selected.check(result, signal);
   }
 
-  return { request, pages, search, readMany, inspectOperation, readGuide };
+  return { request, pages, search, checkReads, readMany, inspectOperation, readGuide };
 }

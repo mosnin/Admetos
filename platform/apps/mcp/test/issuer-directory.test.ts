@@ -25,6 +25,39 @@ const unprojected = { ...root, apps: [full, legacy, incomplete, last], next: las
 const pickName = (a: CatalogApp) => ({ id: a.id, name: a.name, mcp: a.mcp, protocolVersion: a.protocolVersion });
 const wire = (data: unknown) => JSON.parse(JSON.stringify(data));
 
+it("pins the exact ordered selection and never treats a legacy response or a projection as complete", async () => {
+  const targets = [full.id, "app02", last.id];
+  const reply = { org, selection: 1, accessVersion: 1, targets, apps: [full, last] };
+  let calls = 0;
+  const api = httpAccounts({
+    issuer: "https://accounts.example.org", clientId: "fixture", clientSecret: "fixture", privateSubjects: true,
+    requireAccessVersion: true, fetch: async (input, init) => {
+      calls++;
+      const req = new Request(input, init);
+      expect(req.url).toBe("https://accounts.example.org/mcp/apps?access=1&selection=1&app=app01&app=app02&app=app04");
+      expect(req.headers.get("authorization")).toBe("Admetos-Subject test");
+      expect(req.redirect).toBe("manual");
+      return Response.json(reply);
+    },
+  });
+  const get = (ids: string[], workspace = org) => api.catalogSet!("test", AbortSignal.timeout(1000), ids, workspace);
+  expect(await get(targets)).toEqual(reply.apps);
+  await expect(get(targets, { ...org, slug: "different" })).rejects.toThrow();
+  await expect(get(targets.slice().reverse())).rejects.toThrow();
+  expect(calls).toBe(2);
+  const decode = (delta: object) => () => decodeDirectory(wire({ ...reply, ...delta }), true, undefined, targets);
+  expect(decode({ apps: [] })().apps).toEqual([]);
+  for (const altered of [
+    { targets: undefined }, { targets: [full.id, last.id] }, { targets: targets.slice().reverse() },
+    { selection: undefined }, { selection: 2 }, { next: "app05" }, { page: 1 }, { view: "read" }, { entries: [] },
+    { apps: [full, full] }, { apps: [last, full] }, { apps: [app("other")] }, { apps: [legacy] },
+    { apps: [{ ...incomplete, id: "app02" }] }, { apps: [{ ...full, tools: [tool("read"), tool("read")] }] },
+    { apps: [{ ...full, tools: [tool("read"), { name: "x", effect: "unrecognized" }] }] },
+  ]) expect(decode(altered)).toThrow();
+  expect(() => decodeDirectory(reply, true)).toThrow();
+  expect(() => decodeDirectory(reply, true, { view: "read" }, targets)).toThrow();
+});
+
 it("retains every complete matching product, its full grant and the exact cursor across 1,280 pages", () => {
   for (let mask = 0; mask < 256; mask++) {
     const apps = Array.from({ length: 8 }, (_, i) => app("app0" + i,

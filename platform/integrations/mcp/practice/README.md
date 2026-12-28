@@ -25,6 +25,8 @@ The command prints the simulated selection and exits. For a stdio host, use the 
 
 Try asking the agent to use only the practice tools to explain what inputs the Drive file list accepts. The agent should show the simulated role, explain the schema and stop. It cannot list actual files. The included `SKILL.md` is optional. Install it in a directory named `admetos-practice` in your host's skill search path. Keep the production skills separate.
 
+To inspect several definitions, call `admetos_practice_search` with `{"reads":["drive_list_files","collab_list_threads"]}` alone. Each name has a slot. Look for `listed`, `schema_omitted` or `unavailable`. The one-tool setup above deliberately makes the second read unavailable. Neither the discovery method nor the practice server can open a record.
+
 ## Compare the selections
 
 - `--role member` is the default. Other choices are `admin`, `owner` and `agent`. The program applies the declared scope ceiling and role eligibility. Real installations, scopes, links, records and policies can narrow that set.

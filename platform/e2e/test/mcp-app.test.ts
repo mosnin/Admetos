@@ -29,6 +29,7 @@ const view = (mode: SearchView, visible = true) => {
     },
     accounts: {
       catalog: async (_, _signal, only) => visible && (!only || only === drive.id) ? [app] : [],
+      catalogSet: async (_, _signal, ids) => visible && ids.includes(drive.id) ? [app] : [],
       exchange: async (_, id, _signal, permit) => {
         if (!visible || permit?.purpose !== "list" || id !== drive.id) throw Error("This fixture only lists tools");
         return { access_token: "internal-only", scope: scopes.join(" ") };
@@ -98,8 +99,12 @@ async function renderable() {
     expect(result.structuredContent).toMatchObject({ matches: 21 });
     const details = await search({ app: "drive", effect: "read", includeSchemas: true, limit: 3 });
     expect(details.structuredContent).toHaveProperty("nextCursor");
+    const checks = await search({ reads: ["drive_list_files", "drive_create_folder"] });
+    expect(checks.structuredContent).toMatchObject({ readCheck: 1, complete: false, reads: [
+      { name: "drive_list_files", state: "listed" }, { name: "drive_create_folder", state: "unavailable" },
+    ] });
     expect(calls).toEqual(["tools/list"]);
-    return { code, uri, result, apps, details };
+    return { code, uri, result, apps, details, checks };
   } finally { await client.close(); }
 }
 
@@ -168,7 +173,7 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("runs the exact search view in a
     entryPoints: [fileURLToPath(new URL("./mcp-app-host.mjs", import.meta.url))],
     write: false, bundle: true, platform: "browser", format: "iife", logLevel: "silent",
   });
-  const { code, apps, details, result } = await renderable();
+  const { code, apps, details, result, checks } = await renderable();
   const browser = await launch();
   if (!browser) throw Error("Playwright and Chromium required.");
   try {
@@ -242,6 +247,26 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("runs the exact search view in a
     await tab.keyboard.press("Enter");
     await frame.getByText("drive:read", { exact: true }).first().waitFor();
     await fits();
+    await send("result", checks);
+    await frame.getByRole("heading", { name: "Read checks" }).waitFor();
+    expect(await frame.getByRole("combobox").count()).toBe(0);
+    expect(await list.locator(".effect").allTextContents()).toEqual(["Listed", "Unavailable"]);
+    await frame.getByText("Some read schemas could not be confirmed.").waitFor();
+    await tools.first().click();
+    await frame.getByText("drive:read", { exact: true }).first().waitFor();
+    await fits();
+    await tools.last().click();
+    await frame.getByText("The connection could not confirm this read.").waitFor();
+    await fits();
+    await send("result", { content: [], structuredContent: {
+      readCheck: 1, complete: false, reads: [{ name: "drive_read_file", state: "schema_omitted", effect: "read" }],
+    } });
+    await frame.getByText("Describe", { exact: true }).waitFor();
+    await tools.first().click();
+    await frame.getByText("The schema was too large.", { exact: false }).waitFor();
+    await send("result", { content: [], structuredContent: { ...(checks.structuredContent as Record<string, unknown>), complete: true } });
+    await frame.getByText("No directory results to show.", { exact: false }).waitFor();
+    expect(await tools.count()).toBe(0);
     await send("result", { content: [], structuredContent: {
       ranking: "across_windows", coverage: { windows: 2, more: true, complete: false, fromStart: true },
       nextCursor: "omitted", tools: [], matches: 0,

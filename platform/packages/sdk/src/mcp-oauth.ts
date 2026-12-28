@@ -404,6 +404,7 @@ function session(o: Settings, clientId: string, manager: ReturnType<typeof issue
     fetch: transport,
     async request(input: Input<"request">) { return api.request(await bind(input)); },
     async search(input: Input<"search">) { return api.search(await bind(input)); },
+    async checkReads(input: Input<"checkReads">) { return api.checkReads(await bind(input)); },
     async readMany(input: Input<"readMany">) { return api.readMany(await bind(input)); },
     async readGuide(input: Input<"readGuide">) { return api.readGuide(await bind(input)); },
     async inspectOperation(input: Input<"inspectOperation">) { return api.inspectOperation(await bind(input)); },

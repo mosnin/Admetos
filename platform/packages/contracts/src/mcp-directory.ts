@@ -1,11 +1,18 @@
 import { z } from "zod";
 import { Slug } from "./ids.js";
 import { MCP_STATELESS_VERSION, McpDestination } from "./mcp.js";
+import { MCP_DISCOVERY_WIDTH } from "./mcp-access.js";
 import { PolicyEffect, type ToolPolicyDeclaration } from "./policy.js";
 
 export const McpCatalogView = z.enum(["browse", ...PolicyEffect.options]);
 export type McpCatalogView = z.infer<typeof McpCatalogView>;
 export const MCP_CATALOG_VIEW_VERSION = 1;
+
+/** A small indexed lookup. A versioned acknowledgement distinguishes
+ * a complete selection from a pre-upgrade single-app directory reply. */
+export const MCP_DIRECTORY_SELECTION_VERSION = 1;
+export const McpDirectorySelection = z.array(Slug.refine(id => id !== "admetos"))
+  .min(1).max(MCP_DISCOVERY_WIDTH).refine(ids => ids.every((id, i) => i === 0 || ids[i - 1]! < id));
 
 /** A name and destination are enough to check operator routing for an app
  * picker. This shape has no grant, scopes or tool declarations. */

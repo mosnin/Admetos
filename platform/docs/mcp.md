@@ -178,6 +178,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D385–D394](adr/0150-mcp-targets.md) | How can an operator reproduce a deployment or detect shared state before a rollout? | [Target procedure](runbooks/mcp-targets.md) and [local Worker checks](testing/mcp-evidence.md#compiled-deployment-targets) |
 | [D395–D401](adr/0151-mcp-scope-preview.md) | How can someone check the smallest scope set for their selected tools? | [Preview](specs/mcp-permissions.md#use-just-the-required-scopes) and [scope checks](testing/mcp-evidence.md#scope-preview-verification) |
 | [D402–D413](adr/0152-mcp-fixed-reads.md) | Can a key-only host start with a few immutable reads and a short lifetime? | [Key review](specs/mcp-permissions.md#create-a-fixed-read-key), [rollout](runbooks/mcp.md#fixed-read-key-rollout) and [evidence](testing/mcp-evidence.md#fixed-read-key-verification) |
+| [D414–D423](adr/0153-mcp-read-checks.md) | Can a host inspect several exact reads in one request without opening records? | [Wire format](specs/mcp-gateway.md#check-exact-product-reads), [SDK](../packages/sdk/README.md#check-exact-read-schemas) and [paired results](testing/mcp-evidence.md#exact-read-checks) |
 
 ## Limits that affect a rollout
 

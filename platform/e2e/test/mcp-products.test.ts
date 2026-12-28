@@ -912,6 +912,104 @@ it("answers a three-tool schema search with one live directory read and no call 
   expect(w.seen.every(q => q.method === "tools/list" && q.permit.purpose === "list")).toBe(true);
   expect(w.policy.requests).toHaveLength(0);
 }, 30_000);
+const exactReads = ["cards_list_cards", "drive_list_files", "candor_evidence_list",
+  "connections_linear_list_linear_issues", "messaging_peek", "collab_recent_notifications"];
+
+it("checks six exact reads across independent services and loses a live grant without opening a record", async () => {
+  const w = await world();
+  const sdk = createGatewayClient({ url: MCP_ORIGIN + "/acme", client: { name: "inspection", version: "1" },
+    fetch: async (input, init) => w.gateway.fetch(new Request(input, init)) });
+  const check = (token = w.agent, names = exactReads) => sdk.checkReads({ token, signal: AbortSignal.timeout(15_000), names });
+  const before = { ...w.counts };
+  const first = await check();
+  expect(first.reads.map(row => row.name)).toEqual(exactReads);
+  expect(first.reads.map(row => row.state)).toEqual(exactReads.map(() => "listed"));
+  expect(first.complete).toBe(true);
+  expect(w.counts).toEqual({ directory: before.directory + 1, exchanges: before.exchanges + 1, product: before.product + 6 });
+  expect(w.seen.every(q => q.method === "tools/list" && q.permit.purpose === "list")).toBe(true);
+  for (const row of first.reads) {
+    if (row.state !== "listed") throw Error("Missing expected schema");
+    const description = await sdk.request({ token: w.agent, signal: AbortSignal.timeout(15_000),
+      method: "tools/call", id: 2, params: { name: "admetos_describe", arguments: { name: row.name } } });
+    expect(description.result?.structuredContent).toMatchObject({ name: row.name, effect: "read", ...row.details });
+  }
+  const denied = await check(w.key, ["messaging_peek", "drive_create_folder", "drive_list_files"]);
+  expect(denied.reads.map(row => row.state)).toEqual(["unavailable", "unavailable", "listed"]);
+  expect((await w.submit("/mcp-permissions", new URLSearchParams({
+    org: "acme", revision: "0", target: "me", preset: "off",
+  }))).status).toBe(200);
+  const stopped = await check(w.key, ["drive_list_files"]);
+  expect(stopped.reads).toEqual([{ name: "drive_list_files", state: "unavailable" }]);
+  expect(stopped.complete).toBe(false);
+  expect((await check()).reads).toEqual(first.reads);
+  expect(w.seen.every(q => q.method === "tools/list")).toBe(true);
+  expect(w.policy.requests).toHaveLength(0);
+}, 30_000);
+
+if (process.env.MCP_READ_CHECK_BENCH === "1") it("compares six exact read checks with six parallel descriptions", async () => {
+  const encoder = new TextEncoder();
+  for (const cache of ["off", "credential"] as const) {
+    const samples = { separate: [] as number[], grouped: [] as number[] };
+    const pairs: number[] = [];
+    const wire = { separate: 0, grouped: 0 };
+    // Two independent caches per cohort. Alternate order. The separate
+    // gateway sees at most 78 calls, below its normal rate limit.
+    for (let cohort = 0; cohort < 4; cohort++) {
+      const { fresh, agent: token, counts, policy } = await world(true);
+      const servers = { separate: fresh(true, cache), grouped: fresh(true, cache) };
+      const order = ["separate", "grouped"] as const;
+      for (let round = 0; round < 13; round++) {
+        let reference: unknown;
+        for (const kind of ((cohort + round) % 2 ? [...order].reverse() : order)) {
+          const grouped = kind === "grouped";
+          const sdk = createGatewayClient({
+            url: MCP_ORIGIN + "/acme", client: { name: "inspect", version: "1" },
+            fetch: async (input, init) => {
+              const res = await servers[kind].fetch(new Request(input, init));
+              // Measure bodies only on the initial untimed pair.
+              if (!cohort && !round) wire[kind] += encoder.encode(String(init?.body)).byteLength + (await res.clone().arrayBuffer()).byteLength;
+              return res;
+            },
+          });
+          const auth = { token, signal: AbortSignal.timeout(12_000) };
+          const old = { ...counts };
+          const start = performance.now();
+          const result = grouped ? (await sdk.checkReads({ ...auth, names: exactReads })).reads
+            : await Promise.all(exactReads.map((name, i) => sdk.request({ ...auth, id: i + 1, method: "tools/call",
+              params: { name: "admetos_describe", arguments: { name } } })));
+          const elapsed = performance.now() - start;
+          const projected = result.map((row, i) => {
+            if ("state" in row && row.state !== "listed") throw Error("Expected a complete read check");
+            const value = "state" in row ? row : row.result?.structuredContent as Json;
+            expect(value.name).toBe(exactReads[i]);
+            expect(value.effect).toBe("read");
+            const data = ("details" in value ? value.details : value) as Json;
+            expect(data.inputSchema).toBeDefined();
+            return ["inputSchema", "outputSchema", "areas", "output", "returnsCredential", "requiredScopes", "principals", "personRoles"]
+              .map(field => data[field]);
+          });
+          if (reference) expect(projected).toEqual(reference);
+          reference = projected;
+          const load = cache === "off" || !round;
+          expect(counts.directory - old.directory).toBe(grouped ? 1 : 6);
+          expect(counts.exchanges - old.exchanges).toBe(load ? grouped ? 1 : 6 : 0);
+          expect(counts.product - old.product).toBe(load ? 6 : 0);
+          expect(policy.requests).toHaveLength(0);
+          if (round >= 3) samples[kind].push(elapsed);
+        }
+        if (round >= 3) pairs.push(samples.separate.at(-1)! - samples.grouped.at(-1)!);
+      }
+    }
+    for (const kind of ["separate", "grouped"] as const) {
+      const values = samples[kind].sort((a, b) => a - b);
+      console.log("MCP_READ_CHECK " + JSON.stringify({
+        cache, kind, bodyBytes: wire[kind], samples: values.length, p50: values[19], p95: values[37],
+        groupedFasterPairs: pairs.filter(t => t > 0).length,
+      }));
+    }
+  }
+}, 180_000);
+
 if (process.env.MCP_DETAIL_BENCH === "1") it("compares one schema search to a search and parallel descriptions", async () => {
   const samples = { separate: [] as number[], included: [] as number[] };
   const sizes = { separate: 0, included: 0 };

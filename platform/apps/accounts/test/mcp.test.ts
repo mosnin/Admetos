@@ -814,6 +814,43 @@ describe("workspace, person and connection MCP permissions", () => {
     return { w, env, ids, verify, count, privateBatch, send };
   }
 
+  it("resolves exact selected products in one identity snapshot with whole per-caller grants", async () => {
+    const { w, env, ids, count } = await batchFixture();
+    const catalog = (token: string, suffix: string) => env.app.request(ISSUER + "/mcp/apps?" + suffix, {
+      headers: { authorization: "Bearer " + token },
+    });
+    const query = (apps: string[]) => "access=1&selection=1&" + apps.map(app => "app=" + app).join("&");
+    for (const token of [await agentGatewayToken(w), (await personToken(w)).token]) {
+      const allowed = (await aware(w, token)).apps.filter(a => ids.includes(a.id));
+      expect(allowed).toHaveLength(6);
+      const prior = count.get();
+      for (let n = 1; n <= ids.length; n++) {
+        const targets = ids.slice(0, n);
+        const statements = vi.spyOn(env.sqlite, "prepare");
+        try {
+          const response = await catalog(token, query(targets));
+          expect(response.status).toBe(200);
+          expect(response.headers.get("cache-control")).toContain("no-store");
+          expect(await response.json()).toMatchObject({ selection: 1, targets, apps: allowed.slice(0, n) });
+          const products = statements.mock.calls.map(([text]) => text).filter(s => s.includes('"appInstallation"'));
+          expect(products).toHaveLength(1);
+          expect(products[0]).toContain('"mcpBoundary"');
+          expect(products[0]).toContain("principal as materialized");
+        } finally { statements.mockRestore(); }
+      }
+      const targets = [ids[0]!, "hidden"];
+      expect(await (await catalog(token, query(targets))).json()).toMatchObject({ selection: 1, targets, apps: allowed.slice(0, 1) });
+      expect(count.get()).toEqual(prior);
+    }
+    const token = (await personToken(w)).token;
+    for (const input of [
+      "selection=1&app=alpha", "access=1&selection=1", "access=1&selection=2&app=alpha",
+      query([...ids, "last"]), query(["admetos"]), query(["x"]), query(["alpha", "alpha"]), query(["bravo", "alpha"]),
+      ...["view=read", "page=1", "after=one", "selection=1", "access=1", "extra=1"].map(k => query(ids) + "&" + k),
+    ]) expect((await catalog(token, input)).status).toBe(400);
+    expect((await catalog("unknown-token", query(ids))).status).toBe(401);
+  }, 30_000);
+
   it("counts signing lookups and committed decisions for two to six products", async () => {
     const { w, env, ids, verify, count, privateBatch } = await batchFixture();
     const samples = process.env.MCP_LIST_BENCH === "1" ? 32 : 0;

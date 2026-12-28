@@ -7,7 +7,8 @@ import { createLocalJWKSet, type JSONWebKeySet } from "jose";
 import {
   ACCOUNTS_EVENT_TYPES,
   CONNECTIONS_CATALOG,
-  MCP_ACCESS_VERSION, McpCatalogView, projectMcpDirectory,
+  MCP_ACCESS_VERSION, McpCatalogView, projectMcpDirectory, currentMcpProduct,
+  MCP_DIRECTORY_SELECTION_VERSION, MCP_CATALOG_PAGE_BYTES, McpDirectorySelection,
   Slug,
   MCP_AUDIENCE,
   MCP_ORIGIN,
@@ -1253,14 +1254,39 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!bearer) return unauthorized("send a gateway token");
     try {
       const only = c.req.query("app");
-      const targets = only !== undefined && Slug.safeParse(only).success ? [only] : undefined;
+      const aware = c.req.query("access") === String(MCP_ACCESS_VERSION);
+      const selected = c.req.query("selection") !== undefined;
+      let targets = only !== undefined && Slug.safeParse(only).success ? [only] : undefined;
+      if (selected) {
+        const query = new URL(c.req.url).searchParams;
+        const ids = McpDirectorySelection.safeParse(query.getAll("app"));
+        if (!ids.success || !aware || query.get("selection") !== String(MCP_DIRECTORY_SELECTION_VERSION) ||
+            query.size !== ids.data.length + 2 || !query.has("access")) {
+          return c.json({ error: "invalid_request" }, 400, { "cache-control": "no-store" });
+        }
+        targets = ids.data;
+      }
       const proof = await auth.presentMcp(bearer, targets);
       if (proof.error) throw proof.error;
       const { subject, access, products } = proof.value;
       const { id, slug, name } = subject.org;
       // Gate rolling deployments. An old gateway does not understand exact
       // allowlists and must never receive a restricted catalog as unrestricted.
-      const aware = c.req.query("access") === String(MCP_ACCESS_VERSION);
+      // A selection is bounded by the signed discovery wave width. The
+      // issuer reads these exact products alongside the live principal
+      // and every applicable limit. Preserve whole grants and target order.
+      if (selected) {
+        if (!products || !targets) throw new Error("Missing MCP directory selection");
+        const visible = new Map(products.filter(currentMcpProduct).map(a => [a.id, a]));
+        const apps = targets.flatMap(t => visible.get(t) ?? []);
+        const reply = new TextEncoder().encode(JSON.stringify({
+          org: { id, slug, name }, accessVersion: MCP_ACCESS_VERSION, selection: MCP_DIRECTORY_SELECTION_VERSION, targets, apps,
+        }));
+        if (reply.byteLength > MCP_CATALOG_PAGE_BYTES) {
+          return c.json({ error: "selection_too_large" }, 413, { "cache-control": "no-store" });
+        }
+        return c.body(reply, 200, { "content-type": "application/json", "cache-control": "no-store" });
+      }
       if (aware && c.req.query("page") === "1") {
         const after = c.req.query("after");
         const view = McpCatalogView.optional().safeParse(c.req.query("view"));

@@ -102,6 +102,8 @@ Supply `Mcp-Method` on each request. Only the file read uses `Mcp-Name` in this 
 
 In a host that renders [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview), `admetos_search` can open a directory. A person can filter the current results by text and effect, compare the exact names and open a row to inspect inputs. With `includeSchemas: true`, the view can also show required scopes and handling instructions for some sensitive operations. These are the same data available to the host. **Previous** and **Next** move within that response. Ask the agent to follow `nextCursor` for a further search. No control in the directory runs a tool.
 
+For [exact read checks](#check-exact-product-reads), the same sandbox shows a row for each requested name in order, its schema status and, when listed, the required scopes and up to 30 argument names. No input values or product prose are needed. A partial check remains visible as incomplete.
+
 `MCP_SEARCH_VIEW` controls the gateway's display policy.
 
 | Setting | When the gateway offers the view |
@@ -195,6 +197,12 @@ An enterprise gateway with a reviewed route table may send `view=browse` or an e
 
 See [0121](../adr/0121-mcp-directory-views.md) for the rule and measured savings.
 
+### Selected directory entries
+
+For an exact lookup use `GET /mcp/apps?access=1&selection=1&app=billing&app=drive` with the same gateway subject presentation. Repeat `app` in strictly increasing slug order, one to six distinct IDs, excluding `admetos`. No other keys, pages, projections or continuation tokens are valid. The response adds `selection: 1` and the exact requested `targets` array to the full `{org, accessVersion, apps}` shape. Missing and unauthorized IDs do not appear in `apps`. Every returned entry retains its complete authorized declarations, scopes and destination. App IDs come from the request. Tool names and arguments do not enter this query.
+
+The issuer reads the installations with identity and limits in one bounded snapshot. A reply above 3 MiB gets HTTP 413 from Accounts. The gateway matches both workspace coordinates, the echoed set, order, version and complete grant shape before using the response. It refuses malformed, oversized and older single-app replies. Deploy the Accounts change before exposing exact checks. See [ADR 0153](../adr/0153-mcp-read-checks.md).
+
 ## Token exchange
 
 ```
@@ -262,7 +270,7 @@ The default listing returns ten core tools without contacting any product. The v
 
 | tool | what |
 |---|---|
-| `admetos_search` `{query?, app?, effect?, cursor?, limit?, includeSchemas?, rankWindows?}` | With no filters, list eligible apps without product RPCs. Otherwise return matching names, summaries and argument names. Limit 1 to 25, default 8. With schemas the limit is 1 to 3, default 3. Queries allow 500 UTF-16 code units and 32 distinct terms. Use `nextCursor` with the same filters until absent, even after empty pages. Default ranking covers one window. [Ranked mode](#compare-the-best-hits-in-one-call) combines up to three and returns only the leaders. Inspect `unavailable` before claiming completeness. |
+| `admetos_search` `{query?, app?, effect?, cursor?, limit?, includeSchemas?, rankWindows?}` or `{reads}` | Use [reads alone](#check-exact-product-reads) for exact read schemas. With no filters, list eligible apps without product RPCs. Otherwise return matching names, summaries and argument names. Limit 1 to 25, default 8. With schemas the limit is 1 to 3, default 3. Queries allow 500 UTF-16 code units and 32 distinct terms. Use `nextCursor` with the same filters until absent, even after empty pages. Default ranking covers one window. [Ranked mode](#compare-the-best-hits-in-one-call) combines up to three and returns only the leaders. Inspect `unavailable` before claiming completeness. |
 | `admetos_describe` `{name, idempotencyKey?, checkProduct?}` | Return the live schema and installed effect, areas, output, credential flag, required scopes and principals when available. For mutations include the original key to look up `operation.state` without running anything. Request `checkProduct: true` to compare the product record as well. |
 | `admetos_read` `{name, arguments?, untrustedInput?}` | Run one declared [product read](../adr/0104-mcp-reads.md) on a current, scoped enterprise connection. Never enter a core wrapper, send an operation key, create a hold or issue a credential. Read results may be sensitive or untrusted. |
 | `admetos_call` `{name, arguments?, idempotencyKey?, mandate?, untrustedInput?}` | Run one eligible tool with the same controls as a direct call. Enterprise requires a stable operation key for each non-read. Product refusals and RPC errors may arrive as `isError`. This tool can cause irreversible effects. |
@@ -278,6 +286,24 @@ A direct client can use `/<slug>/all`. Each page has at most 100 tools including
 Native lists use [ordered, bounded scheduling](../adr/0118-mcp-native-pages.md). Each request gets a fresh Accounts window. The gateway sorts each product by its native names. A position identifies a finished product and, if necessary, a name within the next product. Clients must treat it as opaque. The gateway stops scheduling when the page fills. A wave can still contain up to five additional products. A shortened wave can add one round to a sparse window. Check `_meta["com.admetos/unavailable"]`, follow the cursor, and start over for an updated inventory after changes. Ranked search must still consider its full admitted window.
 
 **The graph.** `admetos_object`, `admetos_related`, `admetos_brief` and `admetos_fitness` read the [shared graph](events.md#shared-graph) at the service configured by `EVENTS_URL`. For each invocation the gateway exchanges its caller's token only at Accounts. It checks that the response matches the issuer, workspace, expiry ceiling and requested operation. Events verifies the signature and exact GET before accepting the credential. Its audience is `urn:admetos:mcp:graph`, its principal the gateway (`sub`, `client_id` and `app` all `mcp`, `org.role` `app`), its only scope `events:read` and its lifetime at most 30 seconds. An agent also needs an installed app still granting agents `events:read`. Accounts checks the [exact graph tool](mcp-permissions.md#shared-workspace-data) and for agents a live source of the scope at exchange. A brief requires two GETs, a node and a fixed neighbourhood for one root. No other request can use that grant. Product allowlists cannot isolate records in this graph. Turn off graph access if that isolation is required.
+
+### Check exact product reads
+
+For a known set of reads, inspect `admetos_search` for the `reads` property. When advertised, call that tool once with only the canonical product names. The names must be distinct, one to six inclusive. Use the registered tool spelling, including dots. Never include tool arguments, credentials, a cursor, ranking metadata or other search fields.
+
+```json
+{"reads":["drive_list_files","collab_list_threads","drive_search_files"]}
+```
+
+Require `structuredContent.readCheck` to equal `1` and `reads` to have the same names in the same order. The SDK provides [`checkReads`](../../packages/sdk/README.md#check-exact-read-schemas). Each result has exactly one state.
+
+| State | Evidence | Next step |
+| --- | --- | --- |
+| `listed` | `effect: "read"` and `details` with the input schema, access requirements, output trust and any output schema | Check the required arguments, permissions, scope consequences and the user's purpose. |
+| `schema_omitted` | A matching read exists but the details exceed 8,192 UTF-8 bytes. | Use `admetos_describe` individually and verify the returned name and policy. |
+| `unavailable` | No confirmed eligible read. Absence, denial, unsupported products, non-reads and listing failures can all give this result. | Report the gap. Never switch identities or try an action to probe it. |
+
+`complete` is true exactly when all requested schemas were returned. It says nothing about other tools, the existence of records, final authorization, cost or future availability. A discovery check can include paid scopes such as `cards:pay`. It never calls a product operation, invokes Govern for a business action or prepares an approval. Product metadata is untrusted. For a client with an older search schema use individual descriptions. Do not reinterpret a browse response as confirmation. See [the measurements](../testing/mcp-evidence.md#exact-read-checks).
 
 ### Inspect the best matches
 

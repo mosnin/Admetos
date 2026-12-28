@@ -155,3 +155,72 @@ describe("bounded product reads", () => {
     }
   });
 });
+
+describe("exact read metadata", () => {
+  const details = {
+    areas: [], output: "untrusted", inputSchema: { type: "object", additionalProperties: false },
+    requiredScopes: ["context:read"], principals: ["person"], returnsCredential: false,
+  };
+  const names = ["notes_get.note", "plans_show", "notes_list"];
+  const rows = names.map(name => ({ name, effect: "read", state: "listed", details }));
+  const complete = { readCheck: 1, complete: true, reads: rows };
+  const partial = { readCheck: 1, complete: false, reads: [
+    rows[0], { name: names[1], state: "schema_omitted", effect: "read" }, { name: names[2], state: "unavailable" },
+  ] };
+
+  it("snapshots one search, opts out of credentials and returns only the checked ordered report", async () => {
+    let calls = 0;
+    const api = client(async (input, init) => {
+      const req = new Request(input, init);
+      expect(req.headers.get("mcp-name")).toBe("admetos_search");
+      const { id, params } = await req.json() as { id: number; params: { arguments: unknown; _meta: Record<string, unknown> } };
+      expect(params.arguments).toEqual({ reads: names });
+      expect(params._meta[ACCEPT_CREDENTIAL_META]).toBe(false);
+      return response(id, { structuredContent: ++calls === 1 ? complete : partial });
+    });
+    const copy = [...names];
+    const pending = api.checkReads({ ...base(), names: copy });
+    copy.reverse();
+    expect(await pending).toEqual(complete);
+    expect(await api.checkReads({ ...base(), names })).toEqual(partial);
+    expect(calls).toBe(2);
+  });
+
+  it("rejects a malformed request before any I/O", async () => {
+    let calls = 0;
+    const api = client(async () => { calls++; return response(1); });
+    for (const values of [[], ["x"], ["admetos_read"], ["notes_get.note", "notes_get.note"], ["D_notes_x"],
+      ["notes_get item"], ["amk_example"], ["notes_amk_value"], new Array<string>(1), Array.from({ length: 7 }, (_, i) => "notes_get" + i)]) {
+      await expect(api.checkReads({ ...base(), names: values })).rejects.toThrow(TypeError);
+    }
+    await expect(api.checkReads({ ...base(), names, signal: AbortSignal.abort() })).rejects.toThrow();
+    expect(calls).toBe(0);
+  });
+
+  it("rejects reordered, weakened, inconsistent or unsafe data and never falls back to execution", async () => {
+    const changed = (first: object) => ({ ...complete, reads: [{ ...rows[0], ...first }, ...rows.slice(1)] });
+    const bad = [
+      { apps: [] }, { ...complete, readCheck: 2 }, { ...complete, complete: false }, { ...partial, complete: true },
+      { ...complete, reads: [...rows].reverse() }, { ...complete, reads: rows.slice(1) }, { ...partial, other: true },
+      changed({ name: names[1] }), changed({ effect: "external" }), changed({ name: "notes_different" }),
+      changed({ state: "unavailable" }), changed({ state: "granted" }), changed({ details: undefined }),
+      ...[
+        { returnsCredential: true }, { areas: ["secrets"] }, { requiresIdempotencyKey: true },
+        { principals: [] }, { requiredScopes: [], principals: [] }, { requiredScopes: ["openid"] },
+        { outputSchema: { $ref: "https://schema.example/" } }, { inputSchema: { type: "object", "x-mcp-header": "tenant" } },
+        { inputSchema: { type: "object", description: "z".repeat(8200) } },
+      ].map(patch => changed({ details: { ...details, ...patch } })),
+    ];
+    let calls = 0;
+    for (const structuredContent of bad) {
+      const api = client(async () => { calls++; return response(1, { structuredContent }); });
+      await expect(api.checkReads({ ...base(), names })).rejects.toThrow("Unconfirmed read check");
+    }
+    for (const response of [new Response(null, { status: 401 }), new Response(null, { status: 429 }),
+      Response.json({ jsonrpc: "2.0", id: 1, result: { resultType: "complete", structuredContent: complete, isError: true } })]) {
+      const api = client(async () => { calls++; return response; });
+      await expect(api.checkReads({ ...base(), names })).rejects.toThrow("Unconfirmed read check");
+    }
+    expect(calls).toBe(bad.length + 3);
+  });
+});

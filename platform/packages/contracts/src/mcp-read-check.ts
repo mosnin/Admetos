@@ -1,0 +1,46 @@
+import { z } from "zod";
+import { Slug } from "./ids.js";
+import { MCP_DISCOVERY_WIDTH } from "./mcp-access.js";
+import { McpSearchDetails, splitFederatedToolName } from "./mcp.js";
+import { ToolName } from "./policy.js";
+import { hasCredentialPrefix } from "./tokens.js";
+
+/** One directory snapshot and at most one wave of signed list grants.
+ * Only canonical names. Neither product arguments nor an action can
+ * enter the check. The response has one slot per name in request order. */
+export const MCP_READ_CHECK_LIMIT = MCP_DISCOVERY_WIDTH;
+export const MCP_READ_CHECK_VERSION = 1;
+const name = z.string().max(192).refine(value => {
+  const parts = splitFederatedToolName(value);
+  return !!parts && !hasCredentialPrefix(value) && !hasCredentialPrefix(parts.tool) && parts.appId !== "admetos" &&
+    Slug.safeParse(parts.appId).success && ToolName.safeParse(parts.tool).success;
+});
+export const McpReadNames = z.array(name).min(1).max(MCP_READ_CHECK_LIMIT)
+  .refine(names => names.length === new Set(names).size);
+
+/** Group only validated names. Retain request order separately. */
+export function mcpReadTargets(names: readonly string[]) {
+  const targets = new Map<string, Set<string>>();
+  for (const value of names) {
+    const { appId, tool } = splitFederatedToolName(value)!;
+    let tools = targets.get(appId);
+    if (!tools) { tools = new Set(); targets.set(appId, tools); }
+    tools.add(tool);
+  }
+  return targets;
+}
+
+const details = McpSearchDetails.refine(d => !!d.requiredScopes?.length && !!d.principals?.length &&
+  !d.returnsCredential && !d.requiresIdempotencyKey && !d.areas.includes("secrets"));
+const slot = z.discriminatedUnion("state", [
+  z.strictObject({ name, state: z.literal("listed"), effect: z.literal("read"), details }),
+  z.strictObject({ name, state: z.literal("schema_omitted"), effect: z.literal("read") }),
+  z.strictObject({ name, state: z.literal("unavailable") }),
+]);
+export const McpReadCheck = z.strictObject({
+  readCheck: z.literal(MCP_READ_CHECK_VERSION),
+  complete: z.boolean(),
+  reads: z.array(slot).min(1).max(MCP_READ_CHECK_LIMIT),
+}).refine(result => result.complete === result.reads.every(row => row.state === "listed") &&
+    result.reads.length === new Set(result.reads.map(r => r.name)).size);
+export type McpReadCheck = z.infer<typeof McpReadCheck>;

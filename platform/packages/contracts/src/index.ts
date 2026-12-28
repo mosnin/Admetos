@@ -11,6 +11,7 @@ export * from "./mcp-graph.js";
 export * from "./mcp-comparison.js";
 export * from "./mcp-directory.js";
 export * from "./mcp-read-list.js";
+export * from "./mcp-read-check.js";
 export * from "./mcp-definitions.js";
 export * from "./mcp-adoption.js";
 export * from "./mcp-reconciliation.js";

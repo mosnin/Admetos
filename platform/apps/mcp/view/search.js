@@ -24,7 +24,7 @@
   const fields = values => Array.isArray(values)
     ? values.slice(0, 30).map(s => clean(s, 80)).filter(Boolean).join(", ") : "";
   const effects = new Map([["read", "Read"], ["write", "Write"], ["external", "External"], ["destructive", "Destructive"]]);
-  function row(entry, apps) {
+  function row(entry, apps, check) {
     if (!record(entry)) return;
     const id = apps ? entry.id : entry.app;
     if (!slug(id)) return;
@@ -45,8 +45,8 @@
     const panel = node("details");
     panel.name = "directory";
     const summary = node("summary");
-    const badge = node("span", effects.get(effect), "effect");
-    badge.dataset.effect = effect;
+    const badge = node("span", check ? check.label : effects.get(effect), "effect");
+    badge.dataset.effect = check && !check.ready ? "unknown" : effect;
     label.append(node("strong", title), node("code", name));
     summary.append(label, badge);
     const dl = node("dl");
@@ -57,7 +57,7 @@
       dl.append(pair);
     }
     item("App", id);
-    item("Description", description);
+    item(check ? "Status" : "Description", description);
     item("Inputs", fields(entry.arguments));
     if (record(entry.details)) {
       const info = entry.details;
@@ -69,6 +69,50 @@
     panel.append(summary, dl);
     li.append(panel);
     return { li, effect, search: [name, title, description, clean(entry.nativeName)].join(" ").toLowerCase() };
+  }
+
+  // Project a bounded set of schema checks. Do not display input values,
+  // product prose or arbitrary status messages in an availability report.
+  function readRows(data) {
+    if (data.readCheck !== 1 || !Array.isArray(data.reads) || !data.reads.length || data.reads.length > 6 ||
+        data.tools !== undefined || data.apps !== undefined || data.nextCursor !== undefined) return;
+    const found = [], seen = new Set();
+    let complete = true;
+    for (const value of data.reads) {
+      if (!record(value) || typeof value.name !== "string" || value.name.length > 192 || seen.has(value.name)) return;
+      const { state, name, details } = value;
+      const sep = name.indexOf("_");
+      if (sep < 2 || name.length === sep + 1 || name.length > sep + 129 || name.startsWith("admetos_")) return;
+      seen.add(name);
+      const entry = { name, app: name.slice(0, sep), effect: "read" };
+      let label;
+      if (state === "listed") {
+        if (value.effect !== "read" || !record(details) || details.returnsCredential !== false ||
+            details.requiresIdempotencyKey !== undefined || !Array.isArray(details.areas) || details.areas.includes("secrets") ||
+            !record(details.inputSchema) || details.inputSchema.type !== "object" || !fields(details.requiredScopes) ||
+            !fields(details.principals)) return;
+        label = "Listed";
+        entry.description = "Read schema returned. Check permissions again before use.";
+        entry.details = { requiredScopes: details.requiredScopes };
+        const { properties, required } = details.inputSchema;
+        if (record(properties)) {
+          if (required !== undefined && (!Array.isArray(required) || required.length > 2048)) return;
+          const needs = new Set(required);
+          entry.arguments = Object.keys(properties).slice(0, 30).map(k => needs.has(k) ? k : k + "?");
+        }
+      } else if (state === "schema_omitted" && value.effect === "read" && details === undefined) {
+        label = "Describe";
+        entry.description = "The schema was too large. Request the individual description.";
+      } else if (state === "unavailable" && value.effect === undefined && details === undefined) {
+        label = "Unavailable";
+        entry.description = "The connection could not confirm this read.";
+      } else return;
+      const item = row(entry, false, { label, ready: state === "listed" });
+      if (!item) return;
+      found.push(item);
+      if (state !== "listed") complete = false;
+    }
+    if (data.complete === complete) return found;
   }
 
   let rows = [], apps = false, offset = 0;
@@ -124,22 +168,32 @@
     clear("No directory results to show. Check the conversation for details.");
     if (!record(result) || result.isError || !record(result.structuredContent)) return;
     const data = result.structuredContent;
+    const checking = data.readCheck !== undefined || data.reads !== undefined;
     apps = Array.isArray(data.apps);
-    if (apps === Array.isArray(data.tools)) return;
-    const entries = apps ? data.apps : data.tools;
-    if (entries.length > (apps ? 24 : 25)) return;
-    const found = [];
-    for (const entry of entries) {
-      const item = row(entry, apps);
-      if (!item) return;
-      found.push(item);
+    const found = checking ? readRows(data) : [];
+    if (!found) return;
+    if (!checking) {
+      if (apps === Array.isArray(data.tools)) return;
+      const entries = apps ? data.apps : data.tools;
+      if (entries.length > (apps ? 24 : 25)) return;
+      for (const entry of entries) {
+        const item = row(entry, apps);
+        if (!item) return;
+        found.push(item);
+      }
     }
     rows = found;
-    heading.textContent = apps ? "Available apps" : "Matching tools";
+    heading.textContent = checking ? "Read checks" : apps ? "Available apps" : "Matching tools";
     list.className = apps ? "apps" : "tools";
     list.replaceChildren(...rows.map(r => r.li));
-    effect.hidden = apps;
+    effect.hidden = apps || checking;
     controls.hidden = rows.length < 2;
+    if (checking) {
+      if (!data.complete) status(notice, "Some read schemas could not be confirmed.");
+      status(note, "No records opened. Open a row for details. Inputs marked “?” are optional.");
+      apply();
+      return;
+    }
     const ranked = !apps && data.ranking === "across_windows";
     if (Array.isArray(data.unavailable) && data.unavailable.length) {
       status(notice, "Some apps were unavailable. These results are incomplete.");
@@ -154,7 +208,7 @@
     status(note, rows.length || data.nextCursor ? hint : "");
     apply();
   }
-// The only peer is this iframe's immediate host or sandbox proxy. The
+  // The only peer is this iframe's immediate host or sandbox proxy. The
   // initial destination may have an opaque origin. No account or user data
   // travels back. Pin the peer's origin on the first valid handshake.
   if (window.parent === window) return;

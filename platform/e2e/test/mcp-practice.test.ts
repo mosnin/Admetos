@@ -88,6 +88,14 @@ describe("standalone practice server", () => {
         practice: { role: "member", offline: true, tools: 1 },
       });
       expect(tools[0]!.inputSchema.properties!.rankWindows).toMatchObject({ type: "integer", minimum: 1, maximum: 3 });
+      expect(tools[0]!.inputSchema.properties!.reads).toMatchObject({ type: "array", minItems: 1, maxItems: 6 });
+      const checked = await cli.callTool({ name: search, arguments: { reads: ["drive_list_files", "drive_create_folder"] } });
+      expect(checked.structuredContent).toMatchObject({
+        readCheck: 1, complete: false,
+        reads: [{ name: "drive_list_files", state: "listed", details: { requiredScopes: ["drive:read"] } },
+          { name: "drive_create_folder", state: "unavailable" }],
+        practice: { role: "member", offline: true, tools: 1 },
+      });
       const best = await cli.callTool({ name: search, arguments: { query: "list files", rankWindows: 3 } });
       expect(best.structuredContent).toMatchObject({
         tools: [{ name: "drive_list_files", score: expect.any(Number) }],

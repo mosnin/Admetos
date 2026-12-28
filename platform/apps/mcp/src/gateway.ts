@@ -21,6 +21,7 @@ import {
   mcpScopesMatch,
   MCP_TOOL_SCOPES_META,
   MCP_SEARCH_WINDOWS_META, MCP_SEARCH_DETAIL_LIMIT, MCP_SEARCH_RANK_WINDOWS, mergeMcpLeaders,
+  MCP_READ_CHECK_VERSION, MCP_READ_CHECK_LIMIT, McpReadNames, mcpReadTargets,
   MCP_RECEIPT_META,
   ACCEPT_CREDENTIAL_META,
   RETURNS_CREDENTIAL_META,
@@ -183,6 +184,7 @@ export type CatalogWorkspace = Pick<OrgClaim, "id" | "slug">;
 export interface Accounts {
   exchangeDiscovery?(callerToken: string, apps: CatalogApp[], signal: AbortSignal): Promise<Map<string, ProductToken>>;
   catalog(callerToken: string, signal: AbortSignal, only: string | undefined, workspace: CatalogWorkspace): Promise<CatalogApp[]>;
+  catalogSet?(callerToken: string, signal: AbortSignal, ids: readonly string[], workspace: CatalogWorkspace): Promise<CatalogApp[]>;
   catalogPage?(callerToken: string, signal: AbortSignal, after: string | undefined, effect: PolicyEffect | undefined, workspace: CatalogWorkspace): Promise<{ apps: CatalogApp[]; next?: string }>;
   browsePage?(callerToken: string, signal: AbortSignal, after: string | undefined, workspace: CatalogWorkspace): Promise<{ apps: McpBrowseApp[]; next?: string }>;
   exchange(callerToken: string, appId: string, signal: AbortSignal, permit?: McpPermit, product?: CatalogApp): Promise<ProductToken>;
@@ -602,10 +604,18 @@ export function createGateway(deps: GatewayDeps) {
     } catch (err) { catalogFailure(err); }
   }
 
-  async function directory(caller: Caller, token: string, only?: string, after?: string,
+  type ReadTargets = ReturnType<typeof mcpReadTargets>;
+  async function directory(caller: Caller, token: string, only?: string | ReadTargets, after?: string,
     view?: "browse" | PolicyEffect, run?: ReturnType<typeof discoveryRun>): Promise<{ apps: CatalogApp[]; next?: string }> {
-    if (only !== undefined && !Slug.safeParse(only).success) return { apps: [] };
+    if (typeof only === "string" && !Slug.safeParse(only).success) return { apps: [] };
     const read = async (signal: AbortSignal) => {
+      if (typeof only === "object") {
+        if (!deps.accounts.catalogSet) throw new Error("Unsupported directory selection");
+        const ids = [...only.keys()].sort();
+        const apps = await deps.accounts.catalogSet(token, signal, ids, caller.org);
+        if (apps.length > ids.length || apps.some(app => !only.has(app.id))) throw new Error("Unexpected directory selection");
+        return { apps, next: undefined };
+      }
       if (only === undefined && deps.accounts.catalogPage) {
         const filter = deps.enterprise && deps.routes && view !== "browse" ? view : undefined;
         return deps.accounts.catalogPage(token, signal, after, filter, caller.org);
@@ -643,7 +653,7 @@ export function createGateway(deps: GatewayDeps) {
       const ids = new Set<string>();
       const apps: CatalogApp[] = [];
       for (const app of entries) {
-        if (only !== undefined && only !== app.id) continue;
+        if (typeof only === "string" && only !== app.id) continue;
         if (!Slug.safeParse(app.id).success || app.id === "admetos" || ids.has(app.id)) throw new Error("invalid app id");
         ids.add(app.id);
         if (deps.routes && !deps.routes.accepts(app.id, app.mcp)) {
@@ -659,6 +669,10 @@ export function createGateway(deps: GatewayDeps) {
           continue;
         }
         if (deps.enterprise && !app.tools?.length) continue;
+        // Only load products that could supply at least one requested
+        // read. Keep the entire issuer grant intact for permit checks.
+        if (typeof only === "object" && (!currentMcpProduct(app) ||
+            !app.tools?.some(t => only.get(app.id)?.has(t.name) && isMcpRead(t)))) continue;
         // A full issuer grant is already filtered to one subject. Reject
         // an inconsistent envelope before cache lookup or exchange.
         // Reconstructing a smaller one would change its signed binding.
@@ -764,7 +778,7 @@ export function createGateway(deps: GatewayDeps) {
 
   /** Six workers share one absolute deadline. Each result retains its
    * catalog position, including partial outages and out-of-order replies. */
-  async function federated(caller: Caller, token: string, only?: string, after?: string,
+  async function federated(caller: Caller, token: string, only?: string | ReadTargets, after?: string,
     view?: ReturnType<typeof nativePage> | PolicyEffect, run?: ReturnType<typeof discoveryRun>) {
     const page = typeof view === "object" ? view : undefined;
     const effect = typeof view === "string" ? view : undefined;
@@ -801,7 +815,10 @@ export function createGateway(deps: GatewayDeps) {
       const wave = deps.enterprise && batch.length > 1 ? discoveryWave(deps.accounts, token, signal) : undefined;
       const rows = await parallelMap(batch, FANOUT, async (app) => {
         try {
-          return await appTools(token, app, signal, wave, counts);
+          const listing = await appTools(token, app, signal, wave, counts);
+          if (typeof only !== "object") return listing;
+          const requested = only.get(app.id)!;
+          return listing.filter(tool => requested.has(tool.name));
         } catch (err) {
           log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/list", reason: reason(err) });
           return null;
@@ -2031,7 +2048,35 @@ export function createGateway(deps: GatewayDeps) {
     };
   }
 
+  /** Resolve exact reads with one fresh issuer snapshot, one discovery
+   * deadline and at most one wave. Never call or probe a record. The same
+   * empty slot covers absence, denial, non-reads and discovery failure. */
+  async function checkReads(caller: Caller, token: string, args: Record<string, unknown>, leaders: boolean) {
+    if (!deps.enterprise || !deps.accounts.catalogSet) return fail("This gateway does not support exact read checks.");
+    if (leaders || Object.keys(args).length !== 1 || !Array.isArray(args.reads) || args.reads.length > MCP_READ_CHECK_LIMIT) {
+      return fail("Use reads alone with one to six distinct canonical product names.");
+    }
+    const input = McpReadNames.safeParse(args.reads);
+    if (!input.success) return fail("Supply one to six distinct canonical product read names.");
+    const run = discoveryRun(t.list);
+    const { tools } = await federated(caller, token, mcpReadTargets(input.data), undefined, "read", run);
+    const byName = new Map(tools.map(t => [t.name, t]));
+    const reads = input.data.map(name => {
+      const tool = byName.get(name);
+      if (!tool || !isMcpRead(tool.declaration) || !tool.declaration?.access) return { name, state: "unavailable" };
+      const { details } = searchDetails(tool, true);
+      return details ? { name, state: "listed", effect: "read", details } : { name, state: "schema_omitted", effect: "read" };
+    });
+    const listed = reads.filter(row => row.state === "listed").length;
+    setSpanAttributes({
+      "admetos.search.matches": reads.filter(row => row.state !== "unavailable").length,
+      "admetos.search.returned": listed,
+    });
+    return ok({ readCheck: MCP_READ_CHECK_VERSION, complete: listed === reads.length, reads });
+  }
+
   async function search(caller: Caller, token: string, args: Record<string, unknown>, leaders: boolean, id: unknown): Promise<CoreResult> {
+    if (args.reads !== undefined) return checkReads(caller, token, args, leaders);
     const query = args.query ?? "";
     if (typeof query !== "string" || query.length > 500 || new Set(words(query)).size > 32) return fail("Use a query of at most 500 characters and 32 distinct words.");
     if (args.app !== undefined && typeof args.app !== "string") return fail("Use an app id from admetos_search.");
@@ -2709,6 +2754,8 @@ export const CORE_TOOLS = [
       type: "object",
       properties: {
         query: { type: "string", maxLength: 500, description: "What you want to do, in up to 32 distinct words." },
+        reads: { type: "array", items: { type: "string", maxLength: 192 }, minItems: 1, maxItems: MCP_READ_CHECK_LIMIT,
+          uniqueItems: true, description: "Use alone to check exact <app>_<tool> reads in order without opening records. Only listed entries have schemas. For schema_omitted use admetos_describe. A listing never guarantees call access." },
         app: { type: "string", description: "Only this product's tools, by id (the part of a tool name before the first _)." },
         effect: { type: "string", enum: [...PolicyEffect.options], description: "Filter by installed effect. Undeclared tools count as destructive." },
         cursor: { type: "string", maxLength: 512, description: "Continue from nextCursor using the same search options." },

@@ -32,7 +32,7 @@ async function world() {
   const jwks = createLocalJWKSet(await env.auth.api.getJwks() as unknown as JSONWebKeySet);
   const store = new Set<string>();
   const gateway = createGateway({
-    origin: MCP_ORIGIN, issuer: ISSUER, verify: gatewayTokenVerifier({ issuer: ISSUER, jwks }),
+    origin: MCP_ORIGIN, issuer: ISSUER, enterprise: true, verify: gatewayTokenVerifier({ issuer: ISSUER, jwks }),
     proofs: { reserve({ key }) { if (store.has(key)) return false; store.add(key); return true; } },
     accounts: httpAccounts({
       issuer: ISSUER, clientId: service.clientId, clientSecret: service.clientSecret!,
@@ -90,6 +90,9 @@ describe("a proof-bound Admetos OAuth client", () => {
     const list = () => client.request({ signal: signal(), id: 1, method: "tools/list" });
     expect((await list()).status).toBe(200);
     expect((await client.search({ signal: signal(), query: "notes" })).hits).toEqual([]);
+    expect(await client.checkReads({ signal: signal(), names: ["notes_get.note"] })).toEqual({
+      readCheck: 1, complete: false, reads: [{ name: "notes_get.note", state: "unavailable" }],
+    });
     const pages = [];
     for await (const page of client.pages(signal())) pages.push(page);
     expect(pages.map(p => p.tools.length)).toEqual([10]);
@@ -97,7 +100,7 @@ describe("a proof-bound Admetos OAuth client", () => {
     expect(group.every(g => g.refreshable)).toBe(true);
     expect(w.paths.filter(path => path === "/oauth2/token")).toHaveLength(2);
     expect((await list()).status).toBe(200);
-    expect(w.store.size).toBe(4);
+    expect(w.store.size).toBe(5);
     await client.disconnect(signal());
     expect(w.paths.at(-1)).toBe("/oauth2/revoke");
     await expect(list()).rejects.toMatchObject({ stage: "closed" });

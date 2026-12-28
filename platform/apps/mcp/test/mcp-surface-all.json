@@ -470,6 +470,17 @@
             "maximum": 3,
             "minimum": 1,
             "type": "integer"
+          },
+          "reads": {
+            "description": "Use alone to check exact <app>_<tool> reads in order without opening records. Only listed entries have schemas. For schema_omitted use admetos_describe. A listing never guarantees call access.",
+            "items": {
+              "maxLength": 192,
+              "type": "string"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
           }
         },
         "type": "object"
@@ -584,7 +595,7 @@
     },
     "admetos_search": {
       "ui": {
-        "resourceUri": "ui://admetos/search-abc7f025ae38de2cf1583d699b875570.html",
+        "resourceUri": "ui://admetos/search-c3a7ebff093f35cc4d2295bc4dc48a0a.html",
         "visibility": [
           "model"
         ]
