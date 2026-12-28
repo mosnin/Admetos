@@ -136,7 +136,7 @@ Supplying `notApplicable`, even `{}`, also turns on full accounting: every rule 
 
 When an operator retires a signing key that may be stolen, Accounts drops it from the JWKS and publishes `com.admetos.accounts.signing_key.retired` (data: the kid) to every workspace. A verifier that cached the JWKS still holds the key, so a product that subscribes to the event must make its verifier refuse the kid when it arrives (`token.retired-kid-refused`). The mock issuer publishes a second key for this, `iss.retiringKid` (`RETIRING_KID`), and signs with it when asked (`iss.accessToken({ audience, kid: iss.retiringKid })`). The suite checks that a token from that key is accepted, delivers the event, then checks that a token from it is refused and one from the default key still accepted. The issuer keeps publishing the retired key throughout, as a cached set would.
 
-A verifier on `iss.jwks` cannot forget a kid. Build it on the issuer's JWKS with the SDK's key set, which caches as in production, and pass the event to `forgetRetiredKey`:
+Pass a verified retirement event to `forgetRetiredKey`. The TypeScript SDK records the refusal on the resolver instance. That includes a fixed resolver such as `iss.jwks`. To exercise the production caching path, use `issuerKeys` with the mock fetch function.
 
 ```ts
 import { admetosVerifier, appAudience, forgetRetiredKey, issuerKeys } from "@admetos/sdk";
@@ -145,7 +145,7 @@ const verifier = admetosVerifier({ issuer: iss.issuer, audience: appAudience(man
 forgetRetiredKey(event, verifier);
 ```
 
-Build a fresh verifier for each run: one that already forgot the kid refuses it before the event, and the rule says so. The rule does not apply when the manifest does not subscribe to the event (a wildcard such as `com.admetos.accounts.*` subscribes to it). A product that subscribes but verifies no Admetos tokens offline names it not applicable, alone or through `TOKEN_RULES`.
+Start each run with a fresh issuer and resolver. Another verifier sharing the same resolver in this SDK instance already refuses that kid before the event. The SDK does not rewrite the public keys or protect code that verifies outside the SDK. In production, distribute the signed notice to each process, handle any failure before acknowledging delivery, and load current keys and retirement state before serving after a restart. The rule does not apply when the manifest does not subscribe to the event (a wildcard such as `com.admetos.accounts.*` subscribes to it). A product that subscribes but verifies no Admetos tokens offline names it not applicable, alone or through `TOKEN_RULES`.
 
 ### The end of a workspace's access
 
