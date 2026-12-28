@@ -29,6 +29,8 @@ export interface ConformanceAssessment {
   /** All required automated checks proven in one run. Never permission to deploy or issue a grant. */
   readyForReview: boolean;
   problems: Problem[];
+  /** Source-side hold evidence only (ADR 0055). Accepting a token does not imply owning an agent record. */
+  registryHolds: "not_applicable" | "observed_only" | "incomplete" | "declared" | "tested";
   missingSubscriptions: string[];
   required: string[];
   /** Required but omitted or marked not applicable. Any failure, even on an optional rule, also blocks. */
@@ -64,9 +66,20 @@ function obligations(manifest: AppManifest) {
   if (manifest.auth.agents) {
     include(AGENT_TOKEN_RULES);
     rules.add("lifecycle.agent-revoked-ends-access");
-    include(REGISTRY_RULES);
+  }
+  // Agent revocation applies to every accepting resource. Holds instead
+  // apply to a source record, and are opt-in. A partial subscription
+  // claims support but cannot carry both state transitions.
+  const held = subscribesTo(manifest, AGENT_HOLD_TYPES.held);
+  const released = subscribesTo(manifest, AGENT_HOLD_TYPES.released);
+  const source = manifest.objects.some((o) => o.is === "agent");
+  const holds: ConformanceAssessment["registryHolds"] = held && released ? "declared"
+    : held || released ? "incomplete" : source ? "observed_only" : "not_applicable";
+  if (held || released) {
     events.add(AGENT_HOLD_TYPES.held);
     events.add(AGENT_HOLD_TYPES.released);
+    if (manifest.auth.agents) include(REGISTRY_RULES);
+    else rules.add("registry.holds-declared");
   }
   if (manifest.auth.backchannelLogoutUri) rules.add("logout.backchannel-accepted");
   if (manifest.mcp) {
@@ -89,20 +102,41 @@ function obligations(manifest: AppManifest) {
     }
     if (parseProposalEventType(type)?.app === manifest.id) rules.add("proposals.events-valid");
   }
-  return { rules, missingSubscriptions: [...events].filter((type) => !subscribesTo(manifest, type)) };
+  return { rules, holds, missingSubscriptions: [...events].filter((type) => !subscribesTo(manifest, type)) };
+}
+
+// Validate the JS boundary before executing any adapters. An option typo
+// must never disable additional obligations. Snapshot arrays before awaits.
+function additionalRules(options: AssuranceOptions, run: boolean): string[] | null {
+  if (!options || typeof options !== "object" || Array.isArray(options) ||
+      (Object.getPrototypeOf(options) !== Object.prototype && Object.getPrototypeOf(options) !== null) ||
+      Object.keys(options).some((key) => key !== "alsoRequire" && !(run && key === "issuer"))) return null;
+  const extras = options.alsoRequire;
+  if (extras === undefined) return [];
+  if (!Array.isArray(extras) || extras.length > known.size) return null;
+  const copy: string[] = [];
+  for (let i = 0; i < extras.length; i++) {
+    const id = extras[i];
+    if (!Object.hasOwn(extras, i) || !known.has(id)) return null;
+    copy.push(id);
+  }
+  return copy;
 }
 
 /** Summarise one trusted run. Never combine dialects, fixtures, caller views or revisions. */
 export function assessConformance(
   manifest: unknown, results: readonly CheckResult[], options: AssuranceOptions = {},
 ): ConformanceAssessment {
+  return assess(manifest, results, additionalRules(options, false));
+}
+
+function assess(manifest: unknown, results: readonly CheckResult[], extras: string[] | null): ConformanceAssessment {
   const problems = new Set<Problem>();
   const checked = checkManifest(manifest);
   if (!checked.ok) problems.add("invalid_manifest");
-  const { rules, missingSubscriptions } = checked.ok
-    ? obligations(checked.manifest) : { rules: new Set(["manifest.valid"]), missingSubscriptions: [] };
-  const extras = options.alsoRequire === undefined ? [] : options.alsoRequire;
-  if (!Array.isArray(extras) || extras.length > known.size) problems.add("unknown_requirement");
+  const { rules, holds, missingSubscriptions } = checked.ok
+    ? obligations(checked.manifest) : { rules: new Set(["manifest.valid"]), holds: "not_applicable" as const, missingSubscriptions: [] };
+  if (extras === null) problems.add("unknown_requirement");
   else for (const id of extras) rules.add(id);
   for (const id of rules) if (!known.has(id)) problems.add("unknown_requirement");
 
@@ -130,6 +164,8 @@ export function assessConformance(
   return {
     assuranceVersion: 1, profile: "stateful-app", appId: checked.ok ? checked.manifest.id : null,
     readyForReview: !problems.size && !missingSubscriptions.length && !unproven.length && !failed.length,
+    registryHolds: holds === "declared" && !problems.size && rules.has("registry.holds-honoured")
+      && REGISTRY_RULES.every((id) => outcomes.get(id) === "passed") ? "tested" : holds,
     problems: [...problems], missingSubscriptions, required, unproven,
     passed: universe.filter((id) => outcomes.get(id) === "passed"),
     failed, notApplicable: universe.filter((id) => outcomes.get(id) === "notApplicable"),
@@ -142,8 +178,9 @@ export async function runAssurance(
   app: AppUnderTest, options: AssuranceOptions & { issuer?: MockIssuer } = {},
 ): Promise<ConformanceAssessment> {
   const manifest = checkManifest(app.manifest);
-  if (!manifest.ok) return assessConformance(app.manifest, [{ id: "manifest.valid", ok: false }], options);
-  const alsoRequire = options.alsoRequire ? [...options.alsoRequire] : [];
+  const extras = additionalRules(options, true);
+  if (!manifest.ok) return assess(app.manifest, [{ id: "manifest.valid", ok: false }], extras);
+  if (extras === null) return assess(manifest.manifest, [], null);
   const { results } = await runConformance({ ...app, manifest: manifest.manifest }, { issuer: options.issuer });
-  return assessConformance(manifest.manifest, results, { alsoRequire });
+  return assess(manifest.manifest, results, extras);
 }

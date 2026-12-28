@@ -53,16 +53,19 @@ export async function checkProduct(app: AppUnderTest, issuer: MockIssuer, reacts
 }
 ```
 
-A `stateful-app` needs person token refusals, signed webhook checks, replay and ordering checks, membership and session invalidation, and the required access event subscriptions. Supply the adapters for those checks, including `sessionLive`. The suite adds the appropriate rules for MCP, agent grants and holds, logout, publication, claims, objects and quiet notices. Exercise MCP with the real `mcpEndpoint`. Extend the requirements for product-specific capabilities, including event reactions. A read-only stateless service may need a separately reviewed profile.
+A `stateful-app` needs person token refusals, signed webhook checks, replay and ordering checks, membership and session invalidation, and the required access event subscriptions. This strict profile also requires team change handling, even for a product that currently ignores team assignments. Supply the adapters for those checks, including `sessionLive`. The suite adds the appropriate rules for MCP, agent grants and holds, logout, publication, claims, objects and quiet notices. Exercise MCP with the real `mcpEndpoint`. Extend the requirements for product-specific capabilities, including event reactions. A read-only stateless service may need a separately reviewed profile.
 
 | Evidence field | How to use it |
 |---|---|
 | `failed` | Resolve every failure, including optional checks that ran and failed. |
 | `unproven` | A required check was omitted or marked inapplicable. Provide the actual adapter or change the design under review. |
 | `missingSubscriptions` | A required authorization event cannot reach the app as declared. Fix the manifest and test delivery. |
-| `problems` | Reject unknown rules, duplicate or contradictory results, invalid requirements and invalid manifests. |
+| `registryHolds` | Check support for source-side hold notices separately from agent token acceptance. See the cases below. |
+| `problems` | Reject unknown rules, duplicate or contradictory results, invalid requirements and invalid manifests. A configuration typo stops `runAssurance` before testing. |
 | `unreported`, `notApplicable` | Inspect optional capability gaps and require each one the product actually uses. |
 | `readyForReview` | All required checks have recorded success in this run. Continue with the independent checks below. |
+
+Agent token consumers must prove revocation. Under ADR 0055 only an app maintaining an agent record or opting into hold notices has source-side hold obligations. The report marks a source with no such subscription `observed_only` and other apps with neither notice `not_applicable`. One notice is `incomplete` and blocks review. Both are `declared`. With an agent grant and passing checks of declaration and behavior, the result is `tested`. This field describes notice evidence alone. Determine who governs an agent, including a Govern-issued agent, from the authority record.
 
 Use `assessConformance` only on trusted results from one run. The SDK cannot tell whether a caller fabricated results, supplied a stub, filtered a list or combined several contexts. Generate the evidence yourself in controlled CI. Keep one report per role and build. The report excludes exception details and free-form adapter explanations. Handle product-written logs separately.
 
