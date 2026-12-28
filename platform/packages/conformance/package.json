@@ -19,6 +19,7 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./assurance": "./src/assurance.ts",
     "./review": "./src/review.ts",
     "./stdio": "./src/stdio.ts"
   },
@@ -34,6 +35,10 @@
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
+      },
+      "./assurance": {
+        "types": "./dist/assurance.d.ts",
+        "default": "./dist/assurance.js"
       },
       "./review": {
         "types": "./dist/review.d.ts",
