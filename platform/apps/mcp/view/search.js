@@ -74,13 +74,19 @@
   // Project a bounded set of schema checks. Do not display input values,
   // product prose or arbitrary status messages in an availability report.
   function readRows(data) {
-    if (data.readCheck !== 1 || !Array.isArray(data.reads) || !data.reads.length || data.reads.length > 6 ||
+    const conditional = data.readCheck === 2;
+    if ((!conditional && data.readCheck !== 1) || !Array.isArray(data.reads) || !data.reads.length || data.reads.length > 6 ||
         data.tools !== undefined || data.apps !== undefined || data.nextCursor !== undefined) return;
-    const found = [], seen = new Set();
+    const found = [], seen = new Set(), guards = new Set();
     let complete = true;
     for (const value of data.reads) {
       if (!record(value) || typeof value.name !== "string" || value.name.length > 192 || seen.has(value.name)) return;
       const { state, name, details } = value;
+      if (conditional && state === "listed") {
+        const key = value.ifReadMatches;
+        if (typeof key !== "string" || key.length !== 71 || !/^sha256:[0-9a-f]{64}$/.test(key) || guards.has(key)) return;
+        guards.add(key);
+      } else if (value.ifReadMatches !== undefined) return;
       const sep = name.indexOf("_");
       if (sep < 2 || name.length === sep + 1 || name.length > sep + 129 || name.startsWith("admetos_")) return;
       seen.add(name);
@@ -92,7 +98,9 @@
             !record(details.inputSchema) || details.inputSchema.type !== "object" || !fields(details.requiredScopes) ||
             !fields(details.principals)) return;
         label = "Listed";
-        entry.description = "Read schema returned. Check permissions again before use.";
+        entry.description = conditional
+          ? "A fresh comparison is available for this read. Check permission before use."
+          : "Read schema returned. Check permissions again before use.";
         entry.details = { requiredScopes: details.requiredScopes };
         const { properties, required } = details.inputSchema;
         if (record(properties)) {

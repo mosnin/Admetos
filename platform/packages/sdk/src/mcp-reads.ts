@@ -1,4 +1,6 @@
-import { MCP_NATIVE_OPERATION_KEY, Slug, TaintLabel, ToolName, resolveMcpName } from "@admetos/contracts";
+import {
+  MCP_NATIVE_OPERATION_KEY, MCP_READ_CHECK_LIMIT, McpReadNames, McpPreparedReads, Slug, TaintLabel, ToolName, resolveMcpName,
+} from "@admetos/contracts";
 import type { GatewayReply } from "./mcp-client.js";
 import { parseJson, record, TooLarge } from "./mcp-wire.js";
 
@@ -17,6 +19,11 @@ export interface GatewayReadBatch {
   concurrency?: number;
   /** The same input provenance applies to the entire group. */
   untrustedInput?: TaintLabel;
+}
+
+export interface GatewayPreparedBatch extends GatewayReadBatch {
+  /** Exact, complete, in-order inspection of these independent reads. */
+  prepared: McpPreparedReads;
 }
 
 export type GatewayReadOutcome = { index: number; name: string } & (
@@ -38,6 +45,12 @@ const encoder = new TextEncoder();
 export const MCP_READ_REPLY_BYTES = 512 * 1024;
 const invalid = () => new TypeError("Supply 1–8 independent product reads, valid provenance and concurrency 1–3");
 
+export function snapshotReadNames(names: readonly string[]) {
+  const selected = Array.isArray(names) && names.length <= MCP_READ_CHECK_LIMIT && McpReadNames.safeParse(names);
+  if (!selected || !selected.success) throw new TypeError("Supply 1–6 distinct canonical product read names");
+  return selected.data;
+}
+
 function prepare(input: GatewayRead) {
   if (!record(input) || Object.keys(input).some(k => k !== "name" && k !== "arguments")) throw invalid();
   const name = input.name;
@@ -56,22 +69,48 @@ function prepare(input: GatewayRead) {
     if (encoder.encode(text).byteLength > 64 * 1024) throw invalid();
     value = parseJson(text);
   } catch { throw invalid(); }
-  if (!record(value) || Object.hasOwn(value, MCP_NATIVE_OPERATION_KEY) || Object.hasOwn(value, "idempotencyKey")) throw invalid();
+  if (!record(value) || Object.hasOwn(value, MCP_NATIVE_OPERATION_KEY) || Object.hasOwn(value, "idempotencyKey") ||
+      Object.hasOwn(value, "ifReadMatches")) throw invalid();
   return { name, arguments: value };
 }
 
-type Send = (id: number, args: GatewayRead & { untrustedInput?: TaintLabel }) => Promise<GatewayReply>;
+type Send = (id: number, args: GatewayRead & { untrustedInput?: TaintLabel; ifReadMatches?: string }) => Promise<GatewayReply>;
 
-/** Scheduling only. One HTTP request, policy decision, quota and scoped
- * product exchange per admitted read. No calls or retries on another path. */
-export async function runReads(input: GatewayReadBatch, send: Send): Promise<GatewayReadReport> {
+type Input = Omit<GatewayReadBatch, "token">;
+type Prepared = Omit<GatewayPreparedBatch, "token">;
+
+/** Snapshot every argument before I/O, including before an OAuth
+ * refresh. Reject attempts to silently downgrade a conditional group. */
+export function snapshotReads(input: Input, requireGuards: false): Input;
+export function snapshotReads(input: Prepared, requireGuards: true): Prepared;
+export function snapshotReads(input: Input, requireGuards: boolean): Input | Prepared;
+export function snapshotReads(input: Input, requireGuards: boolean): Input | Prepared {
   const { reads, signal, concurrency = 3, untrustedInput } = input;
   signal.throwIfAborted();
-  if (!Array.isArray(reads) || reads.length < 1 || reads.length > 8 ||
+  if ("ifReadMatches" in input || !Array.isArray(reads) || reads.length < 1 || reads.length > (requireGuards ? MCP_READ_CHECK_LIMIT : 8) ||
       !Number.isInteger(concurrency) || concurrency < 1 || concurrency > 3) throw invalid();
   const label = provenance.safeParse(untrustedInput);
   if (!label.success) throw invalid();
-  const items = Array.from(reads, prepare);
+  const snapshot = { signal, concurrency, reads: Array.from(reads, prepare), ...(label.data ? { untrustedInput: label.data } : {}) };
+  const mismatch = () => new TypeError("Use readPrepared with a complete version 2 check for these exact names in order");
+  if (!requireGuards) {
+    if ("prepared" in input) throw mismatch();
+    return snapshot;
+  }
+  if (!("prepared" in input) || !record(input.prepared) || !Array.isArray(input.prepared.reads) ||
+      input.prepared.reads.length !== snapshot.reads.length) throw mismatch();
+  const result = McpPreparedReads.safeParse(input.prepared);
+  if (!result.success || !result.data.complete ||
+      result.data.reads.some((row, i) => row.state !== "listed" || row.name !== snapshot.reads[i]!.name)) throw mismatch();
+  return { ...snapshot, prepared: result.data };
+}
+
+/** Scheduling only. One HTTP request, policy decision, quota and scoped
+ * product exchange per admitted read. No calls or retries on another path. */
+export async function runReads(input: GatewayReadBatch, send: Send, requireGuards = false): Promise<GatewayReadReport> {
+  const snapshot = snapshotReads(input, requireGuards);
+  const { reads: items, signal, concurrency = 3, untrustedInput } = snapshot;
+  const prepared = "prepared" in snapshot ? snapshot.prepared : undefined;
   const outcomes: GatewayReadOutcome[] = items.map(({ name }, index) => ({ index, name, state: "not_sent" }));
   let next = 0, stopped = false;
   async function run() {
@@ -80,7 +119,10 @@ export async function runReads(input: GatewayReadBatch, send: Send): Promise<Gat
       const item = items[index]!;
       const base = { index, name: item.name };
       try {
-        const reply = await send(index + 1, { ...item, ...(label.data ? { untrustedInput: label.data } : {}) });
+        const guard = prepared?.reads[index];
+        if (requireGuards && guard?.state !== "listed") throw invalid();
+        const reply = await send(index + 1, { ...item, ...(untrustedInput ? { untrustedInput } : {}),
+          ...(guard?.state === "listed" ? { ifReadMatches: guard.ifReadMatches } : {}) });
         if ([401, 403, 404, 429].includes(reply.status) || reply.error?.code === -32029 || reply.error?.code === -32601) stopped = true;
         if (reply.status !== 200) outcomes[index] = { ...base, state: "http_error", status: reply.status };
         else if (reply.error) outcomes[index] = { ...base, state: "rpc_error", reply };
@@ -92,6 +134,7 @@ export async function runReads(input: GatewayReadBatch, send: Send): Promise<Gat
       } catch (error) {
         outcomes[index] = { ...base, state: signal.aborted ? "interrupted" : error instanceof TooLarge ? "too_large" : "unconfirmed" };
       }
+      if (requireGuards && outcomes[index]!.state !== "success") stopped = true;
     }
   }
   await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, run));

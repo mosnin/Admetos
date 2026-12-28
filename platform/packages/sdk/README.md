@@ -177,6 +177,33 @@ Use `session.checkWorkflow({ signal, approved, workflow })` for a proof-bound OA
 
 Every result describes discovery only. Inspect provider inputs each time and treat all schema text as untrusted. Confirm independent arguments, live authority, confidentiality and authorized spend before reading anything. Do not connect a comparison directly to an automated action.
 
+### Condition a read on a previous check
+
+Use `prepareReads` followed by `readPrepared` to require a fresh comparison before dispatch. The gateway must advertise `includeReadGuards` on `admetos_search` and `ifReadMatches` on `admetos_read`. The [version 2 contract](../../docs/specs/mcp-gateway.md#condition-a-read-on-an-earlier-check) adds a private equality condition per listed read. Use one to six distinct canonical names. The server can refuse a comparison after a change in actor, workspace, OAuth grant, key, destination, declaration or product definition.
+
+```ts
+const names = ["drive_list_files", "candor_evidence_list"];
+const prepared = await gateway.prepareReads({
+  token, names, signal: AbortSignal.timeout(10_000),
+});
+if (!prepared.complete) return showGaps(prepared.reads);
+
+// The host reviews the actual schemas, destination, cost, permissions
+// and independent inputs with the user. Keep the checked response local.
+const reads = await host.reviewReadInputs(prepared.reads);
+if (!reads) return;
+const report = await gateway.readPrepared({
+  token, prepared, reads, concurrency: 1, signal: AbortSignal.timeout(20_000),
+});
+return host.reviewOutcomes(report.outcomes);
+```
+
+Here `reads` contains `{name, arguments}` entries in the same order as `prepared.reads`. Never accept a model-provided inspection in place of the trusted host's result. Keep it in memory, private to this workspace and connection. The SDK copies each condition to the corresponding call. It rejects incomplete, reordered and version 1 inputs. Passing `prepared` to `readMany` is an error. Use `untrustedInput` for provenance when required.
+
+For an approved workflow, call `gateway.prepareWorkflow` with the same inputs as `checkWorkflow`. A blocked result has no `prepared` field. Review each `review_input` schema and confirm the active account before allowing a provider request. Supply `checked.prepared` only after completing all user and host checks. OAuth sessions expose `session.prepareReads`, `session.prepareWorkflow` and `session.readPrepared` without a token argument.
+
+The group stops admitting new items on the first observed failure. Peers already sent can finish. Set concurrency to one if a failure should prevent any further reads. Do not retry with an unguarded method. The condition covers the observed interface. It does not fix the data version, arguments or a provider's hidden state. Results remain independent. Follow the [outcome rules](#independent-product-reads).
+
 ### Independent product reads
 
 Use `readMany` for one to eight independent product reads on the same workspace connection. Confirm the user wants the data. Restrict the credential to the actual reads required. The host needs `admetos_read` on an enterprise gateway. Use names and arguments already checked through search or description.

@@ -103,8 +103,13 @@ async function renderable() {
     expect(checks.structuredContent).toMatchObject({ readCheck: 1, complete: false, reads: [
       { name: "drive_list_files", state: "listed" }, { name: "drive_create_folder", state: "unavailable" },
     ] });
+    const prepared = await search({ reads: ["drive_list_files", "drive_create_folder"], includeReadGuards: true });
+    expect(prepared.structuredContent).toMatchObject({ readCheck: 2, complete: false, reads: [
+      { name: "drive_list_files", state: "listed", ifReadMatches: expect.stringMatching(/^sha256:[a-f0-9]{64}$/) },
+      { name: "drive_create_folder", state: "unavailable" },
+    ] });
     expect(calls).toEqual(["tools/list"]);
-    return { code, uri, result, apps, details, checks };
+    return { code, uri, result, apps, details, checks, prepared };
   } finally { await client.close(); }
 }
 
@@ -173,7 +178,7 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("runs the exact search view in a
     entryPoints: [fileURLToPath(new URL("./mcp-app-host.mjs", import.meta.url))],
     write: false, bundle: true, platform: "browser", format: "iife", logLevel: "silent",
   });
-  const { code, apps, details, result, checks } = await renderable();
+  const { code, apps, details, result, checks, prepared } = await renderable();
   const browser = await launch();
   if (!browser) throw Error("Playwright and Chromium required.");
   try {
@@ -258,6 +263,15 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("runs the exact search view in a
     await tools.last().click();
     await frame.getByText("The connection could not confirm this read.").waitFor();
     await fits();
+    await send("result", prepared);
+    expect(await list.locator(".effect").allTextContents()).toEqual(["Listed", "Unavailable"]);
+    await tools.first().click();
+    await frame.getByText("A fresh comparison is available", { exact: false }).waitFor();
+    expect(await frame.locator("body").innerText()).not.toContain("sha256:");
+    expect(await frame.locator("body").innerHTML()).not.toMatch(/sha256:[0-9a-f]{64}/);
+    await fits();
+    await send("result", { content: [], structuredContent: { ...(checks.structuredContent as Record<string, unknown>), readCheck: 2 } });
+    await frame.getByText("No directory results to show.", { exact: false }).waitFor();
     await send("result", { content: [], structuredContent: {
       readCheck: 1, complete: false, reads: [{ name: "drive_read_file", state: "schema_omitted", effect: "read" }],
     } });

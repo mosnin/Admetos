@@ -58,10 +58,19 @@ export function startReadBuilder({ byId, element, fill, toolName, tools }) {
     fill("workflow-compare", w.compare);
     fill("workflow-caution", w.caution);
     fill("workflow-id", w.reviewId);
-    byId("workflow-check").value = JSON.stringify({ reads: w.steps.map(t => t.name) });
+    showArguments();
     updateDraft();
   }
 
+  function showArguments() {
+    const guarded = byId("workflow-guards").checked;
+    byId("workflow-check").value = JSON.stringify({ reads: selected().steps.map(t => t.name),
+      ...(guarded ? { includeReadGuards: true } : {}) });
+    fill("workflow-mode", guarded
+      ? "Require readCheck 2. Pass each private ifReadMatches value only to admetos_read for that same name. Stop if it no longer matches."
+      : "Inspection only. Expect readCheck 1 with no comparison values. Never use this mode to retry a failed comparison.");
+  }
+  byId("workflow-guards").addEventListener("change", showArguments);
   workflow.addEventListener("change", showWorkflow);
   byId("workflow-select").addEventListener("click", () => {
     byId("workflow-check").focus();

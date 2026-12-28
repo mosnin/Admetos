@@ -126,7 +126,7 @@ test("operator page embeds the real inventory and decisions with a locked-down c
   assert.deepEqual(paths, [...paths].sort(), "The embedded release must have a stable byte order");
   assert.equal(digest(await consoleHtml(config)), digest(html));
   assert.equal(new Set(data.tools.map(t => t.name)).size, data.tools.length);
-  assert.ok(data.tools.length >= 125 && data.decisions.length >= 445);
+  assert.ok(data.tools.length >= 125 && data.decisions.length >= 457);
   const choices = data.tools.filter(t => t.readList);
   assert.ok(choices.length && choices.every(t => t.effect === "read" && !t.extra.includes("credential")));
   assert.ok(choices.some(t => t.name === "drive_list_files"));
@@ -199,7 +199,9 @@ async function readList(page, view) {
       assert.equal(await page.textContent("#workflow-question"), w.question);
       assert.equal(await page.textContent("#workflow-id"), w.reviewId);
       assert.deepEqual(await page.locator("#workflow-steps code").allTextContents(), w.steps.map(t => t.name));
-      assert.deepEqual(JSON.parse(await page.inputValue("#workflow-check")), { reads: w.steps.map(t => t.name) });
+      assert.deepEqual(JSON.parse(await page.inputValue("#workflow-check")), {
+        reads: w.steps.map(t => t.name), includeReadGuards: true,
+      });
       assert.equal(await page.isEnabled("#workflow-use"), w.readList && w.audiences.includes(role));
       if (!w.audiences.includes(role)) assert.match(await page.textContent("#workflow-status"), /cannot use every read/);
       else if (!w.readList) assert.match(await page.textContent("#workflow-status"), /Manual review/);
@@ -210,7 +212,14 @@ async function readList(page, view) {
   await page.selectOption("#workflow-picker", "project-status");
   await page.click("#workflow-select");
   const args = await page.locator("#workflow-check").evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd));
-  assert.equal(args, '{"reads":["connections_linear_list_linear_issues","collab_list_threads"]}');
+  assert.equal(args, '{"reads":["connections_linear_list_linear_issues","collab_list_threads"],"includeReadGuards":true}');
+  assert.match(await page.textContent("#workflow-mode"), /Require readCheck 2/);
+  await page.uncheck("#workflow-guards");
+  assert.equal(await page.inputValue("#workflow-check"), '{"reads":["connections_linear_list_linear_issues","collab_list_threads"]}');
+  assert.match(await page.textContent("#workflow-mode"), /Inspection only/);
+  assert.equal(await page.inputValue("#read-output"), "");
+  await page.check("#workflow-guards");
+  assert.equal(await page.inputValue("#workflow-check"), args);
   await page.locator("#workflow-picker").evaluate(el => el.scrollIntoView({ block: "start" }));
   await view("workflows");
   await page.click("#workflow-use");

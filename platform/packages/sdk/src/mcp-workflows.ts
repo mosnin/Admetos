@@ -1,5 +1,5 @@
 import {
-  McpReadWorkflow, mcpDigest, mcpReadProjection, type McpReadCheck, type McpSearchDetails,
+  McpReadWorkflow, mcpDigest, mcpReadProjection, type McpReadCheck, type McpPreparedReads, type McpSearchDetails,
 } from "@admetos/contracts";
 import { record } from "./mcp-wire.js";
 
@@ -20,12 +20,15 @@ export type GatewayWorkflowCheck = {
   /** Compares discovery metadata only. No state authorizes a read. */
   state: "matches" | "review_input" | "blocked";
   reads: Observation[];
+  /** Returned only by prepareWorkflow when every step is available.
+   * Provider input still needs review. No automatic execution. */
+  prepared?: McpPreparedReads;
 };
 
 /** Capture the host pin and a deep, strictly parsed copy before any I/O,
  * including OAuth refresh. Only the ordered read names leave this client. */
 export async function verifyWorkflow(url: string, { signal, approved, workflow }: Omit<GatewayWorkflow, "token">,
-  check: (names: string[]) => Promise<McpReadCheck>): Promise<GatewayWorkflowCheck> {
+  check: (names: string[]) => Promise<McpReadCheck | McpPreparedReads>): Promise<GatewayWorkflowCheck> {
   signal.throwIfAborted();
   const invalid = () => new TypeError("Invalid Admetos workflow approval");
   if (!record(approved) || Object.keys(approved).length !== 2 ||
@@ -48,5 +51,6 @@ export async function verifyWorkflow(url: string, { signal, approved, workflow }
   signal.throwIfAborted();
   const state = reads.some(t => t.state !== "matches" && t.state !== "review_input") ? "blocked"
     : reads.some(t => t.state === "review_input") ? "review_input" : "matches";
-  return { id: fields.id, reviewId, state, reads };
+  return { id: fields.id, reviewId, state, reads,
+    ...(current.readCheck === 2 && state !== "blocked" ? { prepared: current } : {}) };
 }

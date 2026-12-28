@@ -968,6 +968,57 @@ it("transfers only selected read metadata and cannot reuse a partial list as a c
   if (process.env.MCP_EVIDENCE === "1") console.log("MCP_EXACT_SELECTION " + JSON.stringify({ before, after }));
 }, 30_000);
 
+it("conditions real signed reads on the inspected connection and current provider visibility", async () => {
+  const w = await world();
+  const server = MCP_ORIGIN + "/acme";
+  const client = createGatewayClient({ url: server, client: { name: "host", version: "1" },
+    fetch: async (input, init) => w.gateway.fetch(new Request(input, init)) });
+  const auth = (token: string) => ({ token, signal: AbortSignal.timeout(12_000) });
+  const names = ["cards_list_cards", "drive_list_files", "candor_evidence_list", "connections_linear_list_linear_issues", "messaging_peek"];
+  const reads = names.map(name => ({ name }));
+  const prepared = await client.prepareReads({ ...auth(w.agent), names });
+  expect(prepared.complete).toBe(true);
+  expect(w.seen).toHaveLength(5);
+  expect(w.policy.requests).toHaveLength(0);
+  const confirmed = await client.readPrepared({ ...auth(w.agent), prepared, reads });
+  expect(confirmed.outcomes.map(r => r.state)).toEqual(names.map(() => "success"));
+  expect(w.seen.filter(row => row.method === "tools/list")).toHaveLength(10);
+  expect(w.seen.filter(row => row.method === "tools/call")).toHaveLength(5);
+  for (const row of w.listings) {
+    const expected = names.find(t => t.startsWith(row.app + "_"))!;
+    expect(row.selected).toEqual([expected.slice(row.app.length + 1)]);
+  }
+
+  const workflow = workflows.find(t => t.id === "project-status")!;
+  const review = () => client.prepareWorkflow({ ...auth(w.agent), workflow, approved: { server, reviewId: workflow.reviewId } });
+  const active = await review();
+  expect(active.state).toBe("review_input");
+  expect(active.prepared?.complete).toBe(true);
+  expect((await w.grant("DELETE")).status).toBe(200);
+  const denied = await client.readPrepared({ ...auth(w.agent), prepared: active.prepared!, concurrency: 1,
+    reads: workflow.steps.map(t => ({ name: t.name })) });
+  expect(denied.outcomes.map(r => r.state)).toEqual(["tool_error", "not_sent"]);
+  const missing = await review();
+  expect(missing.state).toBe("blocked");
+  expect(missing.prepared).toBeUndefined();
+  expect(w.seen.filter(row => row.method === "tools/call")).toHaveLength(5);
+  expect(w.policy.requests).toHaveLength(5);
+
+  const single = await client.prepareReads({ ...auth(w.key), names: ["drive_list_files"] });
+  const ask = (token: string) => client.readPrepared({ ...auth(token), prepared: single, reads: [{ name: "drive_list_files" }] });
+  const other = await w.submit("/mcp-keys", new URLSearchParams({
+    org: "acme", name: "Other client", days: "1", selection: "inherit", scope: "drive:read",
+  }));
+  const second = /value="(amk_[A-Za-z0-9]+)"/.exec(await other.text())?.[1];
+  expect(second).toBeTruthy();
+  expect((await ask(second!)).complete).toBe(false);
+  expect((await ask(w.agent)).complete).toBe(false);
+  expect(w.policy.requests).toHaveLength(5);
+  expect((await ask(w.key)).complete).toBe(true);
+  expect(w.policy.requests).toHaveLength(6);
+  expect(w.deliveries).toHaveLength(0);
+}, 30_000);
+
 it("checks every reviewed workflow through signed handlers and blocks the next check on lost provider access", async () => {
   const w = await world();
   const server = MCP_ORIGIN + "/acme";

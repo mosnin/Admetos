@@ -21,23 +21,45 @@ import { ISSUER, consent, follow, manifest, org, queryOf, register, setup } from
 import { gatewayRequest } from "@admetos/accounts/src/mcp-gateway-binding.js";
 import { httpAccounts } from "@admetos/mcp/src/accounts.js";
 import { createGateway, gatewayTokenVerifier } from "@admetos/mcp/src/gateway.js";
+import { productRoutes } from "@admetos/mcp/src/routes.js";
+import { memoryPolicy } from "@admetos/mcp/src/policy.js";
+import { installFirstPartyApp } from "@admetos/accounts/src/clients.js";
+import { http as drive, world as driveDb } from "../../apps/drive/test/harness.js";
+import driveManifest from "../../apps/drive/admetos.app.json";
+import definitions from "../../apps/mcp/definitions.json";
 
 const redirectUri = "http://127.0.0.1:61231/oauth/callback";
 const url = MCP_ORIGIN + "/acme";
 const signal = () => AbortSignal.timeout(15_000);
 
-async function world() {
+async function world(installDrive = false) {
   const env = await setup({ publicRecheck: "compare" });
   const { owner } = await org(env, "acme");
   const service = await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
   const jwks = createLocalJWKSet(await env.auth.api.getJwks() as unknown as JSONWebKeySet);
+  const calls: string[] = [];
+  async function product() {
+    await register(env, driveManifest);
+    await installFirstPartyApp(env.auth, env.config, { org: "acme", appId: "drive" }, { headers: env.operator });
+    const target = (await drive(driveDb(), { issuer: ISSUER, jwks })).app;
+    return productRoutes(JSON.stringify([{ app: "drive", url: driveManifest.mcp.url, binding: "MCP_PRODUCT_DRIVE" }]), {
+      MCP_PRODUCT_DRIVE: {
+        async fetch(req: Request) {
+          calls.push(req.headers.get("mcp-method")!);
+          return target.request(req);
+        },
+      },
+    }, definitions);
+  }
+  const routes = installDrive ? await product() : undefined;
   const store = new Set<string>();
   const gateway = createGateway({
     origin: MCP_ORIGIN, issuer: ISSUER, enterprise: true, verify: gatewayTokenVerifier({ issuer: ISSUER, jwks }),
+    ...(routes ? { routes, policy: memoryPolicy() } : {}),
     proofs: { reserve({ key }) { if (store.has(key)) return false; store.add(key); return true; } },
     accounts: httpAccounts({
       issuer: ISSUER, clientId: service.clientId, clientSecret: service.clientSecret!,
-      privateSubjects: true, requireAccessVersion: true,
+      privateSubjects: true, requireAccessVersion: true, checkListing: routes?.checkListing,
       fetch: async (input, init) => {
         const req = new Request(input, init);
         return gatewayRequest(req, ISSUER, () => Promise.resolve(env.app.request(req)));
@@ -71,10 +93,51 @@ async function world() {
     scopes: ["drive:read", "offline_access"], authorize: approve, fetch: network,
   };
   const login = (overrides?: Partial<GatewayOAuthOptions>) => connectGatewayOAuth({ ...options, ...overrides });
-  return { env, owner, network, approve, login, paths, store, rejected };
+  return { env, owner, network, approve, login, paths, store, rejected, calls };
 }
 
 describe("a proof-bound Admetos OAuth client", () => {
+  it("keeps a prepared read through refresh and rejects another grant of the same public client", async () => {
+    const w = await world(true);
+    const session = await w.login();
+    const name = "drive_list_files";
+    const names = [name];
+    const checking = session.prepareReads({ signal: signal(), names });
+    names[0] = "drive_get_file";
+    const prepared = await checking;
+    expect(prepared).toMatchObject({ readCheck: 2, complete: true, reads: [{ name, state: "listed" }] });
+    expect(w.calls).toEqual(["tools/list"]);
+    await session.refresh(signal());
+    const copy = structuredClone(prepared);
+    const reads = [{ name }];
+    const result = session.readPrepared({ signal: signal(), prepared: copy, reads });
+    copy.reads.length = 0;
+    reads[0]!.name = "drive_get_file";
+    expect((await result).complete).toBe(true);
+    expect(w.calls).toEqual(["tools/list", "tools/list", "tools/call"]);
+    const other = await w.login({ clientId: session.clientId });
+    const blocked = await other.readPrepared({ signal: signal(), prepared, reads: [{ name }] });
+    expect(blocked.complete).toBe(false);
+    expect(w.calls.at(-1)).toBe("tools/list");
+    expect(w.calls.filter(row => row === "tools/call")).toHaveLength(1);
+    const again = await other.prepareReads({ signal: signal(), names: [name] });
+    expect(again.complete).toBe(true);
+    expect(again.reads).not.toEqual(prepared.reads);
+    const workflow = workflows.find(t => t.id === "file-discussion")!;
+    const approved = { server: other.url, reviewId: workflow.reviewId };
+    const report = await other.prepareWorkflow({ signal: signal(), approved, workflow });
+    expect(report.state).toBe("blocked");
+    expect(report.prepared).toBeUndefined();
+    const requests = w.paths.length;
+    await expect(other.readPrepared({ signal: signal(), prepared, reads: [{ name: "drive_get_file" }] })).rejects.toThrow(TypeError);
+    await expect(other.prepareWorkflow({ signal: signal(), approved, workflow: { ...workflow, title: "changed" } }))
+      .rejects.toThrow(TypeError);
+    expect(w.paths).toHaveLength(requests);
+    expect(w.rejected.size).toBe(0);
+    await other.disconnect(signal());
+    await session.disconnect(signal());
+  }, 30_000);
+
   it("discovers, registers, approves, lists, rotates once for a burst and disconnects", async () => {
     const w = await world();
     const client = await w.login();

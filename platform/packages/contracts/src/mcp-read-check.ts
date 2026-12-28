@@ -10,6 +10,10 @@ import { hasCredentialPrefix } from "./tokens.js";
  * enter the check. The response has one slot per name in request order. */
 export const MCP_READ_CHECK_LIMIT = MCP_DISCOVERY_WIDTH;
 export const MCP_READ_CHECK_VERSION = 1;
+export const MCP_PREPARED_READ_VERSION = 2;
+/** Opaque comparison value for one connection's observed read.
+ * Never a permission, operation identifier, receipt or signature. */
+export const McpReadGuard = z.string().length(71).regex(/^sha256:[0-9a-f]{64}$/);
 const name = z.string().max(192).refine(value => {
   const parts = splitFederatedToolName(value);
   return !!parts && !hasCredentialPrefix(value) && !hasCredentialPrefix(parts.tool) && parts.appId !== "admetos" &&
@@ -32,15 +36,30 @@ export function mcpReadTargets(names: readonly string[]) {
 
 const details = McpSearchDetails.refine(d => !!d.requiredScopes?.length && !!d.principals?.length &&
   !d.returnsCredential && !d.requiresIdempotencyKey && !d.areas.includes("secrets"));
-const slot = z.discriminatedUnion("state", [
-  z.strictObject({ name, state: z.literal("listed"), effect: z.literal("read"), details }),
+const listed = z.strictObject({ name, state: z.literal("listed"), effect: z.literal("read"), details });
+const gaps = [
   z.strictObject({ name, state: z.literal("schema_omitted"), effect: z.literal("read") }),
   z.strictObject({ name, state: z.literal("unavailable") }),
-]);
+] as const;
+function consistent(result: { complete: boolean; reads: { name: string; state: string }[] }) {
+  return result.complete === result.reads.every(row => row.state === "listed") &&
+    result.reads.length === new Set(result.reads.map(r => r.name)).size;
+}
+const slot = z.discriminatedUnion("state", [listed, ...gaps]);
 export const McpReadCheck = z.strictObject({
   readCheck: z.literal(MCP_READ_CHECK_VERSION),
   complete: z.boolean(),
   reads: z.array(slot).min(1).max(MCP_READ_CHECK_LIMIT),
-}).refine(result => result.complete === result.reads.every(row => row.state === "listed") &&
-    result.reads.length === new Set(result.reads.map(r => r.name)).size);
+}).refine(consistent);
 export type McpReadCheck = z.infer<typeof McpReadCheck>;
+
+const prepared = z.discriminatedUnion("state", [listed.extend({ ifReadMatches: McpReadGuard }), ...gaps]);
+export const McpPreparedReads = z.strictObject({
+  readCheck: z.literal(MCP_PREPARED_READ_VERSION),
+  complete: z.boolean(),
+  reads: z.array(prepared).min(1).max(MCP_READ_CHECK_LIMIT),
+}).refine(consistent).refine(result => {
+  const guards = result.reads.flatMap(row => row.state === "listed" ? [row.ifReadMatches] : []);
+  return guards.length === new Set(guards).size;
+});
+export type McpPreparedReads = z.infer<typeof McpPreparedReads>;

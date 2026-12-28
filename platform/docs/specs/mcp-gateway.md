@@ -316,6 +316,23 @@ Require `structuredContent.readCheck` to equal `1` and `reads` to have the same 
 
 `complete` is true exactly when all requested schemas were returned. It says nothing about other tools, the existence of records, final authorization, cost or future availability. A discovery check can include paid scopes such as `cards:pay`. It never calls a product operation, invokes Govern for a business action or prepares an approval. Product metadata is untrusted. For a client with an older search schema use individual descriptions. Do not reinterpret a browse response as confirmation. See [the measurements](../testing/mcp-evidence.md#exact-read-checks).
 
+### Condition a read on an earlier check
+
+Look for `includeReadGuards` on `admetos_search` and `ifReadMatches` on `admetos_read`. When a comparison is required, stop if either capability is absent. A version 1 result cannot provide this condition. Use the version 2 inspection form with no other fields.
+
+```json
+{"reads":["drive_list_files","collab_list_threads"],"includeReadGuards":true}
+```
+
+The [version 2 response](../../packages/contracts/src/mcp-read-check.ts) retains the same order, completeness rule and three states. Require `readCheck: 2`. Each `listed` entry adds one private `ifReadMatches` string, formed from `sha256:` and 64 lowercase hexadecimal digits. No other state may include one. The SDK calls are [`prepareReads` and `readPrepared`](../../packages/sdk/README.md#condition-a-read-on-a-previous-check). The host must keep the exact response with the original server, connection, workflow and reviewed user intent.
+
+1. Confirm the authorized scope, cost, destination, schema and independent inputs. To execute a reviewed read use `admetos_read` with the exact canonical `name`, its `arguments` object and the corresponding `ifReadMatches` string beside them. Preserve `untrustedInput` where applicable. Never put the comparison inside the business inputs or `_meta`.
+2. The gateway obtains a new directory result and checks a new selected listing, bypassing retained discovery metadata. Overlapping matching confirmations can share the same request. It compares the verified issuer, mount, workspace, actor, role, membership version, connection, delegation, OAuth grant if present, product destination and protocol, installed declaration and safe tool listing. Changes in the apparent provider input also count. A routine access-token rotation alone does not change the comparison.
+3. If the observed tuple differs, the gateway returns a tool error before asking policy for a business decision or sending business arguments. An unavailable product can also stop the operation. On a match the gateway still requires all ordinary checks and a fresh delegated call token. A product must still recheck its own permissions. The condition is removed before dispatch.
+4. Stop on a refusal, malformed reply or changed contract. Never retry without the condition. Report any independently completed reads. Only a new inspection and review can justify a new attempt.
+
+This is an equality test for the observed interface and identity. It gives no new authority. It does not bind the actual arguments, provider account, records, price, hidden implementation or future state. The product can cache provider input descriptions. A condition has no independent expiry or single-use guarantee. It can match again after a temporary change. Treat it as private and potentially linkable. Never copy it into another client, logs, skills, tickets, URLs or messages. See [ADR 0156](../adr/0156-mcp-conditional-reads.md).
+
 ### Inspect the best matches
 
 Call `admetos_search` with `{"app":"drive","query":"file","includeSchemas":true}` to compare one to three candidates. A query, app or effect filter is required. With `includeSchemas` true, `limit` must be an integer from 1 to 3 and defaults to 3. Ordinary searches remain unchanged. A compact hit still has `name`, `app`, `effect` and argument names. Each projected hit adds either

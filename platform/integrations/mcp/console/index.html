@@ -105,10 +105,15 @@
           <details>
             <summary>Check live availability</summary>
             <p>Confirm the workspace and identity. If the gateway advertises <code>reads</code>, use these arguments with <code>admetos_search</code> to check current metadata. Stop if any step is missing or changed.</p>
+            <label class="check">
+              <input id="workflow-guards" type="checkbox" checked>
+              <span><strong>Check again before each read</strong><span>Use when the gateway offers both <code>includeReadGuards</code> and <code>ifReadMatches</code>.</span></span>
+            </label>
             <label>Arguments to copy<textarea id="workflow-check" class="rounded-control" rows="3" readonly spellcheck="false"></textarea></label>
             <div class="actions">
               <button type="button" class="secondary rounded-control" id="workflow-select">Select arguments</button>
             </div>
+            <p id="workflow-mode" role="status" class="small"></p>
             <p>Keep inputs independent. Never copy data from one app into another query. Confirm recipients, cost and permission before opening records.</p>
             <p class="meta">Match this workflow review ID against your independently approved release before configuring an SDK host.</p>
             <code id="workflow-id" class="small"></code>

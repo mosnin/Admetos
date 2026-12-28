@@ -36,7 +36,7 @@ A user might ask, “Do we have current evidence for this review? Compare the ac
 ```
 
 3. Check [every result](mcp-gateway.md#check-exact-product-reads). The issuer rechecks the directory, membership and permission limits on every request. Static metadata can be cached within the configured short TTL. The gateway rechecks [provider visibility](mcp-gateway.md#limit-a-product-listing-to-selected-reads) on exact checks. The product can still reuse provider input descriptions. Listing a name cannot prove the record exists or the call will succeed. On an older host, inspect each name individually with `admetos_describe`. If a step is missing or its meaning has changed, stop.
-4. For an authorized request to read, agree on the register filter and an independent Drive query first. Use `admetos_read` for each step with those inputs. Do not derive one app's query from another's results. Keep paging cursors within the original query and limit the pages. An exact match on names alone cannot establish file identity.
+4. For an authorized request to read, agree on the register filter and an independent Drive query first. Prefer a [version 2 check](mcp-gateway.md#condition-a-read-on-an-earlier-check) with `includeReadGuards: true`. This is the default in the offline workflow builder. Use `admetos_read` for each step with those inputs and that name's private `ifReadMatches` beside `name`. Stop if any condition fails. Do not derive one app's query from another's results. Keep paging cursors within the original query and limit the pages. An exact match on names alone cannot establish file identity.
 5. Tell the user which evidence is current, what may have expired, which matches are ambiguous and which data you could not check. Include source and observation time where authorized. Preserve the original disclosure tier. Exclude links and unnecessary personal or confidential details.
 
 For a provider request, confirm the active recipient and account, live input, maximum disclosure and approved cost before sending any query. A read can leave the workspace or use credits. The comparison cannot itself request approval, write a result, relay a message or change a grant. These are separate decisions.
@@ -53,7 +53,9 @@ Call [`checkWorkflow`](../../packages/sdk/README.md#check-a-reviewed-workflow) t
 | `review_input` | One or more schemas are supplied by a provider. Inspect each live input on the intended account, even if it looks unchanged. |
 | `blocked` | At least one name is unavailable, its schema is too large or its visible policy or static schema differs. Stop the comparison and report incomplete evidence. |
 
-The host rejects an unapproved entry, a different server or a malformed response without trying a fallback. A changed entry omits the unexpected schema. Check compatible clients and the release review before considering a new approval. An older server without exact checks cannot satisfy the SDK method. A host can still use the manual discovery steps above.
+For a comparison that must be rechecked at execution use [`prepareWorkflow` and `readPrepared`](../../packages/sdk/README.md#condition-a-read-on-a-previous-check). Only an unblocked preparation returns `prepared`. The host must still complete input, account, disclosure and cost review before requesting records.
+
+The host rejects an unapproved entry, a different server or a malformed response without trying a fallback. A changed entry omits the unexpected schema. Check compatible clients and the release review before considering a new approval. An older server without exact checks cannot satisfy the SDK method. A host can still use the manual discovery steps above for inspection. Never drop a required comparison.
 
 ## Add or update a workflow
 

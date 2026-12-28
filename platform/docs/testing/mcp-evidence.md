@@ -1027,3 +1027,27 @@ node apps/mcp/bench/read-checks.mjs --collect "$revision" \
   > "$trial_dir/trials.json"
 node apps/mcp/bench/read-checks.mjs "$trial_dir/trials.json"
 ```
+
+## Conditional read verification
+
+The [equality condition](../adr/0156-mcp-conditional-reads.md) compares observed metadata and connection context before asking policy to authorize a read. Exercise it with synthetic principals. Do not save checks, live connection values or schemas to a shared log.
+
+```sh
+MCP_EVIDENCE=1 pnpm --filter @admetos/mcp exec vitest run test/conditional-reads.test.ts
+pnpm --filter @admetos/sdk exec vitest run test/mcp-prepared.test.ts
+MCP_BROWSER_TEST=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-oauth-client.test.ts test/mcp-products.test.ts test/mcp-app.test.ts --maxWorkers=2
+pnpm mcp:target:rehearse
+```
+
+The browser lane needs Chromium and Playwright as in the [test guide](mcp.md). The final command uses [local targets](../runbooks/mcp-targets.md).
+
+| Exercise | Observed outcome |
+| --- | --- |
+| Vary person, workspace, role, membership version, key, provider schema, declaration, current listing, supplied condition and policy independently | Of 1,024 cases, 1,022 stopped before policy, one reached policy and stopped, and one reached the product call. In each case the test reads both policy and product counters. |
+| Ordinary retained metadata, fresh conditional metadata, malformed inputs and alternate origins | A warm hit could not confirm a later read. Invalid conditions and unsupported aliases made no listing request. Changing a reviewed route or issuer stopped the call. |
+| Five independent signed product reads | Each used an exact selected listing for preparation and a new one for confirmation. A removed provider access stopped the first attempt and the client left the next unsent with concurrency one. |
+| Native public client with proof-bound credentials | A refreshed session could use its own Drive check. A new authorization to the same client could not. Invalid groups were rejected before refreshing. |
+| Browser and SDK | The embedded view displayed status without the private comparison value. The SDK rejected downgrades, incomplete, duplicate or reordered groups and preserved the initial inputs across asynchronous work. |
+| Rendered deployment, Drive installed and then suspended | With either target, a fixed Billing read prepared through the replica worked through the primary. A wider key and a subsequent personal disable both prevented reuse. |
+
+`MCP_GUARDED_READ` encodes a dash before a policy query, zero after policy refusal and one for dispatch, indexed by the bit mask of the field order, least significant first. This finite decision table checks those ten predicates on one dynamic fixture. Different workspace contents, hidden provider state, cancellation and later state changes remain separate concerns. These local exercises cannot establish a data snapshot, production uptime or host certification.

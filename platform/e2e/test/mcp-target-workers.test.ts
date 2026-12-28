@@ -93,12 +93,25 @@ for (const paused of [false, true]) {
       expect((await check(fixed)).reads.map(r => r.state)).toEqual(["unavailable", "listed", "unavailable", "unavailable"]);
       expect((await read("billing_wallet_summary", fixed)).result?.structuredContent).toHaveProperty("availableMicros");
       expect((await read("billing_org_budgets", fixed)).result?.isError).toBe(true);
+      // No affinity between inspection and execution, even with a mounted URL.
+      const primary = createGatewayClient({
+        url: gateway + "/acme/all", client: { name: "rendered-target", version: "1" },
+        fetch: (input, init) => stack.send("mcp", String(input), init),
+      });
+      const prepared = await api.prepareReads({ token: fixed, signal: signal(), names: ["billing_wallet_summary"] });
+      expect(prepared.complete).toBe(true);
+      const checked = (token: string) => primary.readPrepared({
+        token, signal: signal(), reads: [{ name: "billing_wallet_summary" }], prepared,
+      });
+      expect((await checked(fixed)).complete).toBe(true);
+      expect((await checked(key)).complete).toBe(false);
       await stack.submit(acme.owner.browser, "/mcp-permissions",
         new URLSearchParams({ org: "acme", target: "me", revision: "0", preset: "off" }));
       expect(await listed(key)).toHaveLength(10);
       expect(await listed(fixed)).toHaveLength(10);
       expect((await check(fixed)).reads.every(r => r.state === "unavailable")).toBe(true);
       expect((await read("billing_wallet_summary", fixed)).result?.isError).toBe(true);
+      expect((await checked(fixed)).complete).toBe(false);
       expect((await read("billing_wallet_summary")).result?.isError).toBe(true);
       expect(await listed(machine)).toEqual(delegated);
       expect(stack.unexpected).toEqual([]);

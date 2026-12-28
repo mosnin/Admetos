@@ -21,7 +21,7 @@ import {
   mcpScopesMatch,
   MCP_TOOL_SCOPES_META,
   MCP_SEARCH_WINDOWS_META, MCP_SEARCH_DETAIL_LIMIT, MCP_SEARCH_RANK_WINDOWS, mergeMcpLeaders,
-  MCP_READ_CHECK_VERSION, MCP_READ_CHECK_LIMIT, McpReadNames, mcpReadTargets,
+  MCP_READ_CHECK_VERSION, MCP_PREPARED_READ_VERSION, MCP_READ_CHECK_LIMIT, McpReadNames, McpReadGuard, mcpReadTargets,
   MCP_RECEIPT_META,
   ACCEPT_CREDENTIAL_META,
   RETURNS_CREDENTIAL_META,
@@ -354,6 +354,7 @@ const LIMITER_DOWN_RETRY_SECONDS = 5;
 // Verified facts live only as long as this request's caller. A caller
 // constructed by a compatibility adapter cannot opt itself into sharing.
 const redeemedKeys = new WeakMap<Caller, Record<string, unknown>>();
+const consentGrants = new WeakMap<Caller, string>();
 const proved = new WeakSet<Caller>();
 
 /** Verify a gateway token: a person's (role owner, admin or member) or an agent's, with `MCP_AUDIENCE`. */
@@ -394,6 +395,7 @@ export function gatewayTokenVerifier(opts: { issuer: string; jwks?: JWTVerifyGet
       proved.add(caller);
     }
     if (connection.client === MCP_ACCESS_KEY_CLIENT && connection.keyId) redeemedKeys.set(caller, payload);
+    if (typeof payload.mcpGrant === "string") consentGrants.set(caller, payload.mcpGrant);
     return caller;
   };
 }
@@ -581,6 +583,17 @@ export function createGateway(deps: GatewayDeps) {
     return tokenDigest(canonicalJson([caller.connection ?? null, caller.delegation ?? []]));
   }
 
+  // A condition on the exact observed contract. This value confers no
+  // authority and is never trusted as proof of an approval or identity.
+  // Keep refresh-specific fields, bearer values and business inputs out.
+  function readGuard(caller: Caller, app: CatalogApp, declared: ToolPolicyDeclaration, tool: Tool) {
+    const { id, slug, role, membershipVersion } = caller.org;
+    return mcpDigest(["admetos.read-match/v1", deps.issuer, origin,
+      { id, slug, role, membershipVersion, kind: caller.kind, sub: caller.sub, connection: caller.connection,
+        delegation: caller.delegation ?? [], grant: consentGrants.get(caller) },
+      { app: app.id, mcp: app.mcp, protocolVersion: app.protocolVersion }, declared, tool]);
+  }
+
   async function catalog(caller: Caller, token: string, only: string) {
     return (await directory(caller, token, only)).apps;
   }
@@ -719,11 +732,16 @@ export function createGateway(deps: GatewayDeps) {
 
   /** Coalesce only within a verified discovery partition. Reapply Accounts' current
    * allowlist to every result, including hits and concurrent waiters. */
-  async function appTools(token: string, app: CatalogApp, signal = AbortSignal.timeout(t.list), wave?: DiscoveryIssuer, counts?: ListingCounts): Promise<Tool[]> {
+  async function appTools(token: string, app: CatalogApp, options: {
+    signal?: AbortSignal; wave?: DiscoveryIssuer; counts?: ListingCounts; confirm?: boolean;
+  } = {}): Promise<Tool[]> {
+    const { signal = AbortSignal.timeout(t.list), wave, counts, confirm = false } = options;
     signal.throwIfAborted();
-    const key = listingKey(app);
+    // A conditional invocation checks a new listing and cannot join
+    // ordinary discovery. Overlapping identical confirmations may join.
+    const key = confirm ? "confirm:" + listingKey(app) : listingKey(app);
     const selection = app[ONLY_READS];
-    const retain = !selection || !deps.routes?.hasProvider?.(app.id);
+    const retain = !confirm && (!selection || !deps.routes?.hasProvider?.(app.id));
     // A prior complete static listing can satisfy a subset. Never start
     // a broader exchange on a miss or read a subset as a full catalog.
     const full = retain && selection ? lists.lookup(app[CACHE_KEY]!, counts) : undefined;
@@ -843,7 +861,7 @@ export function createGateway(deps: GatewayDeps) {
       const wave = deps.enterprise && batch.length > 1 ? discoveryWave(deps.accounts, token, signal) : undefined;
       const rows = await parallelMap(batch, FANOUT, async (app) => {
         try {
-          const listing = await appTools(token, app, signal, wave, counts);
+          const listing = await appTools(token, app, { signal, wave, counts });
           if (typeof only !== "object") return listing;
           const requested = only.get(app.id)!;
           return listing.filter(tool => requested.has(tool.name));
@@ -895,7 +913,7 @@ export function createGateway(deps: GatewayDeps) {
       "admetos.catalog.bytes": counts.received ?? 0, "admetos.catalog.pressure": counts.pressure ?? 0,
       "admetos.catalog.waves": totals.waves, "admetos.catalog.windows": totals.windows,
     });
-    return { tools, unavailable, next, cursor };
+    return { tools, unavailable, next, cursor, exact: typeof only === "object" ? apps : undefined };
   }
 
   async function listAll(caller: Caller, token: string, position: ListPosition, display: boolean) {
@@ -914,7 +932,8 @@ export function createGateway(deps: GatewayDeps) {
     };
   }
 
-  async function callTool(caller: Caller, token: string, params: Record<string, unknown>, intent: "read" | "any" = "any"): Promise<CallOutcome> {
+  async function callTool(caller: Caller, token: string, params: Record<string, unknown>, intent: "read" | "any" = "any",
+      ifReadMatches?: string): Promise<CallOutcome> {
     const name = typeof params.name === "string" ? params.name : "";
     const split = deps.enterprise ? resolveMcpName(name) : splitFederatedToolName(name);
     const unknown = { error: { code: -32602, message: `Unknown tool: ${name}` } };
@@ -932,13 +951,17 @@ export function createGateway(deps: GatewayDeps) {
     // Only a tool the caller would see listed may be called.
     let tools: Tool[];
     try {
-      tools = await appTools(token, intent === "read" ? readListing(app, split.tool) : app);
+      tools = await appTools(token, intent === "read" ? readListing(app, split.tool) : app, { confirm: ifReadMatches !== undefined });
     } catch (err) {
       log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/list", reason: reason(err) });
       return unavailable(app, true);
     }
     const listed = tools.find((tool) => tool.name === split.tool);
     if (!listed) return unknown;
+    if (ifReadMatches !== undefined && (intent !== "read" || !approved ||
+        ifReadMatches !== await readGuard(caller, app, approved, listed))) {
+      return { error: { code: -32602, message: "The read no longer matches this check. Inspect it again before proceeding. Nothing was run." } };
+    }
     if (params.arguments !== undefined && !record(params.arguments)) return { error: { code: -32602, message: "Expected object arguments" } };
     const args = record(params.arguments) ? { ...params.arguments } : {};
     const write = approved?.effect !== "read";
@@ -2081,30 +2104,37 @@ export function createGateway(deps: GatewayDeps) {
    * empty slot covers absence, denial, non-reads and discovery failure. */
   async function checkReads(caller: Caller, token: string, args: Record<string, unknown>, leaders: boolean) {
     if (!deps.enterprise || !deps.accounts.catalogSet) return fail("This gateway does not support exact read checks.");
-    if (leaders || Object.keys(args).length !== 1 || !Array.isArray(args.reads) || args.reads.length > MCP_READ_CHECK_LIMIT) {
-      return fail("Use reads alone with one to six distinct canonical product names.");
+    const guarded = args.includeReadGuards === true;
+    if (leaders || (args.includeReadGuards !== undefined && !guarded) || Object.keys(args).length !== (guarded ? 2 : 1) ||
+        !Array.isArray(args.reads) || args.reads.length > MCP_READ_CHECK_LIMIT) {
+      return fail("Use reads with one to six distinct canonical product names and optionally includeReadGuards set to true.");
     }
     const input = McpReadNames.safeParse(args.reads);
     if (!input.success) return fail("Supply one to six distinct canonical product read names.");
     const run = discoveryRun(t.list);
-    const { tools } = await federated(caller, token, mcpReadTargets(input.data), undefined, "read", run);
+    const { tools, exact } = await federated(caller, token, mcpReadTargets(input.data), undefined, "read", run);
     const byName = new Map(tools.map(t => [t.name, t]));
-    const reads = input.data.map(name => {
+    const reads = await Promise.all(input.data.map(async name => {
       const tool = byName.get(name);
       if (!tool || !isMcpRead(tool.declaration) || !tool.declaration?.access) return { name, state: "unavailable" };
       const { details } = searchDetails(tool, true);
-      return details ? { name, state: "listed", effect: "read", details } : { name, state: "schema_omitted", effect: "read" };
-    });
+      if (!details) return { name, state: "schema_omitted", effect: "read" };
+      const listed = { name, state: "listed", effect: "read", details };
+      if (!guarded) return listed;
+      const app = exact?.find(row => row.id === tool.app.id);
+      if (!app) return { name, state: "unavailable" };
+      return { ...listed, ifReadMatches: await readGuard(caller, app, tool.declaration, tool.tool) };
+    }));
     const listed = reads.filter(row => row.state === "listed").length;
     setSpanAttributes({
       "admetos.search.matches": reads.filter(row => row.state !== "unavailable").length,
       "admetos.search.returned": listed,
     });
-    return ok({ readCheck: MCP_READ_CHECK_VERSION, complete: listed === reads.length, reads });
+    return ok({ readCheck: guarded ? MCP_PREPARED_READ_VERSION : MCP_READ_CHECK_VERSION, complete: listed === reads.length, reads });
   }
 
   async function search(caller: Caller, token: string, args: Record<string, unknown>, leaders: boolean, id: unknown): Promise<CoreResult> {
-    if (args.reads !== undefined) return checkReads(caller, token, args, leaders);
+    if (args.reads !== undefined || args.includeReadGuards !== undefined) return checkReads(caller, token, args, leaders);
     const query = args.query ?? "";
     if (typeof query !== "string" || query.length > 500 || new Set(words(query)).size > 32) return fail("Use a query of at most 500 characters and 32 distinct words.");
     if (args.app !== undefined && typeof args.app !== "string") return fail("Use an app id from admetos_search.");
@@ -2299,6 +2329,14 @@ export function createGateway(deps: GatewayDeps) {
     const name = typeof args.name === "string" ? args.name : "";
     if (name.length > 192 || (args.arguments !== undefined && !record(args.arguments))) return fail("Supply a tool name and an arguments object.");
     const inner = record(args.arguments) ? args.arguments : {};
+    const condition = args.ifReadMatches;
+    if (intent === "read" && (Object.hasOwn(inner, "ifReadMatches") || Object.hasOwn(meta, "ifReadMatches"))) {
+      return fail("Supply ifReadMatches beside name on admetos_read. Nothing was run.");
+    }
+    if (condition !== undefined && (intent !== "read" || !deps.enterprise || !deps.accounts.catalogSet ||
+        typeof condition !== "string" || !McpReadGuard.safeParse(condition).success || !McpReadNames.safeParse([name]).success)) {
+      return fail("Use the exact canonical read name and its ifReadMatches value from a version 2 check. Nothing was run.");
+    }
     if (intent === "read" && (CORE_NAMES.has(name) || args.mandate !== undefined || args.idempotencyKey !== undefined ||
         meta[MANDATE_META] !== undefined || meta[IDEMPOTENCY_META] !== undefined || meta[IF_MATCH_META] !== undefined ||
         inner[NATIVE_OPERATION_KEY] !== undefined || inner.idempotencyKey !== undefined)) {
@@ -2314,7 +2352,7 @@ export function createGateway(deps: GatewayDeps) {
       if (meta[key] !== undefined && value !== undefined) return fail(`Supply ${key} only once.`);
       if (value !== undefined || meta[key] !== undefined) forwarded[key] = value === undefined ? meta[key] : value;
     }
-    const { result, error } = await callTool(caller, token, { name, arguments: inner, _meta: forwarded }, intent);
+    const { result, error } = await callTool(caller, token, { name, arguments: inner, _meta: forwarded }, intent, condition);
     if (!error) return result as ToolResult;
     const message = error.code === -32602 && error.message.startsWith("Unknown tool") ? `No tool is named ${name}. Find one with admetos_search.` : error.message;
     const label = labelIn(error.data);
@@ -2783,7 +2821,8 @@ export const CORE_TOOLS = [
       properties: {
         query: { type: "string", maxLength: 500, description: "What you want to do, in up to 32 distinct words." },
         reads: { type: "array", items: { type: "string", maxLength: 192 }, minItems: 1, maxItems: MCP_READ_CHECK_LIMIT,
-          uniqueItems: true, description: "Use alone to check exact <app>_<tool> reads in order without opening records. Only listed entries have schemas. For schema_omitted use admetos_describe. A listing never guarantees call access." },
+          uniqueItems: true, description: "Check exact <app>_<tool> reads in order without opening records. Use alone or with includeReadGuards. Only listed entries have schemas. For schema_omitted use admetos_describe. A listing never guarantees call access." },
+        includeReadGuards: { type: "boolean", enum: [true], description: "With reads only, request readCheck 2. Each listed entry supplies a private ifReadMatches value for admetos_read. This does not authorize a call." },
         app: { type: "string", description: "Only this product's tools, by id (the part of a tool name before the first _)." },
         effect: { type: "string", enum: [...PolicyEffect.options], description: "Filter by installed effect. Undeclared tools count as destructive." },
         cursor: { type: "string", maxLength: 512, description: "Continue from nextCursor using the same search options." },
@@ -2819,6 +2858,7 @@ export const CORE_TOOLS = [
       type: "object",
       properties: {
         name: { type: "string", maxLength: 192, description: "The exact product tool name." },
+        ifReadMatches: { type: "string", pattern: "^sha256:[0-9a-f]{64}$", description: "Copy this value from the same canonical name in readCheck 2. Require a fresh listing matching that connection and observed read. Stop on mismatch." },
         arguments: { type: "object", description: "Inputs required by the product read.", additionalProperties: true },
         untrustedInput: { type: "object", properties: { since: { type: "string" }, app: { type: "string" }, tool: { type: "string" } }, required: ["since", "app", "tool"], additionalProperties: false, description: "The untrusted-output label from a prior result that supplied input to this read." },
       },

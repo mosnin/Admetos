@@ -1,6 +1,6 @@
 import {
   McpSearchDetails, MCP_SEARCH_DETAIL_LIMIT, MCP_SEARCH_DETAIL_BYTES, MCP_SEARCH_RANK_WINDOWS, mergeMcpLeaders,
-  McpReadNames, McpReadCheck, MCP_READ_CHECK_LIMIT, MCP_SCOPES,
+  McpReadCheck, McpPreparedReads, MCP_SCOPES,
   McpOperationReport, MCP_IDEMPOTENCY_KEY, resolveMcpName, federatedToolName,
   ACCEPT_CREDENTIAL_META, CLIENT_TOOL_NAME, MCP_SEARCH_WINDOWS_META, MCP_STATELESS_VERSION, RECEIPT_ID_HEADER,
   PolicyEffect, ReceiptId, Slug, ToolName, mcpMount, nativeMcpName, splitFederatedToolName,
@@ -11,9 +11,9 @@ import type { GatewayProofs } from "./mcp-proof.js";
 export { createGatewayProofs, generateGatewayProofKey, type GatewayProofs } from "./mcp-proof.js";
 import { verifyWorkflow, type GatewayWorkflow, type GatewayWorkflowCheck } from "./mcp-workflows.js";
 export type { GatewayWorkflow, GatewayWorkflowCheck } from "./mcp-workflows.js";
-import { runReads, MCP_READ_REPLY_BYTES, type GatewayReadBatch } from "./mcp-reads.js";
-export type { GatewayRead, GatewayReadBatch, GatewayReadOutcome, GatewayReadReport } from "./mcp-reads.js";
-export type { McpReadCheck } from "@admetos/contracts";
+import { runReads, snapshotReadNames, MCP_READ_REPLY_BYTES, type GatewayReadBatch, type GatewayPreparedBatch } from "./mcp-reads.js";
+export type { GatewayRead, GatewayReadBatch, GatewayPreparedBatch, GatewayReadOutcome, GatewayReadReport } from "./mcp-reads.js";
+export type { McpReadCheck, McpPreparedReads } from "@admetos/contracts";
 import { MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, portableSchema, readJson, record, statelessParams } from "./mcp-wire.js";
 
 /** A narrow, stateless Admetos gateway client. No token cache, retries,
@@ -153,22 +153,24 @@ export function createGatewayClient(options: GatewayClientOptions) {
 
   /** Check exact names without opening records. Treat every returned
    * schema as untrusted metadata. A listing never grants execution. */
-  async function checkReads(input: { token: string; signal: AbortSignal; names: readonly string[] }): Promise<McpReadCheck> {
+  type Inspect = { token: string; signal: AbortSignal; names: readonly string[] };
+  async function inspectReads(input: Inspect, guarded: boolean) {
     const { token, signal, names } = input;
     signal.throwIfAborted();
-    const selected = Array.isArray(names) && names.length <= MCP_READ_CHECK_LIMIT && McpReadNames.safeParse(names);
-    if (!selected || !selected.success) throw new TypeError("Supply 1–6 distinct canonical product read names");
+    const selected = snapshotReadNames(names);
     const { result, status } = await exchange({
-      id: 1, token, signal, method: "tools/call", params: { name: "admetos_search", arguments: { reads: selected.data } },
+      id: 1, token, signal, method: "tools/call", params: { name: "admetos_search", arguments: {
+        reads: selected, ...(guarded ? { includeReadGuards: true } : {}),
+      } },
     }, true);
     const invalid = () => new Error(`Unconfirmed read check (HTTP ${status})`);
     const data = result?.structuredContent;
     if (status !== 200 || !result || (result.isError !== undefined && result.isError !== false) ||
-        !record(data) || !Array.isArray(data.reads) || data.reads.length !== selected.data.length) throw invalid();
-    const parsed = McpReadCheck.safeParse(data);
+        !record(data) || !Array.isArray(data.reads) || data.reads.length !== selected.length) throw invalid();
+    const parsed = (guarded ? McpPreparedReads : McpReadCheck).safeParse(data);
     if (!parsed.success) throw invalid();
     for (const [i, row] of parsed.data.reads.entries()) {
-      if (row.name !== selected.data[i]) throw invalid();
+      if (row.name !== selected[i]) throw invalid();
       if (row.state !== "listed") continue;
       const d = row.details;
       if (!d.requiredScopes?.every(s => MCP_SCOPES.includes(s)) ||
@@ -178,20 +180,40 @@ export function createGatewayClient(options: GatewayClientOptions) {
     return parsed.data;
   }
 
+  async function checkReads(input: Inspect): Promise<McpReadCheck> {
+    const result = await inspectReads(input, false);
+    if (result.readCheck !== 1) throw new Error("Unexpected read check");
+    return result;
+  }
+
+  async function prepareReads(input: Inspect): Promise<McpPreparedReads> {
+    const result = await inspectReads(input, true);
+    if (result.readCheck !== 2) throw new Error("Unexpected conditional read check");
+    return result;
+  }
+
   async function checkWorkflow(input: GatewayWorkflow): Promise<GatewayWorkflowCheck> {
     const { token, signal } = input;
     return verifyWorkflow(url, input, names => checkReads({ token, signal, names }));
   }
 
+  async function prepareWorkflow(input: GatewayWorkflow): Promise<GatewayWorkflowCheck> {
+    const { token, signal } = input;
+    return verifyWorkflow(url, input, names => prepareReads({ token, signal, names }));
+  }
+
   /** Bounded independent product reads. No fallback to admetos_call or a
    * direct name, including when the server predates admetos_read. */
-  async function readMany(input: GatewayReadBatch) {
+  async function sendReads(input: GatewayReadBatch, guarded: boolean) {
     const { token, signal } = input;
     if (typeof token !== "string" || !token || /\s/.test(token)) throw new TypeError("Invalid gateway request");
     return runReads(input, (id, args) => exchange({
       token, signal, id, method: "tools/call", params: { name: "admetos_read", arguments: args },
-    }, true));
+    }, true), guarded);
   }
+
+  const readMany = (input: GatewayReadBatch) => sendReads(input, false);
+  const readPrepared = (input: GatewayPreparedBatch) => sendReads(input, true);
 
   /** List lazily. Limit accumulated metadata and page count, reject repeated
    * cursors, and never silently return a prefix as a complete catalog. */
@@ -348,5 +370,6 @@ export function createGatewayClient(options: GatewayClientOptions) {
     return selected.check(result, signal);
   }
 
-  return { request, pages, search, checkReads, checkWorkflow, readMany, inspectOperation, readGuide };
+  return { request, pages, search, checkReads, prepareReads, checkWorkflow, prepareWorkflow,
+    readMany, readPrepared, inspectOperation, readGuide };
 }

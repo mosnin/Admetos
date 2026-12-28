@@ -355,6 +355,11 @@
             "description": "Inputs required by the product read.",
             "type": "object"
           },
+          "ifReadMatches": {
+            "description": "Copy this value from the same canonical name in readCheck 2. Require a fresh listing matching that connection and observed read. Stop on mismatch.",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "type": "string"
+          },
           "name": {
             "description": "The exact product tool name.",
             "maxLength": 192,
@@ -449,6 +454,13 @@
             ],
             "type": "string"
           },
+          "includeReadGuards": {
+            "description": "With reads only, request readCheck 2. Each listed entry supplies a private ifReadMatches value for admetos_read. This does not authorize a call.",
+            "enum": [
+              true
+            ],
+            "type": "boolean"
+          },
           "includeSchemas": {
             "description": "For a query, app or effect, include argument schemas and access details for up to 3 hits. Use admetos_describe for larger schemas.",
             "type": "boolean"
@@ -471,7 +483,7 @@
             "type": "integer"
           },
           "reads": {
-            "description": "Use alone to check exact <app>_<tool> reads in order without opening records. Only listed entries have schemas. For schema_omitted use admetos_describe. A listing never guarantees call access.",
+            "description": "Check exact <app>_<tool> reads in order without opening records. Use alone or with includeReadGuards. Only listed entries have schemas. For schema_omitted use admetos_describe. A listing never guarantees call access.",
             "items": {
               "maxLength": 192,
               "type": "string"
@@ -563,7 +575,7 @@
     },
     "admetos_search": {
       "ui": {
-        "resourceUri": "ui://admetos/search-c3a7ebff093f35cc4d2295bc4dc48a0a.html",
+        "resourceUri": "ui://admetos/search-8a7e6a6035b82cfa62d865c7d357c1c2.html",
         "visibility": [
           "model"
         ]
