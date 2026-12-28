@@ -14,7 +14,12 @@
  *   readCheckout     where the payment stands, and the processor's answer once approved
  *   waitForCheckout  read until the card holder answers or the wait ends
  */
-import { formatMinor, toMinorUnits, type DeclineReason, type PaymentStatus } from "@admetos/contracts";
+import * as z from "zod";
+import { AdmetosError } from "./http.js";
+import { privateAddress, privateJson } from "./private-json.js";
+import { boundedInteger, serviceBase, waitForRetry, withDeadline } from "./request-base.js";
+import { encodeJson } from "./wire-json.js";
+import { formatMinor, toMinorUnits, DeclineReason, PaymentId, PaymentStatus } from "@admetos/contracts";
 
 export { formatMinor, toMinorUnits };
 
@@ -63,67 +68,135 @@ export class CheckoutError extends Error {
 
 export interface CheckoutOptions {
   fetch?: typeof fetch;
+  /** A host-controlled alternate deployment. Never set this from the tool result. */
+  vaultOrigin?: string;
+  signal?: AbortSignal;
   /** Per request. Default 15 seconds. */
   timeoutMs?: number;
 }
 
-const CHECKOUT_PATH = /^\/v1\/payments\/[A-Za-z0-9_]{8,80}\/checkout$/;
+const DEFAULT_VAULT = "https://cards.admetos.org";
+const REFUSALS = new Set([
+  "not_found", "invalid", "grant_ended", "card_removed", "currency_mismatch", "over_payment_limit",
+  "over_period_limit", "merchant_not_allowed", "idempotency_conflict", "unsupported", "too_many",
+  "checkout_closed", "already_paying", "already_paid", "in_flight", "slow_down", "provider_unavailable",
+]);
+const field = z.string().max(200).regex(/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/);
+const headers = z.record(field, z.string().max(8192).regex(/^[^\x00\r\n]+$|^$/))
+  .refine((h) => Object.keys(h).length <= 50);
+const privateHeader = /^(?:authorization|proxy-authorization|cookie2?|set-cookie2?|x-api-key|x-admetos-agent-token)$/i;
+const safeHeaders = headers.refine((h) => !Object.keys(h).some((k) => privateHeader.test(k)));
+const pausedRequest = z.strictObject({
+  psp: z.string().regex(/^[a-z0-9_-]{2,40}$/),
+  url: z.string().max(2048), method: z.enum(["POST", "PUT", "PATCH", "GET"]),
+  headers: safeHeaders, body: z.string().max(65_536),
+});
+const answer = z.object({
+  paymentId: PaymentId, status: PaymentStatus, approvalUrl: z.string().nullable(), declineReason: DeclineReason.nullable(),
+  response: z.object({
+    status: z.number().int().min(100).max(599), headers: safeHeaders, body: z.string(),
+  }).nullable(),
+});
 
-/** Only an https checkout URL of the vault's own shape: the token goes nowhere else. */
-function checkoutUrl(c: Checkout): string {
-  let u: URL;
+function invalid(): never {
+  throw new CheckoutError("invalid", "Invalid vault checkout", 0);
+}
+
+/** Match the trusted deployment, payment id and exact wire path before attaching the bearer. */
+function target(c: Checkout, opts: CheckoutOptions) {
   try {
-    u = new URL(c.checkoutUrl);
-  } catch {
-    throw new CheckoutError("invalid", "checkoutUrl is not a URL", 0);
-  }
-  if (u.protocol !== "https:" || u.username || u.password || u.search || u.hash || !CHECKOUT_PATH.test(u.pathname)) throw new CheckoutError("invalid", "checkoutUrl is not a card vault checkout", 0);
-  if (!/^chk_[A-Za-z0-9]{20,80}$/.test(c.checkoutToken)) throw new CheckoutError("invalid", "checkoutToken is not a checkout token", 0);
-  return u.toString();
+    const origin = serviceBase(opts.vaultOrigin ?? DEFAULT_VAULT);
+    if (origin !== new URL(origin).origin) return invalid();
+    const u = privateAddress(c.checkoutUrl, origin);
+    const id = u.pathname.split("/")[3];
+    const token = c.checkoutToken;
+    if (!id || !PaymentId.safeParse(id).success || typeof token !== "string" ||
+        !/^chk_[A-Za-z0-9]{20,80}$/.test(token) || c.checkoutUrl !== `${origin}/v1/payments/${id}/checkout`) return invalid();
+    return { id, url: u.href, token };
+  } catch { return invalid(); }
+}
+
+function failure(error: unknown) {
+  if (error instanceof CheckoutError) return error;
+  const code = error instanceof AdmetosError ? error.code : "unavailable";
+  return new CheckoutError(code, "Checkout " + code, error instanceof AdmetosError ? error.status ?? 0 : 0);
 }
 
 async function call(c: Checkout, init: RequestInit, opts: CheckoutOptions): Promise<CheckoutAnswer> {
-  const res = await (opts.fetch ?? fetch)(checkoutUrl(c), {
-    ...init,
-    headers: { authorization: `Bearer ${c.checkoutToken}`, accept: "application/json", ...(init.body ? { "content-type": "application/json" } : {}) },
-    redirect: "manual",
-    signal: AbortSignal.timeout(opts.timeoutMs ?? 15_000),
-  });
-  const json = (await res.json().catch(() => null)) as (CheckoutAnswer & { error?: string; message?: string }) | null;
-  if (res.ok && json) return json;
-  const retry = Number(res.headers.get("retry-after"));
-  throw new CheckoutError(json?.error ?? `http_${res.status}`, json?.message ?? `the vault answered ${res.status}`, res.status, Number.isFinite(retry) && retry > 0 ? retry : undefined);
+  const { id, url, token } = target(c, opts);
+  try {
+    const { status, data, retryAfter } = await privateJson(opts.fetch ?? fetch, url, {
+      ...init, signal: opts.signal,
+      headers: { accept: "application/json", ...(init.body ? { "content-type": "application/json" } : {}) },
+    }, 1024 * 1024, opts.timeoutMs ?? 15_000, { bearer: token });
+    if (status !== 200) {
+      const code = typeof data.error === "string" && REFUSALS.has(data.error) ? data.error : "http_" + status;
+      throw new CheckoutError(code, "Vault answered " + status, status, retryAfter || undefined);
+    }
+    const parsed = answer.safeParse(data);
+    if (!parsed.success || parsed.data.paymentId !== id ||
+        (parsed.data.response !== null && !["approved", "settled"].includes(parsed.data.status)) ||
+        (parsed.data.approvalUrl !== null && parsed.data.status !== "awaiting_approval")) {
+      throw new AdmetosError("invalid_response", true, status);
+    }
+    if (parsed.data.approvalUrl !== null) {
+      try { privateAddress(parsed.data.approvalUrl); }
+      catch { throw new AdmetosError("invalid_response", true, status); }
+    }
+    return parsed.data;
+  } catch (error) { throw failure(error); }
 }
 
-/** Hand the paused request to the vault. Once: a second send is refused (`checkout_closed`). */
-export function sendCheckout(c: Checkout, request: PausedRequest, opts: CheckoutOptions = {}): Promise<CheckoutAnswer> {
-  const { psp, ...paused } = request;
-  return call(c, { method: "POST", body: JSON.stringify({ psp, request: paused }) }, opts);
+/** Hand the paused request to the vault once. Strip private headers before calling. */
+export async function sendCheckout(c: Checkout, request: PausedRequest, opts: CheckoutOptions = {}): Promise<CheckoutAnswer> {
+  const parsed = pausedRequest.safeParse(request);
+  if (!parsed.success) return invalid();
+  const { psp, ...paused } = parsed.data;
+  let body: string;
+  try {
+    privateAddress(paused.url);
+    body = encodeJson({ psp, request: paused }, 1024 * 1024);
+  } catch { return invalid(); }
+  return call(c, { method: "POST", body }, opts);
 }
 
-/** Where a sent checkout stands; `response` once the card paid. */
+/** Where a sent checkout stands, including the processor's answer once approved. */
 export function readCheckout(c: Checkout, opts: CheckoutOptions = {}): Promise<CheckoutAnswer> {
   return call(c, { method: "GET" }, opts);
 }
 
 /**
- * Read until the payment leaves `awaiting_approval`, honouring the vault's
- * slow-down, for at most `maxWaitMs` (default 15 minutes: the provider ends
- * an unanswered request then). Answers the last state read.
+ * Read until the payment leaves `awaiting_approval`. Never re-send a checkout.
+ * When the next wait exceeds the budget, return the last state, if available.
  */
 export async function waitForCheckout(c: Checkout, opts: CheckoutOptions & { intervalMs?: number; maxWaitMs?: number; sleep?: (ms: number) => Promise<void> } = {}): Promise<CheckoutAnswer> {
-  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  const interval = Math.max(1_000, opts.intervalMs ?? 3_000);
-  const deadline = Date.now() + (opts.maxWaitMs ?? 15 * 60_000);
-  for (;;) {
-    let wait = interval;
-    try {
-      const a = await readCheckout(c, opts);
-      if (a.status !== "awaiting_approval" || Date.now() >= deadline) return a;
-    } catch (err) {
-      if (!(err instanceof CheckoutError) || err.code !== "slow_down" || Date.now() >= deadline) throw err;
-      wait = Math.max(interval, (err.retryAfterSeconds ?? 2) * 1000);
-    }
-    await sleep(wait);
-  }
+  try {
+    const interval = Math.max(1_000, boundedInteger(opts.intervalMs ?? 3_000, 3_600_000));
+    const limit = boundedInteger(opts.maxWaitMs ?? 15 * 60_000, 3_600_000);
+    const until = Date.now() + limit;
+    const { url, token } = target(c, opts);
+    const checkout = { checkoutUrl: url, checkoutToken: token };
+    return await withDeadline(limit, opts.signal, async (signal) => {
+      let remaining = limit;
+      let last: CheckoutAnswer | undefined;
+      while (remaining > 0 && Date.now() < until) {
+        signal.throwIfAborted();
+        let wait = interval;
+        try {
+          last = await readCheckout(checkout, { ...opts, signal });
+          if (last.status !== "awaiting_approval") return last;
+        } catch (error) {
+          if (!(error instanceof CheckoutError) || error.code !== "slow_down" || error.status !== 429) throw error;
+          wait = Math.max(interval, (error.retryAfterSeconds ?? 2) * 1000);
+          if (!last && (wait >= remaining || Date.now() + wait >= until)) throw error;
+        }
+        if (wait >= remaining || Date.now() + wait >= until) break;
+        if (opts.sleep) await opts.sleep(wait);
+        else await waitForRetry(wait, signal);
+        remaining -= wait;
+      }
+      if (last) return last;
+      throw new AdmetosError("deadline_exceeded");
+    });
+  } catch (error) { throw failure(error); }
 }

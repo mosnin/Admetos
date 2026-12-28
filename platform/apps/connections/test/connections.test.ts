@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ACCOUNTS_EVENT_TYPES, AppManifest, CONNECTIONS_EVENT_TYPES, declaredArguments, manifestProblems } from "@admetos/contracts";
+import { connectionsClient } from "@admetos/sdk/connections";
 import { checkConnectionsProvider } from "@admetos/conformance";
 import { ADMIN, AGENT, ALICE, BOB, CALLBACK, ORG_A, ORG_B, agentToken, gatewayPersonToken, harness, lifecycleToken, manageToken, productPersonToken, productToken } from "./harness.js";
 import { migrationFiles, testD1 } from "./d1.js";
@@ -72,6 +73,23 @@ describe("connecting, in Accounts", () => {
 });
 
 describe("products calling tools", () => {
+  it("uses the SDK to list and run only the connections granted to the product in this workspace", async () => {
+    const h = harness();
+    const id = await h.connected("gmail", "org");
+    const client = (orgId: string) => connectionsClient({
+      token: () => productToken({ orgId }),
+      fetch: (async (input, init) => h.app.request(String(input), init)) as typeof fetch,
+    });
+    const run = (orgId: string) => client(orgId).execute({ tool: "GMAIL_SEND_EMAIL", arguments: { recipient_email: "test@example.com" } });
+    expect((await run(ORG_A)).error?.code).toBe("not_connected");
+    await h.call("PUT", `/v1/manage/connections/${id}/grants/app:podium`, manageToken({ user: ADMIN, role: "admin" }));
+    expect((await client(ORG_A).toolkits()).find((t) => t.slug === "gmail")?.usable).toBe(true);
+    expect((await client(ORG_A).tools(["gmail"])).length).toBeGreaterThan(0);
+    expect(await run(ORG_A)).toMatchObject({ ok: true, source: "connection", connection: id });
+    expect((await run(ORG_B)).error?.code).toBe("not_connected");
+    expect(h.provider.calls).toHaveLength(1);
+  });
+
   it("uses an org connection only once it is granted to the product", async () => {
     const h = harness();
     const id = await h.connected("gmail", "org");

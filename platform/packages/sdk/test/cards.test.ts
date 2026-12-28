@@ -53,3 +53,54 @@ describe("the checkout client", () => {
     expect(toMinorUnits("19.99", "USD")).toBe(1999);
   });
 });
+
+describe("vault and payment binding", () => {
+  const custom = { ...checkout, checkoutUrl: checkout.checkoutUrl.replace("cards.admetos.org", "vault.example") };
+
+  it("never derives the trusted origin from a tool response", async () => {
+    const v = vault([answer("approved")]);
+    await expect(sendCheckout(custom, paused, { fetch: v.fetch })).rejects.toMatchObject({ code: "invalid" });
+    await expect(readCheckout({ ...checkout, checkoutUrl: checkout.checkoutUrl + "#" }, { fetch: v.fetch })).rejects.toMatchObject({ code: "invalid" });
+    expect(v.calls).toHaveLength(0);
+    const result = await readCheckout(custom, { fetch: v.fetch, vaultOrigin: "https://vault.example" });
+    expect(result.status).toBe("approved");
+    expect(v.calls[0]?.init).toMatchObject({ credentials: "omit", redirect: "manual", cache: "no-store", referrerPolicy: "no-referrer" });
+  });
+
+  it("will not relay ambient credentials or an insecure processor URL", async () => {
+    const v = vault([]);
+    for (const header of ["Cookie", "authorization", "X-API-KEY", "Proxy-Authorization"]) {
+      await expect(sendCheckout(checkout, { ...paused, headers: { [header]: "private" } }, { fetch: v.fetch })).rejects.toMatchObject({ code: "invalid" });
+    }
+    await expect(sendCheckout(checkout, { ...paused, url: "http://processor.test" }, { fetch: v.fetch })).rejects.toMatchObject({ code: "invalid" });
+    expect(v.calls).toHaveLength(0);
+  });
+
+  it("will not replay an unbound or unapproved reply", async () => {
+    const response = { status: 200, headers: {}, body: "{}" };
+    const v = vault([
+      answer("approved", { paymentId: "cpy_9876543210abcdef", response }),
+      answer("declined", { response }),
+      answer("awaiting_approval", { approvalUrl: "http://example.com" }),
+      answer("approved", { response: { ...response, headers: { "set-cookie": "private" } } }),
+    ]);
+    for (let i = 0; i < 4; i++) {
+      await expect(readCheckout(checkout, { fetch: v.fetch })).rejects.toMatchObject({ code: "invalid_response" });
+    }
+  });
+
+  it("bounds waiting and never retries a refused send", async () => {
+    const v = vault([
+      { status: 503, json: { error: "private", message: "private" } },
+      answer("awaiting_approval"),
+      { status: 429, json: { error: "slow_down" }, headers: { "retry-after": "500" } },
+    ]);
+    await expect(sendCheckout(checkout, paused, { fetch: v.fetch })).rejects.toMatchObject({ code: "http_503", message: "Vault answered 503" });
+    expect(v.calls).toHaveLength(1);
+    const waited: number[] = [];
+    const result = await waitForCheckout(checkout, { fetch: v.fetch, maxWaitMs: 5000, sleep: async (ms) => { waited.push(ms); } });
+    expect(waited).toEqual([3000]);
+    expect(result.status).toBe("awaiting_approval");
+    expect(v.calls.map(({ init }) => init.method)).toEqual(["POST", "GET", "GET"]);
+  });
+});

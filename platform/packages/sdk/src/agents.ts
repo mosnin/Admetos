@@ -1,4 +1,12 @@
-import { RESIDENTS_URL, type AgentHold, type AgentHoldRequest, type RegistryEntry, type ResidentSkillProposalView, type ResidentTransition, type ResidentTurnView, type ResidentView } from "@admetos/contracts";
+import * as z from "zod";
+import {
+  RESIDENTS_APP, RESIDENTS_URL, RESIDENT_TRANSITIONS, AgentHold, AgentHoldRequest, RegistryEntry,
+  ObjectUrn, ResidentId, ResidentSpec, parseUrn,
+  type ResidentSkillProposalView, type ResidentTransition, type ResidentTurnView, type ResidentView,
+} from "@admetos/contracts";
+import { serviceRequests } from "./service-request.js";
+import { offer, resident, turn } from "./resident-view.js";
+import { segment } from "./private-json.js";
 
 /**
  * Typed clients for always-on agents (ADR 0054) and the agent registry
@@ -18,11 +26,6 @@ export class AgentsApiError extends Error {
   }
 }
 
-function currentTraceparent(): string | undefined {
-  const read = (globalThis as Record<symbol, unknown>)[Symbol.for("@admetos/sdk/trace.currentTraceparent")];
-  return typeof read === "function" ? (read as () => string | undefined)() : undefined;
-}
-
 interface ClientOptions {
   url?: string;
   token: () => string | Promise<string>;
@@ -30,59 +33,80 @@ interface ClientOptions {
 }
 
 function requester(base: string, opts: ClientOptions) {
-  const doFetch = opts.fetch ?? fetch;
-  return async function request<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
-    const traceparent = currentTraceparent();
-    const res = await doFetch(`${base}${path}`, {
-      method,
-      headers: {
-        authorization: `Bearer ${await opts.token()}`,
-        accept: "application/json",
-        ...(body !== undefined ? { "content-type": "application/json" } : {}),
-        ...(traceparent ? { traceparent } : {}),
-        ...headers,
-      },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-      redirect: "manual",
-      signal: AbortSignal.timeout(DEADLINE_MS),
-    });
-    if (res.status === 204) return undefined as T;
-    const json = (await res.json().catch(() => ({}))) as { error?: string };
-    if (!res.ok) throw new AgentsApiError(res.status, json.error ?? `answered ${res.status}`);
-    return json as T;
+  const request = serviceRequests({
+    url: opts.url ?? base, token: opts.token, fetch: opts.fetch, timeoutMs: DEADLINE_MS,
+    failure: (status, code) => new AgentsApiError(status, code),
+  });
+  return async function checked<T>(
+    schema: z.ZodType<T>, method: string, path: string, body?: unknown, headers?: Record<string, string>, empty204 = false,
+  ): Promise<T> {
+    const data = await request(method, path, body, { headers, empty204 });
+    const parsed = schema.safeParse(data);
+    if (!parsed.success) throw new AgentsApiError(0, "invalid_response");
+    return parsed.data;
   };
 }
 
-/** The registry, served by the events service: every agent in the workspace, grouped by identity, and holds. */
-export function agentRegistryClient(opts: ClientOptions & { url?: string }) {
-  const request = requester((opts.url ?? "https://events.admetos.org").replace(/\/$/, ""), opts);
+function check<T>(schema: z.ZodType<T>, value: unknown): T {
+  const result = schema.safeParse(value);
+  if (!result.success) throw new AgentsApiError(0, "invalid_argument");
+  return result.data;
+}
+
+/** The registry served by Events. Holds require a person with authority over the selected agent. */
+export function agentRegistryClient(opts: ClientOptions) {
+  const request = requester("https://events.admetos.org", opts);
   return {
-    list: () => request<{ agents: RegistryEntry[]; truncated: boolean }>("GET", "/v1/agents"),
-    /** Pause or stop one record. A person only: an org admin, or the agent's owner. */
-    hold: (req: AgentHoldRequest) => request<{ hold: AgentHold; changed: boolean }>("POST", "/v1/agents/holds", req),
+    list: (): Promise<{ agents: RegistryEntry[]; truncated: boolean }> =>
+      request(z.object({ agents: RegistryEntry.array(), truncated: z.boolean() }), "GET", "/v1/agents"),
+    /** Pause or stop one record. A person only, either an org admin or the agent's owner. */
+    hold: (req: AgentHoldRequest): Promise<{ hold: AgentHold; changed: boolean }> => {
+      const body = check(AgentHoldRequest, req);
+      return request(z.object({ hold: AgentHold, changed: z.boolean() }).refine((r) => r.hold.urn === body.urn),
+        "POST", "/v1/agents/holds", body);
+    },
     /** Release a pause. A stop is never released. */
-    release: (urn: string) => request<void>("DELETE", `/v1/agents/holds?urn=${encodeURIComponent(urn)}`),
+    async release(urn: string): Promise<void> {
+      await request(z.strictObject({}), "DELETE", `/v1/agents/holds?urn=${encodeURIComponent(check(ObjectUrn, urn))}`, undefined, undefined, true);
+    },
   };
 }
 
-/** Residents, served by the agent layer. */
+const versionHeader = (n: number) => ({ "if-match": String(check(z.number().int().positive(), n)) });
+const single = (id?: string) => z.object({ resident }).refine((r) => !id || r.resident.id === id);
+
+/** Residents served by the agent layer. */
 export function residentsClient(opts: ClientOptions) {
-  const request = requester((opts.url ?? RESIDENTS_URL).replace(/\/$/, ""), opts);
-  const one = (id: string) => `/v1/residents/${encodeURIComponent(id)}`;
+  const request = requester(RESIDENTS_URL, opts);
+  const one = (id: string) => `/v1/residents/${check(ResidentId, id)}`;
+  type Detail = Promise<{ resident: ResidentView }>;
   return {
-    list: () => request<{ residents: ResidentView[] }>("GET", "/v1/residents"),
-    get: (id: string) => request<{ resident: ResidentView }>("GET", one(id)),
+    list: (): Promise<{ residents: ResidentView[] }> => request(z.object({ residents: resident.array() }), "GET", "/v1/residents"),
+    get: (id: string): Detail => request(single(id), "GET", one(id)),
     /** A draft. `idempotencyKey` makes a retried create the same resident. */
-    create: (spec: unknown, idempotencyKey?: string) => request<{ resident: ResidentView }>("POST", "/v1/residents", spec, idempotencyKey ? { "idempotency-key": idempotencyKey } : {}),
+    create: (spec: unknown, idempotencyKey?: string): Detail =>
+      request(single(), "POST", "/v1/residents", check(ResidentSpec, spec),
+        idempotencyKey === undefined ? {} : { "idempotency-key": check(z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/), idempotencyKey) }),
     /** Replace the definition you read at `version`. */
-    update: (id: string, spec: unknown, version: number) => request<{ resident: ResidentView }>("PUT", one(id), spec, { "if-match": String(version) }),
-    move: (id: string, t: ResidentTransition, version?: number) => request<{ resident: ResidentView }>("POST", `${one(id)}/${t}`, undefined, version === undefined ? {} : { "if-match": String(version) }),
-    summon: (id: string, note?: string) => request<{ queued: boolean }>("POST", `${one(id)}/summon`, note === undefined ? {} : { note }),
-    turns: (id: string, limit = 20) => request<{ turns: ResidentTurnView[] }>("GET", `${one(id)}/turns?limit=${limit}`),
-    /** Its skill proposals, newest first (ADR 0077). The people who manage it only. */
-    proposals: (id: string) => request<{ proposals: ResidentSkillProposalView[] }>("GET", `${one(id)}/proposals`),
-    /** Accept or dismiss one. A person only; accepting adds the skill to its definition. */
-    decide: (id: string, proposal: string, decision: "accept" | "dismiss") =>
-      request<{ proposal: ResidentSkillProposalView; resident: ResidentView }>("POST", `${one(id)}/proposals/${encodeURIComponent(proposal.split(":").pop()!)}/${decision}`),
+    update: (id: string, spec: unknown, version: number): Detail =>
+      request(single(id), "PUT", one(id), check(ResidentSpec, spec), versionHeader(version)),
+    move: (id: string, t: ResidentTransition, version?: number): Detail =>
+      request(single(id), "POST", `${one(id)}/${check(z.enum(RESIDENT_TRANSITIONS), t)}`, undefined,
+        version === undefined ? {} : versionHeader(version)),
+    summon: (id: string, note?: string): Promise<{ queued: boolean }> =>
+      request(z.object({ queued: z.boolean() }), "POST", `${one(id)}/summon`, note === undefined ? {} : { note }),
+    turns: (id: string, limit = 20): Promise<{ turns: ResidentTurnView[] }> =>
+      request(z.object({ turns: turn.array() }), "GET", `${one(id)}/turns?limit=${check(z.number().int().positive(), limit)}`),
+    /** Its skill proposals, newest first. The people who manage it only. */
+    proposals: (id: string): Promise<{ proposals: ResidentSkillProposalView[] }> =>
+      request(z.object({ proposals: offer.array() }), "GET", `${one(id)}/proposals`),
+    /** Accept or dismiss one. A person only. Accepting adds the skill to its definition. */
+    decide: (id: string, proposal: string, decision: "accept" | "dismiss"): Promise<{ proposal: ResidentSkillProposalView; resident: ResidentView }> => {
+      const urn = proposal.includes(":") ? proposal : `urn:admetos:${RESIDENTS_APP}:proposal:${proposal}`;
+      const part = parseUrn(urn);
+      if (part?.app !== RESIDENTS_APP || part.kind !== "proposal") throw new AgentsApiError(0, "invalid_argument");
+      const schema = z.object({ proposal: offer, resident }).refine((r) => r.resident.id === id && r.proposal.proposal.id === urn);
+      return request(schema, "POST", `${one(id)}/proposals/${segment(part.id)}/${check(z.enum(["accept", "dismiss"]), decision)}`);
+    },
   };
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { AppManifest, ACCOUNTS_EVENT_TYPES, CALL_APPROVAL_EVENT_TYPES, MESSAGING_EVENT_TYPES, SEND_LIMITS, callApprovalUrn, manifestProblems } from "@admetos/contracts";
+import { messagingClient } from "@admetos/sdk/messaging";
 import { deliverDeferred, onGovernEvent, upkeep } from "../src/service.js";
 import { pumpApprovals, type ApprovalFeed } from "../src/govern.js";
 import { messagingManifest } from "../src/manifest.js";
@@ -210,6 +211,31 @@ describe("sending", () => {
     // The text is dropped once it went; the bus has ids only.
     expect(h.raw.prepare("SELECT COUNT(*) AS n FROM messages WHERE direction = 'out' AND text IS NOT NULL").get()).toEqual({ n: 0 });
     expect(h.outbox().filter((e) => e.type === MESSAGING_EVENT_TYPES.sent).every((e) => !Object.values(JSON.parse(e.data) as Record<string, unknown>).includes("hi"))).toBe(true);
+  });
+
+  it("enforces per-workspace grants and idempotency for the SDK messaging client", async () => {
+    const h = harness();
+    await h.linked();
+    const client = (org: string) => messagingClient({
+      url: "https://messages.example", org, clientId: "demo", clientSecret: "fixture",
+      fetch: (async (input, init) => {
+        if (String(input).endsWith("/oauth2/token")) {
+          expect(new URLSearchParams(String(init?.body)).get("org")).toBe(org);
+          return Response.json({ access_token: await productToken({ orgId: org }), token_type: "Bearer", expires_in: 300 });
+        }
+        return h.app.request(String(input), init);
+      }) as typeof fetch,
+    });
+    const app = client(ORG_A);
+    const request = { person: ALICE, text: "Fixture only", idempotencyKey: "sdk-order-01" };
+    expect((await app.send(request)).status).toBe("refused");
+    expect((await h.call("PUT", "/v1/manage/grants/app%3Apodium", manageToken())).status).toBe(204);
+    const granted = { ...request, idempotencyKey: "sdk-order-02" };
+    const result = await app.send(granted);
+    expect(result.status).toBe("sent");
+    expect(await app.send(granted)).toEqual(result);
+    expect((await client(ORG_B).send(granted)).status).toBe("refused");
+    expect(await app.inbox()).toEqual([]);
   });
 
   it("lets a product send with a grant, and never with an agent token on the REST API", async () => {
