@@ -82,7 +82,7 @@ const equal = (a: unknown, b: unknown) => canonicalJson(a) === canonicalJson(b);
 
 // Permit the existing manifest parser to insert defaults. Never silently
 // discard or rewrite supplied data during an adoption comparison.
-function preserved(raw: unknown, normalized: unknown): boolean {
+export function preserved(raw: unknown, normalized: unknown): boolean {
   if (raw === normalized) return true;
   if (!raw || !normalized || typeof raw !== "object" || typeof normalized !== "object" ||
       Array.isArray(raw) !== Array.isArray(normalized)) return false;

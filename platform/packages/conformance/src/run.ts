@@ -1,5 +1,5 @@
 import { open, stat } from "node:fs/promises";
-import { compareAppContracts, MAX_CONTRACT_BYTES, readAppContract, reviewCatalog, type ContractChange } from "./review.js";
+import { compareAppContracts, MAX_CONTRACT_BYTES, readAppContract, reviewCatalog, reviewManifestRoutes, type ContractChange } from "./review.js";
 import { MANIFEST_WELL_KNOWN_PATH } from "@admetos/contracts";
 import {
   MANIFEST_DOCUMENT_BYTES, fetchManifest, fetchManifestAt, readManifest, type ManifestResult,
@@ -8,6 +8,7 @@ import { manifestFetch } from "./node-manifest.js";
 
 export const USAGE = `usage: admetos-conformance [<manifest>]
        admetos-conformance --compare <baseline> <candidate> [--json]
+       admetos-conformance --compare-routes <baseline-manifest> <candidate-manifest> [--json]
        admetos-conformance --review-catalog <manifest> <listing> [<candidate>] [--inventory] [--json]
 
 <manifest> is a file (default: admetos.app.json), an app origin such as
@@ -18,6 +19,10 @@ could not be read.
 --compare reads two private local contract files. Exits 0 for unchanged
 build declarations, 1 for any change, 2 for invalid or incomparable files.
 This command never approves changes or reads a live installation.
+
+--compare-routes reads two local v1 manifests for the same app. Exits 0 for
+unchanged routes, 1 for any route change, 2 for invalid or incomparable files.
+Review grants, handlers and policy independently.
 
 --review-catalog reads local manifest and tools/list JSON files. An optional
 SDK contract adds a comparison. Use --inventory only for a complete product
@@ -133,6 +138,29 @@ async function catalog(args: string[], io: CliIo) {
   }
 }
 
+async function routes(args: string[], io: CliIo) {
+  const json = args[3] === "--json";
+  if (args.length !== (json ? 4 : 3)) { io.err(USAGE); return 2; }
+  try {
+    const report = await reviewManifestRoutes(
+      await localText(args[1]!, MANIFEST_DOCUMENT_BYTES),
+      await localText(args[2]!, MANIFEST_DOCUMENT_BYTES),
+    );
+    if (json) io.out(JSON.stringify(report));
+    else {
+      io.out(report.appId + " routes " + report.status);
+      for (const row of report.changes) {
+        const counts = row.reorderedOnly ? "reordered" : "-" + row.removed + " +" + row.added;
+        io.out("  " + row.field + " " + counts + (row.authoritiesChanged ? " • authorities changed" : ""));
+      }
+    }
+    return report.status === "changed" ? 1 : 0;
+  } catch {
+    io.err("Could not compare the routes. Use complete local v1 manifests of the same app.");
+    return 2;
+  }
+}
+
 async function compare(args: string[], io: CliIo) {
   const json = args[3] === "--json";
   if (args.length !== (json ? 4 : 3)) { io.err(USAGE); return 2; }
@@ -152,6 +180,7 @@ async function compare(args: string[], io: CliIo) {
 
 /** The CLI without the process: returns the exit code. */
 export async function runCli(args: string[], io: CliIo): Promise<number> {
+  if (args[0] === "--compare-routes") return routes(args, io);
   if (args[0] === "--compare") return compare(args, io);
   if (args[0] === "--review-catalog") return catalog(args.slice(1), io);
   if (args.includes("-h") || args.includes("--help")) {
