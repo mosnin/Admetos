@@ -90,6 +90,19 @@ describe("/operator/apps access", () => {
 });
 
 describe("checking a manifest", () => {
+  it("refuses ambiguous JSON at both review and confirm, without creating credentials", async () => {
+    const env = await setup();
+    const browser = await operatorBrowser(env);
+    const text = JSON.stringify(manifest());
+    const duplicate = '{"\\u0069d":"duplicate",' + text.slice(1);
+    for (const path of ["/operator/apps/review", "/operator/apps"]) {
+      for (const input of [duplicate, '{"padding":"' + "x".repeat(65536) + '",' + text.slice(1)]) {
+        expect((await browser.post(path, { manifest: input })).status).toBe(400);
+      }
+    }
+    expect(clientRows(env)).toHaveLength(0);
+  });
+
   it("refuses an invalid manifest with its reasons, and registers nothing", async () => {
     const env = await setup();
     const browser = await operatorBrowser(env);
@@ -200,6 +213,8 @@ describe("fetching a manifest from an origin", () => {
       [() => new Response(JSON.stringify({ pad: big })), "larger than 64 KB"],
       [() => new Response(JSON.stringify({ pad: big }), { headers: { "content-length": String(big.length + 10) } }), "larger than 64 KB"],
       [() => new Response("<html>"), "not JSON"],
+      [() => new Response(new Uint8Array([0xff])), "not JSON"],
+      [() => new Response('{"id":"notes","\\u0069d":"other"}'), "not JSON"],
       [() => new Response("gone", { status: 404 }), "returned 404"],
       [() => { throw new DOMException("slow", "TimeoutError"); }, "did not answer in time"],
     ] as [() => Response, string][]) {

@@ -3,9 +3,9 @@ import * as z from "zod";
 // The wire spelling matters. A URL parser alone can normalize whitespace,
 // backslashes, a missing authority delimiter or an explicit default port.
 const https = /^https:\/\/[^\s\x00-\x1f\x7f\\/?#@{}]+(?:[/?#][^\s\x00-\x1f\x7f\\{}]*)?$/;
-export const HttpsUrl = z.string().max(2048).regex(https).url({ abort: true });
+export const HttpsUrl = z.string().max(2048).regex(https, "must be https without credentials").url({ abort: true });
 const endpoint = /^https:\/\/[^\s\x00-\x1f\x7f\\/?#@{}]+(?:[/?][^\s\x00-\x1f\x7f\\{}#]*)?$/;
-export const HttpsEndpoint = z.string().max(2048).regex(endpoint).url({ abort: true });
+export const HttpsEndpoint = z.string().max(2048).regex(endpoint, "must be https without credentials or fragments").url({ abort: true });
 
 /** The slot belongs to the path, query or fragment. It cannot determine the origin. */
 export function httpsTemplate(slot: "id" | "urn", limit: number) {
