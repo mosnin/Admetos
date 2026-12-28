@@ -1,3 +1,4 @@
+import {DeliveryControls} from "./delivery";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {ConnectedApps} from "./picker";
 import {InviteAccounts} from "./inbox";
@@ -725,6 +726,9 @@ export function ShareSheet({
   const rules=useResource("files:sharing:"+item.id,c=>c.files({op:"sharing",id:item.id}));
   const limited=!!item.limited || rules.data?.limited;
   const readOnly=rules.data?.canShare===false;
+  const audience=rules.data?.audience??[];
+  const pauseGrants=audience.includes("share");
+  const pauseInvites=pauseGrants||audience.includes("external");
   const changeRules=async(editorsCanShare:boolean)=>{
     setBusy(true);setError(null);
     try{ rules.set(await client.files({op:"sharing",id:item.id,editorsCanShare}));onChange(); }
@@ -790,7 +794,8 @@ export function ShareSheet({
             : null;
   // A link that would edit, in a workspace whose links may not: the workspace has to allow it first.
   const blocked = to === "link" && role === "editor" && !allow;
-  const ready = !readOnly && !rules.error && !blocked && !issued && (to === "request" || grantee !== null);
+  const prevented = pauseGrants || (to==="agent"&&audience.includes("apps")) || ((to==="link"||to==="request")&&pauseInvites) || (to==="link"&&audience.includes("download"));
+  const ready = !readOnly && !rules.error && !prevented && !blocked && !issued && (to === "request" || grantee !== null);
   const known = detail.status === "ready" ? detail.data : [];
   const shares = [...known, ...added.filter((x) => !known.some((k) => k.id === x.id))];
   const share = async () => {
@@ -833,7 +838,7 @@ export function ShareSheet({
       footer={
         <>
           <Button onClick={onClose}>Done</Button>
-          {!external&&!issued&&!readOnly && (
+          {!external&&!issued&&!readOnly&&!pauseGrants && (
             <Button variant="primary" disabled={!ready || busy} onClick={() => void share()}>
               Share
             </Button>
@@ -845,11 +850,12 @@ export function ShareSheet({
         <p className="files-scope">{limited?"Limited access · Only the owner can share with workspace members or teams. Parent links and public links do not apply.":baseAudience(item,workspace,solo)}</p>
         {rules.error&&<p role="alert">Sharing settings are unavailable. <button className="files-link" onClick={rules.reload}>Retry</button></p>}
         {rules.data?.manager&&!limited&&!rules.data.inherited&&<label className="flex gap-2 items-center t-meta"><input type="checkbox" checked={!rules.data.locked} onChange={e=>void changeRules(e.currentTarget.checked)}/>Allow editors to change sharing{isFile?"":" in this folder and its contents"}</label>}
+        {rules.data?.manager&&item.app==="drive"&&<DeliveryControls item={item} refresh={()=>{rules.reload();onChange();}}/>}
         {rules.data?.inherited&&<p className="files-notice">A parent folder limits changes to managers.</p>}
         {readOnly?<><p className="files-notice">Ask a manager to change access.</p><Shares id={item.id} shares={shares}/></>:<>
         {isFile&&item.app==="drive"&&!limited&&<ConnectedApps file={item.id}/>}
-        {item.app==="drive"&&!limited&&<div><button type="button" className="files-link" onClick={()=>outside(!external)}>{external?"‹ Other sharing options":"Invite an Admetos account by email"}</button></div>}
-        {external?<InviteAccounts item={item.id} folder={!isFile} refresh={onChange}/>:<>
+        {item.app==="drive"&&!limited&&<div><button type="button" className="files-link" onClick={()=>outside(!external)}>{external?"‹ Other sharing options":pauseInvites?"Review existing invitations":"Invite an Admetos account by email"}</button></div>}
+        {external?<InviteAccounts paused={pauseInvites} item={item.id} folder={!isFile} refresh={onChange}/>:pauseGrants?<p className="files-notice">Workspace rules prevent new access. You can still remove existing access.</p>:<>
         <Segmented
           label="Share with"
           value={to === "request" ? "link" : to}
@@ -863,6 +869,7 @@ export function ShareSheet({
           }}
           options={options}
         />
+        {prevented&&<p className="files-notice">File or workspace restrictions prevent sharing this way. Choose a different audience or contact the manager.</p>}
         {finding ? (
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center gap-2">
@@ -1071,12 +1078,13 @@ export function ShareSheet({
             {error}
           </p>
         ) : null}
-        {shares.length ? (
+        </>}
+        {!external && shares.length ? (
           <div>
             <h3 className="t-meta mb-1.5 text-faint">Shared with</h3>
             <Shares
               id={item.id}
-              reload={()=>{detail.reload();onChange();}}
+              reload={pauseGrants?undefined:()=>{detail.reload();onChange();}}
               shares={shares}
               onRemove={async (s) => {
                 setError(null);
@@ -1093,7 +1101,6 @@ export function ShareSheet({
             />
           </div>
         ) : null}
-        </>}
         </>}
       </div>
     </Modal>

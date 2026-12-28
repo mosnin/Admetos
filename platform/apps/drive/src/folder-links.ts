@@ -1,6 +1,7 @@
 import { DRIVE_MAX_DEPTH, type DriveReadOptions, type FolderLinkPage } from "@admetos/contracts";
 import { type Drive, DriveError, liveFolderLink, streamVersion } from "./drive.js";
 
+import {enforce,restricted} from "./delivery.js";
 const gone = () => new DriveError("not_found", "This link is unavailable");
 const pageSize = 100;
 type Link = Awaited<ReturnType<typeof liveFolderLink>>;
@@ -61,10 +62,12 @@ export async function browseLink(d: Drive, token: string, folder?: string, curso
   ]);
   if (!trail?.results.length || !children) throw gone();
   const rows = children.results as Row[];
+  const mask=await restricted(d,null,link.org,[id,...rows.map(r=>r.id)],["external","download"]);
+  if(mask.has(id))throw gone();
   return {
     path: trail.results as FolderLinkPage["path"],
     items: rows
-      .slice(0, pageSize)
+      .slice(0, pageSize).filter(r=>!mask.has(r.id))
       .map((r) =>
         r.kind === "folder"
           ? { kind: "folder", id: r.id, name: r.name }
@@ -90,5 +93,6 @@ export async function linkedContent(d: Drive, token: string, id: string, opts: D
     .bind(...params(d, link, id), opts.versionId)
     .first<{ name: string; bytes: number; media_type: string; object_key: string }>();
   if (!v) throw gone();
+  await enforce(d,null,link.org,id,["external","download"]);
   return streamVersion(d, v, v, opts);
 }

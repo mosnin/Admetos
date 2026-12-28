@@ -5,7 +5,7 @@ import { useClient, useResource } from "../../lib/data";
 import { stamp } from "../../lib/format";
 import { failed } from "./actions";
 import { useOrganizer } from "./organization";
-import {HandoffQueue} from "./handoff";
+import { HandoffQueue } from "./handoff";
 import { ApprovalQueue } from "./approval-queue";
 import { SymbolIcon } from "./symbol";
 
@@ -42,7 +42,7 @@ function RoleChoice({
     </label>
   );
 }
-export function InviteAccounts({ item, folder, refresh }: { item: string; folder: boolean; refresh: () => void }) {
+export function InviteAccounts({ item, folder, refresh, paused }: { paused?: boolean; item: string; folder: boolean; refresh: () => void }) {
   const { inbox, policy, manager } = useOrganizer();
   const grants = useResource("files:invitations:" + item, (c) => c.files({ op: "invitations", id: item }));
   const settings = policy.data;
@@ -90,7 +90,9 @@ export function InviteAccounts({ item, folder, refresh }: { item: string; folder
   const enabled = !grants.error && settings?.external && inbox.data?.verified;
   return (
     <div className="files-form-stack">
-      {!enabled ? (
+      {paused ? (
+        <p role="status">Workspace rules prevent new invitations. Existing invitations can still be revoked.</p>
+      ) : !enabled ? (
         <p role="status">
           {grants.error
             ? "Only someone who manages this item can invite another account."
@@ -169,7 +171,7 @@ export function InviteAccounts({ item, folder, refresh }: { item: string; folder
         <section>
           <h3>Account invitations</h3>
           {grants.data.map((grant) => (
-            <InviteRow key={grant.id} item={item} folder={folder} grant={grant} reload={reload} />
+            <InviteRow paused={paused} key={grant.id} item={item} folder={folder} grant={grant} reload={reload} />
           ))}
         </section>
       )}
@@ -177,7 +179,19 @@ export function InviteAccounts({ item, folder, refresh }: { item: string; folder
   );
 }
 
-function InviteRow({ grant, item, folder, reload }: { grant: FilesInvite; item: string; folder: boolean; reload: () => void }) {
+function InviteRow({
+  grant,
+  item,
+  folder,
+  reload,
+  paused,
+}: {
+  paused?: boolean;
+  grant: FilesInvite;
+  item: string;
+  folder: boolean;
+  reload: () => void;
+}) {
   const { policy } = useOrganizer();
   const client = useClient();
   const [expanded, toggle] = useState(false),
@@ -210,14 +224,14 @@ function InviteRow({ grant, item, folder, reload }: { grant: FilesInvite; item: 
             Review notes
           </Button>
         )}
-        <Button size="sm" onClick={() => toggle(!expanded)}>
+        <Button disabled={paused} size="sm" onClick={() => toggle(!expanded)}>
           Change access
         </Button>
         <Button size="sm" onClick={() => void change(true)}>
           Revoke
         </Button>
       </div>
-      {expanded && (
+      {expanded && !paused && (
         <div className="files-form-stack">
           <RoleChoice role={role} set={level} label="New invitation role" edit={!!policy.data?.externalEdits} />
           <label>
@@ -559,7 +573,7 @@ function Decision({ request, run }: { request: FilesInbox["requests"][number]; r
 }
 
 export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean }) {
-  const { inbox, awaiting,handoffs, personal, workspace, visit, manager, show, commands } = useOrganizer();
+  const { inbox, awaiting, handoffs, personal, workspace, visit, manager, show, commands } = useOrganizer();
   const client = useClient();
   const [page, choose] = useState<"attention" | "reviews" | "sent" | "blocked" | "approvals" | "handoffs">("attention");
   const [thread, follow] = useState("");
@@ -587,7 +601,7 @@ export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean
   const pending = data?.incoming.filter((a) => a.state === "pending") ?? [];
   const accepted = data?.incoming.filter((a) => a.state === "accepted") ?? [];
   if (shared && !accepted.length) return null;
-  const noWaiting = !handoffs.data?.incoming&&!awaiting && !pending.length && !data?.requests.length && !data?.notices.length && !unseen;
+  const noWaiting = !handoffs.data?.incoming && !awaiting && !pending.length && !data?.requests.length && !data?.notices.length && !unseen;
   return (
     <section className="files-inbox" aria-label={shared ? "Accepted invitations" : "Files inbox"} aria-busy={busy}>
       {!shared && (
@@ -607,7 +621,11 @@ export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean
                 Approvals{awaiting ? " (" + awaiting + ")" : ""}
               </button>
             )}
-            {!personal&&<button aria-pressed={page==="handoffs"} onClick={()=>choose("handoffs")}>Handoffs{handoffs.data?.incoming?" ("+handoffs.data.incoming+")":""}</button>}
+            {!personal && (
+              <button aria-pressed={page === "handoffs"} onClick={() => choose("handoffs")}>
+                Handoffs{handoffs.data?.incoming ? " (" + handoffs.data.incoming + ")" : ""}
+              </button>
+            )}
             <button aria-pressed={page === "reviews"} onClick={() => choose("reviews")}>
               Reviews{unseen ? " (" + unseen + ")" : ""}
             </button>
@@ -634,7 +652,7 @@ export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean
           {error}
         </p>
       )}
-      {!shared && !personal&&(page==="attention"||page==="handoffs")&&<HandoffQueue incomingOnly={page==="attention"}/>}
+      {!shared && !personal && (page === "attention" || page === "handoffs") && <HandoffQueue incomingOnly={page === "attention"} />}
       {!shared && page === "approvals" && <ApprovalQueue />}
       {!shared && page === "attention" && !!awaiting && <ApprovalQueue compact />}
       {data && (

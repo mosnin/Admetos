@@ -1,3 +1,4 @@
+import {enforce,restricted} from "./delivery.js";
 import type { FileChanges, FilesCommand, FilesContext, GrantedFile, DriveReadOptions } from "@admetos/contracts";
 import {
   actorOf,
@@ -82,6 +83,7 @@ export async function connect(d: Drive, p: Person, c: FilesContext, a: Request<"
   if (a.action === "edit" && a.tracking !== "latest") throw new DriveError("invalid", "Save-back requires a live selection");
   const [recipient, detail, rule] = await Promise.all([installation(d, p.orgId, app, origin), getFile(d, p, a.id), sharingControls(d, p, a.id)]);
   const f = detail.file;
+  await enforce(d,p,p.orgId,a.id,["share","apps","download"],true);
   if (f.orgId !== p.orgId || f.space.kind === "app" || f.trashedAt || f.scan !== "clean" || rule.limited) throw missing();
   if (!rule.canShare || (!rule.manager && !(f.space.kind === "workspace" && f.createdBy.type === "user" && f.createdBy.id === p.userId)))
     throw new DriveError("forbidden", "Ask the owner or a manager to allow app access");
@@ -161,6 +163,7 @@ async function resolve(d: Drive, p: Principal, id: string) {
     .bind(p.orgId, d.now(), p.appId, id)
     .first<Resolved>();
   if (!row) throw missing();
+  if((await restricted(d,p,p.orgId,[row.file_id],["apps","download"],true)).size)throw missing();
   const bound = await installation(d, p.orgId, p.appId, row.origin);
   if (bound.epoch !== row.installation) throw missing();
   return row;

@@ -1,4 +1,5 @@
 import {ArchiveActions,type ArchiveReplies} from "./files-archive.js";
+import {DeliveryActions,type DeliveryReplies} from "./files-delivery.js";
 import {HandoffActions,type HandoffReplies} from "./files-handoff.js";
 import {AdminActions,type AdminReplies} from "./files-admin.js";
 import {SourceActions,type SourceReplies} from "./files-sources.js";
@@ -56,6 +57,7 @@ export interface ItemMetadata {
 }
 export const FilesCommand = z.discriminatedUnion("op", [
   ...ArchiveActions,
+  ...DeliveryActions,
   ...HandoffActions,
   ...AdminActions,
   ...SourceActions,
@@ -131,7 +133,7 @@ export interface FileCollision {
   matches: number;
 }
 export type HeldSubmission = { id: string; name: string; bytes: number; state: "blocked" | "waiting"; attempts: number; at: string };
-export interface FilesReplies extends HandoffReplies, AdminReplies, SourceReplies, ArchiveReplies, RecoveryReplies, ChangeReplies, ApprovalReplies, InboxReplies, DraftReplies, ReaderReplies {
+export interface FilesReplies extends DeliveryReplies, HandoffReplies, AdminReplies, SourceReplies, ArchiveReplies, RecoveryReplies, ChangeReplies, ApprovalReplies, InboxReplies, DraftReplies, ReaderReplies {
   agentAccess: { role:DriveRole|"none"; versionId:string; canShare:boolean; canPin:boolean; canCopy:boolean };
   profile: FilesProfile;
   dismiss: null;
@@ -147,7 +149,7 @@ export interface FilesReplies extends HandoffReplies, AdminReplies, SourceReplie
   connect:GrantedFile;
   disconnect:null;
   limited: {id:string};
-  sharing: {manager:boolean;canShare:boolean;locked:boolean;inherited:boolean;limited:boolean;};
+  sharing: {manager:boolean;canShare:boolean;locked:boolean;inherited:boolean;limited:boolean;audience?:import("./files-delivery.js").DeliveryAction[];};
   quarantine: { engine: "managed" | "basic" | "required"; items: HeldSubmission[] };
   inspectUpload: null;
   storageHistory:{personal:boolean;today:string;peak:number;micros:number;reservedDrafts:number;

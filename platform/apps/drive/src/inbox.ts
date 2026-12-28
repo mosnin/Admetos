@@ -10,6 +10,7 @@ import type {
   SharedTarget,
 } from "@admetos/contracts";
 import { accessReport, actorOf, auditStmt, canRead, DriveError, isLimited, visibleItem, visiblePage, type Drive } from "./drive.js";
+import {enforce,restricted} from "./delivery.js";
 import { guestFor, policy, type Person } from "./guest.js";
 
 type Invitation = {
@@ -135,6 +136,7 @@ async function invite(d: Drive, p: Person, context: FilesContext, a: Extract<Inb
   if (sender === recipient) throw new DriveError("invalid", "You already have access");
   await throttle(d, p, "invite", 60);
   await requireManager(d, p, a.id);
+  await enforce(d,p,p.orgId,a.id,["external","share"]);
   await checkExternal(d, p.orgId, a.role);
   const id = make("inv"),
     now = d.now(),
@@ -205,6 +207,7 @@ async function decide(
   }
   if (a.state !== "pending" || a.recipient_email !== address(context)) throw denied();
   await checkExternal(d, a.org_id, a.role);
+  await enforce(d,null,a.org_id,a.target_id,["external"]);
   const [accepted] = await d.db.batch([
     d.db
       .prepare(
@@ -340,7 +343,12 @@ async function inbox(d: Drive, p: Person, ctx: FilesContext): Promise<FilesInbox
       )
       .bind(p.userId, p.orgId, now, JSON.stringify(incomingIds))
       .all<{ id: string; name: string }>();
-    for (const node of names.results) incomingTargets.set(node.id, toTarget(node));
+    const hidden=new Set<string>();
+    for(const org of new Set(incoming.results.map(r=>r.org_id))){
+       const ids=incoming.results.filter(r=>r.org_id===org).map(r=>r.target_id);
+       for(const id of await restricted(d,null,org,ids,["external"]))hidden.add(id);
+    }
+    for (const node of names.results) if(!hidden.has(node.id))incomingTargets.set(node.id, toTarget(node));
   }
   const waiting: FilesInbox["requests"] = [];
   for (const a of requests.results) {
@@ -406,6 +414,7 @@ async function respond(d: Drive, p: Person, ctx: FilesContext, a: Extract<InboxC
     const rank = { viewer: 1, commenter: 2, editor: 3 };
     if (sender === request.requester_email || rank[a.role] > rank[request.role])
       throw new DriveError("invalid", "Choose the requested role or a more limited one");
+    await enforce(d,p,p.orgId,request.target_id,["external","share"]);
     await checkExternal(d, p.orgId, a.role);
     const end = a.expiresAt ? expires(d, a.expiresAt) : now + 30 * day;
     // Both sides have explicitly consented. A racing decision must not add
@@ -470,9 +479,10 @@ async function explore(d: Drive, p: Person, a: Extract<InboxCommand, { op: "invi
     )
     .bind(person.orgId, a.folder, a.cursor ?? "")
     .all<{ id: string; name: string }>();
+  const hidden=await restricted(d,null,person.orgId,found.results.map(r=>r.id),["external"]);
   return {
     folder: folder.name,
-    items: found.results.slice(0, 100).map(toTarget),
+    items: found.results.slice(0, 100).filter(r=>!hidden.has(r.id)).map(toTarget),
     ...(found.results.length > 100 ? { cursor: found.results[99]!.id } : {}),
   };
 }
@@ -558,6 +568,7 @@ export async function handleInbox(d: Drive, p: Person, ctx: FilesContext, a: Inb
       const i = await find(d, a.id);
       if (i.org_id !== p.orgId || i.expires_at <= d.now() || !["accepted", "pending"].includes(i.state)) throw denied();
       await requireManager(d, p, i.target_id);
+      await enforce(d,p,p.orgId,i.target_id,["external","share"]);
       await checkExternal(d, p.orgId, a.role);
       const end = expires(d, a.expiresAt);
       await d.db.batch([

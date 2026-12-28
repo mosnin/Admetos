@@ -703,6 +703,7 @@ export interface DriveEditLink {
 }
 
 export interface DriveReadOptions {
+  offline?:boolean;
   rendition?: "paper"|"mobile";
   versionId?: string;
   range?: string;
@@ -789,7 +790,7 @@ export interface DriveService {
   display(caller: DriveCaller, settings?: FilesDisplay): Promise<DriveResult<FilesDisplay>>;
   preference(caller: DriveCaller, id: string, action: FilePreferenceAction): Promise<DriveResult<null>>;
   planBulk(caller: DriveCaller, input: { op: "move" | "trash" | "restore"; files: string[]; folderId?: string | null }): Promise<DriveResult<{ plan: string; digest: string; count: number; refused: number; unchanged: number }>>;
-  get(caller: DriveCaller, fileId: string): Promise<DriveResult<DriveFile & { external?:import("./files-inbox.js").GuestAccess; writable: boolean; versions: FileVersionInfo[]; shares: DriveShare[] }>>;
+  get(caller: DriveCaller, fileId: string): Promise<DriveResult<DriveFile & { delivery?:import("./files-delivery.js").DeliveryFlags; external?:import("./files-inbox.js").GuestAccess; writable: boolean; versions: FileVersionInfo[]; shares: DriveShare[] }>>;
   search(caller: DriveCaller, query: string): Promise<DriveResult<DriveFile[]>>;
   createFolder(caller: DriveCaller, input: { space: DriveSpace; parentId: string | null; name: string }): Promise<DriveResult<DriveFolder>>;
   startUpload(caller: DriveCaller, input: { space: DriveSpace; folderId: string | null; name: string; bytes: number; mediaType?: string; replaceFileId?: string; baseVersionId?: string; resumable?: boolean }): Promise<DriveResult<DriveUploadTicket>>;

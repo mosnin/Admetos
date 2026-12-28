@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import {useRestrictions} from "./delivery";
 import {Exposure,useExposures} from "./security";
 import {useOfflinePanel} from "./offline";
 import { useOrganizer, Place, forGroups } from "./organization";
@@ -208,6 +209,7 @@ export function Browser(props: Props) {
   const org = useOrganizer();
   const offline=useOfflinePanel();
   const trash = view === "trash";
+  const restricted=useRestrictions(items,org.tick,trash);
   const exposures=useExposures(items,org.tick,trash || !!props.choose || !!props.chooseFolder);
   const locations = view !== "home" && view !== "apps";
   const removeRefs = async (items: DriveItem[]) => {
@@ -317,16 +319,17 @@ export function Browser(props: Props) {
     if(!folder && !props.choose && d.versionId && d.app==="drive")list.push(action("Ask about this file","ask"));
     if (!folder) list.push({ label: "File details and versions", onSelect: () => open(d, true) });
     if (view !== "home" && !d.restrictedParent && (d.folder || d.space)) list.push(action("Show file location", "location"));
-    if(folder) list.push(action("Download as ZIP","download"));
-    else list.push({label:"Download",href:client.driveContentUrl(d.id,{version:d.versionId,download:true})});
-    if(!folder && !props.choose && offline && d.versionId && d.app==="drive" && !d.limited)list.push({label:offline.has(d.id)?"Manage offline copy":"Make available offline",onSelect:()=>offline.open(offline.has(d.id)?undefined:d)});
+    const blocked=restricted[d.id]?.denied??[];
+    if(blocked.length)list.push({label:"View restrictions",onSelect:()=>folder?org.inspect(d):open(d,true)});
+    if(!blocked.includes("download"))list.push(folder?action("Download as ZIP","download"):{label:"Download",href:client.driveContentUrl(d.id,{version:d.versionId,download:true})});
+    if(!blocked.includes("offline")&&!folder && !props.choose && offline && d.versionId && d.app==="drive" && !d.limited)list.push({label:offline.has(d.id)?"Manage offline copy":"Make available offline",onSelect:()=>offline.open(offline.has(d.id)?undefined:d)});
     if (exposures[d.id]?.length && !d.readOnly) list.push(action("Manage external access","share"));
     if(!d.readOnly&&d.space==="private"&&!d.limited&&!d.sharedSpace&&!props.personal&&!props.choose&&!props.chooseFolder)list.push({label:"Hand over management",onSelect:()=>org.offer(d.id)});
     if (!d.readOnly) list.push(action("Share", "share", { separator: true }));
     list.push(action("Copy link", "link"), action(d.starred ? "Remove from starred" : "Add to starred", d.starred ? "unstar" : "star"));
     list.push({ label: "Add to collection", onSelect: () => org.select({ action: "collect", items: [d] }) });
     list.push(action("Add shortcut…", "shortcut"));
-    list.push(action("Copy", "clipboard"));
+    if(!blocked.includes("copy"))list.push(action("Copy", "clipboard"));
     if (!d.readOnly && !d.sharedSpace && d.space) list.push(action("Cut", "cut"));
     if (props.collection) list.push({ label: "Remove from collection", onSelect: () => void removeRefs([d]) });
     if (org.profile.labels.length && !d.readOnly)
@@ -350,7 +353,7 @@ export function Browser(props: Props) {
         );
       }
     }
-    list.push(action("Make a copy…", "copy"));
+    if(!blocked.includes("copy"))list.push(action("Make a copy…", "copy"));
     if (!d.readOnly) list.push(action("Move to trash", "trash", { separator: true, danger: true }));
     return list;
   };
@@ -505,6 +508,7 @@ export function Browser(props: Props) {
                 {d.readOnly ? " · View only" : ""}
               </small>
             </span>
+            {!!restricted[d.id]?.denied.length&&<span className="files-exposure" title="Some actions are restricted"><SymbolIcon name="lock" size={14}/></span>}
             <Exposure rows={exposures[d.id]} id={d.id}/>
             {offline?.has(d.id)&&<span className="files-saved-icon" title="Available offline in this tab"><SymbolIcon name="offline" size={15}/></span>}
             {d.readOnly && <span className="files-view-only">View only</span>}
@@ -667,8 +671,8 @@ export function Browser(props: Props) {
                     ...(!props.choose && chosen.length<=10 && chosen.every(d=>d.versionId&&d.app==="drive")?[{label:"Ask about selection",onSelect:()=>batch("ask")}]:[]),
                     { label: "Add to collection", onSelect: () => org.select({ action: "collect", items: chosen }) },
                     { label: "Add shortcut…", onSelect: () => batch("shortcut") },
-                    ...(chosen.length<=250?[{label:"Download options",onSelect:()=>org.commands.showDownload({ids:chosen.map(item=>item.id)})}]:[]),
-                    { label: "Copy to clipboard", onSelect: () => batch("clipboard") },
+                    ...(chosen.length<=250&&!chosen.some(i=>restricted[i.id]?.denied.includes("download"))?[{label:"Download options",onSelect:()=>org.commands.showDownload({ids:chosen.map(item=>item.id)})}]:[]),
+                    ...(!chosen.some(i=>restricted[i.id]?.denied.includes("copy"))?[{ label: "Copy to clipboard", onSelect: () => batch("clipboard") }]:[]),
                     ...(chosen.length<=100&&chosen.every(item=>item.kind!=="folder")?[{label:"Restore by time",onSelect:()=>org.commands.showRestore(chosen.map(item=>item.id))}]:[]),
                     ...(sameSpace && canWrite ? [{ label: "Cut", onSelect: () => batch("cut") }] : []),
                     ...(props.collection ? [{ label: "Remove from collection", onSelect: () => void removeRefs(chosen) }] : []),
@@ -682,7 +686,7 @@ export function Browser(props: Props) {
                   Organize
                 </Options>
                 {chosen.length > 0 && (
-                  <Button variant="ghost" size="sm" disabled={busy} onClick={() => batch("copy")}>
+                  <Button variant="ghost" size="sm" disabled={busy||chosen.some(i=>restricted[i.id]?.denied.includes("copy"))} onClick={() => batch("copy")}>
                     Copy
                   </Button>
                 )}
@@ -696,7 +700,7 @@ export function Browser(props: Props) {
                     Share
                   </Button>
                 )}
-                <Button size="sm" variant="ghost" disabled={busy} onClick={() => batch("download")}>
+                <Button size="sm" variant="ghost" disabled={busy||chosen.some(i=>restricted[i.id]?.denied.includes("download"))} onClick={() => batch("download")}>
                   Download
                 </Button>
               </>

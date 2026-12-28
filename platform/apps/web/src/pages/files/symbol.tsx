@@ -1,5 +1,6 @@
 /** Compact, theme-aware icons for the Files workspace. */
 const paths = {
+  print:"M6 8V3h12v5M6 17H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6zM17 11h1",
   scan:"M3 8V4a1 1 0 0 1 1-1h4m8 0h4a1 1 0 0 1 1 1v4m0 8v4a1 1 0 0 1-1 1h-4m-8 0H4a1 1 0 0 1-1-1v-4M3 12h18M8 8h8M8 16h5",
   offline: "M8 20h-2a4.5 4.5 0 0 1-.8-8.9A7 7 0 0 1 19 10a5 5 0 0 1 0 9.8H17M8 15l3 3 5-6",
   external: "M14 4h6v6m0-6L9 15m1-10H5a1.5 1.5 0 0 0-1.5 1.5V19A1.5 1.5 0 0 0 5 20.5h12.5A1.5 1.5 0 0 0 19 19v-5",

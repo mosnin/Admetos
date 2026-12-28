@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ProtectedPreview, DeliveryNotice, PrintPreview } from "./delivery";
 import { type DriveFileDetail, type DriveItem } from "../../client/types";
 import { Discussion, PresenceStack } from "../../components/collab";
 import { Menu } from "../../components/data";
@@ -81,6 +82,8 @@ export function Viewer(props: Props) {
   useEffect(() => setVersion(props.initialVersion), [props.initialVersion]);
   const missing = version && resource.data && !resource.data.versions.some((v) => v.id === version);
   const historical = resource.data?.versions.find((v) => v.id === version && !v.current);
+  const denied = resource.data?.delivery?.denied ?? [];
+  const protectedFile = denied.includes("download");
   const index = gallery.findIndex((item) => item.id === id);
   const previous = gallery[index - 1];
   const next = index < 0 ? undefined : gallery[index + 1];
@@ -109,6 +112,11 @@ export function Viewer(props: Props) {
     <FilesWindow title={(!resource.error && resource.data?.item.name) || "File preview"} onClose={() => !pending && onClose()}>
       <div
         className="files-viewer"
+        data-no-copy={denied.includes("copy")}
+        data-no-print={denied.includes("print")}
+        onCopy={(e) => {
+          if (denied.includes("copy") && (e.target as Element).closest(".files-stage")) e.preventDefault();
+        }}
         onKeyDown={(e) => {
           if (pending || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || e.defaultPrevented) return;
           if (
@@ -133,7 +141,7 @@ export function Viewer(props: Props) {
             <>
               {!resource.data.external && <PresenceStack subject={{ kind: "file", id, title: resource.data.item.name }} />}
               <div className="files-head-actions">
-                {!resource.data.external && !historical && props.choose && resource.data.item.versionId && (
+                {!denied.includes("apps") && !resource.data.external && !historical && props.choose && resource.data.item.versionId && (
                   <Button size="sm" variant="primary" onClick={() => props.choose?.(resource.data!.item)}>
                     Choose file
                   </Button>
@@ -142,6 +150,7 @@ export function Viewer(props: Props) {
                   !historical &&
                   !pending &&
                   !resource.data.item.readOnly &&
+                  !protectedFile &&
                   !controls.blocked &&
                   resource.data.item.app === "drive" &&
                   !!resource.data.item.versionId &&
@@ -155,8 +164,9 @@ export function Viewer(props: Props) {
                           : "Edit document text"}
                     </Button>
                   )}
-                {!resource.data.external && !historical && <OpenWith id={id} />}
+                {!denied.includes("apps") && !resource.data.external && !historical && <OpenWith id={id} />}
                 {offline &&
+                  !denied.includes("offline") &&
                   !props.choose &&
                   !resource.data.external &&
                   !historical &&
@@ -189,13 +199,18 @@ export function Viewer(props: Props) {
                     Share
                   </Button>
                 )}
-                <a
-                  className="files-link"
-                  download={resource.data.item.name}
-                  href={client.driveContentUrl(id, { version: historical?.id ?? resource.data.item.versionId, download: true })}
-                >
-                  {historical ? "Download v" + historical.version : "Download"}
-                </a>
+                {!denied.includes("print") && !historical && !/^(audio|video)\//.test(resource.data.mediaType) && (
+                  <PrintPreview item={resource.data.item} />
+                )}
+                {!protectedFile && (
+                  <a
+                    className="files-link"
+                    download={resource.data.item.name}
+                    href={client.driveContentUrl(id, { version: historical?.id ?? resource.data.item.versionId, download: true })}
+                  >
+                    {historical ? "Download v" + historical.version : "Download"}
+                  </a>
+                )}
                 <Button size="sm" variant={details ? "primary" : "secondary"} aria-pressed={details} onClick={() => setDetails(!details)}>
                   Details
                 </Button>
@@ -294,7 +309,9 @@ function Versions({
   const current = v?.current !== false;
   const annotations = useReview(file, v?.id, setVersion, details, toggle, setError);
   const writable = !item.readOnly;
-  const editable = writable && !controls.blocked;
+  const canOpen = !file.delivery?.denied.includes("download");
+  const canCopy = !file.delivery?.denied.includes("copy");
+  const editable = writable && !controls.blocked && canOpen;
   const checkout = controls.lock?.mode === "checkout" && controls.lock.mine;
   const action = async (what: string, work: () => Promise<unknown>, done?: string) => {
     setBusy(true);
@@ -390,21 +407,26 @@ function Versions({
           </Button>
         </div>
       )}
+      <DeliveryNotice flags={file.delivery} />
       <FileReview.Provider value={annotations}>
         <div className="files-view-body" data-details={details}>
           <div className="files-stage">
-            <Preview
-              key={item.versionId ?? item.id}
-              item={item}
-              personal={!file.external}
-              refresh={onChange}
-              onFill={
-                !file.external && editable && current && item.versionId && !busy && item.app === "drive" ? () => onStructured(item) : undefined
-              }
-              onEdit={editable && current && item.versionId && !busy ? onEdit : undefined}
-              onExtract={busy ? undefined : setExtract}
-              destination={busy ? undefined : destination}
-            />
+            {!canOpen && item.versionId ? (
+              <ProtectedPreview id={item.id} version={item.versionId} current={current} />
+            ) : (
+              <Preview
+                key={item.versionId ?? item.id}
+                item={item}
+                personal={!file.external}
+                refresh={onChange}
+                onFill={
+                  !file.external && editable && current && item.versionId && !busy && item.app === "drive" ? () => onStructured(item) : undefined
+                }
+                onEdit={editable && current && item.versionId && !busy && (canCopy || format(item).reader !== "office") ? onEdit : undefined}
+                onExtract={busy || !canCopy ? undefined : setExtract}
+                destination={busy || !canCopy ? undefined : destination}
+              />
+            )}
           </div>
           <aside className="files-side" hidden={!details} aria-label="File details">
             <div className="files-side-heading">
@@ -479,7 +501,7 @@ function Versions({
               </p>
               {!file.external && details && v && (
                 <div className="files-approval-actions">
-                  {file.versions.length > 1 && compareLimit(item) > 0 && (
+                  {canOpen && file.versions.length > 1 && compareLimit(item) > 0 && (
                     <Button size="sm" onClick={() => showCompare(true)}>
                       Compare versions
                     </Button>

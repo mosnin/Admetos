@@ -1,4 +1,5 @@
 import { ArchivePart, type ArchivePlan, type ArchiveRecord } from "@admetos/contracts";
+import {enforceTree} from "./delivery.js";
 import { archiveTree, visiblePage, visibleItem, readContent, DriveError, actorOf, auditStmt, type Drive } from "./drive.js";
 import type { Person } from "./guest.js";
 import { zipStream, type ZipEntry } from "./zip.js";
@@ -107,6 +108,7 @@ export async function planArchive(d: Drive, p: Person, selection: string[], mib:
       path: unique(taken, "", file.name),
     });
   }
+  await enforceTree(d,p,p.orgId,[...seen],["download"]);
   const id = "zip_" + crypto.randomUUID().replaceAll("-", "");
   const expires = d.now() + 60 * 60 * 1000;
   const plan: ArchivePlan = { id, expires: new Date(expires).toISOString(), bytes: 0, files: 0, folders: 0, skipped, parts: [], entries: [] };

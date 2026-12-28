@@ -1,6 +1,7 @@
 import type { CitedFile, SourceCommand, SourcePassage, SourceReplies } from "@admetos/contracts";
 import { DriveError, textOf, type Drive, visiblePage } from "./drive.js";
 import type { Person } from "./guest.js";
+import { restricted, permissions } from "./delivery.js";
 import { checkCollection } from "./organize.js";
 import { preference } from "./library.js";
 import { isText } from "./sniff.js";
@@ -162,7 +163,15 @@ async function evidence(d: Drive, p: Person, a: Evidence): Promise<SourceReplies
   const all = a.files.map((x) => x.id);
   if (new Set(all).size !== all.length) throw new DriveError("invalid", "Select each file only once");
   const start = await visiblePage(d, p, all);
-  const authorized = a.files.filter((x) => start.get(x.id)?.file?.versionId === x.version);
+  const selected = a.files.filter((x) => start.get(x.id)?.file?.versionId === x.version);
+  const hidden = await restricted(
+    d,
+    p,
+    p.orgId,
+    selected.map((x) => x.id),
+    ["copy", "download"],
+  );
+  const authorized = selected.filter((x) => !hidden.has(x.id));
   if (!authorized.length) return { sources: [], excluded: all.length, characters: 0 };
   const { results } = await d.db
     .prepare(
@@ -221,7 +230,7 @@ async function evidence(d: Drive, p: Person, a: Evidence): Promise<SourceReplies
   for (const { id, version } of authorized) {
     const f = final.get(id)?.file;
     const read = readings.get(id);
-    if (f?.versionId !== version || !read) continue;
+    if (f?.versionId !== version || !read || (await permissions(d, p, id)).denied.includes("copy")) continue;
     const { characters: amount, ...content } = read;
     characters += amount;
     sources.push({ id, name: f.name, version, number: f.version, ...content });

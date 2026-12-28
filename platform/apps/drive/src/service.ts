@@ -68,6 +68,7 @@ import {
   type Principal,
 } from "./drive.js";
 
+import {permissions} from "./delivery.js";
 import {withGuest} from "./guest.js";
 
 const log = createLogger("drive");
@@ -113,7 +114,7 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
     get: (c,id)=>result(()=>withGuest(d,person(c),id,async p=>{
       const g=await getFile(d,p,id);
       const external=p.kind==="person"?p.guest:undefined;
-      return {...g.file,writable:g.level>=EDITOR,versions:g.versions,shares:g.shares,...(external?{external:{invitation:external.invitation,role:external.role,expiresAt:external.expiresAt,sender:external.sender}}:{})};
+      return {...g.file,delivery:await permissions(d,p,id,g.file.orgId),writable:g.level>=EDITOR,versions:g.versions,shares:g.shares,...(external?{external:{invitation:external.invitation,role:external.role,expiresAt:external.expiresAt,sender:external.sender}}:{})};
     })),
     getFolder: (c, id) => result(async () => {
       const g = await getFolder(d, person(c), id);

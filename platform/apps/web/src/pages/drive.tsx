@@ -16,6 +16,7 @@ import { useCommands, CommandDialogs } from "./files/commands";
 import type { Draft } from "./files/draft";
 import { Directory } from "./files/directory";
 import { ConnectedApps, useFilePicker } from "./files/picker";
+import {DataRules} from "./files/delivery";
 import {OfferHandoff,ExitBoard} from "./files/handoff";
 import {SecurityReview} from "./files/security";
 import { Inbox, SharingPolicy } from "./files/inbox";
@@ -339,6 +340,7 @@ function Files() {
     { label: "Keyboard shortcuts", onSelect: () => org.show("keys") },
     ...(org.manager
       ? [
+          {label:"Data protection",onSelect:()=>org.show("dataRules")},
           { label: "Sharing policy", onSelect: () => org.show("policy") },
           ...(!org.personal?[{label:"Member and team departures",onSelect:()=>org.show("exits")}]:[]),
           { label: "Workspace labels", onSelect: () => org.show("manageLabels") },
@@ -450,6 +452,7 @@ function Files() {
           )}
         </div>
         {connected && <ConnectedApps close={() => manageApps(false)} />}
+        {org.panel==="dataRules"&&<DataRules close={()=>org.show(undefined)} refresh={refresh}/>}
         {org.handoff&&<OfferHandoff key={org.handoff} id={org.handoff} close={()=>org.offer(undefined)}/>}
         {org.panel==="exits"&&<ExitBoard close={()=>org.show(undefined)}/>}
         {org.panel==="accessReview"&&<SecurityReview close={()=>org.show(undefined)} changed={refresh}/>}

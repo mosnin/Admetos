@@ -15,7 +15,7 @@ const defaultProfile: FilesProfile = {
   collections: [],
   labels: [],
 };
-type Panel = "exits" | "accessReview" | "policy" | "options" | "keys" | "addGroup" | "manageLabels";
+type Panel = "dataRules" | "exits" | "accessReview" | "policy" | "options" | "keys" | "addGroup" | "manageLabels";
 type Selection = { action: "collect" | "label"; items: DriveItem[] };
 export function useOrganization(go: (to: Destination) => void, commands: Commands, tick: number) {
   const client = useClient(),

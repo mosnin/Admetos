@@ -304,6 +304,7 @@ export interface DriveShareView {
 
 /** A file opened in its sheet: its versions (newest first) and who it is shared with. */
 export interface DriveFileDetail {
+  delivery?:import("@admetos/contracts").DeliveryFlags;
   external?:import("@admetos/contracts").GuestAccess;
   item: DriveItem;
   mediaType: string;

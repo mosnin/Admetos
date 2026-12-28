@@ -94,7 +94,7 @@ export class OfflineFiles {
   }
   private async authorize(id: string) {
     const detail = await this.client.driveFile(id);
-    if (detail.external || !valid(detail.item) || detail.item.id !== id) throw new ClientError("forbidden");
+    if (detail.delivery?.denied.includes("offline")||detail.external || !valid(detail.item) || detail.item.id !== id) throw new ClientError("forbidden");
     const acl = await this.client.files({ op: "access", id });
     if (acl.role === "none" || !acl.sources.length || acl.sources.some((s) => s.via === "archive" || s.via === "invite"))
       throw new ClientError("forbidden");
@@ -204,7 +204,7 @@ export class OfflineFiles {
         throw new Error("This file changed. Open the current version first.");
       await prepare();
       this.ensure(epoch);
-      const bytes = await this.client.driveRead(id, { version: item.versionId, limit: offlineLimits.single, signal });
+      const bytes = await this.client.driveRead(id, { version: item.versionId, offline:true, limit: offlineLimits.single, signal });
       this.ensure(epoch);
       if (bytes.byteLength !== item.sizeBytes) throw new Error("The transfer was incomplete. Try again.");
       const original = await this.seal(item, "original", bytes);

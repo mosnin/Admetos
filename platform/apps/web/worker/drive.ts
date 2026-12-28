@@ -229,6 +229,7 @@ export async function driveApi(
         versionId: version ?? undefined,
         range: req.headers.get("range") ?? undefined,
         download: url.searchParams.get("download") === "1",
+        ...(url.searchParams.get("offline")==="1"?{offline:true}:{}),
       });
       return r.ok ? r.value : answer(r, () => null);
     }

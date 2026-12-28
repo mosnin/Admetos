@@ -35,7 +35,7 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     return s ? `?${s}` : "";
   };
   const driveContentUrl = (id: string, opts: ContentOptions = {}) =>
-    `${opts.folderToken ? "/api/requests/" + encodeURIComponent(opts.folderToken) : "/api/drive"}/files/${encodeURIComponent(id)}/content${q({ v: opts.version, rendition:opts.rendition, download: opts.download ? "1" : undefined })}`;
+    `${opts.folderToken ? "/api/requests/" + encodeURIComponent(opts.folderToken) : "/api/drive"}/files/${encodeURIComponent(id)}/content${q({ v: opts.version, rendition:opts.rendition, offline:opts.offline?"1":undefined, download: opts.download ? "1" : undefined })}`;
   return {
     viewer: () => get("/api/session"),
     work: (filter, cursor) => get(`/api/work${q({ filter, cursor })}`),

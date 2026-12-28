@@ -50,6 +50,7 @@ describe("client port", () => {
       "driveRestore",
       "driveRestoreVersion",
       "driveResumeTransfer",
+      "driveScan",
       "driveSearch",
       "driveSendPart",
       "driveSetEditLinks",

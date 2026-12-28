@@ -696,6 +696,8 @@ describe("Files web routes", () => {
     expect(media.headers.get("content-range")).toBe("bytes 2-4/12");
     expect(await media.text()).toBe("234");
     expect(calls.at(-1)).toEqual({ method: "content", args: [CALLER, FILE, { versionId: VER, range: "bytes=2-4", download: true }] });
+    expect((await get("files/" + FILE + "/content?v=" + VER + "&offline=1")).status).toBe(206);
+    expect(calls.at(-1)).toMatchObject({ method: "content", args: [CALLER, FILE, { versionId: VER, offline:true }] });
     expect((await get("archive?file=" + FILE)).headers.get("content-type")).toBe("application/zip");
     expect(calls.at(-1)).toEqual({ method: "archive", args: [CALLER, [FILE]] });
     expect(await (await get("archive?file=" + FILE + "&folder=" + FOLDER + "&check=1")).json()).toEqual({ ready: true });

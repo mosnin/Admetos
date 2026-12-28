@@ -165,6 +165,7 @@ try {
   await run(process.execPath, "e2e/files/sources.mjs");
   await run(process.execPath, "e2e/files/access-review.mjs");
   await run(process.execPath, "e2e/files/handoff.mjs");
+  await run(process.execPath, "e2e/files/delivery.mjs");
   await run(process.execPath, "e2e/files/time-recovery.mjs");
   await run(process.execPath, "e2e/files/archive-parts.mjs");
   await run(process.execPath, "e2e/files/rooms.mjs");

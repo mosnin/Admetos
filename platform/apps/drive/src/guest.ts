@@ -1,4 +1,5 @@
 import type { DriveRole, FilesPolicy, GuestAccess } from "@admetos/contracts";
+import {restricted} from "./delivery.js";
 import { DriveError, type Drive, type Principal } from "./drive.js";
 
 export type Person = Extract<Principal, { kind: "person" }>;
@@ -51,6 +52,7 @@ export async function guestFor(d: Drive, p: Person, item: string, invitation?: s
     .bind(item, p.userId, p.orgId, d.now(), invitation ?? null)
     .first<{ id: string; org_id: string; role: DriveRole; expires_at: number; sender_email: string }>();
   if (!row) return null;
+  if((await restricted(d,null,row.org_id,[item],["external"])).size)return null;
   return {
     ...p,
     orgId: row.org_id,

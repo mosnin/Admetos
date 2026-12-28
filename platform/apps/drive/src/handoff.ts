@@ -2,6 +2,7 @@ import type { FilesContext, HandoffCommand, HandoffReplies, HandoffSummary, Hand
 import { actorOf, auditStmt, canRead, canWrite, DriveError, visibleItem, type Drive } from "./drive.js";
 import type { Person } from "./guest.js";
 import { newId, sha256Hex } from "./util.js";
+import { checkRelocation, enforceTree } from "./delivery.js";
 import { exitReview } from "./exit-review.js";
 const iso = (n: number) => new Date(n).toISOString();
 const week = 7 * 86400000;
@@ -83,6 +84,15 @@ async function inspect(d: Drive, p: Person, id: string, accepted?: Offer) {
     departure = manager !== (accepted?.sender ?? p.userId);
   if (departure && !(await d.db.prepare("SELECT 1 FROM departed WHERE org_id=? AND user_id=?").bind(p.orgId, manager).first())) throw denied();
   if (accepted && manager !== accepted.manager) throw changed();
+  await checkRelocation(d, p.orgId, id, null);
+  await enforceTree(
+    d,
+    p,
+    p.orgId,
+    snap.nodes.map((n) => n[0]),
+    ["share"],
+    true,
+  );
   if (!snap.allowed) throw new DriveError("quota_exceeded", "This workspace cannot accept a handoff");
   if (snap.nodes.length > 500 || snap.grants.length > 1000 || result.body.length > 400000)
     throw new DriveError("invalid", "Select a smaller folder with up to 500 items and 1,000 grants");

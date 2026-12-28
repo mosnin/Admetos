@@ -137,6 +137,12 @@ async function badges(d: Drive, p: Person, ids: string[]): Promise<AdminReplies[
 
 function describe(event: AuditEvent, detail: Record<string, unknown>) {
   const context: string[] = [];
+  if (event.action.startsWith("policy.") || event.action.startsWith("exception.")) {
+    if (typeof detail.rule === "string" && /^dpr_[a-zA-Z0-9]+$/.test(detail.rule)) context.push("Rule · " + detail.rule);
+    if (["download", "print", "external", "offline", "share", "apps", "copy"].includes(String(detail.action)))
+      context.push("Action · " + String(detail.action));
+    if (typeof detail.hours === "number") context.push(detail.hours + " hours");
+  }
   // An allow list per field. Never return raw detail or caller-provided text.
   if (event.action === "files.policy")
     for (const [key, label] of Object.entries({

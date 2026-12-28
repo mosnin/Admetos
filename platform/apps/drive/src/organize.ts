@@ -213,6 +213,7 @@ export async function organize(d: Drive, p: Person, a: Organize): Promise<FilesR
     }
     case "deleteLabel": {
       managed();
+      if(await statement("SELECT 1 FROM files_data_rule WHERE org_id=? AND label=?").bind(p.orgId,a.id).first())throw new DriveError("conflict","Remove this label’s data rules first");
       await d.db.batch([
         statement("DELETE FROM files_label WHERE org_id=? AND id=?").bind(p.orgId, a.id),
         auditStmt(d, p.orgId, actorOf(p), "label.removed", a.id, {}, { when: "changes()=1", args: [] }),
@@ -220,6 +221,8 @@ export async function organize(d: Drive, p: Person, a: Organize): Promise<FilesR
       return null;
     }
     case "label": {
+      if(p.role==="member" && await statement("SELECT 1 FROM files_data_rule WHERE org_id=? AND label=? AND mode='block'").bind(p.orgId,a.id).first())
+       throw new DriveError("forbidden","Ask a manager to change a protected label");
       const label = await statement("SELECT choices FROM files_label WHERE org_id=? AND id=?").bind(p.orgId, a.id).first<{ choices: string }>();
       if (!label) throw unavailable();
       if (a.value !== null && !(JSON.parse(label.choices) as string[]).includes(a.value))
