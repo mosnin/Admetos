@@ -13,7 +13,7 @@ Use **Files → New → Import from Drive** in the Admetos workspace that should
 ## Limits and special cases
 
 - Each batch accepts up to 2,000 source entries, up to 2,000 nested folders and 8 GiB of uncompressed data. Respect the account’s current storage, pricing and scanning ceilings.
-- Each ZIP member is capped at 96 MiB to bound browser memory. For larger files, use the extracted folder option, which hashes originals in 4 MiB chunks. The web uploader can copy individual files within the current per-file limit.
+- Each ZIP member is capped at 96 MiB to bound browser memory. For larger files, use the extracted folder option, which hashes originals in 8 MiB chunks. The web uploader can copy individual files within the current per-file limit.
 - Encrypted entries, symbolic links, unsafe paths, missing local targets and checksum mismatches are excluded. A structurally unsafe archive can stop the whole review. Empty directory entries from ZIPs are preserved. A browser’s folder picker generally provides only files and their paths.
 - Paths are normalized to Unicode NFC. Rename folders that differ only by case before importing. Multiple archives can contain the same folder. The importer merges these paths within the new private copy only.
 - Personal accounts import into **My files**. Team members import into **Only me**. Export owner hints can be missing or wrong. A different address starts excluded. Opt in only for material you have permission to keep. Use Files sharing after import to establish a new audience.
@@ -38,4 +38,4 @@ A Takeout export is not guaranteed to contain a complete provider ID map. Files 
 }
 ```
 
-The optional `sha256Checksum` is a 64-character hexadecimal checksum of the exported bytes. An incorrect value excludes the entry. A local shortcut is added only if its ID resolves unambiguously to an included and verified file or folder. The destination bookmark is personal. Missing targets, shortcut chains, unsupported stubs and external links never cause a network fetch.
+The report stores the whole-file SHA-256 in each source row. The receipt uses the Files storage checksum, the same value through 8 MiB and SHA-256 of the ordered binary part hashes above 8 MiB. The optional `sha256Checksum` is a 64-character hexadecimal checksum of the exported bytes. An incorrect value excludes the entry. A local shortcut is added only if its ID resolves unambiguously to an included and verified file or folder. The destination bookmark is personal. Missing targets, shortcut chains, unsupported stubs and external links never cause a network fetch.

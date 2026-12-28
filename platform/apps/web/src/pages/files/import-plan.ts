@@ -2,7 +2,7 @@ import type { ImportItem, ImportVerdict } from "@admetos/contracts";
 import type { AdmetosClient, FilesActor } from "../../client/port";
 import type { DriveUsageView } from "../../client/types";
 import { MiB, isValidName } from "./formats";
-import { fingerprint, MAX_INPUTS, type InputEntry, type InputSet } from "./import-reader";
+import { fileDigests, MAX_INPUTS, type InputEntry, type InputSet } from "./import-reader";
 
 export type Verdict = ImportVerdict | "ready" | "skipped" | "failed" | "linked";
 export type ImportRow = {
@@ -12,6 +12,7 @@ export type ImportRow = {
   state: Verdict;
   format: string;
   digest?: string;
+  storageDigest?: string;
   known?: boolean;
   same?: string;
   foreign?: boolean;
@@ -233,12 +234,13 @@ export async function reviewExport(
     try {
       const file = await entry.open(signal);
       if (file.size !== entry.bytes) throw new Error();
-      const digest = await fingerprint(file, signal);
+      const { source: digest, storage } = await fileDigests(file, signal);
       if (meta.checksum && meta.checksum !== digest) {
         skip(row, "Source checksum mismatch");
         continue;
       }
       row.digest = digest;
+      row.storageDigest = storage;
       const prior = identical.get(digest);
       if (prior) {
         row.same = prior;
@@ -268,7 +270,11 @@ export async function reviewExport(
     signal.throwIfAborted();
     feedback("Comparing private copies", Math.min(i + 80, ready.length), ready.length);
     const batch = ready.slice(i, i + 80);
-    const known = await client.files({ op: "compareImport", actor, items: batch.map((r) => ({ sha256: r.digest!, bytes: r.source.bytes })) });
+    const known = await client.files({
+      op: "compareImport",
+      actor,
+      items: batch.map((r) => ({ sha256: r.storageDigest!, bytes: r.source.bytes })),
+    });
     if (known.length !== batch.length) throw new Error("Incomplete duplicate check. Try again.");
     batch.forEach((r, j) => {
       r.known = known[j];

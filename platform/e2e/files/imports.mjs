@@ -8,7 +8,8 @@ import { as, origin, upload } from "./local-client.mjs";
 const requireWeb = createRequire(new URL("../../apps/web/package.json", import.meta.url));
 const { ZipWriter, Uint8ArrayWriter, TextReader } = await import(requireWeb.resolve("@zip.js/zip.js/index-native.js"));
 const tag = randomUUID().slice(0, 8);
-const source = "A ledger to migrate " + tag;
+const partSize = 8 * 1024 * 1024;
+const source = "A ledger to migrate " + tag + "\n" + "p".repeat(partSize);
 const hash = createHash("sha256").update(source).digest("hex");
 const owner = as("owner"),
   member = as("member");
@@ -118,7 +119,14 @@ try {
   assert.ok(!buffer.includes(Buffer.from("outside@example.test")));
   assert.ok(!buffer.includes(Buffer.from("private.ics")));
   const ledger = report.rows.find((r) => r.source === "Records/Ledger.txt").receipt;
-  assert.equal(ledger.sha256, hash);
+  assert.equal(report.rows.find((r) => r.source === "Records/Ledger.txt").sha256, hash);
+  assert.equal(
+    ledger.sha256,
+    createHash("sha256")
+      .update(createHash("sha256").update(source.slice(0, partSize)).digest())
+      .update(createHash("sha256").update(source.slice(partSize)).digest())
+      .digest("hex"),
+  );
   const url = "/files/" + ledger.id + "/content?v=" + ledger.version;
   assert.equal(await (await owner.request(url)).text(), source);
   await member.request(url, undefined, 404);

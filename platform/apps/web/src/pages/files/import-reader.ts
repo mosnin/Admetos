@@ -51,18 +51,31 @@ export function importType(name: string) {
   const ext = name.toLowerCase().split(".").pop() ?? "";
   return Object.hasOwn(mime, ext) ? mime[ext]! : "application/octet-stream";
 }
-export async function fingerprint(blob: Blob, signal: AbortSignal) {
-  const hash = sha256.create();
+// The API stores a direct digest through one 8 MiB part. Larger objects
+// use SHA-256 over ordered binary part digests. Provider checksums continue
+// to use the whole byte stream. Read it only once and keep one part in RAM.
+export async function fileDigests(blob: Blob, signal: AbortSignal) {
+  const hash = sha256.create(),
+    parts = sha256.create();
+  const size = 8 * MiB;
   try {
-    for (let i = 0; i < blob.size; i += 4 * MiB) {
+    for (let i = 0; i < blob.size; i += size) {
       signal.throwIfAborted();
-      hash.update(new Uint8Array(await blob.slice(i, i + 4 * MiB).arrayBuffer()));
+      const buffer = new Uint8Array(await blob.slice(i, i + size).arrayBuffer());
+      hash.update(buffer);
+      if (blob.size > size) parts.update(sha256(buffer));
     }
     signal.throwIfAborted();
-    return bytesToHex(hash.digest());
+    const source = bytesToHex(hash.digest());
+    return { source, storage: blob.size > size ? bytesToHex(parts.digest()) : source };
   } finally {
     hash.destroy();
+    parts.destroy();
   }
+}
+
+export async function fingerprint(blob: Blob, signal: AbortSignal) {
+  return (await fileDigests(blob, signal)).source;
 }
 
 // No extraction to disk. Walk only the chosen Drive subtree in a Takeout

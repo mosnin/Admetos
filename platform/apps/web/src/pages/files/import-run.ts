@@ -157,7 +157,7 @@ export async function transferExport(client: AdmetosClient, plan: ImportPlan, ru
       );
       run.handles.delete(row);
       if (!result.versionId) throw new Error("No receipt");
-      row.saved = { name, id: result.id, parent, version: result.versionId, sha256: row.digest!, bytes: raw.size };
+      row.saved = { name, id: result.id, parent, version: result.versionId, sha256: row.storageDigest!, bytes: raw.size };
       row.state = "pending";
       row.reason = undefined;
     } catch (e) {
