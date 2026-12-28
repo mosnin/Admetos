@@ -60,6 +60,18 @@ describe("signed transactional inbox", () => {
     expect(store.transaction((tx) => tx.get("app/count"))).toBe("1");
   });
 
+  it("declines malformed or stale signatures before vault access", async () => {
+    const lookup = vi.fn(() => null);
+    const apply = vi.fn();
+    const inbox = webhookInbox({ store: memoryStore(), manifest: app.manifest, endpoint, lookup, current: () => grant, apply });
+    const req = await signed(event());
+    req.headers.append("admetos-signature", req.headers.get("admetos-signature")!);
+    expect((await inbox.fetch(req)).status).toBe(401);
+    expect((await inbox.fetch(await signed(event(), secret, Math.floor(Date.now() / 1000) - 600))).status).toBe(401);
+    expect(lookup).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
+  });
+
   it("chooses one of two overlapping keys at a shared URL and verifies the envelope before opening a transaction", async () => {
     const store = memoryStore(), item = event(), manifest = structuredClone(app.manifest);
     manifest.events.subscribes.push({ filter: item.type, endpoint });

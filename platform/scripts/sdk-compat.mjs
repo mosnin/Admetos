@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 import { readFileSync, readdirSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -201,7 +201,29 @@ const total = Object.fromEntries(Object.keys(Object.values(previous)[0]).map((k)
   k, Object.values(previous).reduce((n, stats) => n + stats[k], 0),
 ]));
 
-function behavior(build) {
+// Exercise only fixed, local inputs from trusted builds. A stable emission
+// format and a stricter receiver are two independent compatibility questions.
+async function delivery(sdk) {
+  const key = "whsec_compat_fixture", text = '{ "word": "cafe\u0301 🌊" }\n', t = 1_800_000_000;
+  const tag = createHmac("sha256", key).update(`${t}.${text}`, "utf8").digest("hex");
+  const signature = `t=${t},v1=${tag}`;
+  const emitted = await sdk.signWebhook(key, text, t);
+  const cases = [
+    ["fresh", signature, t], ["early-edge", signature, t - 300], ["late-edge", signature, t + 300],
+    ["outside", signature, t + 301], ["different-text", signature, t, text.normalize("NFC")],
+    ["repeated-field", signature + "," + signature, t], ["extension", signature + ",other=1", t],
+    ["padded-time", `t=0${t},v1=${tag}`, t], ["long-window", signature, t + 301, text, 301],
+    ["invalid-clock", signature, NaN], ["suffix", signature + "=x", t],
+  ];
+  const observed = [{ name: "emission", same: emitted === signature }];
+  for (const [name, header, nowSeconds, raw = text, toleranceSeconds] of cases) {
+    const accepted = await sdk.verifyWebhook(key, raw, header, { nowSeconds, toleranceSeconds }).then(() => true, () => false);
+    observed.push({ name, accepted });
+  }
+  return observed;
+}
+
+async function behavior(build) {
   const contracts = build.modules.get("@admetos/contracts").runtime;
   const sdk = build.modules.get("@admetos/sdk").runtime;
   const trace = build.modules.get("@admetos/sdk/trace").runtime;
@@ -225,12 +247,12 @@ function behavior(build) {
     ["publish", [null, 200, 201, 400, 401, 403, 404, 408, 409, 422, 425, 429, 500, 503],
       (status) => [contracts.publishVerdict(status), contracts.publishVerdict(status, { code: "unlinked_budget" })]],
   ];
-  return Object.fromEntries(samples.map(([kind, cases, project]) => [kind, cases.map(project)]));
+  return { ...Object.fromEntries(samples.map(([kind, cases, project]) => [kind, cases.map(project)])), delivery: await delivery(sdk) };
 }
 
-const observations = behavior(prior);
-assert.deepEqual(behavior(twin), observations, "two copies of the predecessor must agree");
-const next = behavior(current);
+const observations = await behavior(prior);
+assert.deepEqual(await behavior(twin), observations, "two copies of the predecessor must agree");
+const next = await behavior(current);
 assert.deepEqual(Object.keys(observations), Object.keys(next));
 // Preserve the complete declaration comparison on a behavior change. Identify
 // public synthetic fixtures by their positions, never print returned objects.

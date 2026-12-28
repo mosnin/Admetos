@@ -88,7 +88,16 @@ describe("the resident API", () => {
     const body = JSON.stringify(e);
     const forged = await routes.request("/v1/bus", { method: "POST", body, headers: { [WEBHOOK_SIGNATURE_HEADER]: await signWebhook("whsec_wrong", body) } });
     expect(forged.status).toBe(401);
-    const ok = await routes.request("/v1/bus", { method: "POST", body, headers: { [WEBHOOK_SIGNATURE_HEADER]: await signWebhook(SECRET, body) } });
+    const headers = { [WEBHOOK_SIGNATURE_HEADER]: await signWebhook(SECRET, body) };
+    const altered = await routes.request("/v1/bus", { method: "POST", body: "\uFEFF" + body, headers });
+    expect(altered.status).toBe(401);
+    const large = JSON.stringify({ ...e, data: { ...e.data, note: "雪".repeat(180_000) } });
+    const over = await routes.request("/v1/bus", { method: "POST", body: large, headers: { [WEBHOOK_SIGNATURE_HEADER]: await signWebhook(SECRET, large) } });
+    expect(over.status).toBe(401);
+    const malformed = new Uint8Array([0xff]);
+    const unreadable = await routes.request("/v1/bus", { method: "POST", body: malformed, headers });
+    expect(unreadable.status).toBe(401);
+    const ok = await routes.request("/v1/bus", { method: "POST", body, headers });
     expect(await ok.json()).toEqual({ woken: 1 });
   });
 });

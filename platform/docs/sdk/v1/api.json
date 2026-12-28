@@ -2150,6 +2150,7 @@
         "version.d.ts": "b3b7b083e8a7946be38529702236de650aefbf71ad0e71d48a64b4c05df99e37",
         "web-binding.d.ts": "2ccef759445450f2eef444bca064ec8a719e207d9994e2bd5b6a9804acff27cb",
         "web.d.ts": "07d590e2e6bd8b3976dcbd3cc20d71fcf77122e384d02f87e97571f3765e7d55",
+        "webhook-signature.d.ts": "83b8d3f3dd16a6e350172810d8818bf1afee52435375b90c95681e9365b6d690",
         "webhooks.d.ts": "23b0dba8a0b5bc6505178a8987d5588507206414d783adb8a3b2e4f4493ffd44",
         "wire-json.d.ts": "630a868cec1082d2bd7559984349b7b9e8cbd606976e22be483c0685ef06f0a4",
         "workload.d.ts": "154aedfe022092c37091da8a2f1881dab738bcb6d1adedc9d1f4f90d3b447019",

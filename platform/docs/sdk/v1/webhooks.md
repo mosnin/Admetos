@@ -6,6 +6,16 @@ A person or an agent saves a note. The workspace has thousands of subscriptions,
 
 Begin with a narrow manifest filter and `webhookInbox` from `@admetos/sdk/inbox`. For new registrations [prepare and save the key](registration.md) before activating delivery. Use `npm run demo:inbox` from the installed Field Notes project to try a lost acknowledgement. The rest of this chapter is for teams building a local dispatcher or operating Events.
 
+## Verify one delivery
+
+For an application, prefer `webhookInbox`. It limits the request to 512 KiB and checks the signature field before reading a key. It checks the time again when verifying the original body. The header must contain one `t=<seconds>,v1=<tag>` in that order. The timestamp is a nonnegative safe integer in decimal, with no redundant zeroes. The tag is 64 lowercase hexadecimal digits. Header names are case insensitive. A comma joining repeated header values makes this field invalid. Configure the HTTP edge to reject duplicate fields if the framework keeps only the first or last.
+
+If you own a lower-level HTTP adapter, read the body exactly once with `readUtf8` from `@admetos/sdk/http`. Supply a byte limit and the request's abort signal. Preserve whitespace, line endings and Unicode. Reject invalid UTF-8 and a byte order mark on a JSON envelope. A replacement character is valid when actually sent. A decoder that inserts one on error can change which text gets authenticated.
+
+Pass the same text, the key for the subscription and the original header to `verifyWebhook` from `@admetos/sdk/webhooks`. The key is the complete secret string. Use a local trusted clock in whole seconds. The default window includes both edges at ±300 seconds. An explicit `toleranceSeconds` can be any whole number from 0 to 300. Never take `nowSeconds` or the tolerance from the delivery. Use the runtime's clock in service code.
+
+Only after verification, validate the envelope, publisher, type, audience, workspace and current installation. Treat the subscription header as an [untrusted selector](registration.md). During rotation keep the set of matching keys small and bound to that subscription. Record the event id and effect atomically within the workspace and consumer. A fresh signature can accompany an already committed event. A signature alone cannot authorize a tool call.
+
 ## Six names for one event
 
 For `com.admetos.notes.note.changed` the complete v1 lookup is as follows.
