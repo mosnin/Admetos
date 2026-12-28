@@ -50,6 +50,9 @@ const query = {
 const answer = { decisionVersion: 1, queryHash: await argumentsHash(query), grant, checkedAt: now, validUntil: now + 5000 };
 
 add("admetos.app", AppManifest, "public manifest", app);
+add("admetos.app", AppManifest, "browser normalization drops an object slot", {
+  ...app, objects: [{ kind: "note", is: "document", url: "https://demo.example/items/{id}/../home" }],
+}, true, false);
 add("admetos.app", AppManifest, "unsupported manifest version", { ...app, manifestVersion: 99 }, false);
 const local = {
   name: "lookup", description: "Read one record", agents: false, acceptsIfMatch: false,
@@ -145,6 +148,10 @@ const removed = { viewVersion: 1, version: 2, revision: 10, visibility: "deleted
   audience: { teams: [], principals: [] } };
 const recordView = (...row) => add("record-view.v1", contracts.RecordView, ...row);
 recordView("complete visible record", published);
+for (const length of [1, 2, 40, 41]) {
+  const link = { ...pointer, urn: `urn:admetos:${"a".repeat(length)}:lead:17` };
+  recordView(`link to an app of length ${length}`, { ...published, links: [link] }, length >= 2 && length <= 40);
+}
 recordView("complete restricted record", restricted);
 recordView("complete deletion", removed);
 recordView("unpublished nested field", { ...published, object: {
@@ -409,7 +416,7 @@ archiveRow("deleted note", archived[1]);
 archiveRow("unwritten subject", { ...archived[1], version: 0 }, false);
 archiveRow("personal state beside a record", { ...archived[0], member: "another person" }, false);
 archiveRow("deletion without predecessor", { ...archived[1], version: 1 }, true, false);
-archiveRow("record belonging to an overlong app name", { ...archived[0], subject: "urn:admetos:"+"a".repeat(41)+":note:a" }, true, false);
+archiveRow("record belonging to an overlong app name", { ...archived[0], subject: "urn:admetos:"+"a".repeat(41)+":note:a" }, false);
 const archiveCase = (...args) => add("record-archive.v1", contracts.RecordArchive, ...args);
 archiveCase("reviewed record file", archive);
 archiveCase("missing record comparison", { ...archive, recordsDigest: "none" }, false);

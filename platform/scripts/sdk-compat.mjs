@@ -1,5 +1,6 @@
 // Compare three installed package sets using one TypeScript compiler. Only run trusted builds.
 import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
 import { readFileSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
@@ -9,6 +10,7 @@ import ts from "typescript";
 
 const json = (path) => JSON.parse(readFileSync(path, "utf8"));
 const fixtures = json(new URL("../docs/sdk/v1/interop.json", import.meta.url));
+const vocabulary = json(new URL("../docs/sdk/v1/record-vocabulary.json", import.meta.url));
 const names = ["@admetos/contracts", "@admetos/sdk", "@admetos/conformance"];
 async function installed(path) {
   const root = resolve(path, "node_modules");
@@ -210,6 +212,11 @@ function behavior(build) {
     "00-00000000000000000000000000000000-2222222222222222-01"];
   const samples = [
     ["urn", [...fixtures.placement.map((r) => r.subject), "", "urn:admetos:a:note:x", "no"], (s) => contracts.parseUrn(s)],
+    ["record", vocabulary.samples, (r) => ({
+      grammar: contracts.OBJECT_URN_PATTERN.test(r.subject),
+      schema: contracts.ObjectUrn.safeParse(r.subject).success,
+      parsed: contracts.parseUrn(r.subject),
+    })],
     ["hash", fixtures.placement, (r) => contracts.stableHash(JSON.stringify([r.orgId, r.subject]))],
     ["canonical", fixtures.json, (r) => contracts.canonicalJson(r.value)],
     ["manifest", manifests, (r) => sdk.checkManifest(r.value)],
@@ -222,14 +229,26 @@ function behavior(build) {
 }
 
 const observations = behavior(prior);
-assert.deepEqual(behavior(current), observations);
+assert.deepEqual(behavior(twin), observations, "two copies of the predecessor must agree");
+const next = behavior(current);
+assert.deepEqual(Object.keys(observations), Object.keys(next));
+// Preserve the complete declaration comparison on a behavior change. Identify
+// public synthetic fixtures by their positions, never print returned objects.
+const behaviorChanges = [];
+for (const [group, before] of Object.entries(observations)) {
+  const after = next[group];
+  assert.equal(after.length, before.length);
+  for (let index = 0; index < before.length; index++) {
+    if (!isDeepStrictEqual(before[index], after[index])) behaviorChanges.push({ group, index });
+  }
+}
 const examples = Object.fromEntries(Object.entries(observations).map(([name, values]) => [name, values.length]));
 assert(Object.values(examples).every((n) => n > 0));
 console.log(JSON.stringify({
-  experiment: 1, compiler: ts.version, node: process.version, from: prior.versions, to: current.versions,
+  experiment: 2, compiler: ts.version, node: process.version, from: prior.versions, to: current.versions,
   fingerprints: { before: prior.fingerprints, after: current.fingerprints },
   entries: { old: prior.modules.size, current: current.modules.size, added },
   total, previous, generics, controls, changedDeclarations: changes, failureControls: ["missing", "return", "input and output type", "generic result"],
-  examples, failures,
+  examples, behaviorChanges, failures,
 }, null, 2));
-if (failures.length) process.exitCode = 1;
+if (failures.length || behaviorChanges.length) process.exitCode = 1;

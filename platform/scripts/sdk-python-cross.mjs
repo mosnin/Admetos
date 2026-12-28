@@ -16,8 +16,14 @@ async function load(name) {
   return import(pathToFileURL(path).href);
 }
 const { captureAppContract, formatAppContract } = await load("@admetos/conformance/review");
-const { canonicalJson, argumentsHash } = await load("@admetos/contracts");
+const { canonicalJson, argumentsHash, ObjectUrn, parseUrn } = await load("@admetos/contracts");
 const { SDK_VERSION } = await load("@admetos/sdk/app");
+for (const name of ["contracts", "sdk", "conformance"]) {
+  const pkg = resolve(root, "node_modules/@admetos", name, "package.json");
+  const identity = JSON.parse(readFileSync(pkg, "utf8"));
+  assert.equal(identity.name, "@admetos/" + name);
+  assert.equal(identity.version, SDK_VERSION);
+}
 const { homeOf } = await load("@admetos/sdk/geometry");
 const { commitLog, expectCommit, compareReceipt } = await load("@admetos/sdk/records");
 const { sqliteStore } = await load("@admetos/sdk/storage");
@@ -53,7 +59,14 @@ async function vectors() {
   const catalog = notes.catalog.map((tool) => ({
     ...tool, app: notes.manifest.id, name: notes.manifest.id + "_" + tool.name,
   }));
-  return { version: SDK_VERSION, hash: hash.digest("hex"), rows, catalog, contract: formatAppContract(release), digest: await argumentsHash(release) };
+  const boundaries = spec.boundaries.map(({ subject, valid }) => {
+    assert.equal(ObjectUrn.safeParse(subject).success, valid);
+    assert.equal(parseUrn(subject) !== null, valid);
+    if (valid) return homeOf("org_example1", subject);
+    assert.throws(() => homeOf("org_example1", subject), TypeError);
+    return null;
+  });
+  return { version: SDK_VERSION, hash: hash.digest("hex"), boundaries, rows, catalog, contract: formatAppContract(release), digest: await argumentsHash(release) };
 }
 
 async function trials() {

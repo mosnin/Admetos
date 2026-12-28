@@ -11,8 +11,8 @@ import { CONNECTIONS_APP } from "./connections.js";
 import { MESSAGING_APP } from "./messaging.js";
 import { RESEARCH_APP } from "./research.js";
 import { DRIVE_APP } from "./drive.js";
-import { ObjectDeclaration } from "./objects.js";
-import { HttpsEndpoint, HttpsUrl, LoopbackRedirectUri, httpsTemplate } from "./manifest-url.js";
+import { ObjectDeclaration, ObjectUrn } from "./objects.js";
+import { HttpsEndpoint, HttpsUrl, LoopbackRedirectUri, OpenerTemplate } from "./manifest-url.js";
 import { ToolPolicyDeclaration, toolDeclarationProblems } from "./policy.js";
 
 /**
@@ -32,6 +32,9 @@ export function opensMediaType(types: readonly string[], mediaType: string): boo
 
 /** The page that opens a file: the template with the file's URN put in. */
 export function openerUrl(template: string, urn: string): string {
+  if (!OpenerTemplate.safeParse(template).success || !ObjectUrn.safeParse(urn).success) {
+    throw new TypeError("Expected a file opener template and record URN");
+  }
   return template.replace("{urn}", encodeURIComponent(urn));
 }
 
@@ -123,7 +126,7 @@ export const AppManifest = z.object({
       z.object({
         label: z.string().min(1).max(40),
         types: z.array(MediaTypePattern).min(1).max(20),
-        url: httpsTemplate("urn", 2048),
+        url: OpenerTemplate,
       }),
     )
     .max(10)

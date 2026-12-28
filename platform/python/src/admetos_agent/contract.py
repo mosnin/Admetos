@@ -12,6 +12,11 @@ from .errors import AdmetosError
 from .records import _HASH, _SLUG, _TOOL, parts, pattern
 
 
+# Exact canonical output schema from 0.9.0. Accept no combination of old and
+# new fields. This compares public types only and cannot authenticate a receipt.
+_RECEIPT_090 = "sha256:1d06190851b49253700760adc1ab64256d36002c2b80caea8e32a79c2403a288"
+
+
 @dataclass(frozen=True, slots=True, repr=False)
 class _Tool:
     name: str
@@ -64,7 +69,7 @@ def _tool(app: str, raw: dict[str, Any], policy: dict[str, Any], allowed: set[st
             or target == key
             or target == "version"
             or key == "version"
-            or canonical(raw["outputSchema"]) != canonical(PROFILE["receipt"])
+            or digest(raw["outputSchema"]) not in (_RECEIPT_090, digest(PROFILE["receipt"]))
         ):
             invalid()
         version = dict(inputs.fields).get("version")

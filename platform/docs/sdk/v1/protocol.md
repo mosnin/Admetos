@@ -241,7 +241,7 @@ The [Python host](python.md) consumes the same private contract and record reque
 
 Callers share an operation only when the exact workspace, URN, agent and operation key select the same private log slot. A later submission with the same expectation can observe. An altered expectation conflicts. Preserve both versions of the caller row, including the original proposal label for held changes. Only a fresh authorized receipt read can supply missing evidence. Do not convert a hold or a successful approval vote into a successful save. The Python implementation can record a hold but leaves continuation to the separately reviewed host.
 
-The [binding inventory](python-api.json) fixes this preview's Python source surface. The [paired check](evidence/python.json) exercises request bytes, placement, evidence and restarts across the two runtimes. Application declarations and tools outside the [specified projection](python.md) still require the application SDK.
+The [binding inventory](python-api.json) fixes this preview's Python source surface. The [paired check](python-interop.json) exercises request bytes, placement, evidence and restarts across the two runtimes. Application declarations and tools outside the [specified projection](python.md) still require the application SDK.
 
 ### One decision from a model
 

@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { Slug } from "./ids.js";
-import { httpsTemplate } from "./manifest-url.js";
+import { expandObjectTemplate, ObjectTemplate } from "./manifest-url.js";
 import { TeamIds } from "./teams.js";
 import { OBJECT_URN_PATTERN, parseUrn, type ParsedUrn } from "./placement.js";
 export { OBJECT_URN_PATTERN, parseUrn, type ParsedUrn };
@@ -76,9 +76,10 @@ export function compareGraphNames(left: string, right: string): number {
 }
 
 export function formatUrn(app: string, kind: string, id: string): ObjectUrn {
-  const urn = `urn:admetos:${app}:${kind}:${id}`;
-  if (!OBJECT_URN_PATTERN.test(urn) || !Slug.safeParse(app).success) throw new Error(`cannot form an object urn from ${app}/${kind}/${id}`);
-  return urn;
+  if (!Slug.safeParse(app).success || !ObjectKind.safeParse(kind).success || !ObjectLocalId.safeParse(id).success) {
+    throw new TypeError("Expected a valid app id, record kind and local id");
+  }
+  return `urn:admetos:${app}:${kind}:${id}`;
 }
 
 /**
@@ -227,7 +228,7 @@ export type ObjectCard = z.infer<typeof ObjectCard>;
 export const ObjectDeclaration = z.object({
   kind: ObjectKind,
   is: UniversalKind,
-  url: httpsTemplate("id", 300),
+  url: ObjectTemplate,
   description: z.string().max(200).optional(),
 });
 export type ObjectDeclaration = z.infer<typeof ObjectDeclaration>;
@@ -272,12 +273,12 @@ export const EventObjectData = z.object({
 });
 export type EventObjectData = z.infer<typeof EventObjectData>;
 
-/** The URL a person opens for a record, from its app's declaration. Null when the app does not declare the kind. */
+/** Resolve an owning app's declaration. Return null for unknown kinds or a URL that loses the id. */
 export function objectUrl(urn: string, objects: readonly ObjectDeclaration[]): string | null {
   const p = parseUrn(urn);
   if (!p) return null;
   const decl = objects.find((o) => o.kind === p.kind);
-  return decl ? decl.url.replace("{id}", encodeURIComponent(p.id)) : null;
+  return decl ? expandObjectTemplate(decl.url, p.id) : null;
 }
 
 /** The universal kind an app's noun maps to, from its declaration. */

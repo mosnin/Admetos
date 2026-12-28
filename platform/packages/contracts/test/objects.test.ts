@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { AppManifest, EventObjectData, formatUrn, manifestProblems, objectUrl, ObjectCard, parseUrn, universalKindOf } from "../src/index.js";
+import { AppManifest, EventObjectData, formatUrn, manifestProblems, objectUrl, ObjectCard, ObjectUrn, parseUrn, universalKindOf } from "../src/index.js";
+import { homeOf, MAX_SLUG_LENGTH, OBJECT_URN_PATTERN } from "../src/placement.js";
 
 const decls = [
   { kind: "task", is: "work", url: "https://operate.admetos.org/t/{id}" },
@@ -12,12 +13,50 @@ describe("object urns", () => {
     expect(urn).toBe("urn:admetos:operate:task:k57a_9.x~");
     expect(parseUrn(urn)).toEqual({ app: "operate", kind: "task", id: "k57a_9.x~" });
   });
+  it("uses one grammar in declarations, the record parser and placement", () => {
+    for (const a of [1, 2, MAX_SLUG_LENGTH, MAX_SLUG_LENGTH + 1]) {
+      for (const k of [0, 1, 40, 41]) {
+        for (const n of [0, 1, 128, 129]) {
+          const app = "a".repeat(a), kind = "k".repeat(k), id = "i".repeat(n);
+          const text = `urn:admetos:${app}:${kind}:${id}`;
+          const valid = a >= 2 && a <= 40 && k >= 1 && k <= 40 && n >= 1 && n <= 128;
+          expect(OBJECT_URN_PATTERN.test(text)).toBe(valid);
+          expect(ObjectUrn.safeParse(text).success).toBe(valid);
+          expect(parseUrn(text)).toEqual(valid ? { app, kind, id } : null);
+          if (valid) {
+            expect(formatUrn(app, kind, id)).toBe(text);
+            expect(homeOf("org_example1", text)).toBeTypeOf("number");
+          } else {
+            expect(() => formatUrn(app, kind, id)).toThrow();
+            expect(() => homeOf("org_example1", text)).toThrow();
+          }
+        }
+      }
+    }
+    expect(parseUrn(["urn:admetos:ab:task:123"] as unknown as string)).toBeNull();
+  });
+
   it("refuses what is not one", () => {
     for (const bad of ["urn:admetos:app:operate", "urn:admetos:Operate:task:1", "urn:admetos:operate:Task:1", "urn:admetos:operate:task:a/b", "urn:admetos:operate:task:", "urn:x:operate:task:1"]) {
       expect(parseUrn(bad)).toBeNull();
     }
     expect(() => formatUrn("operate", "task", "a b")).toThrow();
+    expect(() => formatUrn("operate", "task", 123 as unknown as string)).toThrow(TypeError);
   });
+  it("preserves a legal record id when the URL is normalized", () => {
+    for (const id of [".", ".."]) {
+      const urn = formatUrn("operate", "task", id);
+      expect(objectUrl(urn, decls as never)).toBeNull();
+      const query = [{ ...decls[0], url: "https://operate.admetos.org/task?id={id}" }];
+      expect(objectUrl(urn, query)).toBe(`https://operate.admetos.org/task?id=${id}`);
+    }
+    const urn = formatUrn("operate", "task", "abc");
+    for (const url of ["https://operate.example/{id}/../other", "https://{id}.example/", "https://operate.example/no-slot"]) {
+      expect(objectUrl(urn, [{ ...decls[0], url }])).toBeNull();
+    }
+    expect(objectUrl(urn, [{ ...decls[0], url: "https://operate.example/#q={id}" }])).toBe("https://operate.example/#q=abc");
+  });
+
   it("resolves to the declared url and kind, encoding the id", () => {
     expect(objectUrl("urn:admetos:operate:task:abc", decls as never)).toBe("https://operate.admetos.org/t/abc");
     expect(objectUrl("urn:admetos:operate:project:abc", decls as never)).toBeNull();

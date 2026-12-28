@@ -1,0 +1,386 @@
+{
+  "vocabularyVersion": 1,
+  "UNIVERSAL_KINDS": [
+    "person",
+    "organization",
+    "agent",
+    "work",
+    "document",
+    "thread",
+    "message",
+    "meeting",
+    "run",
+    "file",
+    "claim"
+  ],
+  "LINK_RELATIONS": [
+    "from",
+    "about",
+    "part_of",
+    "blocks",
+    "mentions",
+    "result_of",
+    "same_as"
+  ],
+  "MAX_LINKS": 20,
+  "OBJECT_URN_PATTERN": "^urn:admetos:([a-z][a-z0-9-]{0,38}[a-z0-9]):([a-z][a-z0-9_]{0,39}):([A-Za-z0-9._~-]{1,128})$",
+  "EVENT_TYPE_PATTERN": "^com\\.admetos\\.[a-z][a-z0-9-]*\\.[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+  "samples": [
+    {
+      "subject": "urn:admetos:a::",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:a::i",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:a::iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:a::iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:a:k:",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:a:k:i",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:a:k:iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:a:k:iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:a:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:a:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:i",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:a:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:a:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:a:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:a:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:i",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:a:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:a:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aa::",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aa::i",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aa::iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aa::iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aa:k:",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aa:k:i",
+      "parts": {
+        "app": "aa",
+        "kind": "k",
+        "id": "i"
+      }
+    },
+    {
+      "subject": "urn:admetos:aa:k:iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": {
+        "app": "aa",
+        "kind": "k",
+        "id": "iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii"
+      }
+    },
+    {
+      "subject": "urn:admetos:aa:k:iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aa:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aa:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:i",
+      "parts": {
+        "app": "aa",
+        "kind": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+        "id": "i"
+      }
+    },
+    {
+      "subject": "urn:admetos:aa:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": {
+        "app": "aa",
+        "kind": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+        "id": "iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii"
+      }
+    },
+    {
+      "subject": "urn:admetos:aa:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aa:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aa:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:i",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aa:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aa:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa::",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa::i",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa::iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa::iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k:",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k:i",
+      "parts": {
+        "app": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "k",
+        "id": "i"
+      }
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k:iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": {
+        "app": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "k",
+        "id": "iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii"
+      }
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k:iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:i",
+      "parts": {
+        "app": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+        "id": "i"
+      }
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": {
+        "app": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+        "id": "iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii"
+      }
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:i",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa::",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa::i",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa::iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa::iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k:",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k:i",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k:iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k:iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:i",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:i",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk:iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:field-notes:note_item2:A_b.-~2",
+      "parts": {
+        "app": "field-notes",
+        "kind": "note_item2",
+        "id": "A_b.-~2"
+      }
+    },
+    {
+      "subject": "urn:admetos:x1:a:.",
+      "parts": {
+        "app": "x1",
+        "kind": "a",
+        "id": "."
+      }
+    },
+    {
+      "subject": "urn:admetos:ab:record:..",
+      "parts": {
+        "app": "ab",
+        "kind": "record",
+        "id": ".."
+      }
+    },
+    {
+      "subject": "urn:admetos:app:notes",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:Aa:task:1",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:a-:task:1",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:a_b:task:1",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:ab:Task:1",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:ab:task:id:1",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:ab:task:a/b",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:ab:task:%2F",
+      "parts": null
+    },
+    {
+      "subject": " urn:admetos:ab:task:1",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:ab:task:1\n",
+      "parts": null
+    },
+    {
+      "subject": "urn:admetos:ab:task:café",
+      "parts": null
+    }
+  ]
+}

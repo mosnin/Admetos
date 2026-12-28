@@ -25,6 +25,15 @@ describe("opens (ADR 0053 decision 25)", () => {
     expect(AppManifest.safeParse({ ...base, opens: [{ label: "Page", types: ["*/*"], url: "https://operate.to/{urn}" }] }).success).toBe(false);
   });
 
+  it("validates the file template again at expansion", () => {
+    const file = "urn:admetos:drive:file:fil_x";
+    for (const url of ["https://operate.to/{urn}/../other", "https://{urn}.example", "https://operate.to/open"]) {
+      expect(AppManifest.safeParse({ ...base, opens: [{ label: "Page", types: ["text/*"], url }] }).success).toBe(false);
+      expect(() => openerUrl(url, file)).toThrow(TypeError);
+    }
+    expect(() => openerUrl("https://operate.to/open?file={urn}", "invalid")).toThrow(TypeError);
+  });
+
   it("matches a family or an exact type, ignoring parameters", () => {
     expect(opensMediaType(["text/*"], "text/markdown; charset=utf-8")).toBe(true);
     expect(opensMediaType(["text/*"], "application/pdf")).toBe(false);

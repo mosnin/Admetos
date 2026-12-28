@@ -5,6 +5,8 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
+assert(process.argv[2] && (process.argv.length === 3 || (process.argv.length === 5 && process.argv[3] === "--check")),
+  "Supply an installed example and optionally --check FILE");
 const root = resolve(process.argv[2]);
 const app = JSON.parse(readFileSync(join(root, "dist/admetos-app.json"), "utf8")).id;
 const urn = `urn:admetos:${app}:note:welcome`;
@@ -90,7 +92,7 @@ const trials = [
   trial("initialize", true, false), trial("direct", true, false),
 ];
 assert.deepEqual(trials[0].results, trials[1].results);
-const report = { experiment: 1, app, legacy, modern, trials };
+const report = { experiment: 2, sdk: server.version, app, legacy, modern, trials };
 if (process.argv[3] === "--check") {
   assert.deepEqual(report, JSON.parse(readFileSync(process.argv[4], "utf8")));
   console.log("Verified six MCP transcripts, 384 reads and all protocol and cache fields.");

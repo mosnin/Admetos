@@ -27,6 +27,18 @@ Compare exact ordered values for the homepage, publisher, web and native redirec
 
 An unchanged result applies to routes alone. Policy, scopes and other metadata can still change the full digest. Compare the independent application contract and installation grant as well. Validate domain ownership, DNS, TLS, actual response behavior, redirect refusal and revocation in the approved test environment before replacing the baseline.
 
+### Check the record name as well as the destination
+
+Use `formatUrn` and `parseUrn` from `@admetos/contracts`. A lightweight router can import `parseUrn` and `homeOf` from `@admetos/contracts/placement`. The same app, kind and local id must reach the record owner. The limits are 2–40, 1–40 and 1–128 ASCII characters respectively, with a distinct grammar for each component. Import the public API. A copy of a regular expression or a text search in an implementation file cannot establish agreement across parsers.
+
+When an app cannot load the SDK at runtime, pin the [record vocabulary](record-vocabulary.json) as a test fixture from an authenticated release. It contains the ordered kinds and relations, link limit, pattern sources without flags and 78 record names. Compare the lists, limit and event pattern with the product constants. For each sample, call the product parser with `subject`. Compare the complete result with `parts`. A `null` value means the record must be refused. Run tests with the native language's full-string matching rules, including whitespace and length limits. Pattern text alone cannot establish agreement. Never compile patterns supplied by a caller.
+
+From a verified kit with a local installation, run `node checks/sdk-vocabulary.mjs field-notes`. This step compares the artifact with the installed contracts and placement exports. A product with its own copy still needs to run the sample table against its own code.
+
+Revalidate stored registration documents with the candidate runtime. In addition to the structural URL pattern, the runtime checks that the browser keeps the placeholder after normalization. A valid local id can be a dot or two dots. Those values are ordinary data in a query. As separate path segments the URL parser removes them. `objectUrl` returns `null` if an opener would lose the id. Use a query template such as `https://notes.example/view?id={id}` for such records. `openerUrl` throws on invalid file URNs or templates. Always verify that the declarations came from the app that owns the record and that the host is still registered. Opening a link confers no access.
+
+Before upgrading, review any stored nonconforming identifiers with the record owner. Quarantine ambiguous records instead of truncating an identifier, moving a receipt or mapping two rows onto the same name. The coordinates of conforming names stay unchanged.
+
 ## Test each distinct caller
 
 The [catalog review](adoption.md) compares a complete product inventory with the manifest. For products with different person, agent or API key views, preserve each caller's actual result separately. Keep each listing within one installation, revision, policy snapshot and role. Collect all pages with a bounded page count and reject cursor loops or a changed revision. Strip transport envelopes. Supply each listing as `{ tools: [...] }`. Never concatenate role inventories to resolve mismatches.

@@ -5,6 +5,7 @@ import json
 import math
 import os
 import random
+import re
 import sqlite3
 import struct
 import subprocess
@@ -12,9 +13,11 @@ import sys
 import tempfile
 import time
 from collections import Counter
+from importlib.metadata import version
 from pathlib import Path
 
 from admetos_agent import (
+    AdmetosError,
     Agent,
     Application,
     Hold,
@@ -162,8 +165,33 @@ def vectors():
                 "agentId": f"agt_{i:08d}",
             }
         )
-    result = run("node", {"rows": rows, "binary64": binary})
-    check(result["version"] == __version__, "package versions differ")
+    boundaries = []
+    answers = []
+    for a in (0, 1, 2, 39, 40, 41, 80):
+        for k in (0, 1, 39, 40, 41):
+            for n in (0, 1, 127, 128, 129):
+                subject = f"urn:admetos:{'a' * a}:{'k' * k}:{'i' * n}"
+                valid = 2 <= a <= 40 and 1 <= k <= 40 and 1 <= n <= 128
+                boundaries.append({"subject": subject, "valid": valid})
+                try:
+                    coordinate = home("org_example1", subject)
+                except AdmetosError:
+                    check(not valid, subject)
+                    answers.append(None)
+                else:
+                    check(valid, subject)
+                    answers.append(coordinate)
+    result = run("node", {"rows": rows, "binary64": binary, "boundaries": boundaries})
+    check(len(answers) == 175 and answers == result["boundaries"], "record address boundaries")
+    inventory = json.loads((GUIDE / "api.json").read_bytes())["packages"]
+    javascript = {entry["version"] for entry in inventory.values()}
+    check(len(inventory) == 3 and javascript == {result["version"]}, "JavaScript package versions differ")
+    wheel = json.loads((GUIDE / "python-api.json").read_bytes())["version"]
+    normalized = re.sub(r"-rc\.(\d+)$", r"rc\1", result["version"])
+    check(
+        normalized == wheel == __version__ == version("admetos-agent"),
+        "installed package and API inventory versions differ",
+    )
     check(result["hash"] == h.hexdigest(), "number spelling")
     application = Application(
         result["contract"], tools=["save", "get", "receipt"], expected_digest=result["digest"]
@@ -185,6 +213,7 @@ def vectors():
         "contract": result["digest"],
         "descriptors": len(application.names),
         "homes": len(rows),
+        "recordBoundaries": len(answers),
         "bindings": len(rows),
         "comparisons": len(rows) * 4,
         "binary64": len(binary),
@@ -300,13 +329,13 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
             evidence = {
-                "runVersion": 1,
+                "runVersion": 2,
                 "package": __version__,
                 "vectors": vectors(),
                 "orders": [direct(folder, "node", "python"), direct(folder, "python", "node")],
                 "race": race(folder),
             }
             if sys.argv[2:] == ["--check"]:
-                saved = json.loads((GUIDE / "evidence/python.json").read_bytes())
+                saved = json.loads((GUIDE / "python-interop.json").read_bytes())
                 check(saved == evidence, "mixed-runtime evidence changed")
             print(json.dumps(evidence, sort_keys=True, indent=2))
