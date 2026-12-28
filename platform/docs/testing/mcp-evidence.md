@@ -1308,3 +1308,48 @@ One run each on Node 22.24.0 and 24.22.3, in that order in the table. Each case 
 | Four apps with six and eight with five | 3 | 38.22 / 33.75 | 115.28 / 102.18 | 316.81 / 308.70 | 9,392 / 9,383 |
 | Owner read list · 49 | 1 | 34.76 / 29.79 | 102.10 / 90.88 | 271.67 / 243.70 | 2,095 / 2,086 |
 | Agent read list · 48 | 1 | 33.61 / 28.70 | 95.91 / 81.32 | 236.93 / 264.26 | 2,143 / 2,134 |
+
+## Private read resolution
+
+See [D563–D575](../adr/0166-mcp-private-resolution.md), [the private exchange](../specs/mcp-gateway.md#private-read-resolution) and [configuration](../runbooks/mcp.md#rolling-out-private-read-resolution). All results here use synthetic local identities, product data and vendor services. They make no claim about service-level objectives or capacity on a deployed edge.
+
+### Correctness and size
+
+Run `pnpm --filter @admetos/sdk exec vitest run test/mcp-resolution.test.ts` and `pnpm --filter @admetos/e2e exec vitest run test/mcp-resolution.test.ts`. These cover six products and 3,000 declarations, per-product dictionaries, independent reconstructed values, Unicode, malformed and out-of-range references, duplicate names, extra or missing tokens, the exact expanded byte boundary and one byte over it. Real local handlers exercise ordinary and private discovery, key redemption, agent delivery, proof-bound OAuth grant replacement, live access changes, mixed routes, metadata retention, same-scope name reduction and one-use listing grants.
+
+A separate negative suite presents 22 malformed responses or transport failures. Each makes one attempt, no ordinary retry, no downstream listing and no policy request. This includes wrong workspace on an empty result, a previous request digest, a swapped token, changed unselected declarations, a wrong destination, oversized response, redirect and issuer outage. The gateway independently checks the selection and current product identity. Signature verification remains mandatory at the product.
+
+### Accounts work
+
+`pnpm mcp:bench:resolution:cost` counts calls to Accounts and SQLite statement preparations on the in-memory issuer. It measures URL query plus request body and response body separately. It excludes headers, TLS, key redemption and subsequent record delivery. The workload warms each method once. Each measured row used **two requests and five statements** with a separate directory, **one request and four statements** with a combined lookup. All five pairs produced identical guarded check results. A statement count is not a D1 row read count or a cost estimate.
+
+| Caller | Private products | Separate query and body | Combined query and body | Separate reply | Combined reply | Total byte change |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fixed key | 1 | 1,268 | 1,440 | 1,724 | 1,959 | +407 |
+| Fixed key | 3 | 2,125 | 1,796 | 6,011 | 5,126 | −1,214 |
+| Agent | 1 | 1,439 | 1,611 | 6,308 | 6,909 | +773 |
+| Agent | 3 | 2,288 | 1,961 | 13,759 | 13,279 | −807 |
+| Agent | 6 | 3,382 | 2,510 | 32,700 | 26,268 | −7,304 |
+
+These are fixture observations on Node 24.22.3. Sizes can vary with identifiers, grants and signatures. For comparison, the initial representation encoded the entire grant and credentials together. Its six-product reply used 40,107 bytes. The final format uses direct references to prior identical policy bodies and transmits each compact JWT once. The first occurrence of a policy body must be literal. With fixed row order, every duplicate can reference that first index. It has the fewest decimal digits of all eligible prior positions and fits in three characters, less than any valid full declaration body. This minimizes payload length within this specific table format.
+
+### Local Worker measurements
+
+Run `pnpm mcp:bench:resolution` with no other local workload. Both gateways use the same compiled code, dispatch mechanism, named Accounts entrypoint, D1 and Durable Object namespaces, policy floor and product Workers. Disable listing retention for both. Compare `on` with `private-reads`. Six isolated workspaces each use a fixed person key and a delegated agent. Each pair checks the same three schemas, delivers one guarded Drive read, or delivers a guarded group of three. The two other products are Candor and either Billing or Cards. Rotate task order, alternate which gateway goes first, discard two warm-up rounds and keep eight rounds. Each timed call uses one SDK request. Compare product content, actor-specific workspace data, names and provenance. Check each untrusted-output timestamp inside its own delivery interval. Distinct receipts and timestamps can differ across requests.
+
+One run checks 744 host operations including initial preparations and warm-up, 960 policy decisions, 960 action grants and 1,728 listing grants. Neither path combines action grants. Three measured processes retain 864 pairs, 1,728 durations in total. Replay [the observations](mcp-resolution-trials.json) with `pnpm mcp:bench:resolution:report`. To capture a separate dataset, redirect three completed commands to different logs on one runtime and run `node apps/mcp/bench/read-resolution.mjs run1.log run2.log run3.log` with that runtime. The importer requires complete runs and rejects repeated sequences, bad order, unknown fields and out-of-range measurements.
+
+The table uses nearest-rank microseconds per method, with 144 pairs per row. Positive paired savings mean the combined request finished sooner. The last column counts the workspace and process blocks with positive median paired savings out of 18. Calls within a block share state.
+
+| Caller and task | Separate p50 / p95 / p99 / max | Combined p50 / p95 / p99 / max | Faster | Median paired saving | Positive blocks |
+| --- | --- | --- | ---: | ---: | ---: |
+| Fixed key · check three | 40,197 / 63,030 / 83,617 / 101,683 | 37,065 / 55,361 / 66,384 / 72,872 | 105 | 3,239 | 15 |
+| Fixed key · single | 49,771 / 81,676 / 145,504 / 150,395 | 47,736 / 94,116 / 109,826 / 115,734 | 87 | 1,893 | 9 |
+| Fixed key · group | 85,235 / 147,930 / 171,169 / 177,069 | 85,414 / 123,567 / 185,348 / 230,384 | 82 | 2,052 | 10 |
+| Agent · check three | 32,733 / 53,334 / 72,722 / 342,530 | 29,533 / 64,819 / 122,810 / 349,936 | 98 | 2,655 | 13 |
+| Agent · single | 42,348 / 66,437 / 85,502 / 129,833 | 42,398 / 78,500 / 122,311 / 167,499 | 66 | −638 | 6 |
+| Agent · group | 77,300 / 115,983 / 132,610 / 206,520 | 77,387 / 115,933 / 158,767 / 176,681 | 77 | 520 | 10 |
+
+In these three Node 24.22.3 runs, combined resolution finished sooner in 515 of 864 pairs, 251 when it ran first and 264 when second. The strongest paired result was checking three tools, 203 of 288. Median paired savings were positive in 63 of 108 blocks. The median of differences and the difference of medians measure different things. High-percentile latencies sometimes increased, particularly for agent checks and single-agent reads. The local sample does not justify switching every deployment.
+
+An independent replay split each task and principal by process and which version ran first. In these 36 cells of 24 pairs, the combined method had the better or tied median in 27 and p95 in 19. Neither mode minimized the median, p95 or maximum in every cell. Each of 108 single-omission checks halted the comparison and identified the missing cell. This is a finite comparison of the observed samples. Production planning needs latency, service call costs, CPU, memory and tail requirements for the intended workload.

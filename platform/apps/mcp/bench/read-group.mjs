@@ -1,7 +1,7 @@
 // Paired, offline analysis. Import only the fixed numeric counter arrays
 // and cohort assignments from the local Worker fixture, never raw traffic.
 import assert from "node:assert/strict";
-import { readFileSync, lstatSync } from "node:fs";
+import { fields, load, pct, validateTrials, workerRun } from "./paired.mjs";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 
@@ -9,8 +9,6 @@ const modes = ["parallel", "group"];
 const actors = ["fixed", "agent"];
 const format = "admetos.group-load/v1";
 const protocol = "admetos.group-trials/v1";
-const fields = (obj, keys) => assert.deepEqual(Object.keys(obj).sort(), [...keys].sort());
-const pct = (arr, p) => [...arr].sort((a, b) => a - b)[Math.ceil(arr.length * p / 100) - 1];
 const sum = arr => arr.reduce((n, value) => n + value, 0);
 const full = sample => sample[1] + sample[2];
 
@@ -36,18 +34,8 @@ export function validateRun(row) {
   return row;
 }
 
-function load(path) {
-  const info = lstatSync(path);
-  assert(info.isFile() && info.size < 1024 * 1024);
-  return readFileSync(path, "utf8");
-}
-
 export function collectGroupRun(log) {
-  assert(/\bTest Files\s+2 passed\b/.test(log));
-  assert(/\bTests\s+2 passed\b/.test(log));
-  const lines = log.split(/\r?\n/).filter(line => line.startsWith("MCP_GROUP_TRIALS "));
-  assert.equal(lines.length, 1);
-  return validateRun(JSON.parse(lines[0].slice("MCP_GROUP_TRIALS ".length)));
+  return workerRun(log, "MCP_GROUP_TRIALS ", validateRun);
 }
 
 function compare(pairs) {
@@ -69,13 +57,8 @@ function compare(pairs) {
 }
 
 export function report(data) {
-  fields(data, ["format", "node", "runs"]);
-  assert.equal(data.format, protocol);
-  assert(typeof data.node === "string" && /^v(?:22|24)\.\d+\.\d+$/.test(data.node));
-  assert(Array.isArray(data.runs) && data.runs.length === 3);
-  const runs = data.runs.map(validateRun);
   const key = row => actors.flatMap(actor => row.observations[actor].flatMap(pair => modes.map(mode => pair[mode][0]))).join(",");
-  assert.equal(new Set(runs.map(key)).size, runs.length);
+  const runs = validateTrials(data, protocol, validateRun, key);
   return actors.map(actor => ({ actor, ...compare(runs.flatMap(r => r.observations[actor])),
     runs: runs.map(r => compare(r.observations[actor])) }));
 }

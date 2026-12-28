@@ -192,6 +192,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D530–D543](adr/0163-mcp-local-reads.md) | How does a signed caller reach exactly one current product account and an authorized record? | [Local adapter](specs/mcp-local.md), [worked example](../packages/conformance/templates/local-read/README.md) and [checks](testing/mcp-evidence.md#local-record-access) |
 | [D544–D550](adr/0164-mcp-read-selection.md) | How can a host reuse a complete review across smaller requests? | [SDK selection](../packages/sdk/README.md#select-reviewed-reads) and [adapter withdrawal](testing/mcp-evidence.md#adapter-withdrawal) |
 | [D551–D562](adr/0165-mcp-group-plans.md) | How can a host limit mixed-app requests and count delivery work? | [Planning](../packages/sdk/README.md#compare-group-plans) and [verification](testing/mcp-evidence.md#group-plan-verification) |
+| [D563–D575](adr/0166-mcp-private-resolution.md) | Can we check current access and obtain narrow listing grants with one private request? | [Protocol](specs/mcp-gateway.md#private-read-resolution), [rollout](runbooks/mcp.md#rolling-out-private-read-resolution) and [measurements](testing/mcp-evidence.md#private-read-resolution) |
 
 ## Limits that affect a rollout
 

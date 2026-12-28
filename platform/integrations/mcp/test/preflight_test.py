@@ -56,6 +56,13 @@ class Preflight(unittest.TestCase):
         self.assertGreaterEqual(result["reviewedTools"], 125)
         self.assertGreater(result["providerInputs"], 0)
 
+    def test_private_resolution_is_an_explicit_enterprise_choice(self):
+        path = self.root / "apps/mcp/wrangler.toml"
+        source = path.read_text()
+        for mode in ("private-reads", "off", "on"):
+            path.write_text(source.replace('MCP_BATCH_DISCOVERY = "on"', f'MCP_BATCH_DISCOVERY = "{mode}"'))
+            self.assertTrue(self.check(True)["configurationComplete"])
+
     def test_rejects_incomplete_or_replaced_metadata_reviews(self):
         source = self.policy.read_bytes()
         for change in ("missing", "digest", "duplicate", "unbound", "extra", "provider", "route"):

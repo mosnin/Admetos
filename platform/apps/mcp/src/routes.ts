@@ -11,6 +11,8 @@ type Send = (url: string, init: RequestInit) => Promise<Response>;
 type Route = { url: string; send?: Send };
 export interface ProductRoutes {
   accepts(id: string, url: string): boolean;
+  /** Configured private service URL, available only under a definition review. */
+  readService?: (id: string) => string | undefined;
   checkDefinition?: (id: string, url: string) => CheckDefinition;
   checkListing?: CheckListing;
   /** Provider-shaped catalogs must recheck link visibility on each
@@ -80,6 +82,10 @@ export function productRoutes(config: string, env: object, policy?: unknown): Pr
   }
   return {
     checkDefinition,
+    readService: release ? id => {
+      const route = routes.get(id);
+      return route?.send ? route.url : undefined;
+    } : undefined,
     checkListing: release?.checkListing,
     hasProvider: release?.hasProvider,
     // Check only services actually captured by this deployment. Public and

@@ -131,8 +131,13 @@ export async function start({ bundles, sqlite, issuer, gateway, decide, compare,
   // state. Use the first Worker's DO namespaces, just like two isolates
   // handling one operation. Each has its own client and metadata caches.
   const mcp = workers.find(w => w.name === worker("mcp"));
+  if (compare === "resolution") {
+    // Use identical Worker dispatch for both, including metadata retention.
+    mcp.bindings = { ...mcp.bindings, MCP_METADATA_CACHE: "off", MCP_BATCH_DISCOVERY: "on" };
+  }
   const replica = {
     ...mcp, name: "gateway-replica", routes: [],
+    ...(compare === "resolution" ? { bindings: { ...mcp.bindings, MCP_BATCH_DISCOVERY: "private-reads" } } : {}),
     durableObjects: pairs(Object.entries(mcp.durableObjects),
       ([key, config]) => [key, { ...config, scriptName: mcp.name }]),
   };
@@ -140,7 +145,7 @@ export async function start({ bundles, sqlite, issuer, gateway, decide, compare,
   // code, configuration and D1 database. Only the key check setting differs.
   const accounts = workers.find(w => w.name === worker("accounts"));
   const flag = compare === "public" ? "MCP_PUBLIC_RECHECK" : "MCP_KEY_RECHECK";
-  const versions = compare ? ["read", "compare"].map(mode => ({
+  const versions = compare && compare !== "resolution" ? ["read", "compare"].map(mode => ({
     ...accounts, name: "key-issuer-" + mode, routes: [],
     bindings: { ...accounts.bindings, [flag]: mode },
   })) : [];
@@ -187,6 +192,18 @@ export async function start({ bundles, sqlite, issuer, gateway, decide, compare,
           assert.equal(url.origin, "https://accounts.admetos.org");
           assert((req.method === "GET" && url.pathname === "/mcp/apps") ||
             (req.method === "POST" && url.pathname === "/oauth2/token"));
+          return service.fetch(req);
+        };
+      },
+      resolution: async mode => {
+        assert.equal(compare, "resolution");
+        assert(["separate", "combined"].includes(mode));
+        const service = await mf.getWorker(mode === "combined" ? replica.name : mcp.name);
+        return async (input, options) => {
+          const req = new Request(input, options);
+          assert.equal(new URL(req.url).origin, site("mcp"));
+          assert(!req.headers.has("origin"));
+          observer.request();
           return service.fetch(req);
         };
       },

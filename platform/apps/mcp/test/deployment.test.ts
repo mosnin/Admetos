@@ -19,7 +19,7 @@ describe("enterprise deployment", () => {
     expect(enterprise(valid)).toBe(true);
     for (const mode of ["token", "credential", "off"]) expect(enterprise({ ...valid, MCP_METADATA_CACHE: mode })).toBe(true);
     for (const mode of ["off", "supported", "compatible", "chatgpt"]) expect(enterprise({ ...valid, MCP_SEARCH_VIEW: mode })).toBe(true);
-    for (const mode of ["on", "off"]) expect(enterprise({ ...valid, MCP_BATCH_DISCOVERY: mode })).toBe(true);
+    for (const mode of ["on", "off", "private-reads"]) expect(enterprise({ ...valid, MCP_BATCH_DISCOVERY: mode })).toBe(true);
     for (const key of Object.keys(valid)) expect(() => enterprise({ ...valid, [key]: undefined })).toThrow();
     expect(enterprise({ ...valid, MCP_PROFILE: "development", METERS: undefined })).toBe(false);
     for (const patch of [

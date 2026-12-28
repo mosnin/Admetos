@@ -1,0 +1,54 @@
+import { expect } from "vitest";
+import { MCP_AUDIENCE } from "@admetos/contracts";
+import { mintAgentToken } from "@admetos/sdk/auth";
+import { ISSUER, manifest, org, register, setup } from "@admetos/accounts/test/helpers.js";
+import { installFirstPartyApp } from "@admetos/accounts/src/clients.js";
+import billing from "../../apps/billing/admetos.app.json";
+import candor from "../../apps/candor/admetos-app.json";
+import cards from "../../apps/cards/admetos.app.json";
+import drive from "../../apps/drive/admetos.app.json";
+
+/** Shared disposable workspaces and identical grants for local comparisons. */
+export async function readWorkload(bundles: string, cohorts: number, compare?: "resolution") {
+  const { fixture } = await import("../workerd/fixture.js");
+  const env = await setup();
+  const client = await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
+  const govern = await register(env, manifest({ id: "govern", firstParty: true, scopes: ["openid", "org:read", "agents:read", "agents:act"] }));
+  const products = [drive, cards, candor, billing];
+  for (const product of products) await register(env, product);
+  const workspaces: Awaited<ReturnType<typeof org>>[] = [];
+  for (let i = 0; i < cohorts; i++) {
+    const workspace = await org(env, "pair-" + i);
+    for (const appId of ["govern", ...products.map(p => p.id)]) {
+      await installFirstPartyApp(env.auth, env.config, { org: workspace.slug, appId }, { headers: env.operator });
+    }
+    workspaces.push(workspace);
+  }
+  const stack = await fixture(bundles, env, client, compare);
+  async function actors(i: number) {
+    const db = await stack.db("drive");
+    const w = workspaces[i]!;
+    const marker = "Group fixture " + i;
+    await db.prepare(`insert into folder (id,org_id,space_kind,space_ref,name,created_by_type,created_by,created_at)
+      values (?,?,'workspace','',?,'user',?,?)`)
+      .bind("fld_groupfixture_" + i, w.id, marker, w.owner.id, Date.now()).run();
+    const fixed = await stack.fixedRead(w.owner.browser, w.slug, [
+      "admetos.read-list/v1 person", "billing_wallet_summary billing:summary", "candor_evidence_list drive:app",
+      "drive_list_files drive:read", "",
+    ].join("\n"));
+    const mint = (index: number) => mintAgentToken({
+      issuer: ISSUER, clientId: govern.clientId, clientSecret: govern.clientSecret!, org: w.slug,
+      agent: { id: "agt_group_mcp12345_" + index, name: "Local agent" }, resource: MCP_AUDIENCE,
+      fetch: (address, init) => stack.send("accounts", String(address), init),
+    });
+    // The issuer binds a machine id to one workspace. A mistaken
+    // second enrollment must never become a cross-tenant workload.
+    if (i) await expect(mint(0)).rejects.toMatchObject({ code: "invalid_grant" });
+    const agent = (await mint(i)).access_token;
+    return { marker, fixed, agent, slug: w.slug };
+  }
+  return { stack, actors, async close() {
+    try { await stack.dispose(); }
+    finally { env.sqlite.close(); }
+  } };
+}

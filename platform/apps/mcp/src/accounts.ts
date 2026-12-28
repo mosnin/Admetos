@@ -7,6 +7,7 @@ import {
   currentMcpProduct, mcpExchangeTools, mcpIssuedPermit, mcpListSelectionSize, type McpExchangePermit, type PolicyEffect,
 } from "@admetos/contracts";
 import { appAudience, exchangeToken, TokenRequestError } from "@admetos/sdk/auth";
+import { privateReadResolution } from "./read-resolution.js";
 import { ONLY_READS } from "./catalog.js";
 import type { CheckListing } from "./definitions.js";
 import { parseJson, readJson, record } from "@admetos/sdk/mcp-wire";
@@ -20,10 +21,14 @@ import type { Accounts, CatalogApp, CatalogWorkspace, ProductToken } from "./gat
  * with the gateway's own client credentials, of each exchange.
  */
 export function httpAccounts(opts: {
+  readService?: (id: string) => string | undefined;
   privateSubjects?: boolean; batchDiscovery?: boolean; requireAccessVersion?: boolean; checkListing?: CheckListing;
   issuer: string; clientId: string; clientSecret: string; fetch?: typeof fetch;
 }): Accounts {
   if (opts.privateSubjects && !opts.fetch) throw new Error("Delegated subjects require the private issuer binding");
+  if (opts.readService && (!opts.privateSubjects || !opts.requireAccessVersion || !opts.checkListing || opts.batchDiscovery === false)) {
+    throw new Error("Private read resolution needs reviewed listings and the delegated issuer");
+  }
   const doFetch = opts.fetch ?? fetch;
   const scheme = opts.privateSubjects ? "Admetos-Subject" : "Bearer";
   const enc = (v: string) => encodeURIComponent(v).replace(/%20/g, "+");
@@ -83,7 +88,7 @@ export function httpAccounts(opts: {
     if (permit.purpose !== "list" && claims.admetos_mcp_selection !== undefined) throw invalidBinding();
     if (!product) {
       if (opts.requireAccessVersion || "onlyReads" in permit) throw invalidBinding();
-      return;
+      return claims.exp;
     }
     const tools = mcpExchangeTools(product, permit);
     if (!tools) throw invalidBinding();
@@ -103,6 +108,7 @@ export function httpAccounts(opts: {
         }
       } catch { throw invalidBinding(); }
     }
+    return claims.exp;
   }
 
   async function exchangeDiscovery(callerToken: string, apps: CatalogApp[], signal: AbortSignal) {
@@ -149,6 +155,9 @@ export function httpAccounts(opts: {
   }
 
   return {
+    ...(opts.readService ? { resolveReads: privateReadResolution({
+      issuer: opts.issuer, send: doFetch, basic, service: opts.readService, verify: verifyBinding,
+    }) } : {}),
     ...(opts.requireAccessVersion && opts.batchDiscovery !== false ? { exchangeDiscovery } : {}),
     async accessKeyToken(key, signal) {
       // A person's MCP access key (ADR 0059), traded on every request so every use is checked and audited.

@@ -1,5 +1,6 @@
 import { SigningKeyChanged, signingKeyHint, type SigningKeyCheck } from "./mcp-public-key.js";
 import { delegatedSubject } from "./mcp-gateway-binding.js";
+import { encodeMcpReadResolution, parseJson } from "@admetos/sdk/mcp-wire";
 import { APIError } from "better-auth/api";
 import { generateRandomString } from "better-auth/crypto";
 import { resolveSigningKey, signJWT, type JwtOptions } from "better-auth/plugins";
@@ -27,6 +28,15 @@ import {
   MCP_DISCOVERY_TYPE,
   McpDiscoveryRequest,
   McpDiscoveryEnvelope,
+  MCP_ACCESS_VERSION,
+  MCP_READ_RESOLUTION_TYPE,
+  MCP_READ_RESOLUTION_RESOURCE,
+  MCP_READ_RESOLUTION_REQUEST_BYTES,
+  McpReadResolutionRequest,
+  currentMcpProduct,
+  resolvedReadNames,
+  canonicalJson,
+  mcpDigest,
   MCP_GATEWAY_APP,
   McpExchangePermit,
   mcpExchangeTools,
@@ -281,12 +291,11 @@ async function issueListSelection(entry: CatalogEntry, selected: CatalogEntry["t
  * An older gateway can only use an unrestricted, legacy registration. */
 async function bindExchange(entry: CatalogEntry, body: Record<string, unknown>) {
   const asked = "scope" in body ? parseScopes(typeof body.scope === "string" ? body.scope : "") : entry.scopes;
-  let scopes = entry.scopes.filter(s => (asked as string[]).includes(s));
-  const invalid = () => new Refused("invalid_scope", "no valid scopes for the requested operation");
-  if (!scopes.length) throw invalid();
+  const scopes = entry.scopes.filter(s => (asked as string[]).includes(s));
+  if (!scopes.length) throw invalidExchangeScope();
   if (!("admetos_mcp" in body)) {
     if (entry.restricted || entry.tools.some(t => t.access)) throw new Refused("invalid_request", "the gateway must bind this exchange");
-    return { scopes, permit: undefined };
+    return { scopes, permit: undefined, selection: undefined };
   }
   let request: McpExchangePermit;
   try {
@@ -296,12 +305,23 @@ async function bindExchange(entry: CatalogEntry, body: Record<string, unknown>) 
   } catch {
     throw new Refused("invalid_request", "invalid MCP binding");
   }
-  const permit = mcpIssuedPermit(request);
-  const tool = permit.purpose === "list" ? undefined : permit.tool;
+  const tool = request.purpose === "list" ? undefined : request.tool;
   const expected = "onlyReads" in request ? await mcpListRequest(entry, request.onlyReads) : await mcpAuthority(entry, tool);
-  if (permit.authority !== expected.authority || permit.destination !== expected.destination) {
+  if (request.authority !== expected.authority || request.destination !== expected.destination) {
     throw new Refused("invalid_target", "MCP authority changed, rediscover the tool");
   }
+  return narrowExchange(entry, request, scopes);
+}
+
+const invalidExchangeScope = () => new Refused("invalid_scope", "no valid scopes for the requested operation");
+
+/** Only after checking an incoming binding or constructing it ourselves
+ * from this same subject and snapshot. Both must pass the same scope,
+ * effect and registered tool selection checks. */
+async function narrowExchange(entry: CatalogEntry, request: McpExchangePermit, scopes: CatalogEntry["scopes"]) {
+  if (!scopes.length) throw invalidExchangeScope();
+  const permit = mcpIssuedPermit(request);
+  const tool = permit.purpose === "list" ? undefined : permit.tool;
   const eligible = mcpExchangeTools(entry, request);
   if (!eligible || (tool !== undefined && !eligible.length)) throw new Refused("invalid_target", "this tool is not approved");
   if (permit.purpose === "status" && (entry.protocolVersion !== MCP_STATELESS_VERSION || !eligible[0]?.access)) {
@@ -313,7 +333,7 @@ async function bindExchange(entry: CatalogEntry, body: Record<string, unknown>) 
   if (eligible.length && eligible.every(t => t.access)) {
     const needed = new Set<string>(eligible.flatMap(t => t.access!.scopes));
     scopes = scopes.filter(s => needed.has(s));
-    if (scopes.length !== needed.size) throw invalid();
+    if (scopes.length !== needed.size) throw invalidExchangeScope();
   }
   const selection = permit.purpose === "list" && entry.protocolVersion === MCP_STATELESS_VERSION &&
     eligible.length && eligible.every(t => t.access) ? await issueListSelection(entry, eligible) : undefined;
@@ -364,6 +384,25 @@ export function tokenExchangeGrant(
       throw grantError("invalid_request", "send subject_token with subject_token_type access_token");
     }
     if ("actor_token" in body) throw grantError("invalid_request", "actor tokens are not accepted");
+    if (str("requested_token_type") === MCP_READ_RESOLUTION_TYPE) {
+      // Only the named gateway binding, with client authentication above.
+      // An HTTP header alone cannot establish delegatedSubject().
+      if (!delegatedSubject()) throw grantError("unauthorized_client", "read resolution needs the private gateway");
+      if (body.resource !== MCP_READ_RESOLUTION_RESOURCE || "scope" in body || "audience" in body) {
+        throw grantError("invalid_target", "read resolution requires its own target and no scope overrides");
+      }
+      let selection: McpReadResolutionRequest;
+      try {
+        const raw = body.admetos_mcp;
+        if (typeof raw !== "string" || raw.length > MCP_READ_RESOLUTION_REQUEST_BYTES ||
+            new TextEncoder().encode(raw).length > MCP_READ_RESOLUTION_REQUEST_BYTES) throw new Error();
+        selection = McpReadResolutionRequest.parse(parseJson(raw));
+        if (raw !== canonicalJson(selection)) throw new Error(); // reject ambiguous encodings and duplicate fields
+      } catch {
+        throw grantError("invalid_request", "invalid MCP read selection");
+      }
+      return discoverySet(ctx, jwtOptions, present, subjectToken, selection, audit);
+    }
     if (str("requested_token_type") === MCP_DISCOVERY_TYPE) {
       // Only the confidential gateway authenticated above reaches here.
       if (body.resource !== MCP_DISCOVERY_RESOURCE || "scope" in body || "audience" in body) {
@@ -476,9 +515,11 @@ async function appToken(ctx: GrantContext, jwtOptions: JwtOptions, issue: Issue,
  * gets no entry. An infrastructure error aborts the entire response. */
 async function discoverySet(
   ctx: GrantContext, jwtOptions: JwtOptions, present: Presented,
-  token: string, batch: McpDiscoveryRequest, audit: AuditLog,
+  token: string, input: McpDiscoveryRequest | McpReadResolutionRequest, audit: AuditLog,
 ) {
   const issuer = jwtOptions.jwt?.issuer ?? "";
+  const selection = Array.isArray(input) ? undefined : input;
+  const batch = Array.isArray(input) ? input : input.targets;
   let claims: JWTPayload | undefined;
   let subject: Subject;
   let access: McpAccess;
@@ -489,6 +530,9 @@ async function discoverySet(
     if (proof.error) throw proof.error;
     const resolved = proof.value;
     ({ subject, access } = resolved);
+    if (selection && (subject.org.id !== selection.org.id || subject.org.slug !== selection.org.slug)) {
+      throw new Refused("invalid_grant", "the subject workspace differs");
+    }
     products = resolved.products ?? [];
   } catch (err) {
     if (!(err instanceof Refused)) throw err;
@@ -500,23 +544,31 @@ async function discoverySet(
   const exp = Math.min(subject.exp, access.expiresAt ?? Infinity, iat + EXCHANGED_TOKEN_TTL_SECONDS);
   if (exp <= iat) throw grantError("invalid_grant", "the subject token has expired");
   const issue = { subject, org: subject.org, issuer, iat, exp };
-  const decisions = await Promise.all(batch.map(async ({ app, permit }) => {
+  const decisions = await Promise.all(batch.map(async target => {
+    const { app } = target;
     try {
       const entry = products.find(e => e.id === app);
       if (!entry?.tools.length) throw new Refused("invalid_target", "app is unavailable");
-      const reach = await bindExchange(entry, { admetos_mcp: JSON.stringify(permit) });
-      return { app, reach };
+      if ("reads" in target) {
+        const names = resolvedReadNames(entry.tools, target.reads);
+        if (!currentMcpProduct(entry) || !names.length) throw new Refused("invalid_target", "read is unavailable");
+        const permit = await mcpListRequest(entry, names);
+        if (permit.destination !== target.destination) throw new Refused("invalid_target", "destination differs");
+        return { app, reach: await narrowExchange(entry, permit, entry.scopes), entry };
+      }
+      const reach = await bindExchange(entry, { admetos_mcp: JSON.stringify(target.permit) });
+      return { app, reach, entry };
     } catch (err) {
       if (!(err instanceof Refused)) throw err;
       return { app, reason: err.code };
     }
   }));
-  const allowed = decisions.flatMap(({ app, reach }) => reach ? [{ app, reach }] : []);
+  const allowed = decisions.flatMap(({ app, reach, entry }) => reach && entry ? [{ app, reach, entry }] : []);
   const records = (failed: boolean) => decisions.map(({ app, reach, reason }) =>
     reach && !failed
       ? exchangeEntry(verified, app, "success", { scopes: reach.scopes.join(" "), purpose: "list" })
       : exchangeEntry(verified, app, "failure", { reason: reason ?? "issuance_failed", purpose: "list" }));
-  let envelope: ReturnType<typeof McpDiscoveryEnvelope.parse>;
+  let wire: string;
   try {
     // One signing operation per permitted target. Better Auth resolves
     // its current key once for this request. No key or credential is
@@ -526,7 +578,15 @@ async function discoverySet(
       app, scope: reach.scopes.join(" "),
       access_token: await appToken(ctx, jwtOptions, issue, app, reach, resolved ?? undefined),
     })));
-    envelope = McpDiscoveryEnvelope.parse({ v: 1, entries });
+    if (selection) {
+      wire = encodeMcpReadResolution({
+        v: 1, accessVersion: MCP_ACCESS_VERSION, request: await mcpDigest(selection),
+        org: { id: subject.org.id, slug: subject.org.slug },
+        entries: entries.map(({ scope, access_token }, i) => ({ product: allowed[i]!.entry, scope, access_token })),
+      });
+    } else {
+      wire = base64url.encode(JSON.stringify(McpDiscoveryEnvelope.parse({ v: 1, entries })));
+    }
     if (Date.now() >= exp * 1000) throw grantError("invalid_grant", "the subject token has expired");
   } catch (err) {
     await audit.recordBatch(records(true));
@@ -539,8 +599,8 @@ async function discoverySet(
   // The provider's current type models only Bearer and DPoP. This value
   // never enters the ordinary token path. Only the gateway consumes it.
   return {
-    access_token: base64url.encode(JSON.stringify(envelope)), token_type: "N_A",
-    issued_token_type: MCP_DISCOVERY_TYPE, expires_in: exp - iat, expires_at: exp,
+    access_token: wire, token_type: "N_A",
+    issued_token_type: selection ? MCP_READ_RESOLUTION_TYPE : MCP_DISCOVERY_TYPE, expires_in: exp - iat, expires_at: exp,
     scope: "", refresh_token: undefined, id_token: undefined,
   } as unknown as Awaited<ReturnType<OAuthExtensionGrantHandler>>;
 }

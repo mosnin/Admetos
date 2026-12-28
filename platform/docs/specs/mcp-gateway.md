@@ -259,6 +259,36 @@ On the enterprise path, [exact read checks](#check-exact-product-reads), individ
 
 A selected list is never cached as a full list. A complete static list in the same live partition can satisfy a later subset after filtering. If any tool in the operator review has provider-owned input, exact reads bypass retained gateway listings for the entire app. Concurrent identical checks can share the same in-flight request. Connections rechecks account and principal visibility and can reuse toolkit schema descriptions for up to 120 seconds. A later invocation still requires its own authority and product checks. Ordinary broad discovery retains its existing TTL. See [ADR 0155](../adr/0155-mcp-selected-discovery.md).
 
+### Private read resolution
+
+This optional optimization combines one selected directory check and its listing exchange. It leaves every host tool, requested scope, access control and product API unchanged. See [D563–D575](../adr/0166-mcp-private-resolution.md) and [activation](../runbooks/mcp.md#rolling-out-private-read-resolution).
+
+An enterprise gateway in `private-reads` mode can use it in two situations.
+
+* `admetos_search` specifies one to six exact `reads` and listing retention is disabled.
+* `admetos_read` supplies `ifReadMatches` or `admetos_read_group` requires a fresh confirmation, regardless of retention.
+
+All selected products must have active, reviewed private service routes. Check that condition before contacting Accounts. Otherwise use ordinary selected discovery for the whole request. Keep retained metadata lookups, free-text search, descriptions, ordinary listings and unguarded calls on their existing paths. Redeem an access key on every host request. Check public DPoP proofs and replay state at the gateway. Only a confidential first-party gateway client on the named `McpIssuer` binding can exchange a delegated subject.
+
+**Request.** Send a form to `POST /oauth2/token` on that binding. Use the same authenticated client, RFC 8693 grant and gateway subject as a list exchange. Set `resource` to `urn:admetos:mcp:read-resolution` and `requested_token_type` to `urn:admetos:params:oauth:token-type:mcp-read-resolution`. Omit `scope`, `actor_token` and `audience`. Send [`McpReadResolutionRequest`](../../packages/contracts/src/mcp-resolution.ts) as `admetos_mcp`. Require byte equality to `canonicalJson` after parsing and at most 4,096 bytes of decoded UTF-8.
+
+| Field | Meaning |
+| --- | --- |
+| `v`, `accessVersion` | Both 1. Reject unknown versions or extra keys. |
+| `nonce` | New random UUID v4 for every exchange. |
+| `org` | Exact `id` and `slug` from the verified gateway subject. Neither selects a different organization. |
+| `targets` | Distinct rows, strictly increasing by app. At most six local names in total. Each row has `app`, `destination` as `mcpDigest` of the canonical reviewed URL and `reads` as distinct ascending local names. Never send read arguments, guards or content. |
+
+**Issuer.** Use the same current-authority snapshot as grouped discovery. Match the subject workspace. For each current product intersect the exact names with the effective read declarations. Compare the destination, determine the minimal listing scopes and issue the existing per-product list credential. Its authority covers both the complete effective grant and selected names. Its signed selection covers the full registered namespace. Exclude a missing, ineligible or moved product. Record the outcome for every target. A signing, framing or audit failure aborts delivery. The expiry cannot exceed the subject, permission deadline or 300 seconds. Recheck expiry after audit.
+
+**Response.** Use `token_type=N_A`, the requested `issued_token_type`, empty scope and `expires_in`. Only the private gateway consumes `access_token`. This field is a transport container. Never present it to a resource server. On the trusted service channel verify `request=mcpDigest(parsedRequest)` and `org` even for an empty result. Require strictly increasing products from the requested set. Check the exact URL and independently recompute the selected names, binding, scopes and bits. Check expiry, subject, client, issuer, audience and workspace claims. Products verify the JWT signature. A bad entry blocks all releases. No retry or alternate discovery after sending this exchange.
+
+**Wire format.** [The codec](../../packages/sdk/src/mcp-resolution-wire.ts) emits an unpadded base64url UTF-8 header followed by zero to six compact JWTs, separated by ASCII `~`. The JWT at position `i` belongs to entry `i`. Each has at most 16,384 characters. The header has the fields of `McpReadResolutionEnvelope` with each `access_token` moved out and each product's `tools` encoded in place. A tool is a pair `[name, declarationWithoutName]` or `[name, index]`. An index points directly to an earlier full declaration in that product. Equality compares the complete serialized declaration excluding only its name. No recursive expansion, shared credential data or persistent dictionary.
+
+The logical limit `B` is the 3 MiB directory budget plus 192 KiB. The transport field is bounded by `4 × ceil(B / 3)` characters. The receiver debits the header bytes and each inserted `,"access_token":""` plus the token length. Turning `[N,D]` into the object with `name` and all fields of the nonempty object `D` adds five bytes. For a reference `i` also debit `utf8(D) − digits(i)`. Reject overflow before validating the expanded subtrees. Parsing is linear in encoded plus expanded bytes for bounded nesting, with at most 500 tool rows per product. The schema validator constructs independent objects for repeated declarations.
+
+Keep tokens in a request-local, single-release map. Never put them on application entries, in caches, receipts, traces or policy requests. Check current declarations against live product listings. Before dispatch recheck each user's guard and argument names, obtain an independent policy decision and receipt, then request a new action token for exactly that call. Losing access after discovery can still prevent delivery. Clients must handle incomplete or refused reads.
+
 ### Optional grouped discovery
 
 This private exchange travels only over the authenticated gateway-to-Accounts channel. It uses the same grant, subject token and confidential client as above. Only these fields change.

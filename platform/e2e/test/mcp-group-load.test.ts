@@ -1,14 +1,8 @@
 import { expect, it } from "vitest";
-import { MCP_AUDIENCE, MCP_ORIGIN, UNTRUSTED_OUTPUT_META } from "@admetos/contracts";
+import { MCP_ORIGIN, UNTRUSTED_OUTPUT_META } from "@admetos/contracts";
 import { createGatewayClient } from "@admetos/sdk/mcp-client";
-import { mintAgentToken } from "@admetos/sdk/auth";
 import { record } from "@admetos/sdk/mcp-wire";
-import { ISSUER, manifest, org, register, setup } from "@admetos/accounts/test/helpers.js";
-import { installFirstPartyApp } from "@admetos/accounts/src/clients.js";
-import billing from "../../apps/billing/admetos.app.json";
-import candor from "../../apps/candor/admetos-app.json";
-import cards from "../../apps/cards/admetos.app.json";
-import drive from "../../apps/drive/admetos.app.json";
+import { readWorkload } from "./mcp-read-workload.js";
 
 // The local Wrangler harness alone supplies this directory. No external
 // host, credential, workload, product arguments or fixture data are inputs.
@@ -24,49 +18,19 @@ type Pair = { cohort: number; order: Mode; parallel: Trial; group: Trial };
 const labels = (value: unknown) => record(value) ? { app: value.app, tool: value.tool } : null;
 
 it.skipIf(!bundles)("compares paired guarded groups against concurrent guarded reads on local Workers", async () => {
-  const { fixture } = await import("../workerd/fixture.js");
-  const env = await setup();
-  const client = await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
-  const govern = await register(env, manifest({ id: "govern", firstParty: true, scopes: ["openid", "org:read", "agents:read", "agents:act"] }));
-  const products = [drive, cards, candor, billing];
-  for (const product of products) await register(env, product);
-  const workspaces = [];
-  for (let i = 0; i < cohorts; i++) {
-    const workspace = await org(env, "pair-" + i);
-    for (const appId of ["govern", ...products.map(p => p.id)]) {
-      await installFirstPartyApp(env.auth, env.config, { org: workspace.slug, appId }, { headers: env.operator });
-    }
-    workspaces.push(workspace);
-  }
-  const stack = await fixture(bundles!, env, client);
+  const { stack, actors, close } = await readWorkload(bundles!, cohorts);
   const observations: Record<Actor, Pair[]> = { fixed: [], agent: [] };
   try {
     const db = await stack.db("drive");
-    for (const [i, w] of workspaces.entries()) {
-      const marker = "Group fixture " + i;
-      await db.prepare(`insert into folder (id,org_id,space_kind,space_ref,name,created_by_type,created_by,created_at)
-        values (?,?,'workspace','',?,'user',?,?)`)
-        .bind("fld_groupfixture_" + i, w.id, marker, w.owner.id, Date.now()).run();
-      const fixed = await stack.fixedRead(w.owner.browser, w.slug, [
-        "admetos.read-list/v1 person", "billing_wallet_summary billing:summary", "candor_evidence_list drive:app",
-        "drive_list_files drive:read", "",
-      ].join("\n"));
-      const mint = (index: number) => mintAgentToken({
-        issuer: ISSUER, clientId: govern.clientId, clientSecret: govern.clientSecret!, org: w.slug,
-        agent: { id: "agt_group_mcp12345_" + index, name: "Local agent" }, resource: MCP_AUDIENCE,
-        fetch: (address, init) => stack.send("accounts", String(address), init),
-      });
-      // The issuer binds a machine id to one workspace. A mistaken
-      // second enrollment must never become a cross-tenant workload.
-      if (i) await expect(mint(0)).rejects.toMatchObject({ code: "invalid_grant" });
-      const agent = (await mint(i)).access_token;
+    for (let i = 0; i < cohorts; i++) {
+      const { marker, fixed, agent, slug } = await actors(i);
       for (const kind of i % 2 ? [...kinds].reverse() : kinds) {
         const token = kind === "agent" ? agent : fixed;
         const names = ["drive_list_files", "candor_evidence_list", kind === "agent" ? "cards_list_cards" : "billing_wallet_summary"];
         const reads = names.map(name => ({ name }));
         let requests = 0, sent = 0, received = 0;
         const api = createGatewayClient({
-          url: MCP_ORIGIN + "/" + w.slug, client: { name: "group-load", version: "1" },
+          url: MCP_ORIGIN + "/" + slug, client: { name: "group-load", version: "1" },
           fetch: async (address, init) => {
             if (typeof init?.body !== "string") throw Error("Expected a JSON request");
             sent += encoder.encode(init.body).length;
@@ -132,7 +96,6 @@ it.skipIf(!bundles)("compares paired guarded groups against concurrent guarded r
     expect(rows.results).toEqual([{ p: "call", n: runs * 6 }, { p: "list", n: runs * 6 + cohorts * kinds.length * 3 }]);
     console.log("MCP_GROUP_TRIALS " + JSON.stringify({ format: "admetos.group-load/v1", cohorts, warmup, samples, observations }));
   } finally {
-    await stack.dispose();
-    env.sqlite.close();
+    await close();
   }
 }, 300_000);

@@ -68,7 +68,7 @@ export function enterprise(env: Deployment) {
   if (env.MCP_SEARCH_VIEW !== undefined && !VIEW_MODES.some(mode => mode === env.MCP_SEARCH_VIEW)) throw new Error("Invalid MCP_SEARCH_VIEW");
   if (env.MCP_PROFILE === "development") return false;
   if (env.MCP_PROFILE !== undefined && env.MCP_PROFILE !== "enterprise") throw new Error("Unknown MCP_PROFILE");
-  if (env.MCP_BATCH_DISCOVERY !== undefined && !["on", "off"].includes(env.MCP_BATCH_DISCOVERY)) throw new Error("Invalid MCP_BATCH_DISCOVERY");
+  if (env.MCP_BATCH_DISCOVERY !== undefined && !["on", "off", "private-reads"].includes(env.MCP_BATCH_DISCOVERY)) throw new Error("Invalid MCP_BATCH_DISCOVERY");
   if (env.MCP_METADATA_CACHE !== undefined && !["token", "credential", "off"].includes(env.MCP_METADATA_CACHE)) throw new Error("Invalid MCP_METADATA_CACHE");
   browserOrigins(env.MCP_BROWSER_ORIGINS);
   if (env.POLICY_SECRET !== undefined) throw new Error("Development policy credentials are disabled");

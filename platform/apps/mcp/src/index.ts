@@ -50,7 +50,7 @@ export interface Env extends TracingEnv {
   MCP_EVENTS?: Fetcher;
   [key: `MCP_PRODUCT_${string}`]: Fetcher | undefined;
   MCP_PROFILE?: "enterprise" | "development";
-  MCP_BATCH_DISCOVERY?: "on" | "off";
+  MCP_BATCH_DISCOVERY?: "on" | "off" | "private-reads";
   MCP_METADATA_CACHE?: "credential" | "token" | "off";
   ISSUER: string;
   /** Public origin; defaults to https://mcp.admetos.org. */
@@ -158,6 +158,7 @@ const runtimeFor = deploymentCache((env: Env) => {
       proofs: env.MCP_ACCOUNTS && env.MCP_PROOFS ? durableProofs(env.MCP_PROOFS) : undefined,
       accounts: httpAccounts({
         privateSubjects: !!env.MCP_ACCOUNTS, requireAccessVersion: strict, batchDiscovery: env.MCP_BATCH_DISCOVERY !== "off",
+        readService: strict && env.MCP_BATCH_DISCOVERY === "private-reads" ? routes?.readService : undefined,
         checkListing: routes?.checkListing, issuer: env.ISSUER, clientId: env.MCP_CLIENT_ID, clientSecret: env.MCP_CLIENT_SECRET, fetch: issuerFetch,
       }),
       ...(env.EVENTS_URL ? { graph: httpGraph({ eventsUrl: env.EVENTS_URL, fetch: busFetch }) } : {}),

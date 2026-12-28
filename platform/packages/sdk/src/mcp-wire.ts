@@ -1,3 +1,5 @@
+import { openResolution } from "./mcp-resolution-wire.js";
+export { encodeMcpReadResolution, MAX_RESOLUTION_WIRE } from "./mcp-resolution-wire.js";
 import { productAdapter } from "./mcp-context.js";
 export { productAdapter };
 import { MCP_COMMAND_STATUS, MCP_PROTOCOL_VERSIONS, MCP_STATELESS_VERSION } from "@admetos/contracts";
@@ -112,6 +114,10 @@ export function parseJson(text: string): unknown {
   }
   check(value, 0);
   return value;
+}
+
+export function decodeMcpReadResolution(value: string) {
+  return openResolution(value, parseJson);
 }
 
 export async function readJson(message: Pick<Request, "headers" | "body">, limit = MAX_RESPONSE_BYTES, signal?: AbortSignal, onBytes?: (bytes: number) => void): Promise<unknown> {

@@ -33,7 +33,7 @@ LINKS = {
 CHOICES = {
     "searchView": ["supported", "compatible", "off", "chatgpt"],
     "metadataCache": ["credential", "token", "off"],
-    "batchDiscovery": ["on", "off"],
+    "batchDiscovery": ["on", "off", "private-reads"],
     "keyRecheck": ["compare", "read"],
     "publicRecheck": ["compare", "read"],
 }

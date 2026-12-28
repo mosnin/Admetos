@@ -174,7 +174,8 @@ class TestTargets(unittest.TestCase):
     def test_every_resource_is_named_in_the_new_namespace(self):
         stage = local_stage()
         stage["origins"]["mcp"] = stage["origins"]["accounts"] + "/mcp/workspaces"
-        stage["gateway"].update({"metadataCache": "off", "publicRecheck": "read", "keyRecheck": "read"})
+        stage["gateway"].update({"metadataCache": "off", "batchDiscovery": "private-reads",
+                                 "publicRecheck": "read", "keyRecheck": "read"})
         stage["suspended"] = ["drive"]
         stage["gateway"]["browserOrigins"] = ["https://assistant.stage.admetos.org"]
         evidence, files, checked = review.candidate(inputs.pretty(stage))
@@ -209,6 +210,7 @@ class TestTargets(unittest.TestCase):
                 self.assertEqual(cfg["vars"]["MCP_ORIGIN"], stage["origins"]["mcp"])
             if app == "mcp":
                 self.assertEqual(cfg["vars"]["MCP_METADATA_CACHE"], "off")
+                self.assertEqual(cfg["vars"]["MCP_BATCH_DISCOVERY"], "private-reads")
                 self.assertNotIn("MCP_PRODUCT_DRIVE", workers.bindings(cfg))
                 self.assertNotIn("MCP_CLIENT_SECRET", cfg["vars"])
 

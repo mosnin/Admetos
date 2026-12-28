@@ -181,11 +181,15 @@ export interface CatalogApp {
 /** Accounts, as the gateway uses it. Every call presents the caller's token to its issuer only. */
 export type ProductToken = { access_token: string; scope: string; expires_in?: number };
 type DiscoveryIssuer = (app: CatalogApp) => Promise<ProductToken>;
+type DirectoryPage = { apps: CatalogApp[]; next?: string; listing?: DiscoveryIssuer };
 
 /** From the verified gateway principal. Only the bearer selects an Accounts workspace. */
 export type CatalogWorkspace = Pick<OrgClaim, "id" | "slug">;
 
 export interface Accounts {
+  /** Undefined only for an unsupported route before any I/O. */
+  resolveReads?(callerToken: string, signal: AbortSignal, workspace: CatalogWorkspace,
+    targets: ReadonlyMap<string, ReadonlySet<string>>): Promise<{ apps: CatalogApp[]; listing: DiscoveryIssuer } | undefined>;
   exchangeDiscovery?(callerToken: string, apps: CatalogApp[], signal: AbortSignal): Promise<Map<string, ProductToken>>;
   catalog(callerToken: string, signal: AbortSignal, only: string | undefined, workspace: CatalogWorkspace): Promise<CatalogApp[]>;
   catalogSet?(callerToken: string, signal: AbortSignal, ids: readonly string[], workspace: CatalogWorkspace): Promise<CatalogApp[]>;
@@ -635,15 +639,17 @@ export function createGateway(deps: GatewayDeps) {
 
   type ReadTargets = ReturnType<typeof mcpReadTargets>;
   async function directory(caller: Caller, token: string, only?: string | ReadTargets, after?: string,
-    view?: "browse" | PolicyEffect, run?: ReturnType<typeof discoveryRun>): Promise<{ apps: CatalogApp[]; next?: string }> {
+    view?: "browse" | PolicyEffect, run?: ReturnType<typeof discoveryRun>, resolve = false): Promise<DirectoryPage> {
     if (typeof only === "string" && !Slug.safeParse(only).success) return { apps: [] };
-    const read = async (signal: AbortSignal) => {
+    const read = async (signal: AbortSignal): Promise<DirectoryPage> => {
       if (typeof only === "object") {
         if (!deps.accounts.catalogSet) throw new Error("Unsupported directory selection");
         const ids = [...only.keys()].sort();
-        const apps = await deps.accounts.catalogSet(token, signal, ids, caller.org);
+        const combined = resolve && deps.enterprise && view === "read" && deps.routes?.readService
+          ? await deps.accounts.resolveReads?.(token, signal, caller.org, only) : undefined;
+        const apps = combined ? combined.apps : await deps.accounts.catalogSet(token, signal, ids, caller.org);
         if (apps.length > ids.length || apps.some(app => !only.has(app.id))) throw new Error("Unexpected directory selection");
-        return { apps, next: undefined };
+        return { apps, next: undefined, listing: combined?.listing };
       }
       if (only === undefined && deps.accounts.catalogPage) {
         const filter = deps.enterprise && deps.routes && view !== "browse" ? view : undefined;
@@ -662,7 +668,7 @@ export function createGateway(deps: GatewayDeps) {
       const signal = run && remaining <= t.accounts ? run.deadline : AbortSignal.timeout(t.accounts);
       const verified = view !== "browse" && perCredential ? redeemedKeys.get(caller) : undefined;
       const identity = verified && credentialMetadata(verified);
-      const [{ apps: entries, next }, digest] = await Promise.all([
+      const [{ apps: entries, next, listing }, digest] = await Promise.all([
         withDeadline(read(signal), signal),
         view === "browse" ? "" : identity ?? (reuse ? tokenDigest(token) : crypto.randomUUID()),
       ]);
@@ -728,7 +734,7 @@ export function createGateway(deps: GatewayDeps) {
         apps.push({ ...app, ...(restricted ? { restricted: true as const } : {}),
           ...(selection ? { [ONLY_READS]: selection } : {}), [CACHE_KEY]: key });
       }
-      return { apps, next };
+      return { apps, next, listing };
     } catch (err) { catalogFailure(err); }
   }
 
@@ -843,7 +849,9 @@ export function createGateway(deps: GatewayDeps) {
     view?: ReturnType<typeof nativePage> | PolicyEffect, run?: ReturnType<typeof discoveryRun>, confirm = false) {
     const page = typeof view === "object" ? view : undefined;
     const effect = typeof view === "string" ? view : undefined;
-    const directoryPage = await directory(caller, token, only, after, effect, run);
+    // Only pre-issue listing credentials when a fresh check is required.
+    // A warm metadata lookup should never cause speculative signing.
+    const directoryPage = await directory(caller, token, only, after, effect, run, confirm || listCacheMs === 0);
     const anchor = page?.anchor;
     const apps = anchor ? directoryPage.apps.filter(a => a.id >= anchor) : directoryPage.apps;
     let next = directoryPage.next;
@@ -873,7 +881,8 @@ export function createGateway(deps: GatewayDeps) {
       // Reserve time for later products if the first group is slow.
       const slice = Math.min(left, Math.max(500, Math.floor(left / waves)));
       const signal = waves === 1 ? deadline : AbortSignal.timeout(slice);
-      const wave = deps.enterprise && batch.length > 1 ? discoveryWave(deps.accounts, token, signal) : undefined;
+      const wave = directoryPage.listing ??
+        (deps.enterprise && batch.length > 1 ? discoveryWave(deps.accounts, token, signal) : undefined);
       const rows = await parallelMap(batch, FANOUT, async (app) => {
         try {
           const listing = await appTools(token, app, { signal, wave, counts, confirm });
@@ -953,7 +962,10 @@ export function createGateway(deps: GatewayDeps) {
     const split = deps.enterprise ? resolveMcpName(name) : splitFederatedToolName(name);
     const unknown = { error: { code: -32602, message: `Unknown tool: ${name}` } };
     if (!split) return unknown;
-    const app = (await catalog(caller, token, split.appId)).find((a) => a.id === split.appId);
+    const resolved = ifReadMatches !== undefined && intent === "read" && deps.accounts.resolveReads
+      ? await directory(caller, token, new Map([[split.appId, new Set([split.tool])]]), undefined, "read", undefined, true)
+      : undefined;
+    const app = (resolved?.apps ?? await catalog(caller, token, split.appId)).find((a) => a.id === split.appId);
     if (!app || !accessible(app, split.tool)) return unknown;
     const approved = declaration(app, split.tool);
     // Only installed, current, explicitly scoped reads can pass this route.
@@ -966,7 +978,8 @@ export function createGateway(deps: GatewayDeps) {
     // Only a tool the caller would see listed may be called.
     let tools: Tool[];
     try {
-      tools = await appTools(token, intent === "read" ? readListing(app, split.tool) : app, { confirm: ifReadMatches !== undefined });
+      tools = await appTools(token, intent === "read" ? readListing(app, split.tool) : app,
+        { confirm: ifReadMatches !== undefined, wave: resolved?.listing });
     } catch (err) {
       log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/list", reason: reason(err) });
       return unavailable(app, true);

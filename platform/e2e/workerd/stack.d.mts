@@ -5,7 +5,7 @@ export declare const apps: readonly string[];
 export declare function start(input: {
   bundles: string;
   rehearsal?: string;
-  compare?: "keys" | "public";
+  compare?: "keys" | "public" | "resolution";
   sqlite: Awaited<ReturnType<typeof setup>>["sqlite"];
   issuer: { BETTER_AUTH_SECRET: string };
   gateway: { MCP_CLIENT_ID: string; MCP_CLIENT_SECRET: string };
@@ -16,6 +16,7 @@ export declare function start(input: {
   send(name: string, url: string, options?: RequestInit): Promise<Response>;
   keyIssuer(mode: "read" | "compare"): Promise<typeof fetch>;
   privateIssuer(mode: "read" | "compare"): Promise<typeof fetch>;
+  resolution(mode: "separate" | "combined"): Promise<typeof fetch>;
   replica: typeof fetch;
   unexpected: string[];
   health(): Promise<{

@@ -1,3 +1,4 @@
+import { issueFixedReads } from "../test/mcp-fixed-read-fixture.js";
 import { createLocalJWKSet, jwtVerify, type JSONWebKeySet } from "jose";
 import { POLICY_AUDIENCE, POLICY_SCOPE } from "@admetos/contracts";
 import type { Browser, Env } from "@admetos/accounts/test/helpers.js";
@@ -7,7 +8,7 @@ import { start } from "./stack.mjs";
 
 /** Real Worker code and ephemeral Accounts credentials. The policy floor
  * replaces the separately operated service and still verifies its caller. */
-export async function fixture(bundles: string, env: Env, client: RegisteredApp, compare?: "keys" | "public", rehearsal?: string) {
+export async function fixture(bundles: string, env: Env, client: RegisteredApp, compare?: "keys" | "public" | "resolution", rehearsal?: string) {
   const ISSUER = env.config.ISSUER;
   const jwks = createLocalJWKSet(await (await env.app.request(ISSUER + "/.well-known/jwks.json")).json() as JSONWebKeySet);
   const policy = memoryPolicy();
@@ -40,20 +41,8 @@ export async function fixture(bundles: string, env: Env, client: RegisteredApp, 
     if (!key) throw new Error("The local principal did not receive an access key");
     return key;
   }
-  async function fixedRead(browser: Browser, org: string, readList: string) {
-    const path = "/mcp-keys/reads";
-    const review = await submit(browser, path, new URLSearchParams({
-      intent: "preview", name: "Disposable fixed reads", org, minutes: "15", readList,
-    }));
-    const form = new URLSearchParams({ intent: "issue", confirm: "yes" });
-    for (const [, field, value] of review.matchAll(/type="hidden" name="([^"]+)" value="([^"]+)"/g)) {
-      form.append(field!, value!.replaceAll("&amp;", "&"));
-    }
-    if (form.get("readList") !== readList || !form.has("stamp") || review.includes("amk_")) throw Error("Unexpected key review");
-    const html = await submit(browser, path, form);
-    const key = /value="(amk_[A-Za-z0-9]+)"/.exec(html)?.[1];
-    if (!key) throw Error("Missing fixed read key");
-    return key;
+  function fixedRead(browser: Browser, org: string, readList: string) {
+    return issueFixedReads(org, readList, (path, form) => submit(browser, path, form));
   }
   return { ...stack, policy, issue, fixedRead, submit, setPolicyAvailable(value: boolean) { available = value; } };
 }

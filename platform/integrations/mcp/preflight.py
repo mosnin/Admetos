@@ -164,7 +164,7 @@ def inspect(root: Path, source: bool, suspended: list[str]) -> dict:
     require(vars_.get("MCP_PROFILE") == "enterprise", "mcp.MCP_PROFILE")
     require(vars_.get("MCP_METADATA_CACHE", "token") in ("token", "credential", "off"), "mcp.MCP_METADATA_CACHE")
     require(vars_.get("MCP_SEARCH_VIEW", "supported") in ("off", "supported", "compatible", "chatgpt"), "mcp.MCP_SEARCH_VIEW")
-    require(vars_.get("MCP_BATCH_DISCOVERY", "on") in ("on", "off"), "mcp.MCP_BATCH_DISCOVERY")
+    require(vars_.get("MCP_BATCH_DISCOVERY", "on") in ("on", "off", "private-reads"), "mcp.MCP_BATCH_DISCOVERY")
     for field in ["PUBLIC_ORIGIN", "ISSUER", "POLICY_URL", "EVENTS_URL"]:
         require(base(vars_.get(field)), "mcp." + field)
     if not vars_.get("MCP_CLIENT_ID", "").strip() or vars_["MCP_CLIENT_ID"].startswith("REPLACE"):
