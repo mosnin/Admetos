@@ -182,7 +182,7 @@ function world(opts: { modern?: boolean; throttle?: boolean; strictOutput?: bool
   const keyTrades: string[] = [];
   const graphState = { down: false };
   const fitnessAsked: string[] = [];
-  const appGate: { call?: Promise<void>; forgetSession?: boolean; errorData?: unknown; errorCode?: number; list?: Record<string, unknown>[] } = {};
+  const appGate: { catalogStatus?: 401 | 503; call?: Promise<void>; forgetSession?: boolean; errorData?: unknown; errorCode?: number; list?: Record<string, unknown>[] } = {};
 
   function output(scopes?: string[]) {
     const meta = scopes ? { [MCP_TOOL_SCOPES_META]: scopes } : {};
@@ -228,6 +228,7 @@ function world(opts: { modern?: boolean; throttle?: boolean; strictOutput?: bool
     const verifyGatewayToken = async (token: string) =>
       (await jwtVerify(token, jwks, { issuer: ISSUER, audience: MCP_AUDIENCE, typ: "at+jwt" })).payload;
     if (url.pathname === "/mcp/apps") {
+      if (appGate.catalogStatus) return Response.json({ error: "invalid_token", error_description: "private-account-detail" }, { status: appGate.catalogStatus });
       const bearer = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1] ?? "";
       const ok = await verifyGatewayToken(bearer).catch(() => undefined);
       if (!ok) return Response.json({ error: "invalid_token" }, { status: 401 });
@@ -413,6 +414,40 @@ function world(opts: { modern?: boolean; throttle?: boolean; strictOutput?: bool
 }
 
 let w: ReturnType<typeof world>;
+
+describe("the authorization check before dispatch", () => {
+  it.each([false, true])("distinguishes a revoked grant, a directory outage and an ambiguous effect (modern %s)", async modern => {
+    const local = world({ modern });
+    const token = await personToken();
+    const sdk = await connectGateway({
+      slug: ACME.slug, token, baseUrl: ORIGIN, ...(modern ? { mcp: mcp20260728 } : {}),
+      fetch: async (url, init) => {
+        const res = await local.gateway.fetch(new Request(url, init));
+        expect(res.headers.get("cache-control")).toBe("no-store");
+        return res;
+      },
+    });
+    const name = "operate_create_task";
+    expect((await sdk.invoke("admetos_describe", { name })).kind).toBe("result");
+    const effects = () => local.seen.filter(s => s.host === "operate.test" && s.body.includes('"tools/call"')).length;
+    const run = () => sdk.invoke("admetos_call", { name, arguments: {} });
+    local.appGate.catalogStatus = 401;
+    expect(await run()).toMatchObject({ kind: "refused", code: 401 });
+    const list = await local.rpc(token, "tools/list");
+    expect(list.res.status).toBe(401);
+    expect(list.res.headers.get("www-authenticate")).toContain('error="invalid_token"');
+    expect(JSON.stringify(list.json)).not.toContain("private-account-detail");
+    local.appGate.catalogStatus = 503;
+    expect(await run()).toMatchObject({ kind: "refused", code: modern ? 32031 : POLICY_UNAVAILABLE, reasons: [{ code: "policy.unavailable" }] });
+    expect(effects()).toBe(0);
+    expect(local.policy.requests).toHaveLength(0);
+    expect(JSON.stringify(local.logs)).not.toContain("private-account-detail");
+    delete local.appGate.catalogStatus;
+    local.modes.operate = "call-500";
+    expect((await run()).kind).toBe("indeterminate");
+    expect(effects()).toBe(1);
+  });
+});
 beforeEach(() => {
   w = world();
 });
