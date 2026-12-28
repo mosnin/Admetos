@@ -128,6 +128,8 @@ An opted-in gateway and client can use [MCP 2026-07-28](mcp.md) with a version o
 
 `serveApp` implements individual POSTs with JSON-RPC 2.0 and JSON replies, no stateful MCP session, server-initiated requests or SSE stream. For the MCP path the server refuses other methods. A notification returns 202 without executing a tool. Browser origins are denied unless explicitly allowed. The host still owns CORS if exposed to a browser. Discovery pages contain at most 50 tools. Tool scope filtering is a display aid. Authorization runs again when a tool is invoked.
 
+On a [qualified invocation](discovery.md), the SDK binds the gateway outcome to the product name and input inside `admetos_call`. The optional `com.admetos/qualified-call` v1 capability lets a host preserve an operation key and source label on this path. Validate the [protected arguments](../../../schemas/qualified-call.v1.schema.json) before routing. In both forms policy must see the same product identity, input, caller and source history as on a direct submission. The gateway alone may issue a pending or uncertain outcome. Preserve its untrusted source label on tool errors.
+
 A downstream request for the generated app can look like this.
 
 ```json

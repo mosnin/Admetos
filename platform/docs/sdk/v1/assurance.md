@@ -13,6 +13,10 @@ Use this preview in an isolated development environment. An operator who admits 
 3. Use matching versions of the three JavaScript packages and the corresponding Python wheel. Keep the generated lock, use `npm ci --offline --ignore-scripts --no-audit --no-fund` and inspect any extra dependencies separately. Keep the optional Python adapter in its own environment. Use its [pinned requirements](python.md) and PyJWT 2.15.1 or later. Replace old environments and caches. Recheck current advisories on each build, including the host application's dependencies.
 4. Pin the source revision, package digests, public [declarations](api.json), [Python signatures](python-api.json), tool catalog, configuration revision and grant under review. Keep credentials, tokens, private endpoints, records and raw test responses outside review reports.
 
+## Review qualified calls
+
+Before enabling a gateway client, exercise [qualified calls](discovery.md) separately from direct calls under every supported MCP revision. Compare the product name, input hash, required votes and final status with the approval authority. Ensure labels on error replies survive the wrapper and an operation key is still present on an approved change. A product cannot issue the gateway's pending, uncertainty or catalog markers. Rehearse an incompatible worker during rollout and confirm zero application calls. Keep the unbounded discovery client and approval capability away from models. Disable this route on older workers until the checks pass.
+
 ## Check every destination before registration
 
 Keep an approved manifest for each environment in a separately controlled release store. Verify its provenance and compare it with the candidate from the same app. Use the actual registration document, including dynamic tenant or build settings. Validate the serving route against that document separately.

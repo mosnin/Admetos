@@ -7049,6 +7049,481 @@
       }
     },
     {
+      "name": "qualified key",
+      "schema": "qualified-call.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "name": "v1/warehouse_shipments.inspect",
+        "arguments": {
+          "input": {
+            "shipment": "example",
+            "checks": [
+              "Ångström",
+              "雪"
+            ]
+          },
+          "idempotencyKey": "lookup-17"
+        }
+      }
+    },
+    {
+      "name": "qualified source",
+      "schema": "qualified-call.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "name": "v1/warehouse_shipments.inspect",
+        "arguments": {
+          "input": {
+            "shipment": "example",
+            "checks": [
+              "Ångström",
+              "雪"
+            ]
+          },
+          "untrusted": {
+            "since": "2026-12-26T00:00:00.000Z",
+            "app": "demo",
+            "tool": "mail.read"
+          }
+        }
+      }
+    },
+    {
+      "name": "qualified claim and both controls",
+      "schema": "qualified-call.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "name": "v1/warehouse_shipments.inspect",
+        "arguments": {
+          "input": {
+            "shipment": "example",
+            "checks": [
+              "Ångström",
+              "雪"
+            ]
+          },
+          "untrusted": {
+            "since": "2026-12-26T00:00:00.000Z",
+            "app": "demo",
+            "tool": "mail.read"
+          },
+          "idempotencyKey": "lookup-17"
+        },
+        "mandate": "mnd_aaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "qualified longest name",
+      "schema": "qualified-call.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "name": "v1/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "arguments": {
+          "input": {
+            "shipment": "example",
+            "checks": [
+              "Ångström",
+              "雪"
+            ]
+          },
+          "idempotencyKey": "lookup-17"
+        }
+      }
+    },
+    {
+      "name": "qualified shortest name",
+      "schema": "qualified-call.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "name": "v1/ab_x",
+        "arguments": {
+          "input": {
+            "shipment": "example",
+            "checks": [
+              "Ångström",
+              "雪"
+            ]
+          },
+          "idempotencyKey": "lookup-17"
+        }
+      }
+    },
+    {
+      "name": "qualified target plain",
+      "schema": "qualified-call.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "name": "warehouse_shipments.inspect",
+        "arguments": {
+          "input": {
+            "shipment": "example",
+            "checks": [
+              "Ångström",
+              "雪"
+            ]
+          },
+          "idempotencyKey": "lookup-17"
+        }
+      }
+    },
+    {
+      "name": "qualified target unknown",
+      "schema": "qualified-call.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "name": "v2/warehouse_shipments.inspect",
+        "arguments": {
+          "input": {
+            "shipment": "example",
+            "checks": [
+              "Ångström",
+              "雪"
+            ]
+          },
+          "idempotencyKey": "lookup-17"
+        }
+      }
+    },
+    {
+      "name": "qualified target empty",
+      "schema": "qualified-call.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "name": "v1/ab_",
+        "arguments": {
+          "input": {
+            "shipment": "example",
+            "checks": [
+              "Ångström",
+              "雪"
+            ]
+          },
+          "idempotencyKey": "lookup-17"
+        }
+      }
+    },
+    {
+      "name": "qualified target platform",
+      "schema": "qualified-call.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "name": "v1/admetos_approval",
+        "arguments": {
+          "input": {
+            "shipment": "example",
+            "checks": [
+              "Ångström",
+              "雪"
+            ]
+          },
+          "idempotencyKey": "lookup-17"
+        }
+      }
+    },
+    {
+      "name": "qualified target nested",
+      "schema": "qualified-call.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "name": "v1/v1/warehouse_shipments.inspect",
+        "arguments": {
+          "input": {
+            "shipment": "example",
+            "checks": [
+              "Ångström",
+              "雪"
+            ]
+          },
+          "idempotencyKey": "lookup-17"
+        }
+      }
+    },
+    {
+      "name": "qualified target path",
+      "schema": "qualified-call.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "name": "v1/ab_tool/op",
+        "arguments": {
+          "input": {
+            "shipment": "example",
+            "checks": [
+              "Ångström",
+              "雪"
+            ]
+          },
+          "idempotencyKey": "lookup-17"
+        }
+      }
+    },
+    {
+      "name": "qualified target trailing",
+      "schema": "qualified-call.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "name": "v1/a-_x",
+        "arguments": {
+          "input": {
+            "shipment": "example",
+            "checks": [
+              "Ångström",
+              "雪"
+            ]
+          },
+          "idempotencyKey": "lookup-17"
+        }
+      }
+    },
+    {
+      "name": "qualified target short",
+      "schema": "qualified-call.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "name": "v1/a_x",
+        "arguments": {
+          "input": {
+            "shipment": "example",
+            "checks": [
+              "Ångström",
+              "雪"
+            ]
+          },
+          "idempotencyKey": "lookup-17"
+        }
+      }
+    },
+    {
+      "name": "qualified target long",
+      "schema": "qualified-call.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "name": "v1/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_x",
+        "arguments": {
+          "input": {
+            "shipment": "example",
+            "checks": [
+              "Ångström",
+              "雪"
+            ]
+          },
+          "idempotencyKey": "lookup-17"
+        }
+      }
+    },
+    {
+      "name": "qualified target overflow",
+      "schema": "qualified-call.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "name": "v1/ab_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "arguments": {
+          "input": {
+            "shipment": "example",
+            "checks": [
+              "Ångström",
+              "雪"
+            ]
+          },
+          "idempotencyKey": "lookup-17"
+        }
+      }
+    },
+    {
+      "name": "qualified arguments absent",
+      "schema": "qualified-call.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "name": "v1/warehouse_shipments.inspect",
+        "arguments": {
+          "input": {
+            "shipment": "example",
+            "checks": [
+              "Ångström",
+              "雪"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "qualified arguments incomplete",
+      "schema": "qualified-call.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "name": "v1/warehouse_shipments.inspect",
+        "arguments": {
+          "idempotencyKey": "lookup-17"
+        }
+      }
+    },
+    {
+      "name": "qualified arguments list",
+      "schema": "qualified-call.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "name": "v1/warehouse_shipments.inspect",
+        "arguments": {
+          "input": [],
+          "idempotencyKey": "lookup-17"
+        }
+      }
+    },
+    {
+      "name": "qualified arguments null",
+      "schema": "qualified-call.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "name": "v1/warehouse_shipments.inspect",
+        "arguments": {
+          "input": null,
+          "idempotencyKey": "lookup-17"
+        }
+      }
+    },
+    {
+      "name": "qualified arguments key",
+      "schema": "qualified-call.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "name": "v1/warehouse_shipments.inspect",
+        "arguments": {
+          "input": {
+            "shipment": "example",
+            "checks": [
+              "Ångström",
+              "雪"
+            ]
+          },
+          "idempotencyKey": "not a key"
+        }
+      }
+    },
+    {
+      "name": "qualified arguments extra",
+      "schema": "qualified-call.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "name": "v1/warehouse_shipments.inspect",
+        "arguments": {
+          "input": {
+            "shipment": "example",
+            "checks": [
+              "Ångström",
+              "雪"
+            ]
+          },
+          "idempotencyKey": "lookup-17",
+          "other": 1
+        }
+      }
+    },
+    {
+      "name": "qualified arguments incompleteLabel",
+      "schema": "qualified-call.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "name": "v1/warehouse_shipments.inspect",
+        "arguments": {
+          "input": {
+            "shipment": "example",
+            "checks": [
+              "Ångström",
+              "雪"
+            ]
+          },
+          "untrusted": {
+            "app": "demo"
+          }
+        }
+      }
+    },
+    {
+      "name": "qualified arguments extraLabel",
+      "schema": "qualified-call.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "name": "v1/warehouse_shipments.inspect",
+        "arguments": {
+          "input": {
+            "shipment": "example",
+            "checks": [
+              "Ångström",
+              "雪"
+            ]
+          },
+          "untrusted": {
+            "since": "2026-12-26T00:00:00.000Z",
+            "app": "demo",
+            "tool": "mail.read",
+            "other": true
+          }
+        }
+      }
+    },
+    {
+      "name": "qualified unknown field",
+      "schema": "qualified-call.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "name": "v1/warehouse_shipments.inspect",
+        "arguments": {
+          "input": {
+            "shipment": "example",
+            "checks": [
+              "Ångström",
+              "雪"
+            ]
+          },
+          "idempotencyKey": "lookup-17"
+        },
+        "args": {}
+      }
+    },
+    {
+      "name": "qualified malformed mandate",
+      "schema": "qualified-call.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "name": "v1/warehouse_shipments.inspect",
+        "arguments": {
+          "input": {
+            "shipment": "example",
+            "checks": [
+              "Ångström",
+              "雪"
+            ]
+          },
+          "idempotencyKey": "lookup-17"
+        },
+        "mandate": "not a mandate"
+      }
+    },
+    {
       "name": "closed workspace snapshot",
       "schema": "record-inventory.v1.schema.json",
       "structural": true,

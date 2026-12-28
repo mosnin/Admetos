@@ -3,6 +3,7 @@ import {
   ApprovalHandle, CatalogSelection, CatalogObservation, CLIENT_TOOL_NAME, ETAG_META, MCP_CATALOG_META, MCP_TOOL_ERROR_META, IDEMPOTENCY_META, INDETERMINATE_META,
   IndeterminateCall, JOURNAL_META, JournalId, MANDATE_META, MCP_ORIGIN, MCP_PROTOCOL_VERSIONS,
   MandateId, OperationKey, RecordHold, PENDING_APPROVAL_META, PendingApproval, PolicyReason, Sha256Ref, Slug,
+  MCP_QUALIFIED_META, QUALIFIED_CALL_PREFIX, QualifiedCallV1, QualifiedToolName,
   TaintLabel, TraceId, UNTRUSTED_INPUT_META, UNTRUSTED_OUTPUT_META, type Scope,
   argumentsHash, canonicalJson, federatedToolName, mcpAddress, strongEtag, toolErrorDetails,
 } from "@admetos/contracts";
@@ -101,6 +102,37 @@ function read<T>(schema: z.ZodType<T>, raw: unknown): T {
 
 function common(opts: CallOptions): CallOptions {
   return { signal: opts.signal, timeoutMs: opts.timeoutMs, traceparent: opts.traceparent };
+}
+
+/**
+ * The gateway holds the product call, never the discovery wrapper. Bind the
+ * response to that same pair. No automatic rerouting of a direct request.
+ */
+function qualified(args: Message, meta: Message, supported: boolean) {
+  const name = checked(QualifiedToolName, args.name);
+  const input = args.arguments === undefined ? {} : args.arguments;
+  if (!isObject(input) || Object.keys(args).some(k => !["name", "arguments", "mandate"].includes(k))) {
+    throw new AdmetosError("invalid_argument");
+  }
+  const mandate = args.mandate === undefined ? meta[MANDATE_META] : checked(MandateId, args.mandate);
+  if (meta[MANDATE_META] !== undefined && meta[MANDATE_META] !== mandate) throw new AdmetosError("invalid_argument");
+  const claim = mandate === undefined ? {} : { mandate };
+  const key = meta[IDEMPOTENCY_META], label = meta[UNTRUSTED_INPUT_META];
+  let wire: Message;
+  if (key === undefined && label === undefined) {
+    // An existing gateway understands a mandate in the arguments (ADR 0040).
+    wire = { ...args, ...claim };
+  } else {
+    if (!supported) throw new AdmetosError("unavailable");
+    wire = checked(QualifiedCallV1, {
+      name: QUALIFIED_CALL_PREFIX + name, ...claim,
+      arguments: {
+        input, ...(key === undefined ? {} : { idempotencyKey: key }),
+        ...(label === undefined ? {} : { untrusted: label }),
+      },
+    });
+  }
+  return { name, input, wire };
 }
 
 function metaOf(data: unknown): Message {
@@ -240,6 +272,8 @@ export async function connectGateway(options: GatewayOptions, init: CallOptions 
   if (!isObject(hello.result?.capabilities) || !isObject(hello.result.capabilities.tools)) invalid();
   const experimental = profile ? hello.result.capabilities.extensions : hello.result.capabilities.experimental;
   const extension = isObject(experimental) ? experimental[MCP_CATALOG_META] : undefined;
+  const qualifiedSupport = isObject(experimental) ? experimental[MCP_QUALIFIED_META] : undefined;
+  const canCarryOptions = isObject(qualifiedSupport) && qualifiedSupport.callVersion === 1;
   const catalogVersion = isObject(extension) && extension.catalogVersion === 1 ? 1 : undefined;
   if (!profile) await requestJson(opts, {
     ...common(init), url, operation: "initialized",
@@ -292,12 +326,16 @@ export async function connectGateway(options: GatewayOptions, init: CallOptions 
       ...(call.mandate === undefined ? {} : { [MANDATE_META]: checked(MandateId, call.mandate) }),
       ...(call.untrusted === undefined ? {} : { [UNTRUSTED_INPUT_META]: checked(TaintLabel, call.untrusted) }),
     };
+    if (spec && (name === "admetos_call" || name === "admetos_approval")) throw new AdmetosError("invalid_argument");
+    const target = name === "admetos_call" ? qualified(args, meta, canCarryOptions) : undefined;
+    const params = target ? { name, arguments: target.wire } :
+      { name, arguments: args, ...(Object.keys(meta).length ? { _meta: meta } : {}) };
     let received = false;
     try {
-      const reply = await rpc("tools/call", { name, arguments: args, ...(Object.keys(meta).length ? { _meta: meta } : {}) }, call, spec?.scopes);
+      const reply = await rpc("tools/call", params, call, spec?.scopes);
       received = true;
       if (reply.error) return rpcError(reply.error, !!profile);
-      const parsed = await outcome(reply.result, name, args, spec);
+      const parsed = await outcome(reply.result, target?.name ?? name, target?.input ?? args, spec);
       if (selection && parsed.kind === "result") {
         const observation = read(CatalogObservation, metaOf(reply.result)[MCP_CATALOG_META]);
         const { digest: _digest, ...echo } = observation;

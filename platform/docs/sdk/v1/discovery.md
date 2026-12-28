@@ -54,6 +54,48 @@ Search accepts at most 500 UTF-16 code units and a limit of 1–25, default 8. T
 
 A qualified name joins the app id, an underscore and the local name. `direct` describes the spelling accepted by common clients. A dotted or very long name may be found in search and omitted from `/all`. The gateway supports an explicit `admetos_call` for such tools. The bounded agent API never redirects a proposal to this general operation. The platform's `admetos_*` namespace is excluded from these product helpers.
 
+## Invoke a reviewed dotted name
+
+A trusted host can invoke a product by its exact qualified name with `client.invoke("admetos_call", { name, arguments: input }, options)`. Only do this after reviewing the product, caller, current authorization, input and possible effect. Use a fixed target independent of caller-controlled text or model output. Values returned through `invoke` have no local output schema. Validate them before use. Keep source labels even when a product answers with an error.
+
+For example, the following **illustrative** host already knows its read contract. A deployment must supply its own reviewed target, trusted record identity and access check.
+
+```ts
+export async function inspectShipment(client: Gateway, shipment: string, signal: AbortSignal) {
+  return client.invoke("admetos_call", {
+    name: "warehouse_shipments.inspect",
+    arguments: { shipment },
+  }, { signal });
+}
+```
+
+A direct call still uses its own name. The SDK never switches between these routes after an error. A name beginning with `admetos_` belongs to the platform namespace and is refused inside the SDK wrapper. Use the regular entry point for an intended core operation. To **observe** approval state, use `client.approval(id)`. Only an explicit `client.resume(id)` may continue an approved operation. Follow the [held record procedure](approvals.md) for a typed record change. Keep the general gateway client outside a model's tool surface.
+
+An approval or uncertain result from the gateway names the product and hashes only its input. The SDK checks both against a snapshot of the submission. A different name, different arguments or inconsistent obligation gives an indeterminate result. Never replay a write on that basis. Approval handles and the trusted gateway configuration determine the follow-up route. Never follow a returned URL.
+
+### Qualified call v1
+
+A mandate uses the existing `mandate` argument. Supply one value in the arguments or options. Conflicting values fail before dispatch. Plain requests remain compatible with earlier gateways. To pass `idempotencyKey` or `untrusted` through this route, require the `com.admetos/qualified-call` capability with `{ "callVersion": 1 }`. Check `initialize.result.capabilities.experimental` on handshake connections and `server/discover` under `capabilities.extensions` on per-request connections. No support means the SDK reports `unavailable` without making that submission. Keep all requested controls when resolving a rollout mismatch.
+
+The SDK builds this [example wire form](../../../schemas/qualified-call.v1.schema.json) from a call with an operation key. Use the plain qualified name in SDK code.
+
+```json
+{
+  "name": "admetos_call",
+  "arguments": {
+    "name": "v1/warehouse_shipments.inspect",
+    "arguments": {
+      "input": { "shipment": "example" },
+      "idempotencyKey": "lookup-17"
+    }
+  }
+}
+```
+
+The inner object requires an input object and at least one of an operation key and an untrusted source label. The label contains `since`, `app` and `tool`. The optional mandate stays alongside the prefixed name. The input goes to policy and the app. The key follows the call across approval, and the source label reaches policy before a decision. A product still needs its own durable handling of repeated keys. The protected form rejects a second set of policy inputs in outer metadata.
+
+A previous worker resolves the prefix before the first underscore as an app id. The slash in `v1/` is illegal in an app id. A previous worker reached after a successful handshake therefore cannot dispatch the wrapped input to that product. Do not fall back silently. Record the gateway and application release versions for each check.
+
 ## Check a reviewed workflow
 
 A trusted host pins its allowlist in advance. The following code belongs next to `contract.ts` in the generated Field Notes app. Default page mode compares both entries in one request. Require a successful match before continuing an automation that depends on it. Stop on any error.

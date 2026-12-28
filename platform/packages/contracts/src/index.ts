@@ -7,6 +7,7 @@ export * from "./webhook-registration.js";
 export * from "./realtime.js";
 export * from "./manifest.js";
 export * from "./mcp.js";
+export * from "./qualified-call.js";
 export * from "./objects.js";
 export * from "./views.js";
 export * from "./geometry.js";
