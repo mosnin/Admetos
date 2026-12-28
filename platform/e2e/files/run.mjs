@@ -155,6 +155,9 @@ try {
   await run(process.execPath, "e2e/files/readers.mjs");
   await run(process.execPath, "e2e/files/links.mjs");
   await run(process.execPath, "e2e/files/recovery.mjs");
+  env.FILES_HOST_BUILD = join(state, "files-host");
+  await run("pnpm", "--filter", "@admetos/web", "build", "--mode", "files-test", "--outDir", env.FILES_HOST_BUILD);
+  await run(process.execPath, "e2e/files/composer.mjs");
 } finally {
   await Promise.all([...children].map(stop));
   await rm(state, { recursive: true, force: true });

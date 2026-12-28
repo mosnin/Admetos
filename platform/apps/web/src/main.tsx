@@ -33,7 +33,9 @@ const scenario = (preview?.get("scenario") as Scenario | null) ?? null;
 const fixtures = scenario ? await import("./client/fake") : null;
 const fake = scenario && fixtures ? fixtures.fakeClient(scenario, { latencyMs: 280, fail: () => preview?.has("fail") === true || (window as { __admetosFail?: boolean }).__admetosFail === true }) : null;
 if (fixtures) pinClock(fixtures.FAKE_NOW);
-const client = fake ? (preview?.has("pending") ? composeClient(fake, null) : fake) : composeClient(httpClient(), null);
+// The isolated Files acceptance build lets a loopback host provide its
+// conversation adapter. A normal build keeps all pending surfaces closed.
+const client = fake ? (preview?.has("pending") ? composeClient(fake, null) : fake) : composeClient(httpClient(), import.meta.env.MODE === "files-test" ? httpClient() : null);
 const feed = fake ? memoryFeed() : streamFeed({ streamUrl: () => fetch("/api/realtime", { method: "POST", credentials: "same-origin" }).then((r) => (r.ok ? r.json().then((j: { url?: string }) => j.url ?? null) : null)) });
 // Collaboration: in a preview the collab service runs in the page over memory (loaded only then); in
 // production it is reached through the Worker and stays off when the Worker has no collab binding.

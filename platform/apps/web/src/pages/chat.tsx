@@ -15,6 +15,10 @@ import { Badge, Button, buttonCls, Empty, Segmented } from "../components/ui";
 import { intentKey, useClient, useOnline, useResource } from "../lib/data";
 import { money, relative, short } from "../lib/format";
 import { domainCard } from "../lib/genui";
+import { ChooseFromFiles, FileCard, ReviewAudience, SaveToFiles } from "./files/embedded";
+import { AttachmentError, draftRefs, reviewAttachments, sendWithFiles, type Attachment, type Review, type Resolution } from "./files/attachments";
+import { SymbolIcon } from "./files/symbol";
+import { useShell } from "../shell";
 import { EmptyNote } from "../components/page";
 
 /** The line under the title: who you may talk to and who is asking you something. */
@@ -162,7 +166,15 @@ function Conversations({ list, asks }: { list: Agent[]; asks: Approval[] }) {
 
 export function ChatThreadPage() {
   const { id = "" } = useParams();
+  return <Conversation key={id} id={id} />;
+}
+
+function Conversation({ id }: { id: string }) {
   const client = useClient();
+  const { viewer } = useShell();
+  const [choosing, choose] = useState(false);
+  const [picked, attach] = useState<Attachment[]>([]);
+  const [review, check] = useState<Review[] | null>(null);
   const online = useOnline();
   const agent = useResource(`agent:${id}`, (c) => c.agent(id));
   const thread = useResource(`chat:${id}`, (c) => c.chat(id));
@@ -177,17 +189,30 @@ export function ChatThreadPage() {
   }, [count]);
 
   const a = agent.status === "ready" ? agent.data.agent : null;
-  const send = async (e: FormEvent) => {
-    e.preventDefault();
+  const filesReady = viewer && a?.id === id && !thread.error && !agent.error && thread.status === "ready";
+  const send = async (changes?: Record<string,Resolution>) => {
     const text = draft.trim();
-    if (!text || sending) return;
+    if ((!text && !picked.length) || sending) return;
     setSending(true);
     setError(null);
     try {
-      thread.set(await client.send(id, text, intentKey()));
+      const post = (message:string) => client.send(id, message, intentKey());
+      const ctx = { client, origin: window.location.origin, agent: id, workspace: viewer?.workspace.id ?? "", person: viewer?.person.id ?? "" };
+      const refs = draftRefs(text,picked,ctx.origin,ctx.workspace);
+      if (refs.length) {
+        if (!filesReady) throw new AttachmentError("Wait until this conversation is available before attaching a file.");
+        const rows = changes && review ? review : await reviewAttachments(ctx,refs);
+        if (!changes && rows.some(row => row.check.role === "none")) {
+          check(rows);
+          return;
+        }
+        thread.set(await sendWithFiles(ctx,text,rows,changes ?? {},post));
+      } else thread.set(await post(text));
       setDraft("");
-    } catch {
-      setError("That did not send. Your message is still here.");
+      attach([]);
+      check(null);
+    } catch (failure) {
+      setError(failure instanceof AttachmentError ? failure.message : picked.length ? "Could not verify this file and recipient. Check access or remove the attachment." : "That did not send. Your message is still here.");
     } finally {
       setSending(false);
     }
@@ -227,12 +252,24 @@ export function ChatThreadPage() {
               </Load>
               <div ref={end} />
             </div>
-            <form onSubmit={send} className="chat-composer chrome-glass">
+            {choosing && <ChooseFromFiles picked={picked} onClose={()=>choose(false)} onChoose={items=>{attach(items);choose(false);setError(null)}}/>}
+            {review && a && <ReviewAudience name={a.name} rows={review} error={error} busy={sending} confirm={choices=>void send(choices)} cancel={()=>{check(null);setError(null)}}/>}
+            <form onSubmit={(e:FormEvent)=>{ e.preventDefault(); void send() }} className="chat-composer chrome-glass">
+              {picked.map(f=><div className="embed-draft" key={f.item.id}>
+                <SymbolIcon name="file" size={16}/><span>{f.item.name}</span>
+                <select disabled={sending} aria-label={"Version for "+f.item.name} value={f.pin?"keep":"latest"} onChange={e=>attach(picked.map(x=>x===f?{...x,pin:e.target.value==="keep"}:x))}>
+                  <option value="latest">Latest version</option>
+                  {!f.item.readOnly&&f.item.versionId&&<option value="keep">Keep this version</option>}
+                </select>
+                <button type="button" disabled={sending} aria-label={"Remove "+f.item.name} onClick={()=>attach(picked.filter(x=>x!==f))}><SymbolIcon name="close" size={15}/></button>
+              </div>)}
               <div className="flex items-end gap-2">
                 <label className="sr-only" htmlFor="composer">
                   Message
                 </label>
+                {filesReady&&<Button type="button" size="icon" variant="ghost" aria-label="Choose from Files" title="Choose from Files" disabled={!online||sending} onClick={()=>choose(true)}><SymbolIcon name="folder" size={20}/></Button>}
                 <textarea
+                  disabled={sending}
                   id="composer"
                   rows={1}
                   value={draft}
@@ -246,7 +283,7 @@ export function ChatThreadPage() {
                   placeholder={a ? `Message ${a.name}` : "Message"}
                   className="max-h-40 min-h-10 min-w-0 flex-1 resize-none rounded-xl bg-muted px-3.5 py-2.5 text-[0.9375rem] outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-primary/40 field-sizing-content"
                 />
-                <Button type="submit" variant="primary" size="icon" aria-label="Send" disabled={!online || sending || !draft.trim()} className="size-10">
+                <Button type="submit" variant="primary" size="icon" aria-label="Send" disabled={!online || sending || (!draft.trim() && !picked.length)} className="size-10">
                   <ArrowUp />
                 </Button>
               </div>
@@ -288,14 +325,25 @@ function About({ a }: { a: Agent }) {
 
 function Message({ m }: { m: ChatMessage }) {
   const mine = m.from === "person";
+  const [saving, save] = useState(false);
+  const { viewer } = useShell();
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const refs = draftRefs(m.text,[],origin,viewer?.workspace.id ?? "").slice(0,10);
+  const shown = m.text.split("\n").filter(line=>!refs.some(f=>f.raw===line.trim())).join("\n").trim();
+
   const card = mine ? null : domainCard(m.ui?.type === "genui" ? m.ui.program : undefined);
   return (
     <div className={`flex flex-col gap-1.5 ${mine ? "items-end" : "items-start"}`}>
-      <p className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-[0.9375rem] break-words whitespace-pre-wrap [overflow-wrap:anywhere] ${mine ? "bg-primary text-primary-foreground" : "bg-muted"}`}>{m.text}</p>
+      {shown&&<p className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-[0.9375rem] break-words whitespace-pre-wrap [overflow-wrap:anywhere] ${mine ? "bg-primary text-primary-foreground" : "bg-muted"}`}>{shown}</p>}
+      {refs.map(file=><FileCard key={file.raw} file={file}/>)}
+      {saving&&<SaveToFiles input={{name:(mine?"Message":"Response")+" "+m.at.slice(0,10)+".md",text:m.text}} onClose={()=>save(false)}/>}
       {card ? <ApprovalCard handle={card.id} /> : null}
+      <div className="flex items-center gap-1">
       <time className="t-meta px-1 text-faint" dateTime={m.at}>
         {relative(m.at)}
       </time>
+      {viewer&&shown&&<button type="button" onClick={()=>save(true)} className="t-meta px-1 text-faint hover:text-primary">Save to Files</button>}
+      </div>
     </div>
   );
 }

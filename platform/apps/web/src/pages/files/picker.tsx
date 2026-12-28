@@ -1,12 +1,6 @@
 import { useEffect, useState } from "react";
-import {
-  PickConstraints,
-  matchesPicker,
-  type FileRecipient,
-  type FilesPickerAnswer,
-  type PickedFile,
-  type FileReference,
-} from "@admetos/contracts";
+import {matchesPicker,validatePickerRules} from "@admetos/sdk/files";
+import type {PickConstraints, FileRecipient, FilesPickerAnswer, PickedFile, FileReference} from "@admetos/contracts";
 import type { DriveItem } from "../../client/types";
 import { ClientError } from "../../client/port";
 import { Button, Modal, inputCls } from "../../components/ui";
@@ -45,7 +39,7 @@ export function pickerIntent(query: URLSearchParams, workspace: string): Intent 
   if (raw) {
     if (raw.length > 4096) return null;
     try {
-      result.rules = PickConstraints.parse(JSON.parse(raw));
+      result.rules = validatePickerRules(JSON.parse(raw));
     } catch {
       return null;
     }

@@ -60,9 +60,12 @@ export function filesUrl(
 
 // This browser entry also runs as a standalone ES module in products
 // without a bundler. The picker server independently checks these limits.
-function validateRules(input: PickConstraints) {
+export function validatePickerRules(input: PickConstraints) {
+  if (!input || typeof input !== "object" || Array.isArray(input) ||
+      Object.keys(input).some(k => !["accept","maxBytes","maxTotalBytes","maxFiles","writable"].includes(k)) ||
+      (input.writable !== undefined && typeof input.writable !== "boolean")) throw new TypeError("Invalid file rules");
   if (
-    input.accept &&
+    input.accept !== undefined &&
     (!Array.isArray(input.accept) ||
       !input.accept.length ||
       input.accept.length > 32 ||
@@ -73,10 +76,10 @@ function validateRules(input: PickConstraints) {
     throw new TypeError("Invalid file types");
   for (const value of [input.maxBytes, input.maxTotalBytes])
     if (value !== undefined && (!Number.isSafeInteger(value) || value < 0)) throw new TypeError("Invalid byte limit");
-  if (!Number.isInteger(input.maxFiles) || input.maxFiles! < 1 || input.maxFiles! > 20) throw new TypeError("Choose up to 20 files");
+  if (input.maxFiles !== undefined && (!Number.isInteger(input.maxFiles) || input.maxFiles < 1 || input.maxFiles > 20)) throw new TypeError("Choose up to 20 files");
   return input;
 }
-function matchesPicker(file: FileReference, rules: PickConstraints) {
+export function matchesPicker(file: Pick<FileReference,"name"|"bytes"|"mediaType">, rules: PickConstraints) {
   const type = file.mediaType.split(";")[0]!.trim().toLowerCase();
   return (
     file.bytes <= (rules.maxBytes ?? Infinity) &&
@@ -143,7 +146,7 @@ type PickerResult = FileReference | SelectionResult | FolderReference | null;
 async function openPicker(options: PickerOptions, kind: "file" | "folder" | "files"): Promise<PickerResult> {
   const { app, workspace, signal } = options;
   const mode = kind === "folder" ? "folder" : (options.mode ?? "reference");
-  const rules = validateRules({ ...options.rules, maxFiles: kind === "files" ? (options.rules?.maxFiles ?? 10) : 1 });
+  const rules = validatePickerRules({ ...options.rules, maxFiles: kind === "files" ? (options.rules?.maxFiles ?? 10) : 1 });
   signal?.throwIfAborted();
   const recipient = origin(window.location.origin);
   const webOrigin = origin(options.webOrigin ?? defaultApp);

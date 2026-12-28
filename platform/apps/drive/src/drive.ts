@@ -1893,6 +1893,25 @@ export async function sharingControls(d:Drive,p:Principal,id:string,editorsCanSh
   return {...rule,manager,canShare:manager||(!rule.locked&&level>=EDITOR&&canWrite(p))};
 }
 
+/** Resolve an agent's Files permissions without issuing a token, changing the
+ * audience, or implying that Chat can grant the agent an execution scope.
+ * A pinned link may point to an older revision. The caller cannot use this
+ * to discover the names or rights of agents on an inaccessible file. */
+export async function agentAccess(d:Drive,p:Principal,id:string,agentId:string,version?:string){
+  if(p.kind!=="person"||p.guest)throw new DriveError("forbidden","Only workspace members can attach files");
+  const {file,level}=await fileFor(d,p,id,VIEWER);
+  copyable(p,file,file.scan);
+  const rule=await shareState(d,id);
+  if(rule.limited||file.space_kind==="app")throw new DriveError("forbidden","This file cannot be attached here");
+  if(version&&version!==file.version_id&&!await d.db.prepare(
+    "SELECT 1 FROM file_version WHERE id=? AND file_id=? AND scan='clean'").bind(version,id).first())
+    throw new DriveError("not_found","This revision is unavailable");
+  const subject:Principal={kind:"agent",orgId:p.orgId,agentId,scopes:[DRIVE_READ_SCOPE]};
+  const role=roleFor(await levelOn(d,subject,fileNode(file)));
+  const edit=canWrite(p)&&level>=EDITOR;
+  return {role, versionId:file.version_id, canShare:edit&&(!rule.locked||level>=MANAGER), canPin:edit, canCopy:edit&&(!rule.locked||level>=MANAGER)};
+}
+
 /** Resolve the same grants used by fileFor, without the fast path that stops
  * at the first editor. A preview may name only a verified workspace member. */
 export async function accessReport(d:Drive,p:Principal,id:string,member?:{userId:string;role:DriveCaller["role"]}):Promise<FileAccess>{

@@ -47,6 +47,12 @@ export interface ItemMetadata {
 }
 export const FilesCommand = z.discriminatedUnion("op", [
   ...InboxActions,
+  z.strictObject({
+    op:z.literal("agentAccess"),
+    id:z.string().regex(/^fil_[a-zA-Z0-9]{16,40}$/),
+    agent:z.string().regex(/^agt_[A-Za-z0-9_]{8,64}$/),
+    version:z.string().regex(/^ver_[a-zA-Z0-9]{16,40}$/).optional(),
+  }),
   z.strictObject({op:z.literal("apps"),file:item.optional()}),
   z.strictObject({op:z.literal("disconnect"),id:z.string().regex(/^fga_[a-z0-9]{32}$/)}),
   z.strictObject({op:z.literal("connect"),id:item,version:z.string().regex(/^ver_[a-zA-Z0-9]{16,40}$/),tracking:z.enum(["keep","latest"]),action:z.enum(["read","edit"]),days:z.number().int().min(1).max(90)}),
@@ -107,6 +113,7 @@ export interface FileCollision {
 }
 export type HeldSubmission = { id: string; name: string; bytes: number; state: "blocked" | "waiting"; attempts: number; at: string };
 export interface FilesReplies extends InboxReplies {
+  agentAccess: { role:DriveRole|"none"; versionId:string; canShare:boolean; canPin:boolean; canCopy:boolean };
   profile: FilesProfile;
   dismiss: null;
   collection: { id: string };

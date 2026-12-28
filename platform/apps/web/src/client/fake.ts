@@ -599,6 +599,12 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
       if (input.op==="quarantine") return {engine:"basic",items:[]} as never;
       if (input.op==="preflight") return [...nodes.values()].filter(n=>!hidden(n)&&n.parent===input.folder&&n.space===input.space&&input.names.includes(n.item.name))
         .map(n=>({id:n.item.id,name:n.item.name,versionId:n.current,bytes:n.item.sizeBytes,updatedAt:n.item.updatedAt,matches:1})) as never;
+      if(input.op==="agentAccess"){
+        const n=need(input.id);
+        const direct=n.shares.find(s=>s.kind==="agent"&&s.ref===input.agent&&(!s.expiresAt||Date.parse(s.expiresAt)>Date.now()));
+        if(hidden(n)||n.item.limited)throw new ClientError("not_found");
+        return {role:n.space==="workspace"?"editor":direct?.role??"none",versionId:n.current,canPin:true,canShare:true,canCopy:true} as never;
+      }
       if (input.op==="access") {
         const n=need(input.id);
         const direct=n.shares.find(s=>s.ref===input.user);

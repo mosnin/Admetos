@@ -28,8 +28,11 @@ describe("collab port", () => {
     const file: Subject = { kind: "file", id: "fil_Q4updateAbCdEf0123", title: "Q4 update.md", anchor: "version:ver_V1aaaaaaaaaaaaaaaa" };
     expect(roomIdFor(file)).toBe("file-q4updateabcdef0123-10510");
     let readers = 0;
-    const m = memoryCollab({ me: ME, clock, files: { access: async () => (readers++, { role: "viewer", trashed: false, versionIds: ["ver_V1aaaaaaaaaaaaaaaa", "ver_V2aaaaaaaaaaaaaaaa"] }) } });
+    let canComment = false;
+    const m = memoryCollab({ me: ME, clock, files: { access: async () => (readers++, { role: canComment ? "commenter" : "viewer", trashed: false, versionIds: ["ver_V1aaaaaaaaaaaaaaaa", "ver_V2aaaaaaaaaaaaaaaa"] }) } });
     const port = collabClient(m.transport, ME.id);
+    await expect(port.start(file,"Restricted comment")).rejects.toMatchObject({status:403});
+    canComment = true;
     await port.start(file, "Second paragraph is stale");
     const [t] = await port.threads({ ...file, anchor: "version:ver_V2aaaaaaaaaaaaaaaa" });
     expect(t!.anchor).toBe("version:ver_V1aaaaaaaaaaaaaaaa");

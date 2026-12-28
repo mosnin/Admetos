@@ -46,7 +46,7 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     // Pending surfaces (SURFACES): the Worker answers 501 for these until their backend lands.
     home: pending("home"),
     agents: pending("agents"),
-    agent: pending("agent"),
+    agent: (id) => get("/api/agents/" + encodeURIComponent(id)),
     setAgentPaused: (id, paused) => post(`/api/agents/${encodeURIComponent(id)}/${paused ? "pause" : "resume"}`, {}),
     setAgentColor: (id, orb) => post(`/api/agents/${encodeURIComponent(id)}/color`, { orb }),
     approvals: pending("approvals"),
@@ -137,7 +137,7 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     requestUploadStatus: (token, handle) => get(`/api/requests/${encodeURIComponent(token)}/uploads/${encodeURIComponent(handle)}`),
     requestFinishUpload: (token, handle) => post(`/api/requests/${encodeURIComponent(token)}/uploads/${encodeURIComponent(handle)}/complete`, {}),
     requestAbortUpload: (token, handle) => post(`/api/requests/${encodeURIComponent(token)}/uploads/${encodeURIComponent(handle)}/abort`, {}).then(() => undefined),
-    chat: pending("chat"),
+    chat: (id) => get("/api/chat/" + encodeURIComponent(id)),
     send: (agentId, text, key) => post(`/api/chat/${encodeURIComponent(agentId)}`, { text }, key),
   };
 }
