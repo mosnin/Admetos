@@ -835,7 +835,7 @@ async function readText(d: Drive, key: string, mediaType: string, bytes: number)
  * The text of the object at `key`, at most `max` bytes of it: a text file's own bytes, or the text extracted
  * from a PDF and stored beside it. Null for anything else, and for a PDF with no text (yet).
  */
-async function textOf(d: Drive, key: string, mediaType: string, bytes: number, max: number): Promise<{ text: string; truncated: boolean } | null> {
+export async function textOf(d: Drive, key: string, mediaType: string, bytes: number, max: number): Promise<{ text: string; truncated: boolean } | null> {
   if (isText(mediaType) && bytes === 0) return { text: "", truncated: false };
   const derived=mediaType==="application/pdf" || mediaType==="application/zip" || (isImage(mediaType) && !!d.ocr);
   const from = isText(mediaType) ? key : derived ? previewKey(key, "text") : null;

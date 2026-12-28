@@ -9,12 +9,13 @@ import { uploadFile } from "../../lib/upload";
 import { useShell } from "../../shell";
 import { displayBytes, format, isValidName } from "./formats";
 import { linkPath, maxAttachments, type Attachment, type FileLink, type Resolution, type Review } from "./attachments";
+import { CollectionCheck } from "./source-check";
 import { SymbolIcon } from "./symbol";
 import "./embedded.css";
 
 type SaveInput = { name: string; text: string; mime?: string } | { file: DriveItem };
-type Options = { onClose: () => void } & ({ save: SaveInput } | { picked: Attachment[]; onChoose: (a: Attachment[]) => void });
-type Location = DriveSpaceChoice | "recent" | "starred" | "shared";
+type Options = { onClose: () => void } & ({ save: SaveInput } | { picked: Attachment[]; onChoose: (a: Attachment[]) => void; action?: string });
+type Location = DriveSpaceChoice | "recent" | "starred" | "shared" | `col_${string}`;
 type Selection = { space: Location; folder?: string; cursor?: string };
 
 function EmbeddedBrowser(props: Options) {
@@ -26,11 +27,13 @@ function EmbeddedBrowser(props: Options) {
   const directory = useResource(personal ? "members:none" : "members", (c) =>
     personal ? Promise.resolve({ members: [], teams: [] }) : c.members(),
   );
+  const profile = useResource("files:profile", (c) => c.files({ op: "profile" }));
   const mine = new Set(directory.data?.members.find((m) => m.id === actor.person)?.teams ?? []);
   const places: { value: Location; name: string }[] = [
     { value: "recent", name: "Recent" },
     { value: "starred", name: "Starred" },
     { value: "shared", name: "Shared with me" },
+    ...(save ? [] : (profile.data?.collections ?? []).map((c) => ({ value: c.id as Location, name: "Collection · " + c.name }))),
     { value: "private", name: "Only me" },
     { value: "workspace", name: personal ? "My files" : "Workspace" },
     ...(directory.data?.teams.filter((t) => mine.has(t.id)).map((t) => ({ value: ("team:" + t.id) as DriveSpaceChoice, name: t.name })) ?? []),
@@ -52,7 +55,8 @@ function EmbeddedBrowser(props: Options) {
   const view = space === "recent" || space === "starred" || space === "shared" ? space : undefined;
   const key = JSON.stringify([actor.workspace, actor.person, space, folder, cursor, filter, tick]);
   const data = page?.key === key ? page.list : undefined;
-  const physical = !filter && !view;
+  const collection = space.startsWith("col_") ? space : undefined;
+  const physical = !filter && !view && !collection;
   const to: DrivePlace | undefined =
     physical && data?.writable !== false && !!data && (!folder || data.folder?.id === folder)
       ? { space: space as DriveSpaceChoice, folder: folder ?? null }
@@ -78,9 +82,15 @@ function EmbeddedBrowser(props: Options) {
   useEffect(() => {
     let live = true;
     missing(false);
-    const at: DriveAt = filter ? { view: "search", query: filter } : view ? { view } : { space: space as DriveSpaceChoice, folder };
+    const at: DriveAt = filter
+      ? { view: "search", query: filter }
+      : collection
+        ? { view: "collection", collection }
+        : view
+          ? { view }
+          : { space: space as DriveSpaceChoice, folder };
     at.cursor = cursor;
-    at.browse = { sort: filter || view ? "default" : "name", ascending: true, ...(save ? { filters: { type: "folder" } } : {}) };
+    at.browse = { sort: filter || view || collection ? "default" : "name", ascending: true, ...(save ? { filters: { type: "folder" } } : {}) };
     client.drive(at).then(
       (list) => {
         if (live) show({ key, list });
@@ -184,7 +194,7 @@ function EmbeddedBrowser(props: Options) {
             </Button>
             {"onChoose" in props ? (
               <Button variant="primary" disabled={!selected.length} onClick={() => props.onChoose(selected)}>
-                Attach {selected.length || ""} {selected.length === 1 ? "file" : "files"}
+                {props.action ?? "Attach"} {selected.length || ""} {selected.length === 1 ? "file" : "files"}
               </Button>
             ) : clash ? (
               <>
@@ -292,6 +302,7 @@ function EmbeddedBrowser(props: Options) {
               </Button>
             </div>
           )}
+          {collection && !filter && <CollectionCheck collection={collection} tick={tick} compact />}
           <div className="embed-results" key={key}>
             {failed ? (
               <Button onClick={() => refresh((n) => n + 1)}>Retry loading Files</Button>
@@ -385,7 +396,7 @@ function EmbeddedBrowser(props: Options) {
   );
 }
 
-export function ChooseFromFiles(props: { picked: Attachment[]; onClose: () => void; onChoose: (a: Attachment[]) => void }) {
+export function ChooseFromFiles(props: { picked: Attachment[]; onClose: () => void; onChoose: (a: Attachment[]) => void; action?: string }) {
   return <EmbeddedBrowser {...props} />;
 }
 export function SaveToFiles({ input, onClose }: { input: SaveInput; onClose: () => void }) {

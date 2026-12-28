@@ -10,6 +10,7 @@ import type { Action } from "./browser";
 import { fileLink } from "./formats";
 import { ColorDialog } from "./display";
 import { ArchiveDownload, partUrl, type DownloadRequest } from "./download-parts";
+import { Inquiry, type InquiryInput } from "./sources";
 import { RestoreHistory } from "./restore-history";
 
 type Undo = () => Promise<void>;
@@ -27,6 +28,7 @@ export function useCommands(refresh: () => void) {
   };
   const [clip, setClip] = useState<ClipboardItems>();
   const [downloadRequest, showDownload] = useState<DownloadRequest>();
+  const [inquiry, ask] = useState<InquiryInput>();
   const [restoreFiles, showRestore] = useState<string[]>();
   const [delivery, setDelivery] = useState<Delivery>();
   const [error, setError] = useState("");
@@ -156,6 +158,9 @@ export function useCommands(refresh: () => void) {
     const d = items[0];
     if (!d || busy) return;
     switch (action) {
+      case "ask":
+        ask({ items });
+        break;
       case "cut":
       case "clipboard":
         setClip({ items, cut: action === "cut" });
@@ -252,6 +257,8 @@ export function useCommands(refresh: () => void) {
     showDownload,
     downloadRequest,
     showRestore,
+    inquiry,
+    ask,
     clip,
     setClip,
     delivery,
@@ -296,6 +303,7 @@ export function CommandDialogs({ commands: c }: { commands: Commands }) {
     <>
       {c.downloadRequest && <ArchiveDownload request={c.downloadRequest} close={() => c.showDownload(undefined)} />}
       {c.delivery && <ReviewDelivery commands={c} request={c.delivery} />}
+      {c.inquiry && <Inquiry initial={c.inquiry} close={() => c.ask(undefined)} />}
       {c.restoreFiles && <RestoreHistory files={c.restoreFiles} close={() => c.showRestore(undefined)} refresh={c.refresh} />}
       {coloring && (
         <ColorDialog

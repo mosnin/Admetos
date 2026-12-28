@@ -15,6 +15,7 @@ import { Badge, Button, buttonCls, Empty, Segmented } from "../components/ui";
 import { intentKey, useClient, useOnline, useResource } from "../lib/data";
 import { money, relative, short } from "../lib/format";
 import { domainCard } from "../lib/genui";
+import { AskFiles } from "./files/sources";
 import { ChooseFromFiles, FileCard, ReviewAudience, SaveToFiles } from "./files/embedded";
 import { AttachmentError, draftRefs, reviewAttachments, sendWithFiles, type Attachment, type Review, type Resolution } from "./files/attachments";
 import { SymbolIcon } from "./files/symbol";
@@ -44,7 +45,7 @@ export function ChatListPage() {
   return (
     <div className="panel-scroll">
       <div className="page">
-        <PageHead title="Chat" sub={agents.status === "ready" && agents.data.length ? chatSummary(agents.data, asks.length) : " "} />
+        <PageHead title="Chat" actions={<AskFiles/>} sub={agents.status === "ready" && agents.data.length ? chatSummary(agents.data, asks.length) : " "} />
         <Load r={agents} rows={6}>
           {(list) =>
             list.length ? (

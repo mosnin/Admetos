@@ -34,6 +34,7 @@ export * from "./files-reader.js";
 export * from "./files-approvals.js";
 export * from "./files-changes.js";
 export * from "./files-recovery.js";
+export * from "./files-sources.js";
 export * from "./files-archive.js";
 export * from "./files-inbox.js";
 export * from "./cloud.js";

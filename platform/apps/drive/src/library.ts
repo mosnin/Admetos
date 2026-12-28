@@ -34,8 +34,9 @@ export async function personalize(d: Drive, c: DriveCaller, listing: DriveListin
 }
 
 /** Only a visit, never a thumbnail fetch or a read by an app/agent, changes Recents. */
-export async function preference(d: Drive, p: Principal, id: string, action: FilePreferenceAction): Promise<void> {
-  if (p.kind !== "person" || !(await visibleItem(d, p, id))) throw new DriveError("not_found", "Item unavailable");
+export async function preference(d: Drive, p: Principal, id: string, action: FilePreferenceAction, version?: string): Promise<void> {
+  const item = await visibleItem(d, p, id);
+  if (p.kind !== "person" || !item || (version && item.file?.versionId !== version)) throw new DriveError("not_found", "Item unavailable");
   if (typeof action === "object" && !id.startsWith("fld_")) throw new DriveError("invalid", "Only folders have colors");
   const column = typeof action === "object" ? "color" : action === "open" || action === "forget" ? "opened_at" : "starred_at";
   const when = typeof action === "object" ? action.color : action === "open" || action === "star" ? d.now() : null;
@@ -46,6 +47,13 @@ export async function preference(d: Drive, p: Principal, id: string, action: Fil
       ON CONFLICT (org_id, user_id, target_id) DO UPDATE SET ${column} = excluded.${column}`,
       )
       .bind(p.orgId, p.userId, id, when),
+    ...((action === "open" || action === "forget") && item.file
+      ? [
+          d.db
+            .prepare("UPDATE file_preference SET opened_version=?,opened_number=? WHERE org_id=? AND user_id=? AND target_id=?")
+            .bind(action === "open" ? item.file.versionId : null, action === "open" ? item.file.version : null, p.orgId, p.userId, id),
+        ]
+      : []),
     d.db
       .prepare(
         "DELETE FROM file_preference WHERE org_id = ? AND user_id = ? AND target_id = ? AND starred_at IS NULL AND opened_at IS NULL AND color IS NULL AND dismissed_at IS NULL",
@@ -152,11 +160,11 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
       "parent" in scope
         ? "n.parent=" + bind(scope.parent)
         : `n.space_kind=${bind(scope.kind)} AND n.space_ref=${bind(scope.ref)}${trash ? "" : " AND n.parent IS NULL"}`;
-    if (!trash && ("parent" in scope || scope.kind==="team" || scope.kind==="workspace")) {
-      const key="parent" in scope?scope.parent:scope.kind==="team"?"team:"+scope.ref:"workspace";
+    if (!trash && ("parent" in scope || scope.kind === "team" || scope.kind === "workspace")) {
+      const key = "parent" in scope ? scope.parent : scope.kind === "team" ? "team:" + scope.ref : "workspace";
       // A limited entry is only a placement. The private tree and any
       // grantee are checked by the normal authorized set and visiblePage.
-      filter=`(${filter}) OR n.id IN (SELECT root FROM files_anchor WHERE org_id=?1 AND location=${bind(key)})`;
+      filter = `(${filter}) OR n.id IN (SELECT root FROM files_anchor WHERE org_id=?1 AND location=${bind(key)})`;
     }
   } else if (query) {
     const word = bind(query);
@@ -166,7 +174,8 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
       filter += ` OR n.id IN (SELECT target_id FROM file_details WHERE org_id=?1 AND instr(lower(description),lower(${word})))`;
       terms = ftsQuery(query);
       if (terms) filter += ` OR n.id IN (SELECT file_id FROM file_text WHERE file_text MATCH ${bind(terms)} AND org_id=?1)`;
-      if (terms) filter += ` OR n.id IN (SELECT ct.file_id FROM file_text_captions ct JOIN file f ON f.version_id=ct.version_id
+      if (terms)
+        filter += ` OR n.id IN (SELECT ct.file_id FROM file_text_captions ct JOIN file f ON f.version_id=ct.version_id
         WHERE file_text_captions MATCH ${bind(terms)} AND ct.org_id=?1 AND f.scan='clean')`;
       if (d.semantic) {
         const ids = await d.semantic.query(p.orgId, query, 50).catch(() => []);
@@ -258,15 +267,19 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
       .bind(terms, p.orgId, JSON.stringify(out.files.map((f) => f.id)))
       .all<{ file_id: string; body: string }>();
     out.snippets = Object.fromEntries(snippets.results.filter((r) => r.body).map((r) => [r.file_id, r.body.slice(0, 260)]));
-    const cues=await d.db.prepare(`SELECT ct.file_id,ct.language,ct.body,MIN(CAST(ct.ms AS INTEGER)) AS ms
+    const cues = await d.db
+      .prepare(
+        `SELECT ct.file_id,ct.language,ct.body,MIN(CAST(ct.ms AS INTEGER)) AS ms
       FROM file_text_captions ct JOIN file f ON f.version_id=ct.version_id
       WHERE file_text_captions MATCH ? AND ct.org_id=? AND ct.file_id IN (SELECT value FROM json_each(?))
-      GROUP BY ct.file_id`)
-      .bind(terms,p.orgId,JSON.stringify(out.files.map(f=>f.id))).all<{file_id:string;language:string;body:string;ms:number}>();
-    for(const row of cues.results){
-      const s=Math.floor(row.ms/1000);
-      out.snippets[row.file_id]=Math.floor(s/60)+":"+String(s%60).padStart(2,"0")+" · "+row.body.slice(0,225);
-      (out.moments??={})[row.file_id]={language:row.language,timeMs:row.ms};
+      GROUP BY ct.file_id`,
+      )
+      .bind(terms, p.orgId, JSON.stringify(out.files.map((f) => f.id)))
+      .all<{ file_id: string; language: string; body: string; ms: number }>();
+    for (const row of cues.results) {
+      const s = Math.floor(row.ms / 1000);
+      out.snippets[row.file_id] = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") + " · " + row.body.slice(0, 225);
+      (out.moments ??= {})[row.file_id] = { language: row.language, timeMs: row.ms };
     }
   }
   if (out.order!.length) {

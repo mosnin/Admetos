@@ -1,0 +1,495 @@
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router";
+import type { FilesReplies, SourcePassage, CitedFile } from "@admetos/contracts";
+import { Button, Input, Modal } from "../../components/ui";
+import { useClient } from "../../lib/data";
+import type { DriveItem } from "../../client/types";
+import { useShell } from "../../shell";
+import { linkPath } from "./attachments";
+import { ChooseFromFiles } from "./embedded";
+import { SymbolIcon } from "./symbol";
+import "./sources.css";
+
+type Answer = FilesReplies["evidence"];
+type Request = { items: DriveItem[]; question: string; highlights: boolean };
+export type InquiryInput = { items: DriveItem[]; question?: string; highlights?: boolean; group?: boolean };
+
+function useIdentity() {
+  const { viewer } = useShell();
+  return { workspace: viewer?.workspace.id ?? "", actor: [viewer?.person.id, viewer?.workspace.id].join("/") };
+}
+function useEvidence() {
+  const client = useClient(),
+    { actor } = useIdentity();
+  const [reading, wait] = useState(false),
+    [error, fail] = useState("");
+  const [answer, set] = useState<Answer>();
+  const seq = useRef(0);
+  const reset = () => {
+    seq.current++;
+    wait(false);
+    fail("");
+    set(undefined);
+  };
+  useEffect(() => {
+    // A background tab must never reveal a previously authorized answer on return.
+    const hide = () => {
+      if (document.hidden) reset();
+    };
+    document.addEventListener("visibilitychange", hide);
+    window.addEventListener("pagehide", reset);
+    return () => {
+      seq.current++;
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("pagehide", reset);
+    };
+  }, [actor]);
+  async function run({ items, question, highlights }: Request) {
+    const current = ++seq.current;
+    wait(true);
+    fail("");
+    set(undefined);
+    try {
+      const viewer = await client.viewer();
+      if ([viewer.person.id, viewer.workspace.id].join("/") !== actor) throw new Error();
+      const result = await client.files({
+        op: "evidence",
+        files: items.map((item) => ({ id: item.id, version: item.versionId! })),
+        mode: highlights ? "highlights" : "question",
+        question,
+      });
+      if (current === seq.current && !document.hidden) set(result);
+    } catch {
+      if (current === seq.current) fail("Couldn’t read these sources. Check your workspace and try again.");
+    } finally {
+      if (current === seq.current) wait(false);
+    }
+  }
+  return { run, reading, error, answer, reset };
+}
+
+function position(p: SourcePassage) {
+  if (p.timeMs === undefined) return "Line " + p.line;
+  const s = Math.floor(p.timeMs / 1000);
+  return (
+    Math.floor(s / 60) +
+    ":" +
+    String(s % 60).padStart(2, "0") +
+    " · " +
+    p.language +
+    " captions" +
+    (p.trackRevision ? " r" + p.trackRevision : "")
+  );
+}
+function citation(workspace: string, source: CitedFile, p: SourcePassage) {
+  return (
+    linkPath({ id: source.id, workspace, version: source.version }) +
+    (p.timeMs !== undefined ? "&time=" + p.timeMs + "&language=" + encodeURIComponent(p.language ?? "") : "")
+  );
+}
+function ReadAloud({ answer }: { answer: Answer }) {
+  const [voice, choose] = useState<SpeechSynthesisVoice>();
+  const [speaking, speak] = useState(false);
+  const active = useRef<SpeechSynthesisUtterance | null>(null);
+  useEffect(() => {
+    if (!("speechSynthesis" in window)) return;
+    const local = () => {
+      const voices = speechSynthesis.getVoices().filter((v) => v.localService);
+      choose(voices.find((v) => v.lang === navigator.language) ?? voices.find((v) => v.default) ?? voices[0]);
+    };
+    local();
+    speechSynthesis.addEventListener("voiceschanged", local);
+    return () => {
+      speechSynthesis.removeEventListener("voiceschanged", local);
+      if (active.current) {
+        active.current = null;
+        speechSynthesis.cancel();
+      }
+    };
+  }, []);
+  function read() {
+    if (!voice) return;
+    if (active.current) {
+      active.current = null;
+      speechSynthesis.cancel();
+      speak(false);
+      return;
+    }
+    const queue = answer.sources.flatMap((s) => s.passages.map((p) => s.name + ". Version " + s.number + ". " + p.quote));
+    function next() {
+      const text = queue.shift();
+      if (!text || !voice) {
+        active.current = null;
+        speak(false);
+        return;
+      }
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.voice = voice;
+      utter.lang = voice.lang;
+      utter.onend = () => {
+        if (active.current === utter) next();
+      };
+      utter.onerror = () => {
+        if (active.current === utter) {
+          active.current = null;
+          speak(false);
+        }
+      };
+      active.current = utter;
+      speak(true);
+      speechSynthesis.speak(utter);
+    }
+    next();
+  }
+  return voice ? (
+    <Button size="sm" title={"On this device · " + voice.name} onClick={read}>
+      {speaking ? "Stop reading" : "Read aloud on device"}
+    </Button>
+  ) : null;
+}
+function Evidence({ answer, highlights }: { answer: Answer; highlights: boolean }) {
+  const { workspace } = useIdentity();
+  const cited = answer.sources.filter((s) => s.passages.length);
+  const empty = answer.sources.filter((s) => !s.passages.length);
+  return (
+    <div className="files-evidence" aria-live="polite">
+      <div className="files-evidence-heading">
+        <strong>{!cited.length ? "No supporting passage found" : highlights ? "Highlights" : "Answer from your files"}</strong>
+        {!!cited.length && <ReadAloud answer={answer} />}
+      </div>
+      <p>
+        {cited.length} of {answer.sources.length} sources cited · {answer.characters.toLocaleString()} characters checked · Exact excerpts
+      </p>
+      {!!answer.excluded && <p role="status">{answer.excluded} changed or unavailable. Choose again to read the latest version.</p>}
+      {cited.map((s) => (
+        <section key={s.id}>
+          <b>
+            {s.name} · v{s.number}
+          </b>
+          <small>
+            {s.kind === "captions" ? "Captions only" : s.kind === "extracted" ? "Extracted text" : "Text"}
+            {s.partial ? " · Partial coverage" : ""}
+          </small>
+          {s.passages.map((p, i) => (
+            <blockquote key={i}>
+              <span dir="auto">{p.quote}</span>
+              <a
+                target="_blank"
+                rel="noopener noreferrer"
+                href={citation(workspace, s, p)}
+                aria-label={"Open " + s.name + " v" + s.number + " · " + position(p)}
+              >
+                {position(p)} · Open v{s.number} <SymbolIcon size={13} name="external" />
+              </a>
+            </blockquote>
+          ))}
+        </section>
+      ))}
+      {!!empty.length && (
+        <details>
+          <summary>Other sources ({empty.length})</summary>
+          {empty.map((s) => (
+            <p key={s.id}>
+              {s.name} · v{s.number} ·{" "}
+              {s.kind === "unreadable"
+                ? "No readable text or captions"
+                : s.partial
+                  ? "No match within the reading limit"
+                  : "No matching passage"}
+            </p>
+          ))}
+        </details>
+      )}
+      {!cited.length && (
+        <p>Try specific words from the document or choose a different source. Image results use extracted text. Videos need captions.</p>
+      )}
+    </div>
+  );
+}
+
+// One same-tab handoff. No question, source text, filename or grant goes into
+// history, the query string or persistent storage. Chat loads each reference.
+type Handoff = { actor: string; refs: { id: string; version: string }[]; question: string; highlights: boolean; expiry: number };
+let handoff: Handoff | undefined;
+export function AskFiles() {
+  const { actor } = useIdentity();
+  const [initial, set] = useState<InquiryInput>();
+  const [omitted, warn] = useState(false);
+  const client = useClient();
+  useEffect(() => {
+    const input = handoff;
+    if (!input || actor !== input.actor || input.expiry < Date.now()) return;
+    let live = true;
+    void Promise.allSettled(
+      input.refs.map(async (f) => {
+        const { item } = await client.driveFile(f.id);
+        if (item.versionId !== f.version || item.trashedAt) throw new Error();
+        return item;
+      }),
+    ).then((results) => {
+      if (!live || handoff !== input) return;
+      handoff = undefined;
+      const items = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+      warn(items.length < input.refs.length);
+      set({ items, question: input.question, highlights: input.highlights });
+    });
+    return () => {
+      live = false;
+    };
+  }, [client, actor]);
+  return (
+    <>
+      <Button onClick={() => set({ items: [] })}>
+        <SymbolIcon name="folder" size={16} /> Ask Files
+      </Button>
+      {initial && (
+        <Inquiry
+          chat
+          omitted={omitted}
+          initial={initial}
+          close={() => {
+            set(undefined);
+            warn(false);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+export function Inquiry({ initial, close, chat, omitted }: { initial: InquiryInput; close: () => void; chat?: boolean; omitted?: boolean }) {
+  const { actor } = useIdentity(),
+    nav = useNavigate();
+  const [items, select] = useState(initial.items),
+    [choosing, choose] = useState(false);
+  const [question, type] = useState(initial.question ?? ""),
+    [highlights, skim] = useState(!!initial.highlights);
+  const { run, reading, error, answer, reset } = useEvidence();
+  const visible = answer ? items.filter((i) => answer.sources.some((r) => r.id === i.id)) : items;
+  useEffect(() => {
+    if (answer?.excluded) select(visible);
+  }, [answer]);
+  function openChat() {
+    const pending = (handoff = {
+      actor,
+      refs: visible.map((item) => ({ id: item.id, version: item.versionId! })),
+      question,
+      highlights,
+      expiry: Date.now() + 60000,
+    });
+    setTimeout(() => {
+      if (handoff === pending) handoff = undefined;
+    }, 60000);
+    close();
+    nav("/chat");
+  }
+  const disabled = reading || !visible.length || (!highlights && !question.trim());
+  return (
+    <Modal
+      open
+      wide
+      onClose={close}
+      title={chat ? "Ask Files in Chat" : "Ask about files"}
+      footer={
+        <>
+          {!chat && (
+            <Button disabled={reading || !visible.length} onClick={openChat}>
+              Open in Chat
+            </Button>
+          )}
+          <Button onClick={close}>Done</Button>
+          <Button variant="primary" loading={reading} disabled={disabled} onClick={() => void run({ items: visible, question, highlights })}>
+            {answer ? "Check again" : highlights ? "Get highlights" : "Ask Files"}
+          </Button>
+        </>
+      }
+    >
+      <div className="files-inquiry">
+        <div className="files-evidence-heading">
+          <strong>Sources · {visible.length}/10</strong>
+          <Button size="sm" disabled={reading} onClick={() => choose(true)}>
+            Choose sources
+          </Button>
+        </div>
+        {initial.group && <p>Starts with up to ten files from this view. Subfolders are excluded.</p>}
+        {omitted && <p role="status">A changed or unavailable source was left out.</p>}
+        <div className="embed-chips">
+          {visible.map((i) => (
+            <button
+              disabled={reading}
+              key={i.id}
+              onClick={() => {
+                reset();
+                select(visible.filter((row) => row.id !== i.id));
+              }}
+              aria-label={"Remove source " + i.name}
+            >
+              {i.name}
+              <SymbolIcon size={13} name="close" />
+            </button>
+          ))}
+        </div>
+        <div className="files-inquiry-mode" role="group" aria-label="Reading mode">
+          {[false, true].map((h) => (
+            <button
+              key={String(h)}
+              aria-pressed={highlights === h}
+              onClick={() => {
+                reset();
+                skim(h);
+              }}
+            >
+              {h ? "Highlights" : "Question"}
+            </button>
+          ))}
+        </div>
+        {!highlights && (
+          <Input
+            maxLength={320}
+            aria-label="Question for Files"
+            placeholder="What is the launch date?"
+            value={question}
+            onChange={(e) => {
+              reset();
+              type(e.target.value);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !disabled && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void run({ items: visible, question, highlights });
+              }
+            }}
+          />
+        )}
+        <p>Reads up to 128 KiB of text or 1,000 captions per file. Uses existing text and OCR. No model charge. Only you see this answer.</p>
+        {reading && <p role="status">Checking access and reading your sources…</p>}
+        {error && <p role="alert">{error}</p>}
+        {answer && <Evidence answer={answer} highlights={highlights} />}
+      </div>
+      {choosing && (
+        <ChooseFromFiles
+          action="Use"
+          picked={visible.map((item) => ({ item, pin: true }))}
+          onClose={() => choose(false)}
+          onChoose={(picked) => {
+            reset();
+            select(picked.map((p) => p.item));
+            choose(false);
+          }}
+        />
+      )}
+    </Modal>
+  );
+}
+
+export function SearchAnswers({ items, question, ask }: { items: DriveItem[]; question: string; ask: (a: InquiryInput) => void }) {
+  const { run, reading, error, answer, reset } = useEvidence();
+  const candidates = items.filter((d) => d.app === "drive" && d.versionId);
+  const chosen = candidates.slice(0, 10);
+  if (!chosen.length) return null;
+  return (
+    <section className="files-answer-strip" aria-label="Ask about search results">
+      <div className="files-evidence-heading">
+        <div>
+          <strong>Ask Files</strong>
+          <p>
+            Find exact passages in {candidates.length > 10 ? "the first 10" : chosen.length} {chosen.length === 1 ? "result" : "results"} · No
+            model charge
+          </p>
+        </div>
+        <div>
+          <Button variant="ghost" size="sm" onClick={() => ask({ items: chosen, question })}>
+            Review sources
+          </Button>
+          <Button size="sm" loading={reading} onClick={() => (answer ? reset() : void run({ items: chosen, question, highlights: false }))}>
+            {answer ? "Hide answer" : "Find an answer"}
+          </Button>
+        </div>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {answer && <Evidence answer={answer} highlights={false} />}
+    </section>
+  );
+}
+
+type Changes = FilesReplies["catchUp"];
+export function CatchUp({ tick }: { tick: number }) {
+  const [page, set] = useState<Changes>(),
+    [busy, wait] = useState(false),
+    [failed, fail] = useState(false);
+  const { workspace, actor } = useIdentity(),
+    client = useClient();
+  const seq = useRef(0);
+  async function read(older?: Changes) {
+    const n = ++seq.current;
+    wait(true);
+    fail(false);
+    try {
+      let offset = older?.next;
+      let r: Changes,
+        remaining = 5;
+      do {
+        r = await client.files({ op: "catchUp", offset });
+        if (seq.current !== n) return;
+        offset = r.next;
+      } while (!r.items.length && offset !== undefined && --remaining > 0);
+      set({ items: [...(older?.items ?? []), ...r.items.filter((item) => !older?.items.some((i) => i.id === item.id))], next: r.next });
+    } catch {
+      if (seq.current === n && older) fail(true);
+    } finally {
+      if (seq.current === n) wait(false);
+    }
+  }
+  useEffect(() => {
+    set(undefined);
+    void read();
+    const focus = () => {
+      set(undefined);
+      if (!document.hidden) void read();
+      else seq.current++;
+    };
+    document.addEventListener("visibilitychange", focus);
+    return () => {
+      document.removeEventListener("visibilitychange", focus);
+      seq.current++;
+    };
+  }, [actor, client, tick]);
+  if (!page || (!page.items.length && page.next === undefined)) return null;
+  return (
+    <details className="files-catch-up">
+      <summary>
+        Changed since you last opened{" "}
+        {page.items.length > 0 && (
+          <span>
+            {page.items.length}
+            {page.next !== undefined ? "+" : ""}
+          </span>
+        )}
+      </summary>
+      <div>
+        {page.items.map((i) => {
+          const count = i.number - i.seenNumber;
+          return (
+            <article key={i.id}>
+              <div>
+                <a href={linkPath({ id: i.id, version: i.version, workspace })}>{i.name}</a>
+                <p>
+                  {count} new {count === 1 ? "version" : "versions"} since {new Date(i.opened).toLocaleDateString()} · v{i.seenNumber} → v
+                  {i.number}
+                </p>
+                {i.note && <blockquote>{i.note}</blockquote>}
+              </div>
+              {i.seenVersion && <a href={linkPath({ id: i.id, version: i.seenVersion, workspace })}>Previous v{i.seenNumber}</a>}
+            </article>
+          );
+        })}
+        {failed && <p role="alert">Couldn’t check for more changes.</p>}
+        {page.next !== undefined && (
+          <Button size="sm" loading={busy} onClick={() => void read(page)}>
+            Check more files
+          </Button>
+        )}
+      </div>
+    </details>
+  );
+}

@@ -25,6 +25,8 @@ import { useOrganizer } from "./organization";
 import { Suggestions, Shortcuts } from "./navigation";
 import { SymbolIcon } from "./symbol";
 import { StorageSummary } from "./storage";
+import {CollectionCheck} from "./source-check";
+import { CatchUp, SearchAnswers } from "./sources";
 import { Recovery } from "./recovery";
 import type { useUploads } from "../../components/file-transfers";
 
@@ -156,6 +158,7 @@ export function Directory(props: Props) {
             )}
           </div>
         </div>
+        {!props.choose&&!props.chooseFolder && resource.data && (folder || collection) && resource.data.items.some(d=>d.versionId&&d.app==="drive") && <Button onClick={()=>props.commands.ask({items:(resource.data?.items??[]).filter(d=>d.versionId&&d.app==="drive").slice(0,10),highlights:true,group:true})}>Highlights</Button>}
         {collection && <Button onClick={() => org.editGroup(collection)}>Edit collection</Button>}
         {view === "trash" && resource.data && !controls.filtered && resource.data.items.length > 0 && (
           <Button
@@ -201,8 +204,10 @@ export function Directory(props: Props) {
         </div>
       )}
       {view === "collection" && (
-        <p className="files-notice">Personal collection · Removing a reference keeps the original and its access settings.</p>
+        <CollectionCheck collection={at.collection} tick={tick} refresh={props.commands.refresh}/>
       )}
+      {!props.choose&&!props.chooseFolder&&view==="search"&&at.query&&resource.data&&!resource.error&&<SearchAnswers key={JSON.stringify([at,controls.browse,tick])} items={resource.data.items} question={at.query} ask={props.commands.ask}/>}
+      {overview&&!props.choose&&!props.chooseFolder&&<CatchUp tick={tick}/>}
       {overview && org.settings.suggestions && <Suggestions open={props.onOpen} />}
       {view === "home" && resource.data && <Shortcuts key={at.folder ?? home} location={at.folder ?? home} open={props.onOpen} />}
       {overview && (

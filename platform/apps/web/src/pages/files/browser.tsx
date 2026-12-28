@@ -24,6 +24,7 @@ export type Action =
   | "purge"
   | "cut"
   | "clipboard"
+  | "ask"
   | "shortcut"
   | "copy"
   | "rename"
@@ -311,6 +312,7 @@ export function Browser(props: Props) {
     if (props.choose && !folder && d.versionId) list.unshift({ label: "Choose file", onSelect: () => props.choose?.(d) });
     list.push({ label: "View details", onSelect: () => org.inspect(d) });
     if (folder) list.push(action("Search in folder", "within"));
+    if(!folder && !props.choose && d.versionId && d.app==="drive")list.push(action("Ask about this file","ask"));
     if (!folder) list.push({ label: "File details and versions", onSelect: () => open(d, true) });
     if (view !== "home" && !d.restrictedParent && (d.folder || d.space)) list.push(action("Show file location", "location"));
     if(folder) list.push(action("Download as ZIP","download"));
@@ -656,6 +658,7 @@ export function Browser(props: Props) {
                 <Options
                   label="Organize"
                   items={[
+                    ...(!props.choose && chosen.length<=10 && chosen.every(d=>d.versionId&&d.app==="drive")?[{label:"Ask about selection",onSelect:()=>batch("ask")}]:[]),
                     { label: "Add to collection", onSelect: () => org.select({ action: "collect", items: chosen }) },
                     { label: "Add shortcut…", onSelect: () => batch("shortcut") },
                     ...(chosen.length<=250?[{label:"Download options",onSelect:()=>org.commands.showDownload({ids:chosen.map(item=>item.id)})}]:[]),

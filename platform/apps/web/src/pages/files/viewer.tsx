@@ -74,7 +74,7 @@ export function Viewer(props: Props) {
   const resource = useResource("drive:file:" + id, (c) => c.driveFile(id));
   const controls = useRevisionControls(id, resource.data?.external ? undefined : resource.data?.item.versionId, tick);
   const previousTick = useRef(tick);
-  const visited = useRef(false);
+  const visited = useRef<string | null>(null);
   const [details, setDetails] = useState(props.details);
   const [pending, setPending] = useState(false);
   const [version, setVersion] = useState<string | undefined>(props.initialVersion);
@@ -91,11 +91,20 @@ export function Viewer(props: Props) {
     }
   }, [resource.reload, tick]);
   useEffect(() => {
-    if (resource.status === "ready" && !resource.error && !visited.current) {
-      visited.current = true;
-      if (!resource.data.external) void client.drivePreference(id, "open").catch(() => undefined);
+    const latest = resource.data?.item.versionId;
+    if (
+      resource.status === "ready" &&
+      !resource.error &&
+      !missing &&
+      !historical &&
+      !resource.data.external &&
+      latest &&
+      visited.current !== latest
+    ) {
+      visited.current = latest;
+      void client.files({ op: "seen", id, version: latest }).catch(() => undefined);
     }
-  }, [resource.status, resource.error, id, client]);
+  }, [resource.status, resource.error, resource.data, historical, missing, id, client]);
   return (
     <FilesWindow title={(!resource.error && resource.data?.item.name) || "File preview"} onClose={() => !pending && onClose()}>
       <div

@@ -162,6 +162,7 @@ try {
   await run(process.execPath, "e2e/files/capture.mjs");
   await run(process.execPath, "e2e/files/approvals.mjs");
   await run(process.execPath, "e2e/files/changes.mjs");
+  await run(process.execPath, "e2e/files/sources.mjs");
   await run(process.execPath, "e2e/files/time-recovery.mjs");
   await run(process.execPath, "e2e/files/archive-parts.mjs");
   await run(process.execPath, "e2e/files/rooms.mjs");
