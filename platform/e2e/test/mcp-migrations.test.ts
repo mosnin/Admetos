@@ -5,7 +5,7 @@ import { MCP_COMMANDS_SQL } from "@admetos/sdk/mcp";
 
 // A migration exercises an existing installation as well as a clean
 // database. D1 records filenames and runs a file once. In particular,
-// 0019, 0022, 0023 and 0025 add columns and run once.
+// 0019, 0022, 0023, 0025 and 0028 add columns and run once.
 function fixture(app: string, before: string, seed: string, check: (db: DatabaseSync, tail: string[]) => void) {
   const dir = new URL(`../../${app === "collab" ? "packages" : "apps"}/${app}/migrations/`, import.meta.url);
   const all = readdirSync(dir).filter(f => f.endsWith(".sql")).sort();
@@ -22,7 +22,7 @@ function fixture(app: string, before: string, seed: string, check: (db: Database
     // Replay the actual suffix, including every later trigger replacement.
     // A growing migration list must never silently drop the latest file.
     const release = all.slice(end).map(sql);
-    expect(release.length).toBeGreaterThanOrEqual(app === "accounts" ? 10 : 1);
+    expect(release.length).toBeGreaterThanOrEqual(before === "0018_mcp_boundaries.sql" ? 11 : 1);
     // A pre-commit abort restores the prior schema. A deployed rollback
     // keeps the new tables and data, including pending command records.
     db.exec("begin immediate");
@@ -91,6 +91,48 @@ describe("global MCP schema rollout", () => {
       expect(db.prepare("select count(*) as n from mcpBoundary").get()).toEqual({ n: 1 });
       db.exec("delete from mcpAccessKey where id='locked'");
       expect(db.prepare("select count(*) as n from mcpBoundary").get()).toEqual({ n: 0 });
+    });
+  });
+
+  it.each(["user", "organization"])("adds immutable read selections without changing key modes or blocking %s deletion", parent => {
+    fixture("accounts", "0028_mcp_fixed_reads.sql", `
+      insert into "user" (id,name,email,emailVerified,createdAt,updatedAt) values ('u','Owner','owner@example.invalid',1,1,1);
+      insert into organization (id,name,slug,createdAt) values ('o','Workspace','workspace',1);
+      insert into mcpAccessKey (id,userId,organizationId,name,scopes,keyHash,hint,createdAt,expiresAt,requiresSelection)
+        values ('one','u','o','One','["context:read"]','legacy-one','hint',10,123,0),
+               ('two','u','o','Two','["context:read"]','legacy-two','hint',10,123,1);`, db => {
+      expect(db.prepare("select id, requiresSelection, fixedReadDigest from mcpAccessKey order by id").all()).toEqual([
+        { id: "one", requiresSelection: 0, fixedReadDigest: null },
+        { id: "two", requiresSelection: 1, fixedReadDigest: null },
+      ]);
+      expect(db.prepare("select keyId, boundary from mcpBoundary").all()).toEqual([{ keyId: "two", boundary: '{"version":1,"mode":"off"}' }]);
+      const digest = "sha256:" + "b".repeat(64);
+      const marker = JSON.stringify({ revision: 1, nonce: crypto.randomUUID(), digest });
+      const selection = {
+        version: 1, mode: "custom", graph: false,
+        apps: [{ app: "notes", binding: "sha256:" + "a".repeat(64), scopes: ["context:read"], tools: ["list"] }],
+      };
+      const insert = db.prepare(`insert into mcpIssueFixedRead values
+        ('three','u','o','Three','["context:read"]',?,'hint',null,10,?, ?, ?,null,null) returning id`);
+      const hash = "c".repeat(64);
+      const text = JSON.stringify(selection);
+      for (const bad of [{ ...selection, graph: true }, { ...selection, apps: [] }, { version: 1, mode: "inherit" }]) {
+        expect(() => insert.get(hash, 123, JSON.stringify(bad), marker)).toThrow(/fixed read/);
+      }
+      expect(() => insert.get(hash, 10, text, marker)).toThrow();
+      expect(() => insert.get(hash, 2592000011, text, marker)).toThrow();
+      expect(() => insert.get("short", 123, text, marker)).toThrow();
+      expect(db.prepare("select action from auditLog where action like 'mcp_%'").all()).toHaveLength(1);
+      expect(insert.get(hash, 123, text, marker)).toEqual({ id: "three" });
+      expect(db.prepare("select * from mcpIssueFixedRead").all()).toEqual([]);
+      expect(db.prepare("select keyId, boundary,receipt from mcpBoundary where keyId='three'").get()).toEqual({
+        keyId: "three", boundary: text, receipt: marker,
+      });
+      expect(() => db.exec(`update or replace mcpBoundary set selector=json_array('key','u','three') where keyId='two'`)).toThrow(/fixed read/);
+      expect(() => db.exec(`update mcpAccessKey set fixedReadDigest='${digest}' where id='two'`)).toThrow(/fixed read/);
+      db.exec(`delete from "${parent}"`);
+      expect(db.prepare("select id from mcpAccessKey").all()).toEqual([]);
+      expect(db.prepare("select keyId from mcpBoundary").all()).toEqual([]);
     });
   });
 

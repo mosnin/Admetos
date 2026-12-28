@@ -71,9 +71,9 @@ for (const paused of [false, true]) {
       const ranked = await api.search({ token: key, signal: signal(), query: "list files", windowsPerRequest: 3, effect: "read" });
       expect(ranked.complete).toBe(true);
       expect(ranked.hits.some(t => t.name === "drive_list_files")).toBe(!paused);
-      const read = async (name: string) => api.request({
+      const read = async (name: string, token = key) => api.request({
         id: 1, method: "tools/call", params: { name: "admetos_read", arguments: { name, arguments: {} } },
-        token: key, signal: signal(),
+        token, signal: signal(),
       });
       const drive = (await read("drive_list_files")).result;
       if (paused) expect(drive?.isError).toBe(true);
@@ -81,14 +81,23 @@ for (const paused of [false, true]) {
       const wallet = (await read("billing_wallet_summary")).result;
       expect(wallet?.isError).not.toBe(true);
       expect(wallet?.structuredContent).toHaveProperty("availableMicros");
+      // Same product, role and scope. Only the reviewed operation is allowed.
+      const fixed = await stack.fixedRead(acme.owner.browser, "acme",
+        "admetos.read-list/v1 person\nbilling_wallet_summary billing:summary\n");
+      const exact = await listed(fixed);
+      expect(exact.filter(n => !n.startsWith("admetos_"))).toEqual(["billing_wallet_summary"]);
+      expect((await read("billing_wallet_summary", fixed)).result?.structuredContent).toHaveProperty("availableMicros");
+      expect((await read("billing_org_budgets", fixed)).result?.isError).toBe(true);
       await stack.submit(acme.owner.browser, "/mcp-permissions",
         new URLSearchParams({ org: "acme", target: "me", revision: "0", preset: "off" }));
       expect(await listed(key)).toHaveLength(10);
+      expect(await listed(fixed)).toHaveLength(10);
+      expect((await read("billing_wallet_summary", fixed)).result?.isError).toBe(true);
       expect((await read("billing_wallet_summary")).result?.isError).toBe(true);
       expect(await listed(machine)).toEqual(delegated);
       expect(stack.unexpected).toEqual([]);
       console.log("MCP_RENDERED", JSON.stringify({
-        paused, owner: owner.length, agent: delegated.length, off: 10, verifiedLive: false,
+        paused, owner: owner.length, agent: delegated.length, fixed: exact.length, off: 10, verifiedLive: false,
       }));
     } finally {
       await stack.dispose();

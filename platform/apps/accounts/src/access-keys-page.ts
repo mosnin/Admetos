@@ -41,7 +41,7 @@ function keyRow(k: AccessKey, workspaces: Map<string, KeyWorkspace>, now: number
       esc(workspaceLabel(workspaces.get(k.organizationId))),
       `<code>…${esc(k.hint)}</code>`,
       `${k.scopes.length} ${k.scopes.length === 1 ? "permission" : "permissions"}`,
-      k.requiresSelection ? "Individual selection required" : "Inheritance allowed by key",
+      k.fixedRead ? "Fixed reads" : k.requiresSelection ? "Individual selection required" : "Inheritance allowed by key",
       live ? `Expires ${at(k.expiresAt)}` : "",
       k.lastUsedAt ? `Used ${at(k.lastUsedAt)}` : "Never used",
     ],
@@ -56,7 +56,7 @@ export function accessKeysPage(
     mcpOrigin?: string;
     workspaces: KeyWorkspace[];
     /** The key just minted, shown this once, and where it reaches. */
-    minted?: { key: string; name: string; slug: string; id: string; requiresSelection: boolean };
+    minted?: { key: string; name: string; slug: string; id: string; requiresSelection: boolean; fixedRead?: boolean };
     error?: string;
     now?: number;
   },
@@ -73,8 +73,9 @@ export function accessKeysPage(
         bodyHtml: `${callout("Copy this key now. It is not shown again.", "warn")}
 <div class="ui-pad">${copyField("minted-key", "Key", opts.minted.key)}
 ${copyField("minted-url", "Server URL", mcpAddress(opts.minted.slug, opts.mcpOrigin))}</div>
-${opts.minted.requiresSelection ? callout("Product tools and workspace graph reads start off. Copy the key to secure storage first, then choose what it can use.") : ""}`,
-        footHtml: permissionLink(opts.minted.slug, opts.minted.id, "Choose access", opts.minted.name),
+${opts.minted.fixedRead ? callout("Only your reviewed reads are eligible. Graph access is off. Revoke and replace this key to change the list.")
+  : opts.minted.requiresSelection ? callout("Product tools and workspace graph reads start off. Copy the key to secure storage first, then choose what it can use.") : ""}`,
+        footHtml: permissionLink(opts.minted.slug, opts.minted.id, opts.minted.fixedRead ? "Review access" : "Choose access", opts.minted.name),
       })
     : "";
 
@@ -127,7 +128,11 @@ ${select({ id: "key-days", label: "Expires after", attrs: `name="days"`, options
       answer: live ? `${live} live` : "For AI clients that take a pasted key",
       back: { href: "/", label: "Your account" },
       stack: true,
-      bodyHtml: `${opts.error ? callout(esc(opts.error), "bad") : ""}${minted}${list}${form}`,
+      bodyHtml: `${opts.error ? callout(esc(opts.error), "bad") : ""}${minted}${list}
+        ${panel({ id: "fixed", label: "Fixed read key", bodyHtml: `<div class="ui-pad">
+          <p>Limit a key to an exact list of product reads for 15 minutes to 30 days. Graph access stays off. Changing the list requires a new key.</p>
+          <a class="ui-btn rounded-control" href="/mcp-keys/reads">Choose fixed reads</a></div>` })}
+        ${form}`,
     }),
     status,
     { layout: "console", head: `<script src="/assets/access-keys.js" referrerpolicy="no-referrer" defer></script>` },

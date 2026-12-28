@@ -12,6 +12,8 @@ Review the issuer, workspace and callback before approving an OAuth client. Use 
 
 If a workspace [requires DPoP](../../docs/specs/mcp-permissions.md#require-oauth-sender-proofs), verify the specific host and version support proof-bound registration, sign-in, refresh and per-request signatures. Neither a plugin nor a server URL supplies those capabilities. Do not use the key-only bridge or API example to work around this requirement. A custom host can use the [interactive SDK](../../packages/sdk/README.md#interactive-oauth) or [SDK signer](../../packages/sdk/README.md#proof-bound-oauth).
 
+For an approved key-only host, [create a fixed read key](../../docs/specs/mcp-permissions.md#create-a-fixed-read-key) in Accounts. The offline read list works at creation. The user reviews each tool, the per-app scopes and the expiry before the key exists. The issuer limits it to these reads with graph off and a maximum of 30 days. Plan a short lifetime, independent secret storage and revocation. See [Keys and host limitations](INSTALL.md#keys-and-host-limitations) for the xAI API and portable bridge.
+
 ## Desktop OAuth over stdio
 
 For a trusted desktop client that accepts stdio, build the [standalone OAuth host](stdio/README.md) from `platform`. Use an empty destination name. The builder needs the frozen workspace dependencies. The output needs only Node.js 22 or later and a desktop browser. Verify the two addresses before sharing the reviewed build with a user.

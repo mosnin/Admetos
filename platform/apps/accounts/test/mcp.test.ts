@@ -1593,7 +1593,9 @@ describe("workspace, person and connection MCP permissions", () => {
     const workspace = sql.prepare("insert into organization (id,name,slug,createdAt) values (?,?,?,?)");
     const join = sql.prepare("insert into member (id,organizationId,userId,role,createdAt) values (?,?,?,'member',?)");
     const agent = sql.prepare("insert into agentPrincipal values (?,?,?,?,'active','govern',?,?)");
-    const key = sql.prepare("insert into mcpAccessKey values (?,?,?,?,'[\"context:read\"]',?,?,?,?,?,null,null,0)");
+    const key = sql.prepare(`insert into mcpAccessKey
+      (id,userId,organizationId,name,scopes,keyHash,hint,membershipVersion,createdAt,expiresAt,revokedAt,lastUsedAt,requiresSelection)
+      values (?,?,?,?,'["context:read"]',?,?,?,?,?,null,null,0)`);
     const client = sql.prepare("insert into oauthClient (id,clientId,name,redirectUris) values (?,?,?,'[]')");
     const resource = sql.prepare("insert into oauthClientResource (id,clientId,resourceId) values (?,?,?)");
     const consent = sql.prepare("insert into oauthConsent (id,clientId,userId,referenceId,scopes,createdAt,updatedAt) values (?,?,?,?,'[\"context:read\"]',?,?)");

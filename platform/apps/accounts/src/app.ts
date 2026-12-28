@@ -140,6 +140,8 @@ import { EXPORTS_MAX, EXPORTS_WINDOW_SECONDS, eraseBlockers, eraseCodeIdentifier
 import { guessLimits, type GuessKind } from "./security.js";
 import { AccessKeyRefused, deleteAccessKey, listAccessKeys, mintAccessKey, revokeAccessKey, scopesForPreset } from "./access-keys.js";
 import { ACCESS_KEYS_SCRIPT, accessKeysPage } from "./access-keys-page.js";
+import { fixedReadChoices, fixedReadKey } from "./mcp-fixed-read.js";
+import { readKeyChoicesPage, readKeyReviewPage, readKeyUnavailablePage } from "./mcp-fixed-read-page.js";
 import { addTeamMember, createTeam, deleteTeam, listTeams, removeTeamMember, renameTeam } from "./teams.js";
 import { driveRetirements, listSigningKeys, retireSigningKey, retirementProgress, rotateSigningKey } from "./keys.js";
 import type { AuditInput } from "./audit.js";
@@ -1325,12 +1327,17 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   // ---- installations: an org admin grants an app its declared scopes (installations.ts)
 
   /** A signed-in, verified user who has given their name, or the redirect to get one. */
-  async function verifiedUser(c: Context, here: string) {
+  async function verifiedSession(c: Context, here: string) {
     const session = await sessionUser(c);
     if (!session) return seeOther(`/login?next=${encodeURIComponent(here)}`, []);
     if (!session.user.emailVerified) return seeOther(`/verify?next=${encodeURIComponent(here)}`, []);
     if (!session.user.name?.trim()) return seeOther(`/welcome?next=${encodeURIComponent(here)}`, []);
-    return session.user;
+    return session;
+  }
+
+  async function verifiedUser(c: Context, here: string) {
+    const session = await verifiedSession(c, here);
+    return session instanceof Response ? session : session.user;
   }
 
   /** The orgs the user may install apps in, narrowed to `only` (id or slug) when given. */
@@ -1817,6 +1824,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       get("after") || undefined, get("app") || undefined);
     const editor = await load();
     if (!editor) return c.text("No such workspace or connection", 404);
+    if (editor.option.fixedRead) return c.text("Revoke and replace the fixed read key to change its list.", 409);
     const draft = intent === "minimum" ? scopeDraft(editor, form) : undefined;
     if (intent === "minimum" && !draft) return permissionsPage(editor, mcpOrigin, false,
       "Nothing was saved. Choose Only selected tools and at least one current product tool on this page. Reload after an app changes. Older apps need manual scope choices.", 400);
@@ -1920,7 +1928,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
 
   // ---- MCP access keys (access-keys.ts, ADR 0059): for AI clients that take only a pasted key
 
-  async function renderAccessKeys(user: { id: string }, extra: { minted?: { key: string; name: string; slug: string; id: string; requiresSelection: boolean }; error?: string } = {}, status = 200) {
+  async function renderAccessKeys(user: { id: string }, extra: Pick<Parameters<typeof accessKeysPage>[0], "minted" | "error"> = {}, status = 200) {
     const db = (await auth.$context).adapter;
     const workspaces = [];
     for (const o of await listUserOrgs(db, user.id)) {
@@ -1933,6 +1941,47 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const user = await verifiedUser(c, "/mcp-keys");
     if (user instanceof Response) return user;
     return renderAccessKeys(user);
+  });
+
+  app.get("/mcp-keys/reads", async (c) => {
+    const user = await verifiedUser(c, "/mcp-keys");
+    if (user instanceof Response) return user;
+    if (!(await allow("read-key-list:" + user.id, 30, 60))) return tooManyPage();
+    const query = new URL(c.req.url).searchParams;
+    if ([...query.keys()].some(k => !["org", "after"].includes(k) || query.getAll(k).length !== 1)) {
+      return c.text("Invalid request", 400);
+    }
+    const choices = await fixedReadChoices(auth.security.db, (await auth.$context).adapter, user.id,
+      query.get("org") ?? undefined, query.get("after") ?? undefined);
+    return choices ? readKeyChoicesPage(choices) : c.text("No such workspace or page", 404);
+  });
+
+  app.post("/mcp-keys/reads", bodyLimit({ maxSize: 96 * 1024 }), async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const session = await verifiedSession(c, "/mcp-keys");
+    if (session instanceof Response) return session;
+    const user = session.user;
+    if (!(await allow("read-key:" + user.id, 30, 60))) return tooManyPage();
+    if (c.req.header("content-type")?.split(";")[0]?.trim() !== "application/x-www-form-urlencoded" ||
+        new URL(c.req.url).search) return c.text("Invalid form", 400);
+    const data = new URLSearchParams(await c.req.text());
+    const { adapter, secret } = await auth.$context;
+    try {
+      const result = await fixedReadKey(auth.security.db, adapter, { userId: user.id, sessionId: session.session.id },
+        secret, data, ipOf(c));
+      if (!result) {
+        const issue = data.get("intent") === "issue";
+        return await renderAccessKeys(user, { error: issue
+          ? "This review is no longer available. Check your keys, expiry and permissions before starting a new review."
+          : "Choose eligible reads or paste one person’s read list. Check the name, lifetime, workspace, scopes and current limits." }, issue ? 409 : 400);
+      }
+      if (result.kind === "review") return readKeyReviewPage(result.review);
+      return await renderAccessKeys(user, { minted: result.minted });
+    } catch {
+      // A failed response can also follow a successful write. Never
+      // retry here, echo submitted data or log SQL parameters.
+      return readKeyUnavailablePage();
+    }
   });
 
   // The key is in this response's body only: never in a URL, a redirect or a log.

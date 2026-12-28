@@ -209,11 +209,12 @@ export function fitsBoundary(target: BoundaryTarget, value: string) {
 
 /** Recheck the workspace, owner and immutable key rule at the instant
  * of the edit. A new restriction or expired key cannot race a stale form. */
-function liveTarget(org: string, target: BoundaryTarget, mode: McpBoundary["mode"]) {
+function liveTarget(org: string, target: BoundaryTarget, mode: McpBoundary["mode"], editing = false) {
   if (target.kind === "key") return sql`exists (select 1 from "mcpAccessKey" k
     left join "membershipVersion" v on v."organizationId" = k."organizationId" and v."userId" = k."userId"
     where k.id = ${target.keyId} and k."organizationId" = ${org} and k."userId" = ${target.userId}
       and k."revokedAt" is null and k."expiresAt" > ${Date.now()} and k."membershipVersion" is v.version
+      ${editing ? sql`and k."fixedReadDigest" is null` : sql``}
       and (k."requiresSelection" = 0 or ${mode} <> 'inherit'))`;
   if (target.kind === "team") return sql`exists (select 1 from "orgTeam"
     where "organizationId" = ${org} and id = ${target.teamId})`;
@@ -235,6 +236,12 @@ function receipt(org: string, id: string, revision: number, at: number, nonce: s
     format: MCP_SELECTION_FORMAT, organizationId: org, target: JSON.parse(id) as string[],
     revision, updatedAt: at, nonce, boundary,
   };
+}
+
+export async function receiptMarker(org: string, target: BoundaryTarget, revision: number, at: number, boundary: McpBoundary) {
+  const nonce = crypto.randomUUID();
+  const digest = await mcpDigest(receipt(org, selector(target), revision, at, nonce, boundary));
+  return JSON.stringify({ revision, nonce, digest });
 }
 
 /** Re-resolve the connection in Accounts first. Recheck role, ownership,
@@ -287,13 +294,11 @@ export async function saveBoundary(
   const key = target.kind === "key" ? target.keyId : null;
   const id = selector(target);
   const at = Date.now();
-  const nonce = crypto.randomUUID();
-  const digest = await mcpDigest(receipt(orgId, id, revision + 1, at, nonce, parsed));
-  const marker = JSON.stringify({ revision: revision + 1, nonce, digest });
+  const marker = await receiptMarker(orgId, target, revision + 1, at, parsed);
   const { rows } = await sql<{ revision: number }>`
     insert into "mcpBoundary" ("organizationId","selector","kind","userId","keyId","teamId","revision","boundary","updatedAt","updatedBy","traceId","receipt")
     select ${orgId}, ${id}, ${target.kind}, ${owner}, ${key}, ${team}, ${revision + 1}, ${value}, ${at}, ${actor}, ${currentTrace()?.traceId ?? null}, ${marker}
-    where ${canManage(orgId, actor, admin)} and ${liveTarget(orgId, target, boundary.mode)} and (${revision} = 0 or exists (
+    where ${canManage(orgId, actor, admin)} and ${liveTarget(orgId, target, boundary.mode, true)} and (${revision} = 0 or exists (
       select 1 from "mcpBoundary" where "organizationId" = ${orgId} and "selector" = ${id} and "revision" = ${revision}
     ))
     on conflict ("organizationId","selector") do update set

@@ -2,7 +2,7 @@
 
 One workspace address connects an AI host to the products installed there. Accounts decides who is asking and which tools may be offered. Govern reviews what the caller wants to do. Each product checks the actual record, connection or balance it owns. A product can always refuse.
 
-**Release status, 27 December 2026.** This is an implementation and local verification package. It requires databases, production service identities, reviewed installations, policy configuration and a controlled rollout. The domains in this guide describe the intended deployment. The [operator runbook](runbooks/mcp.md) lists the work that establishes readiness.
+**Release status, 28 December 2026.** This is an implementation and local verification package. It requires databases, production service identities, reviewed installations, policy configuration and a controlled rollout. The domains in this guide describe the intended deployment. The [operator runbook](runbooks/mcp.md) lists the work that establishes readiness.
 
 | I need to… | Start here |
 | --- | --- |
@@ -13,7 +13,7 @@ One workspace address connects an AI host to the products installed there. Accou
 | Check which tools a saved connection can reach | [Check current access](specs/mcp-permissions.md#check-current-access) |
 | Compare two full settings or require that a change only reduces access | [Review a change across all pages](specs/mcp-permissions.md#compare-two-saved-revisions) |
 | Verify exactly which settings were saved | [Download and check a private revision receipt](specs/mcp-permissions.md#verify-a-saved-revision) |
-| Give one connection a few specific reads | [Prepare and preview a read list](specs/mcp-permissions.md#prepare-a-read-list) |
+| Give one connection a few specific reads | [Prepare and preview a read list](specs/mcp-permissions.md#prepare-a-read-list) or [create a fixed read key](specs/mcp-permissions.md#create-a-fixed-read-key) |
 | Find out what can be used today | [Generated product inventory](specs/mcp-products.md) and [ten built-in tools](specs/mcp-gateway.md#tools) |
 | Inspect search results in a supported chat host | [Optional search view](specs/mcp-gateway.md#optional-search-view) |
 | Select product-specific instructions and verify the files | [Eight product guides](../integrations/mcp/README.md#product-guides) and [host approval](specs/mcp-gateway.md#approved-product-guides) |
@@ -177,6 +177,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D377–D384](adr/0149-mcp-ranked-windows.md) | How can ordinary hosts compare the strongest matches across more apps in one call? | [Ranked search](specs/mcp-gateway.md#compare-the-best-hits-in-one-call) and [measurements](testing/mcp-evidence.md#ranked-directory-requests) |
 | [D385–D394](adr/0150-mcp-targets.md) | How can an operator reproduce a deployment or detect shared state before a rollout? | [Target procedure](runbooks/mcp-targets.md) and [local Worker checks](testing/mcp-evidence.md#compiled-deployment-targets) |
 | [D395–D401](adr/0151-mcp-scope-preview.md) | How can someone check the smallest scope set for their selected tools? | [Preview](specs/mcp-permissions.md#use-just-the-required-scopes) and [scope checks](testing/mcp-evidence.md#scope-preview-verification) |
+| [D402–D413](adr/0152-mcp-fixed-reads.md) | Can a key-only host start with a few immutable reads and a short lifetime? | [Key review](specs/mcp-permissions.md#create-a-fixed-read-key), [rollout](runbooks/mcp.md#fixed-read-key-rollout) and [evidence](testing/mcp-evidence.md#fixed-read-key-verification) |
 
 ## Limits that affect a rollout
 

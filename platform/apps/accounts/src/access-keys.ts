@@ -48,6 +48,7 @@ export interface AccessKey {
   name: string;
   scopes: string[];
   requiresSelection: boolean;
+  fixedRead?: true;
   hint: string;
   createdAt: number;
   expiresAt: number;
@@ -62,6 +63,7 @@ interface KeyRow {
   name: string;
   scopes: string;
   requiresSelection: number;
+  fixedReadDigest?: string | null;
   keyHash: string;
   hint: string;
   membershipVersion: number | null;
@@ -102,6 +104,12 @@ async function sha256Hex(value: string): Promise<string> {
   return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** The plaintext is returned to the issuing handler only. */
+export async function newAccessKeySecret() {
+  const key = `${MCP_ACCESS_KEY_PREFIX}${generateRandomString(MCP_ACCESS_KEY_LENGTH, "a-z", "A-Z", "0-9")}`;
+  return { key, keyHash: await sha256Hex(key), hint: key.slice(-4) };
+}
+
 function toKey(r: KeyRow): AccessKey {
   return {
     id: r.id,
@@ -109,6 +117,7 @@ function toKey(r: KeyRow): AccessKey {
     name: r.name,
     scopes: JSON.parse(r.scopes) as string[],
     requiresSelection: r.requiresSelection === 1,
+    ...(r.fixedReadDigest ? { fixedRead: true as const } : {}),
     hint: r.hint,
     createdAt: Number(r.createdAt),
     expiresAt: Number(r.expiresAt),
@@ -145,10 +154,8 @@ export async function mintAccessKey(
   if (!scopes.length) throw new AccessKeyRefused("Choose at least one permission.");
   if (!scopes.every((s) => (MCP_ACCESS_KEY_SCOPES as string[]).includes(s))) throw new AccessKeyRefused("That permission cannot be given to a key.");
   if (!(await findOrgClaim(adapter, input.organizationId, input.userId))) throw new AccessKeyRefused("You are not a member of that workspace.");
-  const { rows: count } = await sql<{ n: number }>`select count(*) as "n" from "mcpAccessKey" where "userId" = ${input.userId}`.execute(db);
-  if (Number(count[0]?.n ?? 0) >= ACCESS_KEYS_PER_PERSON) throw new AccessKeyRefused(`You have ${ACCESS_KEYS_PER_PERSON} keys. Delete one you no longer use first.`);
 
-  const key = `${MCP_ACCESS_KEY_PREFIX}${generateRandomString(MCP_ACCESS_KEY_LENGTH, "a-z", "A-Z", "0-9")}`;
+  const { key, keyHash, hint } = await newAccessKeySecret();
   const version = await currentMembershipVersion(db, input.organizationId, input.userId);
   const row: KeyRow = {
     id: `mak_${generateRandomString(24, "a-z", "0-9")}`,
@@ -157,17 +164,21 @@ export async function mintAccessKey(
     name,
     scopes: JSON.stringify(scopes),
     requiresSelection: input.requiresSelection ? 1 : 0,
-    keyHash: await sha256Hex(key),
-    hint: key.slice(-4),
+    keyHash, hint,
     membershipVersion: version ?? null,
     createdAt: now,
     expiresAt: now + input.days * DAY_MS,
     revokedAt: null,
     lastUsedAt: null,
   };
-  await sql`
+  // Serialize the cap check with the insert. Concurrent ordinary and
+  // fixed read key submissions share one account limit.
+  const { rows: created } = await sql<{ id: string }>`
     insert into "mcpAccessKey" ("id", "userId", "organizationId", "name", "scopes", "keyHash", "hint", "membershipVersion", "createdAt", "expiresAt", "revokedAt", "lastUsedAt", "requiresSelection")
-    values (${row.id}, ${row.userId}, ${row.organizationId}, ${row.name}, ${row.scopes}, ${row.keyHash}, ${row.hint}, ${row.membershipVersion}, ${row.createdAt}, ${row.expiresAt}, ${null}, ${null}, ${row.requiresSelection})`.execute(db);
+    select ${row.id}, ${row.userId}, ${row.organizationId}, ${row.name}, ${row.scopes}, ${row.keyHash}, ${row.hint}, ${row.membershipVersion}, ${row.createdAt}, ${row.expiresAt}, null, null, ${row.requiresSelection}
+    where (select count(*) from "mcpAccessKey" where "userId" = ${row.userId}) < ${ACCESS_KEYS_PER_PERSON}
+    returning id`.execute(db);
+  if (created.length !== 1) throw new AccessKeyRefused(`You have ${ACCESS_KEYS_PER_PERSON} keys. Delete one you no longer use first.`);
   await audit.record({
     action: "mcp_key.created",
     actorType: "user",

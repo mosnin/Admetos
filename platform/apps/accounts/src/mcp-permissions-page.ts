@@ -56,6 +56,12 @@ function readListForm(e: PermissionEditor) {
     <label class="ui-label" for="${id}">${label}</label>
     <textarea id="${id}" class="ui-input rounded-control" spellcheck="false" autocapitalize="off" autocomplete="off"
       ${content ? "readonly" : `name="readList" required maxlength="${MCP_READ_LIST_BYTES}" placeholder="${esc(sample)}"`}>${esc(content ?? "")}</textarea></span>`;
+  if (e.option.fixedRead) return saved ? `<details class="ui-sec"><summary class="ui-pad">Copy the fixed read list</summary>
+    <div class="ui-pad">
+      <p>This list contains tool names and scopes. It carries no key, lifetime or approval. Keep it private.</p>
+      ${area("Saved list to copy", "savedReads", saved)}
+      <a class="ui-btn rounded-control" href="/mcp-keys/reads?org=${esc(encodeURIComponent(e.org.slug))}">Choose fixed reads</a>
+    </div></details>` : "";
   return `<details class="ui-sec"><summary class="ui-pad">Use a read list</summary>
     <div class="ui-pad">
       <p>Choose up to ${MCP_READ_LIST_LIMIT} product reads on this page. Paste a list from the offline toolkit or another connection for the same type of caller. Never paste a key or token.</p>
@@ -199,6 +205,18 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
       ${e.deniedClient ? callout("Workspace client rules block this connection. You can prepare selections and preview what they would allow if the connection is admitted. Product and graph access stay off until then.", "warn") : ""}
     </div>`,
   });
+  if (e.option.fixedRead) {
+    const fixed = panel({
+      id: "permissions", label: "Fixed read key", note: "Revision " + revision,
+      bodyHtml: callout("This key’s read list is fixed. Check current access above. Revoke and replace the key to change the list.") +
+        receiptForm(e.org.slug, e.option.value, e.selected, e.admin) + readListForm(e),
+    });
+    return page("MCP permissions", view({
+      title: "MCP permissions", answer: e.org.name, stack: true,
+      actionHtml: '<a class="ui-btn rounded-control" href="/mcp-keys">Access keys</a>',
+      back: { href: "/", label: "Your account" }, bodyHtml: controls + fixed,
+    }), status, { layout: "console" });
+  }
   const grant = new Map(custom?.apps.map((a) => [a.app, a]));
   const manual = new Set(preview?.scopes?.flatMap(a => a.reasons.filter(r => r.pending).map(r => a.app + "/" + r.scope)));
   const available = new Map(e.apps.map((a) => [a.id, a.binding]));

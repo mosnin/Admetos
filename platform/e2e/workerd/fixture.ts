@@ -21,7 +21,7 @@ export async function fixture(bundles: string, env: Env, client: RegisteredApp, 
       return available ? policy.decide(request, AbortSignal.timeout(1000)) : undefined;
     },
   });
-  async function submit(browser: Browser, path: "/mcp-keys" | "/mcp-clients" | "/mcp-permissions" | "/mcp-permissions/receipt", form: URLSearchParams) {
+  async function submit(browser: Browser, path: "/mcp-keys" | "/mcp-keys/reads" | "/mcp-clients" | "/mcp-permissions" | "/mcp-permissions/receipt", form: URLSearchParams) {
     const response = await stack.send("accounts", ISSUER + path, {
       method: "POST", headers: { origin: ISSUER, cookie: browser.cookieHeader(), "content-type": "application/x-www-form-urlencoded" },
       body: form.toString(),
@@ -40,5 +40,20 @@ export async function fixture(bundles: string, env: Env, client: RegisteredApp, 
     if (!key) throw new Error("The local principal did not receive an access key");
     return key;
   }
-  return { ...stack, policy, issue, submit, setPolicyAvailable(value: boolean) { available = value; } };
+  async function fixedRead(browser: Browser, org: string, readList: string) {
+    const path = "/mcp-keys/reads";
+    const review = await submit(browser, path, new URLSearchParams({
+      intent: "preview", name: "Disposable fixed reads", org, minutes: "15", readList,
+    }));
+    const form = new URLSearchParams({ intent: "issue", confirm: "yes" });
+    for (const [, field, value] of review.matchAll(/type="hidden" name="([^"]+)" value="([^"]+)"/g)) {
+      form.append(field!, value!.replaceAll("&amp;", "&"));
+    }
+    if (form.get("readList") !== readList || !form.has("stamp") || review.includes("amk_")) throw Error("Unexpected key review");
+    const html = await submit(browser, path, form);
+    const key = /value="(amk_[A-Za-z0-9]+)"/.exec(html)?.[1];
+    if (!key) throw Error("Missing fixed read key");
+    return key;
+  }
+  return { ...stack, policy, issue, fixedRead, submit, setPolicyAvailable(value: boolean) { available = value; } };
 }

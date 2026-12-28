@@ -1,10 +1,31 @@
 import {
   MCP_STATELESS_VERSION, McpBoundary, formatMcpReadList, mcpReadGroups,
-  mcpReadRow, parseMcpReadList, type McpReadPrincipal, type McpReadRow,
+  mcpReadRow, parseMcpReadList, type McpReadList, type McpReadPrincipal, type McpReadRow,
 } from "@admetos/contracts";
 import type { PermissionEditor } from "./mcp-permissions.js";
 
 type Custom = Extract<McpBoundary, { mode: "custom" }>;
+
+type ListedApp = Pick<PermissionEditor["apps"][number], "id" | "protocolVersion" | "binding" | "tools" | "scopes">;
+
+/** For a new key and the existing editor use the same exact row check.
+ * The caller must separately verify the target identity and parent rules. */
+export function resolveReadList(list: McpReadList, products: ListedApp[]) {
+  const requested = new Map(list.rows.map(row => [row.name, row.scopes]));
+  const apps: Custom["apps"] = [];
+  for (const group of mcpReadGroups(list)) {
+    const app = products.find(a => a.id === group.app);
+    if (!app || app.protocolVersion !== MCP_STATELESS_VERSION || !group.scopes.every(s => app.scopes.includes(s))) return;
+    const tools = new Map(app.tools.map(t => [t.name, t]));
+    for (const name of group.tools) {
+      const t = tools.get(name);
+      const row = t && mcpReadRow(app.id, t, list.principal);
+      if (!row || requested.get(row.name)?.join(" ") !== row.scopes.join(" ")) return;
+    }
+    apps.push({ ...group, binding: app.binding });
+  }
+  return apps;
+}
 
 export function readListPrincipal(editor: PermissionEditor): McpReadPrincipal | undefined {
   if (editor.deniedClient || editor.managesEnrollment) return;
@@ -28,20 +49,11 @@ export function readListPreview(editor: PermissionEditor, form: URLSearchParams)
   for (const key of form.keys()) if (!fields.has(key)) return;
   const list = parseMcpReadList(inputs[0]!);
   if (!list || list.principal !== principal) return;
-  const requested = new Map(list.rows.map(row => [row.name, row.scopes]));
-  const apps: Custom["apps"] = [];
-  for (const group of mcpReadGroups(list)) {
-    const app = editor.apps.find(a => a.id === group.app);
-    const seen = form.getAll("seen." + group.app);
-    if (!app || app.protocolVersion !== MCP_STATELESS_VERSION || seen.length !== 1 || seen[0] !== app.binding ||
-        !group.scopes.every(s => app.scopes.includes(s))) return;
-    const tools = new Map(app.tools.map(t => [t.name, t]));
-    for (const name of group.tools) {
-      const t = tools.get(name);
-      const row = t && mcpReadRow(app.id, t, principal);
-      if (!row || requested.get(row.name)?.join(" ") !== row.scopes.join(" ")) return;
-    }
-    apps.push({ ...group, binding: app.binding });
+  const apps = resolveReadList(list, editor.apps);
+  if (!apps) return;
+  for (const app of apps) {
+    const seen = form.getAll("seen." + app.app);
+    if (seen.length !== 1 || seen[0] !== app.binding) return;
   }
   const prior = editor.selected.boundary;
   const expiresAt = prior.mode === "off" ? undefined : prior.expiresAt;

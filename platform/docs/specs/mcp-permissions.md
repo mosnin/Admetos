@@ -6,7 +6,7 @@ Use **Accounts → MCP permissions** in a verified browser session. The address 
 
 1. Confirm the workspace. Before linking a new host, decide if you need the [individual selection requirement](#require-individual-selections). It can block existing clients that currently inherit access. Use a test workspace or review those clients first.
 2. In **All my AI connections**, choose **Require individual selections** if that is the intended rule. Preview and save. A workspace admin can make it mandatory for every member and agent.
-3. Connect the host by OAuth. For the Drive example [select only `drive:read`](#choose-oauth-permissions). For a key-only host, mint a dedicated short-lived key at `/mcp-keys`. Keep credentials in the host's secret store. A client may report an empty product catalog at this point.
+3. Connect the host by OAuth. For the Drive example [select only `drive:read`](#choose-oauth-permissions). For a key-only host allowed by your workspace, [create a fixed read key](#create-a-fixed-read-key) with `drive_list_files` and `drive_search_files` and skip to step 6. Keep credentials in the host's secret store. A client may report an empty product catalog at this point.
 4. Return to **Edit permissions for**. Select the OAuth client or key by name and id suffix, then choose **Review access**. Find app id `drive` before editing. Select **Only selected tools** and check `list_files` and `search_files`. Use [Preview required scopes](#use-just-the-required-scopes) and confirm that only `drive:read` is checked. Leave graph access unchecked. This example allows discovery of permitted file names and metadata.
 5. Choose **Preview changes**. Check the additions, removals and scopes on this page, any selections to be forgotten elsewhere, and the graph transition. Choose **Save permissions**. Verify the saved revision.
 6. Run `admetos_search` with `{"app":"drive","effect":"read"}` and `admetos_describe` with `{"name":"drive_list_files"}`. Confirm the offered tools and any limitations. No data read or write is needed just to test setup.
@@ -41,7 +41,7 @@ The [report](../adr/0125-mcp-current-access.md) shows the maximum permitted by c
 
 ## Prepare a read list
 
-For a connection that only needs a few reads, use a short text list to propose the selection. Use this on a specific OAuth client, key or agent. It cannot manage a workspace, team, personal default or specialist session.
+For a connection that only needs a few reads, use a short text list to propose the selection. Use this on a specific OAuth client, editable key or agent. For a new [fixed read key](#create-a-fixed-read-key), use the same person’s list before issuance. It cannot manage a workspace, team, personal default or specialist session.
 
 1. Open the [offline toolkit](../../integrations/mcp/README.md#build-an-offline-toolkit), choose **Product tools → Prepare a read list** and select the caller. For a personal key or an OAuth client acting for a person, choose **Member**, **Admin** or **Owner**. A verified agent uses **Agent**. Each choice keeps a separate draft for this tab. The role only filters the offline choices. The list itself cannot change a role.
 2. Pick individual tools. Switch applications to combine them. Review **Minimum scopes**. Expand **other tools** when shown. This compares the caller and all selected scopes with each built-in product. For example, selecting the Connections Cloudflare account list also shows DNS record changes that share its scope. The extra tools stay outside the prepared list. The [comparison](../adr/0137-mcp-scope-coverage.md) cannot predict live access or include other apps beyond this build. Grant the narrowest upstream scopes the client supports and keep the tool selection in Accounts. **Select text** highlights the whole list. Copy it, or download the text file. Never put credentials in this file.
@@ -64,9 +64,23 @@ A list grants no access. Accounts checks the current installation, parent limits
 
 The list does not attest to an earlier version of a tool. If any check fails, reload the editor and review the whole list against the current choices. A missing upstream scope, a blocked client or a policy restriction must be resolved separately. See [the format and proof](../adr/0109-mcp-read-list.md).
 
+## Create a fixed read key
+
+Use this for a short read task when the host can only send a key and your workspace allows keys. A host with OAuth should use sign-in. Never switch to a key to get around a requirement for sender proofs. The key is a bearer secret. Anyone who obtains it can attempt the selected reads until it stops working.
+
+1. Open **Accounts → Access keys → Choose fixed reads** at `/mcp-keys/reads`. Select the workspace and choose **Show available reads**. Name the key after the purpose and host. Leave secrets and personal data out of the name.
+2. Pick a maximum lifetime. The choices are 15 minutes, one hour (default), eight hours, one day, seven days and 30 days. The clock starts at preview. An earlier deadline higher in the hierarchy shortens the key even if that rule is later extended.
+3. Select exact reads on the current page or expand **Use a read list instead**. Paste a [person’s list](#prepare-a-read-list) covering up to 64 reads from up to 12 apps, including apps on other pages. Changing pages clears unsaved choices. Do not combine checkboxes with pasted text.
+4. Choose **Preview fixed read key**. Check the workspace, UTC expiry, every tool and the per-app scopes. The preview calls no tool and issues no key. A read may reveal private information. Some scopes also cover actions. Only the selected reads are eligible. Graph reads, tools returning credentials and spending scopes stay outside this option.
+5. Confirm the review within five minutes in the same session. Choose **Create fixed read key**. Save the one-time secret directly to the approved host’s protected storage. Never send it in chat, a URL, a command argument or a report.
+6. Follow **Review access → View current access**. Check discovery in the intended host and verify the product tool list. If discovery is empty, check live parent limits, installation and the client rules. The ten gateway tools can still be present. A matching scope never enables a sibling tool.
+7. Use **Access keys → Revoke** to stop use. To preserve the approval record, download the private receipt before revocation. To replace the key, first copy the saved list if **Copy the fixed read list** is available. That option needs the full current selection to be visible and valid on the page. A new review is always required. A changed or expired selection cannot be restored by editing the key.
+
+If an error or lost response leaves issuance uncertain, open **Access keys** and revoke any unclaimed key before starting again. A second submit cannot reveal the value. Revoked and expired keys count toward the 25-key per-account limit until deleted. Keep receipts under your retention rules. See [why issuance works this way](../adr/0152-mcp-fixed-reads.md).
+
 ## Give one key its own selection
 
-For a host that only takes a key, open **Accounts → Access keys**. Pick the workspace and a short expiry, such as one day for a trial. Keep **Choose tools after creation** selected. Choose the narrowest scopes that cover the task. For example, use **Custom** with only `drive:read` for a file listing. These scopes limit what you can select later.
+For an editable selection such as a workflow with approved writes, open **Accounts → Access keys**. Pick the workspace and a short expiry, such as one day for a trial. Keep **Choose tools after creation** selected. Choose the narrowest scopes that cover the task. For example, use **Custom** with only `drive:read` for a file listing. These scopes limit what you can select later.
 
 1. Choose **Create key** and copy the one-time value to the host’s protected secret storage. Never put it in a chat, setup command or URL.
 2. Follow **Choose access** on the confirmation or **Permissions** beside the key. It can authenticate but starts with no product or graph access.
@@ -243,6 +257,6 @@ The [command-line comparison](../../packages/conformance/README.md#compare-priva
 
 ## Your account download
 
-Use **Download your data** in Accounts for a private inventory. `mcpKeys` lists your key identifiers, names, workspaces, scopes, individual selection requirements and dates. It omits key material, hashes and display hints. `mcpPermissions` contains your saved personal, client and key limits with targets and revisions. `connectedApps` groups OAuth consents and active refresh grants by client and workspace. Settings you administer for a team, workspace or agent are outside your personal download.
+Use **Download your data** in Accounts for a private inventory. `mcpKeys` lists your key identifiers, names, workspaces, scopes, individual selection requirements, fixed read status and dates. It omits key material, hashes and display hints. `mcpPermissions` contains your saved personal, client and key limits with targets and revisions. `connectedApps` groups OAuth consents and active refresh grants by client and workspace. Settings you administer for a team, workspace or agent are outside your personal download.
 
 Store the file privately. It contains personal information, activity and security metadata. The download cannot reconnect an app, recreate a key or prove current access. Check the live permission page for changes and revocations. See [the data rules](../adr/0095-mcp-portability.md).

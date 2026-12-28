@@ -243,6 +243,7 @@ const areas = new Map([
   ["0149", "Rank across groups"],
   ["0150", "Deployment targets"],
   ["0151", "Minimum scopes"],
+  ["0152", "Fixed read keys"],
 ]);
 options("area", areas);
 function decisions() {

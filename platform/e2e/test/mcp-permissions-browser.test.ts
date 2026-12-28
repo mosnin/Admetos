@@ -68,7 +68,7 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scri
         const css = readFileSync(new URL("../../apps/accounts/public" + url.pathname, import.meta.url), "utf8");
         return route.fulfill({ contentType: "text/css", body: css });
       }
-      if (!["/mcp-permissions", "/mcp-permissions/current", "/mcp-permissions/receipt", "/orgs/acme/audit", "/mcp-clients", "/mcp-keys", "/consent"].includes(url.pathname)) return route.fulfill({ status: 404 });
+      if (!["/mcp-permissions", "/mcp-permissions/current", "/mcp-permissions/receipt", "/orgs/acme/audit", "/mcp-clients", "/mcp-keys", "/mcp-keys/reads", "/consent"].includes(url.pathname)) return route.fulfill({ status: 404 });
       const source = await req.allHeaders();
       if (req.method() === "POST") origins.push(source.origin);
       const response = await owner.browser.fetch(url.toString(), {
@@ -196,6 +196,57 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scri
     expect(await keyTab.locator("#savedReads").inputValue()).toBe(listText);
     await fits(keyTab);
     await keyTab.close();
+    const fixed = await open(375);
+    expect((await fixed.goto(ISSUER + "/mcp-keys")).status()).toBe(200);
+    await Promise.all([fixed.waitForNavigation(), fixed.getByRole("link", { name: "Choose fixed reads" }).click()]);
+    await fixed.locator("#read-org").selectOption("acme");
+    await submit(fixed, "Show available reads", 200);
+    expect(await fixed.locator("#read-time").inputValue()).toBe("60");
+    await fixed.locator("#read-time").selectOption("15");
+    await fixed.locator("#read-name").fill("One folder list");
+    const driveChoice = selected(fixed, "drive_list_files drive:read");
+    await fixed.locator("details").filter({ has: driveChoice }).locator("summary").click();
+    expect(await driveChoice.isChecked()).toBe(false);
+    await driveChoice.check();
+    await fits(fixed);
+    await submit(fixed, "Preview fixed read key", 200);
+    expect(await fixed.locator("#review").innerText()).toContain("drive_list_files");
+    expect(await fixed.locator("#review").innerText()).not.toContain("drive_create_folder");
+    const confirm = fixed.getByRole("checkbox", { name: /I reviewed these reads/ });
+    expect(await confirm.isChecked()).toBe(false);
+    expect(await fixed.locator("#minted-key").count()).toBe(0);
+    await fixed.setViewportSize({ width: 1280, height: 900 });
+    await fits(fixed);
+    await confirm.check();
+    await submit(fixed, "Create fixed read key", 200);
+    const issued = await fixed.locator("#minted-key").inputValue();
+    const fixedTrade = await tokenRequest(env, gateway, new URLSearchParams({ grant_type: MCP_ACCESS_KEY_GRANT, access_key: issued }));
+    expect(fixedTrade.status).toBe(200);
+    const fixedToken = String(fixedTrade.json.access_token);
+    expect(await visible(fixedToken)).toEqual(["drive_list_files"]);
+    await Promise.all([fixed.waitForNavigation(), fixed.getByRole("link", { name: "Review access for One folder list" }).click()]);
+    expect(fixed.url().includes(issued)).toBe(false);
+    expect(await fixed.locator("body").innerText()).not.toContain(issued);
+    expect(await fixed.getByRole("button", { name: "Save permissions" }).count()).toBe(0);
+    await fixed.locator("summary").filter({ hasText: "Copy the fixed read list" }).click();
+    expect(await fixed.locator("#savedReads").inputValue()).toBe(listText);
+    await fixed.locator("summary").filter({ hasText: /Download receipt/ }).click();
+    const [keyReceipt] = await Promise.all([
+      fixed.waitForEvent("download", { timeout: 6500 }),
+      fixed.getByRole("button", { name: "Download revision 1" }).click(),
+    ]);
+    const receiptBytes = readFileSync(await keyReceipt.path(), "utf8");
+    expect(receiptBytes).not.toContain(issued);
+    expect(JSON.parse(receiptBytes)).toMatchObject({
+      revision: 1, boundary: { graph: false, mode: "custom", apps: [{ app: "drive", tools: ["list_files"], scopes: ["drive:read"] }] },
+    });
+    await fixed.setViewportSize({ width: 375, height: 840 });
+    await fits(fixed);
+    await Promise.all([fixed.waitForNavigation(), fixed.getByRole("link", { name: "View current access" }).click()]);
+    expect(await fixed.locator("#tools .ui-row-title").allTextContents()).toEqual(["drive_list_files"]);
+    expect(await fixed.getByRole("link", { name: "Edit limits" }).count()).toBe(0);
+    await fits(fixed);
+    await fixed.close();
     expect(await visible()).toEqual(before);
     const mobile = await open(375);
     const desktop = await open(1280);
@@ -347,6 +398,7 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scri
     expect(await visible()).toEqual([]);
     await submit(mobile, "Save client rules", 200);
     expect(await visible(keyToken)).toEqual([]);
+    expect(await visible(fixedToken)).toEqual([]);
     expect(await visible()).toEqual([]);
     expect((await desktop.goto(ISSUER + "/mcp-permissions?org=acme&target=" + encodeURIComponent(clientOption))).status()).toBe(200);
     expect(await desktop.getByText(/Workspace client rules block/).isVisible()).toBe(true);
@@ -364,7 +416,7 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scri
     await submit(mobile, "Remove review", 200);
     expect(await visible()).toEqual([]);
     expect(external).toEqual([]);
-    expect(origins).toEqual(Array(23).fill(ISSUER));
+    expect(origins).toEqual(Array(26).fill(ISSUER));
     expect(assetReferrers).toEqual([]);
   } finally {
     await engine.close();

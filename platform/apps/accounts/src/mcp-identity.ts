@@ -75,6 +75,18 @@ export function keyPrincipalState(store: Sql, keyId: string, userId: string, org
   return readPrincipalState(store, credentialQuery({ keyId, userId, orgId }), orgId, { kind: "key", keyId, userId }, apps, signingKey);
 }
 
+export function prospectiveKeyQuery(userId: string, orgId: string) {
+  return sql<MemberRow>`select ${memberFields}
+    from member m ${memberJoins}
+    where m."userId" = ${userId} and m."organizationId" = ${orgId} limit 2`;
+}
+
+/** A prospective key has no credential yet. Resolve its verified owner,
+ * role, teams and limits together, including the expected empty key slot. */
+export function prospectiveKeyState(store: Sql, keyId: string, userId: string, orgId: string) {
+  return readPrincipalState(store, prospectiveKeyQuery(userId, orgId), orgId, { kind: "key", keyId, userId });
+}
+
 /** Commit only a use of the key and membership we just verified. If the
  * state changed after the read, no success row or token may be produced.
  * Migration 0024 maintains lastUsedAt from this same insert. A failure in

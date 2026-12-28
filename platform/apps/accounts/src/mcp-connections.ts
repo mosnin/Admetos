@@ -14,6 +14,7 @@ interface Option {
   target: BoundaryTarget;
   scopes?: string[];
   via?: McpConnection;
+  fixedRead?: boolean;
 }
 const PAGE = 12;
 const labels = { client: "OAuth clients", key: "access keys", agent: "agents", team: "teams" };
@@ -77,8 +78,8 @@ export async function permissionConnections(
       }));
     }
     if (kind === "key") {
-      const { rows } = await sql<{ id: string; name: string; hint: string; scopes: string; requiresSelection: number }>`
-        select k.id, k.name, k.hint, k.scopes, k."requiresSelection" from "mcpAccessKey" k
+      const { rows } = await sql<{ id: string; name: string; hint: string; scopes: string; requiresSelection: number; fixed: number }>`
+        select k.id, k.name, k.hint, k.scopes, k."requiresSelection", k."fixedReadDigest" is not null as fixed from "mcpAccessKey" k
         left join "membershipVersion" v on v."organizationId" = k."organizationId" and v."userId" = k."userId"
         where k."userId" = ${userId} and k."organizationId" = ${org} and k."revokedAt" is null
           and k."expiresAt" > ${Date.now()} and k."membershipVersion" is v.version
@@ -87,7 +88,7 @@ export async function permissionConnections(
         order by k.id limit ${limit}`.execute(store);
       return rows.map(k => ({
         via: { kind: "key", requiresSelection: k.requiresSelection !== 0 }, value: "key:" + k.id, label: "Key · " + k.name + " · …" + k.hint,
-        target: { kind: "key", userId, keyId: k.id }, scopes: list(k.scopes),
+        target: { kind: "key", userId, keyId: k.id }, scopes: list(k.scopes), fixedRead: k.fixed === 1,
       }));
     }
     const { rows } = await sql<ClientRecord & { id: string; clientId: string; name: string | null; scopes: string }>`

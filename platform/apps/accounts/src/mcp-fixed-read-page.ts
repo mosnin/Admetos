@@ -1,0 +1,108 @@
+import { MCP_MIXED_READ_SCOPES, MCP_READ_LIST_APPS, MCP_READ_LIST_BYTES, MCP_READ_LIST_LIMIT } from "@admetos/contracts";
+import { ACCESS_KEY_NAME_MAX } from "./access-keys.js";
+import { READ_KEY_MINUTES, type FixedReadChoices, type FixedReadReview } from "./mcp-fixed-read.js";
+import { esc, hidden, page } from "./pages.js";
+import { button, callout, emptyState, input, panel, select, stateWord, view } from "./ui.js";
+
+const path = "/mcp-keys/reads";
+const back = { href: "/mcp-keys", label: "Access keys" };
+const utc = (ms: number) => new Date(ms).toISOString().slice(0, 19).replace("T", " ") + " UTC";
+const warn = "Only the listed reads can run. Graph reads and product actions stay off. Revoke and replace this key to change its list.";
+
+export function readKeyUnavailablePage() {
+  return page("Review your keys", view({
+    title: "Review your keys", answer: "We couldn’t confirm this request.", back, stack: true,
+    bodyHtml: callout("Check your access keys. If the new key appears and you haven’t saved it, revoke it before starting again.", "warn"),
+  }), 503, { layout: "console" });
+}
+
+function duration(minutes: number) {
+  if (minutes < 60) return minutes + " minutes";
+  if (minutes < 1440) return (minutes / 60) + (minutes === 60 ? " hour" : " hours");
+  return (minutes / 1440) + (minutes === 1440 ? " day" : " days");
+}
+
+export function readKeyChoicesPage(e: FixedReadChoices) {
+  const { org } = e;
+  const nav = (after?: string) => esc(path + "?" + new URLSearchParams({ org: org.slug, ...(after ? { after } : {}) }));
+  const workspace = panel({
+    id: "workspace", label: "Workspace",
+    bodyHtml: `<form method="get" class="ui-pad ui-form-row" action="${path}">
+      ${select({ id: "read-org", label: "Choose workspace", attrs: 'name="org"',
+        optionsHtml: e.workspaces.map(w => `<option value="${esc(w.slug)}"${org.id === w.id ? " selected" : ""}>${esc(w.name)} · ${esc(w.slug)}</option>`).join(""),
+      })}
+      ${button("Show available reads")}
+    </form>`,
+  });
+  const choices = e.apps.map(app => `<details class="ui-sec">
+    <summary class="ui-pad">${esc(app.name)} · ${app.tools.length} available</summary>
+    <ul class="ui-choices" role="list" data-cols>
+      ${app.tools.map(t => `<li><label class="ui-choice ui-consent rounded-control" data-control>
+        <input type="checkbox" name="choice" value="${esc([t.name, ...t.scopes].join(" "))}">
+        <span class="ui-row-main"><span class="ui-row-title">${esc(t.name)}</span>
+        <span class="ui-row-meta">${esc(t.scopes.join(" + "))}${t.scopes.some(s => MCP_MIXED_READ_SCOPES.includes(s)) ? " · Scope also covers actions" : ""}</span></span>
+      </label></li>`).join("")}
+    </ul></details>`).join("");
+  const details = panel({
+    id: "create", label: "Choose reads",
+    bodyHtml: `${callout(warn)}<form method="post" action="${path}" aria-label="Prepare a fixed read key">
+      ${hidden("org", org.slug)}
+      <div class="ui-pad ui-form-row">
+        ${input({ id: "read-name", label: "Key name", attrs: `name="name" required maxlength="${ACCESS_KEY_NAME_MAX}" autocomplete="off"` })}
+        ${select({ id: "read-time", label: "Maximum lifetime", attrs: 'name="minutes"',
+          optionsHtml: READ_KEY_MINUTES.map(v => `<option value="${v}"${v === 60 ? " selected" : ""}>${duration(v)}</option>`).join(""),
+        })}
+      </div>
+      <p class="ui-pad">Select up to ${MCP_READ_LIST_LIMIT} tools on this page or paste a read list below. A read can expose private information. Only include data this host may receive.</p>
+      ${choices || emptyState("No eligible reads on this page. Review workspace client rules, personal limits and app access.")}
+      ${e.after || e.next ? `<div class="ui-pad">Switching pages clears unsaved choices. A pasted list can cover several pages.
+        ${e.after ? `<a class="ui-btn rounded-control" href="${nav()}">First apps</a>` : ""}
+        ${e.next ? `<a class="ui-btn rounded-control" href="${nav(e.next)}">Next apps</a>` : ""}</div>` : ""}
+      <details class="ui-sec"><summary class="ui-pad">Use a read list instead</summary>
+      <div class="ui-pad"><p>Use a person’s list from the Admetos toolkit or a saved connection, across up to ${MCP_READ_LIST_APPS} apps. Leave the checkboxes above empty. Never paste a key or token.</p>
+      <span class="ui-field"><label class="ui-label" for="read-list">Read list for a person</label>
+      <textarea class="ui-input rounded-control" name="readList" id="read-list" maxlength="${MCP_READ_LIST_BYTES}" spellcheck="false" autocomplete="off" autocapitalize="off" rows="5"
+        placeholder="admetos.read-list/v1 person&#10;drive_list_files drive:read"></textarea></span></div>
+      </details>
+      <div class="ui-foot">${button("Preview fixed read key", 'name="intent" value="preview" data-primary')}</div>
+    </form>`,
+  });
+  return page("Fixed read key", view({
+    title: "Fixed read key", answer: org.name, back, stack: true, bodyHtml: workspace + details,
+  }), 200, { layout: "console" });
+}
+
+export function readKeyReviewPage(r: FixedReadReview) {
+  const total = r.apps.reduce((sum, a) => sum + a.tools.length, 0);
+  const tools = r.apps.map(a => `<div class="ui-pad">
+    <h3>${esc(a.app)}</h3><p>Required scopes · <code>${esc(a.scopes.join(" + "))}</code></p>
+    <ul>${a.tools.map(t => `<li><code>${esc(a.app + "_" + t)}</code></li>`).join("")}</ul>
+  </div>`).join("");
+  const summary = panel({
+    id: "review", label: r.name, note: "Preview",
+    bodyHtml: `<div class="ui-pad">
+        <p>Workspace · <strong>${esc(r.workspace)}</strong> · ${esc(r.slug)}</p>
+        <p>Expires · <strong>${utc(r.expiresAt)}</strong></p>
+        <p>The lifetime starts at preview. Earlier workspace, team or personal limits shorten the key’s lifetime.</p>
+        ${stateWord("Graph off", "neutral")}
+      </div>${tools}
+      ${r.scopes.some(s => MCP_MIXED_READ_SCOPES.includes(s))
+        ? callout("Some scopes can also cover actions. This key stays restricted to the exact reads above.", "warn") : ""}
+      ${callout(warn, "warn")}
+      <form method="post" action="${path}" aria-label="Confirm a fixed read key">
+        ${hidden("name", r.name)}${hidden("org", r.slug)}${hidden("minutes", String(r.minutes))}
+        ${hidden("readList", r.readList)}${hidden("id", r.id)}${hidden("start", String(r.start))}${hidden("stamp", r.stamp)}
+        <div class="ui-pad"><label class="ui-choice ui-consent rounded-control" data-control>
+          <input type="checkbox" required name="confirm" value="yes"><span class="ui-row-main">
+          <span class="ui-row-title">I reviewed these reads and the expiry</span>
+          <span class="ui-row-meta">Anyone with the key can attempt these reads. Store it in the host’s secret manager.</span></span></label></div>
+        <div class="ui-foot">${button("Create fixed read key", 'name="intent" value="issue" data-primary')}
+          <a class="ui-btn rounded-control" href="${esc(path + "?org=" + encodeURIComponent(r.slug))}">Start over</a></div>
+      </form>`,
+    footHtml: "Confirm within five minutes. This preview creates no key and reads no product data.",
+  });
+  return page("Review fixed read key", view({
+    title: "Review fixed read key", answer: total + (total === 1 ? " read" : " reads") + " · " + r.apps.length + (r.apps.length === 1 ? " app" : " apps"),
+    back, stack: true, bodyHtml: summary,
+  }), 200, { layout: "console" });
+}

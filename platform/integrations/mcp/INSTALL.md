@@ -50,7 +50,12 @@ Do not install both the plugin and direct configuration for the same connection.
 
 ### Keys and host limitations
 
-For the two key-based profiles, mint a short-lived key for just this workspace in **Accounts → Access keys**. Keep **Choose tools after creation** and choose only the scopes needed. Save the one-time value in protected storage. Use **Choose access** to select the tools and scopes, preview and save. This key starts without product or graph access and can never inherit. Never pass the key as a command-line argument. The bridge sends it only to the fixed generated HTTPS endpoint and refuses redirects. A logged-in desktop process can access its own environment. Use a protected local account.
+For the two key-based profiles, use a dedicated key for one host and workspace only when the workspace permits it.
+
+- For a few product reads, choose **Accounts → Access keys → Choose fixed reads**. Pick a short lifetime and select the exact reads or paste a person’s read list. Preview the workspace, scopes and absolute expiry. The user confirms in the same session within five minutes. The key can reach only these product reads. Graph access and paid scopes stay off. Save the one-time value directly in the host’s protected secret store. Use **Review access** to verify. Revoke and replace it to make changes. If the response is lost, check the key list and revoke any unclaimed key.
+- For an editable selection, mint a short-lived key in **Accounts → Access keys**. Keep **Choose tools after creation** and choose only the scopes needed. Save the one-time value in protected storage. Use **Choose access** to select the tools and scopes, preview and save. This key starts without product or graph access and can never inherit.
+
+Never pass the key as a command-line argument. The bridge sends it only to the fixed generated HTTPS endpoint and refuses redirects. A logged-in desktop process can access its own environment. Use a protected local account.
 
 The xAI adapter defaults to search and describe. For a read-only workflow, separately narrow the credential in Accounts and use `admetosTool(["admetos_search", "admetos_describe", "admetos_read"])` after reviewing the intended reads. To expose other core tools, explicitly pass a nonempty list to `admetosTool`. Treat `admetos_call`, `admetos_approval` and `admetos_undo` as action-capable. Never log or persist the returned object. Tool-name filtering alone cannot constrain which product an execution tool invokes. Enforce that in Accounts. A direct connector does not install skills automatically.
 
@@ -58,4 +63,4 @@ The xAI adapter defaults to search and describe. For a read-only workflow, separ
 
 - Run `admetos_search` with `{}`. Check the workspace and product list. Then search one visible app, filter to `read` and describe the first result. Avoid test mutations on live data.
 - Narrow the connection in **MCP permissions** and repeat. If a client caches its tools, refresh them. A denied tool remains blocked on the server. Reconnect for expired credentials. An outage is a reason to check the state of an action before trying again.
-- Remove the plugin or settings entry and revoke the OAuth connection or key in Accounts. To suspend access immediately choose **Turn off** on the affected connection or workspace. Keep audit receipts under your retention policy.
+- Remove the plugin or settings entry and revoke the OAuth connection or key in Accounts. To suspend access immediately, revoke a fixed key or choose **Turn off** on the affected editable connection or workspace. Keep audit receipts under your retention policy.
