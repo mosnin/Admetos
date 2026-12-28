@@ -5,6 +5,7 @@ import { useClient, useResource } from "../../lib/data";
 import { stamp } from "../../lib/format";
 import { failed } from "./actions";
 import { useOrganizer } from "./organization";
+import { ApprovalQueue } from "./approval-queue";
 import { SymbolIcon } from "./symbol";
 
 const names = { viewer: "Can view", commenter: "Can comment", editor: "Can edit" };
@@ -557,9 +558,9 @@ function Decision({ request, run }: { request: FilesInbox["requests"][number]; r
 }
 
 export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean }) {
-  const { inbox, workspace, visit, manager, show, commands } = useOrganizer();
+  const { inbox, awaiting, personal, workspace, visit, manager, show, commands } = useOrganizer();
   const client = useClient();
-  const [page, choose] = useState<"attention" | "reviews" | "sent" | "blocked">("attention");
+  const [page, choose] = useState<"attention" | "reviews" | "sent" | "blocked" | "approvals">("attention");
   const [thread, follow] = useState("");
   const [invite, explore] = useState<FilesInvite>();
   const [busy, wait] = useState(false),
@@ -585,7 +586,7 @@ export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean
   const pending = data?.incoming.filter((a) => a.state === "pending") ?? [];
   const accepted = data?.incoming.filter((a) => a.state === "accepted") ?? [];
   if (shared && !accepted.length) return null;
-  const noWaiting = !pending.length && !data?.requests.length && !data?.notices.length && !unseen;
+  const noWaiting = !awaiting && !pending.length && !data?.requests.length && !data?.notices.length && !unseen;
   return (
     <section className="files-inbox" aria-label={shared ? "Accepted invitations" : "Files inbox"} aria-busy={busy}>
       {!shared && (
@@ -600,6 +601,11 @@ export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean
             <button aria-pressed={page === "attention"} onClick={() => choose("attention")}>
               Needs attention
             </button>
+            {!personal && (
+              <button aria-pressed={page === "approvals"} onClick={() => choose("approvals")}>
+                Approvals{awaiting ? " (" + awaiting + ")" : ""}
+              </button>
+            )}
             <button aria-pressed={page === "reviews"} onClick={() => choose("reviews")}>
               Reviews{unseen ? " (" + unseen + ")" : ""}
             </button>
@@ -626,6 +632,8 @@ export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean
           {error}
         </p>
       )}
+      {!shared && page === "approvals" && <ApprovalQueue />}
+      {!shared && page === "attention" && !!awaiting && <ApprovalQueue compact />}
       {data && (
         <div inert={busy}>
           {!shared && page === "reviews" && !data.conversations.length && (

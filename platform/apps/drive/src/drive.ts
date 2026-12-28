@@ -525,6 +525,21 @@ function checkSize(d:Drive,size:number){
   if(size>max)throw new DriveError("too_large",max===DRIVE_MAX_FILE_BYTES?"A file may be at most 5 GiB":"File inspection allows up to "+(max/1024**2)+" MiB per file");
 }
 
+function lockConflict(err:unknown):never {
+  if (String(err).includes("files_content_locked")) throw new DriveError("conflict","Unlock the file first");
+  throw err;
+}
+
+// Fail before reserving storage. The version trigger rechecks at publication,
+// which also covers links, long-running transfers and older integrations.
+async function checkContentLock(d:Drive,id:string,p?:Principal,base?:string){
+  const lock=await d.db.prepare("SELECT holder,mode,version_id FROM files_content_lock WHERE file_id=? AND (expires_at IS NULL OR expires_at>?)")
+    .bind(id,d.now()).first<{holder:string;mode:string;version_id:string}>();
+  if(!lock)return;
+  if(lock.mode==="checkout"&&p?.kind==="person"&&!p.guest&&p.userId===lock.holder&&base===lock.version_id)return;
+  throw new DriveError("conflict","Unlock the file or check in the current revision first");
+}
+
 export async function startUpload(
   d: Drive,
   p: Principal,
@@ -543,6 +558,7 @@ export async function startUpload(
   if (input.replaceFileId) {
     const { file } = await fileFor(d, p, input.replaceFileId, EDITOR);
     if (input.baseVersionId && file.version_id !== input.baseVersionId) throw new DriveError("conflict", "The file has changed");
+    await checkContentLock(d,file.id,p,input.baseVersionId);
     if (file.trashed_at !== null) throw new DriveError("conflict", "That file is in the trash");
     place = { kind: file.space_kind, ref: file.space_ref, folderId: file.folder_id };
     fileId = file.id;
@@ -1049,6 +1065,10 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
     const published=await d.db.batch(stmts);
     shared=reuse>=0&&!!published[reuse]?.meta.changes;
   } catch (err) {
+    if (String(err).includes("files_content_locked")) {
+      await abort(d,u,"completing");
+      lockConflict(err);
+    }
     if (String(err).includes("upload_target_unavailable")) {
       await abort(d, u, "completing");
       throw new DriveError("conflict", "The destination is no longer available");
@@ -1368,8 +1388,9 @@ export async function versionAction(d:Drive,p:Principal,id:string,version:string
   const [changed]=await d.db.batch([
     d.db.prepare(`UPDATE file_version SET retained_at=${keep?"COALESCE(retained_at,?)":"?"},retained_by=${keep?"COALESCE(retained_by,?)":"?"},retained_for=${keep?"COALESCE(retained_for,?)":"?"}
       WHERE id=? AND file_id=? AND scan='clean' AND EXISTS(SELECT 1 FROM file WHERE id=? AND trashed_at IS NULL AND scan='clean'${app?" AND version_id=?":""})
-      ${keep?"":"AND retained_at IS NOT NULL AND retained_by=?"}`)
-      .bind(keep ? d.now():null,keep?p.userId:null,app??null,version,id,id,...(app?[version]:[]),...(keep?[]:[record.retained_by])),
+      ${keep?"":`AND retained_at IS NOT NULL AND retained_by=? AND NOT EXISTS(SELECT 1 FROM files_approval a
+       WHERE a.version_id=file_version.id AND (a.state='approved' OR (a.state='pending' AND a.due_at>?)))`}`)
+      .bind(keep ? d.now():null,keep?p.userId:null,app??null,version,id,id,...(app?[version]:[]),...(keep?[]:[record.retained_by,d.now()])),
     audit,
   ]);
   if (!changed?.meta.changes) throw new DriveError("conflict","The version changed");
@@ -1387,14 +1408,16 @@ export async function writeFile(d: Drive, p: Principal, input: { space?: DriveSp
 
 export async function getFile(d: Drive, p: Principal, id: string): Promise<{ file: DriveFile; level: number; versions: FileVersionInfo[]; shares: DriveShare[] }> {
   const { file, level } = await fileFor(d, p, id, VIEWER);
-  const { results } = await d.db.prepare("SELECT id, version, bytes, media_type, created_at,retained_at,retained_by,retained_for FROM file_version WHERE file_id = ? AND scan='clean' ORDER BY version DESC")
-    .bind(file.id).all<{ id: string; version: number; bytes: number; media_type: string; created_at: number;retained_at:number|null;retained_by:string|null;retained_for:string|null }>();
+  const { results } = await d.db.prepare(`SELECT id, version, bytes, media_type, created_at,retained_at,retained_by,retained_for,
+    EXISTS(SELECT 1 FROM files_approval a WHERE a.version_id=file_version.id AND (a.state='approved' OR (a.state='pending' AND a.due_at>?))) AS protected
+    FROM file_version WHERE file_id = ? AND scan='clean' ORDER BY version DESC`)
+    .bind(d.now(),file.id).all<{ id: string; version: number; bytes: number; media_type: string; created_at: number;retained_at:number|null;retained_by:string|null;retained_for:string|null;protected:number }>();
   const invited=p.kind==="person"&&!!p.guest;
   const shares = !invited && level >= EDITOR ? await sharesOf(d, "file", file.id) : [];
   const manager=p.kind==="person" && level>=EDITOR && (level>=MANAGER || (file.created_by_type==="user" && file.created_by===p.userId));
   const versions=results.map((v) => ({
     id: v.id, version: v.version, bytes: v.bytes, mediaType: v.media_type, createdAt: iso(v.created_at),
-    ...(v.retained_at!==null && p.kind==="person" ? {retained:{at:iso(v.retained_at),canRelease:manager || (level>=EDITOR && v.retained_by===p.userId),...(level>=EDITOR && v.retained_for?{forApp:v.retained_for}:{})}}:{}),
+    ...(v.retained_at!==null && p.kind==="person" ? {retained:{at:iso(v.retained_at),canRelease:!v.protected&&(manager || (level>=EDITOR && v.retained_by===p.userId)),...(level>=EDITOR && v.retained_for?{forApp:v.retained_for}:{})}}:{}),
     ...(v.retained_at===null && manager && v.id!==file.version_id ? {removable:true}:{}),
   }));
   if(invited)return {file:{...fileView(file),folderId:null},level,versions:versions.filter(v=>v.id===file.version_id).map(({id,version,bytes,mediaType,createdAt})=>({id,version,bytes,mediaType,createdAt})),shares:[]};
@@ -1723,7 +1746,7 @@ export async function trash(d: Drive, p: Principal, id: string): Promise<void> {
       d.db.prepare("UPDATE folder SET trashed_at = ? WHERE id = ?").bind(now, folder.id),
       auditStmt(d, folder.org_id, actor, "folder.trashed", folder.id),
       ...endEditLinksStmts(d, folder.org_id, actor, { sql: "SELECT id FROM file WHERE trashed_via = ?", args: [folder.id] }),
-    ]);
+    ]).catch(lockConflict);
     await afterTrash(d, folder.org_id, actor);
     return;
   }
@@ -1734,7 +1757,7 @@ export async function trash(d: Drive, p: Principal, id: string): Promise<void> {
     eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileTrashed, driveUrn("file", file.id), { org: file.org_id, fileId: file.id, space: file.space_kind, by: evActor(actor) }),
     auditStmt(d, file.org_id, actor, "file.trashed", file.id),
     ...endEditLinksStmts(d, file.org_id, actor, { sql: "SELECT ?", args: [file.id] }),
-  ]);
+  ]).catch(lockConflict);
   await afterTrash(d, file.org_id, actor);
 }
 
@@ -1811,6 +1834,7 @@ async function purgeFile(d: Drive, file: FileRow, actor: Actor, reason: "purged"
 /** Make an earlier version current again, as a new version pointing at the same bytes: nothing is copied, nothing lost. */
 export async function restoreVersion(d: Drive, p: Principal, id: string, versionId: string): Promise<{ version: number; previousVersion: string }> {
   const { file } = await fileFor(d, p, id, EDITOR);
+  await checkContentLock(d,file.id);
   const v = await d.db.prepare("SELECT * FROM file_version WHERE file_id = ? AND id = ?").bind(file.id, versionId).first<{ object_key: string; bytes: number; sha256: string; media_type: string; scan: "clean" | "pending" | "blocked" }>();
   if (!v || v.scan === "blocked") throw new DriveError("not_found", "No such version");
   const actor = actorOf(p);
@@ -1830,7 +1854,7 @@ export async function restoreVersion(d: Drive, p: Principal, id: string, version
       .bind(newVersion, v.media_type, v.bytes, v.sha256, v.scan, now, file.id, newVersion),
     eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileVersioned, driveUrn("file", file.id), { org: file.org_id, fileId: file.id, space: file.space_kind, by: evActor(actor), versionId: newVersion, version: file.version + 1 }, newVersion),
     auditStmt(d, file.org_id, actor, "file.version_restored", file.id, { from: versionId, version: newVersion }, newVersion),
-  ]);
+  ]).catch(lockConflict);
   if (!(await d.db.prepare("SELECT 1 AS x FROM file_version WHERE id = ?").bind(newVersion).first())) throw new DriveError("not_found", "No such version");
   await indexFile(d, file.id);
   if (v.scan === "clean") await queuePreview(d, newVersion);
@@ -2518,6 +2542,7 @@ export async function startEditUpload(d: Drive, token: string, input: { bytes: n
   if (!Number.isSafeInteger(input.bytes) || input.bytes < 0) throw new DriveError("invalid", "bytes must be a whole number");
   checkSize(d,input.bytes);
   // One upload taken from the link's cap in one compare-and-set; given back if it never finishes.
+  await checkContentLock(d,file.id);
   const held = await d.db.prepare("UPDATE share SET used_files = used_files + 1 WHERE id = ? AND role = 'editor' AND used_files + 1 <= max_files").bind(share.id).run();
   if (!held.meta.changes) throw new DriveError("link_exhausted", `This link takes at most ${DRIVE_EDIT_LINK_UPLOADS} uploads`);
   return openUpload(
@@ -3271,8 +3296,12 @@ export async function applyBulkPlan(d: Drive, p: Principal, input: { plan: strin
   for (const [n, item] of items.entries()) {
     if (done.has(n)) continue;
     const at = d.now();
+    const checkLocked=async(err:unknown)=>{
+      if(!String(err).includes("files_content_locked"))throw err;
+      await d.db.batch([outcome(n,item.file,"skipped","locked",null),renew()]);
+    };
     if (item.file.startsWith("fld_")) {
-      await d.db.batch(await folderPlanStmts(d, p, row, n, item, at, outcome, renew));
+      await d.db.batch(await folderPlanStmts(d, p, row, n, item, at, outcome, renew)).catch(checkLocked);
       continue;
     }
     let file: FileRow;
@@ -3350,7 +3379,7 @@ export async function applyBulkPlan(d: Drive, p: Principal, input: { plan: strin
     // If the guard fails, the second outcome records the skip; if it held, that insert is ignored.
     // A file this puts in the trash (a trash, or an undo that sends one back) loses its edit links in the same batch.
     const ends = next.trashedAt !== null ? endEditLinksStmts(d, file.org_id, actor, { sql: "SELECT ?", args: [file.id] }) : [];
-    await d.db.batch([outcome(n, file.id, "applied", null, back, guard), ...change, ...ends, outcome(n, file.id, "skipped", "changed", null), renew()]);
+    await d.db.batch([outcome(n, file.id, "applied", null, back, guard), ...change, ...ends, outcome(n, file.id, "skipped", "changed", null), renew()]).catch(checkLocked);
   }
   await afterTrash(d, p.orgId, actor);
   return finishPlan(d, p, row);

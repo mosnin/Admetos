@@ -313,7 +313,11 @@ export async function driveApi(
     if(action.op==="saveDraft")return json({error:"invalid"},400);
     const user=action.op==="access"?action.user:undefined;
     const memberRole=user ? user===c.userId ? c.role : (await people())?.roles?.get(user) :undefined;
-    return answer(await drive.command(c,action,{...(memberRole?{memberRole}:{}),...(record.emailVerified===true?{verifiedEmail:record.email}:{})}),v=>v);
+    const members=action.op==="requestApproval"?await people():undefined;
+    return answer(await drive.command(c,action,{...(members&&action.op==="requestApproval"?{members:action.reviewers.flatMap(userId=>{
+      const role=members.roles?.get(userId);
+      return role?[{userId,role}]:[];
+    })}:{}),...(memberRole?{memberRole}:{}),...(record.emailVerified===true?{verifiedEmail:record.email}:{})}),v=>v);
   }
 
   // A queue may outlive the page that created it. The actor can only narrow

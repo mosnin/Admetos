@@ -22,6 +22,8 @@ import { FileReview } from "../../lib/file-review";
 import { useShell } from "../../shell";
 import { linkPath } from "./attachments";
 import { SymbolIcon } from "./symbol";
+import { RevisionPanel, useRevisionControls } from "./approvals";
+import { ClientError } from "../../client/port";
 
 interface Props {
   destination: ArchiveDestination;
@@ -67,6 +69,7 @@ export function Viewer(props: Props) {
   const offline = useOfflinePanel();
   const client = useClient();
   const resource = useResource("drive:file:" + id, (c) => c.driveFile(id));
+  const controls = useRevisionControls(id, resource.data?.external ? undefined : resource.data?.item.versionId, tick);
   const previousTick = useRef(tick);
   const visited = useRef(false);
   const [details, setDetails] = useState(props.details);
@@ -127,6 +130,7 @@ export function Viewer(props: Props) {
                   !historical &&
                   !pending &&
                   !resource.data.item.readOnly &&
+                  !controls.blocked &&
                   resource.data.item.app === "drive" &&
                   !!resource.data.item.versionId &&
                   (resource.data.item.sizeBytes ?? 0) <= 24 * 1024 * 1024 &&
@@ -204,6 +208,7 @@ export function Viewer(props: Props) {
               <Versions
                 {...props}
                 file={file}
+                controls={controls}
                 version={version}
                 setVersion={setVersion}
                 details={details}
@@ -233,6 +238,7 @@ export function Viewer(props: Props) {
 }
 
 function Versions({
+  controls,
   review,
   file,
   destination,
@@ -247,6 +253,7 @@ function Versions({
   version,
   setVersion,
 }: Props & {
+  controls: ReturnType<typeof useRevisionControls>;
   version: string | undefined;
   setVersion: (id: string | undefined) => void;
   file: DriveFileDetail;
@@ -261,6 +268,7 @@ function Versions({
   const [extract, setExtract] = useState<File | null>(null);
   const [confirm, setConfirm] = useState<{ one: DriveFileDetail["versions"][number]; op: "release" | "delete" }>();
   const [restoring, setRestoring] = useState<string>();
+  const [conflict, setConflict] = useState<File>();
   const v = file.versions.find((v) => v.id === version) ?? file.versions.find((v) => v.current);
   const item: DriveItem = {
     ...file.item,
@@ -271,6 +279,8 @@ function Versions({
   const current = v?.current !== false;
   const annotations = useReview(file, v?.id, setVersion, details, toggle, setError);
   const writable = !item.readOnly;
+  const editable = writable && !controls.blocked;
+  const checkout = controls.lock?.mode === "checkout" && controls.lock.mine;
   const action = async (what: string, work: () => Promise<unknown>, done?: string) => {
     setBusy(true);
     setMessage("");
@@ -311,7 +321,9 @@ function Versions({
             onProgress: (n) => setMessage("Uploaded " + displayBytes(n) + " of " + displayBytes(source.size)),
           });
           setVersion(undefined);
+          setConflict(undefined);
         } catch (e) {
+          if (replacing && !file.external && e instanceof ClientError && e.code === "conflict") setConflict(source);
           if (handle) void client.driveAbortUpload(handle).catch(() => undefined);
           setMessage("");
           throw e;
@@ -325,6 +337,24 @@ function Versions({
       {error && (
         <div className="files-warning" role="alert">
           {error}
+          {conflict && (
+            <>
+              <span> The file changed or is locked. Your local file is still available.</span>{" "}
+              <Button size="sm" onClick={() => void save(conflict, false)}>
+                Save a separate copy
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+      {!file.external && current && !details && (controls.lock || controls.data?.requests.some((r) => r.mayVote)) && (
+        <div className="files-notice" role="status">
+          {controls.lock
+            ? (controls.lock.mode === "freeze" ? "Locked" : checkout ? "Checked out by you" : "Checked out") + " · " + controls.lock.reason
+            : "A review needs your decision."}
+          <Button size="sm" onClick={toggle}>
+            View details
+          </Button>
         </div>
       )}
       {(message || busy) && (
@@ -354,9 +384,9 @@ function Versions({
               personal={!file.external}
               refresh={onChange}
               onFill={
-                !file.external && writable && current && item.versionId && !busy && item.app === "drive" ? () => onStructured(item) : undefined
+                !file.external && editable && current && item.versionId && !busy && item.app === "drive" ? () => onStructured(item) : undefined
               }
-              onEdit={writable && current && item.versionId && !busy ? onEdit : undefined}
+              onEdit={editable && current && item.versionId && !busy ? onEdit : undefined}
               onExtract={busy ? undefined : setExtract}
               destination={busy ? undefined : destination}
             />
@@ -393,12 +423,28 @@ function Versions({
                 )}
               </dd>
             </dl>
+            {!file.external && details && (
+              <RevisionPanel
+                key={file.item.versionId}
+                id={item.id}
+                controls={controls}
+                active={item.versionId}
+                version={file.versions.find((x) => x.current)?.version ?? 1}
+                personal={personal}
+                modified={file.item.updatedAt}
+                refresh={onChange}
+                open={(id) => {
+                  if (file.versions.some((one) => one.id === id)) setVersion(id);
+                  else setError("This version is no longer available.");
+                }}
+              />
+            )}
             <section>
               <div className="files-side-heading">
                 <h3>Versions</h3>
-                {writable && current && (
+                {editable && current && (
                   <Button size="sm" disabled={busy} onClick={() => picker.current?.click()}>
-                    New version
+                    {checkout ? "Check in new version" : "New version"}
                   </Button>
                 )}
               </div>
@@ -476,7 +522,7 @@ function Versions({
                         </button>
                       )}
                     />
-                    {!one.current && writable && (
+                    {!one.current && writable && !controls.lock && (
                       <Button size="sm" disabled={busy} variant="ghost" onClick={() => setRestoring(one.id)}>
                         Restore
                       </Button>

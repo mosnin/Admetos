@@ -549,6 +549,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
     },
     // Fixture accounts have no installed third-party recipients.
     files: async (input:import("@admetos/contracts").FilesCommand):Promise<never>=>{
+      if(input.op==="approvalQueue")return {items:[]} as never;
       if(input.op==="storageHistory")return {personal:scenario!=="org",today:new Date().toISOString().slice(0,10),peak:0,micros:0,reservedDrafts:0,rows:[]} as never;
       if(input.op==="rendition")return {state:"unavailable"} as never;
       if(input.op==="position"){

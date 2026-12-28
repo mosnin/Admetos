@@ -1,0 +1,181 @@
+.files-approval-queue {
+  --files-line: 1px solid hsl(var(--border));
+  margin: 12px 0 22px;
+  font-size: 13px;
+  border: var(--files-line);
+  border-radius: 15px;
+  overflow: hidden;
+  background: hsl(var(--card));
+}
+.files-approval-bar,
+.files-approval-actions,
+.files-approval-bar > div,
+.files-ballot strong {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.files-approval-bar {
+  padding: 13px 18px;
+  gap: 13px;
+  border-bottom: var(--files-line);
+}
+.files-approval-bar h3 {
+  font-size: 15px;
+  font-weight: 560;
+}
+.files-approval-bar > button {
+  margin-left: auto;
+  color: hsl(var(--primary));
+}
+.files-approval-bar > div button {
+  padding: 5px 12px;
+  border-radius: 30px;
+}
+.files-approval-bar button[aria-pressed="true"] {
+  background: hsl(var(--primary) / 0.09);
+  color: hsl(var(--primary));
+}
+.files-approval-queue li + li {
+  border-top: var(--files-line);
+}
+.files-approval-queue li a {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  justify-content: space-between;
+  padding: 14px 18px;
+}
+.files-approval-queue li a:focus-visible {
+  outline-offset: -4px;
+}
+.files-approval-queue li a:hover {
+  background: hsl(var(--foreground) / 0.035);
+}
+.files-approval-queue li span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.files-approval-queue li span:last-child {
+  text-align: right;
+  flex: none;
+  color: hsl(var(--primary));
+}
+.files-approval-queue small,
+.files-approval-queue p,
+.files-approval small {
+  display: block;
+  color: hsl(var(--muted-foreground));
+  font-size: 12px;
+}
+.files-approval-queue small {
+  margin-top: 3px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.files-approval-queue p,
+.files-approval-queue > .files-approval-actions {
+  padding: 14px 18px;
+}
+.files-approval-actions {
+  margin-top: 9px;
+}
+.files-approval form,
+.files-ballot {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--file-shade);
+  grid-template-columns: minmax(0, 1fr);
+}
+.files-approval form :is(label, p),
+.files-ballot :is(p, strong) {
+  margin: 0;
+  font-size: 13px;
+}
+.files-approval form label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.files-approval form input:not([type="checkbox"]),
+.files-approval textarea,
+.files-approval select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  background: var(--file-paper);
+  border: var(--file-hair);
+  padding: 7px 9px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+.files-approval textarea {
+  resize: vertical;
+}
+.files-approval .files-approval-roster {
+  max-height: 150px;
+  overflow: auto;
+}
+.files-approval .files-approval-roster label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  cursor: pointer;
+  min-height: 32px;
+}
+.files-approval .files-link {
+  justify-self: start;
+  margin-top: 4px;
+  text-align: left;
+  color: var(--file-brand);
+}
+.files-approval [role="alert"] {
+  color: hsl(var(--destructive));
+}
+.files-ballot li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 0;
+  border-top: var(--file-hair);
+}
+.files-ballot li p {
+  grid-column: 1/-1;
+}
+.files-ballot p {
+  white-space: pre-wrap;
+}
+.files-ballot strong[data-state="approved"] {
+  color: light-dark(#107644, #6fdda7);
+}
+.files-ballot strong[data-state="changes"] {
+  color: light-dark(#a34c00, #ffc279);
+}
+@media (max-width: 520px) {
+  .files-approval-bar > div {
+    order: 3;
+    width: 100%;
+  }
+  .files-approval-bar {
+    padding: 10px 12px;
+  }
+  .files-approval-queue li a {
+    padding: 12px;
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .files-approval-queue li span:last-child {
+    text-align: left;
+  }
+  .files-approval-queue li span {
+    max-width: 100%;
+  }
+}

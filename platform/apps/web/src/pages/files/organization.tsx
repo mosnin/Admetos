@@ -30,7 +30,12 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
   const source = useResource("files:profile", (c) => c.files({ op: "profile" }));
   const inbox = useResource("files:inbox", (c) => c.files({ op: "inbox" }));
   const policy = useResource("files:policy", (c) => c.files({ op: "policy" }));
+  const approvals = useResource("files:approval-count", (c) =>
+    personal ? Promise.resolve(null) : c.files({ op: "approvalQueue", view: "mine" }),
+  );
+  const awaiting = approvals.error ? 0 : (approvals.data?.items.length ?? 0);
   const pending =
+    awaiting +
     (inbox.data?.incoming.filter((a) => a.state === "pending").length ?? 0) +
     (inbox.data?.requests.length ?? 0) +
     (inbox.data?.notices.length ?? 0) +
@@ -39,12 +44,16 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
     const refresh = () => {
       if (!document.hidden) {
         inbox.reload();
+        approvals.reload();
         policy.reload();
       }
     };
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
-  }, [inbox.reload, policy.reload]);
+  }, [inbox.reload, policy.reload, approvals.reload]);
+  useEffect(() => {
+    if (tick) approvals.reload();
+  }, [tick, approvals.reload]);
   const profile = source.data ?? defaultProfile;
   const [panel, show] = useState<Panel>();
   const [selection, select] = useState<Selection>();
@@ -128,6 +137,7 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
   }, [details?.id]);
   return {
     inbox,
+    awaiting,
     policy,
     pending,
     manager,

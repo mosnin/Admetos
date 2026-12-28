@@ -1,3 +1,4 @@
+import {ApprovalActions,type ApprovalReplies} from "./files-approvals.js";
 import { InboxActions, type InboxReplies } from "./files-inbox.js";
 import { DraftActions, type DraftReplies } from "./files-drafts.js";
 import { ReaderActions, type ReaderReplies } from "./files-reader.js";
@@ -48,6 +49,7 @@ export interface ItemMetadata {
   collections: string[];
 }
 export const FilesCommand = z.discriminatedUnion("op", [
+  ...ApprovalActions,
   ...InboxActions,
   ...DraftActions,
   ...ReaderActions,
@@ -117,7 +119,7 @@ export interface FileCollision {
   matches: number;
 }
 export type HeldSubmission = { id: string; name: string; bytes: number; state: "blocked" | "waiting"; attempts: number; at: string };
-export interface FilesReplies extends InboxReplies, DraftReplies, ReaderReplies {
+export interface FilesReplies extends ApprovalReplies, InboxReplies, DraftReplies, ReaderReplies {
   agentAccess: { role:DriveRole|"none"; versionId:string; canShare:boolean; canPin:boolean; canCopy:boolean };
   profile: FilesProfile;
   dismiss: null;
@@ -145,4 +147,4 @@ export interface FilesReplies extends InboxReplies, DraftReplies, ReaderReplies 
 }
 export type FilesReply = FilesReplies[keyof FilesReplies];
 /** Set by trusted session code after looking up a member in Accounts. */
-export type FilesContext = { app?:{id:string;origin:string}; verifiedEmail?: string; memberRole?: DriveCaller["role"] };
+export type FilesContext = { members?:{userId:string;role:DriveCaller["role"]}[]; app?:{id:string;origin:string}; verifiedEmail?: string; memberRole?: DriveCaller["role"] };

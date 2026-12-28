@@ -4,6 +4,7 @@
 import { useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import type { Agent, Approval, AuditEntry, Mandate, Policy } from "../client/types";
+import { ApprovalQueue } from "./files/approval-queue";
 import { ApprovalSheet, EFFECT_CHIP, useVote } from "../components/approval";
 import { Orb } from "../components/agent";
 import { BrandLogo } from "../components/brand-logo";
@@ -72,6 +73,7 @@ export function GovernancePage() {
         <div className="vtabs">
           <Segmented label="Approvals views" value={view} onChange={(v) => navigate(v === "asks" ? "/governance" : `/governance/${v}`)} options={VIEWS} />
         </div>
+        {view === "asks" && <ApprovalQueue compact />}
         {view === "asks" ? <Asks queue={queue ?? "#"} /> : view === "mandates" ? <Mandates /> : view === "rules" ? <Rules /> : <Audit />}
       </div>
     </div>
