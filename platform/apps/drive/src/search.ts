@@ -19,29 +19,41 @@ export interface SemanticIndex {
 
 /** FTS5 terms from what a person typed: words only, each quoted, so no query syntax gets through. */
 export function ftsQuery(input: string): string | null {
-  const words = input
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((w) => w.length > 0)
-    .slice(0, 8);
-  return words.length ? words.map((w) => `"${w}"*`).join(" ") : null;
+  const tokens: string[] = [];
+  for (const chunk of input.toLowerCase().match(/"[^"]*"|[^"\s]+/gu) ?? []) {
+    const words = chunk.match(/[\p{L}\p{N}]+/gu) ?? [];
+    if (!words.length) continue;
+    if (chunk.startsWith('"')) tokens.push('"' + words.join(" ") + '"');
+    else for (const word of words) tokens.push('"' + word + '"*');
+    if (tokens.length >= 8) break;
+  }
+  return tokens.length ? tokens.slice(0, 8).join(" ") : null;
 }
 
 export function d1FullText(db: D1Database): FullTextIndex {
   return {
     async put(orgId, fileId, name, body) {
-      await db.batch([db.prepare("DELETE FROM file_text WHERE file_id = ?").bind(fileId), db.prepare("INSERT INTO file_text (name, body, file_id, org_id) VALUES (?, ?, ?, ?)").bind(name, body, fileId, orgId)]);
+      await db.batch([
+        db.prepare("DELETE FROM file_text WHERE file_id = ?").bind(fileId),
+        db.prepare("INSERT INTO file_text (name, body, file_id, org_id) VALUES (?, ?, ?, ?)").bind(name, body, fileId, orgId),
+      ]);
     },
     async remove(fileIds) {
       for (let i = 0; i < fileIds.length; i += 90) {
         const chunk = fileIds.slice(i, i + 90);
-        await db.prepare(`DELETE FROM file_text WHERE file_id IN (${chunk.map(() => "?").join(",")})`).bind(...chunk).run();
+        await db
+          .prepare(`DELETE FROM file_text WHERE file_id IN (${chunk.map(() => "?").join(",")})`)
+          .bind(...chunk)
+          .run();
       }
     },
     async query(orgId, query, limit) {
       const q = ftsQuery(query);
       if (!q) return [];
-      const { results } = await db.prepare("SELECT file_id FROM file_text WHERE file_text MATCH ? AND org_id = ? ORDER BY rank LIMIT ?").bind(q, orgId, limit).all<{ file_id: string }>();
+      const { results } = await db
+        .prepare("SELECT file_id FROM file_text WHERE file_text MATCH ? AND org_id = ? ORDER BY rank LIMIT ?")
+        .bind(q, orgId, limit)
+        .all<{ file_id: string }>();
       return results.map((r) => r.file_id);
     },
   };
@@ -84,7 +96,10 @@ export function memorySemantic(): SemanticIndex {
   const rows = new Map<string, { org: string; v: number[] }>();
   const embed = (t: string) => {
     const v = new Array<number>(64).fill(0);
-    for (const w of t.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)) {
+    for (const w of t
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean)) {
       let h = 0;
       for (const ch of w) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
       v[h % 64]! += 1;

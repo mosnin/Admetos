@@ -231,6 +231,7 @@ export interface DriveItem {
   restrictedParent?:true;
   labels?:{id:string;name:string;value:string}[];
   snippet?: string;
+  match?: import("@admetos/contracts").FileMatch;
   moment?:{timeMs:number;language:string};
   color?: FolderColor;
   mediaType?: string;
@@ -280,6 +281,7 @@ export type DriveSpaceChoice = "workspace" | "private" | `team:${string}`;
 
 /** One folder listing: what is in it, and the folders above it for the breadcrumbs, outermost first. */
 export interface DriveFolderView {
+  suggestion?:string;
   total?: number;
   cursor?: string;
   writable?: boolean;

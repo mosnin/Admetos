@@ -10,7 +10,8 @@ import { ResourceScope, useResource } from "../lib/data";
 import { useShell } from "../shell";
 import { ActivitySheet, driveKey, focusRow, EndEditLinksSheet, mayAllowEditLinks, ShareSheet, spaceFrom } from "./files/actions";
 import { Options, type View } from "./files/browser";
-import { AdvancedSearch, QueryChips } from "./files/find";
+import { FileSearch } from "./files/search-box";
+import { QueryChips } from "./files/find";
 import { useDisplay } from "./files/display";
 import { useCommands, CommandDialogs } from "./files/commands";
 import type { Draft } from "./files/draft";
@@ -96,104 +97,6 @@ export function listingAt(params: URLSearchParams, personal: boolean): { at: Dri
           : own
         : { view, ...(view === "collection" ? { collection: params.get("collection") ?? "" } : {}), ...(query ? { query } : {}) };
   return { view, at, space };
-}
-
-function FileSearch({ value, onSearch }: { value: string; onSearch: (q: string) => void }) {
-  const ids = value.match(/(?:^|\s)(?:within:fld_|(?:from|to):usr_)[a-zA-Z0-9]{1,64}(?=\s|$)/g) ?? [];
-  const display = ids.reduce((v, id) => v.replace(id, ""), value).trim();
-  const [text, setText] = useState(display);
-  const full = [text.trim(), ...ids.map((id) => id.trim())].filter(Boolean).join(" ");
-  const [advanced, showAdvanced] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
-  const search = useRef(onSearch);
-  search.current = onSearch;
-  useEffect(() => {
-    setText(display);
-  }, [value]);
-  useEffect(() => {
-    if (text.trim() === display) return;
-    const timer = setTimeout(() => search.current(full), 240);
-    return () => clearTimeout(timer);
-  }, [text, value]);
-  useEffect(() => {
-    const keys = (e: KeyboardEvent) => {
-      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || document.querySelector("dialog[open]")) return;
-      if ((e.target as Element).closest("input:not([type=checkbox]),select,textarea,[contenteditable=true]")) return;
-      e.preventDefault();
-      input.current?.focus();
-      input.current?.select();
-    };
-    window.addEventListener("keydown", keys);
-    return () => window.removeEventListener("keydown", keys);
-  }, []);
-  return (
-    <>
-      <form
-        role="search"
-        className="files-search"
-        onSubmit={(e) => {
-          e.preventDefault();
-          onSearch(full);
-        }}
-      >
-        <SymbolIcon name="search" size={20} />
-        <input
-          type="search"
-          aria-label="Search in Files"
-          placeholder="Search in Files"
-          ref={input}
-          value={text}
-          maxLength={Math.max(1, 200 - (full.length - text.trim().length))}
-          autoComplete="off"
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.preventDefault();
-              setText("");
-              onSearch("");
-            }
-          }}
-        />
-        {text ? (
-          <button
-            type="button"
-            className="files-glyph"
-            aria-label="Clear search"
-            onClick={() => {
-              setText("");
-              onSearch("");
-              input.current?.focus();
-            }}
-          >
-            ×
-          </button>
-        ) : (
-          <kbd aria-hidden>/</kbd>
-        )}
-        <button
-          type="button"
-          aria-label="Advanced search"
-          aria-haspopup="dialog"
-          className="files-open-advanced"
-          onClick={() => showAdvanced(true)}
-        >
-          <SymbolIcon name="filters" size={18} />
-          <span>Filters</span>
-        </button>
-      </form>
-      {advanced && (
-        <AdvancedSearch
-          value={full}
-          close={() => showAdvanced(false)}
-          apply={(q) => {
-            setText(q);
-            onSearch(q);
-            showAdvanced(false);
-          }}
-        />
-      )}
-    </>
-  );
 }
 
 export function DrivePage() {
@@ -299,7 +202,10 @@ function Files() {
     setParams(p);
     commands.setError("");
   };
-  const search = (query: string) => {
+  const [correction,correct]=useState<{before:string;after:string}>();
+  const search = (query: string,previous?:string) => {
+    if(query.length>200){commands.setError("Try a shorter search. The limit is 200 characters.");return;}
+    correct(previous?{before:previous,after:query}:undefined);
     const p = new URLSearchParams(effective);
     if (query) p.set("q", query);
     else p.delete("q");
@@ -391,6 +297,7 @@ function Files() {
               </button>
             </div>
             {view === "search" && <QueryChips value={at.query ?? ""} apply={search} />}
+            {correction&&correction.after===at.query&&<div className="files-correction" role="status">Spelling suggestion applied. <button type="button" className="files-link" onClick={()=>search(correction.before)}>Undo correction</button></div>}
             {commands.error && (
               <div className="files-warning" role="alert">
                 <span>{commands.error}</span>
@@ -410,6 +317,7 @@ function Files() {
               <Inbox open={openIncoming} />
             ) : !bare || org.ready ? (
               <Directory
+                search={search}
                 overview={overview}
                 choose={picker.choose}
                 chooseFolder={picker.chooseFolder}

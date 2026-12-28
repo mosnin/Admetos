@@ -479,6 +479,7 @@ export interface FilesFilters {
   exclude?: string[];
   maximumBytes?: number;
   modifiedSince?: number;
+  modifiedDays?: number;
 }
 export interface FilesBrowse {
   sort: FilesDisplay["sort"];
@@ -603,7 +604,11 @@ export interface FilePreference {
   openedAt?: string;
 }
 
+export type FileMatch = "Exact name" | "Name" | "Folder and name" | "Description" | "Exact text" | "File contents" | "Captions" | "Related";
 export interface DriveListing {
+  matches?:Record<string,FileMatch>;
+  /** Opt-in spelling suggestion sourced from currently visible matching names. */
+  suggestion?:string;
   /** Only the current parent, when the viewer can open it. Null masks a restricted location. */
   locations?:Record<string,{id:string;name:string}|null>;
   labels?:Record<string,{id:string;name:string;value:string}[]>;

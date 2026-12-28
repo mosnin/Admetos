@@ -8,7 +8,7 @@ import type {
   FilesDisplay,
   FolderColor,
 } from "@admetos/contracts";
-import { ftsQuery } from "./search.js";
+import { corrections, mayCorrect, reason, relevance } from "./relevance.js";
 import { checkCollection } from "./organize.js";
 import { kindSql, searchConditions } from "./filters.js";
 import { DriveError, type Drive, type Principal, listFolder, visibleItem, visiblePage } from "./drive.js";
@@ -85,7 +85,7 @@ export async function display(d: Drive, c: DriveCaller, value?: FilesDisplay): P
 
 const PAGE = 100;
 type Scope = { parent: string } | { kind: string; ref: string };
-type Candidate = Preference & { grp: number; keyval: number | string; tie: string; total: number };
+type Candidate = Preference & { score: number; grp: number; keyval: number | string; tie: string; total: number };
 
 export function directory(d: Drive, p: Principal, at: FilesDirectory) {
   return listFolder(d, p, at, { read: (scope) => results(d, p, { ...at, view: "search" }, scope) });
@@ -166,38 +166,19 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
       // grantee are checked by the normal authorized set and visiblePage.
       filter = `(${filter}) OR n.id IN (SELECT root FROM files_anchor WHERE org_id=?1 AND location=${bind(key)})`;
     }
-  } else if (query) {
-    const word = bind(query);
-    const inName = `instr(lower(n.name),lower(${word}))`;
-    filter = inName;
-    if (!at.filters?.nameOnly) {
-      filter += ` OR n.id IN (SELECT target_id FROM file_details WHERE org_id=?1 AND instr(lower(description),lower(${word})))`;
-      terms = ftsQuery(query);
-      if (terms) filter += ` OR n.id IN (SELECT file_id FROM file_text WHERE file_text MATCH ${bind(terms)} AND org_id=?1)`;
-      if (terms)
-        filter += ` OR n.id IN (SELECT ct.file_id FROM file_text_captions ct JOIN file f ON f.version_id=ct.version_id
-        WHERE file_text_captions MATCH ${bind(terms)} AND ct.org_id=?1 AND f.scan='clean')`;
-      if (d.semantic) {
-        const ids = await d.semantic.query(p.orgId, query, 50).catch(() => []);
-        if (ids.length) filter += ` OR n.id IN (SELECT value FROM json_each(${bind(JSON.stringify(ids))}))`;
-      }
-    }
-    order = `CASE WHEN lower(n.name)=lower(${word}) THEN 3 WHEN ${inName}=1 THEN 2 WHEN ${inName}>0 THEN 1 ELSE 0 END`;
   }
   let conditions = "";
   for (const filters of [at.filters, browse?.filters]) {
     if (!filters) continue;
     if (filters.within && !(await visibleItem(d, p, filters.within))?.folder) throw new DriveError("not_found", "Folder unavailable");
-    conditions += searchConditions(filters, args);
+    if (filters.modifiedDays !== undefined && ![1, 7, 30, 365].includes(filters.modifiedDays))
+      throw new DriveError("invalid", "Invalid date range");
+    conditions += searchConditions(
+      filters.modifiedDays ? { ...filters, modifiedSince: Math.max(0, d.now() - filters.modifiedDays * 86400000) } : filters,
+      args,
+    );
   }
-  const sort = browse?.sort ?? "default";
-  const column = { name: "lower(n.name)", size: "coalesce(n.bytes,0)", updated: "n.modified", type: kindSql, default: order };
-  if (!Object.hasOwn(column, sort)) throw new DriveError("invalid", "Invalid order");
-  const desc = sort === "default" || !browse?.ascending;
-  const after = browse && at.cursor ? boundary(at.cursor, desc, bind) : "";
-  const rows = await d.db
-    .prepare(
-      `
+  const cte = `
     WITH RECURSIVE
     direct(id) AS (
       SELECT target_id FROM share WHERE org_id = ?1 AND (expires_at IS NULL OR expires_at > ?3)
@@ -217,12 +198,8 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
       SELECT id, parent_id, space_kind, space_ref, name, ${trash ? "trashed_at" : "coalesce(updated_at,created_at)"}, NULL, created_by_type, created_by, NULL FROM folder
        WHERE org_id = ?1 AND ${state}
     ),
-    authorized AS (
-      SELECT n.id AS target_id, pref.starred_at, pref.opened_at,pref.color,
-         ${scope || sort !== "default" ? "n.bytes IS NOT NULL" : "0"} AS grp, ${column[sort]} AS keyval,
-         ${browse ? "lower(n.name)" : "''"} AS tie, count(*) OVER () AS total
-      FROM nodes n LEFT JOIN file_preference pref ON pref.org_id=?1 AND pref.user_id=?2 AND pref.target_id=n.id
-      WHERE (${filter})${conditions} AND (
+    eligible AS (
+      SELECT n.* FROM nodes n WHERE (
         n.space_kind = 'workspace'
         OR (n.space_kind = 'private' AND (n.space_ref = ?2 OR (?4 AND n.space_ref IN (SELECT user_id FROM departed WHERE org_id = ?1))))
         OR (n.space_kind = 'app' AND ?4)
@@ -230,6 +207,39 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
            AND (?4 OR n.space_ref IN (SELECT team_id FROM team_member WHERE org_id = ?1 AND user_id = ?2)))
         OR n.id IN (SELECT id FROM direct) OR n.parent IN (SELECT id FROM inherited)
       ) AND (?4 OR n.space_kind<>'team' OR n.space_ref NOT IN (SELECT team_id FROM team WHERE org_id=?1 AND deleted_at IS NOT NULL))
+    )
+    `;
+  const filters = [...args];
+  let score = "0";
+  let words = query;
+  if (query) {
+    const namesOnly = !!(at.filters?.nameOnly || browse?.filters?.nameOnly);
+    const related = !namesOnly && !query.includes('"') && d.semantic ? await d.semantic.query(p.orgId, query, 50).catch(() => []) : [];
+    const ranked = relevance(query, namesOnly, related, bind);
+    score = ranked.score;
+    terms = ranked.terms;
+    words = ranked.literal;
+    order = "n.score";
+    filter = "n.score>0";
+  }
+  const sort = browse?.sort ?? "default";
+  const column = { name: "lower(n.name)", size: "coalesce(n.bytes,0)", updated: "n.modified", type: kindSql, default: order };
+  if (!Object.hasOwn(column, sort)) throw new DriveError("invalid", "Invalid order");
+  const desc = sort === "default" || !browse?.ascending;
+  const after = browse && at.cursor ? boundary(at.cursor, desc, bind) : "";
+  const joinPreference = "LEFT JOIN file_preference pref ON pref.org_id=?1 AND pref.user_id=?2 AND pref.target_id=n.id";
+  const rows = await d.db
+    .prepare(
+      `${cte},
+    ranked AS ${query ? "MATERIALIZED" : ""} (
+     SELECT n.*,${score} AS score FROM eligible n
+    ),
+    authorized AS (
+      SELECT n.id AS target_id,n.score, pref.starred_at, pref.opened_at,pref.color,
+         ${scope || sort !== "default" ? "n.bytes IS NOT NULL" : "0"} AS grp, ${column[sort]} AS keyval,
+         ${browse ? "lower(n.name)" : "''"} AS tie, count(*) OVER () AS total
+      FROM ranked n ${joinPreference}
+      WHERE (${filter})${conditions}
     )
     SELECT * FROM authorized ${after}
     ORDER BY grp, keyval ${desc ? "DESC" : "ASC"}, tie, target_id LIMIT ${at.highlights ? (at.highlights === "folders" ? 4 : 6) : PAGE + 1} OFFSET ?`,
@@ -239,6 +249,29 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
   const page = rows.results.slice(0, PAGE);
   const out: Omit<DriveListing, "folder"> = { files: [], folders: [], order: [], preferences: {}, readOnly: [] };
   if (browse) out.total = page[0]?.total ?? 0;
+  if (!page.length && !at.cursor && query && mayCorrect(query)) {
+    // Reuse every filter and the same inherited-grant set. Bound both
+    // transfer and edit-distance work, then recheck access before returning.
+    const names = await d.db
+      .prepare(
+        `${cte}
+      SELECT n.id,n.name FROM eligible n ${joinPreference} WHERE 1 ${conditions}
+      ORDER BY n.modified DESC,n.id LIMIT 1200`,
+      )
+      .bind(...filters)
+      .all<{ id: string; name: string }>();
+    const options = corrections(query, names.results);
+    if (options.length) {
+      const found = await visiblePage(d, p, [...new Set(options.map((c) => c.id))]);
+      for (const c of options) {
+        const v = found.get(c.id);
+        if ((v?.file ?? v?.folder)?.name === c.name) {
+          out.suggestion = c.query;
+          break;
+        }
+      }
+    }
+  }
   if (rows.results.length > PAGE) {
     const last = page[PAGE - 1]!;
     out.cursor = browse ? JSON.stringify([last.grp, last.keyval, last.tie, last.target_id]) : String(offset + PAGE);
@@ -255,6 +288,8 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
     if (node.folder) out.folders.push(node.folder);
     if (node.file) out.files.push(node.file);
     out.order!.push(r.target_id);
+    const match = reason(r.score);
+    if (match) (out.matches ??= {})[r.target_id] = match;
     if (!node.writable) out.readOnly!.push(r.target_id);
     if (r.color || r.opened_at !== null || r.starred_at !== null) out.preferences![r.target_id] = describe(r);
   }
@@ -307,7 +342,7 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
         .prepare(
           `SELECT target_id, description,instr(lower(description),lower(?)) AS pos FROM file_details WHERE org_id=? AND target_id IN (SELECT value FROM json_each(?)) AND pos>0`,
         )
-        .bind(query, p.orgId, keys)
+        .bind(words, p.orgId, keys)
         .all<{ target_id: string; description: string; pos: number }>();
       for (const r of rows.results)
         (out.snippets ??= {})[r.target_id] = (r.pos > 55 ? "…" : "") + r.description.slice(Math.max(0, r.pos - 55), r.pos + 156);

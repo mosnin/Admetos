@@ -141,11 +141,11 @@ export async function driveApi(
       if (!state.success) return json({ error: "invalid" },400);
       const browse = state.data ? { browse: state.data } : {};
       const r = view
-        ? await drive.library(c, { ...browse, view: view as FilesView, ...(view==="collection" ? {collection:collection!}:{}),...(highlights==="folders" || highlights==="files"?{highlights}:{}), ...(trash ? { trashed: true } : {}), ...(view === "search" ? parseSearch(url.searchParams.get("q") ?? "") : {}), cursor: url.searchParams.get("cursor") ?? undefined })
+        ? await drive.library(c, { ...browse, view: view as FilesView, ...(view==="collection" ? {collection:collection!}:{}),...(highlights==="folders" || highlights==="files"?{highlights}:{}), ...(trash ? { trashed: true } : {}), ...(view === "search" ? parseSearch(url.searchParams.get("q") ?? "", true) : {}), cursor: url.searchParams.get("cursor") ?? undefined })
         : await drive.list(c, { ...browse, space: spaceOf(url.searchParams.get("space"), c), folderId: folder || null, ...(trash ? { trashed: true } : {}), ...(url.searchParams.has("cursor") ? { cursor: url.searchParams.get("cursor")! } : {}) });
       const names = r.ok && [...r.value.folders, ...r.value.files].some(f => f.createdBy?.type === "user" && f.createdBy.id !== viewer.id)
         ? await people() : null;
-      return answer(r, (l): DriveFolderView => ({ total: l.total, cursor: l.cursor, writable: l.writable, folder: l.folder ? { id: l.folder.id, name: l.folder.name, ...(l.folder.limited?{limited:l.folder.limited}:{}), ...folderLocation(l.folder.space, viewer.id) } : null, items: toDriveItems(l, viewer, { trash, people: names }), path: (l.path ?? []).map((f) => ({ id: f.id, name: f.name })) }));
+      return answer(r, (l): DriveFolderView => ({ total: l.total, suggestion:l.suggestion, cursor: l.cursor, writable: l.writable, folder: l.folder ? { id: l.folder.id, name: l.folder.name, ...(l.folder.limited?{limited:l.folder.limited}:{}), ...folderLocation(l.folder.space, viewer.id) } : null, items: toDriveItems(l, viewer, { trash, people: names }), path: (l.path ?? []).map((f) => ({ id: f.id, name: f.name })) }));
     }
     if (seg[0] === "search" && seg.length === 1) {
       const q = (url.searchParams.get("q") ?? "").trim().slice(0, 200);

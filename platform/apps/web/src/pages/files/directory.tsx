@@ -16,6 +16,7 @@ import { newDraft, type Draft } from "./draft";
 import { droppedFiles, sourceFiles } from "../../lib/file-drop";
 import { displayBytes } from "./formats";
 import { Guide } from "./guide";
+import {parseSearch,searchText} from "../../lib/files-search";
 import { useBrowse, type BrowseControls } from "./browse";
 import { usePages } from "./paging";
 import { AskForAccess } from "./inbox";
@@ -33,6 +34,7 @@ import type { useUploads } from "../../components/file-transfers";
 const Capture=lazy(()=>import("./capture"));
 interface Props {
   review:import("./intake").Review;
+  search:(query:string,previous?:string)=>void;
   overview: boolean;
   choose?: import("./picker").Choose;
   chooseFolder?: import("./picker").Choose;
@@ -87,7 +89,7 @@ export function Directory(props: Props) {
     ...(personal ? [{ value: "workspace", label: "My files" }] : spaces),
     ...(manager ? [{ value: "apps", label: "App files" }] : []),
   ];
-  const controls = useBrowse(view, props.display, members.data?.members ?? []);
+  const controls = useBrowse(view, props.display, members.data?.members ?? [],view==="search"&&at.query?{value:at.query,apply:props.search}:undefined);
   const browseAt = { ...at, browse: controls.browse };
   const pages = usePages(driveKey(controls.defaults ? at : browseAt), browseAt);
   const { resource } = pages;
@@ -218,6 +220,11 @@ export function Directory(props: Props) {
       )}
       {view === "collection" && (
         <CollectionCheck collection={at.collection} tick={tick} refresh={props.commands.refresh}/>
+      )}
+      {view==="search"&&at.query&&resource.data?.suggestion&&!resource.error&&(
+       <div role="status" className="files-correction">
+        Did you mean <button type="button" className="files-link" onClick={()=>props.search(searchText(resource.data!.suggestion!,parseSearch(at.query!,true).filters??{}),at.query)}>{resource.data.suggestion}</button>?
+       </div>
       )}
       {!props.choose&&!props.chooseFolder&&view==="search"&&at.query&&resource.data&&!resource.error&&<SearchAnswers key={JSON.stringify([at,controls.browse,tick])} items={resource.data.items} question={at.query} ask={props.commands.ask}/>}
       {overview&&!props.choose&&!props.chooseFolder&&<CatchUp tick={tick}/>}

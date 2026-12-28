@@ -3,6 +3,7 @@ import type { FilesFilters } from "@admetos/contracts";
 import { Button, Modal, inputCls } from "../../components/ui";
 import { creators, locations, parseSearch, searchText, types, validDay } from "../../lib/files-search";
 import { useResource } from "../../lib/data";
+import { useOrganizer } from "./organization";
 import { useShell } from "../../shell";
 
 interface SearchProps {
@@ -14,7 +15,7 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
   const { viewer } = useShell();
   const personal = viewer?.workspace.personal;
   const people = useMembers();
-  const initial = parseSearch(value);
+  const initial = parseSearch(value, true);
   const [words, setWords] = useState(initial.query);
   const [filters, set] = useState<FilesFilters>(initial.filters ?? {});
   const [min, setMin] = useState(filters.minimumBytes ? String(filters.minimumBytes / 1048576) : "");
@@ -41,7 +42,17 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
   const choice = (key: "type" | "in" | "by" | "creator" | "recipient", label: string, options: Record<string, string>) => (
     <label>
       {label}
-      <select className={inputCls} value={filters[key] ?? ""} onChange={(e) => set({ ...filters, [key]: e.target.value || undefined })}>
+      <select
+        className={inputCls}
+        value={filters[key] ?? ""}
+        onChange={(e) =>
+          set({
+            ...filters,
+            ...(key === "creator" ? { by: undefined } : key === "by" ? { creator: undefined } : {}),
+            [key]: e.target.value || undefined,
+          })
+        }
+      >
         <option value="">Any</option>
         {Object.entries(options).map(([value, title]) => (
           <option key={value} value={value}>
@@ -148,7 +159,10 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
             Starred only
           </label>
         </div>
-        <p className="files-wide text-muted-foreground">Search all files you can access in this workspace. Dates use UTC.</p>
+        <p className="files-wide text-muted-foreground">
+          Search all files you can access in this workspace. Dates use UTC. Use quotation marks for an exact phrase, or enter a folder followed
+          by / and the file name.
+        </p>
         {error && (
           <p className="files-wide text-destructive" role="alert">
             {error}
@@ -159,7 +173,7 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
   );
 }
 
-function useMembers() {
+export function useMembers() {
   const { viewer } = useShell();
   const solo = viewer?.workspace.personal;
   const r = useResource(solo ? "members:none" : "members", (c) => (solo ? Promise.resolve({ members: [], teams: [] }) : c.members()));
@@ -168,10 +182,11 @@ function useMembers() {
 
 export function QueryChips({ value, apply }: { value: string; apply: (q: string) => void }) {
   const people = useMembers();
-  const { query, filters: f = {} } = parseSearch(value);
+  const { query, filters: f = {} } = parseSearch(value, true);
   const folder = useResource("search-scope:" + (f.within ?? ""), async (c) =>
     f.within ? ((await c.drive({ folder: f.within })).folder?.name ?? "") : "",
   );
+  const { profile } = useOrganizer();
   const person = (id: string) => people.find((m) => m.id === id)?.name ?? "Member";
   const labels: Partial<Record<keyof FilesFilters, string>> = {
     type: f.type && types[f.type],
@@ -187,15 +202,28 @@ export function QueryChips({ value, apply }: { value: string; apply: (q: string)
     extension: f.extension && "." + f.extension,
     after: f.after && "From " + f.after,
     before: f.before && "Through " + f.before,
-    exclude: f.exclude?.length ? "Without " + f.exclude.join(", ") : "",
+    label: f.label && (profile.labels.find((l) => l.id === f.label)?.name || "Label") + (f.value ? " · " + f.value : ""),
+    product: f.product && "Product · " + f.product,
+    modifiedDays: f.modifiedDays ? (f.modifiedDays === 1 ? "Last day" : "Last " + f.modifiedDays + " days") : "",
   };
   const keys = Object.keys(f) as (keyof FilesFilters)[];
   if (!keys.length) return null;
   return (
     <div className="files-query-chips" aria-label="Active search filters">
-      {keys.map((k) => (
-        <button key={k} aria-label={"Remove " + labels[k]} onClick={() => apply(searchText(query, { ...f, [k]: undefined }))}>
-          {labels[k]} <span aria-hidden>×</span>
+      {keys
+        .filter((k) => !!labels[k])
+        .map((k) => (
+          <button key={k} aria-label={"Remove " + labels[k]} onClick={() => apply(searchText(query, { ...f, [k]: undefined }))}>
+            {labels[k]} <span aria-hidden>×</span>
+          </button>
+        ))}
+      {f.exclude?.map((word, i) => (
+        <button
+          key={"exclude" + i}
+          aria-label={"Remove exclusion " + word}
+          onClick={() => apply(searchText(query, { ...f, exclude: f.exclude?.filter((_, n) => i !== n) }))}
+        >
+          Without {word} <span aria-hidden>×</span>
         </button>
       ))}
       <button className="files-link" onClick={() => apply(query)}>

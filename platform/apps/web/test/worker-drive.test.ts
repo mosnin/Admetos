@@ -173,12 +173,12 @@ describe("/api/drive", () => {
     const { call, env } = await harness(DRIVE);
     expect((await call("GET", "/api/drive")).body).toMatchObject({ items: [{ id: FILE, kind: "image", thumbnail: true }] });
     const cookie = `${SESSION_COOKIE}=${await seal(await sealKey(KEY), SESSION_COOKIE, { sid: record.sid, sub: record.sub }, 600)}`;
-    const res = await worker.fetch(new Request(`${ORIGIN}/api/drive/files/${FILE}/thumbnail?v=1`, { headers: { cookie } }), env);
+    const res = await worker.fetch(new Request(`${ORIGIN}/api/drive/files/${FILE}/thumbnail?v=${VER}`, { headers: { cookie } }), env);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("image/webp");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(webp);
-    expect(calls.at(-1)).toEqual({ method: "thumbnail", args: [CALLER, FILE] });
+    expect(calls.at(-1)).toEqual({ method: "thumbnail", args: [CALLER, FILE, VER] });
     const { DRIVE: none } = setup({ thumbnail: () => no("not_found") });
     const h = await harness(none);
     expect(await h.call("GET", `/api/drive/files/${FILE}/thumbnail`)).toMatchObject({ status: 404, body: { error: "not_found" } });

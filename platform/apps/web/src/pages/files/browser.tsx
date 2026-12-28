@@ -253,11 +253,11 @@ export function Browser(props: Props) {
   }, [kind, author, product, days, label, labelValue]);
   const all = items;
   const shown = [...all];
-  if (layout === "grid" && sort === "default") shown.sort((a, b) => Number(b.kind === "folder") - Number(a.kind === "folder"));
+  if (layout === "grid" && sort === "default" && view!=="search") shown.sort((a, b) => Number(b.kind === "folder") - Number(a.kind === "folder"));
   const rows = draft ? [draft, ...shown] : shown;
   const folderRows = rows.filter((d) => d.kind === "folder");
   const fileRows = rows.filter((d) => d.kind !== "folder");
-  const grouped = layout === "grid" && folderRows.length > 0 && fileRows.length > 0;
+  const grouped = view!=="search" && layout === "grid" && folderRows.length > 0 && fileRows.length > 0;
   const chosen = shown.filter((d) => selected.has(d.id));
   const anyone = chosen.length > 0;
   const canWrite = chosen.every((d) => !d.readOnly);
@@ -503,9 +503,9 @@ export function Browser(props: Props) {
               <span dir="auto">{d.name}</span>
               {d.limited==="root"&&<small className="files-limited-label">Limited</small>}
               {!!d.labels?.length && <em className="files-row-tags">{d.labels.map((l) => l.name + " · " + l.value).join("  /  ")}</em>}
-              {d.snippet && (
+              {(d.match || d.snippet) && (
                 <em className="files-match" dir="auto">
-                  {d.snippet}
+                  {d.match && <span className="files-reason">{d.match}{d.snippet?" · ":""}</span>}{d.snippet}
                 </em>
               )}
               <small>
@@ -771,13 +771,13 @@ export function Browser(props: Props) {
               <Options
                 label="Sort files"
                 items={Object.entries(sortLabels).map(([key, label]) => ({
-                  label: label + arrow(key as SortKey),
+                  label: (view==="search"&&key==="default"?"Relevance":label) + arrow(key as SortKey),
                   checked: key === sort,
                   onSelect: () => order(key as SortKey),
                 }))}
                 buttonClass="files-sort"
               >
-                {sort === "default" ? "Sort" : sortLabels[sort] + arrow(sort)}
+                {sort === "default" ? (view==="search"?"Relevance":"Sort") : sortLabels[sort] + arrow(sort)}
               </Options>
               <div className="files-toggle" role="group" aria-label="Layout">
                 <button aria-pressed={layout === "list"} onClick={() => display.change({ layout: "list" })}>
