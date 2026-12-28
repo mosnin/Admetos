@@ -1,0 +1,9 @@
+{
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "axe-core": "4.11.1",
+    "playwright": "1.66.1"
+  },
+  "name": "admetos-sdk-reader-review"
+}
