@@ -6,6 +6,9 @@ import type { CatalogApp } from "./gateway.js";
 import { MAX_PRODUCT_LIST_BYTES as MAX_LIST_BYTES, MAX_PRODUCT_TOOL_BYTES as MAX_TOOL_BYTES, portableSchema, record } from "@admetos/sdk/mcp-wire";
 
 export type MetadataCache = "credential" | "token" | "off";
+/** Internal gateway selection. A field in a directory response cannot
+ * introduce this constraint, partition or request shape. */
+export const ONLY_READS = Symbol("onlyReads");
 
 /** Input must be the exact signature-verified claims from a successful
  * key redemption. Keep every field except issuance times and nonce.
@@ -62,25 +65,30 @@ export function listingCache(now: () => number, ttl: number, maxBytes = MAX_CACH
     if (old) bytes -= old.bytes;
     recent.delete(key);
   }
+  function lookup(key: string, counts?: ListingCounts) {
+    const hit = recent.get(key);
+    if (!hit) return;
+    if (!(hit.expires > now())) {
+      forget(key);
+      return;
+    }
+    recent.delete(key);
+    recent.set(key, hit);
+    if (counts) counts.hits++;
+    return hit.tools;
+  }
   return {
     forget,
+    lookup,
     /** A scheduling hint only. Do not extend lifetime or return any data.
      * load still checks the deadline and current visibility independently. */
     fresh(key: string) {
       const listing = recent.get(key);
       return !!listing && listing.expires > now();
     },
-    async load(key: string, start: (charge: (bytes: number) => void) => Promise<Listing>, counts?: ListingCounts) {
-      const hit = recent.get(key);
-      if (hit) {
-        if (hit.expires > now()) {
-          recent.delete(key);
-          recent.set(key, hit);
-          if (counts) counts.hits++;
-          return hit.tools;
-        }
-        forget(key);
-      }
+    async load(key: string, start: (charge: (bytes: number) => void) => Promise<Listing>, counts?: ListingCounts, retain = true) {
+      const hit = retain && lookup(key, counts);
+      if (hit) return hit;
       const inflight = pending.get(key);
       if (inflight) {
         if (counts) counts.joined++;
@@ -107,7 +115,7 @@ export function listingCache(now: () => number, ttl: number, maxBytes = MAX_CACH
         const flight = start(charge);
         pending.set(key, flight);
         const listing = await flight;
-        if (ttl > 0 && listing.bytes <= maxBytes) {
+        if (retain && ttl > 0 && listing.bytes <= maxBytes) {
           while (recent.size >= 1000 || (recent.size && bytes + listing.bytes > maxBytes)) {
             forget(recent.keys().next().value!);
           }

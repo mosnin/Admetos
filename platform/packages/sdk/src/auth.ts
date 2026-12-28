@@ -16,7 +16,7 @@ import {
   TOKEN_EXCHANGE_GRANT,
   hasScope,
   isAgentToken,
-  type McpPermit,
+  type McpExchangePermit,
   type Scope,
 } from "@admetos/contracts";
 import { sharedIssuerKeys } from "./jwks.js";
@@ -486,7 +486,7 @@ export async function exchangeToken(opts: {
   /** The app, by manifest id. */
   appId: string;
   scopes?: Scope[];
-  permit?: McpPermit;
+  permit?: McpExchangePermit;
   fetch?: typeof fetch;
   signal?: AbortSignal;
 }): Promise<ExchangedTokens> {

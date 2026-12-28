@@ -18,6 +18,29 @@ function encode(bytes: Uint8Array) {
   return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 }
 
+function unpack(view: McpListSelection) {
+  const { count, bits } = view;
+  const size = Math.ceil(count / 8);
+  if (bits.length !== Math.ceil(size * 8 / 6)) throw Error("MCP listing size changed");
+  const binary = atob(bits.replaceAll("-", "+").replaceAll("_", "/"));
+  const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
+  if (bytes.length !== size || encode(bytes) !== bits || (count % 8 && (bytes[size - 1]! >> (count % 8)))) {
+    throw Error("MCP listing encoding changed");
+  }
+  return bytes;
+}
+
+/** A gateway can reject an inconsistent issuer response even without
+ * the product's complete registration. Only the product can check its
+ * local catalog and the exact selection against that catalog. */
+export function mcpListSelectionSize(input: unknown) {
+  const bytes = unpack(McpListSelection.parse(input));
+  let total = 0;
+  for (const byte of bytes) for (let v = byte; v; v &= v - 1) total++;
+  if (!total) throw Error("Empty MCP listing selection");
+  return total;
+}
+
 /** Compile the complete static registration by exact local name. It is
  * independent of any installation, token, scope subset or live ACL. */
 export function mcpListCatalog(app: string, registered: readonly string[]) {
@@ -49,13 +72,9 @@ export function mcpListCatalog(app: string, registered: readonly string[]) {
     },
     async open(input: unknown): Promise<ReadonlySet<string>> {
       const view = McpListSelection.parse(input);
-      if (view.count !== count || view.bits.length !== Math.ceil(size * 8 / 6)) throw Error("MCP listing size changed");
-      const binary = atob(view.bits.replaceAll("-", "+").replaceAll("_", "/"));
-      const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
-      if (bytes.length !== size || encode(bytes) !== view.bits ||
-          (count % 8 && (bytes[size - 1]! >> (count % 8))) || view.catalog !== await catalog()) {
-        throw Error("MCP listing catalog changed");
-      }
+      if (view.count !== count) throw Error("MCP listing size changed");
+      const bytes = unpack(view);
+      if (view.catalog !== await catalog()) throw Error("MCP listing catalog changed");
       const selected = new Set<string>();
       for (let i = 0; i < count; i++) if (bytes[i >> 3]! & (1 << (i & 7))) selected.add(names[i]!);
       if (!selected.size) throw Error("Empty MCP listing selection");

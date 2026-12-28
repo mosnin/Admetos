@@ -35,7 +35,7 @@ A user might ask, “Do we have current evidence for this review? Compare the ac
 {"reads":["candor_evidence_list","drive_search_files"]}
 ```
 
-3. Check [both results](mcp-gateway.md#check-exact-product-reads). Metadata can be cached within the configured short TTL. The issuer rechecks the directory, membership and permission limits on every request. Listing a name cannot prove the record exists or the call will succeed. On an older host, inspect each name individually with `admetos_describe`. If a step is missing or its meaning has changed, stop.
+3. Check [every result](mcp-gateway.md#check-exact-product-reads). The issuer rechecks the directory, membership and permission limits on every request. Static metadata can be cached within the configured short TTL. The gateway rechecks [provider visibility](mcp-gateway.md#limit-a-product-listing-to-selected-reads) on exact checks. The product can still reuse provider input descriptions. Listing a name cannot prove the record exists or the call will succeed. On an older host, inspect each name individually with `admetos_describe`. If a step is missing or its meaning has changed, stop.
 4. For an authorized request to read, agree on the register filter and an independent Drive query first. Use `admetos_read` for each step with those inputs. Do not derive one app's query from another's results. Keep paging cursors within the original query and limit the pages. An exact match on names alone cannot establish file identity.
 5. Tell the user which evidence is current, what may have expired, which matches are ambiguous and which data you could not check. Include source and observation time where authorized. Preserve the original disclosure tier. Exclude links and unnecessary personal or confidential details.
 

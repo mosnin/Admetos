@@ -11,6 +11,7 @@ import {
   MCP_DISCOVERY_TYPE,
   McpDiscoveryEnvelope,
   mcpPermit,
+  mcpIssuedPermit, mcpListRequest, mcpListCatalog,
   type McpProduct,
   MCP_CLIENT_SCOPES,
   MCP_ORIGIN,
@@ -850,6 +851,50 @@ describe("workspace, person and connection MCP permissions", () => {
     ]) expect((await catalog(token, input)).status).toBe(400);
     expect((await catalog("unknown-token", query(ids))).status).toBe(401);
   }, 30_000);
+
+  it("signs only the exact eligible read names for both single and grouped exchanges", async () => {
+    const { w, env, ids, verify, privateBatch, send } = await batchFixture();
+    const person = (await personToken(w)).token;
+    const apps = (await aware(w, person)).apps.filter(a => ids.includes(a.id));
+    const first = apps[0]!;
+    const request = await mcpListRequest(first, ["summary"]);
+    const single = (permit: unknown, extra: Record<string, string> = {}) =>
+      exchange(env, w.gateway, person, first.id, { admetos_mcp: JSON.stringify(permit), ...extra });
+    const only = await single(request);
+    expect(only.status).toBe(200);
+    const inspect = async (token: string, app: string, expected: string[]) => {
+      const { payload } = await jwtVerify(token, verify, { issuer: ISSUER, audience: appAudience(app), algorithms: ["ES256"] });
+      const current = await mcpListRequest(apps.find(p => p.id === app)!, expected);
+      expect(payload.admetos_mcp).toEqual(mcpIssuedPermit(current));
+      expect(payload.admetos_mcp).not.toHaveProperty("onlyReads");
+      expect(payload.scope).toBe("context:read");
+      const list = mcpListCatalog(app, ["summary", "private"]);
+      expect(await list.open(payload.admetos_mcp_selection)).toEqual(new Set(expected));
+    };
+    await inspect(String(only.json.access_token), first.id, ["summary"]);
+    expect((await single(mcpIssuedPermit(request))).status).toBe(400);
+    expect((await single(request, { scope: "drive:read" })).status).toBe(400);
+    for (const onlyReads of [[], ["other"], ["private"], ["private", "summary"], ["summary", "private"],
+      ["summary", "summary"], ["summary", null], ["summary", "second", "third", "fourth", "five", "six", "seven"]]) {
+      expect((await single({ ...request, onlyReads })).status).toBe(400);
+    }
+    expect((await single(await mcpListRequest(first, ["other"]))).status).toBe(400);
+    const group = await Promise.all(apps.map(async app => ({ app: app.id, permit: await mcpListRequest(app, ["summary"]) })));
+    const batch = envelope(await privateBatch(person, group));
+    expect(batch.map(t => t.app)).toEqual(ids);
+    for (const row of batch) await inspect(row.access_token, row.app, ["summary"]);
+    const pair = { app: first.id, permit: await mcpListRequest(first, ["private", "summary"]) };
+    expect((await send(person, [pair, ...group.slice(1)])).status).toBe(400);
+    expect((await send(person, [pair, { app: apps[1]!.id, permit: await mcpPermit(apps[1]!) }])).status).toBe(400);
+    const mixed = envelope(await privateBatch(person, [pair, ...group.slice(1, 3)]));
+    await inspect(mixed[0]!.access_token, first.id, ["private", "summary"]);
+    const bad = { app: first.id, permit: await mcpListRequest(first, ["other"]) };
+    expect(envelope(await privateBatch(person, [bad, ...group.slice(1)])).map(t => t.app)).toEqual(ids.slice(1));
+    const agent = await agentGatewayToken(w);
+    const agentApp = (await aware(w, agent)).apps.find(p => p.id === first.id)!;
+    const forbidden = await mcpListRequest(agentApp, ["private"]);
+    expect((await exchange(env, w.gateway, agent, first.id, { admetos_mcp: JSON.stringify(forbidden) })).status).toBe(400);
+  }, 20_000);
 
   it("counts signing lookups and committed decisions for two to six products", async () => {
     const { w, env, ids, verify, count, privateBatch } = await batchFixture();

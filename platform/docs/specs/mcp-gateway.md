@@ -248,6 +248,17 @@ For `["note.get","owner_view"]`, `AQ` selects the first name, `Ag` the second an
 
 Updated product handlers refuse missing, malformed or mismatched selections. Intersect with role, scopes, record visibility and product policy on each page. Apply the additional gateway checks before returning metadata to any host. Only the gateway sees an external MCP request. A marketplace or client needs no change. See the [upgrade order](../runbooks/mcp.md#signed-product-list-selection).
 
+### Limit a product listing to selected reads
+
+On the enterprise path, [exact read checks](#check-exact-product-reads), individual read descriptions and inspection before `admetos_read` can further restrict a delegated list request. The public host has no token exchange option. The gateway derives one set of local names per app, entirely from the full live issuer grant. A missing name never enters an exchange. Unrecognized reads, irreversible operations, secret-bearing tools and tools without explicit access declarations cannot be selected.
+
+1. The private gateway uses `mcpListRequest(entry, names)`. Append `onlyReads` to a list permit. Use one to six distinct, strictly increasing ASCII local names. For a group every item must carry a selection or every item must omit it. Across selected items the total cannot exceed six. No change to the existing 1,024 and 4,096 character JSON budgets.
+2. Compute `authority` exactly as for an ordinary list with the complete current declarations and scopes. Include the ordered `onlyReads` array as an additional field in that canonical object. Omitting it gives the original digest. The destination digest is unchanged. Accounts reconstructs the grant, recomputes both digests and refuses an unavailable or ineligible selection.
+3. Accounts signs the usual list permit with that authority. It omits the request-only field. It computes the signed selection over the complete registered namespace, setting only the requested positions, and issues the exact union of those reads’ required scopes.
+4. For current products the deployed gateway independently builds the expected selection using all names in the reviewed operator registry, including hidden names. It checks all returned rows before forwarding any product credential. On a mismatched destination, catalog hash, count, bits, binding or scope set, discard the response. The product verifies the signed token and its own catalog independently. Application permissions can further restrict the listing.
+
+A selected list is never cached as a full list. A complete static list in the same live partition can satisfy a later subset after filtering. If any tool in the operator review has provider-owned input, exact reads bypass retained gateway listings for the entire app. Concurrent identical checks can share the same in-flight request. Connections rechecks account and principal visibility and can reuse toolkit schema descriptions for up to 120 seconds. A later invocation still requires its own authority and product checks. Ordinary broad discovery retains its existing TTL. See [ADR 0155](../adr/0155-mcp-selected-discovery.md).
+
 ### Optional grouped discovery
 
 This private exchange travels only over the authenticated gateway-to-Accounts channel. It uses the same grant, subject token and confidential client as above. Only these fields change.

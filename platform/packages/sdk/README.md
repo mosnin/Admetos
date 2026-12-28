@@ -137,6 +137,8 @@ The generated private key is non-exportable. To resume a connection restore its 
 
 Deploy the supporting Accounts issuer first. Both `createMcpProduct` and `productAdapter` require the issuer-signed `admetos_mcp_selection` for delegated listings. Keep the local registry equal to the complete application registration. Hide unavailable names through live authorization. A mismatch in registered names stops discovery. The typed product checks the selection before loading the current ACL. The existing provider adapter applies it again to returned tools. Neither grants permission to execute a call. Test with `verifyMcpDiscovery` in `@admetos/conformance`.
 
+For a delegated list, `productRpc` can pass the handler an optional `ReadonlySet<string>` of local names prefiltered by the verified signed selection, role and scopes. When present, skip unrelated provider work and check each name against current product permissions. An empty set means no names. The absence of this hint gives no new authority. The adapter keeps its own selection and filters the answer independently. Do not persist the set across requests. See [selected discovery](../../docs/specs/mcp-gateway.md#limit-a-product-listing-to-selected-reads).
+
 ### Check exact read schemas
 
 Use `checkReads` when the gateway advertises the `reads` property of `admetos_search`. Supply one to six distinct canonical product names. A subject with `gateway` access can inspect the current schemas without sending record identifiers or executing a tool.

@@ -3,10 +3,12 @@ import {
   ACCESS_TOKEN_TYPE, AccessTokenClaims, MCP_GRAPH_AUDIENCE, mcpGraphAuthority, EXCHANGED_TOKEN_TTL_SECONDS, MCP_ACCESS_KEY_GRANT, MCP_ACCESS_VERSION,
   MCP_CALL_TTL_SECONDS, MCP_DISCOVERY_RESOURCE, MCP_DISCOVERY_TYPE, MCP_DISCOVERY_WIDTH,
   MCP_DIRECTORY_SELECTION_VERSION, MCP_CATALOG_PAGE_BYTES, McpDirectorySelection,
-  McpDiscoveryEnvelope, McpDiscoveryRequest, TOKEN_EXCHANGE_GRANT, canonicalJson, mcpPermit,
-  type McpPermit, type PolicyEffect,
+  McpDiscoveryEnvelope, McpDiscoveryRequest, TOKEN_EXCHANGE_GRANT, canonicalJson, mcpListRequest,
+  currentMcpProduct, mcpExchangeTools, mcpIssuedPermit, mcpListSelectionSize, type McpExchangePermit, type PolicyEffect,
 } from "@admetos/contracts";
 import { appAudience, exchangeToken, TokenRequestError } from "@admetos/sdk/auth";
+import { ONLY_READS } from "./catalog.js";
+import type { CheckListing } from "./definitions.js";
 import { parseJson, readJson, record } from "@admetos/sdk/mcp-wire";
 import { decodeDirectory, type PageRequest } from "./issuer-directory.js";
 import type { Accounts, CatalogApp, CatalogWorkspace, ProductToken } from "./gateway.js";
@@ -17,7 +19,10 @@ import type { Accounts, CatalogApp, CatalogWorkspace, ProductToken } from "./gat
  * bearer in standalone development), and as the RFC 8693 subject token,
  * with the gateway's own client credentials, of each exchange.
  */
-export function httpAccounts(opts: { privateSubjects?: boolean; batchDiscovery?: boolean; requireAccessVersion?: boolean; issuer: string; clientId: string; clientSecret: string; fetch?: typeof fetch }): Accounts {
+export function httpAccounts(opts: {
+  privateSubjects?: boolean; batchDiscovery?: boolean; requireAccessVersion?: boolean; checkListing?: CheckListing;
+  issuer: string; clientId: string; clientSecret: string; fetch?: typeof fetch;
+}): Accounts {
   if (opts.privateSubjects && !opts.fetch) throw new Error("Delegated subjects require the private issuer binding");
   const doFetch = opts.fetch ?? fetch;
   const scheme = opts.privateSubjects ? "Admetos-Subject" : "Bearer";
@@ -46,14 +51,14 @@ export function httpAccounts(opts: { privateSubjects?: boolean; batchDiscovery?:
     }
     return decodeDirectory(body, !!opts.requireAccessVersion, page, targets);
   }
-  async function exchange(callerToken: string, appId: string, signal: AbortSignal, permit?: McpPermit, product?: CatalogApp) {
+  async function exchange(callerToken: string, appId: string, signal: AbortSignal, permit?: McpExchangePermit, product?: CatalogApp) {
     const issued = await exchangeToken({
       issuer: opts.issuer, clientId: opts.clientId, clientSecret: opts.clientSecret,
       subjectToken: callerToken, appId, permit, fetch: doFetch, signal,
     });
     if (permit) {
       if (issued.issued_token_type !== ACCESS_TOKEN_TYPE || issued.token_type !== "Bearer") throw invalidBinding();
-      verifyBinding(issued, appId, permit, decodeJwt(callerToken), product);
+      await verifyBinding(issued, appId, permit, decodeJwt(callerToken), product);
     }
     return issued;
   }
@@ -62,7 +67,7 @@ export function httpAccounts(opts: { privateSubjects?: boolean; batchDiscovery?:
   /** Consistency check on a trusted Accounts channel. Never forward a row
    * issued for a different request, connection or scope. The product still
    * independently verifies the signature, full request and current ACL. */
-  function verifyBinding(issued: ProductToken, appId: string, permit: McpPermit, caller: JWTPayload, product?: CatalogApp) {
+  async function verifyBinding(issued: ProductToken, appId: string, permit: McpExchangePermit, caller: JWTPayload, product?: CatalogApp) {
     const claims = decodeJwt(issued.access_token);
     const now = Math.floor(Date.now() / 1000);
     const max = permit.purpose === "list" ? EXCHANGED_TOKEN_TTL_SECONDS : MCP_CALL_TTL_SECONDS;
@@ -74,12 +79,14 @@ export function httpAccounts(opts: { privateSubjects?: boolean; batchDiscovery?:
         !claims.iat || !claims.exp || !caller.exp || !Number.isSafeInteger(claims.exp) || !Number.isSafeInteger(claims.iat) ||
         claims.exp > caller.exp || claims.exp <= now || claims.iat > now + 5 ||
         claims.exp <= claims.iat || claims.exp - claims.iat > max || issued.expires_in !== claims.exp - claims.iat ||
-        canonicalJson(claims.admetos_mcp) !== canonicalJson(permit)) throw invalidBinding();
+        canonicalJson(claims.admetos_mcp) !== canonicalJson(mcpIssuedPermit(permit))) throw invalidBinding();
+    if (permit.purpose !== "list" && claims.admetos_mcp_selection !== undefined) throw invalidBinding();
     if (!product) {
-      if (opts.requireAccessVersion) throw invalidBinding();
+      if (opts.requireAccessVersion || "onlyReads" in permit) throw invalidBinding();
       return;
     }
-    const tools = (product.tools ?? []).filter(t => permit.purpose === "list" || t.name === permit.tool);
+    const tools = mcpExchangeTools(product, permit);
+    if (!tools) throw invalidBinding();
     const expected = new Set(tools.length && tools.every(t => t.access)
       ? tools.flatMap(t => t.access!.scopes) : product.scopes);
     const actual = issued.scope.split(" ");
@@ -87,6 +94,15 @@ export function httpAccounts(opts: { privateSubjects?: boolean; batchDiscovery?:
     if (product.id !== appId || !actual.length || actual.length !== expected.size ||
         new Set(actual).size !== expected.size ||
         actual.some(s => !s || !expected.has(s) || !product.scopes.includes(s) || !owned.has(s))) throw invalidBinding();
+    if (permit.purpose === "list" && currentMcpProduct(product)) {
+      try {
+        if (opts.checkListing) {
+          await opts.checkListing(appId, product.mcp, tools.map(t => t.name), claims.admetos_mcp_selection);
+        } else if ("onlyReads" in permit && mcpListSelectionSize(claims.admetos_mcp_selection) !== permit.onlyReads.length) {
+          throw invalidBinding();
+        }
+      } catch { throw invalidBinding(); }
+    }
   }
 
   async function exchangeDiscovery(callerToken: string, apps: CatalogApp[], signal: AbortSignal) {
@@ -94,10 +110,12 @@ export function httpAccounts(opts: { privateSubjects?: boolean; batchDiscovery?:
     const tokens = new Map<string, ProductToken>();
     if (apps.length === 1) {
       const app = apps[0]!;
-      tokens.set(app.id, await exchange(callerToken, app.id, signal, await mcpPermit(app), app));
+      tokens.set(app.id, await exchange(callerToken, app.id, signal, await mcpListRequest(app, app[ONLY_READS]), app));
       return tokens;
     }
-    const batch = McpDiscoveryRequest.parse(await Promise.all(apps.map(async app => ({ app: app.id, permit: await mcpPermit(app) }))));
+    const batch = McpDiscoveryRequest.parse(await Promise.all(apps.map(async app => ({
+      app: app.id, permit: await mcpListRequest(app, app[ONLY_READS]),
+    }))));
     const response = await doFetch(`${opts.issuer}/oauth2/token`, {
       method: "POST", signal, redirect: "manual", headers: {
         "content-type": "application/x-www-form-urlencoded", accept: "application/json", authorization: basic(),
@@ -117,13 +135,15 @@ export function httpAccounts(opts: { privateSubjects?: boolean; batchDiscovery?:
       const wire = new TextDecoder("utf-8", { fatal: true }).decode(base64url.decode(body.access_token));
       const { entries } = McpDiscoveryEnvelope.parse(parseJson(wire));
       const caller = decodeJwt(callerToken);
-      for (const row of entries) {
+      const expires = body.expires_in;
+      const checked = await Promise.all(entries.map(async row => {
         const match = batch.find(entry => entry.app === row.app);
         if (!match) throw invalid();
-        const issued = { access_token: row.access_token, scope: row.scope, expires_in: body.expires_in };
-        verifyBinding(issued, row.app, match.permit, caller, apps.find(a => a.id === row.app));
-        tokens.set(row.app, issued);
-      }
+        const issued = { access_token: row.access_token, scope: row.scope, expires_in: expires };
+        await verifyBinding(issued, row.app, match.permit, caller, apps.find(a => a.id === row.app));
+        return [row.app, issued] as const;
+      }));
+      for (const [app, issued] of checked) tokens.set(app, issued);
     } catch { throw invalid(); }
     return tokens;
   }

@@ -1,0 +1,28 @@
+# 0155 Limit delegated discovery to the reads a client is checking
+
+Branch decision, 28 December 2026. Extends [exact checks](0153-mcp-read-checks.md). See [private exchange](../specs/mcp-gateway.md#limit-a-product-listing-to-selected-reads) and [evidence](../testing/mcp-evidence.md#selected-discovery).
+
+## Decisions
+
+| ID | Decision | Reason and cost |
+| --- | --- | --- |
+| D434 | Keep the complete authorized product entry in the directory response. For exact checks intersect requested names with current, explicitly declared reads before exchange. | Accounts must be able to compare its entire fresh decision. An unrelated change can invalidate the comparison. |
+| D435 | Allow `onlyReads` only on a private list request. Require one to six sorted distinct local names, at most six across the wave. Reject mixed ordinary and selected list exchanges. | The two existing private message budgets still hold. Discovery cannot smuggle an action or request an arbitrary mask. |
+| D436 | Bind the ordered selection and full grant to one authority digest. Reconstruct them at the issuer for single and grouped requests. | Removing a name, replacing one or dropping the selection cannot reuse a different request's authority. No new database record or additional identity read is needed. |
+| D437 | Derive the exact listing bits and union of required scopes from the same matching declarations. Retain the existing signed list claim. | A read can require a scope shared with a write. Only the issuer's explicit list purpose and selected names may be used for discovery. The signed product format remains stable. |
+| D438 | Compare every current product’s signed discovery selection to a mask computed from the deployment’s complete reviewed namespace before sending it downstream. | Reject wrong catalogs and same-size name substitutions. A deployment with inconsistent registration, operator policy and live product fails closed. The product still verifies the signature, authority and its own full catalog. |
+| D439 | Pass a separate, prefiltered copy of eligible names to an adapter’s list handler. Intersect the response again with the original constraint. | The handler can skip provider work. Mutating or ignoring this hint can never authorize a returned name. |
+| D440 | In Connections resolve current toolkits first, skip unrelated schema lookups and filter each rendered toolkit. | A single discovery request should avoid touching unrelated providers. A selected toolkit can still require its complete schema fetch. |
+| D441 | Partition subset metadata by the exact ordered selection under the existing credential and grant identity. Allow a completed static full list to satisfy a subset, then filter again. | A subset cannot poison an ordinary listing or answer for another subset. Overlapping uncached requests can do duplicate work. The original byte, admission and lifetime limits still apply. |
+| D442 | Skip retained gateway entries for exact checks on any product with reviewed provider inputs. Allow concurrent identical loads to share a flight. | A provider account grant can change independently of Accounts. An extra exchange and product check may be slower on a warm request. The product’s separate schema cache retains input descriptions only. |
+| D443 | Use the same selection for exact descriptions of eligible reads and for listing before `admetos_read`. Preserve ordinary list, mutation, graph and operation flows. | A narrow inspection never changes the requirements for the eventual business request. The host contract stays compatible. |
+| D444 | Upgrade Accounts first, then the reviewing gateway. Never retry a refused selected exchange as a broad request. | Older issuers cannot safely interpret the extension. Operators must test the full set of registrations before switching traffic. |
+| D445 | Measure selected bits, returned definitions, scopes, request counts, bytes and paired time independently. Include warm fixtures with and without a provider. | Fewer bytes and less delegated authority do not imply a latency bound. Local timings omit network transit and production queues. |
+
+## Minimality and freshness
+
+Let `D` be the live authorized declarations for one product and `S` the names from this product requested for inspection. The gateway forms `Q = S ∩ {name(t) for t in D where isMcpRead(t)}`. An empty `Q` needs no product exchange. At exchange Accounts must agree on the complete grant and find each name exactly once as an eligible read. It issues the mask of `Q` over the full registration and `U = ⋃{scopes(t) for t in D where name(t) in Q}`.
+
+Any sufficient name set must contain `Q` and any sufficient scope set must contain `U` under these declarations. The pair is the least element under componentwise inclusion. Fewer scopes cannot satisfy all these declarations. This proof assumes the declarations accurately encode the product’s requirements. It makes no assertion about the privacy of the underlying records, equivalently useful workflows, or the number of network exchanges needed by a provider.
+
+The issuer, operator and product each possess an independent complete registration or review. The gateway recomputes the expected signed claim using its review. A product independently recomputes the catalog digest from local names and validates the selection. Product policy may further remove names. The gateway filters again even on a cache hit. A full static cache hit needs no new selection token. A directory check, listing assessment and operation occur at different instants. The application must recheck live authority for every operation. Neither a selected token nor the cache creates a lease on an account grant.

@@ -48,9 +48,10 @@ function annotations(t: CatalogTool) {
 
 /** Render reviewed definitions only. The product owns descriptions and
  * effects. A provider can supply the input schema of a known tool. */
-export function listedToolkit(k: CatalogToolkit, direct: boolean, shapes: ReadonlyMap<string, Json>): Json[] {
+export function listedToolkit(k: CatalogToolkit, direct: boolean, shapes: ReadonlyMap<string, Json>, selection?: ReadonlySet<string>): Json[] {
   const out: Json[] = [];
   for (const t of k.tools) {
+    if (selection && !selection.has(t.name)) continue;
     if (!direct && isDirectToolkit(k.slug) && !providerRunnable(k.slug, t.name)) continue;
     const slug = providerToolSlug(t.name);
     const schema = slug === SLACK_HISTORY_TOOL ? slackHistoryInputSchema() : direct ? t.inputSchema : shapes.get(slug);
@@ -69,7 +70,8 @@ export function listedToolkit(k: CatalogToolkit, direct: boolean, shapes: Readon
 
 /** Evaluate current product grants on every list. Load provider schemas
  * four at a time under one deadline, preserving the catalog order. */
-export async function listTools(core: Core, caller: McpCaller): Promise<Json[]> {
+export async function listTools(core: Core, caller: McpCaller, selection?: ReadonlySet<string>): Promise<Json[]> {
+  if (selection?.size === 0) return [];
   const { links, instant } = await availableToolkits(core.db, caller.orgId, caller.principal);
   const deadline = AbortSignal.timeout(SCHEMA_DEADLINE_MS);
   const tools: Json[][] = [];
@@ -79,10 +81,13 @@ export async function listTools(core: Core, caller: McpCaller): Promise<Json[]> 
       const i = index++;
       const k = CONNECTIONS_CATALOG[i];
       if (!k) return;
+      // Do not contact a provider or populate its metadata cache when
+      // no eligible, issuer-selected tool could use this toolkit.
+      if (selection && !k.tools.some(t => selection.has(t.name))) continue;
       const direct = links.get(k.slug);
       if (k.kind === "instant" ? !instant || !core.wallet : direct === undefined) continue;
       if (direct ? !connectorFor(core.direct, k.slug) : !core.provider) continue;
-      tools[i] = listedToolkit(k, !!direct, direct ? new Map() : await providerShapes(core, k, deadline));
+      tools[i] = listedToolkit(k, !!direct, direct ? new Map() : await providerShapes(core, k, deadline), selection);
     }
   }
   await Promise.all(Array.from({ length: 4 }, load));
@@ -90,7 +95,7 @@ export async function listTools(core: Core, caller: McpCaller): Promise<Json[]> 
 }
 
 /** One JSON-RPC message in, one answer out (null for a notification). */
-export async function handleRpc(core: Core, caller: McpCaller, msg: unknown): Promise<Json | null> {
+export async function handleRpc(core: Core, caller: McpCaller, msg: unknown, selection?: ReadonlySet<string>): Promise<Json | null> {
   if (!msg || typeof msg !== "object" || (msg as Json).jsonrpc !== "2.0" || typeof (msg as Json).method !== "string") {
     return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request" } };
   }
@@ -110,7 +115,7 @@ export async function handleRpc(core: Core, caller: McpCaller, msg: unknown): Pr
       return reply({});
     case "tools/list":
       if (!caller.scopes.includes("connections:read") && !caller.scopes.includes("connections:use")) return reply({ tools: [] });
-      return reply({ tools: await listTools(core, caller) });
+      return reply({ tools: await listTools(core, caller, selection) });
     case "tools/call": {
       if (!caller.scopes.includes("connections:use")) return error(-32001, "missing scope connections:use");
       const name = params.name;

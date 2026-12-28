@@ -11,6 +11,28 @@ const listing = (request: DownstreamSession["request"]) =>
   loadListing({ request }, app, auth, "upstream-secret-only-in-test", AbortSignal.timeout(1000));
 
 describe("bounded product discovery", () => {
+  it("joins only overlapping checks for a provider and retains no completed entries", async () => {
+    const cache = listingCache(() => 1000, 5000);
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let count = 0;
+    const tick = () => cache.load("live", async charge => {
+      count++;
+      charge(5);
+      await gate;
+      return { tools: [tool], bytes: 1024 };
+    }, undefined, false);
+    const first = tick(), second = tick();
+    release();
+    expect(await first).toEqual([tool]);
+    expect(await second).toEqual([tool]);
+    expect(cache.lookup("live")).toBeUndefined();
+    expect(count).toBe(1);
+    await tick();
+    expect(count).toBe(2);
+    expect(cache.fresh("live")).toBe(false);
+  });
+
   it("ignores only redemption time and nonce on key-based stateless discovery", async () => {
     const issued = {
       iss: "https://accounts.example.org", aud: MCP_AUDIENCE, sub: "user", client_id: MCP_ACCESS_KEY_CLIENT,

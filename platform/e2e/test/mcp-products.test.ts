@@ -1,5 +1,6 @@
 import { checkFixtureListing } from "./mcp-fixture-listing.js";
 import workflows from "../../integrations/mcp/workflows.lock.json";
+import { mcpListCatalog } from "@admetos/contracts";
 import { verifyMcpCommandOrder, verifyMcpCommands } from "@admetos/conformance";
 import { productRoutes } from "@admetos/mcp/src/routes.js";
 import { memoryOperations } from "@admetos/mcp/src/operations.js";
@@ -56,6 +57,7 @@ async function world(benchmark = false) {
   const links = connections({ mcpIssuer });
   const database = driveDb();
   const deliveries: Json[] = [];
+  const listings: { app: string; names: string[]; selected: string[]; scopes: string[]; bytes: number }[] = [];
   const products: [unknown, { request(req: Request): Response | Promise<Response> }][] = [
     [billingManifest, finance.app],
     [collab.service.manifest, collab.app],
@@ -93,8 +95,13 @@ async function world(benchmark = false) {
         deliveries.push(await repeated.json() as Json);
       }
       if (method === "tools/list" && response.ok) {
-        const list = await response.clone().json() as { result: { tools: { name: string; _meta?: Json }[] } };
+        const wire = await response.clone().arrayBuffer();
+        const list = JSON.parse(new TextDecoder().decode(wire)) as { result: { tools: { name: string; _meta?: Json }[] } };
+        const selected = await mcpListCatalog(id, [...declared.keys()]).open(claims.admetos_mcp_selection);
+        const names = list.result.tools.map(t => t.name).sort();
+        listings.push({ app: id, names, selected: [...selected], scopes: String(claims.scope).split(" ").sort(), bytes: wire.byteLength });
         for (const tool of list.result.tools) {
+          expect(selected.has(tool.name)).toBe(true);
           const registered = declared.get(tool.name);
           expect(registered?.access, id + "_" + tool.name).toBeDefined();
           expect(mcpScopesMatch(registered!, tool._meta?.["com.admetos/scopes"]), id + "_" + tool.name).toBe(true);
@@ -131,7 +138,7 @@ async function world(benchmark = false) {
   const policy = memoryPolicy();
   const directory = (batchDiscovery = true, send = accountsFetch) => httpAccounts({
     batchDiscovery, issuer: ISSUER, clientId: client.clientId, clientSecret: client.clientSecret!,
-    fetch: send, requireAccessVersion: true,
+    fetch: send, requireAccessVersion: true, checkListing: routing.checkListing,
   });
   const fresh = (batchDiscovery = true, metadataCache: "credential" | "token" | "off" = "credential", send = accountsFetch) => createGateway({
     origin: MCP_ORIGIN, issuer: ISSUER, verify: gatewayTokenVerifier(mcpIssuer),
@@ -218,7 +225,7 @@ async function world(benchmark = false) {
     })).access_token;
     return { state, renewed, raw };
   }
-  return { gateway, fresh, directory, accountsFetch, counts, sqlite: env.sqlite, acme, finance, collab, seen, deliveries, database, agent, key: key!, submit, grant, list, call, policy, onboard, status };
+  return { gateway, fresh, directory, accountsFetch, counts, sqlite: env.sqlite, acme, finance, collab, seen, listings, deliveries, database, agent, key: key!, submit, grant, list, call, policy, onboard, status };
 }
 
 describe("one gateway across the first-party HTTP products", () => {
@@ -916,6 +923,51 @@ it("answers a three-tool schema search with one live directory read and no call 
 const exactReads = ["cards_list_cards", "drive_list_files", "candor_evidence_list",
   "connections_linear_list_linear_issues", "messaging_peek", "collab_recent_notifications"];
 
+it("transfers only selected read metadata and cannot reuse a partial list as a complete catalog", async () => {
+  const w = await world();
+  const server = MCP_ORIGIN + "/acme";
+  const sdk = createGatewayClient({ url: server, client: { name: "wire", version: "1" },
+    fetch: async (input, init) => w.gateway.fetch(new Request(input, init)) });
+  const auth = () => ({ token: w.agent, signal: AbortSignal.timeout(8000) });
+  const names = exactReads.map(t => t.split("_")[0]!);
+  const result = await sdk.checkReads({ ...auth(), names: exactReads });
+  expect(result.complete).toBe(true);
+  const partial = [...w.listings];
+  expect(partial).toHaveLength(6);
+  for (const t of partial) {
+    const expected = exactReads.find(n => n.startsWith(t.app + "_"))!.slice(t.app.length + 1);
+    expect(t.selected).toEqual([expected]);
+    expect(t.names).toEqual([expected]);
+  }
+  for (const app of names) {
+    const report = await sdk.request({ ...auth(), id: 1, method: "tools/call",
+      params: { name: "admetos_search", arguments: { app, limit: 3 } } });
+    expect(report.result?.isError).not.toBe(true);
+  }
+  const full = w.listings.slice(partial.length);
+  expect(full.map(t => t.app)).toEqual(names);
+  for (const t of full) {
+    const prior = partial.find(r => r.app === t.app)!;
+    expect(t.names).toContain(prior.names[0]);
+    expect(t.selected.length).toBeGreaterThan(prior.selected.length);
+    expect(prior.scopes.every(s => t.scopes.includes(s))).toBe(true);
+  }
+  const counts = (rows: typeof partial) => ({
+    apps: rows.length, names: rows.reduce((n, r) => n + r.names.length, 0),
+    selected: rows.reduce((n, r) => n + r.selected.length, 0),
+    bytes: rows.reduce((n, r) => n + r.bytes, 0), scopes: rows.reduce((n, r) => n + r.scopes.length, 0),
+  });
+  const before = counts(full), after = counts(partial);
+  expect(after.bytes).toBeLessThan(before.bytes);
+  expect(after.scopes).toBeLessThan(before.scopes);
+  const prior = w.listings.length;
+  const again = await sdk.checkReads({ ...auth(), names: ["drive_get_file", "connections_linear_list_linear_issues"] });
+  expect(again.complete).toBe(true);
+  expect(w.listings.slice(prior).map(t => t.app)).toEqual(["connections"]);
+  expect(w.policy.requests).toHaveLength(0);
+  if (process.env.MCP_EVIDENCE === "1") console.log("MCP_EXACT_SELECTION " + JSON.stringify({ before, after }));
+}, 30_000);
+
 it("checks every reviewed workflow through signed handlers and blocks the next check on lost provider access", async () => {
   const w = await world();
   const server = MCP_ORIGIN + "/acme";
@@ -936,10 +988,15 @@ it("checks every reviewed workflow through signed handlers and blocks the next c
   const seen = new Set<string>();
   for (const workflow of workflows) {
     const index = w.seen.length;
+    const offset = w.listings.length;
     const result = await check(workflow, workflow === finance ? owner! : w.agent);
     expect(result.state, workflow.id).toBe(workflow.id === "project-status" ? "review_input" : "matches");
     const names = w.seen.slice(index).map(r => r.app);
     expect(names.sort()).toEqual(workflow.products.map(p => p.app));
+    for (const { app, scopes } of workflow.products) {
+      const expected = workflow.steps.filter(t => t.name.startsWith(app + "_")).map(t => t.name.slice(app.length + 1)).sort();
+      expect(w.listings.slice(offset).find(t => t.app === app)).toMatchObject({ selected: expected, names: expected, scopes });
+    }
     for (const app of names) seen.add(app);
   }
   expect(seen.size).toBe(8);
@@ -955,10 +1012,17 @@ it("checks every reviewed workflow through signed handlers and blocks the next c
   expect(await repeat()).toEqual(first);
   expect(w.counts).toEqual({ ...before, directory: before.directory + 1 });
   const project = workflows.find(t => t.id === "project-status")!;
+  const linked = () => warm.checkWorkflow({ token: w.agent, signal: AbortSignal.timeout(5000),
+    workflow: project, approved: { server, reviewId: project.reviewId } });
+  expect((await linked()).state).toBe("review_input");
+  const linkedCalls = w.seen.length;
   expect((await w.grant("DELETE")).status).toBe(200);
-  expect(await check(project)).toMatchObject({
+  expect(await linked()).toMatchObject({
     state: "blocked", reads: [{ state: "unavailable" }, { state: "matches" }],
   });
+  expect(w.seen.slice(linkedCalls).map(r => r.app)).toEqual(["connections"]);
+  expect((await w.grant("PUT")).status).toBe(200);
+  expect((await linked()).state).toBe("review_input");
   expect(w.seen.every(q => q.method === "tools/list" && q.permit.purpose === "list")).toBe(true);
   expect(w.policy.requests).toHaveLength(0);
   expect(w.deliveries).toHaveLength(0);
@@ -997,7 +1061,9 @@ it("checks six exact reads across independent services and loses a live grant wi
 
 if (process.env.MCP_READ_CHECK_BENCH === "1") it("compares six exact read checks with six parallel descriptions", async () => {
   const encoder = new TextEncoder();
-  for (const cache of ["off", "credential"] as const) {
+  for (const fixture of ["provider", "static"] as const) for (const cache of ["off", "credential"] as const) {
+    const names = exactReads.map(n => fixture === "static" && n.startsWith("connections_") ? "research_get_task" : n);
+    const freshLists = fixture === "provider" ? 1 : 0;
     const samples = { separate: [] as number[], grouped: [] as number[] };
     const pairs: number[] = [];
     const wire = { separate: 0, grouped: 0 };
@@ -1023,14 +1089,14 @@ if (process.env.MCP_READ_CHECK_BENCH === "1") it("compares six exact read checks
           const auth = { token, signal: AbortSignal.timeout(12_000) };
           const old = { ...counts };
           const start = performance.now();
-          const result = grouped ? (await sdk.checkReads({ ...auth, names: exactReads })).reads
-            : await Promise.all(exactReads.map((name, i) => sdk.request({ ...auth, id: i + 1, method: "tools/call",
+          const result = grouped ? (await sdk.checkReads({ ...auth, names })).reads
+            : await Promise.all(names.map((name, i) => sdk.request({ ...auth, id: i + 1, method: "tools/call",
               params: { name: "admetos_describe", arguments: { name } } })));
           const elapsed = performance.now() - start;
           const projected = result.map((row, i) => {
             if ("state" in row && row.state !== "listed") throw Error("Expected a complete read check");
             const value = "state" in row ? row : row.result?.structuredContent as Json;
-            expect(value.name).toBe(exactReads[i]);
+            expect(value.name).toBe(names[i]);
             expect(value.effect).toBe("read");
             const data = ("details" in value ? value.details : value) as Json;
             expect(data.inputSchema).toBeDefined();
@@ -1041,18 +1107,23 @@ if (process.env.MCP_READ_CHECK_BENCH === "1") it("compares six exact read checks
           reference = projected;
           const load = cache === "off" || !round;
           expect(counts.directory - old.directory).toBe(grouped ? 1 : 6);
-          expect(counts.exchanges - old.exchanges).toBe(load ? grouped ? 1 : 6 : 0);
-          expect(counts.product - old.product).toBe(load ? 6 : 0);
+          // Exact checks re-evaluate the live provider link even with
+          // credential caching. The private service owns its schema TTL.
+          expect(counts.exchanges - old.exchanges).toBe(load ? grouped ? 1 : 6 : freshLists);
+          expect(counts.product - old.product).toBe(load ? 6 : freshLists);
           expect(policy.requests).toHaveLength(0);
           if (round >= 3) samples[kind].push(elapsed);
         }
         if (round >= 3) pairs.push(samples.separate.at(-1)! - samples.grouped.at(-1)!);
       }
     }
+    if (process.env.MCP_EVIDENCE === "1") console.log("MCP_READ_CHECK_SAMPLE " + JSON.stringify({
+      fixture, cache, unit: "ms", cohorts: 4, retainedPerCohort: 10, ...samples,
+    }));
     for (const kind of ["separate", "grouped"] as const) {
       const values = samples[kind].sort((a, b) => a - b);
       console.log("MCP_READ_CHECK " + JSON.stringify({
-        cache, kind, bodyBytes: wire[kind], samples: values.length, p50: values[19], p95: values[37],
+        fixture, cache, kind, bodyBytes: wire[kind], samples: values.length, p50: values[19], p95: values[37],
         groupedFasterPairs: pairs.filter(t => t > 0).length,
       }));
     }

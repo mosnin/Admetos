@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { mcpListCatalog } from "../src/index.js";
+import { mcpListCatalog, mcpListSelectionSize } from "../src/index.js";
 
 const names = Array.from({ length: 500 }, (_, i) => "read." + String(i).padStart(3, "0"));
 
@@ -14,6 +14,7 @@ it("round trips every nonempty subset up to twelve same-scope tools independentl
       const selected = basis.filter((_, i) => mask & (1 << i));
       const view = await writer.issue([...selected].reverse());
       const decoded = [...await reader.open(view)];
+      if (mcpListSelectionSize(view) !== selected.length) throw Error("Wrong selection size");
       if (JSON.stringify(decoded) !== JSON.stringify(selected)) throw Error("Name mismatch at " + n + "/" + mask);
       codes.push(view.bits);
     }
@@ -30,6 +31,7 @@ it("uses a bounded canonical form at every permissible catalog size", async () =
     const selected = basis.filter((_, i) => i % 3 === 0 || i === n - 1);
     const view = await writer.issue(selected);
     expect(view.count).toBe(n);
+    expect(mcpListSelectionSize(view)).toBe(selected.length);
     expect(view.bits.length).toBe(Math.ceil(Math.ceil(n / 8) * 8 / 6));
     expect(view.bits.length).toBeLessThanOrEqual(84);
     expect([...await writer.open(view)]).toEqual(selected);

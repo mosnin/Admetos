@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { Slug } from "./ids.js";
 import { MCP_GRAPH_TOOLS, McpGraphTool, MCP_SCOPES, MCP_STATELESS_VERSION } from "./mcp.js";
-import { admitsTool, canonicalJson, PolicyEffect, ToolName, type ToolPolicyDeclaration } from "./policy.js";
+import { admitsTool, canonicalJson, isMcpRead, PolicyEffect, ToolName, type ToolPolicyDeclaration } from "./policy.js";
 import { Scope, type Scope as ScopeName } from "./scopes.js";
 
 /**
@@ -258,8 +258,19 @@ export type McpPermit = z.infer<typeof McpPermit>;
 export const MCP_DISCOVERY_WIDTH = 6;
 export const MCP_DISCOVERY_RESOURCE = "urn:admetos:mcp:discovery";
 export const MCP_DISCOVERY_TYPE = "urn:admetos:params:oauth:token-type:mcp-discovery-set";
-export const McpDiscoveryRequest = z.array(z.strictObject({ app: Slug, permit: ListPermit }))
-  .min(2).max(MCP_DISCOVERY_WIDTH).refine(items => distinct(items.map(i => i.app)));
+// This attenuation can appear only in the private exchange request.
+// The JWT keeps its existing permit and issuer-produced selection bits.
+const orderedReads = z.array(ToolName).min(1).max(MCP_DISCOVERY_WIDTH)
+  .refine(names => names.every((s, i) => i === 0 || names[i - 1]! < s));
+const NarrowList = ListPermit.extend({ onlyReads: orderedReads });
+export const McpExchangePermit = z.union([McpPermit, NarrowList]);
+export type McpExchangePermit = z.infer<typeof McpExchangePermit>;
+export const McpDiscoveryRequest = z.array(z.strictObject({ app: Slug, permit: z.union([ListPermit, NarrowList]) }))
+  .min(2).max(MCP_DISCOVERY_WIDTH).refine(items => distinct(items.map(i => i.app)))
+  .refine(items => {
+    const sizes = items.map(({ permit }) => "onlyReads" in permit ? permit.onlyReads.length : 0);
+    return sizes.every(n => !n) || (sizes.every(n => n > 0) && sizes.reduce((a, b) => a + b, 0) <= MCP_DISCOVERY_WIDTH);
+  });
 export type McpDiscoveryRequest = z.infer<typeof McpDiscoveryRequest>;
 export const McpDiscoveryEnvelope = z.strictObject({
   v: z.literal(1),
@@ -283,14 +294,48 @@ export type McpDestinationGrant = Pick<McpProduct, "id" | "mcp" | "protocolVersi
 
 /** Accounts recomputes this from the active installation at exchange.
  * The gateway's earlier listing is never taken on trust. */
-export async function mcpAuthority(app: McpDestinationGrant, tool?: string) {
+async function authorityFor(app: McpDestinationGrant, tool?: string, onlyReads?: readonly string[]) {
   const tools = app.tools ?? [];
   const [destination, authority] = await Promise.all([
     mcpDigest(new URL(app.mcp).href),
-    mcpDigest({ app: app.id, protocolVersion: app.protocolVersion, scopes: [...app.scopes].sort(),
+    mcpDigest({ app: app.id, protocolVersion: app.protocolVersion, scopes: [...app.scopes].sort(), onlyReads,
       tools: tool !== undefined ? tools.find(t => t.name === tool) ?? null : [...tools].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0) }),
   ]);
   return { v: 1 as const, destination, authority };
+}
+
+export function mcpAuthority(app: McpDestinationGrant, tool?: string) {
+  return authorityFor(app, tool);
+}
+
+/** Bind the complete live grant and, separately, the ordered subset.
+ * Removing or replacing the sub-selection changes the authority. */
+export async function mcpListRequest(app: McpDestinationGrant, reads?: readonly string[]) {
+  const onlyReads = reads === undefined ? undefined : orderedReads.parse(reads);
+  const base = { ...await authorityFor(app, undefined, onlyReads), purpose: "list" as const };
+  return onlyReads ? { ...base, onlyReads } : base;
+}
+
+export function mcpIssuedPermit(request: McpExchangePermit): McpPermit {
+  if (!("onlyReads" in request)) return request;
+  const { onlyReads: _, ...permit } = request;
+  return permit;
+}
+
+/** For a validated request and the current effective grant. A selected
+ * listing is all or nothing within one product. Never use caller scopes
+ * or let an unsupported selection widen to an ordinary list. */
+export function mcpExchangeTools(app: McpDestinationGrant, request: McpExchangePermit) {
+  const tools = app.tools ?? [];
+  if (request.purpose !== "list") return tools.filter(t => t.name === request.tool);
+  if (!("onlyReads" in request)) return tools;
+  if (app.protocolVersion !== MCP_STATELESS_VERSION || !tools.every(t => !!t.access?.principals.length)) return;
+  if (request.onlyReads.length < 1 || request.onlyReads.length > MCP_DISCOVERY_WIDTH ||
+      request.onlyReads.some((name, i, all) => i > 0 && name <= all[i - 1]!)) return;
+  const wanted = new Set(request.onlyReads);
+  const found = tools.filter(t => wanted.has(t.name));
+  if (found.length !== wanted.size || !distinct(found.map(t => t.name)) || !found.every(isMcpRead)) return;
+  return found;
 }
 
 export async function mcpPermit(app: McpDestinationGrant, call?: { params: { name: string }; receipt?: string | null }): Promise<McpPermit> {

@@ -3,6 +3,7 @@ import { MCP_SEARCH_WINDOWS_META, MCP_STATELESS_VERSION, MCP_TOOL_SCOPES_META, t
 import { createGatewayClient } from "@admetos/sdk/mcp-client";
 import { TokenRequestError } from "@admetos/sdk/auth";
 import { createGateway, type CatalogApp } from "../src/gateway.js";
+import { ONLY_READS } from "../src/catalog.js";
 
 const origin = "https://mcp.example.org";
 const actor = { kind: "person" as const, sub: "usr_paige0001", scope: "context:read", org: { id: "org_test0001", slug: "test", name: "Test", role: "member" as const } };
@@ -20,6 +21,7 @@ const declarations: ToolPolicyDeclaration[] = [
 function workspace(mode: "ordinary" | "noSet" | "unknown" | "refusal" | "late" | "swap" = "ordinary") {
   const directory: string[][] = [], batches: string[][] = [], products: string[] = [], other: string[] = [];
   const denied = new Set<string>(), outage = new Set<string>();
+  const selections: (readonly string[] | undefined)[] = [];
   const row = (id: string): CatalogApp => ({
     id, mcp: "https://" + id + ".example.org/mcp", name: id, scopes: [scope],
     tools: declarations, protocolVersion: MCP_STATELESS_VERSION, restricted: true,
@@ -39,11 +41,13 @@ function workspace(mode: "ordinary" | "noSet" | "unknown" | "refusal" | "late" |
       },
       exchange: async (_token, app, _signal, permit) => {
         if (permit?.purpose !== "list") other.push("permit");
+        selections.push(permit && "onlyReads" in permit ? permit.onlyReads : undefined);
         batches.push([app]);
         return { access_token: "list-permit", scope };
       },
       exchangeDiscovery: async (_token, apps) => {
         batches.push(apps.map(a => a.id));
+        selections.push(...apps.map(a => a[ONLY_READS]));
         for (const app of apps) expect(app.tools).toEqual(declarations);
         return new Map(apps.map(app => [app.id, { access_token: "list-permit", scope }]));
       },
@@ -79,7 +83,7 @@ function workspace(mode: "ordinary" | "noSet" | "unknown" | "refusal" | "late" |
       name: "admetos_search", arguments: args, ...(leaders ? { _meta: { [MCP_SEARCH_WINDOWS_META]: 1 } } : {}),
     },
   });
-  return { check, raw, denied, outage, directory, batches, products, other };
+  return { check, raw, denied, outage, directory, batches, products, other, selections };
 }
 
 it("groups exact names by target, skips irrelevant apps and rechecks even warm grants", async () => {
@@ -89,6 +93,7 @@ it("groups exact names by target, skips irrelevant apps and rechecks even warm g
   const report = await w.check(names);
   expect(w.directory).toEqual([["alpha", "deny", "kilo", "xray", "zulu"]]);
   expect(w.batches).toEqual([["alpha", "kilo", "zulu"]]);
+  expect(w.selections).toEqual([["also.read", "read"], ["read"], ["also.read"]]);
   expect(w.products.sort()).toEqual(["alpha", "kilo", "zulu"]);
   expect(report.reads.map(r => r.name)).toEqual(names);
   expect(report.reads.map(r => r.state)).toEqual(["listed", "listed", "unavailable", "listed", "listed", "unavailable"]);
@@ -102,6 +107,19 @@ it("groups exact names by target, skips irrelevant apps and rechecks even warm g
   expect(w.directory).toHaveLength(2);
   expect(w.batches).toHaveLength(1);
   expect(w.other).toEqual([]);
+});
+
+it("partitions exact lists by approved name set, with caller order preserved outside the cache", async () => {
+  const w = workspace();
+  const pair = ["notes_read", "notes_also.read"];
+  for (const names of [pair, [...pair].reverse(), [pair[0]!], [pair[1]!], [pair[0]!, "notes_key"], pair]) {
+    const result = await w.check(names);
+    expect(result.reads.map(t => t.name)).toEqual(names);
+    expect(result.reads.map(t => t.state)).toEqual(names.map(n => n.endsWith("_key") ? "unavailable" : "listed"));
+  }
+  expect(w.selections).toEqual([["also.read", "read"], ["read"], ["also.read"]]);
+  expect(w.products).toHaveLength(3);
+  expect(w.directory).toHaveLength(6);
 });
 
 it("never discovers a product for ineligible effects, irreversible reads, credentials or secret areas", async () => {

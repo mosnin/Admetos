@@ -230,7 +230,7 @@ export function statelessParams<T extends Record<string, unknown>>(params: T, cl
  * implementation remains responsible for ACLs, validation and effects. */
 export async function productRpc(
   request: Request, raw: unknown, adapter: ReturnType<typeof productAdapter>,
-  db: Parameters<typeof adapter.dispatch>[2], domain: () => Promise<unknown>,
+  db: Parameters<typeof adapter.dispatch>[2], domain: (listing?: ReadonlySet<string>) => Promise<unknown>,
 ): Promise<Response> {
   const msg = record(raw) ? raw : {};
   const handle = () => adapter.dispatch(request, msg, db, domain);

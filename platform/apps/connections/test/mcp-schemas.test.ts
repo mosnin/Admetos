@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { CONNECTIONS_CATALOG, type ToolSchema } from "@admetos/contracts";
 import { providerShapes } from "../src/mcp-schemas.js";
-import { listedToolkit } from "../src/mcp.js";
-import { BOB, gatewayPersonToken, harness, manageToken, ORG_A } from "./harness.js";
+import { listedToolkit, listTools } from "../src/mcp.js";
+import { ALICE, BOB, gatewayPersonToken, harness, manageToken, ORG_A } from "./harness.js";
 
 const linear = CONNECTIONS_CATALOG.find(k => k.slug === "linear")!;
 const slug = "LINEAR_CREATE_LINEAR_ISSUE";
@@ -10,6 +10,28 @@ const stub = (inputSchema: Record<string, unknown>): ToolSchema => ({ slug, inpu
 const valid = stub({ type: "object", properties: { title: { type: "string" } }, required: ["title"] });
 
 describe("MCP provider metadata", () => {
+  it("skips all unrelated providers before fetching schemas and still requires the current grant", async () => {
+    const h = harness();
+    const names = ["gmail", "googlecalendar", "googledrive", "googledocs", "googlesheets", "notion", "linear"];
+    for (const name of names) await h.connected(name, "person");
+    const load = vi.spyOn(h.provider, "listTools");
+    const selected = new Set(["linear_list_linear_issues"]);
+    const run = (id: string, selection?: Set<string>) => listTools(h.core,
+      { orgId: ORG_A, principal: { kind: "person", id }, scopes: ["connections:use"] }, selection);
+    expect(await run(BOB, selected)).toEqual([]);
+    expect(await run(ALICE, new Set())).toEqual([]);
+    expect(await run(ALICE, new Set(["absent"]))).toEqual([]);
+    expect(load).not.toHaveBeenCalled();
+    const first = await run(ALICE, selected);
+    expect(first.map(t => t.name)).toEqual([...selected]);
+    expect(load.mock.calls.map(([toolkit]) => toolkit)).toEqual(["linear"]);
+    const all = await run(ALICE);
+    expect(all.filter(t => selected.has(String(t.name)))).toEqual(first);
+    expect(all.some(t => t.name === "linear_create_linear_issue")).toBe(true);
+    expect(load.mock.calls.map(([toolkit]) => toolkit).sort()).toEqual([...names].sort());
+    expect(h.provider.calls).toEqual([]);
+  });
+
   it("shares one cold fetch per configured provider, then observes new argument names after expiry", async () => {
     const a = harness();
     const b = harness();

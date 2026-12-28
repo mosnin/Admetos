@@ -7,7 +7,7 @@ import { IDEMPOTENCY_KEY, NATIVE_OPERATION_KEY, OPERATION_DAYS, operationId, typ
 import { decodeJwt, jwtVerify, type JWTVerifyGetKey } from "jose";
 import {
   mcpMount, mcpGatewayAudience, AccessTokenClaims,
-  mcpPermit,
+  mcpPermit, mcpListRequest,
   isMcpRead, admitsTool, currentMcpProduct, type McpBrowseApp,
   MCP_COMMAND_STATUS,
   McpCommandEvidence,
@@ -25,7 +25,7 @@ import {
   MCP_RECEIPT_META,
   ACCEPT_CREDENTIAL_META,
   RETURNS_CREDENTIAL_META,
-  type McpPermit,
+  type McpExchangePermit,
   nativeMcpName,
   resolveMcpName,
   MCP_CORS_EXPOSED_HEADERS,
@@ -101,7 +101,7 @@ import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { memoryLimiter, tierFor, type RateDecision, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { guardedFetch, workersConnect, type PinnedFetch, type Resolver } from "@admetos/sdk/ssrf";
 import { toolRequirements, searchDetails } from "./tool-details.js";
-import { accessible, credentialListingKey, credentialMetadata, type MetadataCache, DISCOVERY_BUDGET, listingCache, loadListing, parallelMap, present, weight, withDeadline, type ListingCounts, type Tool } from "./catalog.js";
+import { accessible, credentialListingKey, credentialMetadata, type MetadataCache, DISCOVERY_BUDGET, listingCache, loadListing, ONLY_READS, parallelMap, present, weight, withDeadline, type ListingCounts, type Tool } from "./catalog.js";
 import { protocol, statelessParams, modernResult, type RpcMessage } from "@admetos/sdk/mcp-wire";
 import { MAX_REQUEST_BYTES, argumentNamesMatch, readJson, record, TooLarge, TooDeep } from "@admetos/sdk/mcp-wire";
 import { DownstreamError, RpcError, openSession, type DownstreamSession } from "./downstream.js";
@@ -171,6 +171,7 @@ export interface CatalogApp {
   tools?: ToolPolicyDeclaration[];
   /** With any custom boundary, tools is the exact set that may be served. */
   restricted?: true;
+  [ONLY_READS]?: readonly string[];
   [CACHE_KEY]?: string;
 }
 
@@ -187,7 +188,7 @@ export interface Accounts {
   catalogSet?(callerToken: string, signal: AbortSignal, ids: readonly string[], workspace: CatalogWorkspace): Promise<CatalogApp[]>;
   catalogPage?(callerToken: string, signal: AbortSignal, after: string | undefined, effect: PolicyEffect | undefined, workspace: CatalogWorkspace): Promise<{ apps: CatalogApp[]; next?: string }>;
   browsePage?(callerToken: string, signal: AbortSignal, after: string | undefined, workspace: CatalogWorkspace): Promise<{ apps: McpBrowseApp[]; next?: string }>;
-  exchange(callerToken: string, appId: string, signal: AbortSignal, permit?: McpPermit, product?: CatalogApp): Promise<ProductToken>;
+  exchange(callerToken: string, appId: string, signal: AbortSignal, permit?: McpExchangePermit, product?: CatalogApp): Promise<ProductToken>;
   /** A read-only token for the caller's org's shared graph at the event bus. Refused when the caller lacks `events:read`. */
   graphToken(callerToken: string, signal: AbortSignal, permit: McpGraphPermit): Promise<{ access_token: string }>;
   /**
@@ -669,10 +670,15 @@ export function createGateway(deps: GatewayDeps) {
           continue;
         }
         if (deps.enterprise && !app.tools?.length) continue;
-        // Only load products that could supply at least one requested
-        // read. Keep the entire issuer grant intact for permit checks.
-        if (typeof only === "object" && (!currentMcpProduct(app) ||
-            !app.tools?.some(t => only.get(app.id)?.has(t.name) && isMcpRead(t)))) continue;
+        // Derive the exchange subset solely from current declarations.
+        // Retain the entire original grant for binding and verification.
+        let selection: string[] | undefined;
+        if (typeof only === "object") {
+          if (!currentMcpProduct(app)) continue;
+          const names = only.get(app.id)!;
+          selection = app.tools!.filter(t => names.has(t.name) && isMcpRead(t)).map(t => t.name).sort();
+          if (!selection.length) continue;
+        }
         // A full issuer grant is already filtered to one subject. Reject
         // an inconsistent envelope before cache lookup or exchange.
         // Reconstructing a smaller one would change its signed binding.
@@ -691,17 +697,37 @@ export function createGateway(deps: GatewayDeps) {
         // Full-token partitions are disjoint from the digest-only keys.
         const key = identity ? await credentialListingKey(digest, app)
           : JSON.stringify([digest, app.id, app.mcp, app.protocolVersion, [...app.scopes].sort()]);
-        apps.push({ ...app, ...(restricted ? { restricted: true as const } : {}), [CACHE_KEY]: key });
+        apps.push({ ...app, ...(restricted ? { restricted: true as const } : {}),
+          ...(selection ? { [ONLY_READS]: selection } : {}), [CACHE_KEY]: key });
       }
       return { apps, next };
     } catch (err) { catalogFailure(err); }
   }
 
+  function listingKey(app: CatalogApp) {
+    const selection = app[ONLY_READS];
+    return selection ? JSON.stringify(["reads", app[CACHE_KEY], selection]) : app[CACHE_KEY]!;
+  }
+
+  // Exact descriptions and the protected read wrapper use the same
+  // minimum listing as a read check. Compatibility issuers without a
+  // selected directory still use their existing ordinary listing.
+  function readListing(app: CatalogApp, name: string) {
+    return deps.enterprise && deps.accounts.catalogSet && currentMcpProduct(app) && isMcpRead(declaration(app, name))
+      ? { ...app, [ONLY_READS]: [name] } : app;
+  }
+
   /** Coalesce only within a verified discovery partition. Reapply Accounts' current
    * allowlist to every result, including hits and concurrent waiters. */
   async function appTools(token: string, app: CatalogApp, signal = AbortSignal.timeout(t.list), wave?: DiscoveryIssuer, counts?: ListingCounts): Promise<Tool[]> {
-    const key = app[CACHE_KEY]!;
-    const tools = await withDeadline(lists.load(key, charge => withDeadline((async () => {
+    signal.throwIfAborted();
+    const key = listingKey(app);
+    const selection = app[ONLY_READS];
+    const retain = !selection || !deps.routes?.hasProvider?.(app.id);
+    // A prior complete static listing can satisfy a subset. Never start
+    // a broader exchange on a miss or read a subset as a full catalog.
+    const full = retain && selection ? lists.lookup(app[CACHE_KEY]!, counts) : undefined;
+    const tools = full ?? await withDeadline(lists.load(key, charge => withDeadline((async () => {
       const verify = deps.routes?.checkDefinition?.(app.id, app.mcp);
       const opened = await downstreamSession(token, app, signal, false, undefined, wave);
       try {
@@ -712,10 +738,11 @@ export function createGateway(deps: GatewayDeps) {
         const fresh = await downstreamSession(token, app, signal, true);
         return loadListing(fresh.session, app, fresh, token, signal, charge, verify);
       }
-    })(), signal), counts), signal);
+    })(), signal), counts, retain), signal);
     if (!app.restricted) return tools;
     const visible = new Map(app.tools?.map(tool => [tool.name, tool]));
     return tools.filter(tool => {
+      if (selection && !selection.includes(tool.name)) return false;
       const approved = visible.get(tool.name);
       return !!approved && mcpScopesMatch(approved, record(tool._meta) ? tool._meta[MCP_TOOL_SCOPES_META] : undefined);
     });
@@ -757,7 +784,8 @@ export function createGateway(deps: GatewayDeps) {
     }
     const downstream = wave && bound && !call && !fresh
       ? await wave(app)
-      : await deps.accounts.exchange(token, app.id, signal, bound ? await mcpPermit(app, call) : undefined, app);
+      : await deps.accounts.exchange(token, app.id, signal, !bound ? undefined
+        : call ? await mcpPermit(app, call) : await mcpListRequest(app, app[ONLY_READS]), app);
     const session = await openScrubbed(app, downstream.access_token, token, signal);
     if (key) {
       const lifetime = typeof downstream.expires_in === "number" && downstream.expires_in > 0 ? downstream.expires_in * 1000 - SESSION_EXPIRY_MARGIN_MS : sessionCacheMs;
@@ -773,7 +801,7 @@ export function createGateway(deps: GatewayDeps) {
   function forgetSession(app: CatalogApp): void {
     const key = app[CACHE_KEY]!;
     sessions.delete(key);
-    lists.forget(key);
+    lists.forget(listingKey(app));
   }
 
   /** Six workers share one absolute deadline. Each result retains its
@@ -904,7 +932,7 @@ export function createGateway(deps: GatewayDeps) {
     // Only a tool the caller would see listed may be called.
     let tools: Tool[];
     try {
-      tools = await appTools(token, app);
+      tools = await appTools(token, intent === "read" ? readListing(app, split.tool) : app);
     } catch (err) {
       log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/list", reason: reason(err) });
       return unavailable(app, true);
@@ -2229,7 +2257,7 @@ export function createGateway(deps: GatewayDeps) {
     if (!split || !app || !accessible(app, split.tool)) return fail(`No tool is named ${name}. Find one with admetos_search.`);
     let tools: Tool[];
     try {
-      tools = await appTools(token, app);
+      tools = await appTools(token, readListing(app, split.tool));
     } catch (err) {
       log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/list", reason: reason(err) });
       return unavailable(app).result;

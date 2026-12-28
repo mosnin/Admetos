@@ -428,7 +428,7 @@ export function createApp(deps: Deps) {
     if (Array.isArray(msg)) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "batches are not supported" } }, 400);
     const over = await takeCall(caller.orgId, `${caller.principal.kind}:${caller.principal.id}`, LIMITS.mcp, "mcp");
     if (over) return refuse(over.wait, "mcp", over.key, { id: rpcId(msg) });
-    return productRpc(c.req.raw, msg, mcpAdapter, core.db, () => handleRpc(core, caller, msg));
+    return productRpc(c.req.raw, msg, mcpAdapter, core.db, listing => handleRpc(core, caller, msg, listing));
   });
   /** The id of a JSON-RPC request, for the refusal; null when it has none we can echo. */
   const rpcId = (msg: unknown): string | number | null => {

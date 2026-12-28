@@ -70,7 +70,7 @@ export function productAdapter(app: string, tools: readonly ToolPolicyDeclaratio
     name: "admetos-" + app,
     async dispatch(
       request: Request, msg: Record<string, unknown>, database: Parameters<typeof d1McpCommands>[0],
-      handle: () => Promise<unknown>,
+      handle: (listing?: ReadonlySet<string>) => Promise<unknown>,
     ) {
       if (msg.method === MCP_COMMAND_STATUS) {
         const name = object(msg.params) && typeof msg.params.name === "string" ? msg.params.name : "";
@@ -89,7 +89,14 @@ export function productAdapter(app: string, tools: readonly ToolPolicyDeclaratio
         if (authority.app !== app || permit.purpose !== "list" || inactive()) return denied;
         const selected = await listSelection(request, catalog).catch(() => null);
         if (selected === null || inactive()) return denied;
-        const reply = await handle();
+        // This copy is only a work-saving hint to the application. Keep
+        // the original selection private and recheck the returned rows.
+        const eligible = new Set<string>();
+        for (const name of selected) {
+          const tool = declarations.get(name);
+          if (tool && admitsTool(tool, scopes, actor.kind, authority.role)) eligible.add(name);
+        }
+        const reply = await handle(eligible);
         if (inactive()) return denied;
         if (!object(reply) || !object(reply.result) || !Array.isArray(reply.result.tools)) return reply;
         const allowed = reply.result.tools.filter(item => {

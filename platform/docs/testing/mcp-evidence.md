@@ -940,7 +940,7 @@ The [script-free Chromium test](../../e2e/test/mcp-permissions-browser.test.ts) 
 
 ## Exact read checks
 
-28 December 2026. Compare one [exact read check](../specs/mcp-gateway.md#check-exact-product-reads) against six parallel `admetos_describe` calls with `pnpm mcp:bench:checks`. The [fixture](../../e2e/test/mcp-products.test.ts) uses an agent with six installed products and a synthetic Linear grant. The requests cover Cards, Drive, Candor, Connections, Messaging and Collab. Both paths must return identical input and output schemas, required scopes, eligible audiences, trust, credential flag and sensitive areas. The exact check omits descriptive prose. These are inspection results from real local handlers, without business operations, network transit or remote D1.
+28 December 2026. Original checkpoint `2dd22ae`. See [selected discovery](#selected-discovery) for the later scope restriction and provider freshness measurements. At the original checkpoint compare one [exact read check](../specs/mcp-gateway.md#check-exact-product-reads) against six parallel `admetos_describe` calls with `pnpm mcp:bench:checks`. The [fixture](../../e2e/test/mcp-products.test.ts) uses an agent with six installed products and a synthetic Linear grant. The requests cover Cards, Drive, Candor, Connections, Messaging and Collab. Both paths must return identical input and output schemas, required scopes, eligible audiences, trust, credential flag and sensitive areas. The exact check omits descriptive prose. These are inspection results from real local handlers, without business operations, network transit or remote D1.
 
 | Metadata | Requests | Median (ms) | p95 (ms) | Directory / exchange calls | Product lists |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -978,3 +978,21 @@ pnpm --filter @admetos/e2e exec vitest run test/mcp-products.test.ts -t 'checks 
 pnpm mcp:clients:test
 pnpm mcp:check:browser
 ```
+
+## Selected discovery
+
+28 December 2026. The updated [gateway](../specs/mcp-gateway.md#limit-a-product-listing-to-selected-reads) and [issuer](../../apps/accounts/src/mcp.ts) restricted the list grant to each exact read. `pnpm mcp:bench:checks` uses six real product handlers with a synthetic agent, an active Linear link and no business actions. In the first comparison six ordinary application searches requested a complete live listing of the same products. An exact check used only its six selected names. Both paths started with a miss for every listing they requested.
+
+| Quantity summed across products | Full lists | Selected lists |
+| --- | ---: | ---: |
+| Signed names | 108 | 6 |
+| Names returned by products | 44 | 6 |
+| Scope entries | 9 | 6 |
+| Product response bodies in bytes | 32,369 | 4,667 |
+
+The 85.6% reduction concerns the internal list response bodies. It excludes token exchange, the directory, headers and host messages. Some names in full grants were unavailable at the product. In the [Connections fixture](../../apps/connections/test/mcp-schemas.test.ts), narrowing one request reduced toolkit lookups from seven to one. A provider-shaped product checked its link again even with warm gateway metadata. After removing and restoring the grant, an otherwise identical check followed the change. A complete static listing could answer a subset. The reverse direction forced a fresh listing.
+
+- [Contract tests](../../packages/contracts/test/mcp-selected-discovery.test.ts) distinguish all 63 nonempty subsets of six reads from one another and from a full listing. They exercise changed declarations, invalid order, missing access, mixed groups and worst-case message sizes. The [selection codec](../../packages/contracts/test/mcp-list-selection.test.ts) independently checks position and cardinality.
+- The [gateway grid](../../apps/mcp/test/issuer-selection.test.ts) crossed 64 requested sets with 64 returned sets over the same six names. Exactly 63 pairs matched. All 860 distinct pairs with equal cardinality were refused. For each nonempty set, toggling any one returned position changes acceptance of a matching pair. There are 378 such witnesses. The all-empty request must always fail. The issuer response test changed one property at a time on single and grouped responses using ephemeral test keys.
+- [Signed product tests](../../e2e/test/mcp-products.test.ts) verify the actual scope union and signed names per workflow. The [adapter](../../packages/sdk/test/mcp.test.ts) verifies the original selection even after the product edits its hint. The [rendered Worker rehearsal](../../e2e/test/mcp-target-workers.test.ts) exercised both Drive configurations and the fixed key.
+- The [rollout procedure](../runbooks/mcp.md#rolling-out-selected-discovery) covers unsupported issuers, partial deployment and incident handling. These observations establish neither general implementation correctness nor a production latency guarantee.

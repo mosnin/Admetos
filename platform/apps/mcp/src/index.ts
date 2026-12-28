@@ -155,7 +155,10 @@ const runtimeFor = deploymentCache((env: Env) => {
       issuer: env.ISSUER,
       verify: gatewayTokenVerifier({ issuer: env.ISSUER, jwks: issuerKeys(env.ISSUER, { fetch: issuerFetch }) }),
       proofs: env.MCP_ACCOUNTS && env.MCP_PROOFS ? durableProofs(env.MCP_PROOFS) : undefined,
-      accounts: httpAccounts({ privateSubjects: !!env.MCP_ACCOUNTS, requireAccessVersion: strict, batchDiscovery: env.MCP_BATCH_DISCOVERY !== "off", issuer: env.ISSUER, clientId: env.MCP_CLIENT_ID, clientSecret: env.MCP_CLIENT_SECRET, fetch: issuerFetch }),
+      accounts: httpAccounts({
+        privateSubjects: !!env.MCP_ACCOUNTS, requireAccessVersion: strict, batchDiscovery: env.MCP_BATCH_DISCOVERY !== "off",
+        checkListing: routes?.checkListing, issuer: env.ISSUER, clientId: env.MCP_CLIENT_ID, clientSecret: env.MCP_CLIENT_SECRET, fetch: issuerFetch,
+      }),
       ...(env.EVENTS_URL ? { graph: httpGraph({ eventsUrl: env.EVENTS_URL, fetch: busFetch }) } : {}),
       fetch: outbound,
       resolve: dohResolver(outbound),

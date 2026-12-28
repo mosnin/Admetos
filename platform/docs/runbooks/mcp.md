@@ -297,6 +297,13 @@ Use [workspace client rules](../specs/mcp-permissions.md#review-which-clients-ca
 4. Select just one of two tools sharing a scope. Confirm the other disappears at the product and gateway, across a second page if applicable. Repeat for a person and an agent. Remove access and confirm no new credential is issued. Run `pnpm mcp:workerd` locally and repeat the checks against staging.
 5. When changing registered names, block dispatch, update the reviewed registration and deployment together and verify both sides before reopening. For rollback keep the newer issuer and filters or close the route first. Never ignore missing claims, retry a refused list with an unrestricted token or reinterpret positions after a catalog change.
 
+### Rolling out selected discovery
+
+1. Check the complete local catalog, product registration and gateway definition review together. Include tool names that are hidden by default. The gateway checks the issuer's selection for every reviewed current product list, including ordinary discovery.
+2. Upgrade Accounts first. Verify [selected list requests](../specs/mcp-gateway.md#limit-a-product-listing-to-selected-reads) on the single and grouped routes. Older issuers reject the extra field. Products using signed selection can use the same JWT format. Upgrade the adapter and Connections together for the provider lookup savings. Roll out the gateway last.
+3. Run `pnpm mcp:bench:checks` in isolation and `pnpm mcp:target:rehearse` with synthetic identities. Check per-product names, scopes and bytes only in fixtures. In staging verify one allowed read, another disallowed name sharing its scope, a grouped comparison, a provider disconnection and ordinary broad search after each. The new key must remain restricted throughout.
+4. A failed check can affect a complete exchange wave. Compare the versions of the issuer, operator review and product registration privately. Suspend a mismatched route. Avoid publishing directory entries or token contents. For rollback restore the previous compatible gateway with the newer issuer. Never strip `onlyReads` from an existing request or retry a refusal with a broader permit.
+
 ## Incident playbook
 
 For `mcp.app_unavailable` with `cause=definition_mismatch`, compare the running product revision and the gateway's packaged `definitions.json` against the reviewed release pair. Preserve identifiers, versions and timing. Keep unreviewed raw tool text out of logs. Restore compatible builds or suspend the route. Never replace the reviewed digest with the one inferred from a live mismatch. Include the [source checks](../specs/mcp-product-guide.md#review-changes-to-a-built-in-product) and a cold, signed review when re-enabling.

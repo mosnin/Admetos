@@ -181,6 +181,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D402–D413](adr/0152-mcp-fixed-reads.md) | Can a key-only host start with a few immutable reads and a short lifetime? | [Key review](specs/mcp-permissions.md#create-a-fixed-read-key), [rollout](runbooks/mcp.md#fixed-read-key-rollout) and [evidence](testing/mcp-evidence.md#fixed-read-key-verification) |
 | [D414–D423](adr/0153-mcp-read-checks.md) | Can a host inspect several exact reads in one request without opening records? | [Wire format](specs/mcp-gateway.md#check-exact-product-reads), [SDK](../packages/sdk/README.md#check-exact-read-schemas) and [paired results](testing/mcp-evidence.md#exact-read-checks) |
 | [D424–D433](adr/0154-mcp-workflows.md) | How can a host compare across apps with the fewest permissions? | [Workflows](specs/mcp-workflows.md) and [verification](testing/mcp-evidence.md#read-workflow-verification) |
+| [D434–D445](adr/0155-mcp-selected-discovery.md) | How little listing authority can each discovery request use? | [Private exchange](specs/mcp-gateway.md#limit-a-product-listing-to-selected-reads) and [measurements](testing/mcp-evidence.md#selected-discovery) |
 
 ## Limits that affect a rollout
 

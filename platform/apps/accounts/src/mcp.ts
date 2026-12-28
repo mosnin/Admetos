@@ -28,7 +28,10 @@ import {
   McpDiscoveryRequest,
   McpDiscoveryEnvelope,
   MCP_GATEWAY_APP,
-  McpPermit,
+  McpExchangePermit,
+  mcpExchangeTools,
+  mcpIssuedPermit,
+  mcpListRequest,
   mcpAuthority,
   mcpListCatalog,
   MemberRole,
@@ -262,7 +265,7 @@ export function consentScopes(value: unknown): string[] {
 // A name vector can recur only when the declaration reader has the
 // exact same immutable, validated registration. No grant is cached.
 const listingCatalogs = new WeakMap<readonly string[], ReturnType<typeof mcpListCatalog>>();
-async function issueListSelection(entry: CatalogEntry) {
+async function issueListSelection(entry: CatalogEntry, selected: CatalogEntry["tools"]) {
   const names = entry[REGISTERED_NAMES];
   if (!names) throw new Refused("invalid_target", "missing product registration");
   let catalog = listingCatalogs.get(names);
@@ -270,7 +273,7 @@ async function issueListSelection(entry: CatalogEntry) {
     catalog = mcpListCatalog(entry.id, names);
     if (Object.isFrozen(names)) listingCatalogs.set(names, catalog);
   }
-  return catalog.issue(entry.tools.map(t => t.name));
+  return catalog.issue(selected.map(t => t.name));
 }
 
 /** Compare against the fresh directory, not a tool/scope supplied by the
@@ -285,21 +288,22 @@ async function bindExchange(entry: CatalogEntry, body: Record<string, unknown>) 
     if (entry.restricted || entry.tools.some(t => t.access)) throw new Refused("invalid_request", "the gateway must bind this exchange");
     return { scopes, permit: undefined };
   }
-  let permit: McpPermit;
+  let request: McpExchangePermit;
   try {
     const raw = body.admetos_mcp;
     if (typeof raw !== "string" || raw.length > 1024) throw new Error();
-    permit = McpPermit.parse(JSON.parse(raw));
+    request = McpExchangePermit.parse(JSON.parse(raw));
   } catch {
     throw new Refused("invalid_request", "invalid MCP binding");
   }
+  const permit = mcpIssuedPermit(request);
   const tool = permit.purpose === "list" ? undefined : permit.tool;
-  const expected = await mcpAuthority(entry, tool);
+  const expected = "onlyReads" in request ? await mcpListRequest(entry, request.onlyReads) : await mcpAuthority(entry, tool);
   if (permit.authority !== expected.authority || permit.destination !== expected.destination) {
     throw new Refused("invalid_target", "MCP authority changed, rediscover the tool");
   }
-  const eligible = tool === undefined ? entry.tools : entry.tools.filter(t => t.name === tool);
-  if (tool !== undefined && !eligible.length) throw new Refused("invalid_target", "this tool is not approved");
+  const eligible = mcpExchangeTools(entry, request);
+  if (!eligible || (tool !== undefined && !eligible.length)) throw new Refused("invalid_target", "this tool is not approved");
   if (permit.purpose === "status" && (entry.protocolVersion !== MCP_STATELESS_VERSION || !eligible[0]?.access)) {
     throw new Refused("invalid_target", "this product cannot report operation status");
   }
@@ -312,7 +316,7 @@ async function bindExchange(entry: CatalogEntry, body: Record<string, unknown>) 
     if (scopes.length !== needed.size) throw invalid();
   }
   const selection = permit.purpose === "list" && entry.protocolVersion === MCP_STATELESS_VERSION &&
-    eligible.length && eligible.every(t => t.access) ? await issueListSelection(entry) : undefined;
+    eligible.length && eligible.every(t => t.access) ? await issueListSelection(entry, eligible) : undefined;
   return { scopes, permit, selection };
 }
 

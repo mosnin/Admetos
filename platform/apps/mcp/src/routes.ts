@@ -1,4 +1,4 @@
-import { compileDefinitions, type CheckDefinition } from "./definitions.js";
+import { compileDefinitions, type CheckDefinition, type CheckListing } from "./definitions.js";
 import { MCP_REVIEWED_ROUTES, mcpServiceRoute, McpDestination, Slug } from "@admetos/contracts";
 import { checkWebhookEndpoint } from "@admetos/sdk/ssrf";
 import { record } from "@admetos/sdk/mcp-wire";
@@ -12,6 +12,10 @@ type Route = { url: string; send?: Send };
 export interface ProductRoutes {
   accepts(id: string, url: string): boolean;
   checkDefinition?: (id: string, url: string) => CheckDefinition;
+  checkListing?: CheckListing;
+  /** Provider-shaped catalogs must recheck link visibility on each
+   * exact read assessment. This fact comes from operator review only. */
+  hasProvider?: (id: string) => boolean;
   connect(id: string, url: string, guardedPublicFetch: Send): Send;
 }
 
@@ -76,6 +80,8 @@ export function productRoutes(config: string, env: object, policy?: unknown): Pr
   }
   return {
     checkDefinition,
+    checkListing: release?.checkListing,
+    hasProvider: release?.hasProvider,
     // Check only services actually captured by this deployment. Public and
     // disabled rows have no binding. Unrelated Worker settings stay unread.
     bindingsCurrent(candidate) {

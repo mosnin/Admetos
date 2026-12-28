@@ -511,6 +511,12 @@ it("requires signed names before ACL evaluation and narrows a live legacy provid
   expect(await adapter.dispatch(req, { method: "tools/list" }, db, provider)).toMatchObject({ result: { tools: [second.wire] } });
   expect(db.prepare).not.toHaveBeenCalled();
   expect(provider).toHaveBeenCalledOnce();
+  expect(provider).toHaveBeenCalledWith(new Set(["note.second"]));
+  // A product prefilter cannot widen the independent postfilter.
+  expect(await adapter.dispatch(req, { method: "tools/list" }, db, async selection => {
+    (selection as Set<string>).add(tool.declaration.name);
+    return { result: { tools: [tool.wire, second.wire] } };
+  })).toMatchObject({ result: { tools: [second.wire] } });
   for (const permit of [undefined, await mcpPermit(app, { params, receipt })]) {
     const unrelated = await sign(permit, undefined, 60, org.role, selection);
     await expect(api.verifyAccessToken(unrelated, [], rpc(unrelated, "tools/call", params))).rejects.toThrow();
