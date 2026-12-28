@@ -59,6 +59,7 @@ export function Guide({ usage, focus, close }: { usage?: DriveUsageView; focus?:
           Store any file that passes security checks{usage?.maxFileBytes ? " up to " + displayBytes(usage.maxFileBytes) + " per file" : ""}. You
           can download the original. Preview limits apply only inside Files.
         </p>
+        <p>For protected DOCX, XLSX or PPTX, choose New → Open protected Office file. Use your password to preview on this device.</p>
         <Input
           type="search"
           autoFocus

@@ -27,6 +27,11 @@ export const limits: Partial<Record<Reader, number>> = {
   zip: 64 * MiB,
 };
 export const extension = (name: string) => (name.includes(".") ? name.split(".").at(-1)!.toLowerCase() : "");
+export function protectedOffice(name: string, data: ArrayBuffer) {
+  if (!/^(docx|xlsx|pptx)$/.test(extension(name)) || data.byteLength < 512 || data.byteLength > limits.office!) return false;
+  const bytes = new Uint8Array(data);
+  return [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1].every((n,i)=>bytes[i]===n);
+}
 const code = new Set(
   "js cjs mjs jsx ts tsx mts cts py pyw java php sh zsh fish rb swift scala r rs go c cc cpp h hpp cs json jsonl ndjson yaml yml sql toml xml css scss less sass html htm vue svelte astro kt kts dart lua pl ex exs erl hs groovy bash graphql gql proto log ini env conf properties tex clj ps1 ipynb diff patch".split(
     " ",

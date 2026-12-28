@@ -425,6 +425,9 @@ importers:
       motion:
         specifier: ^12.43.0
         version: 12.43.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      ooxml-encryption:
+        specifier: 1.0.0
+        version: 1.0.0
       papaparse:
         specifier: 5.7.2
         version: 5.7.2
@@ -2816,6 +2819,10 @@ packages:
 
   once@1.4.0:
     resolution: {integrity: sha512-lNaJgI+2Q5URQBkccEKHTQOPaXdUxnZZElQTZY0MFUAuaEqe1E+Nyvgdz/aIyNi6Z9MzO5dv1H8n58/GELp3+w==}
+
+  ooxml-encryption@1.0.0:
+    resolution: {integrity: sha512-lissRAzUJaLmze7zg6X3Bzbyo1BQsldREEmqUXS2bLcqim3Vtr7FheagcWsXqJPNM78K2KrPmN69CADkg8SNcA==}
+    engines: {node: '>=20'}
 
   orderedmap@2.1.1:
     resolution: {integrity: sha512-TvAWxi0nDe1j/rtMcWcIj94+Ffe6n7zhow33h40SKxmsmozs6dz/e+EajymfoFcHd7sxNn8yHM8839uixMOV6g==}
@@ -5331,6 +5338,8 @@ snapshots:
   once@1.4.0:
     dependencies:
       wrappy: 1.0.2
+
+  ooxml-encryption@1.0.0: {}
 
   orderedmap@2.1.1: {}
 

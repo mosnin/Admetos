@@ -39,6 +39,7 @@
     "jose": "^6.3.0",
     "marked": "18.4.4",
     "motion": "^12.43.0",
+    "ooxml-encryption": "1.0.0",
     "papaparse": "5.7.2",
     "parse5": "8.0.0",
     "pdfjs-dist": "6.5.438",

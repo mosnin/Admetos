@@ -1,0 +1,12 @@
+.files-protected, .files-protected form, .files-protected label {display:grid;gap:14px;min-width:0;overflow-wrap:anywhere;font-size:14px}
+.files-protected form, .files-protected {grid-template-columns:minmax(0,1fr)}
+.files-protected label{gap:6px;font-weight:500}
+.files-protected label.files-protected-confirm{grid-template-columns:auto 1fr;align-items:first baseline;gap:10px}
+.files-protected input[type=file]{width:100%;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;cursor:pointer;font-weight:400}
+.files-protected input::file-selector-button{margin-right:10px;cursor:pointer;background:var(--file-tint);color:var(--file-brand);font-weight:550;border-radius:9px;padding:8px 12px}
+.files-protected-reader{display:flex;min-width:0;height:clamp(220px,52dvh,680px);border:var(--file-hair);border-radius:14px;overflow:hidden;background:var(--file-shade)}
+.files-protected-reader .files-reader{width:100%;min-width:0}
+.files-protected-reader .files-paper{max-width:100%;padding:20px}
+.files-protected p{color:var(--file-muted);font-size:13px;line-height:1.55}
+.files-protected p[role=alert]{color:hsl(var(--destructive))}
+@media(max-width:580px){.t-modal:has(.files-protected) > div {padding:16px}.t-modal:has(.files-protected) > div > div:last-child{flex-wrap:wrap}}

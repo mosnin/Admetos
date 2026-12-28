@@ -14,7 +14,7 @@ import { SymbolIcon } from "./symbol";
 import "./embedded.css";
 
 type SaveInput =
-  | { name: string; product: string; choose: (name: string, to: DrivePlace) => void }
+  | { name: string; product: string; choose: (name: string, to: DrivePlace, destination: string) => void }
   | { name: string; text: string; mime?: string }
   | { file: DriveItem };
 type Options = { onClose: () => void } & ({ save: SaveInput } | { picked: Attachment[]; onChoose: (a: Attachment[]) => void; action?: string });
@@ -149,7 +149,7 @@ function EmbeddedBrowser(props: Options) {
         }
       }
       if ("choose" in save) {
-        save.choose(name.trim(), to);
+        save.choose(name.trim(), to, [here, data?.folder?.name].filter(Boolean).join(" / "));
         return;
       }
       if ("file" in save) {

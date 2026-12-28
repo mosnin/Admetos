@@ -31,14 +31,8 @@ function protectedPart(path: string) {
 }
 
 type PackagePlan = { fields: PartField[]; patched: Map<string, Document> };
-async function inspect(archive: Archive, extension: string, changes?: Map<string, string>): Promise<PackagePlan> {
-  let total = 0,
-    xmlLimit = 16 * MiB,
-    modified = 0,
-    count = 0,
-    chars = 0;
-  const fields: PartField[] = [],
-    patched = new Map<string, Document>();
+export async function inspectOfficePackage(archive: Archive) {
+  let total = 0, xmlLimit = 16 * MiB;
   const names = new Set<string>();
   requirePart(archive.entries.size <= 2500);
   for (const [name, e] of archive.entries) {
@@ -62,6 +56,12 @@ async function inspect(archive: Archive, extension: string, changes?: Map<string
   const types = await xml("[Content_Types].xml");
   for (const tag of Array.from(types.documentElement.children))
     requirePart(!/vba|macroEnabled|signature|activex/i.test(tag.getAttribute("ContentType") ?? ""));
+  return {xml,types};
+}
+async function inspect(archive: Archive, extension: string, changes?: Map<string, string>): Promise<PackagePlan> {
+  let modified = 0, count = 0, chars = 0;
+  const fields: PartField[] = [], patched = new Map<string, Document>();
+  const {xml}=await inspectOfficePackage(archive);
   const add = (field: Omit<PartField, "id">, edit: (s: string) => void) => {
     if (!field.value && field.kind === "formula") return;
     const id = String(++count);

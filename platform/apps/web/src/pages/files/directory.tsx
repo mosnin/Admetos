@@ -36,6 +36,7 @@ import { Recovery } from "./recovery";
 import type { useUploads } from "../../components/file-transfers";
 
 const Templates=lazy(()=>import("./templates"));
+const ProtectedOffice=lazy(()=>import("./protected"));
 const MeetingProject=lazy(()=>import("./projects"));
 const MeetingLinks=lazy(()=>import("./projects").then(m=>({default:m.MeetingLinks})));
 const Imports=lazy(()=>import("./imports"));
@@ -301,6 +302,7 @@ function CreateButtons({ go, choose:picker, chooseFolder, commands, here, upload
   const [importing,migrate]=useState(false);
   const [project,collect]=useState(false);
   const [template,offer]=useState(false);
+  const [opening,openProtected]=useState(false);
   const [linking,link]=useState(false);
   const [guide,showGuide]=useState(false);
   const [limited, ask] = useState(false);
@@ -368,6 +370,7 @@ function CreateButtons({ go, choose:picker, chooseFolder, commands, here, upload
           { label: "Upload folder", onSelect: () => directory.current?.click() },
           ...(!picker&&!chooseFolder?[{label:"Meeting folder",onSelect:()=>collect(true)},{label:"Add app shortcut",onSelect:()=>link(true)},{label:"Import from Drive",onSelect:()=>migrate(true)}]:[]),
           { label: "Scan document", onSelect:()=>scan(true) },
+          ...(!picker&&!chooseFolder?[{label:"Open protected Office file",onSelect:()=>openProtected(true)}]:[]),
           ...(!picker&&!chooseFolder?[{label:"Templates and forms",onSelect:()=>offer(true),separator:true}]:[]),
           { label: "Document · Word", onSelect: () => onCreate({...newDraft("text"),name:"Untitled.docx",writer:{kind:"blank"}},here), separator:!!picker||!!chooseFolder },
           { label: "Document · Markdown", onSelect: () => onCreate(newDraft("markdown"), here) },
@@ -391,6 +394,7 @@ function CreateButtons({ go, choose:picker, chooseFolder, commands, here, upload
       </Button>
       {linking&&<LinkRecord location={here.folder??here.space} close={()=>link(false)} added={()=>{link(false);commands.refresh();commands.setStatus({text:"App shortcut added for you."});}}/>}
       {template&&<Suspense fallback={<p role="status">Loading templates…</p>}><Templates here={here} name={scanLabel} close={()=>offer(false)} draft={d=>{offer(false);onCreate(d,here)}}/></Suspense>}
+      {opening&&<Suspense fallback={<p role="status">Opening local viewer…</p>}><ProtectedOffice close={()=>openProtected(false)} saved={commands.refresh}/></Suspense>}
       {project&&<Suspense fallback={<p role="status">Opening meeting folder…</p>}><MeetingProject close={()=>collect(false)} open={(folder,personal)=>{collect(false);commands.refresh();go({folder,space:personal?"workspace":"private"})}}/></Suspense>}
       {importing&&<Suspense fallback={<p role="status">Loading import…</p>}><Imports close={()=>{migrate(false);commands.refresh()}} open={(folder,personal)=>{migrate(false);commands.refresh();go({folder,space:personal?"workspace":"private"})}}/></Suspense>}
       {capture&&<Suspense fallback={<p role="status">Opening scanner…</p>}><Capture destination={here} label={scanLabel} audience={scanAudience} ocr={!!usage.data?.ocr} review={review} close={()=>scan(false)} done={commands.refresh}/></Suspense>}

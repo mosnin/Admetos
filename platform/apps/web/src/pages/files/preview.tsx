@@ -6,7 +6,7 @@ import { ClientError } from "../../client/port";
 import type { Archive } from "./archive";
 import type { ArchiveDestination } from "./unpack";
 import type { Draft } from "./draft";
-import { displayBytes, extension, format, limits } from "./formats";
+import { displayBytes, extension, format, limits, protectedOffice } from "./formats";
 import type { OfficeDocument } from "./office";
 import type { readDelimited } from "./table";
 import { useRendition } from "./rendition";
@@ -19,6 +19,7 @@ import { useFileReview } from "../../lib/file-review";
 const DeckReader = lazy(() => import("./slides/stage"));
 const WriterReader = lazy(() => import("./writer/reader"));
 const Player = lazy(() => import("./player"));
+const ProtectedOffice=lazy(()=>import("./protected"));
 const Pdf = lazy(() => import("./pdf"));
 const TextView = lazy(() => import("./text").then((m) => ({ default: m.TextView })));
 const SheetGrid = lazy(() => import("./grid").then((m) => ({ default: m.SheetGrid })));
@@ -111,10 +112,11 @@ type Opened =
   | { kind: "text" | "code" | "markdown"; text: string }
   | { kind: "table"; text: string; table: ReturnType<typeof readDelimited> }
   | { kind: "office"; doc: OfficeDocument }
+  | { kind: "protected"; bytes: ArrayBuffer }
   | { kind: "zip"; archive: Archive }
   | { kind: "error"; message: string };
 
-function DocumentView({ doc, item, onEdit }: { doc: OfficeDocument; item: DriveItem; onEdit?: Props["onEdit"] }) {
+export function DocumentView({ doc, item, onEdit }: { doc: OfficeDocument; item: Pick<DriveItem,"name"|"kind"|"mediaType">; onEdit?: Props["onEdit"] }) {
   const name = item.name;
   const base = name.replace(/\.[^.]*$/, "").slice(0, 160);
   if (doc.kind === "workbook")
@@ -282,6 +284,7 @@ function PreviewBody({ item, local, onEdit, allowCopy = true, onFill, onExtract,
   const max = limits[reader];
   const size = item.sizeBytes ?? 0;
   const [opened, setOpened] = useState<Opened>();
+  const [unlock, ask] = useState(false);
   const [retry, setRetry] = useState(0);
   useUnsupported(item, reader === "download" || (!!max && size > max) || (opened?.kind === "error" && opened.message === unable));
   const guide = personal ? <FormatsButton focus={family(item)} /> : null;
@@ -294,6 +297,7 @@ function PreviewBody({ item, local, onEdit, allowCopy = true, onFill, onExtract,
       const bytes = local?.data ?? (await client.driveRead(item.id, { folderToken, version: item.versionId, limit: max!, signal }));
       signal.throwIfAborted();
       if (reader === "pdf") return { kind: "pdf", bytes };
+      if (reader === "office" && personal && !folderToken && protectedOffice(item.name,bytes)) return {kind:"protected",bytes};
       if (reader === "office") return { kind: "office", doc: await (await import("./office")).readOffice(bytes, signal) };
       if (reader === "zip") {
         archive = await (await import("./archive")).openArchive(bytes, signal);
@@ -327,7 +331,7 @@ function PreviewBody({ item, local, onEdit, allowCopy = true, onFill, onExtract,
       controller.abort();
       void archive?.close();
     };
-  }, [client, local?.data, folderToken, item.id, item.versionId, item.mediaType, ext, reader, max, size, retry]);
+  }, [client, local?.data, folderToken, item.id, item.versionId, item.name, item.mediaType, personal, ext, reader, max, size, retry]);
   if (reader === "image" || reader === "audio" || reader === "video") {
     const src = client.driveContentUrl(item.id, { folderToken, version: item.versionId });
     return reader === "image" ? (
@@ -351,6 +355,9 @@ function PreviewBody({ item, local, onEdit, allowCopy = true, onFill, onExtract,
       </div>
     );
   if (!opened) return loading;
+  if(opened.kind==="protected") return <div className="files-message"><p>This file may be password protected.</p>
+    <Button onClick={()=>ask(true)}>Open on this device</Button>
+    {unlock&&<ProtectedOffice source={{name:item.name,bytes:opened.bytes}} close={()=>ask(false)} />}</div>;
   if (opened.kind === "error")
     return (
       <div className="files-message">
