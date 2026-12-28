@@ -6,6 +6,7 @@ for check in scripts/sdk-*.mjs; do node --check "$check"; done
 node packages/contracts/scripts/json-schema.mjs --check
 node scripts/sdk-api.mjs
 node scripts/sdk-inventory-test.mjs
+python3 -IBS scripts/sdk-pack-test.py
 node scripts/sdk-python-profile.mjs
 python3 -IBS scripts/sdk-python-api.py
 python3 -IBS scripts/sdk-gateway-lock.py

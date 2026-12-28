@@ -59,10 +59,7 @@ jobs:
         run: pnpm build:packages
       - name: Pack the published packages
         run: |
-          mkdir -p "$RUNNER_TEMP/packs"
-          for p in contracts sdk conformance; do
-            (cd "packages/$p" && pnpm pack --pack-destination "$RUNNER_TEMP/packs")
-          done
+          python3 -IBS scripts/sdk-pack.py "$RUNNER_TEMP/packs"
           ls -l "$RUNNER_TEMP/packs"
       - name: Verify the SDK API inventory, wire schemas and independent vectors
         run: bash scripts/check-sdk.sh

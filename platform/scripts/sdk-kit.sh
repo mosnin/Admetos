@@ -15,10 +15,7 @@ node scripts/sdk-python-profile.mjs
 python3 -IBS scripts/sdk-python-api.py
 node scripts/sdk-wire.mjs --check
 node scripts/sdk-vocabulary.mjs --check
-mkdir "$dest/packs"
-for part in contracts sdk conformance; do
-  (cd "packages/$part" && pnpm pack --pack-destination "$dest/packs")
-done
+python3 -IBS scripts/sdk-pack.py "$dest/packs"
 node scripts/sdk-vendor.mjs "$dest/packs/vendor"
 bootstrap="$(mktemp -d)"
 trap 'rm -rf "$bootstrap"' EXIT
