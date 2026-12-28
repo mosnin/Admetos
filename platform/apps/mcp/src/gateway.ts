@@ -324,6 +324,11 @@ export function gatewayTokenVerifier(opts: { issuer: string; jwks?: JWTVerifyGet
   };
 }
 
+/** Raised only while the issuer is deciding access, before a product dispatch. */
+class DirectoryFailure extends Error {
+  constructor(readonly revoked: boolean) { super("Directory check failed"); }
+}
+
 interface RpcMessage {
   jsonrpc?: unknown;
   id?: unknown;
@@ -455,8 +460,13 @@ export function createGateway(deps: GatewayDeps) {
 
   async function catalog(caller: Caller, token: string, only?: string): Promise<CatalogApp[]> {
     if (only !== undefined && !Slug.safeParse(only).success) return [];
-    const apps = await deps.accounts.catalog(token, AbortSignal.timeout(t.accounts), only, caller.org);
-    return only === undefined ? apps : apps.filter((a) => a.id === only);
+    try {
+      const apps = await deps.accounts.catalog(token, AbortSignal.timeout(t.accounts), only, caller.org);
+      return only === undefined ? apps : apps.filter((a) => a.id === only);
+    } catch (error) {
+      // The issuer's HTTP status, never a product's error code or body.
+      throw new DirectoryFailure(error instanceof TokenRequestError && error.code === "invalid_token");
+    }
   }
 
   /** The app's tools this caller may use, filtered by the downstream token's scopes. Cached briefly. */
@@ -1261,9 +1271,7 @@ export function createGateway(deps: GatewayDeps) {
     if (!held || !sameCaller(held, caller, handle)) return fail(`No held call is named ${handle}.`);
     // A saved result is as sensitive as the original app response. Check
     // live membership, grant and install lifetime even on a second resume.
-    const directory = await catalog(caller, token, held.app).catch(() => null);
-    if (!directory) return fail("The current permission could not be checked. Try again shortly.");
-    const app = directory[0];
+    const [app] = await catalog(caller, token, held.app);
     if (!held.catalogBinding || app?.catalogBinding !== held.catalogBinding) {
       return fail(`No held call is named ${handle}.`);
     }
@@ -2221,7 +2229,25 @@ export function createGateway(deps: GatewayDeps) {
       return Response.json({ jsonrpc: "2.0", id, error: review.error },
         { status: review.status, headers: { "cache-control": "no-store" } });
     }
-    if (review) return handleRpc(caller, bearer, m, mode, review.method);
+    async function dispatch(method?: McpToolsMethod) {
+      try {
+        return await handleRpc(caller, bearer, m, mode, method);
+      } catch (error) {
+        // Only the catalog can establish this refusal. In particular a 5xx
+        // after dispatch must preserve uncertainty, including during undo.
+        if (!(error instanceof DirectoryFailure)) throw error;
+        if (error.revoked) return challenge(path, 401, "invalid_token", "the token is not valid here");
+        log({ event: "mcp.catalog_unavailable", org: caller.org.id });
+        const code = method ? profile!.policyCode(POLICY_UNAVAILABLE) : POLICY_UNAVAILABLE;
+        return Response.json({
+          jsonrpc: "2.0", id: perRequestId(m.id) ?? null, error: {
+            code, message: "The current permission could not be checked. This request was refused.",
+            data: { reasons: [{ code: "policy.unavailable" }] },
+          },
+        }, { headers: { "cache-control": "no-store" } });
+      }
+    }
+    if (review) return dispatch(review.method);
     if (modern && m.id === undefined) return new Response(null, { status: 202 });
     // A version the gateway does not speak is a 400 that is not a modern error, which is what tells a client of a
     // later, handshake-free revision to fall back to initialize (ADR 0058). No header: the version initialize chose.
@@ -2234,7 +2260,7 @@ export function createGateway(deps: GatewayDeps) {
     }
     // Notifications and responses get no answer.
     if (m.id === undefined || m.id === null || typeof m.method !== "string") return new Response(null, { status: 202 });
-    return handleRpc(caller, bearer, m, mode);
+    return dispatch();
   }
 
   /** `<slug>` or `<slug>/all`; anything else is not an address. */
@@ -2290,7 +2316,11 @@ export function createGateway(deps: GatewayDeps) {
     const held = await deps.waitpoints.get(handle).catch(() => null);
     if (held === null) return unavailable();
     if (!held || !sameCaller(held, caller, handle)) return missing();
-    const directory = await catalog(caller, token, held.app).catch(() => null);
+    const directory = await catalog(caller, token, held.app).catch((error: unknown) => {
+      if (error instanceof DirectoryFailure && error.revoked) return false as const;
+      return null;
+    });
+    if (directory === false) return challenge(caller.org.slug, 401, "invalid_token", "the token is not valid here");
     if (!directory) return unavailable();
     if (!held.catalogBinding || directory[0]?.catalogBinding !== held.catalogBinding) return missing();
     setSpanAttributes({ "admetos.app": held.app });
@@ -2361,7 +2391,13 @@ export function createGateway(deps: GatewayDeps) {
     const res =
       req.method === "OPTIONS"
         ? await unauthenticated(req, () => new Response(null, { status: 204, headers: { allow: "GET, POST, OPTIONS", "access-control-max-age": "600" } }))
-        : await route(req);
+        : await route(req).catch(() => {
+          // No exception detail crosses the HTTP boundary. The handler may
+          // already have dispatched an effect, so never imply a safe retry.
+          log({ event: "mcp.request_failed" });
+          return new Response(null, { status: 502 });
+        });
+    if (!res.headers.has("cache-control")) res.headers.set("cache-control", "no-store");
     if (from === null) return res;
     const out = new Response(res.body, res);
     out.headers.set("access-control-allow-origin", from);
