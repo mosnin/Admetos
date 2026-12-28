@@ -175,9 +175,15 @@ describe("authorization code + PKCE", () => {
   it("refuses scopes outside the vocabulary or the manifest", async () => {
     const env = await setup();
     const app = await register(env, manifest());
-    for (const scopes of [["openid", "superuser"], ["openid", "wallet:charge"]]) {
-      const pending = await startAuthorize(app, { scopes });
-      const end = new URL((await follow(new Browser(env), pending.url)).url);
+    // The SDK knows the vocabulary. The issuer must enforce both it and
+    // the registration even for callers that did not use this SDK.
+    await expect(startAuthorize(app, { scopes: ["openid", "superuser"] })).rejects.toThrow(TypeError);
+    for (const scope of ["superuser", "wallet:charge"]) {
+      const pending = await startAuthorize(app, { scopes: ["openid", "wallet:charge"] });
+      const request = new URL(pending.url);
+      expect(request.searchParams.get("scope")).toBe("openid wallet:charge");
+      request.searchParams.set("scope", "openid " + scope);
+      const end = new URL((await follow(new Browser(env), request.href)).url);
       expect(end.origin).toBe("https://notes.example.com");
       expect(end.searchParams.get("error")).toBe("invalid_scope");
       expect(end.searchParams.get("code")).toBeNull();
