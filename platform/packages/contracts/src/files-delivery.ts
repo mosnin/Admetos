@@ -48,6 +48,8 @@ export interface DeliveryRule {
   by: string;
 }
 export interface DeliveryFlags {
+  session?:boolean;
+  approvedUntil?:string;
   denied: DeliveryAction[];
   workspace: DeliveryAction[];
   inherited: DeliveryAction[];

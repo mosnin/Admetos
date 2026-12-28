@@ -46,6 +46,7 @@ export default {
     if (!path.startsWith("/api/") && !path.startsWith("/r/")) return env.ASSETS.fetch(request);
     const person = request.headers.get("x-fixture-person");
     const record = identity(person);
+    if(request.headers.get("x-fixture-session")==="second")record.sid+="_second";
     const team="tem_0123456789abcdefghijklmnop";
     const inTeam=request.headers.get("x-fixture-team")==="design";
     if(path==="/api/test-only/team"&&inTeam&&request.method==="POST"&&person==="owner"&&env.DRIVE){

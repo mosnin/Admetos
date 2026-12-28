@@ -111,6 +111,9 @@ export async function driveApi(
   // A person may switch workspaces in another tab. Never resume a sealed
   // upload against a different workspace even if their account id matches.
   const owner = JSON.stringify([c.orgId, c.userId]);
+  // Never accept the browser's own assertion about device approval. Scope
+  // the verified session to this user, workspace and purpose before RPC.
+  if (record.sid) c.filesSession = await sha256url(JSON.stringify(["files.session.v1", c.orgId, c.userId, record.sid]));
   const viewer = { id: record.sub, name: record.name };
   const workspace = { id: c.orgId, name: record.org?.name ?? "" };
   const seg = p.slice("/api/drive".length).split("/").filter(Boolean).map(decodeURIComponent);

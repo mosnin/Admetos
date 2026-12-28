@@ -99,7 +99,7 @@ export class OfflineFiles {
     if (acl.role === "none" || !acl.sources.length || acl.sources.some((s) => s.via === "archive" || s.via === "invite"))
       throw new ClientError("forbidden");
     const now = this.clock();
-    const end = Math.min(now + offlineLimits.expiry, ...acl.sources.flatMap((s) => (s.expiresAt ? [Date.parse(s.expiresAt)] : [])));
+    const end = Math.min(now + offlineLimits.expiry,detail.delivery?.approvedUntil?Date.parse(detail.delivery.approvedUntil):Infinity, ...acl.sources.flatMap((s) => (s.expiresAt ? [Date.parse(s.expiresAt)] : [])));
     if (!Number.isFinite(end) || end <= now) throw new ClientError("forbidden");
     return { detail, end, writable: !detail.item.readOnly && acl.role === "editor" };
   }

@@ -31,6 +31,7 @@ import { handleLinked } from "./linked.js";
 import { handleViewerTool } from "./viewer-actions.js";
 import { handleProjects } from "./projects.js";
 import { plays } from "./plays.js";
+import { handleDevices } from "./devices.js";
 import { handleLive } from "./live.js";
 import { handleHandoff } from "./handoff.js";
 import { handleAdmin } from "./admin.js";
@@ -51,6 +52,12 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
   if (p.kind !== "person" || !parsed.success) throw new DriveError("invalid", "Invalid Files action");
   const request = parsed.data;
   switch (request.op) {
+    case "deviceStatus":
+    case "devicePolicy":
+    case "requestDevice":
+    case "approveDevice":
+    case "forgetDevice":
+      return handleDevices(d,p,request);
     case "playInfo":
     case "playConsent":
     case "playSettings":

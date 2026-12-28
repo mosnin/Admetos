@@ -7,6 +7,7 @@ import { useClient, useResource } from "../../lib/data";
 import { useShell } from "../../shell";
 import { Button, Modal } from "../../components/ui";
 import type { Destination } from "../drive";
+import Devices from "./devices";
 import { TeamRoles } from "./library-roles";
 import { ClassificationReview } from "./assist";
 import type { Commands } from "./commands";
@@ -19,7 +20,7 @@ const defaultProfile: FilesProfile = {
   collections: [],
   labels: [],
 };
-type Panel = "teamRoles" | "classification" | "dataRules" | "exits" | "accessReview" | "policy" | "options" | "keys" | "addGroup" | "manageLabels";
+type Panel = "devices" | "teamRoles" | "classification" | "dataRules" | "exits" | "accessReview" | "policy" | "options" | "keys" | "addGroup" | "manageLabels";
 type Selection = { action: "collect" | "label"; items: DriveItem[] };
 export function useOrganization(go: (to: Destination) => void, commands: Commands, tick: number) {
   const client = useClient(),
@@ -304,6 +305,7 @@ export function OrganizationDialogs({ current }: { current?: string }) {
                 Manage workspace labels
               </button>
             )}
+            <button className="files-link" onClick={()=>show("devices")}>Devices and transfers</button>
             {!personal&&<button className="files-link" onClick={()=>show("teamRoles")}>Team library roles</button>}
             <p>Saved for your account in {workspace}. Files uses the Admetos appearance setting.</p>
             <div className="files-form-footer">
@@ -315,6 +317,7 @@ export function OrganizationDialogs({ current }: { current?: string }) {
         </Modal>
       )}
       {(group || panel === "addGroup") && <CollectionForm close={close} current={current} />}
+      {panel==="devices"&&<Devices close={close} refresh={commands.refresh}/>}
       {panel === "teamRoles"&&!personal&&<TeamRoles close={close} refresh={commands.refresh}/>}
       {panel === "classification" && manager && <ClassificationReview close={close} />}
       {panel === "manageLabels" && manager && <LabelForm close={close} />}

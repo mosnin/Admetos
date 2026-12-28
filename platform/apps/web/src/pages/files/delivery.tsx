@@ -123,7 +123,7 @@ export function DeliveryNotice({ flags }: { flags?: DeliveryFlags }) {
       <span>
         <b>Restricted · </b>
         {summary(flags.denied)}.{" "}
-        {flags.workspace.length
+        {flags.session ? "Open Files preferences and check Devices and transfers." : flags.workspace.length
           ? "Contact a workspace administrator."
           : flags.inherited.length
             ? "Ask the parent folder’s manager."

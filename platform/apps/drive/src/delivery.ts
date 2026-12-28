@@ -24,6 +24,7 @@ type Hit = {
   target: string;
   rule: string | null;
   actions: string;
+  approval_until: number | null;
   mode: "observe" | "block";
   scope: "readers" | "nonManagers" | "all";
 };
@@ -43,18 +44,35 @@ const matchSql = `WITH RECURSIVE
  path(item,id) AS (
   SELECT id,id FROM roots UNION SELECT f.id,f.folder_id FROM roots r CROSS JOIN file f ON r.id=f.id WHERE f.org_id=?1 AND f.folder_id IS NOT NULL
   UNION SELECT x.item,h.parent_id FROM path x JOIN folder h ON h.id=x.id WHERE h.org_id=?1 AND h.parent_id IS NOT NULL
+ ), device AS (
+    SELECT exports,offline,coalesce((SELECT expires FROM files_session_grant
+      WHERE org_id=?1 AND session_key=?4 AND user_id=?5 AND granted=1 AND expires>?3),0) approved
+    FROM files_device_policy WHERE org_id=?1
  )
- SELECT p.item,p.id target,NULL rule,s.actions,'block' mode,s.scope FROM path p JOIN files_delivery s ON s.org_id=?1 AND s.target=p.id AND s.actions<>'[]'
+ SELECT p.item,p.id target,NULL rule,s.actions,'block' mode,s.scope,NULL approval_until FROM path p JOIN files_delivery s ON s.org_id=?1 AND s.target=p.id AND s.actions<>'[]'
  UNION ALL
- SELECT DISTINCT p.item,coalesce(a.target_id,p.item),r.id,r.actions,r.mode,'all'
+ SELECT DISTINCT p.item,coalesce(a.target_id,p.item),r.id,r.actions,r.mode,'all',NULL
  FROM path p JOIN files_data_rule r ON r.org_id=?1
  LEFT JOIN file_assignment a ON a.org_id=?1 AND a.target_id=p.id AND a.label_id=r.label AND (r.value IS NULL OR a.value=r.value)
  WHERE (r.label IS NULL OR a.target_id IS NOT NULL)
- AND NOT EXISTS(SELECT 1 FROM files_exception e WHERE e.org_id=?1 AND e.target=p.item AND e.rule=r.id AND e.expires_at>?3)`;
+ AND NOT EXISTS(SELECT 1 FROM files_exception e WHERE e.org_id=?1 AND e.target=p.item AND e.rule=r.id AND e.expires_at>?3)
+ UNION ALL
+ SELECT id,id,'session.exports','["download","print","external"]','block','all',NULL
+ FROM roots,device WHERE exports='none' OR (exports='approved' AND NOT approved)
+ UNION ALL
+ SELECT id,id,'session.offline','["offline"]','block','all',NULL
+ FROM roots,device WHERE offline='none' OR (offline='approved' AND NOT approved)
+ UNION ALL
+ SELECT id,id,NULL,'[]','observe','all',approved FROM roots,device
+ WHERE approved>0 AND (exports='approved' OR offline='approved')`;
 async function applicable(d: Drive, p: Principal | null, org: string, ids: string[], visitor = false, levels = new Map<string, number>()) {
   const result = new Map<string, RuleHit[]>();
   if (!ids.length) return result;
-  const rows = await d.db.prepare(matchSql).bind(org, JSON.stringify(ids), d.now()).all<Hit>();
+  const session = !visitor && p?.kind === "person" && !p.guest && p.orgId === org ? p : null;
+  const rows = await d.db
+    .prepare(matchSql)
+    .bind(org, JSON.stringify(ids), d.now(), session?.filesSession ?? "", session?.userId ?? "")
+    .all<Hit>();
   for (const row of rows.results) {
     if (row.scope !== "all" && !visitor && p?.kind === "person" && !p.guest && p.orgId === org) {
       let level = levels.get(row.item);
@@ -71,11 +89,14 @@ async function applicable(d: Drive, p: Principal | null, org: string, ids: strin
   return result;
 }
 function summarize(hits: RuleHit[]): DeliveryFlags {
+  const expiry = hits.find((r) => r.approval_until)?.approval_until;
   const rules = hits.filter((r) => r.mode === "block");
   return {
+    ...(expiry ? { approvedUntil: iso(expiry) } : {}),
     denied: unique(rules.flatMap((r) => r.mask)),
     workspace: unique(rules.filter((r) => r.rule).flatMap((r) => r.mask)),
     inherited: unique(rules.filter((r) => r.item !== r.target).flatMap((r) => r.mask)),
+    ...(rules.some((r) => r.rule?.startsWith("session.")) ? { session: true } : {}),
   };
 }
 export async function permissions(d: Drive, p: Principal, id: string, org = p.orgId, visitor = false): Promise<DeliveryFlags> {
@@ -192,7 +213,7 @@ export async function handleDelivery(d: Drive, p: Person, a: DeliveryCommand): P
       if (
         !(await d.db
           .prepare(
-            "SELECT 1 FROM files_delivery WHERE org_id=?1 AND actions<>'[]' UNION ALL SELECT 1 FROM files_data_rule WHERE org_id=?1 AND mode='block' LIMIT 1",
+            "SELECT 1 FROM files_delivery WHERE org_id=?1 AND actions<>'[]' UNION ALL SELECT 1 FROM files_data_rule WHERE org_id=?1 AND mode='block' UNION ALL SELECT 1 FROM files_device_policy WHERE org_id=?1 AND (exports<>'all' OR offline<>'all') LIMIT 1",
           )
           .bind(p.orgId)
           .first())

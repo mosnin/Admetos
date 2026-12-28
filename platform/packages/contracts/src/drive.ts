@@ -449,6 +449,8 @@ export const DRIVE_CONSUMED_EVENTS = [
 
 /** Who acts, as Accounts or the app verified it. `role` is the person's role in `orgId`. */
 export interface DriveCaller {
+  /** Private binding only. Session scope verified by the Admetos web Worker. */
+  filesSession?: string;
   orgId: string;
   userId: string;
   role: "owner" | "admin" | "member";

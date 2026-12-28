@@ -94,9 +94,23 @@ async function harness(drive: DriveService, r: SessionRecord = record) {
   return { call, env };
 }
 
-const CALLER = { orgId: "org_1", userId: "usr_1", role: "admin", personal: false };
+const CALLER = { filesSession:expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),orgId: "org_1", userId: "usr_1", role: "admin", personal: false };
 
 describe("/api/drive", () => {
+  it("binds export approvals to the verified session and never sends that scope back to the page", async () => {
+    const { calls, DRIVE } = setup();
+    const scopes = [];
+    for (const sid of ["same","same","new"]) {
+      const { call } = await harness(DRIVE,{...record,sid});
+      const r=await call("GET", "/api/drive?filesSession=browser-supplied");
+      const caller=calls.at(-1)!.args[0] as {filesSession:string};
+      expect(caller.filesSession).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(JSON.stringify(r)).not.toContain(caller.filesSession);
+      scopes.push(caller.filesSession);
+    }
+    expect(scopes[0]).toBe(scopes[1]);
+    expect(scopes[0]).not.toBe(scopes[2]);
+  });
   it("lists a folder as the person, with the folder's name and the folders above it", async () => {
     const { calls, DRIVE } = setup();
     const { call } = await harness(DRIVE);

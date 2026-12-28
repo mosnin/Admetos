@@ -34,6 +34,15 @@ function make() {
   return { manager, client, viewer, acl, detail, advance: (ms: number) => (clock += ms) };
 }
 describe("session offline files", () => {
+  it("expires offline files at the earlier session approval deadline, even while disconnected",async()=>{
+    const {manager,detail,advance}=make();
+    Object.assign(detail,{delivery:{denied:[],approvedUntil:"2026-01-01T00:05:00.000Z"}});
+    await manager.keep(item,nothing);
+    manager.offline();
+    advance(300000);
+    await expect(manager.open(item.id)).rejects.toThrow();
+    expect(manager.snapshot().bytes).toBe(0);
+  });
   it("keeps only encrypted buffers and expires the original and unsent edit with its grant", async () => {
     const { manager, advance } = make();
     await manager.keep(item, nothing);

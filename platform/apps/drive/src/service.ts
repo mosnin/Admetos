@@ -93,7 +93,7 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
       return { ok: false, code: "unavailable", message: "Files is unavailable right now. Try again." };
     }
   }
-  const person = (c: DriveCaller): Extract<Principal,{kind:"person"}> => ({ kind: "person", orgId: c.orgId, userId: c.userId, role: c.role, personal: c.personal, scopes: [DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE] });
+  const person = (c: DriveCaller): Extract<Principal,{kind:"person"}> => ({ kind: "person", orgId: c.orgId, userId: c.userId, role: c.role, personal: c.personal, scopes: [DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE], ...(c.filesSession?{filesSession:c.filesSession}:{}) });
   const done = () => null;
   /** A file request's endpoints: counted against its token and the address the app saw, then answered. */
   const asHolder = <T>(at: DriveRequestAt, work: () => Promise<T>): Promise<DriveResult<T>> =>

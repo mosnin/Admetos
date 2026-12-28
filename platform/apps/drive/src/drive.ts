@@ -111,7 +111,7 @@ export interface Drive {
 }
 
 export type Principal =
-  | { kind: "person"; guest?:Guest; orgId: string; userId: string; role: "owner" | "admin" | "member"; personal: boolean; scopes: readonly string[]; consent?: string | undefined }
+  | { kind: "person"; guest?:Guest; filesSession?: string; orgId: string; userId: string; role: "owner" | "admin" | "member"; personal: boolean; scopes: readonly string[]; consent?: string | undefined }
   | { kind: "agent"; orgId: string; agentId: string; scopes: readonly string[] }
   | { kind: "app"; orgId: string; appId: string; personal: boolean; selection?:{id:string;file:string} };
 
@@ -4191,6 +4191,7 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     d.db.prepare("DELETE FROM files_draft_stage WHERE object_key IN (SELECT object_key FROM files_draft_stage WHERE expires_at<=? LIMIT 100)").bind(now),
     d.db.prepare("DELETE FROM files_rendition WHERE rowid IN (SELECT rowid FROM files_rendition WHERE expires_at<=? LIMIT 100)").bind(now),
     d.db.prepare("DELETE FROM files_play WHERE rowid IN (SELECT rowid FROM files_play WHERE expires<=? LIMIT 2500)").bind(now),
+    d.db.prepare("DELETE FROM files_session_grant WHERE rowid IN (SELECT rowid FROM files_session_grant WHERE expires<=? LIMIT 500)").bind(now),
     d.db.prepare("DELETE FROM files_position WHERE rowid IN (SELECT rowid FROM files_position WHERE updated_at<=? LIMIT 1000)").bind(now-90*86400000),
     d.db.prepare("DELETE FROM files_record WHERE id IN (SELECT id FROM files_record WHERE due_at<=? AND (kind='read' OR state<>'completed') LIMIT 100)").bind(now-180*86400000),
   ]);
