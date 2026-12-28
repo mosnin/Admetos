@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ReviewDelivery, type Delivery, type ClipboardItems } from "./transfer-actions";
 import type { BulkInput } from "../../client/port";
 import type { DriveItem, DrivePlace } from "../../client/types";
 import { Button, Modal } from "../../components/ui";
@@ -11,7 +12,7 @@ import { ColorDialog } from "./display";
 
 type Undo = () => Promise<void>;
 type Status = { text: string; undo?: Undo };
-type Move = { items: DriveItem[]; copy: boolean; here: DrivePlace };
+type Move = { items: DriveItem[]; copy: boolean; shortcut?: boolean; here: DrivePlace };
 type Purge = { items: DriveItem[]; lastCopy?: boolean };
 
 export function useCommands(refresh: () => void) {
@@ -22,6 +23,8 @@ export function useCommands(refresh: () => void) {
     session.current++;
     setEditing(id);
   };
+  const [clip, setClip] = useState<ClipboardItems>();
+  const [delivery, setDelivery] = useState<Delivery>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [recent, setRecent] = useState<string[]>([]);
@@ -60,7 +63,7 @@ export function useCommands(refresh: () => void) {
           undo: undoPlan(done.undo),
         });
       } else {
-        const made = await client.driveCopy(d.id, to);
+        const made = await client.driveCopy(d.id, to, d.versionId);
         setStatus({ text: "Copied " + d.name, undo: () => client.driveTrash(made.id) });
       }
     });
@@ -149,9 +152,19 @@ export function useCommands(refresh: () => void) {
     const d = items[0];
     if (!d || busy) return;
     switch (action) {
+      case "cut":
+      case "clipboard":
+        setClip({ items, cut: action === "cut" });
+        setStatus({ text: (action === "cut" ? "Cut " : "Copied ") + items.length + " · Choose a destination to paste" });
+        break;
+      case "shortcut":
+        setMoving({ items, copy: false, shortcut: true, here });
+        break;
       case "move":
       case "copy":
-        if (to && action === "move") void change("move", items, to);
+        if (to && action === "move" && (to.space === "private" || to.sharedSpace || items.some((item) => item.space !== to.space)))
+          setDelivery({ kind: "move", items, to: { space: to.space ?? here.space, folder: to.id }, name: to.name });
+        else if (to && action === "move") void change("move", items, to);
         else setMoving({ items, copy: action === "copy", here });
         break;
       case "trash":
@@ -168,7 +181,8 @@ export function useCommands(refresh: () => void) {
         else setPurge({ items });
         break;
       case "share":
-        setSharing(d);
+        if (items.length > 1) setDelivery({ kind: "share", items });
+        else setSharing(d);
         break;
       case "color":
         if (d.kind === "folder") setColoring(d);
@@ -222,6 +236,10 @@ export function useCommands(refresh: () => void) {
     }
   };
   return {
+    clip,
+    setClip,
+    delivery,
+    setDelivery,
     editing,
     edit,
     session,
@@ -260,6 +278,7 @@ export function CommandDialogs({ commands: c }: { commands: Commands }) {
   const first = moving?.items[0];
   return (
     <>
+      {c.delivery && <ReviewDelivery commands={c} request={c.delivery} />}
       {coloring && (
         <ColorDialog
           item={coloring}
@@ -272,15 +291,29 @@ export function CommandDialogs({ commands: c }: { commands: Commands }) {
       )}
       {moving && first && (
         <MoveSheet
-          item={moving.items.length > 1 ? { ...first, name: moving.items.length + " items", id: "bulk:" + first.id } : first}
-          verb={moving.copy ? "Copy" : "Move"}
+          item={moving.items.length > 1 ? { ...first, kind: "other", name: moving.items.length + " items", id: "bulk:" + first.id } : first}
+          verb={moving.shortcut ? "Add shortcut" : moving.copy ? "Copy" : "Move"}
           {...moveFrom(first, moving.here)}
           exclude={moving.items.filter((i) => i.kind === "folder").map((i) => i.id)}
           onClose={() => setMoving(undefined)}
           onFolder={c.refresh}
-          onMove={(folder, name, space) =>
-            moving.copy ? c.copy(first, { space, folder }) : c.change("move", moving.items, { id: folder, name })
-          }
+          onMove={async (folder, name, space) => {
+            if (
+              moving.shortcut ||
+              moving.items.length > 1 ||
+              (moving.copy && first.space !== space) ||
+              (space === "private" && folder !== first.folder)
+            ) {
+              c.setDelivery({
+                kind: moving.shortcut ? "shortcut" : moving.copy ? "copy" : "move",
+                items: moving.items,
+                to: { folder, space },
+                name,
+              });
+              return true;
+            }
+            return moving.copy ? c.copy(first, { space, folder }) : c.change("move", moving.items, { id: folder, name });
+          }}
         />
       )}
       <Modal

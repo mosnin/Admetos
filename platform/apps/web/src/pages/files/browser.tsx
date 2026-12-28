@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useOrganizer, Place, forGroups } from "./organization";
+import { canUseFileKeys } from "./transfer-actions";
 import { SymbolIcon } from "./symbol";
 import type { BrowseControls } from "./browse";
 import type { FilesView } from "../../client/port";
@@ -20,6 +21,9 @@ export type Action =
   | "trash"
   | "restore"
   | "purge"
+  | "cut"
+  | "clipboard"
+  | "shortcut"
   | "copy"
   | "rename"
   | "link"
@@ -232,7 +236,7 @@ export function Browser(props: Props) {
   }, [draft?.id]);
   useEffect(() => {
     clear();
-  }, [kind, author, product, days]);
+  }, [kind, author, product, days, label, labelValue]);
   const all = items;
   const shown = [...all];
   if (layout === "grid" && sort === "default") shown.sort((a, b) => Number(b.kind === "folder") - Number(a.kind === "folder"));
@@ -310,6 +314,9 @@ export function Browser(props: Props) {
     if (!d.readOnly) list.push(action("Share", "share", { separator: true }));
     list.push(action("Copy link", "link"), action(d.starred ? "Remove from starred" : "Add to starred", d.starred ? "unstar" : "star"));
     list.push({ label: "Add to collection", onSelect: () => org.select({ action: "collect", items: [d] }) });
+    list.push(action("Add shortcut…", "shortcut"));
+    list.push(action("Copy", "clipboard"));
+    if (!d.readOnly && !d.sharedSpace && d.space) list.push(action("Cut", "cut"));
     if (props.collection) list.push({ label: "Remove from collection", onSelect: () => void removeRefs([d]) });
     if (org.profile.labels.length && !d.readOnly)
       list.push({ label: "Apply label", onSelect: () => org.select({ action: "label", items: [d] }) });
@@ -354,6 +361,7 @@ export function Browser(props: Props) {
         className="files-entry"
         data-kind={format(d).kind}
         data-selected={marked}
+        data-cut={org.commands.clip?.cut && org.commands.clip.items.some((f) => f.id === d.id)}
         data-target={over === d.id}
         data-editing={writing}
         draggable={!trash && !writing && !d.readOnly && !busy}
@@ -539,6 +547,20 @@ export function Browser(props: Props) {
       onKeyDown={(e) => {
         if ((e.target as Element).closest("input:not([type=checkbox]),select,textarea,[role=menu],dialog")) return;
         const target = (e.target as Element).closest(".files-entry");
+        if (!trash && canUseFileKeys(e.nativeEvent) && ["c", "x"].includes(e.key.toLowerCase()) && !e.shiftKey) {
+          const focused = shown.find((item) => item.id === target?.querySelector(".files-name-cell")?.getAttribute("data-item"));
+          const items = chosen.length ? chosen : focused ? [focused] : [];
+          if (!items.length) return;
+          e.preventDefault();
+          const cut = e.key.toLowerCase() === "x";
+          if (cut && items.some((d) => d.readOnly || !d.space || d.sharedSpace)) {
+            org.commands.setError("Cut requires permission to move every item. You can copy this selection.");
+            return;
+          }
+          onAction(cut ? "cut" : "clipboard", items);
+          clear();
+          return;
+        }
         if (target && !e.altKey && !e.ctrlKey && !e.metaKey && !e.defaultPrevented && !e.nativeEvent.isComposing) {
           const buttons = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>(".files-name-cell[data-item]"));
           const i = buttons.findIndex((el) => target.contains(el));
@@ -625,6 +647,9 @@ export function Browser(props: Props) {
                   label="Organize"
                   items={[
                     { label: "Add to collection", onSelect: () => org.select({ action: "collect", items: chosen }) },
+                    { label: "Add shortcut…", onSelect: () => batch("shortcut") },
+                    { label: "Copy to clipboard", onSelect: () => batch("clipboard") },
+                    ...(sameSpace && canWrite ? [{ label: "Cut", onSelect: () => batch("cut") }] : []),
                     ...(props.collection ? [{ label: "Remove from collection", onSelect: () => void removeRefs(chosen) }] : []),
                     ...(org.profile.labels.length
                       ? [{ label: "Apply label", onSelect: () => org.select({ action: "label", items: chosen }) }]
@@ -635,7 +660,7 @@ export function Browser(props: Props) {
                 >
                   Organize
                 </Options>
-                {chosen.length === 1 && (
+                {chosen.length > 0 && (
                   <Button variant="ghost" size="sm" disabled={busy} onClick={() => batch("copy")}>
                     Copy
                   </Button>
@@ -645,7 +670,7 @@ export function Browser(props: Props) {
                     Move
                   </Button>
                 )}
-                {chosen.length === 1 && canWrite && (
+                {(chosen.length === 1 ? canWrite : !props.personal) && (
                   <Button variant="ghost" size="sm" onClick={() => batch("share")}>
                     Share
                   </Button>

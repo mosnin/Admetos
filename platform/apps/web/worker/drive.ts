@@ -415,7 +415,8 @@ export async function driveApi(
         const folder = b.folder === null || b.folder === undefined ? null : str(b.folder, 64);
         if (folder !== null && !idOk(folder, "fld_")) return json({ error: "invalid" }, 400);
         const into = { space: spaceOf(b.space, c), folderId: folder };
-        if (id.startsWith("fil_")) return answer(await drive.copy(c, id, into), (f) => ({ id: f.id }));
+        if(b.versionId!==undefined && (typeof b.versionId!=="string"||!idOk(b.versionId,"ver_")))return json({error:"invalid"},400);
+        if (id.startsWith("fil_")) return answer(await drive.copy(c, id, {...into,...(typeof b.versionId==="string"?{versionId:b.versionId}:{})}), (f) => ({ id: f.id }));
         return answer(await drive.planCopy(c, id, into), (p) => ({ plan: p.plan, digest: p.digest, count: p.count, folders: p.folders, files: p.files, left: p.left }));
       }
       case "rename": {

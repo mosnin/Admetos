@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Destinations } from "./destinations";
 import { usePages } from "./paging";
 import { useShell } from "../../shell";
 import { fileAnchor } from "@admetos/collab/files";
@@ -379,7 +380,7 @@ export function MoveSheet({
 }: {
   item: DriveItem;
   exclude?: string[];
-  verb?: "Move" | "Copy";
+  verb?: "Move" | "Copy" | "Add shortcut";
   space: DriveSpaceChoice;
   start: string | null;
   onClose: () => void;
@@ -389,7 +390,7 @@ export function MoveSheet({
   const { viewer } = useShell();
   const client = useClient();
   const personal = viewer?.workspace.personal ?? true;
-  const copying = verb === "Copy";
+  const copying = verb !== "Move";
   // A shared item may have a parent the recipient cannot even see. Start
   // its copy in the recipient's personal space, away from the workspace.
   const ownCopy = copying && (item.readOnly || !item.space || item.app !== "drive");
@@ -438,6 +439,8 @@ export function MoveSheet({
   const plan: DriveCopyPlan | null = counted.status === "ready" ? counted.data : null;
   const v = r.status === "ready" ? r.data : null;
   const up = v?.path.at(-1)?.id ?? null;
+  const excluded=!!at&&(exclude?.includes(at)||v?.path.some(f=>exclude?.includes(f.id)));
+  const valid=!!v&&v.writable!==false&&!excluded&&(v.folder?.id??null)===at;
   return (
     <Modal
       open
@@ -455,6 +458,7 @@ export function MoveSheet({
             disabled={
               saving ||
               folderName !== undefined ||
+              !valid ||
               !v ||
               v.writable === false ||
               (v.folder?.id ?? null) !== at ||
@@ -474,7 +478,7 @@ export function MoveSheet({
       <div>
         {wantsSpaces && (
           <label className="block text-[13px] mb-3">
-            Copy to
+            {verb==="Add shortcut"?"Shortcut location":"Copy to"}
             <select
               className={inputCls + " mt-1"}
               value={space}
@@ -494,11 +498,19 @@ export function MoveSheet({
             </select>
           </label>
         )}
-        {wantsSpaces && space !== "private" && (
+        {verb==="Add shortcut"&&<p className="t-meta mb-3">Shortcuts are only visible to you. They never grant access.</p>}
+        {wantsSpaces && verb==="Copy"&&space !== "private" && (
           <p className="t-meta mb-3 text-muted-foreground">
             {space === "workspace" ? "Everyone in the workspace can see this copy." : "Members of this team can see the copy."}
           </p>
         )}
+        <Destinations origin={origin} across={copying} exclude={exclude??[]} disabled={saving} select={d=>{setSpace(d.space??origin);setAt(d.id);setFolderName(undefined);setCreateError("")}}/>
+        {excluded&&<p role="alert" className="text-destructive mb-2">Choose a folder outside the selected items.</p>}
+        {verb!=="Add shortcut"&&at&&<p className="t-meta mb-2 text-muted-foreground">Anyone with access to the destination folder may see these items.</p>}
+        {v?.path.length?<nav className="files-move-path" aria-label="Destination path">
+          <button type="button" disabled={saving} onClick={()=>setAt(null)}>{rootName}</button>
+          {v.path.map(f=><button type="button" key={f.id} disabled={saving} onClick={()=>setAt(f.id)}> / {f.name}</button>)}
+        </nav>:null}
         {counted.status === "error" && (
           <p className="text-destructive" role="alert">
             Couldn’t count this folder. Check your access and its size.
@@ -525,7 +537,7 @@ export function MoveSheet({
             </Button>
           ) : null}
           <span className="t-meta truncate text-faint">{v?.folder?.name ?? rootName}</span>
-          {v && v.writable !== false && folderName === undefined && (
+          {valid && folderName === undefined && (
             <Button
               size="sm"
               className="ml-auto shrink-0"

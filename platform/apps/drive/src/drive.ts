@@ -3391,8 +3391,9 @@ function copyStays(p: Principal, from: { space_kind: SpaceKind; space_ref: strin
  * Copy a file into a folder or the top of a space `p` may add to, in the same workspace. A person needs only to
  * read the source; an agent or app also keeps the copy in the source's own space (`copyStays`).
  */
-export async function copyFile(d: Drive, p: Principal, id: string, into: { space?: DriveSpace; folderId: string | null }): Promise<DriveFile> {
+export async function copyFile(d: Drive, p: Principal, id: string, into: { space?: DriveSpace; folderId: string | null; versionId?:string }): Promise<DriveFile> {
   const { file } = await fileFor(d, p, id, VIEWER);
+  if (into.versionId && file.version_id!==into.versionId) throw new DriveError("conflict","The selected version changed. Select it again.");
   copyable(p, file, file.scan);
   const place = await placeFor(d, p, into.space, into.folderId);
   copyStays(p, file, place);

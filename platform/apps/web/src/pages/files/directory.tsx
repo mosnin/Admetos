@@ -17,6 +17,7 @@ import { droppedFiles, sourceFiles } from "../../lib/file-drop";
 import { displayBytes } from "./formats";
 import { useBrowse, type BrowseControls } from "./browse";
 import { usePages } from "./paging";
+import { ClipboardBar } from "./transfer-actions";
 import { Quarantine } from "./inspection";
 import { useOrganizer } from "./organization";
 import { Suggestions, Shortcuts } from "./navigation";
@@ -376,6 +377,7 @@ function Contents(
         if (canDrop && e.dataTransfer.types.includes("Files")) drop(e.dataTransfer);
       }}
     >
+      <ClipboardBar commands={commands} here={here} label={label} writable={canDrop} />
       <Browser
         collection={props.at.collection}
         controls={props.controls}
