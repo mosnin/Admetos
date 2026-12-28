@@ -83,6 +83,32 @@ Results carry `structuredContent` and the same JSON as text. `initialize` return
 
 **The graph.** `admetos_object`, `admetos_related`, `admetos_brief` and `admetos_fitness` read the event bus's shared graph (`specs/events.md`, "Shared graph"), configured by `EVENTS_URL`. For each call the gateway exchanges the caller's token at Accounts with `resource=urn:admetos:events` (see Token exchange) for a 5-minute token that speaks for the gateway (`sub` and `app` `mcp`, `org.role` `app`) with `events:read` alone, issued only when the caller's own token holds `events:read`. A person's MCP client normally does; an agent does when an installed app grants agents `events:read`. Without it the tools answer that the connection may not read the graph. The caller's token still goes only to Accounts.
 
+### Request one product's definitions
+
+A client with a fixed tool list can ask `POST /<slug>/all` for one product in a single `tools/list` call. For example, the Fabric1 guide uses this request.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/list",
+  "params": {
+    "_meta": {
+      "com.admetos/tool-filter": {
+        "app": "pipes",
+        "names": ["get_product_map", "get_skill", "list_skills"]
+      }
+    }
+  }
+}
+```
+
+- Give a registered product ID and 1–100 distinct local tool names. Each qualified name must fit the client name limit. Invalid selections, extra fields inside the selector, cursors and use on the compact endpoint return `-32602`.
+- The gateway reads the caller's catalog and exchanges a token only for the selected installation. It applies the usual agent, scope and client compatibility checks. It filters the resulting list in catalog order. Request order has no effect. The ordinary caller-specific list cache stays complete.
+- A successful result includes `"_meta":{"com.admetos/tool-filter":{"app":"pipes"}}`, a `tools` array of qualified names with their definitions, and no continuation. Core tools and other products are omitted. An empty list may mean no access, an unavailable service or an absent installation. Do not infer which.
+- An older gateway may ignore the request metadata. If the acknowledgment is absent, check each name locally and follow normal pagination. A client that requires single-product discovery must use a deployment known to support it. Discard conflicting acknowledgments and unexpected entries.
+- This option controls discovery only. Keep the allowlist in the client, pass calls through policy, and check a grant independently. Use ordinary, unfiltered discovery when auditing the entire visible surface.
+
 ## Federation
 
 For a listing (`tools/list` at `/<slug>/all`, `admetos_search`, `admetos_describe`) the gateway reads the catalog, then for each app exchanges the caller's token, initializes an MCP session at `mcp.url` with the exchanged token, and lists its tools (at most 10 pages). Tool names become `<app>_<tool>`; a tool whose name does not fit `[A-Za-z0-9_-]` is dropped. A federated name longer than 64 characters, or with any character outside that set, is left off `tools/list` at `/<slug>/all` (`CLIENT_TOOL_NAME`, logged as `mcp.tool_name_unlisted`), because Claude and ChatGPT refuse a whole list over one such name; `admetos_search` still finds it and `admetos_call` still runs it. A tool that names required scopes in `_meta["com.admetos/scopes"]` is kept only if the downstream token carries all of them. Lists are cached 30 s per org, caller, app and scopes.

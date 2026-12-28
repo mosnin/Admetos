@@ -70,6 +70,7 @@ import { memoryLimiter, tierFor, type RateDecision, type RateLimiter } from "@ad
 import { guardedFetch, workersConnect, type PinnedFetch, type Resolver } from "@admetos/sdk/ssrf";
 import { DownstreamError, RpcError, openSession, type DownstreamSession } from "./downstream.js";
 import { rank, summary, type IndexedTool } from "./search.js";
+import { readToolFilter, TOOL_FILTER } from "./tool-filter.js";
 import { DEFAULT_GATEWAY_LIMITS, addressBucket, type GatewayLimitClass, type GatewayLimits } from "./limits.js";
 import { PolicyUnavailable, argumentsHash, decisionCache, toolAction, type PolicyDecisionPoint } from "./policy.js";
 import type { ApprovalAuthority } from "./govern.js";
@@ -543,8 +544,8 @@ export function createGateway(deps: GatewayDeps) {
   }
 
   /** Every federated tool, in a stable order, as `tools/list` shows it at `/<slug>/all`. */
-  async function listAll(caller: Caller, token: string): Promise<Tool[]> {
-    const tools = (await federated(caller, token)).tools;
+  async function listAll(caller: Caller, token: string, only?: string): Promise<Tool[]> {
+    const tools = (await federated(caller, token, only)).tools;
     // A name a client cannot take would break the whole list in Claude or ChatGPT (ADR 0058): leave it out here;
     // admetos_search still finds it and admetos_call still runs it.
     const fit = tools.filter((t) => CLIENT_TOOL_NAME.test(t.name));
@@ -1790,6 +1791,19 @@ export function createGateway(deps: GatewayDeps) {
       case "ping":
         return reply({ result: {} });
       case "tools/list": {
+        const filter = readToolFilter(params._meta, TOOLS_PAGE_SIZE);
+        if (filter === null || (filter && (mode === "core" || params.cursor !== undefined)))
+          return reply({ error: { code: -32602, message: "Use a single app and a bounded list of tool names on /all, without a cursor." } });
+        if (filter) {
+          // Select the product before exchanges. Apply the name filter only
+          // after normal scope checks. A projection must never enter the shared
+          // list cache or carry over to another request or a tool call.
+          const visible = await listAll(caller, token, filter.app);
+          const tools = visible.filter((tool) => filter.names.has(tool.name));
+          if (new Set(tools.map((tool) => tool.name)).size !== tools.length)
+            return reply({ error: { code: -32603, message: "Ambiguous product tool definitions." } });
+          return reply({ result: { tools, _meta: { [TOOL_FILTER]: { app: filter.app } } } });
+        }
         if (mode === "core") return reply({ result: { tools: CORE_TOOLS } });
         const offset = params.cursor === undefined ? 0 : decodeOffset(params.cursor);
         if (offset === null) return reply({ error: { code: -32602, message: "Invalid cursor" } });
