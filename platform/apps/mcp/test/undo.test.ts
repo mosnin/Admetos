@@ -451,6 +451,33 @@ describe("reading the record back first (ADR 0032 decision 5)", () => {
     expect(writes()).toHaveLength(2);
   });
 
+  it.each(["approval", "journal"])("recovers a missing undo report through the %s handle after the journal closed", async via => {
+    const token = await agentToken();
+    const { journal } = await openPullRequest(token);
+    w.rule.inverse = "require_approval";
+    const undo = () => w.tool(token, "admetos_undo", { call: journal });
+    const id = PendingApproval.parse((await undo()).structuredContent).approval!.id;
+    const follow = () => w.tool(token, "admetos_approval", { id });
+    w.approvals.vote(id, { principal: { kind: "person", id: "usr_admin0001", role: "admin" }, decision: "approve", at: new Date(1_800_000_000_000).toISOString() });
+    const deliver = w.approvals.report;
+    w.approvals.report = async () => { throw new Error("report offline"); };
+    await follow();
+    expect(w.journal.entries.get(journal)?.status).toBe("compensated");
+    const message = w.waitpoints.calls.get(id)!.pendingReport!.message;
+    expect(message.outcome).toBe("executed");
+    const calls = w.calls.length;
+    w.approvals.report = deliver;
+    w.advance(30_000);
+    await w.tool(await personToken(), "admetos_undo", { call: journal });
+    expect(w.approvals.reports).toHaveLength(0);
+    const check = via === "approval" ? follow : undo;
+    await Promise.all([check(), check()]);
+    expect(w.approvals.reports).toEqual([{ handle: id, outcome: message }]);
+    expect(w.waitpoints.calls.get(id)?.pendingReport).toBeUndefined();
+    expect(w.calls).toHaveLength(calls);
+    expect(w.events.published).toHaveLength(1);
+  });
+
   it("never runs an orphan approval even if two undo requests both asked for a vote", async () => {
     const token = await agentToken();
     const { journal } = await openPullRequest(token);

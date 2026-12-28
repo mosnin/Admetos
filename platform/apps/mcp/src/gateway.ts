@@ -1301,15 +1301,7 @@ export function createGateway(deps: GatewayDeps) {
       }
     }
     if (held.status !== "held") {
-      // A terminal call cannot be run again. Only an unconfirmed report may
-      // be claimed here, never on an HTTP status read.
-      if (held.pendingReport && now() >= held.pendingReport.retryAt) {
-        const next = await deps.waitpoints.claimReport(handle, now()).catch(() => {
-          log({ event: "mcp.waitpoint_unavailable", ...base, op: "claim_report" });
-          return undefined;
-        });
-        if (next) await report(held, next);
-      }
+      await retryReport(held);
       return heldView(held);
     }
     const agentHeld = held.principal.kind === "agent" ? held.principal.id : undefined;
@@ -1502,6 +1494,17 @@ export function createGateway(deps: GatewayDeps) {
     return scheduleReport({ ...outcome, traceId }, now());
   }
 
+  /** A terminal call cannot be run again. Only an unconfirmed report may
+   * be claimed on an authorized follow, never on an HTTP status read. */
+  async function retryReport(held: HeldCall): Promise<void> {
+    if (!deps.approvals || !deps.waitpoints || !held.pendingReport || now() < held.pendingReport.retryAt) return;
+    const next = await deps.waitpoints.claimReport(held.handle, now()).catch(() => {
+      log({ event: "mcp.waitpoint_unavailable", org: held.orgId, handle: held.handle, op: "claim_report" });
+      return undefined;
+    });
+    if (next) await report(held, next);
+  }
+
   /** The waitpoint owns the report until confirmed. A lost acknowledgement
    * can repeat this identical message at Govern, never the product action. */
   async function report(held: HeldCall, { message, attempt }: PendingReport): Promise<void> {
@@ -1600,7 +1603,22 @@ export function createGateway(deps: GatewayDeps) {
       entry = gaveUp.entry ?? entry;
       if (gaveUp.finished) await announce(entry);
     }
-    if (entry.status === "compensated" || entry.status === "failed") return undoView(entry);
+    if (entry.status === "compensated" || entry.status === "failed") {
+      // The journal can close before Govern confirms the inverse outcome.
+      // Either handle can bring the same principal back to the same report.
+      if (entry.approval) {
+        const held = await deps.waitpoints?.get(entry.approval).catch(() => undefined);
+        if (held?.pendingReport && now() >= held.pendingReport.retryAt &&
+            sameCaller(held, caller, entry.approval) && held.request.context.compensates?.call === id &&
+            held.app === entry.app && held.tool === inverse.tool && held.catalogBinding && entry.installationBinding) {
+          const [current] = await catalog(caller, token, entry.app).catch(() => []);
+          if (current?.catalogBinding === held.catalogBinding && current.installationBinding === entry.installationBinding) {
+            await retryReport(held);
+          }
+        }
+      }
+      return undoView(entry);
+    }
     if (now() >= Date.parse(entry.expiresAt)) return undoView(entry, "This call is past the journal's 30 days and cannot be taken back here.");
     const app = (await catalog(caller, token, entry.app))[0];
     if (!app) return undoView(entry, `${entry.app} is not reachable on this connection; nothing was run.`);
