@@ -996,3 +996,34 @@ The 85.6% reduction concerns the internal list response bodies. It excludes toke
 - The [gateway grid](../../apps/mcp/test/issuer-selection.test.ts) crossed 64 requested sets with 64 returned sets over the same six names. Exactly 63 pairs matched. All 860 distinct pairs with equal cardinality were refused. For each nonempty set, toggling any one returned position changes acceptance of a matching pair. There are 378 such witnesses. The all-empty request must always fail. The issuer response test changed one property at a time on single and grouped responses using ephemeral test keys.
 - [Signed product tests](../../e2e/test/mcp-products.test.ts) verify the actual scope union and signed names per workflow. The [adapter](../../packages/sdk/test/mcp.test.ts) verifies the original selection even after the product edits its hint. The [rendered Worker rehearsal](../../e2e/test/mcp-target-workers.test.ts) exercised both Drive configurations and the fixed key.
 - The [rollout procedure](../runbooks/mcp.md#rolling-out-selected-discovery) covers unsupported issuers, partial deployment and incident handling. These observations establish neither general implementation correctness nor a production latency guarantee.
+
+### Five paired discovery runs
+
+Implementation `00d1373`, 28 December 2026, Linux x64, Node 24.22.3. The [raw timing file](mcp-read-trials.json) and [replay](../../apps/mcp/bench/read-checks.mjs) cover **all five** local test processes after the complete selection check was added. For each setting, each process used four fresh cohorts, two isolated gateway caches per cohort and 13 paired rounds. The fixture alternated the first strategy and discarded only the three warm-up rounds per cohort. It retained 200 pairs per setting. One path inspected six descriptions in parallel. The other checked the same six read projections in one host request. A repeated provider check refreshed the account link on both paths. The static fixture used `research_get_task` in place of the Linear read.
+
+| Product mix | Gateway cache | Separate p50 / p95 / p99 in ms | Grouped p50 / p95 / p99 in ms | Faster grouped pairs | Faster grouped when first / second |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Includes provider | Off | 68.51 / 130.05 / 283.78 | 32.85 / 56.96 / 85.97 | 197/200 | 100/100 and 97/100 |
+| Includes provider | Warm | 28.15 / 52.88 / 98.89 | 18.07 / 31.34 / 44.15 | 181/200 | 92/100 and 89/100 |
+| Static | Off | 63.16 / 141.22 / 210.91 | 28.26 / 61.07 / 218.37 | 192/200 | 98/100 and 94/100 |
+| Static | Warm | 13.89 / 36.09 / 53.09 | 4.98 / 13.12 / 42.67 | 194/200 | 98/100 and 96/100 |
+
+The grouped path was faster in 764 of 800 pairs. It had a lower median in 20 of 20 process and setting combinations, a lower p95 in 18 and a lower maximum in 17. In the first warm static run its p95 was 42.67 ms versus 27.81 ms. Its pooled static p99 with caching off was also higher. No pointwise or tail guarantee follows from these results. A p99 from 200 observations depends on just the third highest value. Samples share process state, scheduling and fixture caches. This is descriptive evidence over a finite workload. No confidence interval assuming independent requests or claim about global production latency is warranted.
+
+Both fixtures required six directory calls for separate descriptions and one for the grouped path. With cache disabled, the exchange counts were six and one respectively, both paths issuing six product listings. With a warm provider each path still needed one exchange and one product listing. With warm static data both needed zero. The total host request and response bodies for the first untimed pair were 13,202 and 7,284 bytes with the provider, 13,462 and 7,388 with static products. This excludes transport headers and any model processing.
+
+Run `pnpm mcp:bench:checks:report` to replay the checked-in data. For a new measurement run the following from a clean platform checkout with an isolated CPU budget. Keep all five runs. The collector checks the rows, counts, paired wins, percentiles, body sizes and duplicates. It cannot authenticate logs or the operator-provided revision. Pinned raw values are measured milliseconds rounded to integer nanoseconds for deterministic arithmetic. Clock precision can be coarser. Percentiles use nearest rank, with the 100th, 190th and 198th sorted observations out of 200.
+
+```sh
+set -e
+trial_dir="$(mktemp -d)"
+revision="$(git rev-parse HEAD)"
+for run in 1 2 3 4 5
+do
+  pnpm mcp:bench:checks > "$trial_dir/$run.log" 2>&1
+done
+node apps/mcp/bench/read-checks.mjs --collect "$revision" \
+  "$trial_dir/1.log" "$trial_dir/2.log" "$trial_dir/3.log" "$trial_dir/4.log" "$trial_dir/5.log" \
+  > "$trial_dir/trials.json"
+node apps/mcp/bench/read-checks.mjs "$trial_dir/trials.json"
+```
