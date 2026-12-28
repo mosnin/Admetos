@@ -16,6 +16,11 @@ import { AskForAccess, GuestNotes } from "./inbox";
 import { IndexDetails } from "./inspection";
 import { AccessLine } from "./access";
 import { FilesWindow } from "./window";
+import { useReview } from "./review";
+import { FileReview } from "../../lib/file-review";
+import { useShell } from "../../shell";
+import { linkPath } from "./attachments";
+import { SymbolIcon } from "./symbol";
 
 interface Props {
   destination: ArchiveDestination;
@@ -55,6 +60,7 @@ function OpenWith({ id }: { id: string }) {
 }
 
 export function Viewer(props: Props) {
+  const { viewer } = useShell();
   const { id, onClose, gallery, onStep, tick } = props;
   const client = useClient();
   const resource = useResource("drive:file:" + id, (c) => c.driveFile(id));
@@ -81,7 +87,7 @@ export function Viewer(props: Props) {
     }
   }, [resource.status, resource.error, id, client]);
   return (
-    <FilesWindow title={resource.data?.item.name ?? "File preview"} onClose={() => !pending && onClose()}>
+    <FilesWindow title={(!resource.error && resource.data?.item.name) || "File preview"} onClose={() => !pending && onClose()}>
       <div
         className="files-viewer"
         onKeyDown={(e) => {
@@ -103,7 +109,7 @@ export function Viewer(props: Props) {
           <button type="button" className="files-glyph" aria-label="Close preview" onClick={onClose} title="Close (Esc)" disabled={pending}>
             ×
           </button>
-          <h2 title={resource.data?.item.name}>{resource.data?.item.name ?? "Preview"}</h2>
+          <h2 title={resource.error ? undefined : resource.data?.item.name}>{(!resource.error && resource.data?.item.name) || "Preview"}</h2>
           {resource.data && !resource.error && !missing && (
             <>
               {!resource.data.external && <PresenceStack subject={{ kind: "file", id, title: resource.data.item.name }} />}
@@ -114,6 +120,18 @@ export function Viewer(props: Props) {
                   </Button>
                 )}
                 {!resource.data.external && !historical && <OpenWith id={id} />}
+                {viewer && !resource.data.external && (
+                  <a
+                    className="files-link"
+                    aria-label="Open in new tab"
+                    title="Open in new tab"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    href={linkPath({ id, workspace: viewer.workspace.id, version: version ?? resource.data.item.versionId })}
+                  >
+                    <SymbolIcon name="external" size={17} />
+                  </a>
+                )}
                 {!resource.data.external && !historical && !resource.data.item.readOnly && (
                   <Button size="sm" onClick={() => props.onShare(resource.data!.item)}>
                     Share
@@ -214,6 +232,7 @@ function Versions({
     sizeBytes: v?.bytes ?? file.item.sizeBytes,
   };
   const current = v?.current !== false;
+  const annotations = useReview(file, v?.id, setVersion, details, toggle, setError);
   const writable = !item.readOnly;
   const action = async (what: string, work: () => Promise<unknown>, done?: string) => {
     setBusy(true);
@@ -289,166 +308,170 @@ function Versions({
           </Button>
         </div>
       )}
-      <div className="files-view-body" data-details={details}>
-        <div className="files-stage">
-          <Preview
-            key={item.versionId ?? item.id}
-            item={item}
-            onEdit={writable && current && item.versionId && !busy ? onEdit : undefined}
-            onExtract={busy ? undefined : setExtract}
-            destination={busy ? undefined : destination}
-          />
-        </div>
-        <aside className="files-side" hidden={!details} aria-label="File details">
-          <div className="files-side-heading">
-            <h3>File details</h3>
-            <button className="files-glyph" aria-label="Hide details" onClick={toggle}>
-              ×
-            </button>
-          </div>
-          <dl>
-            <dt>Type</dt>
-            <dd>{format(item).label}</dd>
-            <dt>Size</dt>
-            <dd>{displayBytes(item.sizeBytes ?? 0)}</dd>
-            <dt>Product</dt>
-            <dd>{appName(item.app)}</dd>
-            <dt>Added by</dt>
-            <dd>
-              <Author d={item} />
-            </dd>
-            <dt>{current ? "Modified" : "Version saved"}</dt>
-            <dd>{stamp(current ? file.item.updatedAt : v!.at)}</dd>
-            {!file.external && current && details && <IndexDetails item={item} />}
-            <dt>Access</dt>
-            <dd>
-              {file.external ? (
-                <span>
-                  {file.external.role} · {file.external.sender} · Until {stamp(file.external.expiresAt)}
-                </span>
-              ) : (
-                <AccessLine id={item.id} />
-              )}
-            </dd>
-          </dl>
-          <section>
-            <div className="files-side-heading">
-              <h3>Versions</h3>
-              {writable && current && (
-                <Button size="sm" disabled={busy} onClick={() => picker.current?.click()}>
-                  New version
-                </Button>
-              )}
-            </div>
-            <input
-              type="file"
-              hidden
-              ref={picker}
-              aria-label="Choose a new version"
-              onChange={(e) => {
-                const f = e.currentTarget.files?.[0];
-                e.currentTarget.value = "";
-                if (f) void save(f, true);
-              }}
+      <FileReview.Provider value={annotations}>
+        <div className="files-view-body" data-details={details}>
+          <div className="files-stage">
+            <Preview
+              key={item.versionId ?? item.id}
+              item={item}
+              personal={!file.external}
+              refresh={onChange}
+              onEdit={writable && current && item.versionId && !busy ? onEdit : undefined}
+              onExtract={busy ? undefined : setExtract}
+              destination={busy ? undefined : destination}
             />
-            <p className="files-version-note">
-              Files keeps the newest 50 versions. Retained versions also use storage until released or deleted with the file.
-            </p>
-            <ul className="files-versions">
-              {file.versions.map((one) => (
-                <li key={one.id}>
-                  <button
-                    disabled={busy}
-                    aria-pressed={one.id === v?.id}
-                    onClick={() => {
-                      setVersion(one.current ? undefined : one.id);
-                      if (window.matchMedia("(max-width: 720px)").matches) toggle();
-                    }}
-                  >
-                    Version {one.version}
-                    {one.current ? " · Current" : ""}
-                    {one.retained ? " · Kept" : ""}
-                    {one.retained?.forApp && <small>For {appName(one.retained.forApp)}</small>}
-                    <small>
-                      {stamp(one.at)} · {displayBytes(one.bytes)}
-                    </small>
-                  </button>
-                  <Menu
-                    label={"Actions for version " + one.version}
-                    items={[
-                      {
-                        label: "Copy link to version",
-                        onSelect: () =>
-                          void action(
-                            "Copying link",
-                            async () => {
-                              const url = new URL(fileLink(item), location.origin);
-                              url.searchParams.set("version", one.id);
-                              await navigator.clipboard.writeText(url.toString());
-                            },
-                            "Link copied. Access is unchanged.",
-                          ),
-                      },
-                      ...(!file.external && !one.retained && writable
-                        ? [
-                            {
-                              label: "Keep this version",
-                              onSelect: () =>
-                                void action("Keeping version", () => client.driveVersionAction(item.id, one.id, "keep"), "Version kept."),
-                            },
-                          ]
-                        : []),
-                      ...(one.retained?.canRelease ? [{ label: "Release version", onSelect: () => setConfirm({ one, op: "release" }) }] : []),
-                      ...(one.removable ? [{ label: "Delete version", danger: true, onSelect: () => setConfirm({ one, op: "delete" }) }] : []),
-                    ]}
-                    trigger={({ open, toggle, ref }) => (
-                      <button
-                        ref={ref}
-                        className="files-glyph"
-                        aria-expanded={open}
-                        disabled={busy}
-                        aria-label={"Actions for version " + one.version}
-                        onClick={toggle}
-                      >
-                        …
-                      </button>
-                    )}
-                  />
-                  {!one.current && writable && (
-                    <Button size="sm" disabled={busy} variant="ghost" onClick={() => setRestoring(one.id)}>
-                      Restore
-                    </Button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </section>
-          {!file.external && (
+          </div>
+          <aside className="files-side" hidden={!details} aria-label="File details">
+            <div className="files-side-heading">
+              <h3>File details</h3>
+              <button className="files-glyph" aria-label="Hide details" onClick={toggle}>
+                ×
+              </button>
+            </div>
+            <dl>
+              <dt>Type</dt>
+              <dd>{format(item).label}</dd>
+              <dt>Size</dt>
+              <dd>{displayBytes(item.sizeBytes ?? 0)}</dd>
+              <dt>Product</dt>
+              <dd>{appName(item.app)}</dd>
+              <dt>Added by</dt>
+              <dd>
+                <Author d={item} />
+              </dd>
+              <dt>{current ? "Modified" : "Version saved"}</dt>
+              <dd>{stamp(current ? file.item.updatedAt : v!.at)}</dd>
+              {!file.external && current && details && <IndexDetails item={item} />}
+              <dt>Access</dt>
+              <dd>
+                {file.external ? (
+                  <span>
+                    {file.external.role} · {file.external.sender} · Until {stamp(file.external.expiresAt)}
+                  </span>
+                ) : (
+                  <AccessLine id={item.id} />
+                )}
+              </dd>
+            </dl>
             <section>
-              <h3>Shared with</h3>
-              {file.shares.length ? (
-                <Shares
-                  id={item.id}
-                  reload={writable ? onChange : undefined}
-                  shares={file.shares}
-                  onRemove={writable && !busy ? (s) => void action("Removing access", () => client.driveUnshare(s.id)) : undefined}
-                />
-              ) : (
-                <p>Access follows the containing folder and space.</p>
-              )}
+              <div className="files-side-heading">
+                <h3>Versions</h3>
+                {writable && current && (
+                  <Button size="sm" disabled={busy} onClick={() => picker.current?.click()}>
+                    New version
+                  </Button>
+                )}
+              </div>
+              <input
+                type="file"
+                hidden
+                ref={picker}
+                aria-label="Choose a new version"
+                onChange={(e) => {
+                  const f = e.currentTarget.files?.[0];
+                  e.currentTarget.value = "";
+                  if (f) void save(f, true);
+                }}
+              />
+              <p className="files-version-note">
+                Files keeps the newest 50 versions. Retained versions also use storage until released or deleted with the file.
+              </p>
+              <ul className="files-versions">
+                {file.versions.map((one) => (
+                  <li key={one.id}>
+                    <button
+                      disabled={busy}
+                      aria-pressed={one.id === v?.id}
+                      onClick={() => {
+                        setVersion(one.current ? undefined : one.id);
+                        if (window.matchMedia("(max-width: 720px)").matches) toggle();
+                      }}
+                    >
+                      Version {one.version}
+                      {one.current ? " · Current" : ""}
+                      {one.retained ? " · Kept" : ""}
+                      {one.retained?.forApp && <small>For {appName(one.retained.forApp)}</small>}
+                      <small>
+                        {stamp(one.at)} · {displayBytes(one.bytes)}
+                      </small>
+                    </button>
+                    <Menu
+                      label={"Actions for version " + one.version}
+                      items={[
+                        {
+                          label: "Copy link to version",
+                          onSelect: () =>
+                            void action(
+                              "Copying link",
+                              async () => {
+                                const url = new URL(fileLink(item), location.origin);
+                                url.searchParams.set("version", one.id);
+                                await navigator.clipboard.writeText(url.toString());
+                              },
+                              "Link copied. Access is unchanged.",
+                            ),
+                        },
+                        ...(!file.external && !one.retained && writable
+                          ? [
+                              {
+                                label: "Keep this version",
+                                onSelect: () =>
+                                  void action("Keeping version", () => client.driveVersionAction(item.id, one.id, "keep"), "Version kept."),
+                              },
+                            ]
+                          : []),
+                        ...(one.retained?.canRelease ? [{ label: "Release version", onSelect: () => setConfirm({ one, op: "release" }) }] : []),
+                        ...(one.removable ? [{ label: "Delete version", danger: true, onSelect: () => setConfirm({ one, op: "delete" }) }] : []),
+                      ]}
+                      trigger={({ open, toggle, ref }) => (
+                        <button
+                          ref={ref}
+                          className="files-glyph"
+                          aria-expanded={open}
+                          disabled={busy}
+                          aria-label={"Actions for version " + one.version}
+                          onClick={toggle}
+                        >
+                          …
+                        </button>
+                      )}
+                    />
+                    {!one.current && writable && (
+                      <Button size="sm" disabled={busy} variant="ghost" onClick={() => setRestoring(one.id)}>
+                        Restore
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
             </section>
-          )}
-          {details && file.external && item.versionId && (
-            <GuestNotes id={file.external.invitation} file={item.id} version={item.versionId} writable={file.external.role !== "viewer"} />
-          )}
-          {!file.external && details && (
-            <>
-              <History target={item.id} />
-              <Discussion subject={fileSubject({ ...file, versions: file.versions.map((one) => ({ ...one, current: one.id === v?.id })) })} />
-            </>
-          )}
-        </aside>
-      </div>
+            {!file.external && (
+              <section>
+                <h3>Shared with</h3>
+                {file.shares.length ? (
+                  <Shares
+                    id={item.id}
+                    reload={writable ? onChange : undefined}
+                    shares={file.shares}
+                    onRemove={writable && !busy ? (s) => void action("Removing access", () => client.driveUnshare(s.id)) : undefined}
+                  />
+                ) : (
+                  <p>Access follows the containing folder and space.</p>
+                )}
+              </section>
+            )}
+            {details && file.external && item.versionId && (
+              <GuestNotes id={file.external.invitation} file={item.id} version={item.versionId} writable={file.external.role !== "viewer"} />
+            )}
+            {!file.external && details && (
+              <>
+                <History target={item.id} />
+                <Discussion subject={fileSubject({ ...file, versions: file.versions.map((one) => ({ ...one, current: one.id === v?.id })) })} />
+              </>
+            )}
+          </aside>
+        </div>
+      </FileReview.Provider>
       <Modal
         open={!!extract}
         title="Save a copy"

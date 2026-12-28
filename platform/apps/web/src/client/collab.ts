@@ -18,6 +18,7 @@ export interface Subject {
   title: string;
   /** Where a new thread attaches: on a file, the version on screen (`fileAnchor`), so it stays with that version. */
   anchor?: string;
+  threadId?: string;
 }
 
 export interface Who {
@@ -217,6 +218,7 @@ export function toNotices(raw: RawNotification[], rooms: Map<string, RawRoom>): 
     const custom = n.kind.startsWith("$");
     const kind: Notice["kind"] = custom ? (n.kind === "$approval.requested" ? "approval" : "other") : n.activity.some((a) => a.reason === "mention") ? "mention" : "reply";
     const subject = custom && n.data?.kind ? subjectOf(n.data) : subjectOf(n.roomId ? rooms.get(n.roomId)?.metadata : undefined);
+    if(!custom&&subject?.kind==="file"&&n.threadId)subject.threadId=n.threadId;
     const settled = custom ? n.data?.state : undefined;
     return { id: n.id, kind, at: iso(n.updatedAt), unread: n.readAt === undefined, by: last && last.by !== "system" ? { id: last.by, name: null } : null, subject, ...(settled ? { settled } : {}) };
   });

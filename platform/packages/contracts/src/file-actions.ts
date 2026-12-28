@@ -1,5 +1,6 @@
 import { InboxActions, type InboxReplies } from "./files-inbox.js";
 import { DraftActions, type DraftReplies } from "./files-drafts.js";
+import { ReaderActions, type ReaderReplies } from "./files-reader.js";
 import { z } from "zod";
 import type { DriveCaller, DriveRole, GrantedFile } from "./drive.js";
 
@@ -49,6 +50,7 @@ export interface ItemMetadata {
 export const FilesCommand = z.discriminatedUnion("op", [
   ...InboxActions,
   ...DraftActions,
+  ...ReaderActions,
   z.strictObject({
     op:z.literal("agentAccess"),
     id:z.string().regex(/^fil_[a-zA-Z0-9]{16,40}$/),
@@ -114,7 +116,7 @@ export interface FileCollision {
   matches: number;
 }
 export type HeldSubmission = { id: string; name: string; bytes: number; state: "blocked" | "waiting"; attempts: number; at: string };
-export interface FilesReplies extends InboxReplies, DraftReplies {
+export interface FilesReplies extends InboxReplies, DraftReplies, ReaderReplies {
   agentAccess: { role:DriveRole|"none"; versionId:string; canShare:boolean; canPin:boolean; canCopy:boolean };
   profile: FilesProfile;
   dismiss: null;

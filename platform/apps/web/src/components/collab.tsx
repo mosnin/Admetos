@@ -81,7 +81,7 @@ function Bellwether() {
     if (!s) return;
     if (s.kind === "approval") navigate(`/governance?approval=${encodeURIComponent(s.id)}`);
     else if (s.kind === "work") navigate(`/work?work=${encodeURIComponent(s.id)}`);
-    else if (s.kind === "file") navigate(`/files?item=${encodeURIComponent(`urn:admetos:drive:file:${s.id}`)}`);
+    else if (s.kind === "file") navigate("/files?"+new URLSearchParams({item:"urn:admetos:drive:file:"+s.id,details:"1",...(s.threadId?{thread:s.threadId}:{})}));
     else navigate(`?agent=${encodeURIComponent(s.id)}`);
   };
   return (

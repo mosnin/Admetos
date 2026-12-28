@@ -1,0 +1,46 @@
+.files-player .files-reader-tools {max-height:30dvh;overflow:auto}
+.files-player .files-reader-tools time {font-variant-numeric:tabular-nums}
+.files-playback {flex:1;min-width:0;min-height:0;display:flex}
+.files-player .files-audio h3 {text-align:center;font-size:18px;overflow-wrap:anywhere}
+.files-audio-caption {text-align:center;padding:10px;background:#18181b;color:#fff;white-space:pre-wrap;font-size:16px;line-height:1.4;min-height:50px;max-height:25%;overflow:auto;overflow-wrap:anywhere}
+.files-scenes,.files-moments {padding:12px;display:flex;gap:8px;align-items:center;overflow:auto;overscroll-behavior:contain;flex:none;font-size:12px;background:var(--file-paper);border-top:var(--file-hair)}
+.files-moments button {padding:6px 10px;flex:none;display:block;text-overflow:ellipsis;max-width:260px;overflow:hidden;white-space:nowrap;border-radius:12px;background:var(--section)}
+.files-moments button:hover,.files-moments button[aria-pressed=true]{background:var(--file-tint)}
+.files-moments time {color:var(--file-brand)}
+.files-scenes button {position:relative;flex:1;min-width:100px;max-width:185px;background:#161616;border-radius:6px;overflow:hidden}
+.files-scenes button:focus-visible,.files-scenes button:hover {outline:2px solid var(--file-brand);outline-offset:2px}
+.files-scenes canvas {width:100%;aspect-ratio:16/9}
+.files-scenes time {position:absolute;right:4px;bottom:4px;color:white;background:#000a;font-size:11px;border-radius:5px;padding:2px 6px}
+.files-transcript {display:flex;flex-direction:column;flex:none;width:clamp(290px,25vw,370px);background:var(--file-paper);border-left:var(--file-hair);font-size:13px;min-height:0;overflow:auto;overscroll-behavior:contain}
+.files-transcript header,.files-transcript-head,.files-transcript footer {padding:10px 15px;flex:none}
+.files-transcript header {display:flex;align-items:center;justify-content:space-between;padding-bottom:0}
+.files-transcript h3 {font-size:15px;font-weight:550}
+.files-transcript header button {display:grid;place-items:center;width:34px;height:34px;border-radius:50%}
+.files-transcript header button:hover {background:var(--section)}
+.files-transcript-head {display:grid;gap:8px;border-bottom:var(--file-hair)}
+.files-transcript-head b {overflow-wrap:anywhere;}
+.files-transcript-head select {min-width:0;width:100%;max-width:100%;background:var(--file-paper);border:var(--file-hair);padding:7px;border-radius:10px}
+.files-player-actions {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px;font-size:12px;}
+.files-transcript footer {border-top:var(--file-hair);}
+.files-no-track,.files-transcript-list {padding:10px;color:var(--file-muted)}
+.files-transcript-list {flex:1;min-height:100px;overflow:auto;overscroll-behavior:contain}
+.files-transcript-list button {width:100%;display:flex;align-items:flex-start;text-align:left;padding:12px 8px;gap:14px;border-radius:10px;line-height:1.55;}
+.files-transcript-list time {color:var(--file-brand);font-variant-numeric:tabular-nums;font-size:12px;flex:none}
+.files-transcript-list span {white-space:pre-wrap;overflow-wrap:anywhere}
+.files-transcript-list button:hover {background:var(--section)}
+.files-transcript-list button[aria-current=true] {background:var(--file-tint);color:hsl(var(--foreground))}
+.files-track-edit {display:grid;gap:12px;padding:16px}
+.files-track-edit p {color:var(--file-muted);font-size:12px;line-height:1.5;}
+.files-track-edit [role=alert] {color:hsl(var(--destructive))}
+.files-track-edit label {display:grid;gap:6px;min-width:0}
+.files-track-edit textarea {background:var(--section);font:12px/1.6 var(--font-mono,monospace);border:var(--file-hair);border-radius:10px;width:100%;padding:10px;resize:vertical;min-height:132px}
+.files-track-edit input {min-width:0;max-width:100%}
+.files-track-edit ::file-selector-button {padding:6px 10px;border-radius:12px;border:var(--file-hair);margin-right:8px;cursor:pointer}
+@media(max-width:760px){
+ .files-playback {flex-direction:column}
+ .files-player .files-reader-tools {gap:5px;padding:6px}
+ .files-transcript {width:100%;height:56%;border-top:var(--file-hair);border-left:none;}
+ .files-transcript-head {padding-block:2px;gap:3px}
+ .files-player .files-audio {gap:8px;padding:14px 10px}
+ .files-player .files-audio h3 {font-size:14px}
+}

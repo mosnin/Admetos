@@ -231,6 +231,7 @@ export interface DriveItem {
   restrictedParent?:true;
   labels?:{id:string;name:string;value:string}[];
   snippet?: string;
+  moment?:{timeMs:number;language:string};
   color?: FolderColor;
   mediaType?: string;
   versionId?: string;

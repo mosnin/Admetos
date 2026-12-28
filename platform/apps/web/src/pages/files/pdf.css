@@ -1,0 +1,49 @@
+.pdf-layout {display:flex; min-width:0; min-height:0; flex:1;position:relative}
+.pdf-surface {margin:auto; position:relative; flex:none; background:white;}
+.pdf-surface[data-loaded=false] {opacity:0}
+.pdf-surface > canvas {display:block; width:100%;height:100%}
+.pdf-layer,.pdf-letters {position:absolute; inset:0;}
+.pdf-letters {
+ --min-font-size:1;
+ --text-scale-factor:calc(var(--total-scale-factor)*var(--min-font-size));
+ text-align:initial;
+ overflow:clip;
+ line-height:1;
+ letter-spacing:normal;
+ word-spacing:normal;
+ text-size-adjust:none;
+ transform-origin:0 0;
+ color-scheme:only light;
+}
+.pdf-letters :is(span,br) {color:transparent;position:absolute;white-space:pre;cursor:text;transform-origin:0 0;user-select:text}
+.pdf-letters :not(.markedContent) {
+ font-size:calc(var(--text-scale-factor)*var(--font-height,0px));
+ transform:rotate(var(--rotate,0deg)) scaleX(var(--scale-x,1)) scale(calc(1 / var(--min-font-size)))
+}
+.pdf-letters ::selection {background:rgb(115 176 255 / .45)}
+.pdf-match {background:#ffdb4080}
+.pdf-page {display:flex; gap:6px; align-items:center; font-variant-numeric:tabular-nums;white-space:nowrap}
+.pdf-page input {color:hsl(var(--foreground));border:var(--file-hair);background:var(--section);border-radius:8px; text-align:center; padding:5px; width:52px}
+.pdf-unlock {max-width:360px; margin:clamp(16px,10%,100px) auto; background:var(--file-paper); padding:26px; border-radius:18px; display:grid; gap:14px}
+.pdf-unlock p {color:var(--file-muted)}
+.pdf-rail {flex:none;width:250px;background:var(--file-paper);border-right:var(--file-hair);overflow:auto;overscroll-behavior:contain;}
+.pdf-rail[data-mode=pages] {width:174px}
+.pdf-rail > header {position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;align-items:center;padding:6px 8px 6px 16px;background:var(--file-paper)}
+.pdf-rail > header button {display:grid;place-items:center;border-radius:50%;height:36px;width:36px}
+.pdf-rail button:hover {background:var(--section)}
+.pdf-outline,.pdf-find,.pdf-thumbs {display:flex;flex-direction:column;gap:6px; padding:4px 10px 16px;font-size:13px}
+.pdf-rail p {margin:8px;color:var(--file-muted);font-size:12px}
+.pdf-rail :is(.pdf-outline,.pdf-find) > button {padding:10px;text-align:left;overflow-wrap:anywhere;border-radius:10px;}
+.pdf-find b {display:block;margin-bottom:5px;}
+.pdf-find span {color:var(--file-muted);line-height:1.5;}
+.pdf-thumbs {align-items:center}
+.pdf-thumb {display:flex;flex-direction:column;align-items:center;width:100%; padding:10px 0 4px;gap:6px;border-radius:10px; font-size:12px;}
+.pdf-thumb canvas {width:auto;max-width:108px;max-height:144px;box-shadow:0 1px 6px #0001;border:var(--file-hair);background:white}
+.pdf-thumb[aria-current=page] canvas {outline:2px solid var(--file-brand)}
+.pdf-thumb[aria-current=page],.pdf-find button[aria-pressed=true] {color:var(--file-brand);background:var(--file-tint)}
+@media(max-width:680px){
+ .pdf-rail {position:absolute;inset:0 auto 0 0;max-width:95%;z-index:5;box-shadow:6px 0 23px #0002}
+ .pdf-reader .pdf-tools {gap:2px 6px;padding:5px 6px;max-height:30dvh;overflow:auto;}
+ .pdf-tools button {padding-inline:7px}
+ .pdf-tools > button svg {display:none;}
+}

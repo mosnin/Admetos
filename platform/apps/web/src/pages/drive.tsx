@@ -303,6 +303,14 @@ function Files() {
   const preview = (d?: DriveItem, details = false, replace = false) => {
     const p = new URLSearchParams(effective);
     p.delete("version");
+    p.delete("thread");
+    p.delete("time");
+    p.delete("language");
+    if(d?.moment&&d.versionId){
+      p.set("time",String(d.moment.timeMs));
+      p.set("language",d.moment.language);
+      p.set("version",d.versionId);
+    }
     if (d) p.set("item", d.urn);
     else p.delete("item");
     if (details) p.set("details", "1");

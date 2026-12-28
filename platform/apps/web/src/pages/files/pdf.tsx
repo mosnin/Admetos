@@ -1,42 +1,316 @@
 import { useEffect, useRef, useState } from "react";
-import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from "pdfjs-dist";
+import { getDocument, GlobalWorkerOptions, TextLayer, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist";
 import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { Button, Input } from "../../components/ui";
+import type { DriveItem } from "../../client/types";
+import { useFileReview } from "../../lib/file-review";
+import { RegionAction, RegionOverlay } from "./review";
+import { SymbolIcon } from "./symbol";
 import { Zoom } from "./zoom";
-import { Button } from "../../components/ui";
+import { usePosition } from "./position";
+import "./pdf.css";
 
 GlobalWorkerOptions.workerSrc = worker;
+type Doc = PDFDocumentProxy;
+type Mode = "pages" | "outline" | "find";
+const words = async (p: PDFPageProxy) => {
+  const data = await p.getTextContent();
+  return data.items.map((i) => ("str" in i ? i.str + (i.hasEOL ? "\n" : "") : "")).join("");
+};
 
-/** Render one page at a time. Never embed the document or enable PDF actions. */
-export default function Pdf({ bytes }: { bytes: ArrayBuffer }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const frame = useRef<HTMLDivElement>(null);
-  const [doc, setDoc] = useState<PDFDocumentProxy>();
-  const [page, setPage] = useState(1);
-  const [zoom, setZoom] = useState(1);
-  const [width, setWidth] = useState(0);
-  const [plain, setPlain] = useState(false);
-  const [text, setText] = useState("");
-  const [error, setError] = useState("");
+/** Rasterize visible thumbnails only. The rail has a bounded number of
+ * canvases, even for a PDF with thousands of pages. */
+function Thumb({ doc, n }: { doc: Doc; n: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current!;
+    let live = true,
+      cancel: (() => void) | undefined;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry?.isIntersecting) return;
+        observer.disconnect();
+        void doc
+          .getPage(n)
+          .then(async (page) => {
+            if (!live) return;
+            const raw = page.getViewport({ scale: 1 });
+            const viewport = page.getViewport({ scale: Math.min(232 / raw.width, 290 / raw.height) });
+            canvas.width = Math.ceil(viewport.width);
+            canvas.height = Math.ceil(viewport.height);
+            const task = page.render({ canvas, viewport });
+            cancel = () => task.cancel();
+            await task.promise;
+          })
+          .catch(() => {});
+      },
+      { rootMargin: "120px" },
+    );
+    observer.observe(canvas);
+    return () => {
+      live = false;
+      observer.disconnect();
+      cancel?.();
+    };
+  }, [doc, n]);
+  return <canvas aria-hidden="true" ref={ref} width={116} height={150} />;
+}
+function Pages({ doc, page, go }: { doc: Doc; page: number; go: (n: number) => void }) {
+  const group = 20;
+  const [start, index] = useState(Math.floor((page - 1) / group) * group);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    index(Math.floor((page - 1) / group) * group);
+  }, [page]);
+  useEffect(() => {
+    ref.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+  }, [page, start]);
+  return (
+    <div className="pdf-thumbs" ref={ref}>
+      {start > 0 && (
+        <Button size="sm" onClick={() => index(start - group)}>
+          Earlier pages
+        </Button>
+      )}
+      {Array.from({ length: Math.min(doc.numPages - start, group) }, (_, i) => i + 1 + start).map((n) => (
+        <button
+          className="pdf-thumb"
+          key={n}
+          aria-label={"Go to page " + n}
+          aria-current={page === n ? "page" : undefined}
+          onClick={() => go(n)}
+        >
+          <Thumb doc={doc} n={n} />
+          <span>{n}</span>
+        </button>
+      ))}
+      {start + group < doc.numPages && (
+        <Button size="sm" onClick={() => index(start + group)}>
+          More pages
+        </Button>
+      )}
+    </div>
+  );
+}
+type OutlineNode = { title: string; dest: string | unknown[] | null; items?: OutlineNode[] };
+function Outline({ doc, go }: { doc: Doc; go: (n: number) => void }) {
+  const [links, set] = useState<{ title: string; level: number; dest: OutlineNode["dest"] }[]>();
+  const [error, fail] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    const items: NonNullable<typeof links> = [];
+    function walk(nodes: OutlineNode[], level: number) {
+      if (level > 12) return;
+      for (const node of nodes) {
+        if (items.length >= 800) return;
+        if (node.dest) items.push({ title: node.title.slice(0, 250), dest: node.dest, level });
+        if (node.items?.length) walk(node.items, level + 1);
+      }
+    }
+    void doc
+      .getOutline()
+      .then((list) => {
+        if (alive) {
+          walk(list ?? [], 0);
+          set(items);
+        }
+      })
+      .catch(() => {
+        if (alive) set([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [doc]);
+  async function open(dest: OutlineNode["dest"]) {
+    fail(false);
+    try {
+      const address = typeof dest === "string" ? await doc.getDestination(dest) : dest;
+      if (!address?.length) throw new Error();
+      const ref = address[0];
+      const n = (typeof ref === "number" ? ref : await doc.getPageIndex(ref as Parameters<Doc["getPageIndex"]>[0])) + 1;
+      if (!Number.isInteger(n) || n < 1 || n > doc.numPages) throw new Error();
+      go(n);
+    } catch {
+      fail(true);
+    }
+  }
+  return (
+    <div className="pdf-outline">
+      {error && <p role="alert">Bookmark unavailable.</p>}
+      {links?.map((l, i) => (
+        <button key={i} style={{ paddingLeft: 10 + Math.min(6, l.level) * 12 }} onClick={() => void open(l.dest)}>
+          {l.title || "Untitled section"}
+        </button>
+      ))}
+      {!links ? <p>Reading bookmarks…</p> : !links.length ? <p>No internal bookmarks in this PDF.</p> : null}
+    </div>
+  );
+}
+type Hit = { n: number; short: string; count: number };
+function FindPages({ doc, go, query, edit }: { doc: Doc; go: (n: number) => void; query: string; edit: (s: string) => void }) {
+  const [hits, show] = useState<Hit[]>([]),
+    [scanned, progress] = useState(0),
+    [failed, skip] = useState(0);
+  const [selected, pick] = useState(-1);
+  const term = query.trim().toLocaleLowerCase();
+  useEffect(() => {
+    let alive = true;
+    show([]);
+    progress(0);
+    skip(0);
+    pick(-1);
+    if (!term) return;
+    const timer = setTimeout(async () => {
+      for (let n = 1; n <= doc.numPages && alive; n++) {
+        try {
+          const page = await doc.getPage(n);
+          if (!alive) return;
+          const body = (await words(page)).replace(/\s+/g, " ");
+          if (!alive) return;
+          const lowered = body.toLocaleLowerCase();
+          const pos = lowered.indexOf(term);
+          if (pos >= 0) {
+            let count = 1,
+              i = pos;
+            while ((i = lowered.indexOf(term, i + term.length)) >= 0) count++;
+            const short = (pos > 32 ? "…" : "") + body.slice(Math.max(0, pos - 32), pos + term.length + 65);
+            show((rows) => [...rows, { n, short, count }]);
+          }
+        } catch {
+          if (alive) skip((v) => v + 1);
+        }
+        if (alive) progress(n);
+      }
+    }, 280);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [doc, term]);
+  const select = (i: number) => {
+    if (hits[i]) {
+      pick(i);
+      go(hits[i]!.n);
+    }
+  };
+  const [limit, more] = useState(50);
+  return (
+    <div className="pdf-find">
+      <Input
+        aria-label="Find in PDF"
+        maxLength={100}
+        autoFocus
+        type="search"
+        placeholder="Find in PDF"
+        value={query}
+        onChange={(e) => edit(e.target.value)}
+        onKeyDown={(e) => {
+          if (hits.length && e.key === "Enter") {
+            e.preventDefault();
+            select((selected + (e.shiftKey ? -1 : 1) + hits.length) % hits.length);
+          }
+        }}
+      />
+      {term && (
+        <p role="status">
+          {scanned < doc.numPages
+            ? "Reading " + (scanned + 1) + " of " + doc.numPages
+            : hits.length
+              ? hits.length + " matching " + (hits.length === 1 ? "page" : "pages")
+              : "No matches"}{" "}
+          {failed > 0 ? " · " + failed + " skipped" : ""}
+        </p>
+      )}
+      {hits.slice(0, limit).map(({ n, short, count }, i) => (
+        <button key={n} aria-label={"Match on page " + n} aria-pressed={selected === i} onClick={() => select(i)}>
+          <b>
+            Page {n} · {count} {count === 1 ? "match" : "matches"}
+          </b>
+          <span>{short}</span>
+        </button>
+      ))}
+      {hits.length > limit && (
+        <Button size="sm" onClick={() => more(limit + 50)}>
+          More results
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** PDF.js runs locally with no forms, embedded JS or navigation actions.
+ * Only a document's own internal destinations become navigation controls. */
+export default function Pdf({ bytes, item }: { bytes: ArrayBuffer; item?: DriveItem }) {
+  const frame = useRef<HTMLDivElement>(null),
+    canvas = useRef<HTMLCanvasElement>(null),
+    layer = useRef<HTMLDivElement>(null),
+    paper = useRef<HTMLDivElement>(null);
+  const [doc, setDoc] = useState<Doc>(),
+    [page, setPage] = useState(1),
+    [mode, panel] = useState<Mode>();
+  const [zoom, setZoom] = useState(1),
+    [width, size] = useState(0);
+  const [plain, showText] = useState(false),
+    [text, write] = useState("");
+  const [error, fail] = useState(""),
+    [jump, edit] = useState(""),
+    [query, search] = useState("");
+  const [marking, mark] = useState(false),
+    [ready, painted] = useState(0);
+  const [locked, lock] = useState<{ unlock: (password: string) => void; again: boolean }>();
+  const review = useFileReview();
+  const position = usePosition(item, "page");
+  const manual = useRef(false);
+  const [selection, pick] = useState<{ x: number; y: number; width: number; height: number; rotation: 0 }>();
+  const go = (n: number) => {
+    if (!doc || !Number.isInteger(n) || n < 1 || n > doc.numPages) {
+      edit("");
+      return;
+    }
+    manual.current = true;
+    edit("");
+    setPage(n);
+    position.write(n);
+    pick(undefined);
+    mark(false);
+    if (window.matchMedia("(max-width:680px)").matches) panel(undefined);
+  };
+  useEffect(() => {
+    if (doc && !manual.current && position.saved && position.saved <= doc.numPages) setPage(position.saved);
+  }, [doc, position.saved]);
+  useEffect(() => {
+    const target = review?.target;
+    if (!doc || !target?.page) return;
+    if (target.page <= doc.numPages) {
+      manual.current = true;
+      setPage(target.page);
+      showText(false);
+      panel(undefined);
+    }
+  }, [review?.target, doc]);
   useEffect(() => {
     let alive = true;
     const task = getDocument({
       data: bytes.slice(0),
       useWorkerFetch: false,
       useWasm: false,
-      maxImageSize: 16_000_000,
+      maxImageSize: 16000000,
       isOffscreenCanvasSupported: false,
       useSystemFonts: true,
     });
-    task.onPassword = () => {
-      if (alive) setError("Download this password-protected PDF to unlock it.");
-      void task.destroy();
+    task.onPassword = (unlock: (value: string) => void, reason: number) => {
+      if (alive) lock({ unlock, again: reason === 2 });
     };
     task.promise.then(
       (pdf) => {
-        if (alive) setDoc(pdf);
+        if (alive) {
+          lock(undefined);
+          setDoc(pdf);
+        }
       },
       () => {
-        if (alive) setError((message) => message || "This PDF could not be opened. Download the original to read it.");
+        if (alive) fail("This PDF could not be opened. Download the original to read it.");
       },
     );
     return () => {
@@ -46,82 +320,244 @@ export default function Pdf({ bytes }: { bytes: ArrayBuffer }) {
   }, [bytes]);
   useEffect(() => {
     if (!frame.current) return;
-    const observer = new ResizeObserver(([entry]) => setWidth(entry!.contentRect.width));
+    const observer = new ResizeObserver(([entry]) => size(entry!.contentRect.width));
     observer.observe(frame.current);
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
+    const dialog = frame.current?.closest("dialog");
+    if (!dialog || !doc) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || !(e.target instanceof Element) || e.target.closest("dialog") !== dialog || e.target.closest(".files-side"))
+        return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        panel("find");
+        requestAnimationFrame(() => dialog.querySelector<HTMLInputElement>(".pdf-find input")?.select());
+        return;
+      }
+      if (e.metaKey || e.altKey || e.ctrlKey || e.shiftKey || e.target.closest("input,textarea,select,.pdf-rail")) return;
+      const keys: Record<string, number> = { PageUp: page - 1, PageDown: page + 1, Home: 1, End: doc.numPages };
+      const n = keys[e.key];
+      if (n !== undefined) {
+        e.preventDefault();
+        go(n);
+      }
+    };
+    dialog.addEventListener("keydown", key);
+    return () => dialog.removeEventListener("keydown", key);
+  }, [page, doc]);
+  useEffect(() => {
     if (!doc || !width) return;
-    let active = true;
-    let cancel: (() => void) | undefined;
+    let live = true,
+      cancel: (() => void) | undefined,
+      selectable: TextLayer | undefined;
+    painted(0);
+    pick(undefined);
+    fail("");
+    write("");
     void doc
       .getPage(page)
       .then(async (p) => {
-        if (!active) return;
-        if (frame.current) frame.current.scrollTop = 0;
+        if (!live) return;
+        const el = canvas.current,
+          overlay = layer.current,
+          surface = paper.current;
         if (plain) {
-          const content = await p.getTextContent();
-          if (active)
-            setText(content.items.map((i) => ("str" in i ? i.str + (i.hasEOL ? "\n" : "") : "")).join("") || "This page has no text layer.");
+          const t = await words(p);
+          if (live) write(t || "This page has no text layer.");
           return;
         }
-        const el = canvas.current;
-        if (!el) return;
-        const original = p.getViewport({ scale: 1 });
-        const cssScale = (Math.min(880, width) / original.width) * zoom;
+        if (!el || !surface || !overlay) return;
+        const raw = p.getViewport({ scale: 1 });
+        const cssScale = Math.min(3200 / raw.width, 8192 / raw.height, (Math.min(880, width) / raw.width) * zoom);
         const scale = Math.min(
           cssScale * Math.min(2, window.devicePixelRatio),
-          Math.sqrt(12_000_000 / (original.width * original.height)),
-          8192 / Math.max(original.width, original.height),
+          Math.sqrt(12000000 / (raw.width * raw.height)),
+          8192 / Math.max(raw.width, raw.height),
         );
         if (!(scale > 0) || !Number.isFinite(scale)) throw new Error("Invalid page");
         const viewport = p.getViewport({ scale });
         el.width = Math.ceil(viewport.width);
         el.height = Math.ceil(viewport.height);
-        el.style.width = Math.min(3200, original.width * cssScale) + "px";
-        const work = p.render({ canvas: el, viewport });
-        cancel = () => work.cancel();
-        await work.promise;
+        surface.style.width = raw.width * cssScale + "px";
+        surface.style.height = raw.height * cssScale + "px";
+        const render = p.render({ canvas: el, viewport });
+        cancel = () => render.cancel();
+        await render.promise;
+        if (!live) return;
+        painted(page);
+        if (frame.current) frame.current.scrollTop = 0;
+        if (review?.target?.region)
+          requestAnimationFrame(() => surface.querySelector(".files-marks span")?.scrollIntoView({ block: "center", inline: "center" }));
+        try {
+          const content = await p.getTextContent();
+          if (!live || content.items.length > 30000) return;
+          const clip = document.createElement("div");
+          clip.style.setProperty("--total-scale-factor", String(cssScale * raw.userUnit));
+          clip.style.setProperty("--scale-round-x", "1px");
+          clip.style.setProperty("--scale-round-y", "1px");
+          clip.className = "pdf-letters";
+          overlay.replaceChildren(clip);
+          selectable = new TextLayer({ textContentSource: content, container: clip, viewport: p.getViewport({ scale: cssScale }) });
+          await selectable.render();
+          if (live) painted(-page);
+        } catch {
+          /* The canvas remains readable without selectable text. */
+        }
       })
       .catch(() => {
-        if (active) setError("This page could not be rendered. Download the PDF to continue.");
+        if (live) fail("This page could not be rendered. Download the PDF to continue.");
       });
+    const saved = layer.current;
     return () => {
-      active = false;
+      live = false;
       cancel?.();
+      selectable?.cancel();
+      saved?.replaceChildren();
     };
   }, [doc, page, width, zoom, plain]);
+  useEffect(() => {
+    if (!layer.current || ready !== -page) return;
+    const needle = mode === "find" ? query.trim().toLocaleLowerCase() : "";
+    for (const el of layer.current.querySelectorAll("span"))
+      el.classList.toggle("pdf-match", !!needle && !!el.textContent?.toLowerCase().includes(needle));
+  }, [mode, ready, query, page]);
+  const passage = () => {
+    if (!review?.canComment || marking || !paper.current) return;
+    const selection = window.getSelection();
+    if (!selection?.rangeCount || selection.isCollapsed) return pick(undefined);
+    const range = selection.getRangeAt(0);
+    if (!layer.current?.contains(range.commonAncestorContainer)) return;
+    const box = paper.current.getBoundingClientRect(),
+      rect = range.getBoundingClientRect();
+    const x = Math.max(0, Math.round((10000 * (rect.left - box.left)) / box.width)),
+      y = Math.max(0, Math.round((10000 * (rect.top - box.top)) / box.height));
+    const w = Math.min(10000 - x, Math.round((10000 * rect.width) / box.width)),
+      h = Math.min(10000 - y, Math.round((10000 * rect.height) / box.height));
+    if (w > 0 && h > 0) pick({ x, y, width: w, height: h, rotation: 0 });
+  };
   return (
-    <div className="files-reader">
+    <div className="files-reader pdf-reader">
       {doc && (
-        <div className="files-reader-tools">
-          <Button size="sm" onClick={() => setPage(page - 1)} disabled={page <= 1} aria-label="Previous page">
-            ‹
-          </Button>
-          <span className="tabular">
-            Page {page} of {doc.numPages}
-          </span>
-          <Button size="sm" onClick={() => setPage(page + 1)} disabled={page >= doc.numPages} aria-label="Next page">
-            ›
-          </Button>
-          <Button size="sm" onClick={() => setPlain(!plain)}>
+        <div className="files-reader-tools pdf-tools">
+          {(["pages", "outline", "find"] as Mode[]).map((k) => (
+            <Button
+              key={k}
+              size="sm"
+              variant={mode === k ? "primary" : "ghost"}
+              aria-pressed={mode === k}
+              onClick={() => panel(mode === k ? undefined : k)}
+            >
+              <SymbolIcon size={15} name={k === "pages" ? "nav" : k === "outline" ? "list" : "search"} />
+              {k === "pages" ? "Pages" : k === "outline" ? "Bookmarks" : "Find"}
+            </Button>
+          ))}
+          <div className="pdf-page">
+            <Button size="sm" variant="ghost" onClick={() => go(page - 1)} disabled={page <= 1} aria-label="Previous page">
+              ‹
+            </Button>
+            <span className="sr-only" aria-live="polite">
+              Page {page} of {doc.numPages}
+            </span>
+            <input
+              aria-label="Page number"
+              inputMode="numeric"
+              maxLength={6}
+              value={jump || String(page)}
+              onFocus={(e) => e.target.select()}
+              onChange={(e) => edit(e.target.value.replace(/\D/g, ""))}
+              onBlur={() => jump && go(Number(jump))}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  go(Number(e.currentTarget.value));
+                  frame.current?.focus();
+                }
+              }}
+            />
+            <span>/ {doc.numPages}</span>
+            <Button size="sm" variant="ghost" onClick={() => go(page + 1)} disabled={page >= doc.numPages} aria-label="Next page">
+              ›
+            </Button>
+          </div>
+          <Button size="sm" onClick={() => showText(!plain)}>
             {plain ? "Page" : "Text"}
           </Button>
           {!plain && <Zoom value={zoom} onChange={setZoom} />}
+          {!plain && <RegionAction active={marking} set={mark} />}
+          {review?.canComment && (
+            <Button
+              size="sm"
+              onClick={() => {
+                review.comment({ page, region: selection });
+                pick(undefined);
+              }}
+            >
+              {selection ? "Comment on selection" : "Comment on page"}
+            </Button>
+          )}
         </div>
       )}
-      <div ref={frame} className="files-reader-body files-pdf">
-        {error ? (
-          <p className="files-message" role="alert">
-            {error}
-          </p>
-        ) : !doc ? (
-          <p role="status">Opening PDF…</p>
-        ) : plain ? (
-          <pre className="files-text">{text}</pre>
-        ) : (
-          <canvas ref={canvas} aria-label={`Page ${page}`} />
+      {marking && (
+        <p role="status" className="files-notice">
+          Drag over the part of the page you want to discuss.
+        </p>
+      )}
+      <div className="pdf-layout">
+        {doc && mode && (
+          <aside className="pdf-rail" data-mode={mode} aria-label="PDF navigation">
+            <header>
+              <b>{mode === "pages" ? "Pages" : mode === "outline" ? "Bookmarks" : "Find text"}</b>
+              <button type="button" aria-label="Close navigation" onClick={() => panel(undefined)}>
+                <SymbolIcon name="close" />
+              </button>
+            </header>
+            {mode === "pages" ? (
+              <Pages doc={doc} page={page} go={go} />
+            ) : mode === "outline" ? (
+              <Outline doc={doc} go={go} />
+            ) : (
+              <FindPages doc={doc} go={go} query={query} edit={search} />
+            )}
+          </aside>
         )}
+        <div ref={frame} className="files-reader-body files-pdf" tabIndex={0} role="region" aria-label="PDF page">
+          {error ? (
+            <p className="files-message" role="alert">
+              {error}
+            </p>
+          ) : locked ? (
+            <form
+              className="pdf-unlock"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const input = e.currentTarget.querySelector("input")!;
+                locked.unlock(input.value);
+                input.value = "";
+                lock(undefined);
+              }}
+            >
+              <h3>Unlock PDF</h3>
+              <p>The password stays on this device and is used only to open this preview.</p>
+              {locked.again && <p role="alert">Incorrect password. Try again.</p>}
+              <Input type="password" autoFocus autoComplete="off" maxLength={1024} required aria-label="PDF password" />
+              <Button variant="primary" type="submit">
+                Unlock
+              </Button>
+            </form>
+          ) : !doc ? (
+            <p role="status">Opening PDF…</p>
+          ) : plain ? (
+            <pre className="files-text">{text}</pre>
+          ) : (
+            <div ref={paper} className="pdf-surface" data-loaded={Math.abs(ready) === page}>
+              <canvas ref={canvas} aria-label={`Page ${page}`} />
+              <div className="pdf-layer" ref={layer} onPointerUp={() => requestAnimationFrame(passage)} onKeyUp={passage} />
+              <RegionOverlay page={page} active={marking} finish={() => mark(false)} />
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

@@ -59,21 +59,64 @@ export function fileUrnOf(fileId: string): string {
 }
 
 const VERSION_ID = /^ver_[A-Za-z0-9]{16,40}$/;
-const ANCHOR = /^version:(ver_[A-Za-z0-9]{16,40})(?:\/page:([1-9][0-9]{0,5}))?$/;
-
-/** A thread's anchor on a file: one version, and optionally one page of it (a PDF). */
-export function fileAnchor(versionId: string, page?: number): string {
+/** Regions use ten-thousandths of the displayed page or rotated image.
+ * A target carries coordinates only, never selected content or a URL. */
+export type FileRegion = { x: number; y: number; width: number; height: number; rotation: 0 | 90 | 180 | 270 };
+export type FilePosition = {
+  page?: number;
+  region?: FileRegion;
+  timeMs?: number;
+  cell?: { tab: number; row: number; column: number };
+  paragraph?: number;
+};
+export type ParsedFileAnchor = FilePosition & { versionId: string };
+function bounded(n: number, min: number, max: number) {
+  if (!Number.isSafeInteger(n) || n < min || n > max) throw new RangeError("Invalid file location");
+  return n;
+}
+/** Keep accepting the original page-only overload. A location is scoped
+ * to a single revision. For sheets, tab, row and column start at zero. */
+export function fileAnchor(versionId: string, at?: number | FilePosition): string {
   if (!VERSION_ID.test(versionId)) throw new Error("not a version id");
-  if (page === undefined) return `version:${versionId}`;
-  if (!Number.isInteger(page) || page < 1 || page > 999_999) throw new Error("a page is a whole number from 1");
-  return `version:${versionId}/page:${page}`;
+  const p = typeof at === "number" ? { page: at } : (at ?? {});
+  const { page, region, timeMs, cell, paragraph } = p;
+  if ([timeMs, cell, paragraph, region ?? page].filter((x) => x !== undefined).length > 1) throw new Error("Choose a single location");
+  let out = `version:${versionId}`;
+  if (page !== undefined) out += "/page:" + bounded(page, 1, 999999);
+  if (region) {
+    const { x, y, width, height, rotation } = region;
+    bounded(x, 0, 9999);
+    bounded(y, 0, 9999);
+    bounded(width, 1, 10000 - x);
+    bounded(height, 1, 10000 - y);
+    if (![0, 90, 180, 270].includes(rotation)) throw new Error("Invalid orientation");
+    out += "/region:" + [x, y, width, height, rotation].join(",");
+  }
+  if (timeMs !== undefined) out += "/time:" + bounded(timeMs, 0, 604800000);
+  if (paragraph !== undefined) out += "/paragraph:" + bounded(paragraph, 1, 999999);
+  if (cell) out += "/cell:" + [bounded(cell.tab, 0, 9999), bounded(cell.row, 0, 1048575), bounded(cell.column, 0, 16383)].join(",");
+  return out;
 }
 
-/** The version (and page) an anchor names, or null when it is not a file anchor. */
-export function parseFileAnchor(anchor: string): { versionId: string; page?: number } | null {
-  const m = ANCHOR.exec(anchor);
-  if (!m) return null;
-  return m[2] === undefined ? { versionId: m[1]! } : { versionId: m[1]!, page: Number(m[2]) };
+/** Canonical encodings only. Validate the whole target before using it
+ * for a jump, playing media or storing it on a thread. */
+export function parseFileAnchor(anchor: string): ParsedFileAnchor | null {
+  if (typeof anchor !== "string" || anchor.length > 160) return null;
+  const result = /^version:(ver_[A-Za-z0-9]{16,40})(?:\/page:(\d+))?(?:\/(region|time|cell|paragraph):([\d,]+))?$/.exec(anchor);
+  if (!result) return null;
+  const versionId = result[1]!;
+  const at: ParsedFileAnchor = { versionId };
+  if (result[2]) at.page = Number(result[2]);
+  const [x, y, w, h, angle] = (result[4] ?? "").split(",").map(Number);
+  if (result[3] === "region") at.region = { x: x!, y: y!, width: w!, height: h!, rotation: angle as FileRegion["rotation"] };
+  if (result[3] === "time") at.timeMs = x;
+  if (result[3] === "cell") at.cell = { tab: x!, row: y!, column: w! };
+  if (result[3] === "paragraph") at.paragraph = x;
+  try {
+    return fileAnchor(versionId, at) === anchor ? at : null;
+  } catch {
+    return null;
+  }
 }
 
 /** What Drive says a principal may do with a file, as the room needs it. */
@@ -110,7 +153,10 @@ export interface DriveRoomBinding {
 export function driveFileRooms(drive: DriveRoomBinding): FileRoomAuthority {
   return {
     async access(p, fileId) {
-      const caller: DriveRoomCaller = p.kind === "agent" ? { kind: "agent", orgId: p.orgId, agentId: p.id } : { kind: "person", orgId: p.orgId, userId: p.id, role: p.role ?? "member" };
+      const caller: DriveRoomCaller =
+        p.kind === "agent"
+          ? { kind: "agent", orgId: p.orgId, agentId: p.id }
+          : { kind: "person", orgId: p.orgId, userId: p.id, role: p.role ?? "member" };
       const r = await drive.roomAccess(caller, fileId);
       if (r.ok) return { role: r.value.role, trashed: r.value.trashed, versionIds: r.value.versionIds };
       if (r.code === "not_found" || r.code === "blocked" || r.code === "forbidden") return null;

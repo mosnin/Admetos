@@ -20,3 +20,8 @@ entrypoint = "DriveStore"
 [[services]]
 binding = "STORE"
 service = "files-test-store"
+
+[[services]]
+binding = "COLLAB"
+service = "files-test-collab"
+entrypoint = "CollabService"

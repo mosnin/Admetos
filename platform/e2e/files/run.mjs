@@ -77,6 +77,7 @@ async function available() {
 }
 const wrangler = ["--filter", "@admetos/drive", "exec", "wrangler"];
 const web = "../../e2e/files/web.toml",
+  collab = "../../e2e/files/collab.toml",
   store = "../../e2e/files/store.toml";
 let worker;
 async function serve() {
@@ -95,6 +96,8 @@ async function serve() {
       web,
       "--config",
       store,
+      "--config",
+      collab,
       "--persist-to",
       state,
       "--log-level",
@@ -125,6 +128,7 @@ try {
   await run("pnpm", "--filter", "@admetos/web", "build");
   await run("pnpm", "--filter", "@admetos/e2e", "exec", "vitest", "run", "test/files.test.ts", "--testTimeout=30000");
   await run("pnpm", ...wrangler, "d1", "migrations", "apply", "DB", "--local", "--config", store, "--persist-to", state);
+  await run("pnpm", ...wrangler, "d1", "migrations", "apply", "COLLAB_DB", "--local", "--config", collab, "--persist-to", state);
   await serve();
   await run(process.execPath, "e2e/files/smoke.mjs");
   const large = env.FILES_TEST_LARGE;
@@ -153,6 +157,9 @@ try {
   await run(process.execPath, "e2e/files/browser.mjs");
   await run(process.execPath, "e2e/files/picker.mjs");
   await run(process.execPath, "e2e/files/readers.mjs");
+  await run(process.execPath, "e2e/files/rooms.mjs");
+  await run(process.execPath, "e2e/files/annotations.mjs");
+  await run(process.execPath, "e2e/files/media-review.mjs");
   await run(process.execPath, "e2e/files/links.mjs");
   await run(process.execPath, "e2e/files/recovery.mjs");
   await run(process.execPath, "e2e/files/drafts.mjs");

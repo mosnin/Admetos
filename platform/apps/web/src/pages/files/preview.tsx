@@ -6,11 +6,14 @@ import { ClientError } from "../../client/port";
 import type { Archive } from "./archive";
 import type { ArchiveDestination } from "./unpack";
 import type { Draft } from "./draft";
-import { displayBytes, extension, format, limits, type Reader } from "./formats";
+import { displayBytes, extension, format, limits } from "./formats";
 import type { OfficeDocument } from "./office";
 import type { readDelimited } from "./table";
 import { Zoom } from "./zoom";
+import { RegionAction, RegionOverlay, ReviewPaper } from "./review";
+import { useFileReview } from "../../lib/file-review";
 
+const Player = lazy(() => import("./player"));
 const Pdf = lazy(() => import("./pdf"));
 const TextView = lazy(() => import("./text").then((m) => ({ default: m.TextView })));
 const SheetGrid = lazy(() => import("./grid").then((m) => ({ default: m.SheetGrid })));
@@ -33,19 +36,24 @@ class ReaderBoundary extends Component<{ children: ReactNode }, { failed: boolea
   }
 }
 
-function Media({ src, name, reader }: { src: string; name: string; reader: Reader }) {
+function Picture({ src, name }: { src: string; name: string }) {
   const [failed, setFailed] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [rotation, setRotation] = useState(0);
+  const review = useFileReview();
+  const [marking, mark] = useState(false);
+  useEffect(() => {
+    if (review?.target?.region) setRotation(review.target.region.rotation);
+  }, [review?.target]);
   const [natural, setNatural] = useState({ w: 0, h: 0 });
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   useEffect(() => {
-    if (!frame || reader !== "image") return;
+    if (!frame) return;
     const resize = new ResizeObserver(([entry]) => setSize({ w: entry!.contentRect.width, h: entry!.contentRect.height }));
     resize.observe(frame);
     return () => resize.disconnect();
-  }, [frame, reader]);
+  }, [frame]);
   const flip = rotation % 180 !== 0;
   const w = flip ? natural.h : natural.w;
   const h = flip ? natural.w : natural.h;
@@ -59,38 +67,34 @@ function Media({ src, name, reader }: { src: string; name: string; reader: Reade
   const media = { src, onError: () => setFailed(true), "aria-label": name };
   return (
     <div className="files-reader">
-      {reader === "image" && (
-        <div className="files-reader-tools">
-          {natural.w > 0 && (
-            <span className="tabular">
-              {natural.w} × {natural.h}
-            </span>
-          )}
-          <Zoom value={zoom} onChange={setZoom} />
-          <Button size="sm" variant="ghost" onClick={() => setRotation((rotation + 90) % 360)}>
-            Rotate
-          </Button>
-        </div>
-      )}
-      <div className="files-media files-reader-body" data-video={reader === "video"} ref={setFrame}>
-        {reader === "video" ? (
-          <video controls playsInline preload="metadata" {...media} />
-        ) : reader === "audio" ? (
-          <div className="files-audio">
-            <h3>{name}</h3>
-            <audio controls preload="metadata" {...media} />
-          </div>
-        ) : (
-          <div style={{ width: w * scale, height: h * scale }} className="files-picture" onDoubleClick={() => setZoom(zoom === 1 ? 2 : 1)}>
-            <img
-              {...media}
-              alt={name}
-              draggable={false}
-              style={{ width: natural.w * scale, height: natural.h * scale, transform: "rotate(" + rotation + "deg)" }}
-              onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
-            />
-          </div>
+      <div className="files-reader-tools">
+        {natural.w > 0 && (
+          <span className="tabular">
+            {natural.w} × {natural.h}
+          </span>
         )}
+        <Zoom value={zoom} onChange={setZoom} />
+        <RegionAction active={marking} set={mark} />
+        {marking && <span>Drag to mark an area</span>}
+        <Button size="sm" variant="ghost" onClick={() => setRotation((rotation + 90) % 360)}>
+          Rotate
+        </Button>
+      </div>
+      <div className="files-media files-reader-body" ref={setFrame}>
+        <div
+          style={{ width: w * scale, height: h * scale }}
+          className="files-picture"
+          onDoubleClick={() => !marking && setZoom(zoom === 1 ? 2 : 1)}
+        >
+          <img
+            {...media}
+            alt={name}
+            draggable={false}
+            style={{ width: natural.w * scale, height: natural.h * scale, transform: "rotate(" + rotation + "deg)" }}
+            onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+          />
+          <RegionOverlay rotation={rotation} active={marking} finish={() => mark(false)} />
+        </div>
       </div>
     </div>
   );
@@ -151,7 +155,7 @@ function DocumentView({ doc, name, onEdit }: { doc: OfficeDocument; name: string
         )}
       </div>
       <div className="files-reader-body">
-        <article className="files-paper">
+        <ReviewPaper>
           {doc.blocks.length ? (
             doc.blocks.map((block, i) => {
               if (block.kind === "break") return <hr key={i} />;
@@ -188,7 +192,7 @@ function DocumentView({ doc, name, onEdit }: { doc: OfficeDocument; name: string
           ) : (
             <p>No readable text. Download the original to see all content.</p>
           )}
-        </article>
+        </ReviewPaper>
       </div>
     </div>
   );
@@ -197,6 +201,8 @@ function DocumentView({ doc, name, onEdit }: { doc: OfficeDocument; name: string
 interface Props {
   item: DriveItem;
   folderToken?: string;
+  personal?: boolean;
+  refresh?: () => void;
   onEdit?: (draft: Draft) => void;
   onExtract?: (file: File) => void;
   destination?: ArchiveDestination;
@@ -204,7 +210,7 @@ interface Props {
 
 /** Only buffer bounded documents. Images, audio and video stream directly.
  * The outer viewer keys this component by version, cancelling stale reads. */
-function PreviewBody({ item, onEdit, onExtract, destination, folderToken }: Props) {
+function PreviewBody({ item, onEdit, onExtract, destination, folderToken, refresh, personal = false }: Props) {
   const client = useClient();
   const { reader } = format(item);
   const ext = extension(item.name);
@@ -255,8 +261,21 @@ function PreviewBody({ item, onEdit, onExtract, destination, folderToken }: Prop
       void archive?.close();
     };
   }, [client, folderToken, item.id, item.versionId, item.mediaType, ext, reader, max, size, retry]);
-  if (reader === "image" || reader === "video" || reader === "audio")
-    return <Media src={client.driveContentUrl(item.id, { folderToken, version: item.versionId })} reader={reader} name={item.name} />;
+  if (reader === "image" || reader === "audio" || reader === "video") {
+    const src = client.driveContentUrl(item.id, { folderToken, version: item.versionId });
+    return reader === "image" ? (
+      <Picture src={src} name={item.name} />
+    ) : (
+      <Player
+        item={item}
+        refresh={refresh}
+        personal={personal}
+        src={src}
+        editable={!!onEdit && item.app === "drive"}
+        video={reader === "video"}
+      />
+    );
+  }
   if (!max || size > max)
     return (
       <p className="files-message">
@@ -278,7 +297,7 @@ function PreviewBody({ item, onEdit, onExtract, destination, folderToken }: Prop
         </Button>
       </div>
     );
-  if (opened.kind === "pdf") return <Pdf bytes={opened.bytes} />;
+  if (opened.kind === "pdf") return <Pdf bytes={opened.bytes} item={personal ? item : undefined} />;
   if (opened.kind === "office") return <DocumentView doc={opened.doc} name={item.name} onEdit={onEdit} />;
   if (opened.kind === "zip") return <ArchiveView archive={opened.archive} save={onExtract} name={item.name} destination={destination} />;
   const editable = onEdit && !(opened.kind === "table" && (opened.table.truncated || opened.table.malformed));

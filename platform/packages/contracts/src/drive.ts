@@ -610,6 +610,7 @@ export interface DriveListing {
   /** Count before pagination, under the caller's current grants. */
   total?: number;
   snippets?: Record<string, string>;
+  moments?: Record<string, {timeMs:number;language:string}>;
   /** Person-specific data is separate from shared file metadata. */
   preferences?: Record<string, FilePreference>;
   /** Access to the current folder or the root. Individual items can have additional grants. */

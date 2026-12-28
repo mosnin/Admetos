@@ -42,6 +42,32 @@ describe("file room ids", () => {
     expect(parseFileAnchor(`version:${v}/page:0`)).toBeNull();
     expect(() => fileAnchor(v, 0)).toThrow();
   });
+  it("bounds file review positions and rejects mixed or noncanonical targets", () => {
+    const v = "ver_0123456789abcdefABCD";
+    for (const location of [
+      { page: 17, region: { x: 1500, y: 0, width: 8500, height: 5000, rotation: 90 as const } },
+      { timeMs: 0 },
+      { timeMs: 37005 },
+      { cell: { tab: 0, row: 131, column: 10 } },
+      { paragraph: 100 },
+    ])
+      expect(parseFileAnchor(fileAnchor(v, location))).toEqual({ versionId: v, ...location });
+    for (const path of [
+      "page:1/time:2",
+      "cell:0,0,-1",
+      "cell:1,2",
+      "time:001",
+      "time:604800001",
+      "region:9999,0,2,2,0",
+      "region:0,0,1,1,50",
+      "paragraph:0",
+      "page:1/cell:0,1,1",
+      "region:0,0,0,0,0",
+      "url:example",
+    ]) {
+      expect(parseFileAnchor("version:" + v + "/" + path)).toBeNull();
+    }
+  });
 });
 
 describe("file rooms in the service", () => {

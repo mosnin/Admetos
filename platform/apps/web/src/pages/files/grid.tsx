@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../../components/ui";
+import { useFileReview } from "../../lib/file-review";
 import { SheetFind, SortRows } from "./sheet-tools";
 import { type CellPosition, cellLimit, columnLabel, columnLimit, readDelimited, rowLimit, type Worksheet } from "./table";
 
@@ -24,6 +25,7 @@ export function SheetGrid({
   const [current, setCurrent] = useState<[number, number]>([0, 0]);
   const [error, setError] = useState("");
   const area = useRef<HTMLDivElement>(null);
+  const review = useFileReview();
   const [finding, find] = useState(false);
   const [found, mark] = useState<CellPosition>();
   const [sorting, sort] = useState(false);
@@ -40,6 +42,16 @@ export function SheetGrid({
     find(true);
     area.current?.parentElement?.querySelector<HTMLInputElement>(".files-sheet-find input")?.select();
   };
+  useEffect(() => {
+    const cell = review?.target?.cell;
+    if (!cell) return;
+    const target = sheets[cell.tab];
+    if (!target || cell.row >= target.rows.length || cell.column >= target.rows.reduce((n, r) => Math.max(n, r.length), 1)) {
+      setError("The marked cell is outside this preview.");
+      return;
+    }
+    reveal(cell);
+  }, [review?.target, reveal]);
   useEffect(() => {
     const dialog = area.current?.closest("dialog");
     const shortcut = (e: KeyboardEvent) => {
@@ -62,11 +74,19 @@ export function SheetGrid({
   const cols = Array.from({ length: Math.min(columns - left, columnsPerPage) }, (_, i) => left + i);
   const row = bound(current[0], rows.length);
   const col = bound(current[1], columns);
+  const moveFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    const target = area.current?.querySelector<HTMLElement>('[data-cell="' + row + "-" + col + '"]');
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [current, tab, page, block, row, col]);
   const focus = (y: number, x: number) => {
+    moveFocus.current = true;
     setPage(Math.floor(y / rowsPerPage));
     setBlock(Math.floor(x / columnsPerPage));
     setCurrent([y, x]);
-    requestAnimationFrame(() => area.current?.querySelector<HTMLInputElement>('[data-cell="' + y + "-" + x + '"]')?.focus());
   };
   const write = (y: number, x: number, values: string[][]) => {
     const height = Math.max(rows.length, y + values.length);
@@ -230,6 +250,12 @@ export function SheetGrid({
             ))}
           </select>
         )}
+        {review?.canComment && !onChange && !!rows.length && (
+          <Button size="sm" onClick={() => review.comment({ cell: { tab, row, column: col } })}>
+            Comment on {columnLabel(col)}
+            {row + 1}
+          </Button>
+        )}
         {typeof action === "function" ? action(sheet) : action}
       </div>
       {finding && (
@@ -263,7 +289,13 @@ export function SheetGrid({
           {error}
         </p>
       )}
-      <div ref={area} className="files-reader-body files-grid-body">
+      <div
+        ref={area}
+        className="files-reader-body files-grid-body"
+        tabIndex={onChange ? undefined : 0}
+        aria-label="Worksheet grid"
+        role="region"
+      >
         <table className="files-sheet" aria-label={sheet.name}>
           <thead>
             <tr>
@@ -287,6 +319,30 @@ export function SheetGrid({
                     return (
                       <td
                         key={x}
+                        tabIndex={!onChange ? (row === y && col === x ? 0 : -1) : undefined}
+                        data-cell={!onChange ? y + "-" + x : undefined}
+                        onFocus={onChange ? undefined : () => setCurrent([y, x])}
+                        onKeyDown={
+                          onChange
+                            ? undefined
+                            : (e) => {
+                                if (e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+                                const delta: Record<string, [number, number]> = {
+                                  ArrowLeft: [0, -1],
+                                  ArrowRight: [0, 1],
+                                  ArrowUp: [-1, 0],
+                                  ArrowDown: [1, 0],
+                                };
+                                const move = delta[e.key];
+                                if (move) {
+                                  e.preventDefault();
+                                  navigate(y + move[0], x + move[1]);
+                                } else if (e.key === "Enter" && review?.canComment) {
+                                  e.preventDefault();
+                                  review.comment({ cell: { tab, row: y, column: x } });
+                                }
+                              }
+                        }
                         data-input={!!onChange}
                         data-highlight={found?.tab === tab && found.row === y && found.column === x}
                         title={value}

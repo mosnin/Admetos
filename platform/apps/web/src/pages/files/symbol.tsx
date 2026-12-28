@@ -1,5 +1,6 @@
 /** Compact, theme-aware icons for the Files workspace. */
 const paths = {
+  external: "M14 4h6v6m0-6L9 15m1-10H5a1.5 1.5 0 0 0-1.5 1.5V19A1.5 1.5 0 0 0 5 20.5h12.5A1.5 1.5 0 0 0 19 19v-5",
   home: "M3 10l9-7.2 9 7.2v9a1 1 0 0 1-1 1h-5.5v-6.5h-5V20H4a1 1 0 0 1-1-1Z",
   folder: "M2.5 8.8h19m-17-4.5h5l2.1 2.2h8a2 2 0 0 1 1.9 2v9a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2V6.3a2 2 0 0 1 2-2Z",
   lock: "M7 10V7a5 5 0 0 1 10 0v3M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Zm6 4v3",

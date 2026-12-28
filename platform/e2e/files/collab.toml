@@ -1,0 +1,25 @@
+# Local-only Files reviewer. Use the Collab worker, including D1 and its
+# room Durable Objects, with Files providing membership on every read/write.
+name = "files-test-collab"
+main = "../../apps/collab/src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat", "fetch_redirect_error"]
+workers_dev = false
+preview_urls = false
+[vars]
+ISSUER = "https://accounts.example.invalid"
+[[d1_databases]]
+binding = "COLLAB_DB"
+database_name = "files-test-rooms"
+database_id = "00000000-0000-0000-0000-000000000002"
+migrations_dir = "../../packages/collab/migrations"
+[[durable_objects.bindings]]
+name = "COLLAB_ROOM"
+class_name = "CollabRoom"
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["CollabRoom"]
+[[services]]
+binding = "DRIVE"
+service = "files-test-store"
+entrypoint = "DriveStore"

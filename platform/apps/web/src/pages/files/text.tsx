@@ -3,6 +3,7 @@ import { Button } from "../../components/ui";
 import type { Token, Tokens } from "marked";
 import type { Fragment as Piece } from "./text.worker";
 import TextWorker from "./text.worker?worker";
+import { ReviewPaper } from "./review";
 
 /** Deliberately ignore markup and remote images. Never use innerHTML for a file. */
 function prose(tokens: Token[], depth = 0): ReactNode {
@@ -169,7 +170,7 @@ export function TextView({
         {!text ? (
           <p className="files-message">Empty file</p>
         ) : rendered ? (
-          <article className="files-paper">{prose(tokens as Token[])}</article>
+          <ReviewPaper>{prose(tokens as Token[])}</ReviewPaper>
         ) : (
           <div className="files-source">
             {code && !wrap && lines <= 5000 && (

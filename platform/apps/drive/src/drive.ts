@@ -3967,6 +3967,7 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
   await d.db.batch([
     d.db.prepare("DELETE FROM files_draft WHERE id IN (SELECT id FROM files_draft WHERE expires_at<=? LIMIT 100)").bind(now),
     d.db.prepare("DELETE FROM files_draft_stage WHERE object_key IN (SELECT object_key FROM files_draft_stage WHERE expires_at<=? LIMIT 100)").bind(now),
+    d.db.prepare("DELETE FROM files_position WHERE rowid IN (SELECT rowid FROM files_position WHERE updated_at<=? LIMIT 1000)").bind(now-90*86400000),
   ]);
   const out = { aborted: 0, finished: 0, purged: 0, previews: 0 };
   await endTrashedEditLinks(d, null, { type: "system", id: DRIVE_APP });

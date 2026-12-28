@@ -9,13 +9,19 @@ import { relative, short } from "../lib/format";
 import { Face } from "./collab";
 import { Button, cx } from "./ui";
 
+import {useFileReview} from "../lib/file-review";
 const QUICK = ["👍", "👀", "✅", "❤️"];
 
 /** A record's discussion: open threads, then resolved ones folded, then the composer. */
 export function Discussion({ subject }: { subject: Subject | null }) {
   const port = useCollab();
-  const { threads, failed, reload } = useThreads(subject);
+  const review = useFileReview();
+  const general = useThreads(review?null:subject);
+  const { threads, failed, reload } = review?.source??general;
   const [showResolved, setShowResolved] = useState(false);
+  useEffect(()=>{
+    if(review?.active&&threads?.some(t=>t.id===review.active&&t.resolved))setShowResolved(true);
+  },[review?.active,threads]);
   const fresh = useArrivals(subject ? `${subject.kind}:${subject.id}` : null, threads);
   if (!port || !subject) return null;
   const open = (threads ?? []).filter((t) => !t.resolved);
@@ -42,7 +48,15 @@ export function Discussion({ subject }: { subject: Subject | null }) {
           {showResolved ? resolved.map((t) => <Thread key={t.id} t={t} fresh={fresh} />) : null}
         </>
       ) : null}
-      <Composer label="Comment" placeholder="Comment, or @ to mention" onSend={(body) => port.start(subject, body)} />
+      {review?.anchor&&<div className="files-review-selected">
+        <span>{review.label(review.anchor)}</span>
+        <button type="button" onClick={review.clear}>Clear</button>
+      </div>}
+      {review&&!review.canComment?<p className="disc-note">You can read this discussion.</p>:
+      <Composer label="Comment" placeholder="Comment, or @ to mention" onSend={async(body) => {
+        await port.start(review?.anchor?{...subject,anchor:review.anchor}:subject, body);
+        review?.clear();
+      }}/>}
     </section>
   );
 }
@@ -66,6 +80,8 @@ function useArrivals(key: string | null, threads: CollabThread[] | null): Readon
 
 function Thread({ t, fresh }: { t: CollabThread; fresh: ReadonlySet<string> }) {
   const port = useCollab()!;
+  const review=useFileReview();
+  const editable=!review||review.canComment;
   const online = useOnline();
   const [replying, setReplying] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -78,7 +94,8 @@ function Thread({ t, fresh }: { t: CollabThread; fresh: ReadonlySet<string> }) {
     }
   };
   return (
-    <article className={cx("disc-t", t.resolved && "opacity-70")}>
+    <article className={cx("disc-t", t.resolved && "opacity-70")} data-file-thread={review?t.id:undefined} data-active={review?.active===t.id}>
+      {review&&t.anchor&&<button type="button" className="files-review-jump" onClick={()=>review.jump(t)}>{review.label(t.anchor)}</button>}
       {t.comments.map((c) => (
         <div key={c.id} className={cx("disc-c", fresh.has(c.id) && "disc-c-new")}>
           <Face who={c.author} size={24} />
@@ -88,7 +105,7 @@ function Thread({ t, fresh }: { t: CollabThread; fresh: ReadonlySet<string> }) {
               <time className="t-meta shrink-0 text-faint" dateTime={c.at} title={relative(c.at)}>
                 {short(c.at)}
               </time>
-              {c.deleted ? null : (
+              {c.deleted || !editable ? null : (
                 <span className="disc-quick">
                   {QUICK.filter((e) => !c.reactions.some((r) => r.emoji === e)).map((e) => (
                     <button key={e} type="button" className="disc-rx disc-rx-add press" disabled={!online} onClick={() => void port.react(c.id, e, true)} aria-label={`React ${e}`}>
@@ -99,7 +116,7 @@ function Thread({ t, fresh }: { t: CollabThread; fresh: ReadonlySet<string> }) {
               )}
             </div>
             {c.deleted ? <p className="disc-body text-faint">Deleted</p> : <Body text={c.body} />}
-            {c.deleted || c.reactions.length === 0 ? null : (
+            {c.deleted || c.reactions.length === 0 || !editable ? null : (
               <div className="disc-r">
                 {c.reactions.map((r) => (
                   <button key={r.emoji} type="button" className="disc-rx press tabular" aria-pressed={r.mine} disabled={!online} onClick={() => void port.react(c.id, r.emoji, !r.mine)} aria-label={`${r.emoji} ${r.count}${r.mine ? ", yours" : ""}`}>
@@ -112,7 +129,7 @@ function Thread({ t, fresh }: { t: CollabThread; fresh: ReadonlySet<string> }) {
           </div>
         </div>
       ))}
-      <div className="disc-a">
+      {editable&&<div className="disc-a">
         {t.resolved ? null : (
           <Button size="sm" variant="ghost" onClick={() => setReplying((r) => !r)} aria-expanded={replying}>
             Reply
@@ -121,8 +138,8 @@ function Thread({ t, fresh }: { t: CollabThread; fresh: ReadonlySet<string> }) {
         <Button size="sm" variant="ghost" disabled={!online || busy} onClick={() => void toggle()}>
           {t.resolved ? "Reopen" : "Resolve"}
         </Button>
-      </div>
-      {replying && !t.resolved ? <Composer label="Reply" placeholder="Reply" autoFocus onSend={async (body) => (await port.reply(t.id, body), setReplying(false))} /> : null}
+      </div>}
+      {replying && !t.resolved && editable ? <Composer label="Reply" placeholder="Reply" autoFocus onSend={async (body) => (await port.reply(t.id, body), setReplying(false))} /> : null}
     </article>
   );
 }

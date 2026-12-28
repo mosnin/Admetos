@@ -176,7 +176,7 @@ export function toDriveItems(l: DriveListing, viewer: { id: string; name: string
   const order = new Map(l.order?.map((id, i) => [id, i]));
   const items = [...folders.sort(newest), ...files.sort(newest)];
   if (order.size) items.sort((a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity));
-  return items.map((item) => ({ ...item, ...l.preferences?.[item.id], ...(l.labels?.[item.id]?{labels:l.labels[item.id]}:{}), ...(l.locations?.[item.id]===null?{folder:undefined,restrictedParent:true as const}:l.locations?.[item.id]?{parentName:l.locations[item.id]!.name}:{}), ...(l.snippets?.[item.id] ? { snippet: l.snippets[item.id] } : {}), ...(l.writable === false || readOnly.has(item.id) ? { readOnly: true } : {}) }));
+  return items.map((item) => ({ ...item, ...l.preferences?.[item.id], ...(l.labels?.[item.id]?{labels:l.labels[item.id]}:{}), ...(l.locations?.[item.id]===null?{folder:undefined,restrictedParent:true as const}:l.locations?.[item.id]?{parentName:l.locations[item.id]!.name}:{}), ...(l.moments?.[item.id]?{moment:l.moments[item.id]}:{}), ...(l.snippets?.[item.id] ? { snippet: l.snippets[item.id] } : {}), ...(l.writable === false || readOnly.has(item.id) ? { readOnly: true } : {}) }));
 }
 
 /** A share as the sheet draws it: the viewer's own workspace by name, anyone else by id, a link by its end. */

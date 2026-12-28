@@ -40,6 +40,13 @@ export default {
     if (!path.startsWith("/api/") && !path.startsWith("/r/")) return env.ASSETS.fetch(request);
     const person = request.headers.get("x-fixture-person");
     const record = identity(person);
+    // Loopback exercise of an authenticated agent principal on the same
+    // private Collab service binding used by signed-in Web sessions.
+    if(path.startsWith("/api/collab/v1/") && person==="writer" && env.COLLAB){
+      const binding = env.COLLAB as unknown as { request(c:unknown,m:string,path:string,b?:unknown):Promise<{body:unknown;status:number}> };
+      const result=await binding.request({kind:"agent",orgId:"org_studio",id:"agt_writer01",name:"Writer"},request.method,path.slice("/api/collab".length)+url.search,request.method==="GET"?undefined:await request.json());
+      return Response.json(result.body,{status:result.status});
+    }
     if (path === "/api/members")
       return Response.json({
         teams: [],
@@ -53,7 +60,7 @@ export default {
         })),
       });
     if (path === "/api/agents") return Response.json([]);
-    if (!path.startsWith("/r/") && !/^\/api\/(session|drive|requests)(\/|$)/.test(path))
+    if (!path.startsWith("/r/") && !/^\/api\/(session|drive|requests|collab)(\/|$)/.test(path))
       return Response.json({ error: "pending", waitingOn: "Unrelated test surface" }, { status: 501 });
     if (path === "/api/drive/picker" || path === "/api/drive/actions" || (path.startsWith("/api/drive/") && path.endsWith("/shares") && request.method==="POST")) {
       if (person === "guest") return new Response(null, { status: 401 });

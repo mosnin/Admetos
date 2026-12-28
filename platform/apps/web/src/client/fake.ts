@@ -472,6 +472,8 @@ export const PREVIEW_REQUEST = `dfr_${"preview".padEnd(40, "0")}`;
  * shares change, so previews and tests drive the page the way Drive would answer it.
  */
 function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) {
+  const positions=new Map<string,import("@admetos/contracts").ReaderPosition>();
+  const tracks=new Map<string,import("@admetos/contracts").CaptionTrack[]>();
   const drafts=new Map<string,import("@admetos/contracts").DraftReplies["readDraft"]>();
   const personalFiles:import("@admetos/contracts").FilesProfile={settings:{start:"overview",density:"comfortable",suggestions:true,rail:true},collections:[],labels:[]};
   const refs=new Map<string,{id:string;target:string;location:string}>();
@@ -546,6 +548,19 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
     },
     // Fixture accounts have no installed third-party recipients.
     files: async (input:import("@admetos/contracts").FilesCommand):Promise<never>=>{
+      if(input.op==="position"){
+        if(input.position===null)positions.delete(input.version);
+        else if(input.position)positions.set(input.version,input.position);
+        return (positions.get(input.version)??null) as never;
+      }
+      if(input.op==="captions")return (tracks.get(input.version)??[]) as never;
+      if(input.op==="updateTrack"){
+        const key=input.version,language=input.language,all=tracks.get(key)??[];
+        if((all.find(t=>t.language===language)?.revision??0)!==input.revision)throw new ClientError("conflict");
+        const row=input.track?{...input.track,language,revision:input.revision+1}:null;
+        tracks.set(key,[...all.filter(t=>t.language!==language),...(row?[row]:[])]);
+        return row as never;
+      }
       if (input.op==="drafts")return [...drafts.values()].map(({text,...meta})=>meta) as never;
       if(input.op==="saveDraft"){
         const {draft,text}=input;

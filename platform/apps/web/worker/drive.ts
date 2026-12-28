@@ -280,11 +280,12 @@ export async function driveApi(
 
   // Draft text can exceed a normal action envelope. Require a bounded,
   // known-length JSON body on this route and keep other actions small.
-  if(seg[0]==="drafts"&&seg.length===1){
+  if((seg[0]==="drafts"||seg[0]==="captions")&&seg.length===1){
     const len=Number(req.headers.get("content-length"));
-    if(!Number.isSafeInteger(len)||len<=0||len>16*1024*1024)return json({error:"too_large"},413);
+    const max=seg[0]==="drafts"?16*1024*1024:320*1024;
+    if(!Number.isSafeInteger(len)||len<=0||len>max)return json({error:"too_large"},413);
     const action=FilesCommand.safeParse(await req.json().catch(()=>null));
-    if(!action.success||action.data.op!=="saveDraft")return json({error:"invalid"},400);
+    if(!action.success||action.data.op!==(seg[0]==="drafts"?"saveDraft":"updateTrack"))return json({error:"invalid"},400);
     return answer(await drive.command(c,action.data),v=>v);
   }
   const b = await body(req);

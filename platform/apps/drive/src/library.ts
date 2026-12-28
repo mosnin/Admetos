@@ -166,6 +166,8 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
       filter += ` OR n.id IN (SELECT target_id FROM file_details WHERE org_id=?1 AND instr(lower(description),lower(${word})))`;
       terms = ftsQuery(query);
       if (terms) filter += ` OR n.id IN (SELECT file_id FROM file_text WHERE file_text MATCH ${bind(terms)} AND org_id=?1)`;
+      if (terms) filter += ` OR n.id IN (SELECT ct.file_id FROM file_text_captions ct JOIN file f ON f.version_id=ct.version_id
+        WHERE file_text_captions MATCH ${bind(terms)} AND ct.org_id=?1 AND f.scan='clean')`;
       if (d.semantic) {
         const ids = await d.semantic.query(p.orgId, query, 50).catch(() => []);
         if (ids.length) filter += ` OR n.id IN (SELECT value FROM json_each(${bind(JSON.stringify(ids))}))`;
@@ -256,6 +258,16 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
       .bind(terms, p.orgId, JSON.stringify(out.files.map((f) => f.id)))
       .all<{ file_id: string; body: string }>();
     out.snippets = Object.fromEntries(snippets.results.filter((r) => r.body).map((r) => [r.file_id, r.body.slice(0, 260)]));
+    const cues=await d.db.prepare(`SELECT ct.file_id,ct.language,ct.body,MIN(CAST(ct.ms AS INTEGER)) AS ms
+      FROM file_text_captions ct JOIN file f ON f.version_id=ct.version_id
+      WHERE file_text_captions MATCH ? AND ct.org_id=? AND ct.file_id IN (SELECT value FROM json_each(?))
+      GROUP BY ct.file_id`)
+      .bind(terms,p.orgId,JSON.stringify(out.files.map(f=>f.id))).all<{file_id:string;language:string;body:string;ms:number}>();
+    for(const row of cues.results){
+      const s=Math.floor(row.ms/1000);
+      out.snippets[row.file_id]=Math.floor(s/60)+":"+String(s%60).padStart(2,"0")+" · "+row.body.slice(0,225);
+      (out.moments??={})[row.file_id]={language:row.language,timeMs:row.ms};
+    }
   }
   if (out.order!.length) {
     const keys = JSON.stringify(out.order);
