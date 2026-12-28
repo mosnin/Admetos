@@ -70,6 +70,14 @@ describe("guardedFetch", () => {
     expect(calls).toHaveLength(0);
   });
 
+  it("rejects opaque browser replies and network errors even when a connector returns a Response", async () => {
+    const net = dns({ "app.example.com": ["93.184.216.34"] });
+    for (const type of ["opaque", "opaqueredirect", "error"]) {
+      const { connect } = recorder(() => Object.defineProperty(new Response(), "type", { value: type }));
+      await expect(guardedFetch(net.resolve, connect)("https://app.example.com/")).rejects.toBeInstanceOf(EndpointRefused);
+    }
+  });
+
   it("never follows a redirect, wherever it points", async () => {
     const net = dns({ "app.example.com": ["93.184.216.34"] });
     const { calls, connect } = recorder(() => new Response(null, { status: 302, headers: { location: "http://169.254.169.254/latest/meta-data/" } }));

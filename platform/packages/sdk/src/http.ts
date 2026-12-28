@@ -1,3 +1,5 @@
+import { directResponse } from "./response-source.js";
+
 /**
  * The DOM fetch implementation honors credentials. A Worker has no browser
  * cookie jar and its RequestInit omits this optional field. Spread the
@@ -26,9 +28,7 @@ export class AdmetosError extends Error {
 
 /** Redirects, responses for a different resource and late completions never carry authority. */
 export function assertResponse(res: Response, url: string, signal: AbortSignal) {
-  if (signal.aborted || res.redirected || res.type === "opaqueredirect" ||
-      res.status < 200 || (res.status >= 300 && res.status < 400) ||
-      (res.url && res.url !== new URL(url).href)) {
+  if (signal.aborted || !directResponse(res, new URL(url).href) || (res.status >= 300 && res.status < 400)) {
     void res.body?.cancel().catch(() => {});
     throw new AdmetosError(signal.aborted ? "aborted" : "invalid_response", true, res.status);
   }
