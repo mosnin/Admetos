@@ -21,6 +21,7 @@ import { checkManifest } from "@admetos/sdk";
 import { admetosVerifier } from "@admetos/sdk/auth";
 import { createEvent } from "@admetos/sdk/events";
 import { createMcpProduct, defineMcpTool, defineMcpCatalog, defineMcpRead, bindMcpReadCatalog, MCP_COMMANDS_SQL } from "@admetos/sdk/mcp";
+import { defineMcpLocalRead, createMcpReadAdapter, type McpLocalKey } from "@admetos/sdk/mcp-local";
 import { d1McpCommands, postgresMcpCommands, prunePostgresMcpCommands, MCP_POSTGRES_COMMANDS_SQL } from "@admetos/sdk/mcp-commands";
 import { scaffoldMcpStore } from "@admetos/conformance/mcp-store";
 import { protocol } from "@admetos/sdk/mcp-wire";
@@ -93,6 +94,18 @@ if (bound.tools[0]?.wire.name !== "read_note" || typeof consumer.readMany !== "f
     typeof stageMcpProduct !== "function" || typeof recordMcpRelease !== "function" || typeof upgradeMcpProduct !== "function") {
   throw Error("Packed read or release exports failed their offline check");
 }
+const typed = createMcpReadAdapter({
+  appId: notes.id, url: notes.mcp.url,
+  reads: [defineMcpLocalRead({
+    name: "read_note", description: "Read one note by id.",
+    input: z.strictObject({ id: z.string().max(64) }), output: z.strictObject({ id: z.string().max(64) }),
+    authorize: (ctx, input) => ctx.kind === "person" && input.id === "visible",
+    query: async () => null,
+  })],
+});
+const local = typed.connect({ manifest: prepared.candidate, lookup: async (_key: McpLocalKey) => null });
+if (local.catalog.tools[0]?.wire.name !== "read_note" || typeof local.loadAuthorization !== "function" ||
+    typeof consumer.readGroup !== "function") throw Error("Packed local adapter did not load");
 const proof = await verifyMcpPilotReads({
   manifest: prepared.candidate, listing: pilot.listing,
   cases: [{ tool: "read_note", principal: "person", role: "member",
@@ -161,6 +174,13 @@ test -s d1/commands.sql
 for file in schema mcpAdapter mcpCommands; do test -s "convex/$file.ts"; done
 npx --no-install admetos-conformance --init-mcp notebooks --origin https://notebooks.example.org --out starter
 node --test starter/product.test.mjs
+npx --no-install admetos-conformance --init-mcp-local notebooks --origin https://notebooks.example.org --out local-pilot
+if node -e 'const [major,minor] = process.versions.node.split(".").map(Number); process.exit(major > 22 || major === 22 && minor >= 13 ? 0 : 1)'
+then
+  node --test local-pilot/product.test.mjs
+  node local-pilot/export.mjs local-review
+  npx --no-install admetos-conformance --mcp local-review/admetos.app.json --listing local-review/tools-list.json
+fi
 node starter/export.mjs starter/review-1
 npx --no-install admetos-conformance --mcp starter/review-1/admetos.app.json --listing starter/review-1/tools-list.json
 # An empty synthetic registry is only for this isolated package test.

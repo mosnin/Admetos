@@ -33,6 +33,7 @@
     "./messaging": "./src/messaging.ts",
     "./logs": "./src/logs.ts",
     "./mcp": "./src/mcp.ts",
+    "./mcp-local": "./src/mcp-local.ts",
     "./mcp-commands": "./src/mcp-commands.ts",
     "./mcp-wire": "./src/mcp-wire.ts",
     "./mcp-downstream": "./src/mcp-downstream.ts",
@@ -122,6 +123,10 @@
       "./mcp": {
         "types": "./dist/mcp.d.ts",
         "default": "./dist/mcp.js"
+      },
+      "./mcp-local": {
+        "types": "./dist/mcp-local.d.ts",
+        "default": "./dist/mcp-local.js"
       },
       "./mcp-commands": {
         "types": "./dist/mcp-commands.d.ts",

@@ -45,7 +45,7 @@ type Trial = McpPilotReadCase | McpPilotIsolationCase;
 const hasPeer = (test: Trial): test is McpPilotIsolationCase => "other" in test;
 
 type Access = Pick<McpProductOptions, "authorize" | "loadAuthorization"> |
-  Pick<McpRequestOptions, "authorize" | "loadAuthorization">;
+  Pick<McpRequestOptions, "authorize" | "loadAuthorization" | "includeReadContext">;
 export type McpPilotSubject = Access & {
   catalog: McpCatalog;
   /** Remove the permission from this isolated test subject. Do not switch
@@ -125,8 +125,8 @@ async function run(subject: McpPilotSubject, manifest: AppManifest, digest: stri
   const executions = new Map<string, string[]>();
   const tools = catalog.tools.map((tool): McpTool => ({
     ...tool,
-    prepare(args) {
-      const execute = tool.prepare(args);
+    prepare(args, validated) {
+      const execute = tool.prepare(args, validated);
       if (!execute) return null;
       return async ctx => {
         const { tokenId, org } = ctx.principal;
@@ -140,7 +140,10 @@ async function run(subject: McpPilotSubject, manifest: AppManifest, digest: stri
   const checked = defineMcpCatalog(catalog.appId, mcp.url, tools);
   const server = createMcpProduct({
     catalog: checked, issuer: auth.issuer, jwks: auth.jwks, version: "1",
-    ...(authorize ? { authorize } : { loadAuthorization: loadAuthorization! }),
+    ...(authorize ? { authorize } : {
+      loadAuthorization: loadAuthorization!,
+      ...("includeReadContext" in subject && subject.includeReadContext ? { includeReadContext: true as const } : {}),
+    }),
   });
   const declaration = mcp.tools.find(t => t.name === test.tool)!;
   const prepare = async (args: object, peer: boolean, value: { expected: object; etag?: string } | null) => {

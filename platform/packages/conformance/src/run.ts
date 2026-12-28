@@ -16,6 +16,7 @@ import { MANIFEST_WELL_KNOWN_PATH } from "@admetos/contracts";
 import { checkManifest, fetchManifest, type ManifestResult } from "@admetos/sdk";
 
 export const USAGE = `usage: admetos-conformance [<manifest>]
+       admetos-conformance --init-mcp-local <id> --origin <https-origin> --out <new-directory>
        admetos-conformance --init-mcp <id> --origin <https-origin> --out <new-directory>
        admetos-conformance --guide-mcp <file> --listing <file> --instructions <workflow.md> --out <new-file>
        admetos-conformance --init-mcp-store <d1|postgres|convex> --out <new-directory>
@@ -45,6 +46,7 @@ and a complete local release. It prints a review record, never the guide.
 Replace --out <new-file> with --check <file> --expect <review-id> to
 reproduce the exact bytes and compare an independent review id.
 
+--init-mcp-local writes a read-only adapter with disposable SQLite tests.
 --init-mcp-store writes a command store starter for an existing product.
 Review the schema and permissions. No deployment or connection is made.
 
@@ -337,10 +339,10 @@ export async function runCli(args: string[], io: CliIo): Promise<number> {
       return 2;
     }
   }
-  if (args[0] === "--init-mcp") {
-    if (args.length !== 6 || args[2] !== "--origin" || args[4] !== "--out") { io.err(USAGE); return 2; }
+  if (args[0] === "--init-mcp" || args[0] === "--init-mcp-local") {
+    if (args.length !== 6 || args[2] !== "--origin" || args[4] !== "--out" || args[5]!.startsWith("-")) { io.err(USAGE); return 2; }
     try {
-      await scaffoldMcp(args[1]!, args[3]!, args[5]!);
+      await scaffoldMcp(args[1]!, args[3]!, args[5]!, args[0] === "--init-mcp-local");
       io.out("Created the local MCP starter for " + args[1]);
       return 0;
     } catch {

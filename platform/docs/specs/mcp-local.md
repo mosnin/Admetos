@@ -1,0 +1,102 @@
+# Connect an existing product account
+
+Use this guide when a product already has its own workspace, actor identities, role hierarchy and per-record permissions. The [local read adapter](../../packages/sdk/src/mcp-local.ts) binds a reviewed read to a product-owned query. The product keeps control of its storage. The adapter never calls an old MCP endpoint, forwards an incoming credential or asks the caller to choose a local account.
+
+## Run the reference product
+
+With the [matching packages](../../packages/conformance/README.md) available and Node 22.13 or later, use a new directory.
+
+```sh
+admetos-conformance --init-mcp-local notebooks --origin https://notebooks.example.org --out local-pilot
+cd local-pilot
+# Install the reviewed, matching packages in this private project.
+npm test
+npm run mcp:export -- review-1
+admetos-conformance --mcp review-1/admetos.app.json --listing review-1/tools-list.json
+```
+
+The generator only writes files. It never installs a package, runs product code, creates accounts or modifies storage. The tests use an ephemeral issuer and in-memory databases. They include a person, an agent and two tenants for coverage. The schema starts empty. Never import the example grants. The exported declaration is a review candidate.
+
+| File | What to examine |
+| --- | --- |
+| [schema.sql](../../packages/conformance/templates/local-read/schema.sql) | Explicit tenant and actor links, stable grant identity, current role, membership stamp, revision and per-record access. |
+| [product.mjs](../../packages/conformance/templates/local-read/product.mjs) | One account lookup, one permission query and one data query that repeats the authorization checks. |
+| [product.test.mjs](../../packages/conformance/templates/local-read/checks.mjs) | Signed listing, concurrent calls, wrong record, revocation, restored grants, join plans and the finite permission model. |
+| [export.mjs](../../packages/conformance/templates/local-read/export.mjs) | Private manifest and schema export without live access. |
+
+Use `pnpm mcp:verify:local` from `platform` to run the generated project against this checkout. The [evidence](../testing/mcp-evidence.md#local-record-access) covers both the generated example and SDK tests.
+
+## Bind the smallest useful read
+
+Start with one product-local name, one independently reviewed role and the minimum necessary read scopes. For an existing manifest, [prepare a read-only pilot](mcp-product-guide.md#start-with-a-read-only-pilot). Use the product's actual HTTPS endpoint and issuer from trusted deployment configuration. Keep an old route isolated during migration. Never infer local authority from its manifest or call it with the gateway bearer.
+
+```ts
+import { z } from "zod";
+import {
+  createMcpReadAdapter, defineMcpLocalRead,
+  type McpLocalGrant, type McpLocalKey,
+} from "@admetos/sdk/mcp-local";
+
+const title = defineMcpLocalRead({
+  name: "get_record",
+  description: "Read the title of an accessible record.",
+  input: z.strictObject({ id: z.string().min(1).max(80) }),
+  output: z.strictObject({ title: z.string().min(1).max(200) }),
+  authorize: (context, input) => records.canReadTitle(context, input.id),
+  query: (context, input) => records.authorizedTitle(context, input.id),
+});
+const adapter = createMcpReadAdapter({
+  appId: "notebooks", url: "https://notebooks.example.org/mcp", reads: [title],
+});
+const lookup = (key: McpLocalKey, signal: AbortSignal): Promise<McpLocalGrant | null> =>
+  accounts.uniqueActiveLink(key, signal);
+
+const product = adapter.open({ manifest: reviewed, lookup, issuer, version: "1.0.0" });
+// Mount product.fetch at the exact reviewed URL with the product's request limits.
+```
+
+Here `accounts` and `records` are product functions. The SQLite example supplies concrete implementations. Keep test identities and verification keys outside production.
+
+- In CI pass `adapter.bindings` to `buildMcpPilotListing`. This renders the reviewed wire schemas without execution authority. Compare every published input, result, effect, principal and scope with the live code.
+- For `verifyMcpDiscovery` call `adapter.open({ ...keys, manifest, lookup, version })` using fixture data. For `verifyMcpPilotIsolation` spread `adapter.connect({ manifest, lookup })` into the fixture subject and add `revoke`. Keep all returned properties together. Do not replace the loader or recompile its catalog.
+- Mount only a reviewed manifest with exactly this set of reads. The adapter reuses `bindMcpReadCatalog`. All published names must be portable and individually approved for a read pilot. An omitted output trust label becomes untrusted. A declared trusted output, credential, mixed-use scope or write fails startup.
+
+## Resolve an identity
+
+The SDK first verifies the product audience, issuer, permit, token lifetime, scope, principal, role and signed request or listing selection. For a page with eligible entries it performs at most one product lookup. Calls get their own fresh lookup. The callback receives the following six exact values and a separate signal. It receives no raw request, bearer, receipt or token ID.
+
+| Key | Product rule |
+| --- | --- |
+| `issuer` | Match the configured issuer exactly. Separate production, staging and private deployments. |
+| `appId` | Match the verified audience's app slug. |
+| `orgId` | Resolve the stable organization ID to one active local workspace. Do not use its display name or slug. |
+| `kind` | Use a separate account namespace for `person` and `agent`. |
+| `subject` | Match a person's subject or the verified agent ID without the agent prefix. Never guess from an email address. |
+| `clientId` | Match the signed client ID. This alone cannot identify a connection, device or individual key. Enforce product-specific connection constraints separately. |
+
+Return `null` on missing or ambiguous access. A positive `McpLocalGrant` must contain all six independently stored values, `active: true`, a nonempty explicit list of permitted local tool names, and the local fields below. Query a current source. Never construct the answer by copying the lookup key into the first matching user.
+
+- `workspaceId` and `actorId` identify the local data boundary. Exactly one active link may satisfy the key. Validate both sides of the join.
+- `grantId` is a stable ID for this link. Never recycle it. `revision` is an opaque, nonempty string for its current authorization state. Change it atomically with any permission, identity, lifecycle, team, connection or local policy change. Record content can change independently.
+- People provide their current local `role` and `membershipVersion`. Versions must match exactly. Return `null` for the version only when local state is genuinely unstamped. The other side must also be unstamped. A stale local replica can cause a denial until it catches up. Never advance a watermark from a read.
+- The effective role is the lesser of the signed and local roles under `member < admin < owner`. Both the signed and effective role must pass the tool's declared role filter. For role systems that do not form this order, map conservatively and enforce the remaining capabilities in the product.
+- Agents use `role: "agent"` with no person membership field. Resolve active agent status, delegation and local tool restrictions independently.
+- The tool list is an exact set with 1–500 names. No aliases, unknown tools, duplicates or wildcards. Intersect with the current pilot before returning it. A malformed row or unfamiliar tool closes the entire grant. A lookup error stops the request.
+
+## Read inside the product
+
+1. The request loader resolves the current link. A page advertises only approved, selected and authorized reads. Object-level authorization still runs at invocation.
+2. `authorize` receives a frozen, narrow local context and the parsed input, including defaults. The context contains `kind`, effective `role`, `tool`, `workspaceId`, `actorId`, `grantId`, `revision` and `signal`. Verify every relevant object, field, purpose and domain capability. Only literal `true` admits execution. Use exact object checks and parameterized queries.
+3. `query` receives the same objects after authorization. Recheck active access, current grant ID and revision, tenant, actor, tool, effective role and record in a single authorized statement or equivalent consistent transaction. Use indexed predicates. For a list, apply row authorization before sorting, aggregating or paginating. Do not load a workspace-wide result and filter it in the caller.
+4. Return `null` on denial, disappearance or an uncertain read. Otherwise return `{ source, value }`. Read `workspaceId`, `actorId`, `grantId` and `revision` from the joined row. Include `tool` and `granted: true` only for the specific permission proved by that query. The SDK compares all of these before releasing the schema-checked value. A missing or mismatched source produces a generic failure. Ignore cancellation only long enough to clean up resources.
+5. Keep access and source data outside `value`. Avoid rich error bodies and credentials. A product's source projection is a local consistency check. A missing row predicate, dishonest projection, stale database or incorrectly mapped account requires correction inside the product. The SDK cannot establish those facts remotely.
+
+The adapter opts into `includeReadContext: true` on its own `loadAuthorization`. Ordinary loaders still get the previous request shape. A wrapper around `McpTool.prepare` must pass through its optional validation callback. The SDK uses a fresh, immutable principal object for each invocation. Its local handoff is consumed before calling the query. A second request must authorize again, including a repeated signed presentation. This mechanism provides no single-use token or database transaction by itself.
+
+## Deploy and withdraw
+
+Keep the read service on a database identity limited to the required reads. The separate writer that manages links must preserve tombstones, advance revisions transactionally and apply stamped lifecycle events in order. For SQLite enable foreign keys and recursive triggers on **every** connection. Review query plans and replica consistency before rollout. The reference schema models direct grants only. Add and test every applicable product-specific constraint, including teams, account restrictions and retention policy.
+
+Run the [product release checks](mcp-product-guide.md#6-mount-approve-and-verify) and [target rehearsal](../runbooks/mcp-targets.md) with the chosen product. Test withdrawal by disabling the exact permission, advancing the revision, repeating both discovery and a prior call and confirming that an unrelated tenant remains available. Disable the service in the gateway during an unresolved mismatch. Never fall back to another identity, legacy route or wider set of scopes.
+
+See [D530–D543](../adr/0163-mcp-local-reads.md).

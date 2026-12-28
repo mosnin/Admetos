@@ -1,11 +1,11 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { isReservedAppId, McpDestination, Slug } from "@admetos/contracts";
+import { isReservedAppId, MCP_STATELESS_VERSION, McpDestination, Slug } from "@admetos/contracts";
 import { checkWebhookEndpoint } from "@admetos/sdk/ssrf";
 
 /** A starter is a private project. No network calls, module execution,
  * installs, git writes or overwrites. Its only example tool is a read. */
-export async function scaffoldMcp(id: string, origin: string, directory: string) {
+export async function scaffoldMcp(id: string, origin: string, directory: string, local = false) {
   if (!Slug.safeParse(id).success || isReservedAppId(id, false)) throw new Error("Choose a non-reserved app id");
   const base = new URL(origin);
   if (base.origin !== origin || !McpDestination.safeParse(origin + "/mcp").success ||
@@ -13,8 +13,38 @@ export async function scaffoldMcp(id: string, origin: string, directory: string)
   const { version } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
   if (!directory.trim()) throw new Error("Choose an empty destination");
   const target = resolve(directory);
-  await mkdir(target, { mode: 0o700 });
   const app = id.split("-").filter(Boolean).map(v => v[0]!.toUpperCase() + v.slice(1)).join(" ");
+  if (local) {
+    const files = new Map<string, string>();
+    for (const file of ["README.md", "product.mjs", "product.test.mjs", "schema.sql", "export.mjs"]) {
+      const source = file === "product.test.mjs" ? "checks.mjs" : file;
+      files.set(file, await readFile(new URL("../templates/local-read/" + source, import.meta.url), "utf8"));
+    }
+    files.set("package.json", JSON.stringify({
+      name: id + "-mcp-local", private: true, type: "module", engines: { node: ">=22.13" },
+      scripts: { test: "node --test product.test.mjs", "mcp:export": "node export.mjs" },
+      dependencies: { "@admetos/sdk": version, "@admetos/contracts": version, zod: "^4.6.7" },
+      devDependencies: { "@admetos/conformance": version },
+    }, null, 2) + "\n");
+    files.set("admetos.app.json", JSON.stringify({
+      manifestVersion: 1, id, name: app, homepage: origin, description: "Workspace records in " + app + ".",
+      publisher: { name: app, url: origin },
+      auth: {
+        scopes: ["openid", "context:read"], agents: { scopes: ["context:read"] },
+        redirectUris: [origin + "/callback"], backchannelLogoutUri: origin + "/logout",
+      },
+      mcp: { url: origin + "/mcp", protocolVersion: MCP_STATELESS_VERSION, tools: [{
+        name: "get_record", effect: "read", output: "untrusted",
+        access: { scopes: ["context:read"], principals: ["person", "agent"] },
+      }] },
+    }, null, 2) + "\n");
+    await mkdir(target, { mode: 0o700 });
+    for (const [name, text] of files) {
+      await writeFile(resolve(target, name), text, { flag: "wx", mode: 0o600 });
+    }
+    return;
+  }
+  await mkdir(target, { mode: 0o700 });
   const files = {
     "package.json": JSON.stringify({
       name: id + "-mcp", private: true, type: "module", engines: { node: ">=20" },
