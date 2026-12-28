@@ -11,8 +11,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { unstable_readConfig as config } from "wrangler";
 import { apps } from "./stack.mjs";
+import { workerMaterials } from "./components.mjs";
 
-assert.equal(process.argv.length, 2, "No external inputs are accepted");
+const store = process.argv[2] === "--store" ? process.argv[3] : undefined;
+assert(process.argv.length === 2 || (process.argv.length === 4 && store), "Only --store <local v10 cache> is accepted");
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const compiler = join(root, "integrations/mcp/target/compile.py");
 const wrangler = join(dirname(fileURLToPath(import.meta.resolve("wrangler/package.json"))), "bin/wrangler.js");
@@ -23,9 +25,10 @@ const clean = {
   DO_NOT_TRACK: "1", WRANGLER_SEND_METRICS: "false", MCPJAM_TELEMETRY_DISABLED: "1",
 };
 const hash = data => "sha256:" + createHash("sha256").update(data).digest("hex");
-function run(cmd, args, cwd, env = {}, output = false) {
+function run(cmd, args, cwd, env = {}, output = false, timeout = 180_000) {
+  if (args[0] === wrangler) assert.deepEqual(args.slice(1, 3), ["deploy", "--dry-run"]);
   const p = spawnSync(cmd, args, {
-    cwd, env: { ...clean, ...env }, stdio: output ? "inherit" : "pipe", encoding: "utf8", timeout: 180_000,
+    cwd, env: { ...clean, ...env }, stdio: output ? "inherit" : "pipe", encoding: "utf8", timeout,
   });
   if (p.error) throw p.error;
   if (p.status !== 0) {
@@ -111,26 +114,48 @@ try {
   // dry-run Worker bytes against fresh, disjoint local databases.
   assert.deepEqual(Object.keys(active.outputs).filter(p => active.outputs[p] !== suspended.outputs[p]), ["apps/mcp/wrangler.toml"]);
   const bundles = join(temp, "bundles");
-  mkdirSync(bundles);
+  let measured;
+  if (store) {
+    measured = JSON.parse(run("python3", ["-I", "-B", "-S", join(root, "integrations/mcp/test/target_bundle.py"),
+      temp, store, active.id], root, {}, false, 960_000));
+    assert.equal(measured.targetId, active.id);
+    assert.equal(measured.products.length, 8);
+    assert.equal(measured.tier, "rehearsal");
+    writeFileSync(join(temp, "subject.json"), JSON.stringify(measured), { flag: "wx", mode: 0o600 });
+  } else mkdirSync(bundles);
   copyWorktree(active.dir);
   copyWorktree(suspended.dir);
   const output = {};
   for (const app of apps) {
     const cwd = join(active.dir, "apps", app);
     const folder = join(bundles, app);
-    run(process.execPath, [wrangler, "deploy", "--dry-run", "--env", "", "--outdir", folder], cwd);
+    if (!measured) run(process.execPath, [wrangler, "deploy", "--dry-run", "--env", "", "--outdir", folder], cwd);
     const js = readdirSync(folder).filter(s => s.endsWith(".js"));
     assert.equal(js.length, 1);
     output[app] = hash(readFileSync(join(folder, js[0])));
   }
-  run(process.execPath, [vitest, "run", "test/mcp-target-workers.test.ts", "--reporter=verbose", "--silent=false"], join(root, "e2e"),
-    { MCP_TARGET_REHEARSAL: temp }, true);
+  function verifyInventory() {
+    if (!measured) return;
+    const inventory = readFileSync(join(temp, "inventory.json"), "utf8");
+    const result = workerMaterials({
+      platform: join(temp, "workspace"), bundles, apps: [...apps, "edge", "web"], targetId: active.id,
+      compiler: JSON.parse(readFileSync(join(temp, "workspace/e2e/node_modules/wrangler/package.json"))).version,
+    });
+    assert.equal(result.id, measured.buildId);
+    assert(result.json === inventory);
+    assert.equal(result.workers, 13);
+  }
+  verifyInventory();
+  run(process.execPath, [vitest, "run", "test/mcp-target-workers.test.ts",
+    ...(measured ? ["test/mcp-target-evidence.test.ts"] : []), "--reporter=verbose", "--silent=false"], join(root, "e2e"),
+    { MCP_TARGET_REHEARSAL: temp, ...(measured ? { MCP_TARGET_MATERIALS: "1" } : {}) }, true);
+  verifyInventory();
   for (const { dir, outputs } of [active, suspended]) {
     for (const [path, expected] of Object.entries(outputs)) assert.equal(hash(readFileSync(join(dir, path))), expected);
   }
   console.log("MCP_TARGETS", JSON.stringify({
     configurations: 13, workers: apps.length, full: active.id, paused: suspended.id,
-    bundles: hash(JSON.stringify(output)), approved: false, deployed: false,
+    bundles: hash(JSON.stringify(output)), measured: measured?.buildId, approved: false, deployed: false,
   }));
 } finally {
   rmSync(temp, { force: true, recursive: true });

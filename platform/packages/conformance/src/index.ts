@@ -1,3 +1,7 @@
+export {
+  createMcpEvidencePlan, signMcpObservation, sealMcpEvidence, verifyMcpEvidence,
+  type McpEvidencePlan, type McpObservationInput, type McpEvidenceJournal, type McpEvidenceHistory, type McpEvidenceCheck,
+} from "./mcp-evidence.js";
 export { verifyMcpCommandOrder, type McpCommandSample } from "./mcp-command-order.js";
 export { verifyMcpCommands, type McpCommandFixture } from "./mcp-commands.js";
 export { compareMcpReceipts, MCP_RECEIPT_BYTES, type McpReceiptFile } from "./mcp-receipts.js";

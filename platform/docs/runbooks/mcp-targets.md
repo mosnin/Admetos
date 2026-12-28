@@ -17,6 +17,8 @@ pnpm --silent mcp:target --input "$work/example.json" --plan > "$work/plan.json"
 cat "$work/plan.json"
 pnpm mcp:target:test
 pnpm mcp:target:rehearse
+# Also run the gateway and product stack on measured JavaScript from the isolated build.
+pnpm mcp:target:rehearse --store "$(pnpm store path)"
 ```
 
 `--template` produces a non-routable rehearsal using synthetic account, database and client IDs. The schema describes the shape for this checkout. The compiler also enforces relationships and calls the existing application checks. Inputs are UTF-8 JSON objects up to 64 KiB. Duplicate keys, unknown fields, origin aliases, malformed values, duplicate identities and partial lists of required fields fail. Pass the file path only. Never put a credential, user identifier, connection handle or customer record in the input, shell arguments or review. The compiler recognizes several credential prefixes but cannot classify arbitrary strings as safe.
@@ -67,6 +69,38 @@ pnpm --silent mcp:target --check "$OUT" --input "$INPUT" --expect "$REVIEW_ID"
 3. Render once to a fresh directory. Refuse stale pins, aliases, unexpected files and partial trees. If output fails, discard the entire new directory under the change procedure and repeat after diagnosis. Never use an existing directory as a render destination. `--check` recompiles from the trusted source, then compares the exact contents of all files including `target-review.json`. It never executes the output tree.
 4. Check the 24 generated files against the target owners' records. This is an overlay. Preserve the separate verified tree. Assemble a fresh build from the approved checkout and the relative files under `apps/`. Build the Worker against the generated registration documents and definition registry. Billing for instance compares the compiled homepage with its public origin. Re-run preflight against the assembled configuration, with one `--suspend APP` per suspended product. Validate the complete deployed environment separately.
 5. The review leaves `approved`, `deployed` and `verifiedLive` false. `ok` is the result of a local check. Never change the stored record to masquerade as an approval. Keep operator signatures and deployment evidence in the independent change record.
+
+## Measure the target build
+
+A change to a registration can change the JavaScript embedded in a Worker. After reproducing the overlay, use `mcp:target:build` to identify the actual local JavaScript built from this target. [Decision record](../adr/0159-mcp-target-materials.md) · [Checks](../testing/mcp-evidence.md#target-build-materials)
+
+Use Node 22.18+ or 24, a trusted pnpm 10.28.0 on PATH and a populated v10 store from the frozen install. Run without cloud credentials or network access. Use physical paths and an operator-owned directory on a local filesystem outside the tree. The dependency restore uses copies. Allow at least two GiB of private temporary space for this workspace. Keep the target and source checkout unchanged for the whole check.
+
+```sh
+set -eu
+umask 077
+store="$(pnpm store path)"
+evidence="$(mktemp -d)"
+evidence="$(cd "$evidence" && pwd -P)"
+pnpm --silent mcp:target:build --check "$OUT" --input "$INPUT" --expect "$REVIEW_ID" \
+  --store "$store" --sbom "$evidence/workers.cdx.json" > "$evidence/subject.json"
+cat "$evidence/subject.json"
+```
+
+`OUT`, `INPUT` and `REVIEW_ID` identify the reproduced overlay above. Check the subject against the approved tier and target, each enabled product release and the retained inventory. The `buildId` is `sha256:` followed by the lowercase SHA-256 digest of the exact CycloneDX bytes. Compare its scope, package list, byte counts and Worker digests with independently produced release artifacts. A release reviewer should reproduce the inventory with the approved ID in a separate checkout.
+
+```sh
+: "${BUILD_ID:?Use the independent target inventory digest}"
+pnpm --silent mcp:target:build --check "$OUT" --input "$INPUT" --expect "$REVIEW_ID" \
+  --store "$store" --expect-sbom "$BUILD_ID" > "$evidence/reproduced.json"
+cmp "$evidence/subject.json" "$evidence/reproduced.json"
+```
+
+Both commands reconstruct the source in a disposable tree, install offline with scripts disabled and run Wrangler in dry-run mode only. The supplied overlay is checked for byte equality and never executed. Keep the controller isolated from the network as an independent safeguard. Failures return a nonzero status with bounded diagnostics. Discard interrupted files and investigate before retrying in a new directory.
+
+All 13 Worker JavaScript entries are measured, including suspended products. The subject's `products` array contains only enabled releases. The target inventory includes the review ID, which also binds the configuration. It does not include deployed Web assets, Accounts skin, storage contents, live settings or secrets. The Web assets folder is deliberately empty. A JavaScript digest match is only one prerequisite. Separately reproduce the [default stack tests](mcp.md#build-materials), [rehearsal](#try-a-disposable-rehearsal) and applicable deployment, identity, policy, asset and product checks.
+
+Use [signed release evidence](mcp-release-evidence.md) to verify support from security, platform and the owner of each enabled release against a current authenticated checkpoint.
 
 ## Compare two pinned trees
 

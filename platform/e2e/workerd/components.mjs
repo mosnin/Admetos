@@ -76,7 +76,7 @@ function entry(bundles, app, cwd) {
 /** Build a CycloneDX inclusion graph from private, freshly generated
  * metafiles. Only publish package coordinates, counts and digests. Do
  * not include workspace paths, sourcemaps, source text or binding data. */
-export function workerMaterials({ platform, bundles, apps, compiler }) {
+export function workerMaterials({ platform, bundles, apps, compiler, targetId }) {
   const root = realpathSync.native(platform);
   const output = realpathSync.native(bundles);
   const lookup = resolver(root);
@@ -84,6 +84,8 @@ export function workerMaterials({ platform, bundles, apps, compiler }) {
   requireFact(ids.length && ids.length === apps.length && ids.every(id => /^[a-z][a-z0-9-]*$/.test(id)),
     "Expected distinct Worker ids");
   requireFact(validVersion.test(compiler), "Unknown Wrangler version");
+  requireFact(targetId === undefined || (typeof targetId === "string" && /^sha256:[a-f0-9]{64}$/.test(targetId)),
+    "Invalid target review");
   const files = [];
   const included = new Map();
   const occurrences = new Map();
@@ -141,6 +143,7 @@ export function workerMaterials({ platform, bundles, apps, compiler }) {
       tools: { components: [{ type: "application", name: "wrangler", version: compiler, purl: "pkg:npm/wrangler@" + compiler }] },
       component: { type: "application", "bom-ref": rootId, name: "Admetos MCP Worker JavaScript" },
       properties: [
+        ...(targetId ? [prop("targetReviewId", targetId)] : []),
         prop("pnpmLockSha256", digest(readFileSync(join(root, "pnpm-lock.yaml")))),
         prop("scope", "Local dry-run JavaScript and its nonzero esbuild inputs. Excludes source maps, static assets, the platform runtime, external services and clients."),
       ],

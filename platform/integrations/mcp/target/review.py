@@ -36,6 +36,7 @@ def sources(apps: list[str]) -> dict[str, str]:
             "pnpm-lock.yaml", "pnpm-workspace.yaml", "package.json", "tsconfig.base.json", "e2e/package.json",
             "apps/mcp/definitions.json", "integrations/mcp/preflight.py", "integrations/mcp/discovery.lock.json",
             "e2e/test/mcp-target-data.ts", "e2e/test/mcp-fixtures.ts", "e2e/test/mcp-practice-data.ts",
+            "e2e/workerd/components.mjs", "apps/candor/scripts/licences.ts", "packages/site-kit/ecosystem.json",
         )
     }
     files.update(HERE.glob("*.py"))

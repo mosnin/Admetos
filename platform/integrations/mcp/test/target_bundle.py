@@ -1,0 +1,34 @@
+"""Internal, synthetic target rehearsal only. No operator overlay inputs."""
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from target import build, inputs, review
+
+
+def main() -> None:
+    root = Path(sys.argv[1])
+    store = Path(sys.argv[2])
+    inputs.require(root.resolve(strict=True) == root and root.name.startswith("admetos-target-check-"), "fixture directory")
+    inputs.require(store.resolve(strict=True) == store and store.name == "v10" and store.is_dir(), "v10 store")
+    fixture = inputs.example(inputs.products())
+    fixture["origins"]["mcp"] += "/tools/mcp"
+    fixture["links"]["billingClients"] = ["connections", "drive"]
+    fixture["links"]["eventPublishers"] = ["billing", "cards", "connections", "drive", "messaging"]
+    # Prove the input has only the fixed local values. Retain the original
+    # exact ordering and whitespace for the target review.
+    source = inputs.read_local(root / "full.json", inputs.FILE_LIMIT)
+    inputs.require(json.loads(source) == fixture, "synthetic rehearsal values")
+    record, files, _ = review.candidate(source)
+    inputs.require(record["id"] == sys.argv[3] and record["tier"] == "rehearsal", "synthetic review")
+    review.verify(root / "full", files)
+    data = build.measure(record, files, store, root)
+    review.verify(root / "full", files)
+    with (root / "inventory.json").open("xb") as handle:
+        handle.write(data)
+    sys.stdout.buffer.write(inputs.pretty(build.subject(record, inputs.digest(data))))
+
+
+if __name__ == "__main__":
+    main()

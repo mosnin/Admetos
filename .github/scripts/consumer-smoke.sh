@@ -179,6 +179,44 @@ const tools = require("./starter/review-1/tools-list.json");
 tools.tools[0].description += " Read only.";
 fs.writeFileSync("next-listing.json", JSON.stringify(tools));
 JS
+# Use real packed release outputs. All signing identities here are ephemeral,
+# test-only keys. The target and build IDs refer to synthetic local fixtures.
+node --input-type=module <<'JS'
+import { readFileSync, writeFileSync } from "node:fs";
+import { mcpDigest } from "@admetos/contracts";
+import { createMcpEvidencePlan, sealMcpEvidence, signMcpObservation, verifyMcpEvidence } from "@admetos/conformance";
+const { app, releaseId } = JSON.parse(readFileSync("release.json"));
+const subject = { targetId: await mcpDigest("fixture target"), buildId: await mcpDigest("fixture build"),
+  tier: "rehearsal", products: [{ app, releaseId }] };
+const secrets = new Map();
+async function source(kid) {
+  const pair = await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"]);
+  secrets.set(kid, pair.privateKey);
+  return { kid, x: (await crypto.subtle.exportKey("jwk", pair.publicKey)).x };
+}
+const group = async kid => ({ quorum: 1, reviewers: [await source(kid)] });
+const policy = {
+  maxAgeSeconds: 900, maxSilenceSeconds: 300, custodian: await source("keeper"),
+  platform: await group("platform"), security: await group("security"), products: [{ app, ...await group("owner") }],
+};
+const plan = await createMcpEvidencePlan(subject, policy);
+const { planId } = plan;
+const observations = await Promise.all(["platform", "security", "owner"].map(async kid =>
+  signMcpObservation(plan, { kid, planId, after: null, decision: "support", recordId: await mcpDigest([releaseId, kid]) },
+    secrets.get(kid))));
+const history = await sealMcpEvidence(plan, { planId, previous: null, observations }, secrets.get("keeper"));
+const result = await verifyMcpEvidence(plan, { planId, ...history });
+if (!result.ok || result.approved || result.observations !== 3) throw Error("Invalid evidence result");
+const { journal, head } = history;
+for (const [name, value] of Object.entries({ subject, policy, journal, head, planId })) {
+  writeFileSync(name + ".json", JSON.stringify(value), { flag: "wx", mode: 0o600 });
+}
+JS
+npx --no-install admetos-conformance --plan-mcp-evidence subject.json --policy policy.json > evidence.json
+plan_id="$(node --input-type=commonjs -p "require('./planId.json')")"
+head_id="$(node --input-type=commonjs -p "require('./head.json')")"
+npx --no-install admetos-conformance --check-mcp-evidence evidence.json --expect "$plan_id" \
+  --journal journal.json --head "$head_id"
 prior="$(node --input-type=commonjs -p "require('./release.json').releaseId")"
 npx --no-install admetos-conformance --upgrade-mcp "$first/admetos.app.json" --listing next-listing.json \
   --registry staged.json --previous "$first/admetos.app.json" --previous-listing "$first/tools-list.json" \

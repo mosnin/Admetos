@@ -121,6 +121,19 @@ if (!checked.ok) throw Error("Review the product proposal again");
 
 For `mode: "upgrade"` supply `previous`, `previousListing` and `from` in place of `transport`. A fresh approval is necessary after any base change, including other products. Keep separate evidence of reviewer identity, source, target and the validity window. A matching digest cannot prove those facts.
 
+### Check current release evidence
+
+An offline controller can require current support from platform, security and every enabled product. See [the procedure](../../docs/runbooks/mcp-release-evidence.md) and [expiry proof](../../docs/adr/0160-mcp-release-evidence.md). The API exports `createMcpEvidencePlan`, `signMcpObservation`, `sealMcpEvidence` and `verifyMcpEvidence`. Supply Ed25519 WebCrypto key handles to separate, trusted signing processes. The CLI never needs private keys.
+
+```sh
+admetos-conformance --plan-mcp-evidence subject.json --policy reviewers.json > plan.json
+# Obtain pins from independent change control. Omit --anchor at genesis.
+admetos-conformance --check-mcp-evidence plan.json --expect "$PLAN_ID" \
+  --journal journal.json --head "$HEAD_ID" --anchor "$PRIOR_ID"
+```
+
+Withdrawals remove individual support. An open hold blocks coverage regardless of any other quorum. Check the returned state, controller pins and time again on deployment. The result grants no authority to deploy or operate a tool.
+
 ### Add a durable command store
 
 For a product with writes, choose the starter that matches its existing primary database. Each command writes review files into a new local directory. It never opens a connection or applies a migration.

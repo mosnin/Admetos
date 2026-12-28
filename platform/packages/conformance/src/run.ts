@@ -1,4 +1,7 @@
-import { open, readFile, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { open, readFile, realpath, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { createMcpEvidencePlan, verifyMcpEvidence } from "./mcp-evidence.js";
 import { parseJson } from "@admetos/sdk/mcp-wire";
 import { compareMcpReceipts, MCP_RECEIPT_BYTES } from "./mcp-receipts.js";
 import { MCP_GUIDE_BYTES, prepareMcpGuide, verifyMcpGuide } from "./mcp-guide.js";
@@ -20,10 +23,17 @@ export const USAGE = `usage: admetos-conformance [<manifest>]
        admetos-conformance --stage-mcp <file> --listing <file> --registry <file> --transport <service|public|disabled> --out <new-file>
        admetos-conformance --record-mcp <file> --listing <file> --registry <file>
        admetos-conformance --upgrade-mcp <file> --listing <file> --registry <file> --previous <file> --previous-listing <file> --from <release-id> --out <new-file>
+       admetos-conformance --plan-mcp-evidence <subject> --policy <reviewers>
+       admetos-conformance --check-mcp-evidence <plan> --expect <plan-id> --journal <file> --head <checkpoint-id> [--anchor <earlier-id>]
        admetos-conformance --compare-mcp-receipts <earlier> --from <audit-digest> --later <file> --to <audit-digest> [--no-expansion]
        admetos-conformance --plan-mcp <file>
        admetos-conformance --prepare-mcp <file> --plan <file> --listing <file> --out <new-file>
        admetos-conformance --pilot-mcp <file> --plan <file> --only <name[,name...]> --listing <file> --out <new-file>
+
+--plan-mcp-evidence binds a target build to an explicit reviewer policy.
+--check-mcp-evidence requires an independently trusted plan and current
+journal head. A zero exit means the supplied evidence is current at this
+instant. Deployment and operator approval are separate decisions.
 
 --compare-mcp-receipts checks two private files against independent sha256:
 values from Audit log · MCP settings. It compares one saved rule offline
@@ -82,11 +92,12 @@ export async function loadManifest(target: string, doFetch: typeof fetch = fetch
   return checkManifest(await res.json());
 }
 
-async function localBytes(file: string, limit: number) {
-  const f = await open(file, "r");
+async function localBytes(file: string, limit: number, isolated = false) {
+  if (isolated && resolve(file) !== await realpath(file)) throw new Error();
+  const f = await open(file, isolated ? constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK : "r");
   try {
     const info = await f.stat();
-    if (!info.isFile() || info.size < 2 || info.size > limit) throw new Error();
+    if (!info.isFile() || (isolated && info.nlink !== 1) || info.size < 2 || info.size > limit) throw new Error();
     const data = Buffer.alloc(info.size + 1);
     let offset = 0;
     while (offset < data.byteLength) {
@@ -103,6 +114,46 @@ async function localBytes(file: string, limit: number) {
 
 async function localJson(file: string, limit = 4 * 1024 * 1024) {
   return parseJson(new TextDecoder("utf-8", { fatal: true }).decode(await localBytes(file, limit)));
+}
+
+async function evidenceFile(file: string, limit: number) {
+  const data = await localBytes(file, limit, true);
+  const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(data);
+  // All admitted strings are ASCII identifiers, signatures or digests,
+  // without whitespace or escapes. Reject duplicate object keys and aliases.
+  let separators = 0;
+  for (let i = 0; i < text.length; i++) {
+    if ((text[i] === "," || text[i] === "[" || text[i] === "{") && ++separators > 100_000) throw Error();
+  }
+  const parsed = parseJson(text);
+  if (JSON.stringify(parsed) !== text.replace(/[ \t\r\n]/g, "")) throw Error();
+  return parsed;
+}
+
+async function evidence(args: string[], io: CliIo) {
+  const make = args[0] === "--plan-mcp-evidence";
+  const options = make ? ["--plan-mcp-evidence", "--policy"] :
+    ["--check-mcp-evidence", "--expect", "--journal", "--head", ...(args.length === 10 ? ["--anchor"] : [])];
+  if (args.length !== options.length * 2 || options.some((option, i) =>
+    args[2 * i] !== option || !args[2 * i + 1] || args[2 * i + 1]!.startsWith("-"))) {
+    io.err(USAGE);
+    return 2;
+  }
+  try {
+    const first = await evidenceFile(args[1]!, 2 * 1024 * 1024);
+    if (make) {
+      const plan = await createMcpEvidencePlan(first, await evidenceFile(args[3]!, 2 * 1024 * 1024));
+      io.out(JSON.stringify(plan, null, 2));
+      return 0;
+    }
+    const journal = await evidenceFile(args[5]!, 24 * 1024 * 1024);
+    const result = await verifyMcpEvidence(first, { planId: args[3]!, journal, head: args[7]!, anchor: args[9] });
+    io.out(JSON.stringify(result, null, 2));
+    return result.ok ? 0 : 1;
+  } catch {
+    io.err("Invalid local evidence inputs. Check private regular files, sizes and formats.");
+    return 2;
+  }
 }
 
 async function receipts(args: string[], io: CliIo) {
@@ -269,6 +320,7 @@ async function stage(args: string[], io: CliIo) {
 
 /** The CLI without the process: returns the exit code. */
 export async function runCli(args: string[], io: CliIo): Promise<number> {
+  if (args[0] === "--plan-mcp-evidence" || args[0] === "--check-mcp-evidence") return evidence(args, io);
   if (args.includes("-h") || args.includes("--help")) {
     io.out(USAGE);
     return 0;

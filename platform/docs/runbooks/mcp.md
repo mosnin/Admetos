@@ -2,7 +2,7 @@
 
 Applies to the enterprise profile in [apps/mcp/wrangler.toml](../../apps/mcp/wrangler.toml). This is a release procedure. Local tests and `wrangler deploy --dry-run` do not establish the state of any production account. Check the [decision map](../mcp.md#decision-map) and [evidence](../testing/mcp-evidence.md).
 
-For a first-party target use [the target compiler](mcp-targets.md) to prepare one consistent overlay, reproduce it against a reviewed ID, check separation between environments and compare the previous deployment record. Keep the actual deployment, credential, schema and recovery checks below.
+For a first-party target use [the target compiler](mcp-targets.md) to prepare one consistent overlay, reproduce it against a reviewed ID, check separation between environments and compare the previous deployment record. Measure the [target JavaScript](mcp-targets.md#measure-the-target-build) and verify any [signed release evidence](mcp-release-evidence.md) at the point of change. Keep the actual deployment, credential, schema and recovery checks below.
 
 ## Ownership and release record
 

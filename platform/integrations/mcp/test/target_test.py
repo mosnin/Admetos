@@ -17,7 +17,7 @@ TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
 
 import preflight
-from target import compare, inputs, review, workers
+from target import build, compare, inputs, review, workers
 
 CLI = TOOLS / "target/compile.py"
 PRIVATE = "private-test-value"
@@ -94,6 +94,42 @@ class TestTargets(unittest.TestCase):
         self.assertEqual(preflight.inspect(self.output, False, []), self.checks)
         with self.assertRaises(FileExistsError):
             review.publish_local(self.output, self.files)
+        review.verify(self.output, self.files)
+
+    def test_materials_tree_uses_the_pinned_source_and_generated_configuration(self):
+        root = self.root / "work"
+        sources = review.sources(self.apps)
+        stage = build.stage(root, sources, self.files)
+        build.verify_copy(root, stage)
+        for name in self.files:
+            self.assertEqual((root / name).read_bytes(), self.files[name])
+        self.assertFalse((root / "node_modules").exists())
+        self.assertFalse(list((root / "apps/web/dist").iterdir()))
+        self.assertFalse(any(p.is_symlink() or p.name.startswith(".") for p in root.rglob("*")))
+        self.assertFalse((root / "apps/web/src/components/jiggicons").exists())
+        self.assertEqual(len(list(root.glob("apps/*/wrangler.toml"))), 13)
+        self.assertIn("e2e/workerd/components.mjs", stage)
+        self.assertIn("apps/candor/scripts/licences.ts", stage)
+        self.assertIn("packages/site-kit/ecosystem.json", stage)
+        (root / "apps/mcp/definitions.json").write_text(PRIVATE)
+        with self.assertRaises(inputs.Invalid):
+            build.verify_copy(root, stage)
+        with self.assertRaises(inputs.Invalid):
+            build.stage(self.root / "two", {**sources, "package.json": "sha256:" + "0" * 64}, self.files)
+
+    def test_target_build_rejects_unpinned_or_ambiguous_inputs_before_installation(self):
+        script = TOOLS / "target/build.py"
+        cache = self.root / "v10"
+        cache.mkdir()
+        out = self.root / "workers.cdx.json"
+        out.write_text(PRIVATE)
+        review.publish_local(self.output, self.files)
+        args = ["--check", self.output, "--input", self.input, "--expect", self.review["id"], "--store", cache]
+        for extra in [[], ["--sbom", out], ["--sbom", self.output / "new.json"], ["--store", cache],
+                      ["--expect-sbom", PRIVATE], ["--sbom", out, "--sbom", out]]:
+            self.command(False, *args, *extra, script=script)
+        self.assertEqual(out.read_text(), PRIVATE)
+        self.assertFalse((self.output / "new.json").exists())
         review.verify(self.output, self.files)
 
     def test_canonical_routes_and_executable_registration_fields(self):

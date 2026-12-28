@@ -17,6 +17,10 @@ Use the target deployment's change process. Local verification is independent of
 
 Follow `docs/runbooks/mcp-targets.md`. Run `pnpm mcp:target:test` and `pnpm mcp:target:rehearse` in an isolated checkout. Use `mcp:target --plan` on a private file containing only public configuration. Have a second reviewer reproduce the ID. Use the approved ID with `--render` in a new directory and `--check` before building. Compare pinned trees with `mcp:target:compare` for staging isolation and rollout changes. Pause on shared resources, moved state, ownership or migration changes, unexplained optional links or stale IDs. Check protected operator settings, domain routes, actual deployed bindings and startup separately. A generated review grants no permission to deploy. Never infer approval from a file's own digest.
 
+With a verified offline pnpm store, run `pnpm mcp:target:rehearse --store "$(pnpm store path)"` for the synthetic target and `mcp:target:build` for the reviewed inventory. Compare `--expect-sbom` with a digest from independent change control. Check actual assets and deployment materials separately.
+
+If the controller requires signed reviewer evidence, follow `docs/runbooks/mcp-release-evidence.md`. Use `--check-mcp-evidence` with the current trusted plan, head and prior anchor. Stop for missing, stale, withdrawn or conflicting evidence. Escalate holds and clock uncertainty. Compare again at application time. Never create a reviewer identity, sign an approval, access signing keys or use pins taken from the submitted journal. Evidence coverage cannot grant deployment authority.
+
 ## Coordinate a rollout
 
 - Check backup and restore, migration order, product command retention, issuer keys and client registration, policy and audit health, browser origins, graph access, durable bindings, network controls and on-call ownership. Leave the enterprise profile enabled.

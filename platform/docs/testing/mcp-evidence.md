@@ -1136,3 +1136,45 @@ The coverage grid crosses the 15 nonempty subsets of member, admin, owner and ag
 - The Collab fixture used the actual catalog and queries against migrated local D1-compatible tables. Both workspaces allocated the same room, thread and comment IDs, with distinct contents and timestamps. Across all three reads and four audiences, the run covered 24 pairs of concurrent requests, 60 successful handler entries, 12 denials and zero database changes during inspection. Membership was a fixture in front of the real read projections.
 
 These are bounded schedules. Verify live identity sources, tenant routing, store behavior, approval and revocation separately on each actual installation.
+
+## Target build materials
+
+28 December 2026. [Target procedure](../runbooks/mcp-targets.md#measure-the-target-build) · [Build decisions](../adr/0159-mcp-target-materials.md)
+
+```sh
+pnpm mcp:target:test
+node --test integrations/mcp/test/components.test.mjs
+pnpm mcp:target:rehearse --store "$(pnpm store path)"
+```
+
+- The target suite includes construction from pinned source, an empty Web asset directory, rejection of aliases and unexpected files, changed digests, wrong output paths and refused overwrites. The component suite changes the target ID while holding code constant. It requires a different inventory with the same JavaScript hashes.
+- Two clean builds of one `--template` snapshot in different workspaces with Node 22.24.0 and 24.22.3 and pnpm 10.28.0 produced byte-identical subjects and inventories. The snapshot contained 13 JavaScript entries, 19,548,910 bytes and 42 contributing libraries. The first attempt at isolation exposed a missing build input, `packages/site-kit/ecosystem.json`. The target review and copied tree now pin it. These counts describe that run. Compute fresh IDs on the release under review.
+- The measured rehearsal enables the synthetic service links, uses a path prefix and also tests a Drive suspension. The two overlays differ only in gateway deployment configuration. The harness measured the 13 entries for the active configuration, executed 11 of them in both configurations with fresh databases and recomputed the inventory afterwards. Web and Edge were compiled only. The active owner and agent lists contained 65 and 58 names, including ten core tools. The suspended lists contained 44 and 39. A fixed read key exposed 11 names and disabling it left ten.
+- These runs cover synthetic environments. Test actual Workers, compiled static assets, release identities, binding configuration, storage, migration state and production access controls independently.
+
+## Signed release evidence
+
+[Reviewer instructions](../runbooks/mcp-release-evidence.md) · [Decision and expiry proof](../adr/0160-mcp-release-evidence.md)
+
+```sh
+MCP_EVIDENCE=1 MCP_EVIDENCE_CAPACITY=1 pnpm --filter @admetos/conformance exec vitest run test/mcp-evidence --reporter=verbose
+```
+
+The [signed tests](../../packages/conformance/test/mcp-evidence.test.ts) exercise role and key separation, reordering, a conflicting branch, replay, missing records, a changed target and build, same-second updates, hold resolution, supersession, duplicate copies, expiry at the exact boundary and the CLI with local-only inputs. The [measured rehearsal](../../e2e/test/mcp-target-evidence.test.ts) ties ten fixture observations to eight actual product release IDs, security, platform and the exact inventory bytes. A further independent key seals each checkpoint. Retracting Drive support blocks that release. Reusing the older journal under the new checkpoint fails.
+
+### Finite quorum calculation
+
+The [model check](../../packages/conformance/test/mcp-evidence-model.test.ts) enumerates all `7^6 = 117,649` assignments. The states are missing, withdrawn, expired, hold and support expiring in one, two or three seconds. Each six-seat assignment tests every quorum and a separate policy with two reviewers per group. The latter requires one platform vote, both security votes and one product vote, with a two-second checkpoint lifetime. A reference scans each future second until the first loss of coverage. It also recomputes the grouped outcome after removing each current vote in turn.
+
+| Observation | Count |
+| --- | ---: |
+| Single-group decisions and horizons | 705,894 |
+| Three-group decisions and horizons | 117,649 |
+| Withdrawals from an individual current supporter | 302,526 |
+| Previously covered, now missing support | 21,870 |
+| Previously covered, still covered | 8,748 |
+| Of those still covered, earlier deadline | 640 |
+
+The remaining withdrawals started from incomplete or held releases. Rows visit states in base seven with signer zero least significant. A row contains one character per quorum, the grouped result, then the result after each eligible withdrawal in reviewer order and a final LF. `H` means an open hold and digits give whole seconds to loss of coverage, including zero for insufficient support. The digest was `7f4447053f1ddb76b52b133fc1a9f526f9e28f1e923ce91cf45c8353041c60b6`.
+
+The optional [capacity run](../../packages/conformance/test/mcp-evidence-capacity.test.ts) uses a separate JOSE producer. It fills the 2,048 product, 4,096 reviewer, 16,384 observation and 4,096 checkpoint limits with ephemeral keys and checks the resulting 11,247,576-byte compact JSON journal. Counts and wall time appear under `MCP_EVIDENCE_CAPACITY`. Verification includes 20,480 signatures. This is an offline release task. It measures no serving path and cannot attest to actual reviewer independence or live receipt availability.

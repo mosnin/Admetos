@@ -36,11 +36,11 @@ function fixture(t) {
     };
     meta[app] = { entryPoint: "src/index.ts", inputs, imports: [{ path: "node:crypto", external: true }], bytes: 100 };
   }
-  const measure = () => {
+  const measure = targetId => {
     for (const app of apps) put(bundles, app + ".json", {
       outputs: { [join(bundles, app, "index.js")]: meta[app] },
     });
-    return workerMaterials({ platform, apps, bundles, compiler: "4.171.0" });
+    return workerMaterials({ platform, apps, bundles, compiler: "4.171.0", targetId });
   };
   return { measure, meta, platform, apps, bundles, put, dir, pkg, library };
 }
@@ -113,4 +113,17 @@ test("unknown contributors, unmatched outputs and new runtime imports require re
   delete row.inputs[join(f.dir, "another.js")];
   f.put(join(f.bundles, "notes"), "module.wasm", "other");
   assert.throws(f.measure, /output type/);
+});
+test("a measured target carries its own review id even when the JavaScript is unchanged", t => {
+  const { measure } = fixture(t);
+  const target = "sha256:" + "1".repeat(64);
+  const first = measure(target);
+  const next = measure("sha256:" + "2".repeat(64));
+  const plain = measure();
+  assert.notEqual(first.id, next.id);
+  assert.notEqual(first.id, plain.id);
+  const a = JSON.parse(first.json);
+  assert.deepEqual(a.components, JSON.parse(plain.json).components);
+  assert.deepEqual(a.metadata.properties[0], { name: "com.admetos.mcp:targetReviewId", value: target });
+  for (const wrong of ["", target + "1", null, [target]]) assert.throws(() => measure(wrong), /target review/);
 });

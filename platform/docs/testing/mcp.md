@@ -20,6 +20,7 @@ pnpm mcp:preflight --source
 pnpm mcp:preflight:test
 pnpm mcp:target:test
 pnpm mcp:target:rehearse
+pnpm mcp:target:rehearse --store "$(pnpm store path)"
 pnpm mcp:schema --source
 pnpm mcp:schema:test
 pnpm mcp:schema:local
