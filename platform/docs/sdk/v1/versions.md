@@ -754,6 +754,8 @@ This amendment adds a local `demo:inbox` to new Field Notes projects. Existing i
 | `5d55370` | Separate approval observation from execution. Bind service response checks to a deadline and persist unconfirmed outcomes. |
 | `9943da3`, `e3c60c9` | Check grant, descriptor and installation continuity, couple both undo routes and recover reports after the journal closes. |
 | `3151ec2`, `8cba57d` | Exercise bounded alarm recovery in a local Worker, check the two concurrent protocols and account for retained session bytes. |
+| `55d1ff4`, `2291a91` | Record the service request and approval interfaces. Separate catalog refusals from uncertain outcomes. |
+| `8b377c9`, `7dc81e9`, `7643ab6` | Require live authority for observations and journal recovery. Check renewed agent credentials, vetoes, and stale human sessions. |
 
 ## Graduation criteria
 

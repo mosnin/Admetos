@@ -146,6 +146,8 @@ The writer must be an ordinary targeted `write` with a `RecordReceipt` output. I
 
 ## Handle the outcome
 
+A gateway `401` during observation means the caller must reauthenticate. Calls and explicit resumes can return `refused` for the same reason. A stale membership, narrower consent or revoked agent may cause this even before the token expires. A refusal applies only to that attempt. Keep the existing handle and operation key. After renewal, check the same work if still authorized. Never infer that a previous write failed from a later refusal or an unavailable status.
+
 ```ts
 export function nextStep(result: Continuation) {
   switch (result.kind) {
