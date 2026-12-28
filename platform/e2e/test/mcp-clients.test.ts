@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { createLocalJWKSet, decodeJwt, type JSONWebKeySet } from "jose";
-import { MCP_AUDIENCE, MCP_ORIGIN } from "@admetos/contracts";
-import { CLIENT_PROFILES, authorizationResponseProblems, checkMcpClient, type ClientProfileId, type McpClientProfile, type McpEndpoint } from "@admetos/conformance";
+import { formatUrn, MCP_AUDIENCE, MCP_ORIGIN } from "@admetos/contracts";
+import { CLIENT_PROFILE_RULES, CLIENT_PROFILES, authorizationResponseProblems, checkMcpClient, type ClientProfileId, type McpClientProfile, type McpEndpoint } from "@admetos/conformance";
 import { pkcePair } from "@admetos/sdk";
 import { mcp20260728 } from "@admetos/sdk/mcp";
 import { ISSUER, consent, follow, manifest, operatorBrowser, org, person, registerThroughPage, setup, type Browser } from "@admetos/accounts/test/helpers.js";
@@ -11,7 +11,8 @@ import { memoryPolicy } from "@admetos/mcp/src/policy.js";
 import { activeInstallation } from "@admetos/accounts/src/installations.js";
 import { currentMembershipVersion } from "@admetos/accounts/src/security.js";
 import { memoryStore } from "@admetos/sdk/storage";
-import { CLIENT_PROFILE_RULES } from "@admetos/conformance";
+import { connectGateway } from "@admetos/sdk/gateway";
+import { saveNote } from "../../packages/conformance/templates/notes/src/client.js";
 import { exerciseNotes } from "../../packages/conformance/templates/notes/src/checks.js";
 import { notes } from "../../packages/conformance/templates/notes/src/contract.js";
 import { createService, registry } from "../../packages/conformance/templates/notes/src/server.js";
@@ -161,13 +162,14 @@ async function signIn(fetch: (req: Request) => Promise<Response>, profile: McpCl
   );
   if (profile.origin) expect(token.headers.get("access-control-allow-origin")).toBe(profile.origin);
   const body = (await token.json()) as { access_token?: string; refresh_token?: string };
-  expect(body.access_token, `${profile.id} token: ${JSON.stringify(body)}`).toBeTruthy();
+  expect(!!body.access_token, `${profile.id} token`).toBe(true);
   return { accessToken: body.access_token!, refreshToken: body.refresh_token, clientId: client_id, refused: [] as string[] };
 }
 
 /** A key minted on the console, as a person does for Grok; resolves what they paste as Grok's `authorization`. */
-async function mintKey(browser: Browser, slug: string): Promise<string> {
-  const body = new URLSearchParams({ name: "Grok", org: slug, days: "30" });
+async function mintKey(browser: Browser, slug: string, seed = false): Promise<string> {
+  const body = new URLSearchParams({ name: seed ? "Seed sample" : "Grok", org: slug, days: "30" });
+  if (seed) body.append("scope", "context:write");
   for (const s of ["org:read", "context:read"]) body.append("scope", s);
   const res = await browser.fetch("/mcp-keys", { method: "POST", headers: { origin: ISSUER, "content-type": "application/x-www-form-urlencoded" }, body: body.toString() });
   expect(res.status).toBe(200);
@@ -222,24 +224,42 @@ describe("any AI connects once: the client matrix against the gateway", () => {
         registry.install(tx, { orgId, accountsId: grant!.id, accountsGeneration: grant!.generation, scopes: grant!.scopes, expectedRevision: 0 });
         expect(registry.enroll(tx, { orgId, userId: owner.id, role: "owner", membershipVersion })).toBe(true);
       });
-      const urn = "urn:admetos:fieldnotes:note:sample";
+      const urn = formatUrn(appId, "note", "sample");
+      const content = "Profile integration";
+      let seeding = true;
       const app = createService({
         issuer: ISSUER, jwks, store, lookup: () => null, mcp: mcp20260728,
         permit: (_tx, { principal, action }) =>
           principal.kind === "person" && principal.id === owner.id && principal.org.id === orgId &&
-          (!action || (action.effect === "read" && action.tool === "get" && action.target === urn)),
+          (!action || (action.target === urn && ((action.effect === "read" && action.tool === "get") ||
+            (seeding && action.effect === "write" && action.tool === "save")))),
       });
       const reads: string[] = [];
+      const refusals: number[] = [];
       let current = "";
       applications.set(notes.manifest.mcp.url, async request => {
         const rpc = await request.clone().json() as { method: string; params?: { name?: string } };
         const reply = await app.fetch(request);
-        if (rpc.method === "tools/call" && rpc.params?.name === "get") {
+        if (!reply.ok) refusals.push(reply.status);
+        if (current && rpc.method === "tools/call" && rpc.params?.name === "get") {
           const body = await reply.clone().json() as { result?: { structuredContent?: unknown; isError?: boolean } };
-          if (reply.ok && !body.result?.isError && notes.tools.get.output.safeParse(body.result?.structuredContent).success) reads.push(current);
+          const data = notes.tools.get.output.safeParse(body.result?.structuredContent);
+          if (reply.ok && !body.result?.isError && data.success && data.data.version === 1 &&
+              data.data.value?.text === content) reads.push(current);
         }
         return reply;
       });
+      // Write a nonempty value before any read. A schema-valid empty record must not count.
+      const writerNetwork = local.network(owner.browser, []);
+      const writer = await connectGateway({
+        slug: "acme", mode: "all", token: await mintKey(owner.browser, "acme", true),
+        fetch: async (input, init) => writerNetwork(new Request(input, init)),
+      });
+      const caller = { principal: { kind: "person" as const, id: owner.id }, orgId, store: memoryStore() };
+      expect(await saveNote(writer, caller, urn, content, "profile-seed")).toMatchObject({
+        kind: "result", value: { version: 1, subject: urn, orgId, principal: caller.principal },
+      });
+      seeding = false;
       const pasted = async () => `Bearer ${await mintKey(owner.browser, "acme")}`;
       const { ep } = endpoint(local, owner.browser, MCP_ORIGIN + "/acme/all", pasted);
       const { review, delivery } = await exerciseNotes({
@@ -255,6 +275,20 @@ describe("any AI connects once: the client matrix against the gateway", () => {
       });
       expect(review.passed).toEqual(expect.arrayContaining([...CLIENT_PROFILE_RULES]));
       expect(reads.sort()).toEqual([...ids].sort());
+      current = "";
+      expect(await writer.call(notes, "get", { urn })).toMatchObject({
+        kind: "result", value: { version: 1, value: { text: content } },
+      });
+      expect(refusals).toEqual([]);
+      store.transaction(tx => registry.install(tx, {
+        orgId, accountsId: grant!.id, accountsGeneration: grant!.generation,
+        scopes: grant!.scopes.filter(scope => scope !== "context:read"), expectedRevision: 1,
+      }));
+      // The gateway sanitizes the product's empty HTTP 403 into a generic tool error.
+      const refusal = await writer.call(notes, "get", { urn });
+      expect(refusal.kind).toBe("tool_error");
+      expect(JSON.stringify(refusal)).not.toContain(content);
+      expect(refusals).toEqual([403]);
     } finally {
       env.sqlite.close();
     }
