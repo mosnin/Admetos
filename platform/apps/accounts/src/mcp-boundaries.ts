@@ -5,6 +5,7 @@ import { currentTrace } from "@admetos/sdk/trace";
 import { AGENT_STATUS } from "./agents.js";
 import type { Sql } from "./limits.js";
 import { productSlots, type ProductSlot } from "./mcp-product-slots.js";
+import { registration, type ClientRecord } from "./mcp-registration.js";
 import type { Subject } from "./mcp.js";
 
 /** Keep the same live membership predicate for writes and cross-member counts.
@@ -74,12 +75,13 @@ export async function readBoundaries(db: Sql, orgId: string, targets: BoundaryTa
   return decodeSelections(targets, ids, rows);
 }
 
-function decodeSelections(targets: BoundaryTarget[], ids: string[], rows: Row[]): SavedBoundary[] {
+function decodeSelections(targets: BoundaryTarget[], ids: string[], rows: Row[], matched?: SavedBoundary & { selector: string }): SavedBoundary[] {
   // Several teams may have adopted the same selection. Decode identical
   // JSON once per statement. Revisions remain per target and no result
   // survives into another request. All readers treat selections as immutable.
   const parsed = rows.length > 3 ? new Map<string, McpBoundary>() : undefined;
   const found = new Map<string, SavedBoundary>();
+  if (matched) found.set(matched.selector, { revision: matched.revision, boundary: matched.boundary });
   for (const row of rows) {
     let boundary = parsed?.get(row.boundary);
     if (!boundary) {
@@ -98,8 +100,12 @@ function decodeSelections(targets: BoundaryTarget[], ids: string[], rows: Row[])
   });
 }
 
-type Connection = Extract<BoundaryTarget, { kind: "client" | "key" | "agent" }>;
-type LimitRow = { target: string | null; selector: string | null; ruleRevision: number | null; boundary: string | null };
+type Connection = Extract<BoundaryTarget, { kind: "key" | "agent" }> |
+  (Extract<BoundaryTarget, { kind: "client" }> & { compareFirst?: boolean });
+// The database column holds JSON text. Only the client projection may
+// return this integer in place of an exact copy of the original approval.
+const SAME_APPROVAL = 1;
+type LimitRow = { target: string | null; selector: string | null; ruleRevision: number | null; boundary: string | null | typeof SAME_APPROVAL };
 export type LimitSnapshot = {
   org: string; selections: LimitRow[]; products?: ProductSlot[];
   firstReads?: McpBoundary;
@@ -132,6 +138,10 @@ export async function readPrincipalState<T extends object>(
     (select j."publicKey" from jwks j where j.id = ${signingKey.kid}
       and j."expiresAt" is null and j.alg = 'ES256' and j.crv = 'P-256'
       and length(j."publicKey") <= 512) end as "mcpPublicKey"` : sql``;
+  const boundary = connection.kind === "client" && connection.compareFirst ? sql`case
+    when b.selector = ${selector(connection)} and typeof(b.boundary) = 'text'
+      and b.boundary collate binary = (select principal."initialBoundary" from principal)
+    then ${SAME_APPROVAL} else b.boundary end as boundary` : sql`b.boundary`;
   const { rows } = await sql<T & LimitRow & ProductSlot & { mcpPublicKey?: string | null }>`
     with principal as materialized (${query}),
     wanted(target, app) as (
@@ -139,7 +149,7 @@ export async function readPrincipalState<T extends object>(
       ${teams}
       ${products.wanted}
     )
-    select p.*, w.target, b.selector, b.revision as "ruleRevision", b.boundary,
+    select p.*, w.target, b.selector, b.revision as "ruleRevision", ${boundary},
       w.app as "requestedApp" ${products.fields} ${witness}
     from wanted w
     left join principal p on w.target is null and w.app is null
@@ -170,17 +180,40 @@ function snapshotSelections(subject: LimitIdentity, snapshot: LimitSnapshot) {
   const invalid = () => new Error("Inconsistent MCP permission snapshot");
   if (snapshot.org !== subject.org.id || expected.size !== ids.length || snapshot.selections.length !== ids.length) throw invalid();
   const saved: Row[] = [];
+  let matched: (SavedBoundary & { selector: string }) | undefined;
   for (const row of snapshot.selections) {
     if (!row.target || !expected.delete(row.target)) throw invalid();
     if (row.selector === null && row.ruleRevision === null && row.boundary === null) continue;
-    if (row.selector !== row.target || typeof row.boundary !== "string" || typeof row.ruleRevision !== "number" || !Number.isSafeInteger(row.ruleRevision) || row.ruleRevision < 1) throw invalid();
-    saved.push({ selector: row.selector, revision: row.ruleRevision, boundary: row.boundary });
+    if (row.selector !== row.target || typeof row.ruleRevision !== "number" || !Number.isSafeInteger(row.ruleRevision) || row.ruleRevision < 1) throw invalid();
+    if (row.boundary === SAME_APPROVAL) {
+      // Only consentState sets firstReads, after the receipt has verified.
+      // Preserve the live revision even after an edit back to the same bytes.
+      if (!snapshot.firstReads || row.selector !== ids.at(-1) || targets.at(-1)?.kind !== "client") throw invalid();
+      matched = { selector: row.selector, revision: row.ruleRevision, boundary: snapshot.firstReads };
+    } else {
+      if (typeof row.boundary !== "string") throw invalid();
+      saved.push({ selector: row.selector, revision: row.ruleRevision, boundary: row.boundary });
+    }
   }
-  return decodeSelections(targets, ids, saved);
+  return decodeSelections(targets, ids, saved, matched);
 }
 
 export function resolveLimits(subject: Subject, snapshot: LimitSnapshot): McpAccess {
   return evaluateSelection(subject, snapshotSelections(subject, snapshot), snapshot.firstReads);
+}
+
+/** Only a client policy can consume the callback fingerprint. Decode
+ * every current layer before making that choice. Registration identity,
+ * enabled state, revision for a retained review and sender proof remain
+ * mandatory in the issuer regardless of whether a pin is needed. */
+export async function resolveOAuthLimits(subject: Subject, snapshot: LimitSnapshot, client: ClientRecord) {
+  if (subject.kind !== "person" || subject.keyId || subject.specialist || client.clientId !== subject.clientId) {
+    throw Error("Inconsistent MCP client");
+  }
+  const layers = snapshotSelections(subject, snapshot);
+  const pin = layers.some(r => r.boundary.clients) ? (await registration(client))?.pin : undefined;
+  const live = { ...subject, registration: pin };
+  return { subject: live, access: evaluateSelection(live, layers, snapshot.firstReads) };
 }
 
 /** An explanation may inspect the layers. Run the exact runtime evaluator
@@ -201,7 +234,7 @@ function evaluateSelection(subject: LimitIdentity, rows: SavedBoundary[], firstR
   const via = connectionFor(subject);
   if (firstReads) {
     if (via.kind !== "oauth") throw Error("Unexpected OAuth read restriction");
-    parents.push(firstReads);
+    if (firstReads !== connection) parents.push(firstReads);
   }
   return mcpAccess(parents, connection, via);
 }

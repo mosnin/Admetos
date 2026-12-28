@@ -263,6 +263,7 @@ const areas = new Map([
   ["0169", "Fixed read arguments"],
   ["0170", "OAuth read selection"],
   ["0171", "Metadata query encoding"],
+  ["0172", "OAuth approval checks"],
 ]);
 options("area", areas);
 function decisions() {

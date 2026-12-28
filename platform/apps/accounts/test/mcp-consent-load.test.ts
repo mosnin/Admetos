@@ -1,8 +1,10 @@
 import { decodeJwt } from "jose";
 import { expect, it, vi } from "vitest";
-import { MAX_TEAMS_PER_MEMBER, MCP_STATELESS_VERSION } from "@admetos/contracts";
+import * as registry from "../src/mcp-registration.js";
+import { MAX_TEAMS_PER_MEMBER, MCP_STATELESS_VERSION, type McpClientRules } from "@admetos/contracts";
 import { installFirstPartyApp } from "../src/clients.js";
-import { saveBoundary } from "../src/mcp-boundaries.js";
+import { inspectLimits, saveBoundary } from "../src/mcp-boundaries.js";
+import { consentState, liveMembership } from "../src/mcp-identity.js";
 import { resolveAuthority } from "../src/mcp.js";
 import { manifest, register } from "./helpers.js";
 import { freshReads } from "./mcp-consent-fixture.js";
@@ -107,3 +109,111 @@ it.each([1, 64])("bounds the issuer lookup for an original %i-read approval", as
   }
   sqlite.close();
 }, 60_000);
+
+it("shares only an identical verified OAuth approval while retaining the current client revision", async () => {
+  const w = await freshReads();
+  const { auth, sqlite } = w.env;
+  const { owner: { id: userId }, id: org } = w.acme;
+  const clientId = w.client_id;
+  const { preview, finish } = await w.begin();
+  const access = (await finish(await w.send((await preview()).fields))).access!;
+  const grant = decodeJwt(access).mcpGrant as string;
+  const db = auth.security.db;
+  const read = async () => (await consentState(db, org, userId, clientId, undefined, undefined, grant))!;
+  const first = await read();
+  const subject = { kind: "person" as const, userId, clientId, org: liveMembership(org, first.identity)! };
+  const limits = first.limits;
+  const client = limits.selections.find(r => r.selector !== null)!;
+  expect(client.boundary).toBe(1);
+  const selected = inspectLimits(subject, limits);
+  expect(selected.layers.at(-1)?.boundary).toBe(limits.firstReads);
+  expect(selected.layers.at(-1)?.revision).toBe(1);
+  const reject = (snapshot: typeof limits) => expect(() => inspectLimits(subject, snapshot)).toThrow("snapshot");
+  reject({ ...limits, firstReads: undefined });
+  for (const changed of [
+    { boundary: null }, { ruleRevision: null }, { ruleRevision: -1 }, { selector: "other" },
+    { boundary: 2 }, { boundary: false },
+  ]) {
+    const selections = limits.selections.map(r => r === client ? { ...r, ...changed } : r);
+    reject({ ...limits, selections } as typeof limits);
+  }
+  for (const parent of limits.selections.filter(r => r !== client)) {
+    const selections = limits.selections.map(r => r === parent
+      ? { ...client, selector: parent.target, target: parent.target } : r);
+    reject({ ...limits, selections });
+  }
+  const target = { kind: "client" as const, userId, clientId };
+  expect(await saveBoundary(db, org, userId, target, 1, { mode: "inherit", version: 1 })).toBe(true);
+  const separate = (await read()).limits;
+  expect(separate.selections.find(r => r.selector)?.boundary).toBeTypeOf("string");
+  expect(inspectLimits(subject, separate).access.graph).toBe(false);
+  expect(await saveBoundary(db, org, userId, target, 2, limits.firstReads!)).toBe(true);
+  const same = (await read()).limits;
+  const live = inspectLimits(subject, same).layers.at(-1)!;
+  expect(live.revision).toBe(3);
+  expect(live.boundary).toBe(same.firstReads);
+  // Distinct byte sequences stay separate even if JSON semantics agree.
+  sqlite.exec(`update mcpBoundary set boundary=' '||boundary where kind='client'`);
+  const variant = (await read()).limits;
+  expect(variant.selections.find(r => r.selector)?.boundary).toBeTypeOf("string");
+  const restored = inspectLimits(subject, variant).layers.at(-1)!;
+  expect(restored.boundary).toEqual(variant.firstReads);
+  expect(restored.boundary).not.toBe(variant.firstReads);
+  expect(await w.tools(access)).toEqual(["read_note"]);
+  sqlite.close();
+});
+
+it("does callback fingerprint work exactly when a decoded client policy is present", async () => {
+  const w = await freshReads();
+  const { auth, sqlite } = w.env;
+  const { owner: { id: userId }, id: org } = w.acme;
+  const { preview, finish } = await w.begin();
+  const first = await finish(await w.send((await preview()).fields));
+  const next = await w.open("openid context:read");
+  const fields = next.fields(["context:read"]);
+  fields.set("useCurrent", "yes");
+  const later = await (await next.accept(fields))();
+  const db = auth.security.db;
+  const snapshot = (await consentState(db, org, userId, w.client_id, undefined, undefined,
+    decodeJwt(first.access!).mcpGrant as string))!;
+  const pin = (await registry.registration(snapshot.identity))!.pin;
+  const actors = [first, later].map(issue => decodeJwt(issue.access!));
+  const spy = vi.spyOn(registry, "registration");
+  try {
+    const request = async (expected: boolean, registered: boolean) => {
+      for (const actor of actors) {
+        spy.mockClear();
+        const result = await resolveAuthority(db, actor, auth.accessKeyCheck, ["agenda"]);
+        expect(spy).toHaveBeenCalledTimes(Number(registered));
+        expect(result.subject.kind === "person" && result.subject.registration).toEqual(registered ? pin : undefined);
+        expect(result.products?.map(p => p.id)).toEqual(expected ? ["agenda"] : []);
+      }
+    };
+    let revision = 0;
+    const change = async (clients?: McpClientRules) => {
+      expect(await saveBoundary(db, org, userId, { kind: "workspace" }, revision++,
+        { version: 1, mode: "inherit", requireSelection: true, ...(clients && { clients }) })).toBe(true);
+    };
+    const rules: McpClientRules = { oauth: "approved", approved: [pin], keys: false, agents: false, specialists: false };
+    await request(true, false);
+    await change();
+    await request(true, false);
+    for (const [clients, allow] of [
+      [rules, true],
+      [{ ...rules, approved: [] }, false],
+      [{ ...rules, approved: [{ ...pin, binding: "sha256:" + "0".repeat(64) }] }, false],
+      [{ ...rules, oauth: "all", requireDpop: true }, false],
+      [{ ...rules, oauth: "all" }, true],
+    ] satisfies [McpClientRules, boolean][]) {
+      await change(clients);
+      await request(allow, true);
+    }
+    await change();
+    await request(true, false);
+    sqlite.exec(`update mcpBoundary set boundary='{"version":9,"mode":"inherit"}' where kind='workspace'`);
+    for (const actor of actors) await expect(resolveAuthority(db, actor)).rejects.toThrow();
+  } finally {
+    spy.mockRestore();
+    sqlite.close();
+  }
+});

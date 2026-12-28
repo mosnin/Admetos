@@ -199,6 +199,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D604–D619](adr/0169-mcp-fixed-inputs.md) | How can a person restrict a key to exact read arguments and independently verify them? | [Setup](specs/mcp-permissions.md#restrict-the-read-arguments) and [evidence](testing/mcp-evidence.md#fixed-argument-verification) |
 | [D620–D648](adr/0170-mcp-consent-reads.md) | How can a person review specific tools before a new OAuth client gets its first token? | [First connection](specs/mcp-permissions.md#choose-specific-reads-at-sign-in) and [verification](testing/mcp-evidence.md#first-oauth-read-selection) |
 | [D649–D655](adr/0171-mcp-schema-v2.md) | How can a growing schema still be compared in one bounded statement? | [Comparison](runbooks/mcp.md#database-comparison) and [local results](testing/mcp-evidence.md#schema-query-version-2) |
+| [D656–D663](adr/0172-mcp-approval-work.md) | When can two OAuth limits share a single verified document? | [First sign-in](specs/mcp-permissions.md#choose-specific-reads-at-sign-in) and [measurements](testing/mcp-evidence.md#oauth-approval-work) |
 
 ## Limits that affect a rollout
 

@@ -1448,3 +1448,22 @@ On 28 December 2026, [the source verifier](../../integrations/mcp/schema_check.p
 The generated statements ranged from 3,577 to 62,367 bytes, each with one terminating semicolon. Comparing the same set of 134 Accounts objects and 30 migrations, version 1 required 101,746 bytes. The smaller version 2 statement uses 39,379 fewer bytes, a 38.7% reduction for this input. The upper bound remains 98,304 bytes per individual query, plan index and result.
 
 Run `pnpm mcp:schema:test`. Seven [checks](../../integrations/mcp/test/schema_test.py) cover read-only authorization, drift, wrong migration order, mixed targets, modified statements, oversized and malformed responses, SQL separators, quoting, control characters, multi-byte characters and exact hexadecimal reconstruction. [ADR 0171](../adr/0171-mcp-schema-v2.md) explains the version change. Historical reports below or above this section can refer to earlier inputs.
+
+## OAuth approval work
+
+[ADR 0172](../adr/0172-mcp-approval-work.md) keeps a single SQLite statement. `pnpm mcp:bench:consent` runs the [current Accounts fixture](../../apps/accounts/test/mcp-consent-load.test.ts) with 24 warm-up pairs and 160 measured pairs in each case. The first OAuth grant retains an original read approval. A separate, later consent explicitly follows the current client settings. The changed case edits those settings to inherit and therefore offers an additional tool to the later grant. Compare the **same kind of grant** across revisions.
+
+For the 28 December 2026 comparison, run `pnpm mcp:bench:consent:report` to validate the [paired observations](mcp-consent-trials.json) and reproduce every count, byte size and nearest-rank quantile. The [report code](../../apps/accounts/bench/consent.mjs) requires all 32 cells. Four fresh Node 24.22.3 processes used SQLite in memory. Each process loaded both Accounts implementations against the very same identities, clock and database. The baseline is `b703dc3`. For each implementation the file records SHA-256 over concatenated bytes of `apps/accounts/src/{mcp.ts,mcp-identity.ts,mcp-boundaries.ts}` in that order, without separators.
+
+Each cell rotates four sequences, offset by the process index. Read each four-digit order from left to right. `0` and `1` denote ordinary before and after, `2` and `3` limited before and after. The orders `0132`, `1203`, `2310` and `3021` balance positions and immediate predecessors within each block. Discard 48 blocks per cell and time 240 more. Each saved row is in numeric treatment order regardless of execution order. Measure `resolveAuthority` through product filtering, excluding token verification, login, instrumentation, network, D1 transport and product execution.
+
+| Grant | Pairs | Faster | Tied | Lower p50 / p95 / p99 out of 8 cases |
+| --- | ---: | ---: | ---: | --- |
+| Ordinary | 7,680 | 5,760 | 9 | 8 / 7 / 6 |
+| Original read approval | 7,680 | 4,714 | 16 | 8 / 6 / 7 |
+
+The largest fixture uses 64 reads, 12 products, 32 teams and six requested products. With unchanged rules, the limited lookup's result rows went from 81,489 to 71,152 UTF-8 bytes serialized as JSON objects. Median time went from 1,985 to 1,852 μs. The p99 grew from 4,672 to 5,698 μs. A one-read lookup with one requested product transferred 253 fewer bytes. Edited documents and ordinary grants have no byte savings. The small transfer reduction alone gave mixed times in a preliminary process-by-process comparison. The paired comparison includes skipping unused callback fingerprints.
+
+The paired timing fixture has no workspace client policy. A separate test instruments fingerprint calculation through policy enrollment, changes and removal, proof requirements, deliberately mismatched pins and invalid stored rules. A policy always incurs the full registration work. No result is a production latency objective. The compiled Worker exercise also passed with the limited two-product host and later revocation.
+
+As a cross-check, split the 16 cases by process and within-block order. Each of the 256 resulting comparisons contains 60 pairs. The revised median is lower in 234, and its p95 is lower in 181. For each version calculate its largest loss to the faster version at that point. These worst observed median losses are 247 μs before and 210 μs after. For p95 the corresponding losses are 2,705 μs and 1,897 μs. Neither implementation wins every comparison. The experiment does not justify choosing different authorization logic based on host timing or accepting a particular tail delay.

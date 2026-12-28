@@ -181,7 +181,8 @@ export async function consentState(
     left join "oauthConsent" a on a."referenceId" = m."organizationId" and a."userId" = m."userId" and a."clientId" = c."clientId"
     ${lineage} ${approval}
     where m."userId" = ${user} and m."organizationId" = ${org} limit 2`;
-  const state = await readPrincipalState(store, query, org, { kind: "client", userId: user, clientId: client }, apps, signingKey);
+  const state = await readPrincipalState(store, query, org,
+    { kind: "client", userId: user, clientId: client, compareFirst: withApproval }, apps, signingKey);
   if (!state) return;
   const { identity } = state;
   if (pinned || identity.readMode === 1) {

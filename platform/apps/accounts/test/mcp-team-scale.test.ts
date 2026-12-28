@@ -51,7 +51,10 @@ it("loads large repeated and distinct settings for a member of every allowed tea
     const read = await consentState(store, id, owner.id, subject.clientId);
     expect(read!.limits.selections).toHaveLength(targets.length);
     expect(JSON.parse(read!.identity.teams).sort()).toEqual(teams);
-    expect(read!.limits.selections.reduce((n, r) => n + new TextEncoder().encode(r.boundary!).length, 0)).toBe(bytes);
+    expect(read!.limits.selections.reduce((n, r) => {
+      if (typeof r.boundary !== "string") throw Error("Expected an independent team or client document");
+      return n + new TextEncoder().encode(r.boundary).length;
+    }, 0)).toBe(bytes);
     const combined = resolveLimits(subject, read!.limits);
     expect((await combined.apply(app, subject.scopes, "person"))?.tools).toEqual(expected);
     if (process.env.MCP_BENCH) {

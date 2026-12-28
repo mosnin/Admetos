@@ -58,8 +58,8 @@ import { list } from "./installations.js";
 import { REGISTERED_NAMES, permittedAtSnapshot, type CatalogEntry } from "./mcp-directory.js";
 import type { Db } from "./org.js";
 import type { AuditInput, AuditLog } from "./audit.js";
-import { registration, type ClientPin } from "./mcp-registration.js";
-import { resolveLimits, type LimitSnapshot } from "./mcp-boundaries.js";
+import type { ClientPin, ClientRecord } from "./mcp-registration.js";
+import { resolveLimits, resolveOAuthLimits, type LimitSnapshot } from "./mcp-boundaries.js";
 import type { Sql } from "./limits.js";
 import { agentState, consentState, liveMembership } from "./mcp-identity.js";
 import type { AccessKeyCheck } from "./access-keys.js";
@@ -167,8 +167,10 @@ export async function resolveAuthority(
   // Copy the exact bounded target set before yielding. Never resolve a
   // different selection from the one named in the database statement.
   const apps = targets && targets !== "graph" ? [...targets] : undefined;
-  const resolve = async (subject: Subject, limits: LimitSnapshot, limit?: number) => {
-    const access = resolveLimits(subject, limits);
+  const resolve = async (actor: Subject, limits: LimitSnapshot, limit?: number, client?: ClientRecord) => {
+    const { subject, access } = client
+      ? await resolveOAuthLimits(actor, limits, client)
+      : { subject: actor, access: resolveLimits(actor, limits) };
     if (access.readGrantLimit !== limit) throw new Refused("invalid_grant", "the key and its read limit differ");
     if ((access.fixedInputs !== undefined || payload.admetos_read_inputs !== undefined) &&
         (!access.fixedInputs || !payload.admetos_read_inputs || subject.kind !== "person" || !subject.keyId ||
@@ -270,8 +272,8 @@ export async function resolveAuthority(
   const ceiling = row.ceiling == null ? undefined : new Set(consentScopes(row.ceiling));
   return resolve({
     kind: "person", userId, org, scopes: scopes.filter(s => consented.has(s) && (!ceiling || ceiling.has(s))), clientId, exp,
-    registration: (await registration(row))?.pin, dpop: row.dpop === 1,
-  }, state.limits);
+    dpop: row.dpop === 1,
+  }, state.limits, undefined, row);
 }
 
 export function consentScopes(value: unknown): string[] {
