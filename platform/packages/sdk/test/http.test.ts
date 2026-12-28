@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AdmetosError, PRIVATE_FETCH, readUtf8 } from "../src/http.js";
+import { AdmetosError, assertResponse, PRIVATE_FETCH, readUtf8 } from "../src/http.js";
 import { AdmetosError as TransportError } from "../src/transport.js";
 
 const bytes = (s: string) => new TextEncoder().encode(s);
@@ -14,6 +14,19 @@ function chunks(parts: Uint8Array[], headers = {}) {
   }, { highWaterMark: 0 });
   return { res: new Response(stream, { headers }), status: () => ({ count, cancelled, locked: stream.locked }) };
 }
+
+it("keeps a directly addressed response and refuses opaque or redirected responses across hosts", () => {
+  const url = "https://example.test/request";
+  const signal = new AbortController().signal;
+  const answer = (props: object) => Object.assign(Object.create(null), { status: 200, url, type: "default" }, props);
+  for (const type of ["basic", "cors", "default"]) assertResponse(answer({ type }), url, signal);
+  for (const props of [
+    { type: "error" }, { type: "opaque" }, { type: "opaqueredirect" }, { redirected: true },
+    { url: url + "/other" }, { status: 0 }, { status: 302 },
+  ]) {
+    expect(() => assertResponse(answer(props), url, signal)).toThrow(/invalid_response/);
+  }
+});
 
 describe("readUtf8", () => {
   it("uses the same typed errors as the transport and immutable fetch settings", () => {

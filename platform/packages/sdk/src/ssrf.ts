@@ -1,3 +1,4 @@
+import { directResponse } from "./response-source.js";
 import { privateJson } from "./private-json.js";
 import { deadline, serviceBase } from "./request-base.js";
 
@@ -98,8 +99,7 @@ export function guardedFetch(resolve: Resolver, connect: PinnedFetch): (url: str
     const res = await connect(fixed.url, {
       ...init, redirect: "manual", credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store",
     } as RequestInit, result.address);
-    if (init.signal?.aborted || res.redirected || res.type === "opaqueredirect" ||
-        (res.url && res.url !== fixed.url.href)) {
+    if (init.signal?.aborted || !directResponse(res, fixed.url.href)) {
       void res.body?.cancel().catch(() => {});
       throw new EndpointRefused("unexpected endpoint response");
     }
