@@ -1,5 +1,7 @@
 # 0026 Pinned tool declarations, the approval waitpoint and the gateway's service token
 
+> [ADR 0080](0080-gateway-approval-continuity.md) proposes updated gateway behavior in SDK architecture 1.25. The decision below records the original design.
+
 Status: accepted (2026-12-07); decision 8 amended (2026-12-08)
 
 ## Context

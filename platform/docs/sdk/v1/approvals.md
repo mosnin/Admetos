@@ -17,6 +17,44 @@ Try `npm run demo:agent` in Field Notes. Steps 7–8 hold a second edit, reopen 
 
 A gateway can lose its connection while the app commits. A completed gateway call can also return a refusal from the app. Keep the app's receipt check independent of the gateway's status.
 
+## Check the outcome of any held tool
+
+A read and a resume have different authority. Give a dashboard only the read method. Keep the original id, tool, input digest, expiry and workspace in a private application record.
+
+```ts
+import type { Gateway } from "@admetos/sdk/gateway";
+import type { PendingApproval } from "@admetos/contracts";
+
+export async function checkReview(client: Pick<Gateway, "approval">, saved: PendingApproval) {
+  const hold = saved.approval;
+  if (!hold) return "No hold was created";
+  const view = await client.approval(hold.id);
+  if (view.kind === "result_withheld") return "Status unavailable";
+  const state = view.state;
+  if (state.id !== hold.id || state.tool !== saved.tool ||
+      state.argumentsHash !== saved.argumentsHash || state.expiresAt !== hold.expiresAt) {
+    throw new Error("The reply does not match this operation");
+  }
+  return state.status;
+}
+```
+
+`client.approval(id)` requests `GET /<slug>/approvals/<id>/status` at the configured gateway. Its [version 1 response](../../../schemas/approval-observation.v1.schema.json) contains identifiers, expiry, disposition and, when applicable, aggregate approval counts or a result digest and retention flag. There are no voter identities, free text, arguments or product results. The request takes no execution claim, settles no timed-out owner and sends no outcome report. The older plain address now returns this same projection for compatible clients. New clients never fall back to that address.
+
+| What the caller sees | Safe interpretation |
+|---|---|
+| `pending` or `approved` | Wait or present the action for review. Counts alone cannot establish eligibility. A person or authorized host must decide to resume. |
+| `running` | Another request may still be processing the call. Preserve its identity. |
+| `executed` or `failed` | The gateway recorded a terminal outcome. Check the product receipt before drawing conclusions about a business effect. `resultKept: false` precludes replay of the answer. |
+| `interrupted` | The product may have acted. An explicit follow can establish this uncertainty after a stopped runner. Reconcile at the product. |
+| `expired`, `denied`, `policy_denied` or `policy_changed` | This hold cannot authorize another dispatch. An edited proposal requires a new decision. |
+| `unavailable`, `unknown`, `mismatch`, `app_unavailable`, `ended` or `result_withheld` | Stop and reconcile. The last value is an SDK outcome for an unrecognized reply. |
+| HTTP 404 | Check the route version and grant. A missing handle and an inaccessible handle deliberately look alike. A 404 proves nothing about execution. |
+
+On explicit `resume(id)` only a gateway status carries `com.admetos/approval-status: 1`. A product answer can use the word “approved” in its content without becoming an authorization. An interrupted write yields `indeterminate`. A later authorized resume can recover an ordinary, retained result. A successful tool explicitly allowed to issue a credential can reveal that new credential to the winning caller only. If that delivery fails, follow the issuing product's revocation and reissue procedure.
+
+For record edits continue with the narrower `/record` flow below. The generic observation does not bind the local operation key. A completion report to Govern can lag the saved outcome. Repair of that message never authorizes a new action.
+
 ## Inspect without acting
 
 Use the same private transaction store for all processes acting on one caller's behalf. Obtain the agent identity, workspace, verified gateway session and selected record from trusted host state. A person uses their own principal and session. The examples below go in a separate `src/approvals.ts` in the starter.

@@ -1,5 +1,7 @@
 # 0032 Compensations and undo: every write says how it is taken back
 
+> [ADR 0080](0080-gateway-approval-continuity.md) proposes updated gateway behavior in SDK architecture 1.25. The decision below records the original design.
+
 Status: proposed (2026-12-08); decisions 3, 4, 5, 7 and 8 built in part (2026-12-08, see the amendments). Extends ADR 0025 (tool declarations) and follows the pattern of ADR 0022 (reversals as compensating lines). The declaration half of decision 1 (`compensation` and `observe` in `ToolPolicyDeclaration`) is in the contracts already and read by nothing; the rest waits for acceptance.
 
 ## Context

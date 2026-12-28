@@ -31,6 +31,21 @@ export async function products(slug: string, token: (signal: AbortSignal) => Pro
 
 An installed app can be absent when the caller lacks applicable scopes or the app has no MCP endpoint. Display names can repeat. Choose by id. Treat every returned string, extension, link, schema and annotation as **untrusted product data**. Render text as text. Do not follow URLs in descriptions, generate an allowlist from matches or let a tool's own hints decide whether it can write.
 
+## Keep workspace discovery bounded
+
+Ask for one product first when the workflow knows its id. The gateway checks the authenticated catalog on every product lookup. It can reuse a filtered listing for 30 seconds and an open session for at most 30 seconds by default. It stops reusing a session 30 seconds before the reported grant expires. A different endpoint, installation, caller grant or effective tool declaration changes the cache key. Held execution obtains a new grant and compares the selected descriptor again.
+
+| Gateway resource | Preview limit |
+|---|---|
+| Accounts catalog response | 4 MiB |
+| Full workspace listing | 512 products, six product lookups at a time, 16,384 visible tools and 8 MiB across successful listings |
+| One product | Ten pages, 4,096 raw tool entries and 4 MiB across re-encoded results including hidden tools |
+| Discovery time after reading Accounts | Eight seconds per product and sixteen seconds for the traversal by default |
+| Listing and session caches | Separate limits of 1,000 entries and 8 MiB of measured keys and variable data per cache and isolate |
+| Downstream session id | 1 to 4,096 visible ASCII characters when present |
+
+These byte allowances account for serialized data. Runtime object overhead, buffered responses and concurrently active requests require additional headroom. Enforce admission at the hosting edge as well. A product that is down or whose listing is ambiguous can be unavailable while other products respond. A workspace traversal that crosses its aggregate budget fails explicitly. It does not supply a complete inventory. Use `admetos_search` with `app`, `admetos_describe` or the product-specific operation. Splitting work across placement prefixes does not remove a hot product's own quota.
+
 ## Browse an existing app
 
 This example works with Drive's existing MCP interface. A read-only caller can inspect `read_file`. That product currently describes inputs without a full output schema. The SDK preserves that distinction. A caller intending to act needs a separate review of the product's contract and output handling.

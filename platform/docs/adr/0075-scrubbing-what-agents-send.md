@@ -1,5 +1,7 @@
 # 0075 Scrubbing what agents send
 
+> [ADR 0080](0080-gateway-approval-continuity.md) proposes updated gateway behavior in SDK architecture 1.25. The decision below records the original design.
+
 Status: accepted (2026-12-13). Builds on ADR 0029 decision 4 (traces redact credential-shaped values; `CREDENTIAL_PREFIXES`) and adds one span attribute to its decision 3 list, `admetos.scrubbed`. Adds an optional `credential` field to a tool's policy declaration (ADR 0025). No new event types.
 
 ## Context

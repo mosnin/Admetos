@@ -1,5 +1,7 @@
 # 0012 One MCP address per organization
 
+> [ADR 0080](0080-gateway-approval-continuity.md) proposes updated gateway behavior in SDK architecture 1.25. The decision below records the original design.
+
 Status: accepted (2026-12-07)
 
 An org's people and agents reach every installed app's MCP tools at one address, with one sign-in at Accounts, instead of each app running its own login server for agents.

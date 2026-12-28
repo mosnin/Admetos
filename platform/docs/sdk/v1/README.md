@@ -33,7 +33,7 @@ An app owns a product decision, its records and its tools. Admetos supplies the 
 | Size a deployment or change its grouping | [Geometry and capacity](geometry.md) · [Gate demand](demand.md) · [Two layouts](gate-pair.md) · [Capacity over time](history.md) · [Fleet budgets](fleet.md) · [Ordered ranges](ranges.md) · [Physical owners](owners.md) · [Return to fewer writers](contraction.md) |
 | Divide a writer between two independent destinations | [Move a writer](transfer.md) · [Check the costs and recovery](transfer-checks.md) |
 | Check an uncertain save or plan a pilot | [Measure a running app](metrics.md) · [Operations](operations.md) |
-| Understand what was reused and why | [Research and design decisions](research.md) · [ADR 0079](../../adr/0079-application-sdk.md) |
+| Understand what was reused and why | [Research and design decisions](research.md) · [ADR 0079](../../adr/0079-application-sdk.md) · [Gateway continuity decision](../../adr/0080-gateway-approval-continuity.md) |
 | Challenge the scale and reliability claims | [Experiments](experiments.md) · [Verification and limitations](verification.md) · [Reproduce placement](range-checks.md) |
 | Compare application builds, plan a rollback or ship another version | [Compatibility and history](versions.md) |
 

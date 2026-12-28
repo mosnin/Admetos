@@ -60,6 +60,7 @@ GROUPS = [
     ]),
     ("Decisions", [
         ("research", "Research", "research.md"), ("decision", "ADR 0079", "../../adr/" + ADR.name),
+        ("gateway-decision", "ADR 0080", "../../adr/0080-gateway-approval-continuity.md"),
         ("experiments", "Test protocols", "experiments.md"), ("verification", "Verification", "verification.md"),
         ("range-checks", "Replay placement decisions", "range-checks.md"),
         ("transfer-checks", "Verify a writer transfer", "transfer-checks.md"),

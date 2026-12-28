@@ -212,7 +212,7 @@ The wire comparison uses only the installed Node project. Run `node checks/sdk-m
 
 ## Read next
 
-- `architecture/README.md` maps the SDK and its decisions. It contains the guide from `platform/docs/sdk/v1/` and the proposed architecture decision in `architecture/decision.md`. Source paths in the text refer to the companion source checkout.
+- `architecture/README.md` maps the SDK and its decisions. It contains the guide from `platform/docs/sdk/v1/` and the proposed architecture decisions in `architecture/decision.md` and `architecture/gateway-decision.md`. Source paths in the text refer to the companion source checkout.
 - `architecture/discovery.md` walks through product search, descriptor review and the optional single-page check for an agent.
 - `architecture/protocol.md` explains authenticated calls, ambiguous outcomes, agent activity and lifecycle handling.
 - `architecture/geometry.md` works from a single owner through a billion synthetic addresses. `architecture/verification.md` records the evidence and its limits.
