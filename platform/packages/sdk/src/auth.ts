@@ -18,7 +18,7 @@ import {
   isAgentToken,
   type Scope,
 } from "@admetos/contracts";
-import { assertKeyActive, sharedIssuerKeys } from "./jwks.js";
+import { assertKeyActive, retireVerifierKey, sharedIssuerKeys, verificationKeys } from "./jwks.js";
 import { basicAuth, machineForm } from "./oauth.js";
 
 export { EVENTS_AUDIENCE };
@@ -79,7 +79,7 @@ function accessAudience(audience: string | string[]): string | string[] {
 async function checkedJwt(token: string, keys: JWTVerifyGetKey, options: JWTVerifyOptions) {
   if (typeof token !== "string" || token.length > 32 * 1024) throw new Error("invalid token");
   try {
-    const result = await jwtVerify(token, keys, options);
+    const result = await jwtVerify(token, verificationKeys(keys), options);
     assertKeyActive(keys, result.protectedHeader.kid);
     return result;
   } catch (error) {
@@ -100,10 +100,13 @@ export function admetosVerifier(opts: AdmetosAuthOptions) {
   return {
     /**
      * Refuse a retired signing key's kid at once (`forgetRetiredKey(event, verifier)`
-     * does this for `signing_key.retired`). A no-op for an injected key set without `forget`.
+     * does this for `signing_key.retired`). The refusal follows the resolver
+     * object across SDK verifiers, even when it has no cache eviction hook.
+     * After retirement, that resolver must return only keys bound to the
+     * verified header's `kid`. Tokens without an id are then refused.
      */
     forget(kid: string): void {
-      if ("forget" in jwks && typeof jwks.forget === "function") (jwks as { forget(kid: string): void }).forget(kid);
+      retireVerifierKey(jwks, kid);
     },
     /**
      * Verify an access token offline against the issuer's JWKS: a person's

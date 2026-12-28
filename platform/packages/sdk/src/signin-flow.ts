@@ -6,7 +6,7 @@ import {
 import { admetosVerifier, appAudience, authorizeUrl, pkcePair } from "./auth.js";
 import { freezeJson } from "./definition.js";
 import { SECURITY_HEADERS } from "./headers.js";
-import { assertKeyActive, sharedIssuerKeys } from "./jwks.js";
+import { assertKeyActive, sharedIssuerKeys, verificationKeys } from "./jwks.js";
 import { appAccessAudience } from "./principal.js";
 import { basicAuth } from "./oauth.js";
 import { storeKey, type AtomicStore, type StoreReader, type Transaction } from "./storage.js";
@@ -145,7 +145,7 @@ export function authorization(
           if (declared.size !== scopes.length || scopes.some((name) => !declared.has(name))) return deny();
         }
         const access = await verifier.verifyAccessToken(tokens.access_token, scopes);
-        const { payload, protectedHeader } = await jwtVerify(tokens.id_token, jwks, {
+        const { payload, protectedHeader } = await jwtVerify(tokens.id_token, verificationKeys(jwks), {
           issuer, audience: clientId, algorithms: ["ES256"], clockTolerance: 30,
           requiredClaims: ["iat", "exp", "sub", "nonce", "org"],
         });

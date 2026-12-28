@@ -48,7 +48,7 @@ def _verify(raw: str, issuer: str, trusted: object) -> tuple[VerifiedToken, str,
     kid = text(selector.get("kid"), 128)
     entry = _select(trusted, kid)
     snapshot = canonical(entry)
-    if selector.get("alg") != entry["alg"] or any(k in selector for k in ("crit", "jku", "jwk", "x5u")):
+    if selector.get("alg") != entry["alg"] or any(k in selector for k in ("crit", "jku", "jwk", "x5u", "x5c")):
         invalid()
     key = jwt.PyJWK.from_dict(entry)
     decoded = jwt.decode_complete(
