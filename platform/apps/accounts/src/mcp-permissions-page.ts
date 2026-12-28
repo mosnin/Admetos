@@ -5,6 +5,7 @@ import { readListPrincipal, savedReadList } from "./mcp-read-list.js";
 import { MCP_MIXED_READ_SCOPES, MCP_READ_LIST, MCP_READ_LIST_BYTES, MCP_READ_LIST_LIMIT, mcpAddress, mcpGraphSelection, SCOPES } from "@admetos/contracts";
 import { ACCESS_KEY_SPEND_SCOPES } from "./access-keys.js";
 import type { PermissionEditor, PermissionPreview } from "./mcp-permissions.js";
+import type { ScopeDraft } from "./mcp-scope-plan.js";
 import { esc, hidden, notice, page } from "./pages.js";
 import { button, callout, emptyState, input, panel, select, stateWord, view } from "./ui.js";
 
@@ -70,6 +71,25 @@ function readListForm(e: PermissionEditor) {
     </form></details>`;
 }
 
+function scopeReasons(apps: ScopeDraft) {
+  const required = apps.flatMap(a => a.reasons);
+  const pending = required.some(r => r.pending);
+  const sensitive = apps.some(a => a.actions > 0) || required.some(r =>
+    ACCESS_KEY_SPEND_SCOPES.includes(r.scope) || MCP_MIXED_READ_SCOPES.includes(r.scope));
+  return `<section aria-label="Required scopes"><h3>Required scopes on this page</h3>
+    <p>Each scope below is required by at least one tool you selected. Check the proposed settings before saving.</p>
+    ${pending ? callout("This preview includes scopes that can spend money. They remain unchecked. To save, check each required paid scope yourself or remove its tools and preview again.", "warn") : ""}
+    ${sensitive ? callout("Review actions, sensitive tools and scopes that can also cover payments or other actions. The tool selection still applies.", "warn") : ""}
+    ${apps.map(a => `<details class="ui-sec" open>
+      <summary class="ui-pad">${esc(a.app)} · ${a.count} selected · ${a.reasons.length} required scopes</summary>
+      <div class="ui-pad">
+      ${a.reasons.map(r => `<p><code>${esc(r.scope)}</code> · ${r.pending ? "Check manually" : r.selected ? "Kept" : "Checked for review"}<br>
+        Required by <code>${esc(a.app + "_" + r.witness)}</code>${r.count === 1 ? "" : " and " + (r.count - 1) + (r.count === 2 ? " other tool" : " other tools")}.</p>`).join("")}
+      ${a.unused.length ? `<p>Unused scopes left unchecked · <code>${a.unused.map(esc).join(", ")}</code></p>` : ""}
+      </div></details>`).join("")}
+  </section>`;
+}
+
 function previewPanel(preview: PermissionPreview): string {
   const { changes, boundary, graphBefore, graphAfter, forgotten } = preview;
   const added = changes.flatMap(c => c.added);
@@ -88,6 +108,7 @@ function previewPanel(preview: PermissionPreview): string {
   return panel({
     id: "preview", label: "Preview changes", note: "Not saved",
     bodyHtml: `<div class="ui-pad" role="status">${comparisonNote(preview.comparison)}<p>On this page · ${total} eligible tools · ${added.length} added · ${removed.length} removed</p>
+      ${preview.scopes ? scopeReasons(preview.scopes) : ""}
       ${preview.readList && boundary.mode === "custom" ? `${callout("Review this new list. Saving replaces the entire selection and turns graph access off. A read can reveal private data. Check the scopes even if the names look familiar.", "warn")}
         ${boundary.apps.some(a => a.scopes.some(s => MCP_MIXED_READ_SCOPES.includes(s)))
           ? callout("Some required scopes can also cover actions. Keep the exact tool selection. Check each app’s own access rules.", "warn") : ""}
@@ -179,6 +200,7 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
     </div>`,
   });
   const grant = new Map(custom?.apps.map((a) => [a.app, a]));
+  const manual = new Set(preview?.scopes?.flatMap(a => a.reasons.filter(r => r.pending).map(r => a.app + "/" + r.scope)));
   const available = new Map(e.apps.map((a) => [a.id, a.binding]));
   const changed = [...grant].filter(([id, g]) => available.has(id) && available.get(id) !== g.binding);
   // Compile a previewed read preset to explicit checkboxes. Retain previous
@@ -212,7 +234,8 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
       const irreversible = t.irreversible || t.effect === "destructive" || t.effect === "external";
       return choice("tool", app.id + "_" + t.name, t.name, detail, active?.tools.includes(t.name) ?? false, irreversible ? "Irreversible" : "");
     });
-    const scopes = app.scopes.map((s) => choice("scope", app.id + "/" + s, s, SCOPES[s], active?.scopes.includes(s) ?? false,
+    const scopes = app.scopes.map((s) => choice("scope", app.id + "/" + s, s, SCOPES[s],
+      !!active?.scopes.includes(s) && !manual.has(app.id + "/" + s),
       ACCESS_KEY_SPEND_SCOPES.includes(s) ? "Can spend" : MCP_MIXED_READ_SCOPES.includes(s) ? "Also covers actions" : ""));
     return `<details class="ui-sec"${active ? " open" : ""}>
       <summary class="ui-pad">${esc(app.name)} · ${active?.tools.length ?? 0} of ${app.tools.length} tools</summary>
@@ -245,8 +268,12 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
         ${e.parentRequiresSelection ? callout("A higher level requires a separate selection for each connection. Inheriting alone gives a connection no product or graph access.", "warn") : ""}
         ${enrollment}${modes}${deadline(e, boundary.mode === "off" ? undefined : boundary.expiresAt)}
         <fieldset class="ui-sec ui-custom"><legend class="ui-sec-h">Custom access</legend>
-          <p>For each app, choose at least one tool and one scope. Only tools whose required scopes are granted can run. Existing approvals and budgets still apply.</p>
+          <p>Choose tools, then preview their required scopes or check the scopes yourself. Existing approvals and budgets still apply.</p>
           ${graph}${products.join("") || emptyState("No eligible apps in this view.")}${offPage}
+          ${e.apps.some(a => a.tools.length) ? `<div class="ui-pad">
+            <p>Use just the scopes needed by the selected tools on this page. Paid scopes need your own check. Review the graph and other saved pages separately.</p>
+            ${button("Preview required scopes", 'name="intent" value="minimum"')}
+          </div>` : ""}
         </fieldset>
         <div class="ui-foot">${button("Preview changes", 'name="intent" value="preview"')}${button("Save permissions", 'name="intent" value="save" data-primary')}</div>
       </form>`,

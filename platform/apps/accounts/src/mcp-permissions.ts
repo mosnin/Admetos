@@ -1,8 +1,9 @@
-import { MCP_GRAPH_TOOLS, Slug, admitsTool, compareMcpBoundaries, isMcpRead, mcpParentSelection, MCP_READ_LIST_APPS, MCP_SCOPES, McpBoundary, mcpAccess, mcpBinding, mcpClientAllowed, type McpAccess, type Scope } from "@admetos/contracts";
+import { MCP_GRAPH_TOOLS, Slug, admitsTool, compareMcpBoundaries, isMcpRead, mcpParentSelection, MCP_READ_LIST_APPS, MCP_SCOPES, MCP_STATELESS_VERSION, McpBoundary, mcpAccess, mcpBinding, mcpClientAllowed, type McpAccess, type Scope } from "@admetos/contracts";
 import { ACCESS_KEY_PRESETS } from "./access-keys.js";
 import { permissionConnections, permissionTeams, type ConnectionFilter } from "./mcp-connections.js";
 import type { Sql } from "./limits.js";
 import { catalogWindow } from "./mcp-directory.js";
+import { minimumScopes, type ScopeDraft } from "./mcp-scope-plan.js";
 import { readBoundaries, teamTargets, type BoundaryTarget } from "./mcp-boundaries.js";
 import { findOrgClaim, listUserOrgs, type Db } from "./org.js";
 
@@ -118,9 +119,15 @@ function parseMode(editor: PermissionEditor, data: URLSearchParams): McpBoundary
   // A product added after the form was rendered cannot join the selection.
   if (mode === "read") {
     const apps = editor.apps.flatMap((a) => {
-      if (data.get("binding." + a.id) !== a.binding) return [];
-      const scopes = a.scopes.filter((s) => ACCESS_KEY_PRESETS.read.includes(s));
-      const tools = a.tools.filter((t) => admitsTool(t, scopes) && isMcpRead(t)).map((t) => t.name);
+      const seen = data.getAll("binding." + a.id);
+      if (seen.length !== 1 || seen[0] !== a.binding) return [];
+      const available = a.scopes.filter((s) => ACCESS_KEY_PRESETS.read.includes(s));
+      const reads = a.tools.filter((t) => admitsTool(t, available) && isMcpRead(t));
+      // Current products declare every required scope. A legacy manifest
+      // can omit them and keeps the existing read-only ceiling.
+      const scopes = a.protocolVersion === MCP_STATELESS_VERSION
+        ? minimumScopes(reads, available)?.map(x => x.scope) ?? [] : available;
+      const tools = reads.map(t => t.name);
       return scopes.length && tools.length ? [{ app: a.id, binding: a.binding, scopes, tools }] : [];
     });
     const parsed = McpBoundary.safeParse({ version: 1, mode: "custom", graph: false, apps });
@@ -139,13 +146,16 @@ function parseMode(editor: PermissionEditor, data: URLSearchParams): McpBoundary
   const graph = chosen.length > 0;
   const subset = graph && chosen.length !== MCP_GRAPH_TOOLS.length ? { graphTools: chosen } : {};
   const apps: { app: string; binding: string; tools: string[]; scopes: Scope[] }[] = [];
-  const tools = new Set(data.getAll("tool"));
-  const scopes = new Set(data.getAll("scope"));
+  const wanted = data.getAll("tool"), requested = data.getAll("scope");
+  const tools = new Set(wanted);
+  const scopes = new Set(requested);
+  if (tools.size !== wanted.length || scopes.size !== requested.length) return;
   for (const app of editor.apps) {
     const chosenTools = app.tools.filter((t) => tools.delete(app.id + "_" + t.name)).map((t) => t.name);
     const chosenScopes = app.scopes.filter((s) => scopes.delete(app.id + "/" + s));
     if (!chosenTools.length && !chosenScopes.length) continue;
-    if (!chosenTools.length || !chosenScopes.length || data.get("binding." + app.id) !== app.binding) return;
+    const seen = data.getAll("binding." + app.id);
+    if (!chosenTools.length || !chosenScopes.length || seen.length !== 1 || seen[0] !== app.binding) return;
     const names = new Set(chosenTools);
     if (app.tools.some(t => names.has(t.name) && !admitsTool(t, chosenScopes))) return;
     apps.push({ app: app.id, binding: app.binding, tools: chosenTools, scopes: chosenScopes });
@@ -168,7 +178,7 @@ function parseMode(editor: PermissionEditor, data: URLSearchParams): McpBoundary
 }
 /** Diff only the visible catalog slice. Do not promise downstream access,
  * issue tokens, check private records or run any product or policy call. */
-export async function previewSelection(editor: PermissionEditor, boundary: McpBoundary, readList = false) {
+export async function previewSelection(editor: PermissionEditor, boundary: McpBoundary, readList = false, scopes?: ScopeDraft) {
   const projection = (b: McpBoundary) => editor.managesEnrollment
     ? mcpAccess([ceiling(b)])
     : mcpAccess(editor.parentRequiresSelection ? [{ version: 1, mode: "inherit", requireSelection: true }] : [], b, editor.option.via);
@@ -194,7 +204,7 @@ export async function previewSelection(editor: PermissionEditor, boundary: McpBo
     ? previous.apps.filter(a => !visible.has(a.app) && !retained.has(a.app)).map(a => a.app) : [];
   return {
     comparison: compareMcpBoundaries(editor.option.target.kind, previous, boundary),
-    readList, boundary, changes, forgotten, coverage: await editor.coverage(),
+    readList, scopes, boundary, changes, forgotten, coverage: await editor.coverage(),
     endBefore: prior.expiresAt, endAfter: next.expiresAt,
     keptElsewhere: [...retained].filter(a => !visible.has(a)).length,
     individualBlocked: !editor.managesEnrollment && editor.parentRequiresSelection && boundary.mode === "inherit",

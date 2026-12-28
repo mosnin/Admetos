@@ -230,6 +230,20 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scri
     expect(await mobile.getByText("Graph after · Record cards, Agent fitness").isVisible()).toBe(true);
     expect(await mobile.locator('input[name="graph"]:checked').count()).toBe(2);
     await fits(mobile);
+    // Paid scopes participate in the calculation. They still need a
+    // deliberate manual check, even for a product that calls this a read.
+    await mobile.locator("summary").filter({ hasText: /^Cards/ }).first().click();
+    await selected(mobile, "cards_list_cards").check();
+    await submit(mobile, "Preview required scopes", 200);
+    expect(await mobile.getByText(/They remain unchecked/).isVisible()).toBe(true);
+    expect(await selected(mobile, "cards_list_cards").isChecked()).toBe(true);
+    expect(await selected(mobile, "cards/cards:pay").isChecked()).toBe(false);
+    expect(await mobile.locator('input[name="graph"]:checked').count()).toBe(2);
+    await selected(mobile, "cards/cards:pay").check();
+    await submit(mobile, "Preview required scopes", 200);
+    expect(await selected(mobile, "cards/cards:pay").isChecked()).toBe(true);
+    expect(await mobile.getByText(/They remain unchecked/).count()).toBe(0);
+    expect(await visible()).toEqual(before);
     // Nothing was committed. Start the product-only review from saved state.
     await mobile.goto(address);
     await selected(mobile, "custom").check();
@@ -237,7 +251,14 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scri
     expect(Number(deadline)).toBeGreaterThan(Math.floor(Date.now() / 1000) + 7 * 3600);
     await mobile.locator("summary").filter({ hasText: /^Drive/ }).first().click();
     await selected(mobile, "drive_list_files").check();
-    await selected(mobile, "drive/drive:read").check();
+    await selected(mobile, "drive/drive:write").check();
+    await submit(mobile, "Preview required scopes", 200);
+    expect(await selected(mobile, "drive/drive:write").isChecked()).toBe(false);
+    expect(await selected(mobile, "drive/drive:read").isChecked()).toBe(true);
+    expect(await mobile.getByText(/Unused scopes left unchecked/).isVisible()).toBe(true);
+    expect(await mobile.getByRole("region", { name: "Required scopes" }).textContent()).toContain("Required by drive_list_files");
+    expect(await mobile.locator("#expiresAt").inputValue()).toBe(deadline);
+    expect(await visible()).toEqual(before);
     await fits(mobile);
     await submit(mobile, "Preview changes", 200);
     expect(await mobile.locator("#expiresAt").inputValue()).toBe(deadline);
@@ -343,7 +364,7 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scri
     await submit(mobile, "Remove review", 200);
     expect(await visible()).toEqual([]);
     expect(external).toEqual([]);
-    expect(origins).toEqual(Array(20).fill(ISSUER));
+    expect(origins).toEqual(Array(23).fill(ISSUER));
     expect(assetReferrers).toEqual([]);
   } finally {
     await engine.close();

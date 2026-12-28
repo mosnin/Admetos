@@ -242,6 +242,7 @@ const areas = new Map([
   ["0148", "Sample sizing"],
   ["0149", "Rank across groups"],
   ["0150", "Deployment targets"],
+  ["0151", "Minimum scopes"],
 ]);
 options("area", areas);
 function decisions() {

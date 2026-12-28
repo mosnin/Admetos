@@ -1252,6 +1252,69 @@ describe("workspace, person and connection MCP permissions", () => {
       .toEqual({ mode: "off", version: 1 });
   });
 
+  it("derives only required scopes, accounts for every selected tool and never saves a scope preview", async () => {
+    const w = await world();
+    await register(w.env, {
+      ...(manifest({ id: "agenda", firstParty: true, scopes: APP_SCOPES, agentScopes: ["context:read"] }) as object),
+      mcp: { url: "https://agenda.example.com/mcp", protocolVersion: MCP_STATELESS_VERSION, tools: [
+        { name: "list_items", effect: "read", access: { scopes: ["context:read"], principals: ["person"] } },
+        { name: "mark_done", effect: "write", access: { scopes: ["context:read", "context:write"], principals: ["person"] } },
+        { name: "internal", effect: "read", access: { scopes: ["context:read"], principals: ["agent"] } },
+      ] },
+    });
+    await w.seed("agenda");
+    const { env, acme } = w;
+    const { token } = await personToken(w);
+    const browser = acme.owner.browser;
+    const page = await (await view(browser)).text();
+    const seen = /name="binding\.agenda" value="(sha256:[a-f0-9]{64})"/.exec(page)![1]!;
+    const expiresAt = String(Math.floor(Date.now() / 1000) + 3600);
+    const selected = { "binding.agenda": seen, intent: "minimum", app: "agenda", tool: "agenda_list_items", expiresAt };
+    const submit = (...extra: [string, string][]) => {
+      const form = new URLSearchParams({ ...selected, org: "acme", target: "me", revision: "0", preset: "custom" });
+      for (const [key, value] of extra) form.append(key, value);
+      return browser.fetch("/mcp-permissions", { method: "POST", headers: {
+        origin: ISSUER, "content-type": "application/x-www-form-urlencoded",
+      }, body: form.toString() });
+    };
+    const before = await aware(w, token);
+    const preview = await submit(["tool", "agenda_mark_done"], ["scope", "agenda/org:read"], ["graph", "admetos_related"]);
+    expect(preview.status).toBe(200);
+    const html = await preview.text();
+    expect(html).toContain("Not saved");
+    expect(html).toContain("Required by <code>agenda_list_items</code> and 1 other tool");
+    expect(html).toContain("Required by <code>agenda_mark_done</code>");
+    expect(html).toContain("Unused scopes left unchecked · <code>org:read</code>");
+    expect(html).toContain('value="agenda/context:read" checked');
+    expect(html).toContain('value="agenda/context:write" checked');
+    expect(html).not.toContain('value="agenda/org:read" checked');
+    expect(html).toContain('value="admetos_related" checked');
+    expect(html).toContain(`value="${expiresAt}" selected`);
+    expect(html).not.toContain("agenda_internal");
+    for (const extra of [
+      [["intent", "save"]], [["binding.agenda", seen]], [["scope", "agenda/org:read"], ["scope", "agenda/org:read"]],
+      [["tool", selected.tool]], [["tool", "agenda_internal"]], [["scope", "agenda/cards:pay"]], [["redirect", "bad"]],
+      [["scope", "other/context:read"]], [["readList", ""]], [["binding.other", seen]], [["remove", "outside"]],
+      [["graph", "on"]], [["graph", "admetos_related"], ["graph", "admetos_related"]],
+    ] as [string, string][][]) expect((await submit(...extra)).status).toBe(400);
+    expect((await save(browser, "me", "custom", { ...selected, "binding.agenda": "old" })).status).toBe(400);
+    expect((await save(browser, "me", "custom", { ...selected, tool: "" })).status).toBe(400);
+    expect((await save(browser, "me", "custom", { ...await read(browser), intent: "minimum" })).status).toBe(400);
+    expect((await save(browser, "me", "inherit", selected)).status).toBe(400);
+    expect((await save(browser, "me", "custom", { ...selected, intent: "save" })).status).toBe(400);
+    expect(await aware(w, token)).toEqual(before);
+    expect(env.sqlite.prepare('select * from "mcpBoundary"').all()).toHaveLength(0);
+    expect(env.sqlite.prepare(`select * from "auditLog" where action = 'mcp_permissions.changed'`).all()).toHaveLength(0);
+    expect((await save(browser, "me", "custom", { ...selected, scope: "agenda/context:read", intent: "save" })).status).toBe(200);
+    expect((await submit()).status).toBe(409);
+    const expected = [{ id: "agenda", scopes: ["context:read"], tools: [{ name: "list_items" }] }];
+    expect((await aware(w, token)).apps).toMatchObject(expected);
+    // The automatic read preset must also omit other available read
+    // scopes on modern products. Legacy presets have separate coverage.
+    expect((await save(browser, "me", "read", { "binding.agenda": seen }, 1)).status).toBe(200);
+    expect((await aware(w, token)).apps).toMatchObject(expected);
+  });
+
   it("previews a change with the runtime evaluator without granting access or creating a revision", async () => {
     const w = await world();
     const browser = w.acme.owner.browser;
@@ -1415,6 +1478,16 @@ describe("workspace, person and connection MCP permissions", () => {
     const legacy = /name="seen\.operate" value="([^"]+)"/.exec(original)?.[1];
     expect(binding).toBeTruthy();
     expect(legacy).toBeTruthy();
+    const scopeForm = { intent: "minimum", app: "agenda", "binding.agenda": binding!, tool: "agenda_list_items" };
+    const draft = await save(browser, target, "custom", scopeForm, 1);
+    expect(draft.status).toBe(200);
+    const draftHtml = await draft.text();
+    expect(draftHtml).toContain(`value="${expiresAt}" selected`);
+    expect(draftHtml).toContain('value="agenda/context:read" checked');
+    expect(draftHtml).toContain('name="remove" value="operate"');
+    expect(draftHtml).not.toContain('name="remove" value="operate" checked');
+    expect(draftHtml).not.toContain("Forget saved selections on other pages");
+    expect((await aware(w, agent)).apps.map(a => a.id)).toEqual(["operate"]);
     const readList = "admetos.read-list/v1 agent\nagenda_list_items context:read\n";
     const review = (changes: Record<string, string> = {}) => browser.fetch(path, {
       method: "POST", headers: { origin: ISSUER, "content-type": "application/x-www-form-urlencoded" },
@@ -1447,6 +1520,10 @@ describe("workspace, person and connection MCP permissions", () => {
     expect(blocked).not.toContain('id="savedReads"');
     expect(blocked).not.toContain("agenda_list_items");
     expect((await review({ revision: "2" })).status).toBe(400);
+    const staleScopes = await save(browser, target, "custom", scopeForm, 2);
+    expect(staleScopes.status).toBe(400);
+    expect(await staleScopes.text()).not.toContain("agenda_list_items");
+    expect((await save(browser, target, "custom", selected, 2)).status).toBe(400);
     expect((await aware(w, agent)).apps).toEqual([]);
   });
 

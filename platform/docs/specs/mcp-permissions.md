@@ -7,7 +7,7 @@ Use **Accounts → MCP permissions** in a verified browser session. The address 
 1. Confirm the workspace. Before linking a new host, decide if you need the [individual selection requirement](#require-individual-selections). It can block existing clients that currently inherit access. Use a test workspace or review those clients first.
 2. In **All my AI connections**, choose **Require individual selections** if that is the intended rule. Preview and save. A workspace admin can make it mandatory for every member and agent.
 3. Connect the host by OAuth. For the Drive example [select only `drive:read`](#choose-oauth-permissions). For a key-only host, mint a dedicated short-lived key at `/mcp-keys`. Keep credentials in the host's secret store. A client may report an empty product catalog at this point.
-4. Return to **Edit permissions for**. Select the OAuth client or key by name and id suffix, then choose **Review access**. Find app id `drive` before editing. Select **Only selected tools** and check `list_files` and `search_files` plus `drive:read`. Leave graph access unchecked. This example allows discovery of permitted file names and metadata.
+4. Return to **Edit permissions for**. Select the OAuth client or key by name and id suffix, then choose **Review access**. Find app id `drive` before editing. Select **Only selected tools** and check `list_files` and `search_files`. Use [Preview required scopes](#use-just-the-required-scopes) and confirm that only `drive:read` is checked. Leave graph access unchecked. This example allows discovery of permitted file names and metadata.
 5. Choose **Preview changes**. Check the additions, removals and scopes on this page, any selections to be forgotten elsewhere, and the graph transition. Choose **Save permissions**. Verify the saved revision.
 6. Run `admetos_search` with `{"app":"drive","effect":"read"}` and `admetos_describe` with `{"name":"drive_list_files"}`. Confirm the offered tools and any limitations. No data read or write is needed just to test setup.
 
@@ -151,7 +151,17 @@ All applicable rules must allow a request. Suppose Design allows Drive and Resea
 | **Only selected tools** | Allow only checked tools for each checked scope set. Keep other saved pages except explicitly removed entries. Future products and tools need review. An empty product selection allows no product tools. |
 | **Turn off** | Block product tools and workspace graph reads for this target. The host can still authenticate and display the ten static controls. Revoke credentials separately to disconnect. |
 
-For a custom selection, check every required scope beside the tool. The user interface also shows effects, principal types and sensitive capabilities. A read may reveal sensitive data. Some information services bill the wallet and have an external effect. A connector scope can reach many third-party operations. Restrict the actual tools and enforce account, folder, record and provider grants inside the product.
+For a custom selection, [preview the required scopes](#use-just-the-required-scopes) or check them manually. The user interface also shows effects, principal types and sensitive capabilities. A read may reveal sensitive data. Some information services bill the wallet and have an external effect. A connector scope can reach many third-party operations. Restrict the actual tools and enforce account, folder, record and provider grants inside the product.
+
+### Use just the required scopes
+
+Choose **Only selected tools**. Select the exact product tools you need on the current page. **Preview required scopes** prepares the smallest set of scopes for those tools within each app. Look under **Required scopes on this page** to see one tool that needs each scope and the number of other selected tools that also need it. For example, Drive's `list_files` and `search_files` both use `drive:read`. If you checked `drive:write` too, the preview clears it.
+
+- The preview includes all the scopes the selected tools would require. New **Can spend** checkboxes stay empty. To proceed with one, check it yourself. To avoid the cost, remove the tools that need it and preview again. Cards can require `cards:pay` even for a read. A scope such as `connections:use` covers multiple actions. Keep the exact tool list narrow.
+- This calculation affects the current page. It respects checked graph reads, enrollment and end times and keeps saved selections elsewhere unless you check their removal. Review every page when changing a shared setting. A stale app, hidden tool or missing declaration cannot supply a scope. Reload after a change and use manual choices for older apps.
+- Nothing changes until you choose **Save permissions**. Preview again after edits. You can always select scopes manually. Additional scopes can expand the information available under the selected tools. Verify [current access](#check-current-access) after saving.
+
+See [the minimum and its limits](../adr/0151-mcp-scope-preview.md) and [verification against the actual inventory](../testing/mcp-evidence.md#scope-preview-verification).
 
 ### Shared workspace data
 

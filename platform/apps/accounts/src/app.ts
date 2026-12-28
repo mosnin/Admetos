@@ -56,6 +56,7 @@ import { approveTools, canManageApps, findApp, findInstallation, findOrg, instal
 import { CODE_ATTEMPTS, CODE_TTL_SECONDS, codeMail, invitationMail, type CodePurpose, type Mailer } from "./mailer.js";
 import { fitsBoundary, saveBoundary, selectionReceipt } from "./mcp-boundaries.js";
 import { readListPreview } from "./mcp-read-list.js";
+import { scopeDraft } from "./mcp-scope-plan.js";
 import { parseSelection, permissionContext, permissionEditor, previewSelection } from "./mcp-permissions.js";
 import { clientEditor, commitClientChange, one as clientField, proposeClientChange } from "./mcp-clients.js";
 import { clientRulesPage } from "./mcp-clients-page.js";
@@ -1808,25 +1809,29 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const get = (key: string) => form.getAll(key).length === 1 ? form.get(key)! : "";
     if (!get("org") || !get("target") || !/^(?:0|[1-9][0-9]{0,12})$/.test(get("revision"))) return c.text("Invalid form", 400);
     if (form.getAll("after").length > 1 || form.getAll("app").length > 1) return c.text("Invalid filter", 400);
+    const intent = get("intent");
+    if (form.has("intent") && !["preview", "save", "read-list", "minimum"].includes(intent)) return c.text("Invalid form action", 400);
+    const plan = intent === "read-list";
+    if (plan !== form.has("readList")) return c.text("Invalid review request", 400);
     const load = async () => permissionEditor((await auth.$context).adapter, auth.security.db, user.id, get("org"), get("target"),
       get("after") || undefined, get("app") || undefined);
     const editor = await load();
     if (!editor) return c.text("No such workspace or connection", 404);
-    const plan = get("intent") === "read-list";
-    if (plan !== form.has("readList")) return c.text("Invalid review request", 400);
-    const boundary = plan ? readListPreview(editor, form) : parseSelection(editor, form);
+    const draft = intent === "minimum" ? scopeDraft(editor, form) : undefined;
+    if (intent === "minimum" && !draft) return permissionsPage(editor, mcpOrigin, false,
+      "Nothing was saved. Choose Only selected tools and at least one current product tool on this page. Reload after an app changes. Older apps need manual scope choices.", 400);
+    const boundary = plan ? readListPreview(editor, form) : parseSelection(editor, draft?.form ?? form);
     if (plan && !boundary) return permissionsPage(editor, mcpOrigin, false,
       "Nothing was saved. Check the list format, principal and current page. Every tool must be an eligible read with exactly the required scopes. Reload after an app changes.", 400);
     if (!boundary) return permissionsPage(editor, mcpOrigin, false,
       "Nothing was saved. Select both tools and their required scopes for each app, up to 256 apps. Choose only available graph reads. Check that a new end time is in the next 30 days. Review any changed selections.", 400);
     if (!fitsBoundary(editor.option.target, JSON.stringify(boundary))) return permissionsPage(editor, mcpOrigin, false,
       "Nothing was saved. Choose fewer tools or apps. Team selections allow up to 64 KiB, other selections up to 512 KiB.", 400);
-    if (form.has("intent") && !["preview", "save", "read-list"].includes(get("intent"))) return c.text("Invalid form action", 400);
-    if (plan || get("intent") === "preview") {
+    if (plan || draft || intent === "preview") {
       if (editor.selected.revision !== Number(get("revision"))) {
         return permissionsPage(editor, mcpOrigin, false, "Another edit changed these permissions. Review the latest version.", 409);
       }
-      return permissionsPage(editor, mcpOrigin, false, undefined, 200, await previewSelection(editor, boundary, plan));
+      return permissionsPage(editor, mcpOrigin, false, undefined, 200, await previewSelection(editor, boundary, plan, draft?.pages));
     }
     const saved = await saveBoundary(auth.security.db, editor.org.id, user.id, editor.option.target, Number(get("revision")), boundary);
     const current = await load();
