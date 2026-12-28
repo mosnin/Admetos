@@ -78,6 +78,7 @@ export const FilesCommand = z.discriminatedUnion("op", [
     id: z.string().regex(/^(fil|upl)_[a-zA-Z0-9]{16,40}$/),
     action: z.enum(["retry", "discard"]),
   }),
+  z.strictObject({op:z.literal("storageHistory"),before:z.string().date().optional()}),
   z.strictObject({ op: z.literal("index"), id: item, retry: z.boolean().optional() }),
   z.strictObject({
     op: z.literal("preflight"),
@@ -135,6 +136,8 @@ export interface FilesReplies extends InboxReplies, DraftReplies, ReaderReplies 
   sharing: {manager:boolean;canShare:boolean;locked:boolean;inherited:boolean;limited:boolean;};
   quarantine: { engine: "managed" | "basic" | "required"; items: HeldSubmission[] };
   inspectUpload: null;
+  storageHistory:{personal:boolean;today:string;peak:number;micros:number;reservedDrafts:number;
+    rows:{day:string;peak:number;state:"charged"|"refused"|"free"|"pending";micros:number;estimated:boolean}[];next?:string};
   index: { inspection: string; status: "name" | "pending" | "text" | "partial"; bytes: number; max: number; ocr: boolean };
   preflight: FileCollision[];
   access: FileAccess;

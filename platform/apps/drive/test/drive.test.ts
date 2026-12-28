@@ -252,7 +252,7 @@ describe("the same bytes, stored once", () => {
       },
     } as unknown as D1Database;
   }
-  const SHARE = /SET object_key = \?1, counted = 0/;
+  const SHARE = /UPDATE file_version SET object_key=/;
   const PURGE = /DELETE FROM file WHERE id/;
   const counted = (w: ReturnType<typeof world>, id: string) => w.raw.prepare("SELECT v.counted, v.object_key FROM file f JOIN file_version v ON v.id = f.version_id WHERE f.id = ?").get(id) as { counted: number; object_key: string };
 
@@ -280,23 +280,16 @@ describe("the same bytes, stored once", () => {
     const w = world();
     const a = await writeFile(w.drive, person(ADA), { name: "a.txt", bytes: text("the same words") });
     const aKey = counted(w, a.id).object_key;
-    // The upload has matched A's bytes; A is trashed and its purge has read its versions; then the upload's
-    // version moves to A's object; then the purge commits.
-    let atPurge!: () => void;
-    const purgeWaits = new Promise<void>((r) => (atPurge = r));
-    let release!: () => void;
-    const go = new Promise<void>((r) => (release = r));
+    // Publication and deduplication now commit together. A is purged
+    // before the upload receives its answer or can delete the unused copy.
     let purging: Promise<unknown> = Promise.resolve();
     before(w, SHARE, async (commit) => {
-      await trash(w.drive, person(ADA), a.id);
-      before(w, PURGE, async () => {
-        atPurge();
-        await go;
-      });
-      purging = purge(w.drive, person(ADA), a.id);
-      await purgeWaits;
+      expect(w.raw.prepare("SELECT id FROM file WHERE id<>?").get(a.id)).toBeUndefined();
       await commit();
-      release();
+      expect(w.usageRow()).toMatchObject({used_bytes:14,reserved_bytes:0});
+      expect(w.raw.prepare("SELECT peak_bytes FROM storage_day").get()).toMatchObject({peak_bytes:14});
+      await trash(w.drive, person(ADA), a.id);
+      purging = purge(w.drive, person(ADA), a.id);
       await purging;
     });
     const b = await writeFile(w.drive, person(BOB), { name: "b.txt", bytes: text("the same words") });
@@ -313,18 +306,19 @@ describe("the same bytes, stored once", () => {
     expect(w.usageRow()).toMatchObject({ used_bytes: 0 });
   });
 
-  it("counts nothing and leaves no object when a purge's file moved to other bytes before it committed", async () => {
+  it("reconciles two overlapping purges when the responsible counter moves between the two commits", async () => {
     const w = world();
     const a = await writeFile(w.drive, person(ADA), { name: "a.txt", bytes: text("the same words") });
     const aKey = counted(w, a.id).object_key;
-    // B's purge reaches its batch while B still reads its own copy X; then B moves to A's object Y; then A is
-    // purged; then B's purge commits.
+    // Pause B's purge while A is still responsible for the object. A is
+    // then purged, B inherits the counter, and B's purge must release it.
     let atPurge!: () => void;
     const purgeWaits = new Promise<void>((r) => (atPurge = r));
     let release!: () => void;
     const go = new Promise<void>((r) => (release = r));
     let purgingB: Promise<unknown> = Promise.resolve();
     before(w, SHARE, async (commit) => {
+      await commit();
       const bId = (w.raw.prepare("SELECT id FROM file WHERE id <> ?").get(a.id) as { id: string }).id;
       await trash(w.drive, person(BOB), bId);
       before(w, PURGE, async () => {
@@ -333,10 +327,10 @@ describe("the same bytes, stored once", () => {
       });
       purgingB = purge(w.drive, person(BOB), bId);
       await purgeWaits;
-      await commit();
-      expect(counted(w, bId).object_key).toBe(aKey);
+      expect(counted(w, bId)).toEqual({object_key:aKey,counted:0});
       await trash(w.drive, person(ADA), a.id);
       await purge(w.drive, person(ADA), a.id);
+      expect(counted(w,bId)).toEqual({object_key:aKey,counted:1});
     });
     await writeFile(w.drive, person(BOB), { name: "b.txt", bytes: text("the same words") });
     release();

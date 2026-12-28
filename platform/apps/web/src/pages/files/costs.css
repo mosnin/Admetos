@@ -1,0 +1,112 @@
+.files-statement {
+  display: grid;
+  gap: 12px;
+  font-size: 13px;
+  line-height: 1.55;
+  min-width: 0;
+}
+.files-statement h3 {
+  font-size: 15px;
+  font-weight: 550;
+}
+.files-statement p,
+.files-capacity small {
+  color: var(--file-muted);
+}
+.files-statement dl,
+.files-capacity {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.files-capacity button,
+.files-statement dl div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  border: var(--file-hair);
+  border-radius: 12px;
+  padding: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.files-capacity button[aria-pressed="true"] {
+  background: var(--file-tint);
+  border-color: var(--file-brand);
+  color: var(--file-brand);
+}
+.files-capacity button:hover:enabled {
+  box-shadow: inset 0 0 0 1px var(--file-brand);
+}
+.files-capacity b,
+.files-statement dd {
+  font-size: 18px;
+  font-weight: 550;
+  line-height: 1.35;
+}
+.files-capacity span,
+.files-statement dt {
+  font-size: 12px;
+}
+.files-charge-table {
+  overflow: auto;
+  max-height: 36dvh;
+  border-radius: 12px;
+  border: var(--file-hair);
+}
+.files-charge-table table {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  white-space: nowrap;
+}
+.files-charge-table :is(th, td) {
+  padding: 8px 12px;
+}
+.files-charge-table th {
+  position: sticky;
+  top: 0;
+  background: var(--file-paper);
+  font-weight: 520;
+}
+.files-charge-table td {
+  border-top: var(--file-hair);
+}
+.files-charge-table [data-state="refused"] {
+  color: hsl(var(--destructive));
+}
+.files-cost-pages,
+.files-billing-links {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.files-billing-links {
+  margin-top: 12px;
+  gap: 6px 18px;
+}
+@media (max-width: 600px) {
+  .files-capacity,
+  .files-statement dl {
+    grid-template-columns: 1fr;
+  }
+  .files-statement dl div,
+  .files-capacity button {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 9px;
+  }
+  .files-capacity b,
+  .files-statement dd {
+    font-size: 15px;
+  }
+  .files-capacity small {
+    display: none;
+  }
+  .files-charge-table :is(th, td) {
+    padding: 7px;
+  }
+}

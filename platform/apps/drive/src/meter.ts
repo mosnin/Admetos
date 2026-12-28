@@ -41,16 +41,16 @@ export async function billStorage(db: D1Database, meter: StorageMeter, now: numb
   for (const r of results) {
     const micros = dayMicros(r.peak_bytes);
     if (micros === 0) {
-      await db.batch([db.prepare("UPDATE storage_day SET billed = 'free' WHERE org_id = ? AND day = ? AND billed IS NULL").bind(r.org_id, r.day), db.prepare("UPDATE org_usage SET writes_held = 0 WHERE org_id = ?").bind(r.org_id)]);
+      await db.batch([db.prepare("UPDATE storage_day SET billed = 'free',micros=0 WHERE org_id = ? AND day = ? AND billed IS NULL").bind(r.org_id, r.day), db.prepare("UPDATE org_usage SET writes_held = 0 WHERE org_id = ?").bind(r.org_id)]);
       out.free++;
       continue;
     }
     const res = await meter.charge({ org: r.org_id, idempotencyKey: `drive.storage:${r.org_id}:${r.day}`, micros, quantity: gibDays(r.peak_bytes), description: `Drive storage ${r.day}` });
     if (res.ok) {
-      await db.batch([db.prepare("UPDATE storage_day SET billed = 'charged' WHERE org_id = ? AND day = ? AND billed IS NULL").bind(r.org_id, r.day), db.prepare("UPDATE org_usage SET writes_held = 0 WHERE org_id = ?").bind(r.org_id)]);
+      await db.batch([db.prepare("UPDATE storage_day SET billed = 'charged',micros=? WHERE org_id = ? AND day = ? AND billed IS NULL").bind(micros,r.org_id, r.day), db.prepare("UPDATE org_usage SET writes_held = 0 WHERE org_id = ?").bind(r.org_id)]);
       out.charged++;
     } else if (res.refused) {
-      await db.batch([db.prepare("UPDATE storage_day SET billed = 'refused' WHERE org_id = ? AND day = ? AND billed IS NULL").bind(r.org_id, r.day), db.prepare("UPDATE org_usage SET writes_held = 1 WHERE org_id = ?").bind(r.org_id)]);
+      await db.batch([db.prepare("UPDATE storage_day SET billed = 'refused',micros=? WHERE org_id = ? AND day = ? AND billed IS NULL").bind(micros,r.org_id, r.day), db.prepare("UPDATE org_usage SET writes_held = 1 WHERE org_id = ?").bind(r.org_id)]);
       out.refused++;
     }
     // Billing unreachable: the day stays unbilled and is tried again next run.

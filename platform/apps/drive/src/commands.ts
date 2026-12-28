@@ -18,6 +18,7 @@ import { apps, connect, disconnect } from "./connections.js";
 import { handleInbox } from "./inbox.js";
 import { handleDrafts } from "./drafts.js";
 import { rendition } from "./renditions.js";
+import { storageHistory } from "./storage-history.js";
 import { handleReader } from "./reader.js";
 import { organize } from "./organize.js";
 
@@ -26,6 +27,7 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
   if (p.kind !== "person" || !parsed.success) throw new DriveError("invalid", "Invalid Files action");
   const request = parsed.data;
   switch (request.op) {
+    case "storageHistory": return storageHistory(d,p,request.before);
     case "rendition": return rendition(d,p,request);
     case "captions":
     case "updateTrack":

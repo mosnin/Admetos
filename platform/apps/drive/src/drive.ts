@@ -1001,8 +1001,28 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
         .bind(u.version_id, u.file_id, u.org_id, key, u.bytes, 1, sha256, mediaType, verdict, by.type, by.id, now),
     );
   }
+  // Choose a live same-space backing object inside the publication
+  // transaction. The final physical byte count is what reaches the meter.
+  const reuse=verdict==="clean"?stmts.length:-1;
+  if(reuse>=0)stmts.push(
+    d.db.prepare(`WITH existing AS MATERIALIZED (
+        SELECT v.object_key FROM file f JOIN file_version v ON (v.id=f.version_id OR (f.id=?8 AND v.file_id=f.id AND v.sha256=?4 AND v.bytes=?5))
+        WHERE f.org_id=?1 AND f.space_kind=?2 AND f.space_ref=?3 AND f.sha256=?4 AND f.bytes=?5
+         AND f.trashed_at IS NULL AND f.scan='clean' AND v.scan='clean' AND v.object_key<>?6
+         AND EXISTS(SELECT 1 FROM file_version responsible WHERE responsible.object_key=v.object_key AND responsible.counted=1)
+        LIMIT 1)
+       UPDATE file_version SET object_key=(SELECT object_key FROM existing), counted=0
+       WHERE id=?7 AND object_key=?6 AND EXISTS(SELECT 1 FROM existing)`)
+      .bind(u.org_id,u.space_kind,u.space_ref,sha256,u.bytes,key,u.version_id,u.file_id),
+    d.db.prepare(`INSERT OR IGNORE INTO file_cleanup(kind,ref,org_id)
+       SELECT 'object',?1,?2 WHERE NOT EXISTS(SELECT 1 FROM file_version WHERE object_key=?1)`).bind(key,u.org_id),
+    auditStmt(d,u.org_id,by,"file.deduplicated",u.file_id,{version:u.version_id},
+      {when:"EXISTS(SELECT 1 FROM file_version WHERE id=? AND counted=0)",args:[u.version_id]})
+  );
   stmts.push(
-    d.db.prepare("UPDATE org_usage SET reserved_bytes = max(0, reserved_bytes - ?1), used_bytes = used_bytes + ?2 WHERE org_id = ?3").bind(u.bytes, u.bytes, u.org_id),
+    d.db.prepare(`UPDATE org_usage SET reserved_bytes=max(0,reserved_bytes-?1),
+      used_bytes=used_bytes+COALESCE((SELECT bytes FROM file_version WHERE id=?2 AND counted=1),0)
+      WHERE org_id=?3`).bind(u.bytes,u.version_id,u.org_id),
     peakStmt(d, u.org_id),
     d.db.prepare("UPDATE file_version SET inspection=? WHERE id=?").bind(d.scanner?.managed?"managed":external?"basic-stream":"basic",u.version_id),
     d.db.prepare("UPDATE upload SET status = 'completed',scan_wait=0 WHERE id = ?").bind(u.id),
@@ -1016,8 +1036,10 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
     const version = replacing ? ((await fileRow(d, u.file_id))?.version ?? 0) + 1 : 1;
     stmts.push(eventStmt(d, u.org_id, replacing ? DRIVE_EVENT_TYPES.fileVersioned : DRIVE_EVENT_TYPES.fileCreated, subject, { ...base, versionId: u.version_id, version }));
   }
+  let shared=false;
   try {
-    await d.db.batch(stmts);
+    const published=await d.db.batch(stmts);
+    shared=reuse>=0&&!!published[reuse]?.meta.changes;
   } catch (err) {
     if (String(err).includes("upload_target_unavailable")) {
       await abort(d, u, "completing");
@@ -1027,11 +1049,7 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
     await abort(d, u, "completing");
     throw new DriveError("conflict", "This file changed while you were editing it");
   }
-  // The same bytes already live in this space: point the version at that object and let the copy go.
-  if (verdict === "clean") {
-    const same = await sameBytes(d, u, sha256);
-    if (same) await shareBytes(d, u, same);
-  }
+  if(shared)await releaseObjects(d,[key]).catch(()=>undefined);
   if (verdict === "clean") {
     await indexFile(d, u.file_id);
     await queuePreview(d, u.version_id);
@@ -1245,53 +1263,6 @@ export async function readFileText(d: Drive, p: Principal, id: string, max: numb
 }
 
 /**
- * The object of a live, clean file in the upload's own space whose current version has the same digest and
- * size, if any. A candidate only: shareBytes checks it again inside its own transaction.
- * The space is the boundary: bytes are never shared across spaces or workspaces.
- */
-async function sameBytes(d: Drive, u: UploadRow, sha256: string): Promise<string | null> {
-  const r = await d.db
-    .prepare(
-      `SELECT v.object_key FROM file f JOIN file_version v ON v.id = f.version_id
-       WHERE f.org_id = ? AND f.space_kind = ? AND f.space_ref = ? AND f.sha256 = ? AND f.bytes = ? AND f.trashed_at IS NULL AND f.scan = 'clean' AND v.object_key <> ?
-       LIMIT 1`,
-    )
-    .bind(u.org_id, u.space_kind, u.space_ref, sha256, u.bytes, u.object_key)
-    .first<{ object_key: string }>();
-  return r?.object_key ?? null;
-}
-
-/**
- * Point the upload's version, already committed reading its own copy, at an object with the same bytes, then
- * let the copy go. One transaction moves the reference and the count, and only if the other object is still
- * read by a version that counts its bytes and nothing else has started reading the copy. If the other object
- * was purged in the meantime, nothing moves and the copy stays: a file is never pointed at an object that is
- * gone, and the copy is deleted only once no version reads it.
- */
-async function shareBytes(d: Drive, u: UploadRow, same: string): Promise<void> {
-  await d.db.batch([
-    d.db
-      .prepare(
-        `UPDATE file_version SET object_key = ?1, counted = 0 WHERE id = ?2 AND object_key = ?3
-         AND EXISTS (SELECT 1 FROM file_version WHERE object_key = ?1 AND counted = 1)
-         AND NOT EXISTS (SELECT 1 FROM file_version WHERE object_key = ?3 AND id <> ?2)`,
-      )
-      .bind(same, u.version_id, u.object_key),
-    d.db.prepare("UPDATE org_usage SET used_bytes = max(0, used_bytes - ?1) WHERE org_id = ?2 AND EXISTS (SELECT 1 FROM file_version WHERE id = ?3 AND object_key = ?4)").bind(u.bytes, u.org_id, u.version_id, same),
-    // DELETE triggers cannot see an object displaced by an UPDATE. Record
-    // the orphan atomically so a timeout or failed R2 delete is retryable.
-    d.db.prepare(
-      `INSERT OR IGNORE INTO file_cleanup(kind, ref, org_id)
-       SELECT 'object', ?1, ?2 WHERE NOT EXISTS (SELECT 1 FROM file_version WHERE object_key = ?1)`,
-    ).bind(u.object_key, u.org_id),
-    auditStmt(d, u.org_id, { type: u.by_type, id: u.by_id }, "file.deduplicated", u.file_id, { version: u.version_id }, { id: u.version_id, key: same }),
-  ]);
-  // The upload is committed. A transient cleanup failure must not invite
-  // the client to repeat it and create an extra file or version.
-  await releaseObjects(d, [u.object_key]).catch(() => undefined);
-}
-
-/**
  * Delete the objects no version reads any more. Safe after the check: a reference is only ever copied from a
  * row that exists inside the same transaction (a restore, a shared upload), so an object nothing reads can
  * never be read again.
@@ -1325,6 +1296,8 @@ function forgetStmts(d: Drive, orgId: string, mine: { col: "id" | "file_id"; val
   const guard = c === "id" ? " AND " + releasable : "";
   return [
     d.db.prepare(`SELECT DISTINCT object_key FROM file_version WHERE ${c} = ?1${guard}`).bind(mine.value),
+    // Capture opening usage on a day whose first operation is a purge.
+    peakStmt(d,orgId),
     d.db
       .prepare(
         `UPDATE org_usage SET used_bytes = max(0, used_bytes - (SELECT COALESCE(SUM(v.bytes), 0) FROM file_version v WHERE v.${c} = ?1 AND v.counted = 1${guard}
@@ -1360,7 +1333,7 @@ async function dropVersion(d: Drive, v: { id: string; org_id: string }, audit?:D
     ...(audit ? [audit] : []),
   ]);
   await releaseObjects(d, forgottenKeys(out));
-  return !!out[3]?.meta.changes;
+  return !!out[4]?.meta.changes;
 }
 
 export async function versionAction(d:Drive,p:Principal,id:string,version:string,action:VersionAction,app?:string) {
@@ -1823,7 +1796,7 @@ async function purgeFile(d: Drive, file: FileRow, actor: Actor, reason: "purged"
     if (String(err).includes("file_changed_before_purge")) throw new DriveError("conflict", "The item changed before deletion");
     throw err;
   });
-  await releaseObjects(d, forgottenKeys(out.slice(1)));
+  await releaseObjects(d, forgottenKeys(out.slice(file.scan==="blocked"&&file.trashed_at===null?2:1)));
   await removeSearch(d, file.org_id, [file.id]);
 }
 
@@ -2352,10 +2325,10 @@ export async function readLink(d: Drive, token: string, range?: { offset: number
 
 export async function usage(d: Drive, p: Principal): Promise<DriveUsage> {
   await ensureOrg(d, p.orgId, p.kind !== "agent" && p.personal);
-  const u = (await d.db.prepare("SELECT used_bytes, reserved_bytes, quota_bytes, writes_held, edit_links FROM org_usage WHERE org_id = ?").bind(p.orgId).first<{ used_bytes: number; reserved_bytes: number; quota_bytes: number; writes_held: number; edit_links: number }>())!;
+  const u = (await d.db.prepare("SELECT used_bytes, reserved_bytes, quota_bytes, writes_held, edit_links,(SELECT peak_bytes FROM storage_day WHERE org_id=?1 AND day=?2) peak_today FROM org_usage WHERE org_id = ?1").bind(p.orgId,utcDay(d.now())).first<{ peak_today:number|null;used_bytes: number; reserved_bytes: number; quota_bytes: number; writes_held: number; edit_links: number }>())!;
   // How many edit links turning them off would end: every one still in the table, as `setEditLinks` deletes them.
   const n = await d.db.prepare("SELECT count(*) AS n FROM share WHERE org_id = ? AND grantee_kind = 'link' AND role = 'editor' AND expires_at > ?").bind(p.orgId, d.now()).first<{ n: number }>();
-  return { bytes: u.used_bytes, reservedBytes: u.reserved_bytes, quota: u.quota_bytes, freeBytes: DRIVE_FREE_BYTES, maxFileBytes: DRIVE_MAX_FILE_BYTES, writesHeld: u.writes_held === 1, microsPerGiBMonth: DRIVE_MICROS_PER_GIB_MONTH, editLinks: u.edit_links === 1, editLinkCount: n?.n ?? 0 };
+  return { bytes: u.used_bytes,...(u.peak_today!==null||u.used_bytes?{peakToday:Math.max(u.peak_today??0,u.used_bytes)}:{}), reservedBytes: u.reserved_bytes, quota: u.quota_bytes, freeBytes: DRIVE_FREE_BYTES, maxFileBytes: DRIVE_MAX_FILE_BYTES, writesHeld: u.writes_held === 1, microsPerGiBMonth: DRIVE_MICROS_PER_GIB_MONTH, editLinks: u.edit_links === 1, editLinkCount: n?.n ?? 0 };
 }
 
 /** Count shared objects once, in the live category that will retain them longest.
@@ -3975,6 +3948,12 @@ async function removeSearch(d: Drive, org: string, ids: string[]) {
 export async function sweep(d: Drive): Promise<{ aborted: number; finished: number; purged: number; previews: number }> {
   const now = d.now();
   await d.db.batch([
+    // Byte-days continue when no one uploads. Fill only today's record
+    // from live usage, never infer a peak for a day missed in the past.
+    d.db.prepare(`INSERT OR IGNORE INTO storage_day(org_id,day,peak_bytes)
+     SELECT org_id,?1,used_bytes FROM org_usage u WHERE used_bytes>0 AND deleting=0
+      AND NOT EXISTS(SELECT 1 FROM storage_day s WHERE s.org_id=u.org_id AND s.day=?1)
+     LIMIT 1000`).bind(utcDay(now)),
     d.db.prepare("DELETE FROM files_draft WHERE id IN (SELECT id FROM files_draft WHERE expires_at<=? LIMIT 100)").bind(now),
     d.db.prepare("DELETE FROM files_draft_stage WHERE object_key IN (SELECT object_key FROM files_draft_stage WHERE expires_at<=? LIMIT 100)").bind(now),
     d.db.prepare("DELETE FROM files_rendition WHERE rowid IN (SELECT rowid FROM files_rendition WHERE expires_at<=? LIMIT 100)").bind(now),

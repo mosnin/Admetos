@@ -716,6 +716,7 @@ export interface DriveStorage {
 }
 
 export interface DriveUsage {
+  peakToday?: number;
   /** Bytes reserved by incomplete uploads are separate from used storage. */
   reservedBytes: number;
   maxFileBytes: number;

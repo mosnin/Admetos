@@ -4,6 +4,8 @@ import { ClientError } from "../../client/port";
 import { Button, Input, Modal } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { displayBytes } from "./formats";
+import { CostSheet, CostComparison } from "./costs";
+import { GiB, dailyMicros, dollars } from "./pricing";
 
 function Meter({ usage }: { usage: DriveUsageView }) {
   const progress = (bytes: number) => Math.max(0, Math.min(100, (100 * bytes) / Math.max(1, usage.quota)));
@@ -38,7 +40,11 @@ export function StorageButton({ usage, open }: { usage?: DriveUsageView; open: (
             <span className="files-limit"> of {displayBytes(usage.quota)}</span>
           </span>
           <Meter usage={usage} />
-          {usage.freeBytes!=null && <small>{displayBytes(usage.freeBytes)} included · {displayBytes(usage.quota)} limit</small>}
+          {usage.freeBytes != null && (
+            <small>
+              {displayBytes(usage.freeBytes)} included · {displayBytes(usage.quota)} limit
+            </small>
+          )}
         </>
       )}
     </button>
@@ -101,11 +107,10 @@ export function StorageSummary({
   );
 }
 
-const GiB = 1024 ** 3;
-
 function StorageControls({ usage, name, reload, tick }: { usage: DriveUsageView; name: string; reload: () => void; tick: number }) {
   const resource = useResource("drive:storage-breakdown", (c) => c.driveStorage());
   const [editing, setEditing] = useState(false);
+  const [costs, open] = useState(false);
   const [message, setMessage] = useState("");
   const last = useRef(tick);
   useEffect(() => {
@@ -138,16 +143,27 @@ function StorageControls({ usage, name, reload, tick }: { usage: DriveUsageView;
           </div>
         ))}
       </dl>
-      <button
-        type="button"
-        className="files-link"
-        onClick={() => {
-          setMessage("");
-          setEditing(true);
-        }}
-      >
-        Change storage limit
-      </button>
+      {usage.peakToday !== undefined && (
+        <p>
+          Today’s peak · {displayBytes(usage.peakToday)} · {dollars(dailyMicros(usage, usage.peakToday))} so far
+        </p>
+      )}
+      <div className="files-billing-links">
+        <button type="button" className="files-link" onClick={() => open(true)}>
+          Storage costs
+        </button>
+        <button
+          type="button"
+          className="files-link"
+          onClick={() => {
+            setMessage("");
+            setEditing(true);
+          }}
+        >
+          Change storage limit
+        </button>
+      </div>
+      {costs && <CostSheet usage={usage} close={() => open(false)} />}
       <span role="status">{message}</span>
       {editing && (
         <StorageLimit
@@ -231,8 +247,18 @@ function StorageLimit({
         <p>
           This limit applies to everyone in <strong>{name}</strong>. New uploads pause at the limit. Existing files stay available.
         </p>
-        {usage.freeBytes!=null && <Button size="sm" disabled={floor>usage.freeBytes} onClick={()=>setValue(String(usage.freeBytes!/GiB))}>Use included storage only</Button>}
-        {usage.freeBytes!=null && floor>usage.freeBytes && <p>Free {displayBytes(floor-usage.freeBytes)} first to cap this workspace at the included allowance.</p>}
+        <CostComparison
+          usage={usage}
+          ceiling={ceiling}
+          value={bytes}
+          choose={(n) => {
+            setValue(n);
+            setError("");
+          }}
+        />
+        {usage.freeBytes != null && floor > usage.freeBytes && (
+          <p>Free {displayBytes(floor - usage.freeBytes)} first to cap this workspace at the included allowance.</p>
+        )}
         <label className="block">
           Storage limit in GiB
           <Input

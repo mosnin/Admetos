@@ -4,6 +4,7 @@ import type { AdmetosClient } from "../../client/port";
 import type { DriveUsageView } from "../../client/types";
 import type { useUploads } from "../../components/file-transfers";
 import { Button, Modal, inputCls } from "../../components/ui";
+import { incrementalCost, dollars } from "./pricing";
 import { useClient } from "../../lib/data";
 import { checkSources, type SourceEntry } from "../../lib/file-drop";
 import type { UploadTarget } from "../../lib/upload";
@@ -128,7 +129,7 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
       (result) => {
         if (seq.current !== n) return;
         const projected = estimate(result.usage, bytes(head.sources));
-        if (result.conflicts.length || projected.over || projected.exceeds || result.usage.writesHeld) setCheck(result);
+        if (result.conflicts.length || projected.over || projected.exceeds) setCheck(result);
         else finish(head, [head]);
       },
       (e) => {
@@ -165,7 +166,8 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
     const skipped = new Set(conflicts.filter((c) => choices[c.key] === "skip").map((c) => c.key));
     const incoming = head.sources.filter((s, i) => !skipped.has(s.path.length ? "dir:" + key(top(s)) : "file:" + i));
     const estimateNow = estimate(usage, bytes(incoming));
-    const blocked = estimateNow.exceeds || !!usage.writesHeld;
+    const blocked = estimateNow.exceeds || (!!usage.writesHeld && estimateNow.over > 0);
+    const pricing = incrementalCost(usage, bytes(incoming));
     const title = conflicts.length ? "Review matching names" : blocked ? "Check storage" : "Review storage cost";
     dialog = (
       <Modal
@@ -227,8 +229,10 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
           </p>
           {estimateNow.over > 0 && (
             <p>
-              Additional storage costs $ {((usage.microsPerGiBMonth ?? 0) / 1e6).toFixed(2)} per GiB-month, based on daily peaks. At this usage,
-              about {estimateNow.price < 0.01 ? "less than $0.01" : "$" + estimateNow.price.toFixed(2)} per month before deduplication.
+              Additional storage costs {dollars(usage.microsPerGiBMonth ?? 0)} per GiB over 30 days. Today’s peak is {displayBytes(pricing.peak)}
+              . Including reservations, up to {dollars(pricing.today)} today
+              {pricing.increase > 0 ? " (+" + dollars(pricing.increase) + " from this upload)" : ""} and {dollars(pricing.monthly)} over 30 days
+              at this usage. Duplicate bytes may reduce the total.
             </p>
           )}
           {blocked && (
