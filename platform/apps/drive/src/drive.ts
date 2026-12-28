@@ -76,6 +76,7 @@ import { checkRelocation,enforce, enforceTree, permissions, restricted } from ".
 import { appMayFinish } from "./connections.js";
 import { budgetAlerts } from "./budgets.js";
 import type { FileLibraryRole } from "@admetos/contracts";
+import { publishCopy } from "./transfers.js";
 import { beginSync,publishSync } from "./sync.js";
 import { reviewedWhen, type MoveSeal } from "./move-review.js";
 import { canonicalJson, constantTimeEqual, hmacSha256Hex, newId, randomText, sha256Hex } from "./util.js";
@@ -218,6 +219,7 @@ interface FolderRow {
   remember_by?: string | null;
 }
 interface UploadRow {
+  account_copy:string|null;
   sync_review:string|null;
   product_review:string|null;
   proposal_id:string|null;
@@ -644,6 +646,7 @@ async function openUpload(
   appGrant?:string,
   product?:{review:string;request:string},
   sync?:string,
+  incoming?:{review:string;expires:number},
 ): Promise<DriveUploadTicket> {
   const id = newId("upl");
   const token = `dut_${randomText(40)}`;
@@ -660,17 +663,18 @@ async function openUpload(
       d.db.prepare("INSERT INTO files_upload_hold(org_id,bytes,included,share_id,link_role,started) VALUES(?,?,?,?,?,?)")
         .bind(orgId,input.bytes,DRIVE_FREE_BYTES,actor.type==="link"?actor.id:null,actor.type==="link"?(input.replaceFileId?"editor":"upload"):null,d.now()),
       d.db.prepare(
-        `INSERT INTO upload (id, org_id, token_hash, space_kind, space_ref, folder_id, name, declared_type, bytes, parts, replace_file_id, base_version_id, file_id, version_id, object_key, store_upload_id, status, by_type, by_id, by_role, trace_id, created_at, expires_at,web_resume,guest_invite,app_grant,product_review,product_request,sync_review)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?,?,?,?,?,?,?)`,
+        `INSERT INTO upload (id, org_id, token_hash, space_kind, space_ref, folder_id, name, declared_type, bytes, parts, replace_file_id, base_version_id, file_id, version_id, object_key, store_upload_id, status, by_type, by_id, by_role, trace_id, created_at, expires_at,web_resume,guest_invite,app_grant,product_review,product_request,sync_review,account_copy)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?,?,?,?,?,?,?,?)`,
       )
-      .bind(id, orgId, await sha256Hex(token), place.kind, place.ref, place.folderId, input.name, input.mediaType?.slice(0, 100) ?? null, input.bytes, parts, input.replaceFileId ?? null, input.baseVersionId ?? null, fileId, versionId, key, storeUpload, actor.type, actor.id, role, outboundTraceparent() ?? null, d.now(), d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000, input.resumable ? 1 : 0,guestInvite??null,appGrant??null,product?.review??null,product?.request??null,sync??null)
+      .bind(id, orgId, await sha256Hex(token), place.kind, place.ref, place.folderId, input.name, input.mediaType?.slice(0, 100) ?? null, input.bytes, parts, input.replaceFileId ?? null, input.baseVersionId ?? null, fileId, versionId, key, storeUpload, actor.type, actor.id, role, outboundTraceparent() ?? null, d.now(), incoming?.expires ?? d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000, input.resumable ? 1 : 0,guestInvite??null,appGrant??null,product?.review??null,product?.request??null,sync??null,incoming?.review??null)
     ]);
   } catch (err) {
     if (storeUpload) await d.blobs.abortMultipart(key, storeUpload).catch(() => undefined);
+    if(String(err).includes("incoming_copy"))throw new DriveError("conflict","This copy has already started");
     if(String(err).includes("upload.product_request"))throw new DriveError("conflict","This request has already started");
     throw budgetError(err);
   }
-  return { uploadId: id, url: `${urlBase}/${id}`, token, partBytes: DRIVE_PART_BYTES, parts, expiresAt: iso(d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000) };
+  return { uploadId: id, url: `${urlBase}/${id}`, token, partBytes: DRIVE_PART_BYTES, parts, expiresAt: iso(incoming?.expires ?? d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000) };
 }
 
 /**
@@ -765,6 +769,51 @@ async function statusOf(d: Drive, u: UploadRow): Promise<{ status: string; parts
 
 export async function abortUpload(d: Drive, id: string, token: string): Promise<void> {
   await abort(d, await uploadFor(d, id, token));
+}
+
+// These server-side jobs never return an upload token, R2 key or part
+// credential to either account. Each step follows a fresh identity, policy
+// and version check in transfers.ts. Stored parts are resumable by receipt.
+const copyRow = (d:Drive,id:string) => d.db.prepare(`SELECT * FROM upload WHERE
+  account_copy IS NOT NULL AND status IN ('open','completing','completed')
+  AND json_extract(account_copy,'$.id')=?`).bind(id).first<UploadRow>();
+
+export async function abortCopy(d:Drive,id:string) {
+  const row=await copyRow(d,id);
+  if(row?.status==="open")await abort(d,row);
+}
+
+export async function advanceCopy(d:Drive,p:Extract<Principal,{kind:"person"}>,job:{
+  id:string;review:string;expires:number;name:string;bytes:number;mediaType:string;sourceKey:string
+}):Promise<import("@admetos/contracts").CopyProgress> {
+  let u=await copyRow(d,job.id);
+  if(!u){
+    checkSize(d,job.bytes);
+    const space:DriveSpace=p.personal?{kind:"workspace"}:{kind:"private",userId:p.userId};
+    const place=await placeFor(d,p,space,null);
+    await openUpload(d,p.orgId,place,newId("fil"),{name:job.name,bytes:job.bytes,mediaType:job.mediaType},
+      actorOf(p),"",p.role,undefined,undefined,undefined,undefined,job);
+    u=await copyRow(d,job.id);
+  }
+  const changed=()=>new DriveError("conflict","Check the receiving session and review the copy again");
+  if(!u || u.org_id!==p.orgId || u.by_id!==p.userId || u.account_copy!==job.review || u.status!=="open" ||
+     u.bytes!==job.bytes || u.expires_at<=d.now())throw changed();
+  const done=new Set((await statusOf(d,u)).received);
+  const size=(n:number)=>Math.min(DRIVE_PART_BYTES,job.bytes-(n-1)*DRIVE_PART_BYTES);
+  let remaining=4;
+  for(let n=1;n<=u.parts&&remaining>0;n++) {
+    if(done.has(n))continue;
+    const object=await d.blobs.get(job.sourceKey,job.bytes?{offset:(n-1)*DRIVE_PART_BYTES,length:size(n)}:undefined);
+    if(!object)throw changed();
+    await storePart(d,u,n,new Uint8Array(await new Response(object.body).arrayBuffer()));
+    done.add(n);
+    remaining--;
+  }
+  if(done.size!==u.parts)return {transferred:[...done].reduce((sum,n)=>sum+size(n),0)};
+  const latest=await copyRow(d,job.id);
+  if(!latest || latest.id!==u.id)throw changed();
+  const saved=await finishOpen(d,latest,"reject");
+  return {transferred:saved.bytes,file:saved.id};
 }
 
 async function abort(d: Drive, u: UploadRow, from: "open" | "completing" = "open", revision?: number): Promise<void> {
@@ -1015,7 +1064,7 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
   const head = unhex(u.head_hex ?? "");
   const mediaType = sniff(head, u.declared_type);
   const text = await readText(d, u.object_key, mediaType, u.bytes);
-  const external=u.by_type==="link"||!!u.guest_invite||!!u.app_grant||!!u.product_review;
+  const external=u.by_type==="link"||!!u.guest_invite||!!u.app_grant||!!u.product_review||!!u.account_copy;
   const required=u.requires_engine===1 || !!d.scanner?.managed || !!d.requireScanner;
   let verdict:"clean"|"blocked";
   try {
@@ -1028,7 +1077,7 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
     verdict=await (d.scanner??builtinScanner).scan({head,mediaType,bytes:u.bytes,text,...(external || d.scanner ? {open}:{})});
     if(verdict!=="blocked" && verdict!=="clean")throw new Error("Unknown verdict");
   } catch {
-    if(external && !u.replace_file_id && !u.product_review){
+    if(external && !u.replace_file_id && !u.product_review && !u.account_copy){
       await d.db.batch([
         d.db.prepare(`UPDATE upload SET scan_wait=1, scan_attempts=scan_attempts+1, requires_engine=?,completing_at=?
           WHERE id=? AND status='completing'`).bind(required?1:0,d.now(),u.id),
@@ -1051,7 +1100,7 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
   // A rejected version must never hide a clean original. Browser and SDK
   // uploads have no quarantine UI: release their space immediately. Requests
   // retain their original, content-free receipt and moderation contract.
-  if (verdict === "blocked" && (blocked === "reject" || replacing || !!u.product_review)) {
+  if (verdict === "blocked" && (blocked === "reject" || replacing || !!u.product_review || !!u.account_copy)) {
     await abort(d, u, "completing");
     await d.db.batch([
       auditStmt(d, u.org_id, by, "upload.blocked", u.file_id, { version: u.version_id, space: u.space_kind, ref: u.space_ref }),
@@ -1062,6 +1111,10 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
   }
   const key = u.object_key;
   const stmts: D1PreparedStatement[] = [d.db.prepare("INSERT INTO file_upload_guard(id) VALUES (?)").bind(u.id)];
+  if(u.account_copy){
+    try{stmts.push(...await publishCopy(d,u,sha256));}
+    catch(e){await abort(d,u,"completing");throw e;}
+  }
   if(u.sync_review){
     try{stmts.push(...await publishSync(d,u,sha256));}
     catch(e){await abort(d,u,"completing");throw e;}
@@ -3189,6 +3242,7 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
         guarded(f.guard, "UPDATE share SET maker_role = ? WHERE org_id = ? AND grantee_kind = 'link' AND (role IN ('upload','editor') OR (role='viewer' AND target_kind='folder' AND maker_role IS NOT NULL)) AND created_by_type = 'user' AND created_by = ? AND maker_role <> ?", role, org, data.userId, role),
         // What they asked Stored to remember is held to their role now too (decision 26).
         guarded(f.guard, "UPDATE folder SET remember_role = ? WHERE org_id = ? AND remember_by = ?", role, org, data.userId),
+        guarded(f.guard, "DELETE FROM files_account_copy WHERE org_id=? AND user_id=?", org, data.userId),
         // Their uploads still unfinished are completed under the role they hold now.
         guarded(f.guard, "UPDATE upload SET by_role = ? WHERE org_id = ? AND by_type = 'user' AND by_id = ? AND status IN ('open', 'completing')", role, org, data.userId),
       );
@@ -4200,6 +4254,7 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     d.db.prepare("DELETE FROM files_draft_stage WHERE object_key IN (SELECT object_key FROM files_draft_stage WHERE expires_at<=? LIMIT 100)").bind(now),
     d.db.prepare("DELETE FROM files_rendition WHERE rowid IN (SELECT rowid FROM files_rendition WHERE expires_at<=? LIMIT 100)").bind(now),
     d.db.prepare("DELETE FROM files_play WHERE rowid IN (SELECT rowid FROM files_play WHERE expires<=? LIMIT 2500)").bind(now),
+    d.db.prepare("DELETE FROM files_account_copy WHERE id IN (SELECT id FROM files_account_copy WHERE expires<=? ORDER BY expires LIMIT 100)").bind(now),
     d.db.prepare("DELETE FROM files_sync_pair WHERE id IN (SELECT id FROM files_sync_pair WHERE updated<=? ORDER BY updated LIMIT 10)").bind(now-90*86400000),
     d.db.prepare("DELETE FROM files_session_grant WHERE rowid IN (SELECT rowid FROM files_session_grant WHERE expires<=? LIMIT 500)").bind(now),
     d.db.prepare("DELETE FROM files_position WHERE rowid IN (SELECT rowid FROM files_position WHERE updated_at<=? LIMIT 1000)").bind(now-90*86400000),

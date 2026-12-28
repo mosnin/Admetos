@@ -1,0 +1,18 @@
+# Copy to another account
+
+Use **Copy to another account** on a file you manage. Choose your own personal Files, a different person’s personal Files by verified email, or **Only me** in a specific workspace you belong to. The recipient can use a separate window or sign in later. For another workspace of yours, the receiving panel displays its ID if the account switcher does not list it yet.
+
+1. Review the destination and choose **Create one-use code**. The sender’s verified email, file name, type and size will be visible to the verified recipient who enters the code.
+2. Copy the code before closing the window. Pass it privately. Files sends no invitation or email. Codes last up to 30 minutes and an approval can shorten that period.
+3. In the destination account, choose **New → Receive a file**. Paste the code. Review the sender, current account, file, storage and access. Accept only an expected transfer.
+4. Choose **Save a private copy**. The destination is the root of **My files** in a personal account or **Only me** in an organization. Copying leaves the original in place. The recipient controls their copy and pays for storage under the destination account’s plan. Earlier versions, labels, approvals, links, comments and access grants stay with the original.
+5. To resume after an interruption, paste the same code in the same receiving session and review it again. To cancel before completion, open **Files settings → Preferences → Account copies**. An accepted copy cannot be recalled.
+
+## Controls and guarantees
+
+- The account broker supplies the verified email and a scoped digest of the signed-in session. A code cannot sign anyone in. A separate recipient tag binds the email. Delivery to a specific organization also requires the original account’s user ID and that exact workspace. Both sides must allow external access and account transfers and meet any session export requirement.
+- Transfers are opt-in for organizations. A manager can change the rule in **Files settings → Devices and transfers**. Allowing public links is independent. A person can offer their own private files. Owners and admins can also offer managed workspace and active team files. The service excludes app attachments, limited folders, guest access, unpublished submissions and other members’ private storage.
+- Only the reviewed clean revision is eligible. A sender may have 20 current offers. Policy changes, expiration, departure, cancellation, access changes, source changes, user blocks, file restrictions, scan failures and lack of storage can stop a transfer. The service validates the recipient before revealing the name. It checks both sets of policies again in the transaction that saves the copy, consumes the code, updates usage and records the two audit entries.
+- The source and destination have separate R2 object lifecycles. The destination may reuse identical bytes in its own space. The server streams up to four normal 8 MiB parts per step, verifies the final digest and inspects the copy. Normal file size, scanner, billing and library limits apply. An interrupted job reserves space until cancellation or cleanup after expiration.
+- The raw code is never placed in a link or persisted by Files. The pending record includes the verified sender email, a digest of the code, a keyed recipient tag and scoped policy references. The service removes it after success, cancellation or expiry cleanup. Operating system clipboard history may retain copied codes. Audit and event data omit addresses, names, content and codes.
+- Files uses the current Admetos session in each window. This is a reviewed copy between accounts. It does not mount both libraries or combine their permissions.

@@ -341,6 +341,9 @@ export function Browser(props: Props) {
     list.push({ label: "Add to collection", onSelect: () => org.select({ action: "collect", items: [d] }) });
     list.push(action("Add shortcut…", "shortcut"));
     if(!blocked.includes("copy"))list.push(action("Copy", "clipboard"));
+    if(!folder&&d.versionId&&d.space&&(d.space==="private"||org.manager)&&!d.sharedSpace&&!d.limited&&!d.restrictedParent&&!d.readOnly
+      &&!props.choose&&!props.chooseFolder&&!blocked.some(r=>r==="external"||r==="download"||r==="copy"))
+      list.push({label:"Copy to another account…",onSelect:()=>org.accountCopies(d)});
     if (allowed(d,"arrange") && !d.sharedSpace && d.space) list.push(action("Cut", "cut"));
     if (props.collection) list.push({ label: "Remove from collection", onSelect: () => void removeRefs([d]) });
     if (org.profile.labels.length && !d.readOnly)

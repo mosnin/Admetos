@@ -299,6 +299,7 @@ export function Directory(props: Props) {
 // The controls and directory body share the same keyed location. A picker
 // opened in one folder cannot silently retarget after a navigation.
 function CreateButtons({ go, choose:picker, chooseFolder, commands, here, uploads, onCreate, usage, limitedAllowed,review,scanLabel,scanAudience }: Props & { here: DrivePlace; limitedAllowed: boolean;scanLabel:string;scanAudience:string }) {
+  const {accountCopies}=useOrganizer();
   const [capture,scan]=useState(false);
   const [importing,migrate]=useState(false);
   const [project,collect]=useState(false);
@@ -369,7 +370,7 @@ function CreateButtons({ go, choose:picker, chooseFolder, commands, here, upload
               ]
             : []),
           { label: "Upload folder", onSelect: () => directory.current?.click() },
-          ...(!picker&&!chooseFolder?[{label:"Meeting folder",onSelect:()=>collect(true)},{label:"Add app shortcut",onSelect:()=>link(true)},{label:"Import from Drive",onSelect:()=>migrate(true)}]:[]),
+          ...(!picker&&!chooseFolder?[{label:"Meeting folder",onSelect:()=>collect(true)},{label:"Add app shortcut",onSelect:()=>link(true)},{label:"Import from Drive",onSelect:()=>migrate(true)},{label:"Receive a file",onSelect:()=>accountCopies(null)}]:[]),
           { label: "Scan document", onSelect:()=>scan(true) },
           ...(!picker&&!chooseFolder?[{label:"Open protected Office file",onSelect:()=>openProtected(true)}]:[]),
           ...(!picker&&!chooseFolder?[{label:"Templates and forms",onSelect:()=>offer(true),separator:true}]:[]),
