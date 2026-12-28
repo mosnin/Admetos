@@ -3,12 +3,12 @@ import type { DriveAt } from "../../client/port";
 import type { DriveFolderView, DriveItem, DrivePlace, DriveSpaceChoice, DriveUsageView } from "../../client/types";
 import { Folder, Upload } from "../../components/icons";
 import { Load } from "../../components/load";
-import { Button } from "../../components/ui";
+import { Button, Modal, inputCls } from "../../components/ui";
 import { useClient, useResource, type Resource } from "../../lib/data";
 import { appName, now } from "../../lib/format";
 import { useShell } from "../../shell";
 import type { Destination } from "../drive";
-import { driveKey, finishEdit, focusRow, freshFolderName, NEW_FOLDER, spaceOptions } from "./actions";
+import { driveKey, finishEdit, focusRow, freshFolderName, NEW_FOLDER, validName, spaceOptions } from "./actions";
 import { Browser, Filter, Options, type View } from "./browser";
 import type { DisplaySettings } from "./display";
 import type { Commands } from "./commands";
@@ -165,10 +165,22 @@ export function Directory(props: Props) {
           </Button>
         )}
         {view === "home" && resource.data && resource.data.writable !== false && (
-          <CreateButtons {...props} here={{ space: home, folder: at.folder ?? null }} />
+          <CreateButtons
+            {...props}
+            limitedAllowed={!personal && !outside && home !== "private" && !folder?.limited}
+            here={{ space: home, folder: at.folder ?? null }}
+          />
         )}
       </div>
-      {!personal && !outside && view === "home" && resource.data && (
+      {folder?.limited && view === "home" && (
+        <div className="files-audience">
+          <span>
+            <SymbolIcon name="lock" size={15} />
+            Limited access · Only invited members and teams can open this folder.
+          </span>
+        </div>
+      )}
+      {!personal && !outside && !folder?.limited && view === "home" && resource.data && (
         <div className="files-audience">
           <span>
             <SymbolIcon name={home === "private" ? "lock" : "people"} size={15} />
@@ -235,7 +247,31 @@ export function Directory(props: Props) {
 
 // The controls and directory body share the same keyed location. A picker
 // opened in one folder cannot silently retarget after a navigation.
-function CreateButtons({ commands, here, uploads, onCreate, usage }: Props & { here: DrivePlace }) {
+function CreateButtons({ commands, here, uploads, onCreate, usage, limitedAllowed }: Props & { here: DrivePlace; limitedAllowed: boolean }) {
+  const [limited, ask] = useState(false);
+  const [name, update] = useState("");
+  const client = useClient();
+  const createLimited = async () => {
+    if (!validName(name) || commands.busy) return;
+    let id = "";
+    const success = await commands.act("Creating a limited folder", async () => {
+      id = (await client.files({ op: "limited", location: here.folder ?? here.space, name: name.trim() })).id;
+    });
+    if (!success) return;
+    ask(false);
+    commands.setSharing({
+      id,
+      kind: "folder",
+      limited: "root",
+      name: name.trim(),
+      space: "private",
+      urn: ("urn:admetos:drive:folder:" + id) as DriveItem["urn"],
+      sizeBytes: null,
+      app: "drive",
+      updatedAt: new Date(now()).toISOString(),
+      by: { kind: "user", name: null },
+    });
+  };
   const files = useRef<HTMLInputElement>(null);
   const directory = useRef<HTMLInputElement>(null);
   const choose = (el: HTMLInputElement) => {
@@ -263,6 +299,17 @@ function CreateButtons({ commands, here, uploads, onCreate, usage }: Props & { h
         align="start"
         items={[
           { label: "New folder", onSelect: makeFolder },
+          ...(limitedAllowed
+            ? [
+                {
+                  label: "Limited folder",
+                  onSelect: () => {
+                    update("");
+                    ask(true);
+                  },
+                },
+              ]
+            : []),
           { label: "Upload folder", onSelect: () => directory.current?.click() },
           { label: "Document", onSelect: () => onCreate(newDraft("markdown"), here), separator: true },
           { label: "Spreadsheet", onSelect: () => onCreate(newDraft("table"), here) },
@@ -280,6 +327,43 @@ function CreateButtons({ commands, here, uploads, onCreate, usage }: Props & { h
         <Upload size={16} />
         Upload
       </Button>
+      {limited && (
+        <Modal
+          open
+          title="New limited folder"
+          onClose={() => ask(false)}
+          footer={
+            <>
+              <Button onClick={() => ask(false)}>Cancel</Button>
+              <Button variant="primary" disabled={!validName(name)} loading={commands.busy} onClick={() => void createLimited()}>
+                Create and choose people
+              </Button>
+            </>
+          }
+        >
+          <div className="files-form-stack">
+            <label>
+              Folder name
+              <input
+                className={inputCls}
+                autoFocus
+                aria-label="Limited folder name"
+                value={name}
+                maxLength={255}
+                onChange={(e) => update(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) void createLimited();
+                }}
+              />
+            </label>
+            <p>
+              Only you and the workspace members or teams you choose will see this entry. Parent permissions, public links and agents cannot open
+              it.
+            </p>
+            <p>The original stays in Only me. Downloading, copying or deleting this parent leaves your limited folder separate.</p>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

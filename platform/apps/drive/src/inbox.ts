@@ -9,7 +9,7 @@ import type {
   InboxReplies,
   SharedTarget,
 } from "@admetos/contracts";
-import { accessReport, actorOf, auditStmt, canRead, DriveError, visibleItem, visiblePage, type Drive } from "./drive.js";
+import { accessReport, actorOf, auditStmt, canRead, DriveError, isLimited, visibleItem, visiblePage, type Drive } from "./drive.js";
 import { guestFor, policy, type Person } from "./guest.js";
 
 type Invitation = {
@@ -68,6 +68,7 @@ async function throttle(d: Drive, p: Person, op: string, max: number) {
 async function requireManager(d: Drive, p: Person, id: string) {
   const node = await visibleItem(d, p, id);
   if (!node) throw denied();
+  if (await isLimited(d,id)) throw new DriveError("forbidden","Limited folders accept workspace members and teams only");
   const item = node.folder ?? node.file;
   if (!item || item.space.kind === "app" || !node.writable || !(await accessReport(d, p, id)).manager)
     throw new DriveError("forbidden", "Only a manager of this item can invite other accounts");
@@ -380,7 +381,7 @@ async function ask(d: Drive, p: Person, ctx: FilesContext, a: Extract<InboxComma
     SELECT ?,n.org_id,n.id,?,?,?,?,?,? FROM (
       SELECT id,org_id,space_kind FROM file WHERE id=? AND trashed_at IS NULL AND scan='clean'
       UNION SELECT id,org_id,space_kind FROM folder WHERE id=? AND trashed_at IS NULL
-    ) n LEFT JOIN files_policy cfg ON cfg.org_id=n.org_id WHERE n.space_kind<>'app' AND coalesce(cfg.allow_external,1)=1
+    ) n LEFT JOIN files_policy cfg ON cfg.org_id=n.org_id WHERE n.space_kind<>'app' AND coalesce(cfg.allow_external,1)=1 AND NOT EXISTS(SELECT 1 FROM files_limited WHERE id=n.id)
      AND NOT EXISTS (SELECT 1 FROM file_access_request WHERE target_id=n.id AND requester_id=? AND created_at>?)`,
       )
       .bind(make("ask"), p.userId, p.orgId, sender, a.role, a.note, d.now(), a.id, a.id, p.userId, d.now() - day),

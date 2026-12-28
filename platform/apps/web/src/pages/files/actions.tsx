@@ -280,6 +280,7 @@ export function fileSubject(f: DriveFileDetail): Subject {
  */
 export function shareLabel(s: DriveShareView, names?: ReadonlyMap<string, string>): string {
   if (s.kind === "link") return s.role === "upload" ? "Upload link" : "Anyone with the link";
+  if (s.kind === "team") return s.ref && names?.get(s.ref) ? `${names.get(s.ref)} team` : "Workspace team";
   if (s.kind === "workspace") return s.name ? `Everyone in ${s.name}` : "Another workspace";
   return s.name ?? (s.ref ? names?.get(s.ref) : undefined) ?? (s.kind === "agent" ? "An agent" : "Someone");
 }
@@ -291,8 +292,8 @@ function useShareNames(): ReadonlyMap<string, string> {
   const people = members.status === "ready" ? members.data.members : null;
   const bots = agents.status === "ready" ? agents.data : null;
   return useMemo(
-    () => new Map([...(people ?? []).map((m) => [m.id, m.name] as const), ...(bots ?? []).map((a) => [a.id, a.name] as const)]),
-    [people, bots],
+    () => new Map([...(members.data?.teams ?? []).map(t=>[t.id,t.name] as const),...(people ?? []).map((m) => [m.id, m.name] as const), ...(bots ?? []).map((a) => [a.id, a.name] as const)]),
+    [people, bots, members.data?.teams],
   );
 }
 
@@ -635,7 +636,7 @@ export function MoveSheet({
   );
 }
 
-type ShareTo = "person" | "agent" | "workspace" | "link" | "request";
+type ShareTo = "team" | "person" | "agent" | "workspace" | "link" | "request";
 const DAYS = ["1", "7", "30", "90"] as const;
 /** A file request ends within 30 days. */
 const REQUEST_DAYS = ["1", "7", "30"] as const;
@@ -720,6 +721,14 @@ export function ShareSheet({
   const client = useClient();
   const [external,outside]=useState(false);
   const [notify,setNotify]=useState(false),[message,setMessage]=useState(""),[expiry,expire]=useState("");
+  const rules=useResource("files:sharing:"+item.id,c=>c.files({op:"sharing",id:item.id}));
+  const limited=!!item.limited || rules.data?.limited;
+  const readOnly=rules.data?.canShare===false;
+  const changeRules=async(editorsCanShare:boolean)=>{
+    setBusy(true);setError(null);
+    try{ rules.set(await client.files({op:"sharing",id:item.id,editorsCanShare}));onChange(); }
+    catch(e){setError(failed(e,"Updating sharing settings"))}finally{setBusy(false)}
+  };
   const isFile = item.kind !== "folder";
   const detail = useResource(isFile ? `drive:file-shares:${item.id}` : `drive:folder-shares:${item.id}`, (c) =>
     isFile ? c.driveFile(item.id).then((d) => d.shares) : c.driveFolderShares(item.id),
@@ -754,7 +763,8 @@ export function ShareSheet({
   // An invited person has no account yet, so nothing can be shared with them until they join.
   const people = members.status === "ready" ? members.data.members.filter((m) => !m.invited).map((m) => ({ value: m.id, label: m.name })) : null;
   const bots = agents.status === "ready" ? agents.data.map((a) => ({ value: a.id, label: a.name })) : null;
-  const choices = to === "person" ? people : to === "agent" ? bots : null;
+  const groups = (members.data?.teams ?? []).map(t=>({value:t.id,label:`${t.name} (${t.members})`}));
+  const choices = to === "team" ? groups : to === "person" ? people : to === "agent" ? bots : null;
   // While the list of people loads, the field is already there to type into; only a list that failed asks for an id.
   const finding = to === "person" && members.status !== "error" && (people === null || people.length > 0);
   const picked = people?.find((p) => p.value === who)?.label ?? null;
@@ -779,7 +789,7 @@ export function ShareSheet({
             : null;
   // A link that would edit, in a workspace whose links may not: the workspace has to allow it first.
   const blocked = to === "link" && role === "editor" && !allow;
-  const ready = !blocked && !issued && (to === "request" || grantee !== null);
+  const ready = !readOnly && !rules.error && !blocked && !issued && (to === "request" || grantee !== null);
   const known = detail.status === "ready" ? detail.data : [];
   const shares = [...known, ...added.filter((x) => !known.some((k) => k.id === x.id))];
   const share = async () => {
@@ -788,7 +798,7 @@ export function ShareSheet({
     setError(null);
     try {
       const r = grantee
-        ? await client.driveShare(item.id, grantee, role,{...(grantee.kind==="person"&&notify?{message}:{}),...(["person","agent"].includes(grantee.kind)&&expiry?{expiresAt:new Date(expiry).toISOString()}:{})})
+        ? await client.driveShare(item.id, grantee, role,{...(grantee.kind==="person"&&notify?{message}:{}),...(["person","agent","team"].includes(grantee.kind)&&expiry?{expiresAt:new Date(expiry).toISOString()}:{})})
         : await client.driveRequestFiles(item.id, { days: Number(days), ...(note.trim() ? { note: note.trim() } : {}) });
       setAdded((a) => [...a, r.share]);
       detail.reload();
@@ -802,16 +812,18 @@ export function ShareSheet({
     }
     setBusy(false);
   };
-  const options: { value: ShareTo; label: string }[] = [
+  const allOptions: { value: ShareTo; label: string }[] = [
     ...(solo
       ? []
       : [
           { value: "workspace" as const, label: "Workspace" },
           { value: "person" as const, label: "Person" },
+          ...(groups.length?[{value:"team" as const,label:"Team"}]:[]),
         ]),
     { value: "agent", label: "Agent" },
     ...(isFile || item.app === "drive" ? [{ value: "link" as const, label: "Link" }] : []),
   ];
+  const options=limited?allOptions.filter(o=>o.value==="person"||o.value==="team"):allOptions;
   return (
     <Modal
       open
@@ -820,7 +832,7 @@ export function ShareSheet({
       footer={
         <>
           <Button onClick={onClose}>Done</Button>
-          {!external&&!issued && (
+          {!external&&!issued&&!readOnly && (
             <Button variant="primary" disabled={!ready || busy} onClick={() => void share()}>
               Share
             </Button>
@@ -829,8 +841,12 @@ export function ShareSheet({
       }
     >
       <div className="files-share flex flex-col gap-4" aria-busy={busy} inert={busy}>
-        <p className="files-scope">{baseAudience(item,workspace,solo)}</p>
-        {item.app==="drive"&&<div><button type="button" className="files-link" onClick={()=>outside(!external)}>{external?"‹ Other sharing options":"Invite an Admetos account by email"}</button></div>}
+        <p className="files-scope">{limited?"Limited access · Only the owner can share with workspace members or teams. Parent links and public links do not apply.":baseAudience(item,workspace,solo)}</p>
+        {rules.error&&<p role="alert">Sharing settings are unavailable. <button className="files-link" onClick={rules.reload}>Retry</button></p>}
+        {rules.data?.manager&&!limited&&!rules.data.inherited&&<label className="flex gap-2 items-center t-meta"><input type="checkbox" checked={!rules.data.locked} onChange={e=>void changeRules(e.currentTarget.checked)}/>Allow editors to change sharing{isFile?"":" in this folder and its contents"}</label>}
+        {rules.data?.inherited&&<p className="files-notice">A parent folder limits changes to managers.</p>}
+        {readOnly?<><p className="files-notice">Ask a manager to change access.</p><Shares id={item.id} shares={shares}/></>:<>
+        {item.app==="drive"&&!limited&&<div><button type="button" className="files-link" onClick={()=>outside(!external)}>{external?"‹ Other sharing options":"Invite an Admetos account by email"}</button></div>}
         {external?<InviteAccounts item={item.id} folder={!isFile} refresh={onChange}/>:<>
         <Segmented
           label="Share with"
@@ -892,13 +908,13 @@ export function ShareSheet({
               </div>
             ) : null}
           </div>
-        ) : to === "person" || to === "agent" ? (
+        ) : to === "person" || to === "agent" || to==="team" ? (
           choices && choices.length ? (
             <FilterMenu
-              label={to === "person" ? "Person" : "Agent"}
+              label={to === "team" ? "Team" : to === "person" ? "Person" : "Agent"}
               value={who}
               onChange={setWho}
-              options={[{ value: "", label: to === "person" ? "Choose a person" : "Choose an agent" }, ...choices]}
+              options={[{ value: "", label: to==="team" ? "Choose a team" : to === "person" ? "Choose a person" : "Choose an agent" }, ...choices]}
             />
           ) : (
             <label className="flex flex-col gap-1.5">
@@ -1008,7 +1024,8 @@ export function ShareSheet({
           />
         )}
         {to==="person" && picked && <AccessLine id={item.id} user={who} proposed={role}/>}
-        {(to==="person"||to==="agent")&&who&&<div className="files-form-stack">
+        {(to==="person"||to==="agent"||to==="team")&&who&&<div className="files-form-stack">
+          {to==="team"&&<p>Everyone on this team, including future members, gets this role. Leaving the team ends this grant for that person. Other access still applies.</p>}
           <label>Expires (optional) · {Intl.DateTimeFormat().resolvedOptions().timeZone}<input type="datetime-local" aria-label="Grant expiry" value={expiry} onChange={e=>expire(e.target.value)}/></label>
           {to==="person"&&<><label><input type="checkbox" checked={notify} onChange={e=>setNotify(e.target.checked)}/> Notify in Files inbox</label>
           {notify&&<label>Message (optional)<textarea rows={2} aria-label="Share message" maxLength={500} value={message} onChange={e=>setMessage(e.target.value)}/></label>}</>}
@@ -1074,6 +1091,7 @@ export function ShareSheet({
             />
           </div>
         ) : null}
+        </>}
         </>}
       </div>
     </Modal>

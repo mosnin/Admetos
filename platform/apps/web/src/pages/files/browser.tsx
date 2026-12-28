@@ -481,6 +481,7 @@ export function Browser(props: Props) {
             </span>
             <span className="files-filename">
               <span dir="auto">{d.name}</span>
+              {d.limited==="root"&&<small className="files-limited-label">Limited</small>}
               {!!d.labels?.length && <em className="files-row-tags">{d.labels.map((l) => l.name + " · " + l.value).join("  /  ")}</em>}
               {d.snippet && (
                 <em className="files-match" dir="auto">

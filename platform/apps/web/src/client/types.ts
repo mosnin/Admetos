@@ -226,6 +226,7 @@ export interface Team {
 }
 
 export interface DriveItem {
+  limited?:"root"|"child";
   parentName?:string;
   restrictedParent?:true;
   labels?:{id:string;name:string;value:string}[];
@@ -282,7 +283,7 @@ export interface DriveFolderView {
   cursor?: string;
   writable?: boolean;
   /** The folder being listed; null at the top of a space and in the trash. */
-  folder: { id: string; name: string; space?: DriveSpaceChoice; app?: string; sharedSpace?: true } | null;
+  folder: { id: string; name: string; limited?:"root"|"child"; space?: DriveSpaceChoice; app?: string; sharedSpace?: true } | null;
   items: DriveItem[];
   path: { id: string; name: string }[];
 }
@@ -290,7 +291,7 @@ export interface DriveFolderView {
 /** Who a file is shared with. Drive keeps ids; the Worker names people from Accounts' members, and the viewer's own workspace. */
 export interface DriveShareView {
   id: string;
-  kind: "person" | "agent" | "workspace" | "link";
+  kind: "person" | "agent" | "team" | "workspace" | "link";
   /** The person's, agent's or workspace's id; null for a link. */
   ref: string | null;
   /** A person's name ("Former member" once they left), or the viewer's own workspace; null when not known (an agent, another workspace, or Accounts did not answer). */
@@ -312,7 +313,7 @@ export interface DriveFileDetail {
 }
 
 /** Who to share with: a person or agent by id, everyone in this workspace, or anyone with a link for some days. */
-export type DriveGranteeInput = { kind: "person"; id: string } | { kind: "agent"; id: string } | { kind: "workspace" } | { kind: "link"; days: number };
+export type DriveGranteeInput = {kind:"team";id:string} | { kind: "person"; id: string } | { kind: "agent"; id: string } | { kind: "workspace" } | { kind: "link"; days: number };
 
 /** An upload the Worker began: an opaque handle for its parts, how many, and how big each is. */
 export interface DriveUploadTicket {

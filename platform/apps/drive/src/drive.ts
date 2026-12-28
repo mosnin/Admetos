@@ -167,6 +167,7 @@ interface FileRow {
   updated_at: number;
 }
 interface FolderRow {
+  limited_id: string|null;
   id: string;
   org_id: string;
   space_kind: SpaceKind;
@@ -244,7 +245,7 @@ export function fileView(r: FileRow): DriveFile {
   };
 }
 function folderView(r: FolderRow): DriveFolder {
-  return { id: r.id, urn: driveUrn("folder", r.id), orgId: r.org_id, space: spaceOf(r.space_kind, r.space_ref), parentId: r.parent_id, name: r.name, trashedAt: r.trashed_at === null ? null : iso(r.trashed_at), createdAt: iso(r.created_at), updatedAt: iso(r.updated_at ?? r.created_at), createdBy: { type: r.created_by_type, id: r.created_by }, ...(r.remember_by ? { remembered: true as const } : {}) };
+  return { ...(r.limited_id?{limited:r.id===r.limited_id?"root" as const:"child" as const}:{}),id: r.id, urn: driveUrn("folder", r.id), orgId: r.org_id, space: spaceOf(r.space_kind, r.space_ref), parentId: r.parent_id, name: r.name, trashedAt: r.trashed_at === null ? null : iso(r.trashed_at), createdAt: iso(r.created_at), updatedAt: iso(r.updated_at ?? r.created_at), createdBy: { type: r.created_by_type, id: r.created_by }, ...(r.remember_by ? { remembered: true as const } : {}) };
 }
 
 // ---- statements ------------------------------------------------------------
@@ -355,19 +356,21 @@ async function levelOn(d: Drive, p: Principal, node: Node, sources?:FileAccessSo
   const targets = [node.id, ...(await ancestors(d, node.parent)).map((f) => f.id)];
   const marks = targets.map(() => "?").join(",");
   const { results } = await d.db
-    .prepare(`SELECT id, target_id, grantee_kind, grantee_id, role, expires_at FROM share WHERE target_id IN (${marks}) AND grantee_kind <> 'link' AND (expires_at IS NULL OR expires_at > ?)`)
-    .bind(...targets, d.now())
+    .prepare(`SELECT id, target_id, grantee_kind, grantee_id, role, expires_at FROM share WHERE target_id IN (${marks}) AND grantee_kind <> 'link' AND (expires_at IS NULL OR expires_at > ?)
+      AND (grantee_kind<>'team' OR EXISTS(SELECT 1 FROM team_member m JOIN team t ON t.org_id=m.org_id AND t.team_id=m.team_id
+        WHERE m.user_id=? AND m.org_id=share.org_id AND m.team_id=share.grantee_id AND t.deleted_at IS NULL))`)
+    .bind(...targets, d.now(),p.kind==="person" ? p.userId : "")
     .all<{ id: string; target_id:string; grantee_kind: string; grantee_id: string; role: DriveRole; expires_at:number|null }>();
   for (const s of results) {
     let reaches = false;
-    if (p.kind === "person" && p.orgId === node.org_id) reaches = (s.grantee_kind === "person" && s.grantee_id === p.userId) || (s.grantee_kind === "workspace" && s.grantee_id === p.orgId);
+    if (p.kind === "person" && p.orgId === node.org_id) reaches = s.grantee_kind==="team" || (s.grantee_kind === "person" && s.grantee_id === p.userId) || (s.grantee_kind === "workspace" && s.grantee_id === p.orgId);
     // Another workspace's member reads only through a grant to their workspace, named as consent (ADR 0002).
     else if (p.kind === "person") reaches = s.grantee_kind === "workspace" && s.grantee_id === p.orgId && p.consent === s.id;
     else if (p.kind === "agent" && p.orgId === node.org_id) reaches = s.grantee_kind === "agent" && s.grantee_id === p.agentId;
     if (reaches) {
       base = Math.max(base, ROLE_LEVEL[s.role]);
       sources?.push({
-        role:s.role,via:s.target_id!==node.id?"folder":s.grantee_kind==="workspace"?"group":"direct",
+        role:s.role,via:s.grantee_kind==="team"?(s.target_id===node.id?"teamGrant":"teamFolder"):s.target_id!==node.id?"folder":s.grantee_kind==="workspace"?"group":"direct",
         ...(s.target_id===node.id?{grant:s.id}:{}),...(s.expires_at===null?{}:{expiresAt:iso(s.expires_at)}),
       });
     }
@@ -428,7 +431,19 @@ const archivedSql = (t: string) => `(${t}.space_kind = 'team' AND EXISTS (SELECT
 
 // ---- folders ---------------------------------------------------------------
 
+export async function limitedFolder(d:Drive,p:Principal,location:string,name:string){
+  if(p.kind!=="person" || p.personal || p.guest) throw new DriveError("forbidden","Limited folders are for team workspaces");
+  const parent=location.startsWith("fld_")?location:null;
+  const space:DriveSpace=location.startsWith("team:")?{kind:"team",teamId:location.slice(5)}:{kind:"workspace"};
+  const place=await placeFor(d,p,space,parent);
+  if(location==="private" || !["workspace","team"].includes(place.kind))throw new DriveError("invalid","Choose a workspace or team location");
+  const result=await buildFolder(d,p,{space:{kind:"private",userId:p.userId},parentId:null,name},location);
+  return {id:result.id};
+}
 export async function createFolder(d: Drive, p: Principal, input: { space?: DriveSpace; parentId: string | null; name: string }): Promise<DriveFolder> {
+  return buildFolder(d,p,input);
+}
+async function buildFolder(d: Drive, p: Principal, input: { space?: DriveSpace; parentId: string | null; name: string },anchor?:string): Promise<DriveFolder> {
   const name = DriveName.safeParse(input.name);
   if (!name.success) throw new DriveError("invalid", "A folder needs a name without slashes");
   await ensureOrg(d, p.orgId, p.kind !== "agent" && p.personal);
@@ -440,6 +455,11 @@ export async function createFolder(d: Drive, p: Principal, input: { space?: Driv
     d.db
       .prepare("INSERT INTO folder (id, org_id, space_kind, space_ref, parent_id, name, created_by_type, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .bind(id, p.orgId, place.kind, place.ref, place.folderId, name.data, actor.type, actor.id, d.now()),
+    ...(anchor?[
+      d.db.prepare("UPDATE folder SET limited_id=id WHERE id=?").bind(id),
+      d.db.prepare("INSERT INTO files_anchor(root,org_id,location,created_by,created_at) VALUES (?,?,?,?,?)").bind(id,p.orgId,anchor,actor.id,d.now()),
+      auditStmt(d,p.orgId,actor,"folder.limited",id),
+    ]:[]),
     eventStmt(d, p.orgId, DRIVE_EVENT_TYPES.folderCreated, driveUrn("folder", id), { org: p.orgId, folderId: id, space: place.kind, by: evActor(actor) }),
     auditStmt(d, p.orgId, actor, "folder.created", id),
   ]);
@@ -1418,7 +1438,7 @@ async function sharesOf(d: Drive, kind: "file" | "folder", id: string): Promise<
   return results.map((s) => ({
     id: s.id,
     target: { kind: s.target_kind, id: s.target_id },
-    grantee: (s.grantee_kind === "person" ? { kind: "person", userId: s.grantee_id } : s.grantee_kind === "agent" ? { kind: "agent", agentId: s.grantee_id } : s.grantee_kind === "workspace" ? { kind: "workspace", orgId: s.grantee_id } : { kind: "link" }) as DriveGrantee,
+    grantee: (s.grantee_kind === "team" ? { kind:"team",teamId:s.grantee_id } : s.grantee_kind === "person" ? { kind: "person", userId: s.grantee_id } : s.grantee_kind === "agent" ? { kind: "agent", agentId: s.grantee_id } : s.grantee_kind === "workspace" ? { kind: "workspace", orgId: s.grantee_id } : { kind: "link" }) as DriveGrantee,
     role: s.role,
     expiresAt: s.expires_at === null ? null : iso(s.expires_at),
     createdAt: iso(s.created_at),
@@ -1481,6 +1501,7 @@ export async function streamVersion(d: Drive, file: { name: string }, v: { bytes
 export async function signedUrl(d: Drive, p: Principal, id: string, opts: { download?: boolean } = {}): Promise<{ url: string; expiresAt: string }> {
   const { file } = await fileFor(d, p, id, VIEWER);
   servable(p, file);
+  if(await isLimited(d,id))throw new DriveError("forbidden","Use the signed-in viewer for limited files");
   const exp = Math.floor(d.now() / 1000) + DRIVE_SIGNED_URL_SECONDS;
   const disp = opts.download ? "a" : "i";
   const sig = await hmacSha256Hex(d.urlSecret, `${file.id}.${file.version_id}.${exp}.${disp}`);
@@ -1491,7 +1512,7 @@ export async function readSigned(d: Drive, fileId: string, versionId: string, ex
   const want = await hmacSha256Hex(d.urlSecret, `${fileId}.${versionId}.${exp}.${disp}`);
   if (!constantTimeEqual(want, sig) || exp * 1000 < d.now()) throw new DriveError("not_found", "This link has expired");
   const file = await fileRow(d, fileId);
-  if (!file || file.scan === "blocked") throw new DriveError("not_found", "No such file");
+  if (!file || file.scan === "blocked" || await isLimited(d,fileId)) throw new DriveError("not_found", "No such file");
   return { ...(await contentOf(d, file, { versionId, range })), download: disp === "a" };
 }
 
@@ -1604,8 +1625,11 @@ export async function sharedWith(d: Drive, p: Principal): Promise<DriveFile[]> {
   if (p.kind === "app") return [];
   const [kind, gid] = p.kind === "person" ? ["person", p.userId] : ["agent", p.agentId];
   const { results } = await d.db
-    .prepare(`SELECT file.* FROM share JOIN file ON file.id = share.target_id WHERE share.target_kind = 'file' AND share.grantee_kind = ? AND share.grantee_id = ? AND share.org_id = ? AND file.trashed_at IS NULL AND NOT ${archivedSql("file")} AND (share.expires_at IS NULL OR share.expires_at > ?) ORDER BY file.name LIMIT 200`)
-    .bind(kind, gid, p.orgId, d.now())
+    .prepare(`SELECT DISTINCT file.* FROM share JOIN file ON file.id = share.target_id WHERE share.target_kind = 'file'
+      AND ((share.grantee_kind = ? AND share.grantee_id = ?) OR (share.grantee_kind='team' AND EXISTS(
+        SELECT 1 FROM team_member m JOIN team t ON t.org_id=m.org_id AND t.team_id=m.team_id
+        WHERE m.user_id=? AND m.org_id=share.org_id AND m.team_id=share.grantee_id AND t.deleted_at IS NULL))) AND share.org_id = ? AND file.trashed_at IS NULL AND NOT ${archivedSql("file")} AND (share.expires_at IS NULL OR share.expires_at > ?) ORDER BY file.name LIMIT 200`)
+    .bind(kind, gid, p.kind==="person"?p.userId:"",p.orgId, d.now())
     .all<FileRow>();
   return results.map(fileView);
 }
@@ -1643,6 +1667,7 @@ export async function moveFile(d: Drive, p: Principal, id: string, folderId: str
     if (folder.org_id !== file.org_id || folder.space_kind !== file.space_kind || folder.space_ref !== file.space_ref) throw new DriveError("invalid", "A file moves within its own space");
     if (folder.trashed_at !== null) throw new DriveError("conflict", "That folder is in the trash");
   }
+  if(!await sameBoundary(d,file.folder_id,folderId))throw new DriveError("invalid","Use a copy to cross a limited folder boundary");
   const actor = actorOf(p);
   await d.db.batch([
     d.db.prepare("UPDATE file SET folder_id = ?, updated_at = ?, revision = revision + 1 WHERE id = ?").bind(folderId, d.now(), file.id),
@@ -1670,6 +1695,7 @@ export async function moveFolder(d: Drive, p: Principal, id: string, parent: str
   if (folder.parent_id === parent) return;
   const space = spaceOf(folder.space_kind, folder.space_ref);
   const into = await placeFor(d, p, space, parent);
+  if(folder.limited_id===id || !await sameBoundary(d,folder.parent_id,parent))throw new DriveError("invalid","Move only within the same limited folder");
   if (p.orgId !== folder.org_id || into.kind !== folder.space_kind || into.ref !== folder.space_ref || id === parent)
     throw new DriveError("invalid", "Move a folder within its own space");
   try {
@@ -1717,6 +1743,7 @@ export async function restore(d: Drive, p: Principal, id: string): Promise<void>
   if (id.startsWith("fld_")) {
     const { folder } = await folderFor(d, p, id, EDITOR);
     if (folder.trashed_at === null) return;
+    if(folder.limited_id && folder.parent_id && (await folderRow(d,folder.parent_id))?.trashed_at!==null) throw new DriveError("conflict","Restore the limited parent folder first");
     await d.db.batch([
       d.db.prepare("UPDATE folder SET parent_id = NULL WHERE id = ? AND parent_id IN (SELECT id FROM folder WHERE trashed_at IS NOT NULL)").bind(folder.id),
       d.db.prepare("UPDATE folder SET trashed_at = NULL, trashed_via = NULL WHERE id = ? OR trashed_via = ?").bind(folder.id, folder.id),
@@ -1729,6 +1756,7 @@ export async function restore(d: Drive, p: Principal, id: string): Promise<void>
   if (file.trashed_at === null) return;
   // A file trashed with its folder comes back to the root of its space if the folder stays in the trash.
   const parentTrashed = file.folder_id ? (await folderRow(d, file.folder_id))?.trashed_at !== null : false;
+  if(parentTrashed&&await isLimited(d,id))throw new DriveError("conflict","Restore the limited parent folder first");
   await d.db.batch([
     d.db.prepare("UPDATE file SET trashed_at = NULL, trashed_via = NULL, folder_id = ?, revision = revision + 1 WHERE id = ?").bind(parentTrashed ? null : file.folder_id, file.id),
     eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileRestored, driveUrn("file", file.id), { org: file.org_id, fileId: file.id, space: file.space_kind, by: evActor(actor) }),
@@ -1812,6 +1840,50 @@ export async function restoreVersion(d: Drive, p: Principal, id: string, version
 
 // ---- sharing ---------------------------------------------------------------
 
+export async function isLimited(d:Drive,id:string) {
+  return !!await d.db.prepare("SELECT 1 FROM files_limited WHERE id=?").bind(id).first();
+}
+
+async function sameBoundary(d:Drive,a:string|null,b:string|null){
+  if(a===b)return true;
+  return !!await d.db.prepare("SELECT 1 WHERE (SELECT limited_id FROM folder WHERE id=?) IS (SELECT limited_id FROM folder WHERE id=?)").bind(a,b).first();
+}
+
+async function shareState(d:Drive,id:string){
+  const row=await d.db.prepare(`WITH RECURSIVE path(id) AS (
+   SELECT ?1 UNION SELECT folder_id FROM file WHERE id=?1 AND folder_id IS NOT NULL
+   UNION SELECT f.parent_id FROM folder f JOIN path x ON f.id=x.id WHERE f.parent_id IS NOT NULL
+  ) SELECT EXISTS(SELECT 1 FROM files_limited WHERE id=?1) limited,
+    EXISTS(SELECT 1 FROM files_share_lock WHERE target_id=?1) direct,
+    EXISTS(SELECT 1 FROM files_share_lock WHERE target_id<>?1 AND target_id IN (SELECT id FROM path)) inherited`)
+    .bind(id).first<{limited:number;direct:number;inherited:number}>();
+  if(!row)throw new DriveError("unavailable","Sharing settings unavailable");
+  return {limited:!!row.limited,locked:!!(row.limited||row.direct||row.inherited),inherited:!!row.inherited};
+}
+
+async function requireShare(d:Drive,p:Principal,id:string,level:number,audience?:DriveGrantee["kind"]){
+  const rule=await shareState(d,id);
+  if(rule.locked&&(p.kind!=="person"||level<MANAGER))throw new DriveError("forbidden","Only managers can change sharing here");
+  if(rule.limited&&audience&&audience!=="team"&&audience!=="person")throw new DriveError("forbidden","Choose a workspace member or team for this limited folder");
+}
+
+export async function sharingControls(d:Drive,p:Principal,id:string,editorsCanShare?:boolean){
+  if(p.kind!=="person"||p.guest)throw new DriveError("forbidden","Only people can manage sharing");
+  const {level}=id.startsWith("fld_")?await folderFor(d,p,id,VIEWER):await fileFor(d,p,id,VIEWER);
+  const manager=level>=MANAGER&&canWrite(p);
+  let rule=await shareState(d,id);
+  if(editorsCanShare!==undefined){
+    if(!manager||rule.limited||rule.inherited)throw new DriveError("forbidden","Sharing is controlled by a manager or a parent folder");
+    await d.db.batch([
+      editorsCanShare?d.db.prepare("DELETE FROM files_share_lock WHERE target_id=? AND org_id=?").bind(id,p.orgId):
+        d.db.prepare("INSERT OR IGNORE INTO files_share_lock(target_id,org_id,created_by,created_at) VALUES (?,?,?,?)").bind(id,p.orgId,p.userId,d.now()),
+      auditStmt(d,p.orgId,actorOf(p),"share.control",id,{editorsCanShare:editorsCanShare?1:0}),
+    ]);
+    rule=await shareState(d,id);
+  }
+  return {...rule,manager,canShare:manager||(!rule.locked&&level>=EDITOR&&canWrite(p))};
+}
+
 /** Resolve the same grants used by fileFor, without the fast path that stops
  * at the first editor. A preview may name only a verified workspace member. */
 export async function accessReport(d:Drive,p:Principal,id:string,member?:{userId:string;role:DriveCaller["role"]}):Promise<FileAccess>{
@@ -1837,7 +1909,9 @@ export async function updateGrant(d:Drive,p:Principal,id:string,role:DriveRole,e
   if (!grant || p.kind!=="person") throw new DriveError("not_found","Share unavailable");
   if (grant.grantee_kind==="workspace" && grant.grantee_id!==p.orgId) throw new DriveError("forbidden","Share belongs to another workspace");
   const target=grant.target_id;
-  const node=target.startsWith("fld_")?(await folderFor(d,p,target,EDITOR)).folder:(await fileFor(d,p,target,EDITOR)).file;
+  const access=target.startsWith("fld_")?await folderFor(d,p,target,EDITOR):await fileFor(d,p,target,EDITOR);
+  await requireShare(d,p,target,access.level);
+  const node="folder" in access?access.folder:access.file;
   if (node.trashed_at!==null || node.org_id!==p.orgId) throw new DriveError("conflict","Restore this item first");
   const exp=expiresAt===null?null:Date.parse(expiresAt);
   if (exp!==null && (!Number.isFinite(exp)||exp<=d.now())) throw new DriveError("invalid","Choose a future date");
@@ -1856,6 +1930,7 @@ export async function share(d: Drive, p: Principal, id: string, input: { grantee
   const target = isFolder ? await folderFor(d, p, id, EDITOR) : await fileFor(d, p, id, EDITOR);
   const node = "folder" in target ? folderNode(target.folder) : fileNode(target.file);
   const g = input.grantee;
+  await requireShare(d,p,node.id,target.level,g.kind);
   const exp = input.expiresAt ? Date.parse(input.expiresAt) : null;
   if (exp !== null && (!Number.isFinite(exp) || exp <= d.now())) throw new DriveError("invalid", "expiresAt must be in the future");
   // Out of the workspace (a link, another workspace) needs a manager; never an agent across workspaces.
@@ -1863,6 +1938,9 @@ export async function share(d: Drive, p: Principal, id: string, input: { grantee
     if (p.kind !== "person" || target.level < MANAGER) throw new DriveError("forbidden", "Only an owner or admin shares with another workspace");
     if (input.role !== "viewer") throw new DriveError("invalid", "Another workspace may only view");
   }
+  if(g.kind==="team" && (p.kind!=="person" || p.orgId!==node.org_id || p.personal ||
+    !await d.db.prepare("SELECT 1 FROM team WHERE org_id=? AND team_id=? AND deleted_at IS NULL").bind(node.org_id,g.teamId).first()))
+    throw new DriveError("forbidden","Choose an active team in this workspace");
   if(g.kind==="link")await requireLinks(d,node.org_id);
   const viewFolder = g.kind === "link" && isFolder && input.role === "viewer";
   if (viewFolder && (p.kind !== "person" || node.space_kind === "app" || !("folder" in target) || target.folder.trashed_at !== null))
@@ -1881,7 +1959,7 @@ export async function share(d: Drive, p: Principal, id: string, input: { grantee
   const actor = actorOf(p);
   const shareId = newId("shr");
   const linkToken = g.kind === "link" ? `${editLink ? "dle" : viewFolder ? "dfv" : "dlk"}_${randomText(40)}` : null;
-  const gid = g.kind === "person" ? g.userId : g.kind === "agent" ? g.agentId : g.kind === "workspace" ? g.orgId : "";
+  const gid = g.kind==="team" ? g.teamId : g.kind === "person" ? g.userId : g.kind === "agent" ? g.agentId : g.kind === "workspace" ? g.orgId : "";
   // An edit link is written only while the workspace's edit links are on, checked in the insert itself: the check
   // above answers early, and this is what holds if they are turned off in between (their turning off ends every
   // edit link in one transaction, so no link made before it survives and none can be made after it).
@@ -1914,6 +1992,7 @@ export async function unshare(d: Drive, p: Principal, shareId: string): Promise<
   const s = /^shr_[A-Za-z0-9]{16,40}$/.test(shareId) ? await d.db.prepare("SELECT * FROM share WHERE id = ?").bind(shareId).first<{ id: string; org_id: string; target_kind: "file" | "folder"; target_id: string; role: DriveShareRole }>() : null;
   if (!s) throw new DriveError("not_found", "No such share");
   const target = s.target_kind === "file" ? await fileFor(d, p, s.target_id, EDITOR) : await folderFor(d, p, s.target_id, EDITOR);
+  await requireShare(d,p,s.target_id,target.level);
   const node = "folder" in target ? folderNode(target.folder) : fileNode(target.file);
   const actor = actorOf(p);
   const stmts = [d.db.prepare("DELETE FROM share WHERE id = ?").bind(s.id), auditStmt(d, s.org_id, actor, `${s.target_kind}.unshared`, s.target_id, { share: s.id })];
@@ -2047,6 +2126,7 @@ export async function requestFiles(
 ): Promise<{ shareId: string; token: string; expiresAt: string }> {
   if (p.kind !== "person") throw new DriveError("forbidden", "Only a person makes a file request");
   const { folder, level } = await folderFor(d, p, folderId, EDITOR);
+  await requireShare(d,p,folderId,level,"link");
   if (folder.trashed_at !== null) throw new DriveError("conflict", "That folder is in the trash");
   if (folder.space_kind === "app") throw new DriveError("forbidden", "A product's files take no file requests");
   await requireLinks(d,folder.org_id);
@@ -3089,6 +3169,10 @@ export async function planBulk(d: Drive, p: Principal, input: { op: BulkOp; file
     }
     let to: string | null = file.folder_id;
     if (input.op === "move") {
+      if (!await sameBoundary(d,file.folder_id,input.folderId??null)) {
+        out.refused.push({file:id,reason:"invalid"});
+        continue;
+      }
       if (target && (target.org_id !== file.org_id || target.space_kind !== file.space_kind || target.space_ref !== file.space_ref)) {
         out.refused.push({ file: id, reason: "invalid" });
         continue;
@@ -3197,6 +3281,10 @@ export async function applyBulkPlan(d: Drive, p: Principal, input: { plan: strin
     // the transaction that changes it: the outcome, the audit row, the event and the change are written only while
     // it holds. An undo that puts a file back into the trash puts it back under its folder whatever that folder is.
     const into = prior ? (prior.trashedAt === null ? prior.folderId : null) : row.op === "trash" ? null : item.to;
+    if((prior?prior.folderId!==file.folder_id:row.op!=="trash"&&item.to!==file.folder_id) && !await sameBoundary(d,file.folder_id,prior?prior.folderId:item.to)){
+      await d.db.batch([outcome(n,item.file,"skipped","invalid",null),renew()]);
+      continue;
+    }
     const guard: Guard = {
       when: "EXISTS (SELECT 1 FROM file WHERE id = ? AND revision = ?) AND (? IS NULL OR EXISTS (SELECT 1 FROM folder WHERE id = ? AND trashed_at IS NULL))",
       args: [file.id, st.revision, into, into],
@@ -3673,6 +3761,7 @@ headers: {
 export async function zipUrl(d: Drive, p: Principal, folderId: string): Promise<{ url: string; expiresAt: string; files: number; left: number }> {
   const { folder } = await folderFor(d, p, folderId, VIEWER);
   if (folder.trashed_at !== null) throw new DriveError("conflict", "That folder is in the trash");
+  if(folder.limited_id)throw new DriveError("forbidden","Download this folder through Files while signed in");
   const tree = await treeOf(d, folder, DRIVE_ZIP.maxFiles + 1000, "A download");
   if (tree.files.length > DRIVE_ZIP.maxFiles) throw new DriveError("too_large", `A download holds at most ${DRIVE_ZIP.maxFiles} files`);
   if (tree.files.reduce((n, f) => n + f.bytes, 0) > DRIVE_ZIP.maxBytes) throw new DriveError("too_large", "A download holds at most 2 GB");

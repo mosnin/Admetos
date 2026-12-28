@@ -74,6 +74,7 @@ async function openHandle(secret: string, sub: string, handle: string): Promise<
 function grantee(to: DriveGranteeInput | null, c: DriveCaller): { grantee: DriveGrantee; expiresAt?: string } | null {
   if (!to || typeof to !== "object") return null;
   if (to.kind === "person" && str(to.id, 200)) return { grantee: { kind: "person", userId: to.id } };
+  if (to.kind === "team" && typeof to.id === "string" && /^tem_[0-9a-z]{26}$/.test(to.id) && !c.personal) return { grantee: { kind: "team", teamId: to.id } };
   if (to.kind === "agent" && typeof to.id === "string" && /^agt_[A-Za-z0-9_]{8,64}$/.test(to.id)) return { grantee: { kind: "agent", agentId: to.id } };
   if (to.kind === "workspace") return { grantee: { kind: "workspace", orgId: c.orgId } };
   if (to.kind === "link" && LINK_DAYS.includes(to.days)) return { grantee: { kind: "link" }, expiresAt: new Date(Date.now() + to.days * 86_400_000).toISOString() };
@@ -144,7 +145,7 @@ export async function driveApi(
         : await drive.list(c, { ...browse, space: spaceOf(url.searchParams.get("space"), c), folderId: folder || null, ...(trash ? { trashed: true } : {}), ...(url.searchParams.has("cursor") ? { cursor: url.searchParams.get("cursor")! } : {}) });
       const names = r.ok && [...r.value.folders, ...r.value.files].some(f => f.createdBy?.type === "user" && f.createdBy.id !== viewer.id)
         ? await people() : null;
-      return answer(r, (l): DriveFolderView => ({ total: l.total, cursor: l.cursor, writable: l.writable, folder: l.folder ? { id: l.folder.id, name: l.folder.name, ...folderLocation(l.folder.space, viewer.id) } : null, items: toDriveItems(l, viewer, { trash, people: names }), path: (l.path ?? []).map((f) => ({ id: f.id, name: f.name })) }));
+      return answer(r, (l): DriveFolderView => ({ total: l.total, cursor: l.cursor, writable: l.writable, folder: l.folder ? { id: l.folder.id, name: l.folder.name, ...(l.folder.limited?{limited:l.folder.limited}:{}), ...folderLocation(l.folder.space, viewer.id) } : null, items: toDriveItems(l, viewer, { trash, people: names }), path: (l.path ?? []).map((f) => ({ id: f.id, name: f.name })) }));
     }
     if (seg[0] === "search" && seg.length === 1) {
       const q = (url.searchParams.get("q") ?? "").trim().slice(0, 200);
@@ -440,7 +441,7 @@ export async function driveApi(
         if(b.message!==undefined&&(g.grantee.kind!=="person"||typeof b.message!=="string"||b.message.length>500))return json({error:"invalid"},400);
         if(g.grantee.kind==="person" && b.message!==undefined && !(await people())?.has(g.grantee.userId))return json({error:"not_found"},404);
         if(b.expiresAt!==undefined){
-          if(!["person","agent"].includes(g.grantee.kind)||typeof b.expiresAt!=="string"||b.expiresAt.length>32||!Number.isFinite(Date.parse(b.expiresAt))||Date.parse(b.expiresAt)<=Date.now())return json({error:"invalid"},400);
+          if(!["person","agent","team"].includes(g.grantee.kind)||typeof b.expiresAt!=="string"||b.expiresAt.length>32||!Number.isFinite(Date.parse(b.expiresAt))||Date.parse(b.expiresAt)<=Date.now())return json({error:"invalid"},400);
           g.expiresAt=new Date(b.expiresAt).toISOString();
         }
         const r = await drive.share(c, id, { grantee: g.grantee, role, ...(g.expiresAt ? { expiresAt: g.expiresAt } : {}),...(typeof b.message==="string"?{message:b.message}:{}) });

@@ -152,6 +152,12 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
       "parent" in scope
         ? "n.parent=" + bind(scope.parent)
         : `n.space_kind=${bind(scope.kind)} AND n.space_ref=${bind(scope.ref)}${trash ? "" : " AND n.parent IS NULL"}`;
+    if (!trash && ("parent" in scope || scope.kind==="team" || scope.kind==="workspace")) {
+      const key="parent" in scope?scope.parent:scope.kind==="team"?"team:"+scope.ref:"workspace";
+      // A limited entry is only a placement. The private tree and any
+      // grantee are checked by the normal authorized set and visiblePage.
+      filter=`(${filter}) OR n.id IN (SELECT root FROM files_anchor WHERE org_id=?1 AND location=${bind(key)})`;
+    }
   } else if (query) {
     const word = bind(query);
     const inName = `instr(lower(n.name),lower(${word}))`;
@@ -184,7 +190,10 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
     WITH RECURSIVE
     direct(id) AS (
       SELECT target_id FROM share WHERE org_id = ?1 AND (expires_at IS NULL OR expires_at > ?3)
-      AND ((grantee_kind = 'person' AND grantee_id = ?2) OR (grantee_kind = 'workspace' AND grantee_id = ?1))
+      AND ((grantee_kind = 'person' AND grantee_id = ?2) OR (grantee_kind = 'workspace' AND grantee_id = ?1)
+       OR (grantee_kind='team' AND grantee_id IN (
+        SELECT m.team_id FROM team_member m JOIN team t ON t.org_id=m.org_id AND t.team_id=m.team_id
+        WHERE m.org_id=?1 AND m.user_id=?2 AND t.deleted_at IS NULL)))
     ),
     inherited(id) AS (
       SELECT id FROM direct

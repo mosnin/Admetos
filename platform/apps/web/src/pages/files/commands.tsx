@@ -215,7 +215,7 @@ export function useCommands(refresh: () => void) {
           a.download = items.length === 1 ? d.name + (d.kind === "folder" ? ".zip" : "") : "Files.zip";
           a.click();
         };
-        if (items.length === 1)
+        if (items.length === 1 && !d.limited)
           download(d.kind === "folder" ? zipUrl(d.id) : client.driveContentUrl(d.id, { version: d.versionId, download: true }));
         else {
           setBusy(true);

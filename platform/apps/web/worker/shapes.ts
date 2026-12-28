@@ -123,7 +123,7 @@ export function driveKind(mediaType: string): DriveItem["kind"] {
 const appOfSpace = (space: DriveFile["space"]) => (space.kind === "app" ? space.appId : "drive");
 
 export function toDriveFolderItem(f: DriveFolder, trash = false, viewer?: { id: string; name: string }, people: PeopleNames = null): DriveItem {
-  return { id: f.id, urn: f.urn as DriveItem["urn"], name: f.name, kind: "folder", sizeBytes: null, app: appOfSpace(f.space), updatedAt: f.updatedAt ?? f.createdAt, by: { kind: f.createdBy?.type ?? "user", name: f.createdBy?.type === "user" ? (f.createdBy.id === viewer?.id ? viewer.name : people?.get(f.createdBy.id) ?? null) : null }, ...(trash && f.trashedAt ? { trashedAt: f.trashedAt } : {}), ...where(f.space, f.parentId, viewer?.id) };
+  return { id: f.id, urn: f.urn as DriveItem["urn"], name: f.name, kind: "folder", ...(f.limited?{limited:f.limited}:{}),sizeBytes: null, app: appOfSpace(f.space), updatedAt: f.updatedAt ?? f.createdAt, by: { kind: f.createdBy?.type ?? "user", name: f.createdBy?.type === "user" ? (f.createdBy.id === viewer?.id ? viewer.name : people?.get(f.createdBy.id) ?? null) : null }, ...(trash && f.trashedAt ? { trashedAt: f.trashedAt } : {}), ...where(f.space, f.parentId, viewer?.id) };
 }
 
 export function toDriveFileItem(f: DriveFile, viewer: { id: string; name: string }, trash = false, people: PeopleNames = null): DriveItem {
@@ -199,7 +199,7 @@ export function peopleNames(w: WorkspaceMembers): Map<string, string> {
  */
 export function toDriveShare(s: DriveShare, workspace: { id: string; name: string }, people: PeopleNames = null, viewer?: { id: string; name: string }): DriveShareView {
   const g = s.grantee;
-  const ref = g.kind === "person" ? g.userId : g.kind === "agent" ? g.agentId : g.kind === "workspace" ? g.orgId : null;
+  const ref = g.kind === "team" ? g.teamId : g.kind === "person" ? g.userId : g.kind === "agent" ? g.agentId : g.kind === "workspace" ? g.orgId : null;
   const name =
     g.kind === "workspace" && g.orgId === workspace.id
       ? workspace.name

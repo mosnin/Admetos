@@ -201,6 +201,7 @@ export const DriveFile = z.object({
 export type DriveFile = z.infer<typeof DriveFile>;
 
 export const DriveFolder = z.object({
+  limited: z.enum(["root","child"]).optional(),
   id: DriveFolderId,
   urn: z.string(),
   orgId: PrincipalId,
@@ -233,6 +234,7 @@ export type DriveShareRole = (typeof DRIVE_SHARE_ROLES)[number];
  * link, read only, until it expires.
  */
 export const DriveGrantee = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("team"), teamId: TeamId }),
   z.object({ kind: z.literal("person"), userId: PrincipalId }),
   z.object({ kind: z.literal("agent"), agentId: AgentId }),
   z.object({ kind: z.literal("workspace"), orgId: PrincipalId }),
@@ -401,7 +403,7 @@ export const DRIVE_EVENT_DATA = {
   [DRIVE_EVENT_TYPES.fileRestored]: z.object(FileBase).strict(),
   [DRIVE_EVENT_TYPES.fileDeleted]: z.object({ ...FileBase, reason: z.enum(["purged", "trash_expired", "organization_deleted"]) }).strict(),
   [DRIVE_EVENT_TYPES.fileBlocked]: z.object({ ...FileBase, versionId: DriveVersionId }).strict(),
-  [DRIVE_EVENT_TYPES.fileShared]: z.object({ ...FileBase, shareId: DriveShareId, grantee: z.enum(["person", "agent", "workspace", "link"]), role: DriveRole }).strict(),
+  [DRIVE_EVENT_TYPES.fileShared]: z.object({ ...FileBase, shareId: DriveShareId, grantee: z.enum(["person", "agent", "team", "workspace", "link"]), role: DriveRole }).strict(),
   [DRIVE_EVENT_TYPES.fileUnshared]: z.object({ ...FileBase, shareId: DriveShareId }).strict(),
   [DRIVE_EVENT_TYPES.folderCreated]: z.object({ org: PrincipalId, folderId: DriveFolderId, space: DriveSpaceKind, by: Actor }).strict(),
   [DRIVE_EVENT_TYPES.memoryRemembered]: z.object({ org: PrincipalId, folderId: DriveFolderId, by: Actor }).strict(),

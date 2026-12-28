@@ -47,6 +47,8 @@ export interface ItemMetadata {
 }
 export const FilesCommand = z.discriminatedUnion("op", [
   ...InboxActions,
+  z.strictObject({op:z.literal("limited"),location:root,name:z.string().min(1).max(255)}),
+  z.strictObject({op:z.literal("sharing"),id:item,editorsCanShare:z.boolean().optional()}),
   z.strictObject({ op: z.literal("profile"), settings: FilesSettings.optional() }),
   z.strictObject({ op: z.literal("dismiss"), id: item.nullable() }),
   z.strictObject({ op: z.literal("collection"), id: col.optional(), name: title.nullable() }),
@@ -80,7 +82,7 @@ export const FilesCommand = z.discriminatedUnion("op", [
 ]);
 export type FilesCommand = z.infer<typeof FilesCommand>;
 export type FileAccessSource = {
-  via: "workspace" | "team" | "private" | "app" | "direct" | "folder" | "group" | "archive" | "invite";
+  via: "workspace" | "team" | "private" | "app" | "direct" | "folder" | "group" | "teamGrant" | "teamFolder" | "archive" | "invite";
   role: DriveRole;
   /** Present on direct grants only. Never disclose an ancestor name or id. */
   grant?: string;
@@ -112,6 +114,8 @@ export interface FilesReplies extends InboxReplies {
   defineLabel: FilesLabel;
   deleteLabel: null;
   label: { changed: number; skipped: string[] };
+  limited: {id:string};
+  sharing: {manager:boolean;canShare:boolean;locked:boolean;inherited:boolean;limited:boolean;};
   quarantine: { engine: "managed" | "basic" | "required"; items: HeldSubmission[] };
   inspectUpload: null;
   index: { inspection: string; status: "name" | "pending" | "text" | "partial"; bytes: number; max: number; ocr: boolean };

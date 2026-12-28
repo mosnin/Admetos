@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { library } from "../src/library.js";
 import { DRIVE_EVENT_DATA, DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE, DRIVE_AUDIENCE, type DriveSpace } from "@admetos/contracts";
 import { orgClaim } from "@admetos/conformance";
 import { CollabServer, driveFileRooms, fileRoomId, memoryStore, type Principal as CollabPrincipal } from "@admetos/collab";
 import {
   applyAccountsEvent,
+  accessReport,
   applyBulkPlan,
   createFolder,
   fileRequest,
@@ -55,6 +57,40 @@ async function withTeam(w: World = world()) {
   expect(await applyAccountsEvent(w.drive, footing(BOB, [TEAM], 1))).toBe(true);
   return w;
 }
+
+describe("named team grants",()=>{
+  it("tracks the live roster for files, nested folders, effective access and search",async()=>{
+    const {drive}=await withTeam();
+    const ada=person(ADA), bob=person(BOB), carol=person(CAROL);
+    const folder=await createFolder(drive,ada,{space:{kind:"private",userId:ADA},parentId:null,name:"Budgets"});
+    const f=await writeFile(drive,ada,{folderId:folder.id,name:"private-notes.md",bytes:text("budget")});
+    const grant={kind:"team" as const,teamId:TEAM};
+    await expect(share(drive,ada,f.id,{grantee:{kind:"team",teamId:NEVER},role:"editor"})).rejects.toThrow(/active team/);
+    await expect(share(drive,agent(),f.id,{grantee:grant,role:"viewer"})).rejects.toThrow();
+    const {shareId}=await share(drive,ada,folder.id,{grantee:grant,role:"commenter"});
+    expect((await library(drive,bob,{view:"shared"})).folders.map(x=>x.id)).toEqual([folder.id]);
+    expect((await library(drive,bob,{view:"search",query:"private-notes"})).files.map(x=>x.id)).toEqual([f.id]);
+    expect((await accessReport(drive,bob,f.id)).sources).toEqual([{via:"teamFolder",role:"commenter"}]);
+    expect((await accessReport(drive,bob,folder.id)).sources).toEqual([{via:"teamGrant",grant:shareId,role:"commenter"}]);
+    await expect(renameFile(drive,bob,f.id,"x")).rejects.toThrow();
+    await expect(getFile(drive,carol,f.id)).rejects.toThrow();
+    const direct=await share(drive,ada,f.id,{grantee:grant,role:"editor"});
+    expect((await accessReport(drive,bob,f.id)).without[direct.shareId]).toBe("commenter");
+    expect((await sharedWith(drive,bob)).map(x=>x.id)).toEqual([f.id]);
+    await applyAccountsEvent(drive,footing(BOB,[],2));
+    await applyAccountsEvent(drive,footing(BOB,[TEAM],1));
+    await expect(getFile(drive,bob,f.id)).rejects.toThrow();
+    expect((await library(drive,bob,{view:"shared"})).folders).toEqual([]);
+    expect((await library(drive,bob,{view:"search",query:"private"})).files).toEqual([]);
+    expect(await sharedWith(drive,bob)).toEqual([]);
+    await applyAccountsEvent(drive,footing(CAROL,[TEAM],3));
+    await renameFile(drive,carol,f.id,"New budget.md");
+    expect((await getFile(drive,ada,f.id)).shares[0]?.grantee).toEqual(grant);
+    await applyAccountsEvent(drive,teamGone());
+    expect((await getFile(drive,ada,f.id)).shares).toEqual([]);
+    await expect(getFile(drive,carol,f.id)).rejects.toThrow();
+  });
+});
 
 describe("team spaces", () => {
   it("let a member of the team edit, attributed to them, with events naming the space kind", async () => {

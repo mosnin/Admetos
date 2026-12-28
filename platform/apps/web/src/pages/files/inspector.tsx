@@ -16,7 +16,9 @@ const sources = {
   app: "App access",
   direct: "Direct access",
   folder: "Shared folder",
-  group: "Group membership",
+  group: "Workspace grant",
+  teamGrant: "Team grant",
+  teamFolder: "Team grant on a parent folder",
   archive: "Team archive",
   invite: "Invitation",
 };

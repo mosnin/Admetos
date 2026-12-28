@@ -12,6 +12,8 @@ const paths: Record<FileAccessSource["via"], string> = {
   workspace: "workspace membership",
   private: "private space",
   team: "team space",
+  teamGrant: "team grant",
+  teamFolder: "team grant on a parent folder",
   app: "app management",
   direct: "direct grant",
   folder: "parent folder",

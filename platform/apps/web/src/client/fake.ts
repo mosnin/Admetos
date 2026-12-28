@@ -546,6 +546,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
     // Fixture accounts have no installed third-party recipients.
     files: async (input:import("@admetos/contracts").FilesCommand):Promise<never>=>{
       if(input.op==="policy")return (input.value??{external:false,links:true,externalEdits:false,privateStart:false}) as never;
+      if(input.op==="sharing")return {manager:false,canShare:true,locked:false,inherited:false,limited:false} as never;
       if(input.op==="inbox")return {verified:false,incoming:[],outgoing:[],decisions:[],blocked:[],conversations:[],notices:[],requests:[]} as never;
       if(input.op==="invitations")return [] as never;
       if (input.op==="profile") {if(input.settings)personalFiles.settings=input.settings;return structuredClone(personalFiles) as never;}
@@ -943,7 +944,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
         n.current = copy.id;
         n.item = { ...n.item, sizeBytes: v.bytes, updatedAt: copy.at };
       }),
-    driveShare: (fid: string, to: { kind: "person"; id: string } | { kind: "agent"; id: string } | { kind: "workspace" } | { kind: "link"; days: number }, role: "viewer" | "commenter" | "editor") =>
+    driveShare: (fid: string, to: {kind:"team";id:string} | { kind: "person"; id: string } | { kind: "agent"; id: string } | { kind: "workspace" } | { kind: "link"; days: number }, role: "viewer" | "commenter" | "editor") =>
       wait(() => {
         const n = need(fid);
         if (to.kind === "link" && n.item.kind === "folder" && (role === "editor" || hidden(n))) throw new ClientError("invalid");
@@ -952,7 +953,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
         const share: DriveShareView = {
           id: id("shr_new"),
           kind: to.kind,
-          ref: to.kind === "person" || to.kind === "agent" ? to.id : to.kind === "workspace" ? "org_northwind" : null,
+          ref: to.kind === "team" || to.kind === "person" || to.kind === "agent" ? to.id : to.kind === "workspace" ? "org_northwind" : null,
           // A person is named from the members list, as the worker names them (toDriveShare in worker/shapes.ts).
           name: to.kind === "workspace" ? (scenario === "org" ? "Northwind" : "Personal") : to.kind === "person" ? (MEMBERS.find((m) => m.id === to.id)?.name ?? "Former member") : null,
           role,

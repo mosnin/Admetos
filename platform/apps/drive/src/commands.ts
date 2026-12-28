@@ -1,5 +1,7 @@
 import { FilesCommand, type FilesContext, type FilesReply } from "@admetos/contracts";
 import {
+  limitedFolder,
+  sharingControls,
   inspectUpload,
   quarantine,
   indexStatus,
@@ -19,6 +21,8 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
   if (p.kind !== "person" || !parsed.success) throw new DriveError("invalid", "Invalid Files action");
   const request = parsed.data;
   switch (request.op) {
+    case "limited": return limitedFolder(d,p,request.location,request.name);
+    case "sharing": return sharingControls(d,p,request.id,request.editorsCanShare);
     case "policy":
     case "invite":
     case "inbox":
