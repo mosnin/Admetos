@@ -729,6 +729,7 @@ export interface DriveStorage {
 }
 
 export interface DriveUsage {
+  budgetAlerts?:number;
   renderer?:boolean;
   ocr?:boolean;
   peakToday?: number;

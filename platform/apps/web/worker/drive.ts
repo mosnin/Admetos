@@ -164,7 +164,7 @@ export async function driveApi(
     if (seg[0] === "storage" && seg.length === 1) return answer(await drive.storage(c), (details) => details);
     if (seg[0] === "usage" && seg.length === 1) {
       const u = await drive.usage(c);
-      return json({ bytes: u.bytes, renderer:u.renderer, ocr:u.ocr, peakToday:u.peakToday, quota: u.quota, reservedBytes: u.reservedBytes, freeBytes: u.freeBytes, maxFileBytes: u.maxFileBytes, writesHeld: u.writesHeld, microsPerGiBMonth: u.microsPerGiBMonth, editLinks: u.editLinks ?? false, editLinkCount: u.editLinkCount ?? 0 });
+      return json({ bytes: u.bytes, budgetAlerts:u.budgetAlerts, renderer:u.renderer, ocr:u.ocr, peakToday:u.peakToday, quota: u.quota, reservedBytes: u.reservedBytes, freeBytes: u.freeBytes, maxFileBytes: u.maxFileBytes, writesHeld: u.writesHeld, microsPerGiBMonth: u.microsPerGiBMonth, editLinks: u.editLinks ?? false, editLinkCount: u.editLinkCount ?? 0 });
     }
     // What happened, from Drive's audit log (ADR 0053 decision 23): a file's, a folder's, or the workspace's for an owner or admin.
     if (seg[0] === "activity" && seg.length === 1) {

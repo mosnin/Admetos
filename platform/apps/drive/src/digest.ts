@@ -3,6 +3,7 @@ import { DriveError, canRead, type Drive } from "./drive.js";
 import type { Person } from "./guest.js";
 import { inbox } from "./inbox.js";
 import { queue } from "./approvals.js";
+import { budgetWarnings } from "./budgets.js";
 import { recordQueue } from "./records.js";
 
 type State = {
@@ -29,7 +30,7 @@ const load = (d: Drive, p: Person) =>
  * hour in the fall is a single delivery window. A skipped spring hour rolls
  * into the first real hour after the requested time. */
 export function digestWindow(cfg: DigestSettings, now: number) {
-  if ((!cfg.shares && !cfg.requests && !cfg.reviews) || (cfg.quiet && cfg.quiet.from === cfg.quiet.to)) throw invalid();
+  if ((!cfg.shares && !cfg.requests && !cfg.reviews && !cfg.storage) || (cfg.quiet && cfg.quiet.from === cfg.quiet.to)) throw invalid();
   let parts;
   try {
     parts = Object.fromEntries(
@@ -67,7 +68,12 @@ export function digestWindow(cfg: DigestSettings, now: number) {
 
 /** Only these opaque identifiers are persisted. Recompute titles from the
  * actual queue for each open, including expiry, Trash, departures and blocks. */
-export async function digestCandidates(d: Drive, p: Person, ctx: FilesContext, cfg: Pick<DigestSettings, "shares" | "requests" | "reviews">) {
+export async function digestCandidates(
+  d: Drive,
+  p: Person,
+  ctx: FilesContext,
+  cfg: Pick<DigestSettings, "shares" | "requests" | "reviews" | "storage">,
+) {
   const box = await inbox(d, p, ctx);
   const entries = new Map<string, DigestEntry>();
   if (cfg.shares) {
@@ -78,6 +84,16 @@ export async function digestCandidates(d: Drive, p: Person, ctx: FilesContext, c
   if (cfg.requests) {
     for (const r of box.requests) entries.set(r.id, { kind: "request", at: r.at, name: r.target.name });
     for (const r of box.decisions) entries.set(r.id + "-decision", { kind: "decision", at: r.at });
+  }
+  if (cfg.storage && p.role !== "member") {
+    for (const a of await budgetWarnings(d, p)) {
+      const what = a.area.startsWith("team:") ? "Team library" : a.area.startsWith("app:") ? "App attachments" : "Shared workspace files";
+      entries.set(["budget", a.area, a.revision, a.status].join("/"), {
+        kind: "budget",
+        at: new Date(d.now()).toISOString(),
+        name: what + (a.status === "full" ? " · Storage full" : " · Near storage limit"),
+      });
+    }
   }
   if (cfg.reviews) {
     for (const c of box.conversations)

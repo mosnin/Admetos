@@ -1,4 +1,5 @@
 import { DeviceAlerts } from "./device-alerts";
+import { useShell } from "../../lib/shell-context";
 import { useState } from "react";
 import type { DigestSettings, FileDigest } from "@admetos/contracts";
 import { Button, Modal, inputCls } from "../../components/ui";
@@ -49,13 +50,14 @@ function Preferences({ close }: { close: () => void }) {
 function Edit({ initial, close }: { initial: FileDigest; close: () => void }) {
   const client = useClient(),
     online = useOnline();
+  const { viewer } = useShell();
   const [enabled, enable] = useState(!!initial.settings);
   const [cfg, change] = useState(initial.settings || defaults);
   const [busy, wait] = useState(false),
     [error, report] = useState("");
   const set = (next: Partial<DigestSettings>) => change((s) => ({ ...s, ...next }));
   const quiet = cfg.quiet;
-  const invalid = enabled && ((!cfg.requests && !cfg.reviews && !cfg.shares) || (quiet && quiet.from === quiet.to));
+  const invalid = enabled && ((!cfg.requests && !cfg.reviews && !cfg.shares && !cfg.storage) || (quiet && quiet.from === quiet.to));
   const zones = new Set([local(), "UTC", cfg.zone, ...(typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [])]);
   const save = async () => {
     if (!online || busy || invalid) return;
@@ -113,6 +115,12 @@ function Edit({ initial, close }: { initial: FileDigest; close: () => void }) {
                 <input checked={cfg.reviews} type="checkbox" onChange={(e) => set({ reviews: e.target.checked })} />
                 Review notes, approvals and document requests
               </label>
+              {viewer?.workspace.role !== "member" && (
+                <label>
+                  <input type="checkbox" checked={!!cfg.storage} onChange={(e) => set({ storage: e.target.checked })} />
+                  Storage budget alerts
+                </label>
+              )}
             </fieldset>
             <div className="file-digest-pair">
               <label>

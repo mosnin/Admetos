@@ -8,6 +8,7 @@ import "./file-digest.css";
 const event = "files:digest";
 export const toggleDigest = () => window.dispatchEvent(new Event(event));
 const names: Record<DigestEntry["kind"], string> = {
+  budget:"Storage budget",
   share: "Shared with you",
   invite: "Invitation to Files",
   request: "Access requested",
@@ -105,7 +106,7 @@ export function DigestCard({ digest, close }: { digest: ReturnType<typeof useFil
           <li key={i}>
             <Link
               to={
-                item.file ? "/files?" + new URLSearchParams({ item: "urn:admetos:drive:file:" + item.file, details: "1" }) : "/files?view=inbox"
+                item.kind==="budget"?"/files?view=storage":item.file ? "/files?" + new URLSearchParams({ item: "urn:admetos:drive:file:" + item.file, details: "1" }) : "/files?view=inbox"
               }
               onClick={close}
             >

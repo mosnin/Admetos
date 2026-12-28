@@ -179,6 +179,7 @@ try {
   await run(process.execPath, "e2e/files/records.mjs");
   await run(process.execPath, "e2e/files/assist.mjs");
   await run(process.execPath, "e2e/files/library-roles.mjs");
+  await run(process.execPath, "e2e/files/budgets.mjs");
   await run(process.execPath, "e2e/files/time-recovery.mjs");
   await run(process.execPath, "e2e/files/archive-parts.mjs");
   await run(process.execPath, "e2e/files/rooms.mjs");

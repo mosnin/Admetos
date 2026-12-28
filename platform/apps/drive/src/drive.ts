@@ -72,6 +72,7 @@ import { contentResponse, parseRange } from "./content.js";
 import { zipStream } from "./zip.js";
 import { checkRelocation,enforce, enforceTree, permissions, restricted } from "./delivery.js";
 import { appMayFinish } from "./connections.js";
+import { budgetAlerts } from "./budgets.js";
 import type { FileLibraryRole } from "@admetos/contracts";
 import { reviewedWhen, type MoveSeal } from "./move-review.js";
 import { canonicalJson, constantTimeEqual, hmacSha256Hex, newId, randomText, sha256Hex } from "./util.js";
@@ -540,24 +541,23 @@ export async function preflight(d:Drive,p:Principal,input:{folder:string|null;sp
     ...(r.version_id?{versionId:r.version_id,bytes:r.bytes!}:{})}));
 }
 
-/** Reserve `bytes` against the workspace's quota, or say why not. Compare-and-set in one statement. */
-async function reserve(d: Drive, orgId: string, bytes: number): Promise<void> {
-  const r = await d.db
-    .prepare(
-      `UPDATE org_usage SET reserved_bytes = reserved_bytes + ?1
-       WHERE org_id = ?2 AND deleting = 0 AND used_bytes + reserved_bytes + ?1 <= quota_bytes
-         AND (writes_held = 0 OR used_bytes + reserved_bytes + ?1 <= ?3)`,
-    )
-    .bind(bytes, orgId, DRIVE_FREE_BYTES)
-    .run();
-  if (r.meta.changes) return;
+function budgetError(e:unknown){
+ const message=String(e);
+ if(message.includes("files_space_full"))return new DriveError("quota_exceeded","The destination has reached its storage budget");
+ if(message.includes("files_org_full"))return new DriveError("quota_exceeded","This workspace has reached its storage limit");
+ if(message.includes("files_org_closed"))return new DriveError("not_found","This workspace is being deleted");
+ if(message.includes("files_hold_unpaid"))return new DriveError("payment_required","Storage past the free allowance needs a wallet balance");
+ if(message.includes("files_request_full"))return new DriveError("quota_exceeded","This request takes no more files");
+ if(message.includes("files_edit_full"))return new DriveError("link_exhausted",`This link takes at most ${DRIVE_EDIT_LINK_UPLOADS} uploads`);
+ return e;
+}
+// Avoid even opening a multipart object for an upload known not to fit.
+// The authoritative check is atomic with the upload row below.
+async function checkRoom(d:Drive,orgId:string,bytes:number){
   const u = await d.db.prepare("SELECT used_bytes, reserved_bytes, quota_bytes, writes_held, deleting FROM org_usage WHERE org_id = ?").bind(orgId).first<{ used_bytes: number; reserved_bytes: number; quota_bytes: number; writes_held: number; deleting: number }>();
   if (!u || u.deleting) throw new DriveError("not_found", "This workspace is being deleted");
   if (u.used_bytes + u.reserved_bytes + bytes > u.quota_bytes) throw new DriveError("quota_exceeded", "This workspace has reached its storage limit");
-  throw new DriveError("payment_required", "Storage past the free allowance needs a wallet balance");
-}
-function releaseStmt(d: Drive, orgId: string, bytes: number): D1PreparedStatement {
-  return d.db.prepare("UPDATE org_usage SET reserved_bytes = max(0, reserved_bytes - ?) WHERE org_id = ?").bind(bytes, orgId);
+  if(u.writes_held && u.used_bytes+u.reserved_bytes+bytes>DRIVE_FREE_BYTES)throw new DriveError("payment_required","Storage past the free allowance needs a wallet balance");
 }
 
 function uploadLimit(d:Drive){
@@ -609,12 +609,13 @@ export async function startUpload(
     place = await placeFor(d, p, input.space, input.folderId ?? null);
     fileId = newId("fil");
   }
-  return openUpload(d, p.orgId, place, fileId, { name: name.data, bytes: input.bytes, mediaType: input.mediaType, replaceFileId: input.replaceFileId, baseVersionId: input.baseVersionId, resumable: !!input.resumable && p.kind === "person" && !input.replaceFileId }, actorOf(p), `${d.publicUrl}/v1/uploads`, [], p.kind === "person" ? p.role : null,p.kind==="person"?p.guest?.invitation:undefined,p.kind==="app"?p.selection?.id:undefined);
+  return openUpload(d, p.orgId, place, fileId, { name: name.data, bytes: input.bytes, mediaType: input.mediaType, replaceFileId: input.replaceFileId, baseVersionId: input.baseVersionId, resumable: !!input.resumable && p.kind === "person" && !input.replaceFileId }, actorOf(p), `${d.publicUrl}/v1/uploads`, p.kind === "person" ? p.role : null,p.kind==="person"?p.guest?.invitation:undefined,p.kind==="app"?p.selection?.id:undefined);
 }
 
 /**
- * Reserve the bytes against the quota and open the upload: what every way of beginning one shares. `release`
- * gives back anything else held for this upload (a file request's caps) when it cannot open.
+ * Opening a ticket commits all holds together, including any limited link.
+ * R2 reaps abandoned multiparts independently. A stored ticket is resumable
+ * or expired by the sweep even after a lost response.
  */
 async function openUpload(
   d: Drive,
@@ -624,17 +625,10 @@ async function openUpload(
   input: { name: string; bytes: number; mediaType?: string | undefined; replaceFileId?: string | undefined; baseVersionId?: string; resumable?: boolean },
   actor: Actor,
   urlBase: string,
-  release: D1PreparedStatement[] = [],
   role: "owner" | "admin" | "member" | null = null,
   guestInvite?:string,
   appGrant?:string,
 ): Promise<DriveUploadTicket> {
-  try {
-    await reserve(d, orgId, input.bytes);
-  } catch (err) {
-    if (release.length) await d.db.batch(release);
-    throw err;
-  }
   const id = newId("upl");
   const token = `dut_${randomText(40)}`;
   const versionId = newId("ver");
@@ -642,18 +636,22 @@ async function openUpload(
   const parts = Math.max(1, Math.ceil(input.bytes / DRIVE_PART_BYTES));
   let storeUpload: string | null = null;
   try {
-    if (parts > 1) storeUpload = await d.blobs.createMultipart(key, "application/octet-stream");
-    await d.db
-      .prepare(
+    if (parts > 1) {
+      await checkRoom(d,orgId,input.bytes);
+      storeUpload = await d.blobs.createMultipart(key, "application/octet-stream");
+    }
+    await d.db.batch([
+      d.db.prepare("INSERT INTO files_upload_hold(org_id,bytes,included,share_id,link_role,started) VALUES(?,?,?,?,?,?)")
+        .bind(orgId,input.bytes,DRIVE_FREE_BYTES,actor.type==="link"?actor.id:null,actor.type==="link"?(input.replaceFileId?"editor":"upload"):null,d.now()),
+      d.db.prepare(
         `INSERT INTO upload (id, org_id, token_hash, space_kind, space_ref, folder_id, name, declared_type, bytes, parts, replace_file_id, base_version_id, file_id, version_id, object_key, store_upload_id, status, by_type, by_id, by_role, trace_id, created_at, expires_at,web_resume,guest_invite,app_grant)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?,?,?,?)`,
       )
       .bind(id, orgId, await sha256Hex(token), place.kind, place.ref, place.folderId, input.name, input.mediaType?.slice(0, 100) ?? null, input.bytes, parts, input.replaceFileId ?? null, input.baseVersionId ?? null, fileId, versionId, key, storeUpload, actor.type, actor.id, role, outboundTraceparent() ?? null, d.now(), d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000, input.resumable ? 1 : 0,guestInvite??null,appGrant??null)
-      .run();
+    ]);
   } catch (err) {
     if (storeUpload) await d.blobs.abortMultipart(key, storeUpload).catch(() => undefined);
-    await d.db.batch([releaseStmt(d, orgId, input.bytes), ...release]);
-    throw err;
+    throw budgetError(err);
   }
   return { uploadId: id, url: `${urlBase}/${id}`, token, partBytes: DRIVE_PART_BYTES, parts, expiresAt: iso(d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000) };
 }
@@ -2407,17 +2405,9 @@ export async function fileRequest(d: Drive, token: string): Promise<{ folderName
   return { folderName: folder.name, note: request.note, expiresAt: iso(request.expires_at),...(d.scanner?.maxFileBytes?{maxFileBytes:uploadLimit(d)}:{}) };
 }
 
-function releaseRequestStmt(d: Drive, shareId: string, bytes: number): D1PreparedStatement {
-  // An edit link counts uploads only; its bytes are the workspace quota's business, as any member's.
-  return d.db
-    .prepare("UPDATE share SET used_files = max(0, used_files - 1), used_bytes = CASE WHEN role = 'upload' THEN max(0, used_bytes - ?) ELSE used_bytes END WHERE id = ? AND role IN ('upload', 'editor')")
-    .bind(bytes, shareId);
-}
-
 /**
  * Begin an upload through a request: always a new file in the request's folder, attributed to the request.
- * One file and its bytes are taken from the request's caps in one compare-and-set before the quota is asked,
- * so uploads at once can never pass them; an upload that does not open gives them back.
+ * File count, bytes and storage capacity are held together by openUpload.
  */
 export async function startRequestUpload(d: Drive, token: string, input: { name: string; bytes: number; mediaType?: string | undefined }): Promise<DriveUploadTicket> {
   const { request, folder } = await liveRequest(d, token);
@@ -2425,11 +2415,6 @@ export async function startRequestUpload(d: Drive, token: string, input: { name:
   if (!name.success) throw new DriveError("invalid", "A file needs a name without slashes");
   if (!Number.isSafeInteger(input.bytes) || input.bytes < 0) throw new DriveError("invalid", "bytes must be a whole number");
   checkSize(d,input.bytes);
-  const held = await d.db
-    .prepare("UPDATE share SET used_files = used_files + 1, used_bytes = used_bytes + ?1 WHERE id = ?2 AND role = 'upload' AND expires_at > ?3 AND used_files + 1 <= max_files AND used_bytes + ?1 <= max_bytes")
-    .bind(input.bytes, request.id, d.now())
-    .run();
-  if (!held.meta.changes) throw new DriveError("quota_exceeded", "This request takes no more files");
   return openUpload(
     d,
     folder.org_id,
@@ -2438,7 +2423,6 @@ export async function startRequestUpload(d: Drive, token: string, input: { name:
     { name: name.data, bytes: input.bytes, mediaType: input.mediaType },
     { type: "link", id: request.id },
     `${d.publicUrl}/r/${token}/uploads`,
-    [releaseRequestStmt(d, request.id, input.bytes)],
   );
 }
 
@@ -2500,10 +2484,11 @@ export async function readLink(d: Drive, token: string, range?: { offset: number
 
 export async function usage(d: Drive, p: Principal): Promise<DriveUsage> {
   await ensureOrg(d, p.orgId, p.kind !== "agent" && p.personal);
-  const u = (await d.db.prepare("SELECT used_bytes, reserved_bytes, quota_bytes, writes_held, edit_links,(SELECT peak_bytes FROM storage_day WHERE org_id=?1 AND day=?2) peak_today FROM org_usage WHERE org_id = ?1").bind(p.orgId,utcDay(d.now())).first<{ peak_today:number|null;used_bytes: number; reserved_bytes: number; quota_bytes: number; writes_held: number; edit_links: number }>())!;
+  const alerts=p.kind==="person"&&!p.guest&&p.role!=="member" ? `(${budgetAlerts})`:"0";
+  const u = (await d.db.prepare(`SELECT used_bytes, reserved_bytes, quota_bytes, writes_held, edit_links,(SELECT peak_bytes FROM storage_day WHERE org_id=?1 AND day=?2) peak_today, ${alerts} alerts FROM org_usage WHERE org_id = ?1`).bind(p.orgId,utcDay(d.now())).first<{alerts:number; peak_today:number|null;used_bytes: number; reserved_bytes: number; quota_bytes: number; writes_held: number; edit_links: number }>())!;
   // How many edit links turning them off would end: every one still in the table, as `setEditLinks` deletes them.
   const n = await d.db.prepare("SELECT count(*) AS n FROM share WHERE org_id = ? AND grantee_kind = 'link' AND role = 'editor' AND expires_at > ?").bind(p.orgId, d.now()).first<{ n: number }>();
-  return { ...(d.renderer?{renderer:true}:{}),...(d.ocr?{ocr:true}:{}),bytes: u.used_bytes,...(u.peak_today!==null||u.used_bytes?{peakToday:Math.max(u.peak_today??0,u.used_bytes)}:{}), reservedBytes: u.reserved_bytes, quota: u.quota_bytes, freeBytes: DRIVE_FREE_BYTES, maxFileBytes: uploadLimit(d), writesHeld: u.writes_held === 1, microsPerGiBMonth: DRIVE_MICROS_PER_GIB_MONTH, editLinks: u.edit_links === 1, editLinkCount: n?.n ?? 0 };
+  return { ...(u.alerts?{budgetAlerts:u.alerts}:{}),...(d.renderer?{renderer:true}:{}),...(d.ocr?{ocr:true}:{}),bytes: u.used_bytes,...(u.peak_today!==null||u.used_bytes?{peakToday:Math.max(u.peak_today??0,u.used_bytes)}:{}), reservedBytes: u.reserved_bytes, quota: u.quota_bytes, freeBytes: DRIVE_FREE_BYTES, maxFileBytes: uploadLimit(d), writesHeld: u.writes_held === 1, microsPerGiBMonth: DRIVE_MICROS_PER_GIB_MONTH, editLinks: u.edit_links === 1, editLinkCount: n?.n ?? 0 };
 }
 
 /** Count shared objects once, in the live category that will retain them longest.
@@ -2698,10 +2683,7 @@ export async function startEditUpload(d: Drive, token: string, input: { bytes: n
   const { share, file } = await liveEditLink(d, token);
   if (!Number.isSafeInteger(input.bytes) || input.bytes < 0) throw new DriveError("invalid", "bytes must be a whole number");
   checkSize(d,input.bytes);
-  // One upload taken from the link's cap in one compare-and-set; given back if it never finishes.
   await checkContentLock(d,file.id);
-  const held = await d.db.prepare("UPDATE share SET used_files = used_files + 1 WHERE id = ? AND role = 'editor' AND used_files + 1 <= max_files").bind(share.id).run();
-  if (!held.meta.changes) throw new DriveError("link_exhausted", `This link takes at most ${DRIVE_EDIT_LINK_UPLOADS} uploads`);
   return openUpload(
     d,
     file.org_id,
@@ -2710,7 +2692,6 @@ export async function startEditUpload(d: Drive, token: string, input: { bytes: n
     { name: file.name, bytes: input.bytes, mediaType: input.mediaType, replaceFileId: file.id },
     { type: "link", id: share.id },
     `${d.publicUrl}/r/${token}/uploads`,
-    [releaseRequestStmt(d, share.id, input.bytes)],
     share.maker_role,
   );
 }
@@ -3745,7 +3726,7 @@ export async function attachFile(d: Drive, p: Principal, id: string, versionId: 
 async function copyInto(d: Drive, p: Principal, file: FileRow, place: { kind: SpaceKind; ref: string; folderId: string | null }) {
   const beside = place.kind === file.space_kind && place.ref === file.space_ref && place.folderId === file.folder_id;
   const to = { id: newId("fil"), versionId: newId("ver"), kind: place.kind, ref: place.ref, folderId: place.folderId, name: copyName(file.name, beside) };
-  await d.db.batch(copyStmts(d, file, to, actorOf(p)));
+  await d.db.batch(copyStmts(d, file, to, actorOf(p))).catch(e=>{throw budgetError(e)});
   const made = await fileRow(d, to.id);
   if (!made) throw new DriveError("conflict", "That file changed while it was copied; try again");
   await indexFile(d, made.id);
@@ -3879,7 +3860,7 @@ async function applyCopyPlan(d: Drive, p: Principal, row: PlanRow, items: PlanIt
         outcome(n, item.file, "applied", null, undoOf(item, place), made),
         outcome(n, item.file, "skipped", "changed", null),
         renew(),
-      ]);
+      ]).catch(e=>{throw budgetError(e)});
       if (await fileRow(d, c.id)) await indexFile(d, c.id);
     } catch (err) {
       if (!(err instanceof DriveError)) throw err;

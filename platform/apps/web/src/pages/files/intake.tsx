@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { FileCollision } from "@admetos/contracts";
+import type { FileCollision, BudgetReplies } from "@admetos/contracts";
 import type { AdmetosClient } from "../../client/port";
 import type { DriveUsageView } from "../../client/types";
 import type { useUploads } from "../../components/file-transfers";
@@ -16,7 +16,7 @@ type Group = { sources: SourceEntry[]; target: UploadTarget };
 type Intent = Group & { resolve: (groups: Group[]) => void; reject: (e: Error) => void };
 type Choice = "keep" | "replace" | "skip";
 type Conflict = { key: string; name: string; existing?: FileCollision; directory: boolean };
-type Check = { conflicts: Conflict[]; usage: DriveUsageView };
+type Check = { allowance?: BudgetReplies["allowance"]; conflicts: Conflict[]; usage: DriveUsageView };
 export type Review = (file: File, target: UploadTarget) => Promise<{ file: File; target: UploadTarget } | undefined>;
 
 const top = (s: SourceEntry) => s.path[0] ?? s.file!.name;
@@ -67,7 +67,14 @@ export async function inspect(client: AdmetosClient, group: Group): Promise<Chec
       conflicts.push({ key: directory ? "dir:" + k : "file:" + i, name, existing: seen.has(k) ? undefined : existing, directory });
     seen.add(k);
   });
-  return { conflicts, usage: await client.driveUsage() };
+  const item = target.replace ?? target.folder;
+  const [usage, allowance] = await Promise.all([
+    client.driveUsage(),
+    target.space === "private"
+      ? null
+      : client.files({ op: "allowance", area: target.space ?? "workspace", ...(item ? { item } : {}) }).catch(() => null),
+  ]);
+  return { conflicts, usage, allowance: typeof allowance?.available === "number" ? allowance : null };
 }
 
 function renamed(name: string, taken: Set<string>, folder: boolean) {
@@ -137,7 +144,10 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
       (result) => {
         if (seq.current !== n) return;
         const projected = estimate(result.usage, bytes(head.sources));
-        if (result.conflicts.length || projected.over || projected.exceeds || previews(head.sources, result.usage).length) setCheck(result);
+        const budget = result.allowance;
+        const warn = budget && (budget.ceiling - budget.available + bytes(head.sources)) * 100 >= budget.ceiling * budget.warning;
+        if (warn || result.conflicts.length || projected.over || projected.exceeds || previews(head.sources, result.usage).length)
+          setCheck(result);
         else finish(head, [head]);
       },
       (e) => {
@@ -176,7 +186,9 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
     const estimateNow = estimate(usage, bytes(incoming));
     const warnings = previews(incoming, usage);
     const oversize = incoming.some((s) => (s.file?.size ?? 0) > (usage.maxFileBytes ?? Infinity));
-    const blocked = oversize || estimateNow.exceeds || (!!usage.writesHeld && estimateNow.over > 0);
+    const allowance = check.allowance;
+    const overBudget = !!allowance && bytes(incoming) > allowance.available;
+    const blocked = overBudget || oversize || estimateNow.exceeds || (!!usage.writesHeld && estimateNow.over > 0);
     const pricing = incrementalCost(usage, bytes(incoming));
     const title = conflicts.length
       ? "Review matching names"
@@ -265,13 +277,21 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
               at this usage. Duplicate bytes may reduce the total.
             </p>
           )}
+          {allowance && (
+            <p>
+              Library budget · {displayBytes(allowance.available)} of {displayBytes(allowance.ceiling)} available before upload.{" "}
+              {overBudget ? "" : displayBytes(allowance.available - bytes(incoming)) + " would remain."}
+            </p>
+          )}
           {blocked && (
             <p role="alert">
               {oversize
                 ? "Remove the oversized files or choose smaller copies."
-                : usage.writesHeld
-                  ? "Uploads are paused. Check billing."
-                  : "This would exceed the storage limit. Free space or ask a manager to raise the limit."}
+                : overBudget
+                  ? "This would exceed the library budget. Choose a smaller upload, another library or ask a manager for more space."
+                  : usage.writesHeld && estimateNow.over > 0
+                    ? "Uploads are paused. Check billing."
+                    : "This would exceed the storage limit. Free space or ask a manager to raise the limit."}
             </p>
           )}
         </div>

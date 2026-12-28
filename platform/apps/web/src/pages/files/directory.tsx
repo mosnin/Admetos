@@ -1,4 +1,5 @@
 import {mayPurge} from "./team-rights";
+import {LibraryAllowance} from "./budgets";
 import {TeamRoles} from "./library-roles";
 import {lazy,Suspense, useEffect, useRef, useState } from "react";
 import type { DriveAt } from "../../client/port";
@@ -219,6 +220,7 @@ export function Directory(props: Props) {
             <SymbolIcon name={home === "private" ? "lock" : "people"} size={15} />
             {audience}
           </span>
+          {home!=="private"&&!props.choose&&!props.chooseFolder&&<LibraryAllowance area={home} tick={tick}/>}
           {home !== "private" && (
             <button className="files-link" onClick={() => go({ view: "home", space: "private", overview })}>
               Switch to Only me

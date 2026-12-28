@@ -13,6 +13,7 @@ export const DigestSettings = z.strictObject({
   shares: z.boolean(),
   requests: z.boolean(),
   reviews: z.boolean(),
+  storage: z.boolean().optional(),
 });
 export type DigestSettings = z.infer<typeof DigestSettings>;
 export const DigestActions = [
@@ -22,7 +23,7 @@ export const DigestActions = [
 ] as const;
 export type DigestCommand = z.infer<(typeof DigestActions)[number]>;
 export type DigestEntry = {
-  kind: "share" | "invite" | "request" | "decision" | "review" | "approval" | "read" | "signature";
+  kind: "share" | "invite" | "request" | "decision" | "review" | "approval" | "read" | "signature" | "budget";
   at: string;
   name?: string;
   file?: string;

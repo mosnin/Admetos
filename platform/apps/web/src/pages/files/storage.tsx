@@ -5,6 +5,7 @@ import { Button, Input, Modal } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { displayBytes } from "./formats";
 import { FormatsButton } from "./guide";
+import { Budgets } from "./budgets";
 import { CostSheet, CostComparison } from "./costs";
 import { GiB, dailyMicros, dollars } from "./pricing";
 
@@ -33,7 +34,14 @@ function Meter({ usage }: { usage: DriveUsageView }) {
 export function StorageButton({ usage, open }: { usage?: DriveUsageView; open: () => void }) {
   return (
     <button type="button" className="files-storage" onClick={open} aria-label="Storage">
-      <span>Storage</span>
+      <span>
+        Storage
+        {usage?.budgetAlerts ? (
+          <span className="files-budget-badge" aria-hidden>
+            {usage.budgetAlerts}
+          </span>
+        ) : null}
+      </span>
       {usage && (
         <>
           <span className="tabular">
@@ -113,6 +121,7 @@ export function StorageSummary({
 function StorageControls({ usage, name, reload, tick }: { usage: DriveUsageView; name: string; reload: () => void; tick: number }) {
   const resource = useResource("drive:storage-breakdown", (c) => c.driveStorage());
   const [editing, setEditing] = useState(false);
+  const [budgets, budget] = useState(false);
   const [costs, open] = useState(false);
   const [message, setMessage] = useState("");
   const last = useRef(tick);
@@ -165,7 +174,16 @@ function StorageControls({ usage, name, reload, tick }: { usage: DriveUsageView;
         >
           Change storage limit
         </button>
+        <button className="files-link" type="button" onClick={() => budget(true)}>
+          Storage budgets
+          {usage.budgetAlerts ? (
+            <span className="files-budget-badge" aria-hidden>
+              {usage.budgetAlerts}
+            </span>
+          ) : null}
+        </button>
       </div>
+      {budgets && <Budgets close={() => budget(false)} reload={reload} />}
       {costs && <CostSheet usage={usage} close={() => open(false)} />}
       <span role="status">{message}</span>
       {editing && (

@@ -23,6 +23,7 @@ import { handleDigest } from "./digest.js";
 import { handleRecords } from "./records.js";
 import { handleAssist } from "./assist.js";
 import { handleLibraryRoles } from "./library-roles.js";
+import { handleBudgets } from "./budgets.js";
 import { handleLive } from "./live.js";
 import { handleHandoff } from "./handoff.js";
 import { handleAdmin } from "./admin.js";
@@ -42,6 +43,10 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
   if (p.kind !== "person" || !parsed.success) throw new DriveError("invalid", "Invalid Files action");
   const request = parsed.data;
   switch (request.op) {
+    case "storageBudgets":
+    case "allowance":
+    case "setBudget":
+      return handleBudgets(d,p,request);
     case "libraryRoles":
     case "setLibraryRole":
       return handleLibraryRoles(d,p,request,context);
