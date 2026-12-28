@@ -13,6 +13,20 @@ Use this preview in an isolated development environment. An operator who admits 
 3. Use matching versions of the three JavaScript packages and the corresponding Python wheel. Keep the generated lock, use `npm ci --offline --ignore-scripts --no-audit --no-fund` and inspect any extra dependencies separately. Keep the optional Python adapter in its own environment. Use its [pinned requirements](python.md) and PyJWT 2.15.1 or later. Replace old environments and caches. Recheck current advisories on each build, including the host application's dependencies.
 4. Pin the source revision, package digests, public [declarations](api.json), [Python signatures](python-api.json), tool catalog, configuration revision and grant under review. Keep credentials, tokens, private endpoints, records and raw test responses outside review reports.
 
+## Check every destination before registration
+
+Keep an approved manifest for each environment in a separately controlled release store. Verify its provenance and compare it with the candidate from the same app. Use the actual registration document, including dynamic tenant or build settings. Validate the serving route against that document separately.
+
+```sh
+npx --no-install admetos-conformance --compare-routes approved.json candidate.json --json
+```
+
+The local command exits 0 for identical routes, 1 for route changes and 2 for unreadable or incomparable inputs. Stop on either nonzero code. From `@admetos/conformance/review`, call `reviewManifestRoutes(approvedText, candidateText)` with two JSON strings, each up to 64 KiB. Both must satisfy manifest v1. Unknown keys, ambiguous fields and mismatched app ids are rejected. No request is made. The report includes the app id, normalized manifest digests and affected fields. Keep it private.
+
+Compare exact ordered values for the homepage, publisher, web and native redirects, logout, MCP, webhook, published event schemas, object and file openers, universal link patterns and onboarding. A route replacement counts as a removal and addition. Subscription filters, published event types, object kinds and file associations travel with the URL. A reassignment can change routes even if the set of hosts stays the same. `authoritiesChanged` means the set of literal schemes and authorities changed for this field. Link patterns are opaque. A path, query, duplicate or ordering change also needs review. Treat an apex name and its `www` subdomain as distinct. Never rely on an HTTP redirect for authenticated delivery.
+
+An unchanged result applies to routes alone. Policy, scopes and other metadata can still change the full digest. Compare the independent application contract and installation grant as well. Validate domain ownership, DNS, TLS, actual response behavior, redirect refusal and revocation in the approved test environment before replacing the baseline.
+
 ## Test each distinct caller
 
 The [catalog review](adoption.md) compares a complete product inventory with the manifest. For products with different person, agent or API key views, preserve each caller's actual result separately. Keep each listing within one installation, revision, policy snapshot and role. Collect all pages with a bounded page count and reject cursor loops or a changed revision. Strip transport envelopes. Supply each listing as `{ tools: [...] }`. Never concatenate role inventories to resolve mismatches.
@@ -68,6 +82,10 @@ A `stateful-app` needs person token refusals, signed webhook checks, replay and 
 Agent token consumers must prove revocation. Under ADR 0055 only an app maintaining an agent record or opting into hold notices has source-side hold obligations. The report marks a source with no such subscription `observed_only` and other apps with neither notice `not_applicable`. One notice is `incomplete` and blocks review. Both are `declared`. With an agent grant and passing checks of declaration and behavior, the result is `tested`. This field describes notice evidence alone. Determine who governs an agent, including a Govern-issued agent, from the authority record.
 
 Use `assessConformance` only on trusted results from one run. The SDK cannot tell whether a caller fabricated results, supplied a stub, filtered a list or combined several contexts. Generate the evidence yourself in controlled CI. Keep one report per role and build. The report excludes exception details and free-form adapter explanations. Handle product-written logs separately.
+
+### Worked integration
+
+The Field Notes generated test calls `exerciseNotes()` from `src/checks.ts`. Its isolated product checks must pass. It also checks that the gateway profiles remain unproven. Use `exerciseNotes(gateway)` with an isolated test gateway to exercise those profiles in the same review. The platform example in `e2e/test/mcp-clients.test.ts` registers the product, reviews its grant, verifies a membership and checks an installed read through Accounts and the gateway for each simulated client. The example uses separate stores for destructive product checks and the gateway installation. It cannot attest to third-party clients or a deployed product. Require delivery success in addition to the suite and profile.
 
 ## Upgrade from the previous preview
 

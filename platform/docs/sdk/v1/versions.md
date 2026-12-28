@@ -21,6 +21,7 @@ On 27 December 2026 the local catalog replay was aligned with the four products 
 | Python caller | `admetos-agent` 0.10.0rc1, profile 1 | Compare the [Python API](python-api.json), credential checks, selected tools, generated types and [journal handoff](evidence/python.json). Live deployments pin the whole private app contract. |
 | JavaScript packages | `@admetos/contracts`, `@admetos/sdk`, `@admetos/conformance` 0.10.0-rc.1 | Pin the same release and run a packed consumer. Review the [entry points and declarations](api.json), CLI, defaults and observable behavior. |
 | Platform protocols | Manifest v1, Accounts, shared model, negotiated MCP versions, application events | Their owning specifications govern compatibility. The SDK cannot upgrade an issuer, change policy or add permission by itself. |
+| [Rollout review](assurance.md) | `assuranceVersion: 1` on `@admetos/conformance/assurance`, `routeReviewVersion: 1` on `/review` | Keep the rule universe, extra requirements, applicability, registry notice evidence, exact ordered routes, bindings and baseline digests with the decision. A pass is local evidence. |
 | [Catalog review](adoption.md) | `catalogReviewVersion: 1` in `@admetos/conformance/review` | Preserve coverage, source ordering, separate request and result directions, and the meaning of unresolved observations. No authority or upgrade decision comes from this report. |
 | [Service measurements](metrics.md) | `@admetos/sdk/metrics` in preview 0.10.0-rc.1 · OTLP JSON | Keep names, units, upper bounds, role semantics, labels and cumulative temporality stable. A new meter starts a new writer. Private prefix observations have no wire consumer. |
 | [Product metering](meter.md) | Private `MeterPlan` format 1, `meterVersion: 1`, three schemas | Keep the service, installation revision, workspace, app, agent, exact action, representation and key together. Preserve the separation between observation and submission. Read unresolved plans before retiring a format. |
@@ -69,7 +70,7 @@ The prior primary snapshot is `a1f23cb`. Keep its [observations](verification.md
 1. Rebuild all three packages and the Python host together. Compare the public inventories. Use a new environment for the optional Python dependencies. Treat each launch candidate as a separate build.
 2. Validate both the schema and the runtime manifest. `parseManifestDocument` and `readManifest` throw on malformed, duplicate, deep or oversized JSON. `checkManifest` handles a decoded value. `fetchManifestAt` accepts a trusted document location. Use a DNS-pinned transport for untrusted destinations. For private fetches, `assertResponse` rejects late, redirected and misdirected responses. Callers still check the status and read a bounded body.
 3. Use explicit nonempty scope requests, independent typed dispatch checks, bounded calls and a current key source. A gateway host may inspect the required scopes in the optional second argument to its token provider. Remove dependence on response extensions or raw error descriptions.
-4. Run `reviewCatalogViews` for different caller inventories and `runAssurance` over one complete adapter fixture. A missing adapter can make a green subset test insufficient. Preserve product-specific checks alongside the shared rules.
+4. Use `--compare-routes` against independently approved registration manifests. Run `reviewCatalogViews` for different caller inventories and `runAssurance` over one complete adapter fixture. A missing adapter can make a green subset test insufficient. Preserve product-specific checks alongside the shared rules.
 
 ## From architecture 1.23 to 1.24
 
@@ -729,6 +730,9 @@ This amendment adds a local `demo:inbox` to new Field Notes projects. Existing i
 | `348cb04`, `95582d1` | Add the stateful application profile and distinct catalog views. |
 | `219cfa0`, `7bc452b` | Check dispatch authority on every typed agent call and retire signing keys in the Python verifier. |
 | `9e20963`, `8b0fe8c`, `43ccc5b` | Retain versioned measurements, validate declaration output and require clean release inventories. |
+| `3fe0028`, `117c5fd`, `c3ea86b` | Constrain token replies and gateway dependencies, then check signing snapshots during cross-language calls. |
+| `7f9c76e`, `ab067f1`, `53d9db0` | Constrain production writes and review requirements. Separate agent registry notices from token revocation. |
+| `a462b5c`, `e13feb6`, `860b374` | Check response sources on Workers and browsers, exercise installed client profiles and compare registration routes offline. |
 
 ## Graduation criteria
 
