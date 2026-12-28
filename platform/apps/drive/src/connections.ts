@@ -29,7 +29,7 @@ type Grant = {
   action: "read" | "edit";
   expires_at: number;
 };
-type Resolved = Grant & { name: string; revision: string; media_type: string; bytes: number; object_key: string };
+type Resolved = Grant & { properties:string;property_revision:number;property_version:string|null; name: string; revision: string; media_type: string; bytes: number; object_key: string };
 type Request<T extends FilesCommand["op"]> = Extract<FilesCommand, { op: T }>;
 const missing = () => new DriveError("not_found", "Selection unavailable");
 const day = 86400000;
@@ -156,7 +156,7 @@ export async function disconnect(d: Drive, p: Person, id: string) {
   return null;
 }
 
-async function resolve(d: Drive, p: Principal, id: string) {
+export async function resolveSelection(d: Drive, p: Principal, id: string) {
   if (p.kind !== "app" || !/^fga_[a-z0-9]{32}$/.test(id)) throw missing();
   const row = await d.db
     .prepare(active + " AND g.app_id=?3 AND g.id=?4")
@@ -169,10 +169,10 @@ async function resolve(d: Drive, p: Principal, id: string) {
   return row;
 }
 export async function selectedFile(d: Drive, p: Principal, id: string) {
-  return describe(await resolve(d, p, id));
+  return describe(await resolveSelection(d, p, id));
 }
 export async function selectedContent(d: Drive, p: Principal, id: string, opts: DriveReadOptions) {
-  const row = await resolve(d, p, id);
+  const row = await resolveSelection(d, p, id);
   if (opts.versionId && row.revision !== opts.versionId) throw missing();
   return streamVersion(d, { name: row.name }, row, opts);
 }
@@ -183,7 +183,7 @@ export async function selectedUpload(
   input: { bytes: number; mediaType?: string | undefined; version: string },
 ) {
   if (p.kind !== "app") throw missing();
-  const row = await resolve(d, p, id);
+  const row = await resolveSelection(d, p, id);
   if (row.action !== "edit" || row.version_id) throw new DriveError("forbidden", "Read-only selection");
   if (input.version !== row.revision) throw new DriveError("conflict", "The original changed. Review the latest version before saving.");
   return startUpload(
@@ -195,7 +195,7 @@ export async function selectedUpload(
 export async function appMayFinish(d: Drive, id: string, orgId: string, appId: string, file: string) {
   const p: Application = { kind: "app", orgId, appId, personal: false };
   try {
-    const row = await resolve(d, p, id);
+    const row = await resolveSelection(d, p, id);
     return row.file_id === file && row.action === "edit" && !row.version_id;
   } catch (e) {
     if (e instanceof DriveError && e.code === "not_found") return false;

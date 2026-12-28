@@ -47,3 +47,25 @@ async function onShareClick(fileId: string, memberId: string) {
 - Closing the window cancels the handshake. A lost reply or a closed window after confirmation is not proof that the write was canceled. Check Files before repeating it. A failed receipt check deliberately withholds the reference even when the bytes were saved.
 - Messages check both window and origin, a new request UUID, app, action and workspace. The person, file, file ID and suggestions do not enter the URL. Accounts rechecks the client, origin, scopes and installation generation. A save review lasts 30 minutes, a sharing review ten. Changes to the installation, audience, target or content require review again. The transaction guards the reviewed folder state while publishing the upload. The normal R2 transfer, inspection, quota and audit paths apply.
 - Test with `e2e/files/product-actions.mjs`. It runs the built SDK and two independent HTTPS origins in a local browser with synthetic identities. The directory fixture replaces installation lookup. Accounts registration and removal have a separate integration test.
+
+## Fields on a connection
+
+An installed app can annotate a selected file through its server-side `filesClient`. Both read and edit connections may hold these fields. This has no effect on the original file, its description, search results, version history or storage charge.
+
+```ts
+const { revision, versionId } = await client.selectionProperties(grant.id)
+await client.setSelectionProperties(grant.id, {
+  revision, versionId,
+  fields: [
+    { key: "record", value: "A251", visibility: "app" },
+    { key: "Project", value: "Studio", visibility: "owner" }
+  ]
+})
+const matches = await client.findSelectionProperties({
+  grants: grantIds.slice(0, 16), key: "record", value: "A251"
+})
+```
+
+The server derives the namespace from the app credential, workspace, active installation and individual selection. New grants start empty even for the same original. The person who made the connection can view fields marked `owner` in **Files settings → Connected apps → View app details**. Other viewers, managers and apps receive neither keys nor values. Keep secrets in the product’s own secret store.
+
+Each replacement accepts up to 16 unique keys of at most 48 characters, values of up to 256 characters and a 4 KiB total serialized limit. Send an empty list to clear them. A stale property revision or file version produces a conflict. Read again, review `previousVersion` and merge. The change feed identifies the affected selection without field values. Queries compare an exact case-sensitive key and value across up to 16 grant IDs already known to the app. They return only authorized matching IDs. Access is checked at every call. Revocation drops the fields and expiry cleanup removes them during the normal sweep.

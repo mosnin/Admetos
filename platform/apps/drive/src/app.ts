@@ -44,6 +44,7 @@ import { library } from "./library.js";
 import { handleRpc } from "./mcp.js";
 import { DEFAULT_REQUEST_LIMITS, takeRequest, type RequestLimits } from "./request-limits.js";
 import { THUMBNAIL_TYPE } from "./preview.js";
+import { findSelectionProperties,selectionProperties,setSelectionProperties } from "./properties.js";
 import { selectedContent, selectedFile, selectedUpload, selectionChanges } from "./connections.js";
 import { contentResponse, parseRange } from "./content.js";
 import { activityTarget } from "./service.js";
@@ -286,6 +287,21 @@ export function createApp(deps: Deps) {
   app.get("/v1/selections/:grant",async c=>{
     const p=await caller(c);if(p instanceof Response)return p;
     try{c.header("cache-control","no-store");return c.json(await selectedFile(d,p,c.req.param("grant")))}
+    catch(err){return failed(c,err)}
+  });
+  app.get("/v1/selections/:grant/properties",async c=>{
+    const p=await caller(c);if(p instanceof Response)return p;
+    try{c.header("cache-control","no-store");return c.json(await selectionProperties(d,p,c.req.param("grant")))}
+    catch(err){return failed(c,err)}
+  });
+  app.post("/v1/selections/:grant/properties",async c=>{
+    const p=await caller(c);if(p instanceof Response)return p;
+    try{c.header("cache-control","no-store");return c.json(await setSelectionProperties(d,p,c.req.param("grant"),await json(c,6144)))}
+    catch(err){return failed(c,err)}
+  });
+  app.post("/v1/selections/properties/search",async c=>{
+    const p=await caller(c);if(p instanceof Response)return p;
+    try{c.header("cache-control","no-store");return c.json(await findSelectionProperties(d,p,await json(c,4096)))}
     catch(err){return failed(c,err)}
   });
   app.get("/v1/selections/:grant/content",async c=>{

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { filesClient } from "@admetos/sdk/files";
 import { appMayFinish, selectedUpload, selectedFile, selectionChanges, selectedContent } from "../src/connections.js";
 import {
   completeUpload,
@@ -152,5 +153,97 @@ describe("file-bound app grants", () => {
     const root = await limitedFolder(d, actor, "workspace", "Private");
     const f = await writeFile(d, actor, { folderId: root.id, name: "Limited", bytes: text("x") });
     await expect(command(d, actor, { ...action, id: f.id, version: f.versionId }, input)).rejects.toThrow();
+  });
+});
+
+describe("Selection properties", () => {
+  async function propertyFixture() {
+    const w = await setup(),
+      h = await http(w);
+    const client = (token: string) =>
+      filesClient({
+        apiOrigin: "https://drive.test",
+        accessToken: async () => token,
+        fetch: (async (url: string, init: RequestInit) => h.app.request(url, init)) as typeof fetch,
+      });
+    const id = (await w.allow("read", "latest")).grant.id;
+    const other = (await w.allow()).grant.id;
+    const app = client(await h.appToken("notes"));
+    const input = {
+      revision: 0,
+      versionId: w.f.versionId,
+      fields: [
+        { key: "local", value: "hidden-work-token", visibility: "app" as const },
+        { key: "Project code", value: "Wintergreen", visibility: "owner" as const },
+      ],
+    };
+    return { w, id, other, h, client, app, input };
+  }
+  it("keeps queries, changes and owner-visible fields scoped to the live installation", async () => {
+    const { w, h, id, other, client, app, input } = await propertyFixture();
+    const cursor = (await app.changes()).cursor;
+    expect(await app.selectionProperties(id)).toEqual({ versionId: w.f.versionId, revision: 0, fields: [], previousVersion: false });
+    const saved = await app.setSelectionProperties(id, input);
+    expect(saved).toEqual({ ...input, revision: 1, previousVersion: false });
+    expect(await app.selectionProperties(id)).toEqual(saved);
+    expect((await app.selectionProperties(other)).fields).toEqual([]);
+    const query = { grants: [other, id, id], key: "local", value: "hidden-work-token" };
+    expect(await app.findSelectionProperties(query)).toEqual([id]);
+    expect(await app.findSelectionProperties({ ...query, key: "Local" })).toEqual([]);
+    const stranger = client(await h.appToken("other"));
+    expect(await stranger.findSelectionProperties(query)).toEqual([]);
+    await expect(stranger.selectionProperties(id)).rejects.toMatchObject({ status: 404 });
+    await expect(client(await h.personToken(ADA)).selectionProperties(id)).rejects.toMatchObject({ status: 404 });
+    expect((await app.changes(cursor)).changes).toMatchObject([{ grant: id, kind: "changed" }]);
+    const details = { op: "appDetails" as const, grant: id };
+    expect(await command(w.d, w.actor, details)).toEqual({ previousVersion: false, fields: [{ key: "Project code", value: "Wintergreen" }] });
+    await expect(command(w.d, person(BOB, "admin"), details)).rejects.toThrow();
+    const general = JSON.stringify([
+      await getFile(w.d, w.actor, w.f.id),
+      await app.selection(id),
+      await command(w.d, w.actor, { op: "apps" }),
+      w.outbox(),
+      w.raw.prepare("SELECT detail FROM audit_log").all(),
+    ]);
+    expect(general).not.toMatch(/Wintergreen|hidden-work-token/);
+    await w.revoke(id);
+    expect(w.raw.prepare("SELECT properties,property_version FROM files_app_grant WHERE id=?").get(id)).toMatchObject({
+      properties: "[]",
+      property_version: null,
+    });
+    expect(await app.findSelectionProperties(query)).toEqual([]);
+    await expect(app.selectionProperties(id)).rejects.toMatchObject({ status: 404 });
+  });
+  it("checks property revision, file revision, expiry, exact grant and request limits", async () => {
+    const { w, id, other, app, input } = await propertyFixture();
+    for (const fields of [
+      [input.fields[0]!, input.fields[0]!],
+      [{ ...input.fields[0]!, key: "_private" }],
+      Array.from({ length: 9 }, (_, i) => ({ ...input.fields[0]!, key: "x" + i, value: "湖".repeat(255) })),
+    ]) {
+      await expect(app.setSelectionProperties(id, { ...input, fields })).rejects.toMatchObject({ status: 400 });
+    }
+    const results = await Promise.allSettled([
+      app.setSelectionProperties(id, input),
+      app.setSelectionProperties(id, { ...input, fields: [input.fields[1]!] }),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    await expect(app.setSelectionProperties(id, input)).rejects.toMatchObject({ status: 409 });
+    const version = await writeFile(w.d, w.actor, { name: w.f.name, replaceFileId: w.f.id, bytes: text("new") });
+    await expect(app.setSelectionProperties(id, { ...input, revision: 1 })).rejects.toMatchObject({ status: 409 });
+    expect(await app.selectionProperties(id)).toMatchObject({ previousVersion: true, versionId: version.versionId });
+    expect(await app.setSelectionProperties(id, { ...input, revision: 1, versionId: version.versionId, fields: [] })).toMatchObject({
+      revision: 2,
+      fields: [],
+      previousVersion: false,
+    });
+    expect(await app.setSelectionProperties(other, input)).toMatchObject({ versionId: w.f.versionId, revision: 1 });
+    w.install("reinstalled");
+    await expect(app.selectionProperties(id)).rejects.toMatchObject({ status: 404 });
+    w.install("epoch1");
+    w.clock.t += 8 * 86400000;
+    await expect(app.selectionProperties(other)).rejects.toMatchObject({ status: 404 });
+    await sweep(w.d);
+    expect(w.raw.prepare("SELECT count(*) c FROM files_app_grant WHERE properties<>'[]'").get()).toMatchObject({ c: 0 });
   });
 });

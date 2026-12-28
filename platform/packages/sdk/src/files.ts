@@ -324,6 +324,16 @@ export function filesClient(options: FilesClientOptions) {
     selection(grant: string): Promise<GrantedFile> {
       return json(grantPath(grant));
     },
+    /** Per-installation fields live only as long as this selection. */
+    selectionProperties(grant:string):Promise<import("@admetos/contracts").SelectionProperties>{
+      return json(grantPath(grant)+"/properties");
+    },
+    setSelectionProperties(grant:string,input:import("@admetos/contracts").SetSelectionProperties):Promise<import("@admetos/contracts").SelectionProperties>{
+      return json(grantPath(grant)+"/properties",input);
+    },
+    findSelectionProperties(input:import("@admetos/contracts").FindSelectionProperties):Promise<string[]>{
+      return json("selections/properties/search",input);
+    },
     changes(cursor = "0"): Promise<FileChanges> {
       if (!/^(0|[1-9][0-9]{0,15})$/.test(cursor)) throw new TypeError("Invalid cursor");
       return json("selections?cursor=" + cursor);

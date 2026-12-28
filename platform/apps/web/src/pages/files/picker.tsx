@@ -346,7 +346,7 @@ export function useFilePicker(query: URLSearchParams, workspace: string) {
             {copy
               ? "The app and workspace administrators get an independent attachment. Changes to the original won’t sync. Removing the installation leaves this copy in App files."
               : grant
-                ? "The app can read the files you choose until access expires. You can also allow it to save changes. Revoke access at any time in Files settings."
+                ? "The app can read the files you choose until access expires. It can keep its own fields on the connection. You can also allow it to save changes. Revoke access in Files settings."
                 : folder
                   ? "The app receives the folder name and a reference. This does not grant access to the folder or its contents."
                   : "The app receives file details and a reference. Opening it still requires access. Deleting the file or losing access can break this attachment."}
@@ -457,6 +457,24 @@ export function useFilePicker(query: URLSearchParams, workspace: string) {
   return { banner, confirm, choose: folder ? undefined : add, chooseFolder: folder ? add : undefined, multi };
 }
 
+function OwnerFields({grant}:{grant:string}){
+  const data=useResource("files:app-details:"+grant,c=>c.files({op:"appDetails",grant}),"fresh");
+  if(data.error)return <p role="alert">Details unavailable. Check that the app is still connected.</p>;
+  if(!data.data)return <p role="status">Checking app details…</p>;
+  const {fields,previousVersion}=data.data;
+  if(!fields.length)return <p>The app hasn’t shared any fields with you.</p>;
+  return <div className="files-form-stack">
+    <p>From the app · Visible to you for this connection only.{previousVersion?" These values refer to an earlier version.":""}</p>
+    <dl className="break-words">{fields.map(f=><div key={f.key}><dt className="font-medium">{f.key}</dt><dd dir="auto">{f.value}</dd></div>)}</dl>
+  </div>;
+}
+function AppFields({grant}:{grant:string}){
+  const [show,expand]=useState(false);
+  return <div><button type="button" aria-expanded={show} className="files-link" onClick={()=>expand(!show)}>
+    {show?"Hide app details":"View app details"}
+  </button>{show&&<OwnerFields grant={grant}/>}</div>;
+}
+
 export function ConnectedApps({ close, file }: { close?: () => void; file?: string }) {
   const client = useClient();
   const list = useResource("files:connected:" + (file ?? "all"), (c) => c.files({ op: "apps", ...(file ? { file } : {}) }));
@@ -501,9 +519,10 @@ export function ConnectedApps({ close, file }: { close?: () => void; file?: stri
                 {g.grant.action === "edit" ? "Read and save" : "Read only"} · {g.file.tracking === "keep" ? "Fixed revision" : "Latest version"}{" "}
                 · Until {stamp(g.grant.expiresAt)}
               </p>
+              {!file&&<AppFields grant={g.grant.id}/>}
               {selected?.grant?.id === g.grant.id ? (
                 <>
-                  <p>Future reads and saves will stop. The app may already have downloaded a copy.</p>
+                  <p>Future reads and saves will stop. App fields for this connection will be removed. The app may already have downloaded a copy.</p>
                   <div className="files-form-footer">
                     <Button size="sm" disabled={busy} onClick={() => prompt(undefined)}>
                       Cancel
