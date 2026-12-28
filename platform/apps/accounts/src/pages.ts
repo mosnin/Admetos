@@ -1337,6 +1337,7 @@ function mcpSettingsMeta(e: AuditEntry, showFiles: boolean): string[] {
     }
   }
   if (d && (e.action === "mcp_consent.granted" || e.action === "mcp_consent.changed")) {
+    if (d.futureSignIns === "current") return ["First read limit removed for new sign-ins"];
     if (typeof d.optional !== "number" || !Number.isSafeInteger(d.optional) || d.optional < 0 || d.optional > 100 ||
         (d.offline !== 0 && d.offline !== 1) || (d.graph !== 0 && d.graph !== 1)) return [];
     return [d.optional + " optional scopes", d.offline ? "Refresh allowed" : "No refresh", d.graph ? "Graph scope allowed" : "No graph scope"];

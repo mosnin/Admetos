@@ -13,6 +13,14 @@ import { PERSON_SCOPES, SCOPES, type Scope } from "./scopes.js";
 /** The gateway's access-token audience. Never an app's, so a gateway token verifies at no app. */
 export const MCP_AUDIENCE = "urn:admetos:mcp";
 
+/** Opaque issuer lineage. Old readers reject a prefix they cannot
+ * enforce. The prefix alone confers nothing, including on a refresh. */
+export function mcpGrantKind(id: string) {
+  if (id.length === 32 && /^[0-9a-f]{32}$/.test(id)) return "ordinary";
+  if (id.length === 35 && /^r1_[0-9a-f]{32}$/.test(id)) return "firstReads";
+  return undefined;
+}
+
 /** Public OAuth proof profile, shared by Accounts and the resource server. */
 export const MCP_DPOP_ALGORITHMS = ["ES256"] as const;
 export const MCP_DPOP_AGE_SECONDS = 60;

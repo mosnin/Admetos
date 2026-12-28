@@ -88,7 +88,8 @@ export function currentAccessPage(state: ConnectionLimits) {
   const explain = state.kind === "agent"
     ? "This is the most an active agent could use. Its issued token and each app’s agent scopes also apply."
     : state.kind === "specialist" ? "Specialists also need a live dock session and a current refresh grant."
-    : state.kind === "oauth" ? "This is the maximum under current consent. A token can carry fewer scopes or expire earlier."
+    : state.firstReads ? "Your first read limit also applies. Its original tools and deadline cannot be extended by editing settings. First read deadline · " + utc(state.firstReads)
+    : state.kind === "oauth" ? "This is the maximum under current consent. Earlier authorizations can have a narrower list, fewer scopes or an earlier deadline."
     : state.fixedRead ? "This list can only include reads from the fixed selection. Current limits can narrow it further. Revoke and replace this key to change its list."
     : "This is the maximum under this key’s original scopes and all current permission settings.";
   const overview = panel({

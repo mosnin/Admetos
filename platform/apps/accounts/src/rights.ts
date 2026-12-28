@@ -1,4 +1,4 @@
-import { exportBoundaries } from "./mcp-boundaries.js";
+import { exportBoundaries, exportFirstReads } from "./mcp-boundaries.js";
 import type { DBAdapter, GenericEndpointContext } from "better-auth";
 import { ACCOUNTS_EVENT_TYPES, accountsUrn } from "@admetos/contracts";
 import { sql } from "kysely";
@@ -174,6 +174,7 @@ export interface AccountExport {
   }[];
   sessions: { id: string; createdAt: string; expiresAt: string; userAgent: string | null; ipAddress: string | null; organizationId: string | null; current: boolean }[];
   mcpPermissions: Awaited<ReturnType<typeof exportBoundaries>>;
+  mcpFirstReadApprovals: Awaited<ReturnType<typeof exportFirstReads>>;
   mcpKeys: Awaited<ReturnType<typeof keyInventory>>;
   connectedApps: {
     clientId: string;
@@ -339,6 +340,7 @@ export async function exportAccount(db: Adapter, security: Security, userId: str
         current: s.id === currentSessionId,
       })),
     mcpPermissions: await exportBoundaries(security.db, user.id),
+    mcpFirstReadApprovals: await exportFirstReads(security.db, user.id),
     mcpKeys: await keyInventory(security.db, user.id),
     connectedApps,
     audit: {

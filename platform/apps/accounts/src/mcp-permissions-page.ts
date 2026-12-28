@@ -202,6 +202,8 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
     <div class="ui-pad"><span class="ui-label">Server URL</span> <code>${esc(mcpAddress(e.org.slug, base))}</code>
       ${e.option.grantUsage && e.option.grantUsage.used >= e.option.grantUsage.limit ? callout("This key has used all its read grants.", "warn") : e.option.via ? `<p><a class="ui-btn rounded-control" href="${esc(limitsUrl(e.org.slug, e.option.value))}">View current access</a></p>` : ""}
       ${profile}${registry}${identity}
+      ${e.option.firstReads === "retained" ? callout("The first read limit also applies to this connection. You can reduce access here. More tools or a later deadline require a new sign-in review. Check View current access after saving.") :
+        e.option.firstReads === "earlier" ? callout("Grants from the first read review keep the original list and deadline. New sign-ins follow your current choices.") : ""}
       ${e.deniedClient ? callout("Workspace client rules block this connection. You can prepare selections and preview what they would allow if the connection is admitted. Product and graph access stay off until then.", "warn") : ""}
     </div>`,
   });

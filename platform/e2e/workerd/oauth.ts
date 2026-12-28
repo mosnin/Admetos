@@ -5,11 +5,37 @@ import { pkcePair } from "@admetos/sdk";
 import { ISSUER, queryOf, type Browser } from "@admetos/accounts/test/helpers.js";
 import type { start } from "./stack.mjs";
 
+/** Test-only human review through the same script-free choices. */
+export async function approveReadFields(
+  fields: URLSearchParams, firstReads: string, submit: (fields: URLSearchParams) => Promise<Response>,
+) {
+  fields.set("readList", firstReads);
+  fields.set("minutes", "15");
+  fields.set("stay", "yes");
+  fields.set("step", "preview");
+  const preview = await submit(fields);
+  expect(preview.status).toBe(200);
+  const page = await preview.text();
+  if (firstReads.includes("drive:app")) expect(page).toContain("Some scopes can also cover actions");
+  expect(page).toContain("proof of possession (DPoP)");
+  expect(page).not.toContain(">drive:write<");
+  expect(page).not.toContain(">events:read<");
+  const form = page.split('aria-label="Confirm read access">')[1]!.split("</form>")[0]!;
+  for (const key of ["start", "readReview"]) {
+    const value = new RegExp(`name="${key}" value="([^"]+)"`).exec(form)?.[1];
+    expect(value).toBeTruthy();
+    fields.set(key, value!);
+  }
+  fields.set("confirm", "yes");
+  fields.set("step", "approve");
+}
+
 /** A local OAuth host. Use the ephemeral member session for consent only.
  * Normal registration and token requests carry no browser cookies. Never
  * follow an authorization code to a listener or return it to the test. */
 export async function oauthHost(
   stack: Pick<Awaited<ReturnType<typeof start>>, "send">, browser: Browser, slug: string, proofs?: GatewayProofs,
+  firstReads?: string,
 ) {
   const resource = MCP_ORIGIN + "/" + slug;
   const redirect = "http://127.0.0.1:6274/oauth/callback";
@@ -43,7 +69,8 @@ export async function oauthHost(
     const { verifier, challenge } = await pkcePair();
     const url = new URL(ISSUER + "/oauth2/authorize");
     url.search = new URLSearchParams({
-      response_type: "code", client_id, redirect_uri: redirect, resource, scope: "openid offline_access drive:read",
+      response_type: "code", client_id, redirect_uri: redirect, resource,
+      scope: "openid offline_access drive:read" + (firstReads ? " drive:app drive:write events:read" : ""),
       code_challenge: challenge, code_challenge_method: "S256", state: "worker-check", prompt: "consent",
       ...(proofs ? { dpop_jkt: proofs.thumbprint } : {}),
     }).toString();
@@ -76,12 +103,18 @@ export async function oauthHost(
     }
     expect(current.pathname).toBe("/consent");
     expect(review).toBeTruthy();
-    const fields = new URLSearchParams({ accept: "true", oauth_query: queryOf(current.href), mcp_review: review });
-    for (const scope of scopes) fields.append("permission", scope);
-    const approve = await stack.send("accounts", ISSUER + "/consent", {
+    const fields = new URLSearchParams({ oauth_query: queryOf(current.href), mcp_review: review });
+    const submit = (body: URLSearchParams) => stack.send("accounts", ISSUER + (firstReads ? "/consent/reads" : "/consent"), {
       method: "POST", headers: { origin: ISSUER, cookie: browser.cookieHeader(), "content-type": form },
-      body: fields.toString(),
+      body: body.toString(),
     });
+    if (firstReads) {
+      await approveReadFields(fields, firstReads, submit);
+    } else {
+      fields.set("accept", "true");
+      for (const scope of scopes) fields.append("permission", scope);
+    }
+    const approve = await submit(fields);
     await approve.body?.cancel();
     expect(approve.status).toBe(303);
     const callback = new URL(approve.headers.get("location")!);
@@ -95,6 +128,7 @@ export async function oauthHost(
   const choices = ["offline_access", "drive:read"];
   const first = await (await reviewScopes(choices))();
   const rotated = await renew(first);
+  if (firstReads) return { current: rotated.access_token, previous: [] };
   const login = await (await reviewScopes([]))();
   expect(login.refresh_token).toBeUndefined();
   const restored = await (await reviewScopes(choices))();

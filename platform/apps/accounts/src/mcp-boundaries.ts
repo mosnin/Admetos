@@ -100,7 +100,10 @@ function decodeSelections(targets: BoundaryTarget[], ids: string[], rows: Row[])
 
 type Connection = Extract<BoundaryTarget, { kind: "client" | "key" | "agent" }>;
 type LimitRow = { target: string | null; selector: string | null; ruleRevision: number | null; boundary: string | null };
-export type LimitSnapshot = { org: string; selections: LimitRow[]; products?: ProductSlot[] };
+export type LimitSnapshot = {
+  org: string; selections: LimitRow[]; products?: ProductSlot[];
+  firstReads?: McpBoundary;
+};
 
 /** Read the current identity and every applicable limit at one SQLite
  * snapshot. The NULL slot carries the identity once. The other slots
@@ -177,24 +180,30 @@ function snapshotSelections(subject: LimitIdentity, snapshot: LimitSnapshot) {
 }
 
 export function resolveLimits(subject: Subject, snapshot: LimitSnapshot): McpAccess {
-  return evaluateSelection(subject, snapshotSelections(subject, snapshot));
+  return evaluateSelection(subject, snapshotSelections(subject, snapshot), snapshot.firstReads);
 }
 
 /** An explanation may inspect the layers. Run the exact runtime evaluator
  * on a shallow copy so its last-item extraction leaves all layers visible. */
 export function inspectLimits(identity: LimitIdentity, snapshot: LimitSnapshot) {
   const layers = snapshotSelections(identity, snapshot);
-  return { layers, via: connectionFor(identity), access: evaluateSelection(identity, layers.slice()) };
+  return { layers, via: connectionFor(identity), access: evaluateSelection(identity, layers.slice(), snapshot.firstReads) };
 }
 
 export async function subjectAccess(db: Sql, subject: Subject): Promise<McpAccess> {
   return evaluateSelection(subject, await readBoundaries(db, subject.org.id, targetsFor(subject)));
 }
 
-function evaluateSelection(subject: LimitIdentity, rows: SavedBoundary[]): McpAccess {
+function evaluateSelection(subject: LimitIdentity, rows: SavedBoundary[], firstReads?: McpBoundary): McpAccess {
   // targetsFor always ends in exactly one verified client, key or agent.
   const connection = rows.pop()!.boundary;
-  return mcpAccess(rows.map((r) => r.boundary), connection, connectionFor(subject));
+  const parents = rows.map(r => r.boundary);
+  const via = connectionFor(subject);
+  if (firstReads) {
+    if (via.kind !== "oauth") throw Error("Unexpected OAuth read restriction");
+    parents.push(firstReads);
+  }
+  return mcpAccess(parents, connection, via);
 }
 
 function connectionFor(subject: LimitIdentity): McpConnection {
@@ -245,6 +254,24 @@ export async function receiptMarker(org: string, target: BoundaryTarget, revisio
   const nonce = crypto.randomUUID();
   const digest = await mcpDigest(receipt(org, selector(target), revision, at, nonce, boundary));
   return JSON.stringify({ revision, nonce, digest });
+}
+
+/** The mutable client row may have moved on. The initial review remains
+ * bound to this person, workspace, client and the original exclusive end.
+ * A missing or corrupt record cannot reduce the number of restrictions. */
+export async function firstReadCeiling(org: string, user: string, client: string, row: {
+  initialAt?: number | null; initialBoundary?: string | null; initialReceipt?: string | null;
+}) {
+  const invalid = () => Error("Invalid first read approval");
+  if (!row.initialBoundary || !row.initialAt || !row.initialReceipt) throw invalid();
+  const boundary = McpBoundary.parse(JSON.parse(row.initialBoundary));
+  const marker = JSON.parse(row.initialReceipt);
+  if (marker.revision !== 1 || typeof marker.nonce !== "string" || typeof marker.digest !== "string" ||
+      boundary.mode !== "custom" || boundary.graph || !boundary.expiresAt || !boundary.apps.length ||
+      boundary.requireSelection || boundary.clients || mcpFixedReadBoundary(boundary)) throw invalid();
+  const target = selector({ kind: "client", clientId: client, userId: user });
+  if (await mcpDigest(receipt(org, target, 1, row.initialAt, marker.nonce, boundary)) !== marker.digest) throw invalid();
+  return boundary;
 }
 
 /** Re-resolve the connection in Accounts first. Recheck role, ownership,
@@ -318,4 +345,24 @@ export async function exportBoundaries(db: Sql, userId: string) {
     select "organizationId", "selector", "revision", "boundary", "updatedAt" from "mcpBoundary"
     where "userId" = ${userId} order by "organizationId", "selector"`.execute(db);
   return rows.map(({ selector: id, boundary, ...r }) => ({ ...r, target: JSON.parse(id) as string[], boundary: McpBoundary.parse(JSON.parse(boundary)) }));
+}
+
+/** Include the retained restriction even after the client editor has
+ * moved on. Omit authorization ids, code hashes, proofs and nonces. */
+export async function exportFirstReads(db: Sql, userId: string) {
+  const { rows } = await sql<{
+    clientId: string; org: string; mode: number; initialAt: number; initialBoundary: string; initialReceipt: string;
+  }>`select a."clientId", a."referenceId" as org, a."mcpReadMode" as mode, f.at as "initialAt",
+      f.boundary as "initialBoundary", f.receipt as "initialReceipt"
+    from "oauthConsent" a join "mcpReadApproval" f on f."consentId"=a.id
+    where a."userId"=${userId} order by a."referenceId",a."clientId"`.execute(db);
+  const result = [];
+  for (const row of rows) {
+    const boundary = await firstReadCeiling(row.org, userId, row.clientId, row);
+    result.push({
+      organizationId: row.org, clientId: row.clientId, approvedAt: row.initialAt, boundary,
+      appliesToNewSignIns: row.mode === 1, digest: JSON.parse(row.initialReceipt).digest as string,
+    });
+  }
+  return result;
 }

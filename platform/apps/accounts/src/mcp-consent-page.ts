@@ -1,5 +1,6 @@
 import { MCP_GRAPH_SCOPE, MCP_PILOT_READ_SCOPES, MCP_SPEND_SCOPES, SCOPES, type Scope } from "@admetos/contracts";
 import type { McpConsent } from "./mcp-consent.js";
+import { chooseReadForm } from "./mcp-consent-reads-page.js";
 import { esc, hidden, page } from "./pages.js";
 import { button, callout, panel, stateWord, view } from "./ui.js";
 
@@ -46,8 +47,22 @@ export function mcpConsentPage(review: McpConsent, client: string, invalid = fal
   </div>`;
   const body = panel({
     id: "client", label: client, note: "MCP client",
-    bodyHtml: `${details}<form method="post" action="/consent" aria-label="Choose MCP permissions">
+    bodyHtml: `${details}${review.canChooseReads ? `<div class="ui-pad ui-sec">
+      <strong>Limit this connection to specific reads</strong>
+      <p>Choose tools or paste a read list. Review the minimum permissions and an expiry before connecting. This separate option ignores the checkboxes below.</p>
+      ${chooseReadForm(review, "Choose specific reads")}
+      </div>` : ""}<form method="post" action="/consent" aria-label="Choose MCP permissions">
       ${hidden("oauth_query", review.oauthQuery)}${hidden("mcp_review", review.stamp)}
+      ${review.firstEnd ? `<div class="ui-pad ui-sec">
+        <strong>First read limit · ends ${new Date(review.firstEnd * 1000).toISOString().slice(0, 19).replace("T", " ")} UTC</strong>
+        ${review.changedRegistration ? callout("The client registration changed. Its first read approval no longer works. Deny this request if you cannot verify the change. Review the destination and your current limits before considering a new grant.", "warn") :
+          "<p>Keep this limit for the original tools and deadline. You can reduce permissions or change refresh. A new product permission requires a separate decision below.</p>"}
+        <label class="ui-choice ui-consent rounded-control" data-control>
+          <input type="checkbox" name="useCurrent" value="yes">
+          <span class="ui-row-main"><span class="ui-row-title">Remove the first read limit for new sign-ins</span>
+          <span class="ui-row-meta">This sign-in and future ones will use your editable MCP permissions and the scopes you allow. This can enable additional tools or actions. Check client settings revision ${review.selectionRevision} in Accounts first. Earlier authorizations keep their original limit.</span></span>
+        </label>
+      </div>` : ""}
       ${sections}
       <div class="ui-pad">Installed apps and workspace rules can limit access further. Review individual tools and graph reads in Accounts.</div>
       <div class="ui-foot">${button("Deny", 'name="accept" value="false"')}${button("Allow selected", 'name="accept" value="true" data-primary')}</div>

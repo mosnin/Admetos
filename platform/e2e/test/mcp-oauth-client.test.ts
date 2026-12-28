@@ -28,6 +28,7 @@ import { installFirstPartyApp } from "@admetos/accounts/src/clients.js";
 import { http as drive, world as driveDb } from "../../apps/drive/test/harness.js";
 import driveManifest from "../../apps/drive/admetos.app.json";
 import definitions from "../../apps/mcp/definitions.json";
+import { approveReadFields } from "../workerd/oauth.js";
 
 const redirectUri = "http://127.0.0.1:61231/oauth/callback";
 const url = MCP_ORIGIN + "/acme";
@@ -98,6 +99,39 @@ async function world(installDrive = false) {
 }
 
 describe("a proof-bound Admetos OAuth client", () => {
+  it("accepts a limited lineage, preserves read guards on refresh and never assumes a wider scope grant", async () => {
+    const w = await world(true);
+    const name = "drive_list_files";
+    const session = await w.login({
+      scopes: ["drive:read", "drive:write", "events:read", "offline_access"],
+      authorize: async ({ url }) => {
+        const page = await follow(w.owner.browser, url);
+        const stamp = /name="mcp_review" value="([^"]+)"/.exec(await page.res.text())![1]!;
+        const fields = new URLSearchParams({ oauth_query: queryOf(page.url), mcp_review: stamp });
+        const post = (body: URLSearchParams) => w.owner.browser.fetch("/consent/reads", {
+          method: "POST", headers: { origin: ISSUER, "content-type": "application/x-www-form-urlencoded" },
+          body: body.toString(),
+        });
+        await approveReadFields(fields, "admetos.read-list/v1 person\ndrive_list_files drive:read\n", post);
+        const response = await post(fields);
+        expect(response.status).toBe(303);
+        return response.headers.get("location")!;
+      },
+    });
+    expect(session.info().scopes).toEqual(["openid", "offline_access", "drive:read"]);
+    const prepared = await session.prepareReads({ signal: signal(), names: [name] });
+    expect(prepared.complete).toBe(true);
+    await session.refresh(signal());
+    const check = await session.checkReads({ signal: signal(), names: [name, "drive_search_files"] });
+    expect(check.reads.map(x => x.state)).toEqual(["listed", "unavailable"]);
+    const reply = await session.readPrepared({ signal: signal(), prepared, reads: [{ name }] });
+    expect(reply.complete).toBe(true);
+    expect(w.calls.filter(x => x === "tools/call")).toHaveLength(1);
+    expect(w.rejected.size).toBe(0);
+    await session.disconnect(signal());
+    w.env.sqlite.close();
+  });
+
   it("uses one proof for a guarded group across refresh, with no group on malformed inputs or changed consent", async () => {
     const w = await world(true);
     const session = await w.login();

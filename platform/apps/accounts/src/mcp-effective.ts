@@ -117,6 +117,7 @@ export async function connectionLimits(
     org: { slug, name: context.org.name }, target: value, label, kind: via.kind, summaries,
     fixedRead: context.directory.option.fixedRead === true,
     grantUsage: context.directory.option.grantUsage,
+    firstReads: limits.firstReads?.mode === "custom" ? limits.firstReads.expiresAt : undefined,
     keyEnd, keySelection, missingSelection, clientBlocked, needsGovern, expired, now,
     graphScope, graph: graphTools.length > 0, graphTools,
     end: access.expiresAt, after,

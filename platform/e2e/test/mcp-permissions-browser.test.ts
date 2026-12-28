@@ -5,8 +5,10 @@ import { expect, it } from "vitest";
 import { MCP_ACCESS_KEY_GRANT, MCP_CLIENT_SCOPES, MCP_ORIGIN } from "@admetos/contracts";
 import { pkcePair } from "@admetos/sdk";
 import { verifyMcpReceipt } from "@admetos/conformance";
-import { ISSUER, follow, manifest, org, register, setup, tokenRequest } from "@admetos/accounts/test/helpers.js";
+import { type Browser, ISSUER, follow, manifest, org, register, setup, tokenRequest } from "@admetos/accounts/test/helpers.js";
+import { callback, world } from "@admetos/accounts/test/mcp-consent-fixture.js";
 import { installFirstPartyApp } from "@admetos/accounts/src/clients.js";
+import { saveBoundary } from "@admetos/accounts/src/mcp-boundaries.js";
 import { launch, type PW } from "../../packages/benchmark/src/browser/playwright.js";
 import drive from "../../apps/drive/admetos.app.json";
 import cards from "../../apps/cards/admetos.app.json";
@@ -14,6 +16,134 @@ import cards from "../../apps/cards/admetos.app.json";
 // Use the benchmark runner's optional browser. Intercept *all* traffic and
 // serve only the synthetic Accounts session and the public fallback CSS.
 // No server socket, live identity, licensed skin or third-party site.
+async function routeAccounts(engine: PW, browser: Browser) {
+  const context = await engine.newContext({ javaScriptEnabled: false, serviceWorkers: "block", viewport: { width: 1280, height: 900 } });
+  let callback = "";
+  const external: string[] = [];
+  const origins: string[] = [];
+  const assetReferrers: string[] = [];
+  await context.route("**/*", async (route: PW) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (url.origin !== ISSUER) {
+      external.push(url.origin);
+      return route.abort();
+    }
+    if (url.pathname === "/brand-mark-96.png") {
+      return route.fulfill({ path: decodeURIComponent(new URL("../../apps/accounts/public/brand-mark-96.png", import.meta.url).pathname) });
+    }
+    if (url.pathname.startsWith("/assets/") && (await req.allHeaders()).referer) assetReferrers.push(url.pathname);
+    if (["/assets/base.css", "/assets/console.css"].includes(url.pathname)) {
+      const css = readFileSync(new URL("../../apps/accounts/public" + url.pathname, import.meta.url), "utf8");
+      return route.fulfill({ contentType: "text/css", body: css });
+    }
+    if (!["/mcp-permissions", "/mcp-permissions/current", "/mcp-permissions/receipt", "/orgs/acme/audit", "/mcp-clients", "/mcp-keys", "/mcp-keys/reads", "/consent", "/consent/reads"].includes(url.pathname)) return route.fulfill({ status: 404 });
+    const source = await req.allHeaders();
+    if (req.method() === "POST") origins.push(source.origin);
+    const response = await browser.fetch(url.toString(), {
+      method: req.method(), headers: source, body: req.postData() ?? undefined,
+    });
+    // Consume the redirect here. No network listener receives a test code.
+    if (["/consent", "/consent/reads"].includes(url.pathname) && req.method() === "POST" && response.status === 303) {
+      callback = response.headers.get("location") ?? "";
+      return route.fulfill({ status: 200, contentType: "text/plain", body: "Authorized" });
+    }
+    const headers = Object.fromEntries(response.headers);
+    delete headers["set-cookie"];
+    return route.fulfill({ status: response.status, headers, body: await response.text() });
+  });
+  return { context, redirectTo: () => callback, external, origins, assetReferrers };
+}
+
+const fits = async (tab: PW) => {
+  expect(await tab.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+};
+const submit = async (tab: PW, action: string, status: number) => {
+  const [response] = await Promise.all([
+    tab.waitForNavigation(), tab.getByRole("button", { name: action, exact: true }).click(),
+  ]);
+  expect(response?.status(), action).toBe(status);
+  await fits(tab);
+};
+
+it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("reviews first OAuth reads with scripts disabled at both widths", { timeout: 60_000 }, async () => {
+  const w = await world(true);
+  const request = await w.open("openid offline_access context:read context:write events:read");
+  const engine = await launch();
+  if (!engine) throw new Error("The OAuth test requires Playwright and Chromium.");
+  try {
+    const { context, redirectTo, external, origins, assetReferrers } = await routeAccounts(engine, w.browser);
+    const tab = await context.newPage();
+    tab.setDefaultTimeout(6500);
+    expect((await tab.goto(request.url)).status()).toBe(200);
+    await fits(tab);
+    await tab.setViewportSize({ width: 375, height: 812 });
+    await fits(tab);
+    // A tick in the scope-only form must never migrate into the read path.
+    await tab.locator('input[value="context:write"]').check();
+    await submit(tab, "Choose specific reads", 200);
+    expect(tab.url()).toBe(ISSUER + "/consent/reads");
+    expect(await tab.locator("input:checked").count()).toBe(0);
+    expect(await tab.locator("#maximum").inputValue()).toBe("60");
+    expect(await tab.locator('input[name="choice"]').count()).toBe(2);
+    await tab.locator("summary").filter({ hasText: "available" }).click();
+    await tab.locator('input[value="agenda_read_note context:read"]').check();
+    await tab.locator("#maximum").selectOption("15");
+    await fits(tab);
+    await submit(tab, "Preview read access", 200);
+    const list = "admetos.read-list/v1 person\nagenda_read_note context:read\n";
+    const check = async () => {
+      expect(await tab.locator("#approved-list").inputValue()).toBe(list);
+      expect(await tab.locator("body").innerText()).not.toMatch(/context:write|offline_access|events:read|private_note/);
+      expect(await tab.locator('input[name="confirm"]:checked').count()).toBe(0);
+      expect(await tab.locator('input[name="confirm"]').getAttribute("required")).not.toBeNull();
+      expect(w.stored()).toEqual([]);
+      await fits(tab);
+    };
+    await check();
+    await tab.setViewportSize({ width: 1280, height: 900 });
+    await fits(tab);
+    await submit(tab, "Start over", 200);
+    expect(await tab.locator("input:checked").count()).toBe(0);
+    await tab.locator("summary").filter({ hasText: "Use a read list" }).click();
+    await tab.locator("#read-list").fill(list);
+    await submit(tab, "Preview read access", 200);
+    await check();
+    await tab.locator('input[name="confirm"]').check();
+    await submit(tab, "Connect with these reads", 200);
+    const next = new URL(redirectTo());
+    expect(next.origin + next.pathname).toBe(callback);
+    expect(next.searchParams.get("state")).toBe("review");
+    const grant = await w.token({ grant_type: "authorization_code", code: next.searchParams.get("code")!,
+      code_verifier: request.verifier, redirect_uri: callback });
+    expect(grant.status).toBe(200);
+    expect(grant.refresh).toBeUndefined();
+    expect(decodeJwt(grant.access!).scope).toBe("openid context:read");
+    expect(await w.tools(grant.access!)).toEqual(["read_note"]);
+    expect(await saveBoundary(w.env.auth.security.db, w.acme.id, w.acme.owner.id,
+      { kind: "client", userId: w.acme.owner.id, clientId: w.client_id }, 1, { version: 1, mode: "inherit" })).toBe(true);
+    for (const release of [false, true]) {
+      const page = await w.open("openid context:read");
+      await tab.setViewportSize({ width: release ? 375 : 1280, height: 812 });
+      expect((await tab.goto(page.url)).status()).toBe(200);
+      await fits(tab);
+      const choice = tab.getByRole("checkbox", { name: /Remove the first read limit for new sign-ins/ });
+      expect(await choice.isChecked()).toBe(false);
+      expect(await tab.locator('input[name="permission"]:checked').count()).toBe(1);
+      if (release) await choice.check();
+      await submit(tab, "Allow selected", 200);
+      const fresh = await w.token({ grant_type: "authorization_code", code: new URL(redirectTo()).searchParams.get("code")!,
+        code_verifier: page.verifier, redirect_uri: callback });
+      expect(fresh.status).toBe(200);
+      expect(await w.tools(fresh.access!)).toEqual(release ? ["private_note", "read_note"] : ["read_note"]);
+      expect(await w.tools(grant.access!)).toEqual(["read_note"]);
+    }
+    expect(external).toEqual([]);
+    expect(origins).toEqual(Array(7).fill(ISSUER));
+    expect(assetReferrers).toEqual([]);
+  } finally { await engine.close(); }
+});
+
 it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scripts disabled, including a stale tab", { timeout: 90_000 }, async () => {
   const env = await setup();
   const gateway = await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
@@ -49,41 +179,7 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scri
   const engine = await launch();
   if (!engine) throw new Error("The permission editor check requires Playwright and Chromium.");
   try {
-    const context = await engine.newContext({ javaScriptEnabled: false, serviceWorkers: "block", viewport: { width: 1280, height: 900 } });
-    let callback = "";
-    const external: string[] = [];
-    const origins: string[] = [];
-    const assetReferrers: string[] = [];
-    await context.route("**/*", async (route: PW) => {
-      const req = route.request();
-      const url = new URL(req.url());
-      if (url.origin !== ISSUER) {
-        external.push(url.origin);
-        return route.abort();
-      }
-      if (url.pathname === "/brand-mark-96.png") {
-        return route.fulfill({ path: decodeURIComponent(new URL("../../apps/accounts/public/brand-mark-96.png", import.meta.url).pathname) });
-      }
-      if (url.pathname.startsWith("/assets/") && (await req.allHeaders()).referer) assetReferrers.push(url.pathname);
-      if (["/assets/base.css", "/assets/console.css"].includes(url.pathname)) {
-        const css = readFileSync(new URL("../../apps/accounts/public" + url.pathname, import.meta.url), "utf8");
-        return route.fulfill({ contentType: "text/css", body: css });
-      }
-      if (!["/mcp-permissions", "/mcp-permissions/current", "/mcp-permissions/receipt", "/orgs/acme/audit", "/mcp-clients", "/mcp-keys", "/mcp-keys/reads", "/consent"].includes(url.pathname)) return route.fulfill({ status: 404 });
-      const source = await req.allHeaders();
-      if (req.method() === "POST") origins.push(source.origin);
-      const response = await owner.browser.fetch(url.toString(), {
-        method: req.method(), headers: source, body: req.postData() ?? undefined,
-      });
-      // Consume the redirect here. No network listener receives a test code.
-      if (url.pathname === "/consent" && req.method() === "POST" && response.status === 303) {
-        callback = response.headers.get("location") ?? "";
-        return route.fulfill({ status: 200, contentType: "text/plain", body: "Authorized" });
-      }
-      const headers = Object.fromEntries(response.headers);
-      delete headers["set-cookie"];
-      return route.fulfill({ status: response.status, headers, body: await response.text() });
-    });
+    const { context, redirectTo, external, origins, assetReferrers } = await routeAccounts(engine, owner.browser);
     const address = ISSUER + "/mcp-permissions?org=acme&target=me";
     const open = async (width: number) => {
       const tab = await context.newPage();
@@ -91,9 +187,6 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scri
       await tab.setViewportSize({ width, height: 840 });
       expect((await tab.goto(address)).status()).toBe(200);
       return tab;
-    };
-    const fits = async (tab: PW) => {
-      expect(await tab.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
     };
     const reviewCurrent = async (tab: PW, expected: string[], warning?: RegExp) => {
       const [res] = await Promise.all([tab.waitForNavigation(), tab.getByRole("link", { name: "View current access" }).click()]);
@@ -110,14 +203,6 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scri
       await fits(tab);
     };
     const selected = (tab: PW, value: string) => tab.locator(`input[value="${value}"]`);
-    const submit = async (tab: PW, action: string, status: number) => {
-      const [response] = await Promise.all([
-        tab.waitForNavigation(), tab.getByRole("button", { name: action, exact: true }).click(),
-      ]);
-      expect(response?.status(), action).toBe(status);
-      await fits(tab);
-    };
-
     const login = await context.newPage();
     login.setDefaultTimeout(6500);
     expect((await login.goto(consent.url)).status()).toBe(200);
@@ -131,7 +216,7 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scri
     expect(await selected(login, "events:read").isChecked()).toBe(false);
     expect(await selected(login, "wallet:charge").isChecked()).toBe(false);
     await submit(login, "Allow selected", 200);
-    const answer = new URL(callback);
+    const answer = new URL(redirectTo());
     expect(answer.origin + answer.pathname).toBe(redirect);
     expect(answer.searchParams.get("state")).toBe("browser-check");
     const tokenResponse = await env.app.request(ISSUER + "/oauth2/token", {

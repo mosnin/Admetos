@@ -5,7 +5,7 @@ import { MCP_COMMANDS_SQL } from "@admetos/sdk/mcp";
 
 // A migration exercises an existing installation as well as a clean
 // database. D1 records filenames and runs a file once. In particular,
-// 0019, 0022, 0023, 0025, 0028 and 0029 add columns and run once.
+// 0019, 0022, 0023, 0025, 0028, 0029 and 0030 add columns and run once.
 function fixture(app: string, before: string, seed: string, check: (db: DatabaseSync, tail: string[]) => void) {
   const dir = new URL(`../../${app === "collab" ? "packages" : "apps"}/${app}/migrations/`, import.meta.url);
   const all = readdirSync(dir).filter(f => f.endsWith(".sql")).sort();
@@ -22,7 +22,7 @@ function fixture(app: string, before: string, seed: string, check: (db: Database
     // Replay the actual suffix, including every later trigger replacement.
     // A growing migration list must never silently drop the latest file.
     const release = all.slice(end).map(sql);
-    expect(release.length).toBeGreaterThanOrEqual(before === "0018_mcp_boundaries.sql" ? 12 : 1);
+    expect(release.length).toBeGreaterThanOrEqual(before === "0018_mcp_boundaries.sql" ? 13 : 1);
     // A pre-commit abort restores the prior schema. A deployed rollback
     // keeps the new tables and data, including pending command records.
     db.exec("begin immediate");
@@ -183,6 +183,78 @@ describe("global MCP schema rollout", () => {
       db.exec(`delete from "user"`);
       expect(state.all()).toEqual([]);
       expect(db.prepare("select * from mcpBoundary").all()).toEqual([]);
+    });
+  });
+
+  it("keeps old consents unchanged and requires an exact first read selection and scope union", () => {
+    fixture("accounts", "0030_mcp_consent_reads.sql", `
+      insert into "user" (id,name,email,emailVerified,createdAt,updatedAt) values ('u','Owner','owner@example.invalid',1,1,1);
+      insert into organization (id,name,slug,createdAt) values ('o','Workspace','workspace',1);
+      insert into member (id,userId,organizationId,role,createdAt) values ('m','u','o','owner',1);
+      insert into oauthResource (id,identifier,name) values ('r','urn:admetos:mcp','MCP');
+      insert into oauthClient (id,clientId,redirectUris,name,tokenEndpointAuthMethod) values
+        ('one','old','["https://app.example/cb"]','Existing','none'),
+        ('two','fresh','["https://app.example/b"]','New','none');
+      insert into oauthClientResource (id,clientId,resourceId) values
+        ('o','old','urn:admetos:mcp'), ('n','fresh','urn:admetos:mcp');
+      insert into oauthConsent (id,clientId,userId,referenceId,resources,scopes,createdAt,updatedAt)
+        values ('original','old','u','o','["urn:admetos:mcp"]','["openid","org:read"]',1,1);`, db => {
+      const now = Math.floor(Date.now() / 1000);
+      const active = db.prepare("select id,mcpBound,mcpRevision,scopes from oauthConsent order by clientId");
+      const prior = { id: "original", mcpBound: 1, mcpRevision: 0, scopes: '["openid","org:read"]' };
+      const marker = JSON.stringify({ revision: 1, nonce: crypto.randomUUID(), digest: "sha256:" + "b".repeat(64) });
+      const app = { app: "notes", binding: "sha256:" + "a".repeat(64), scopes: ["context:read"], tools: ["list"] };
+      const apps = [app, { ...app, app: "other", scopes: ["org:read", "context:read"] }];
+      const selection = { version: 1, mode: "custom", graph: false, expiresAt: now + 600, apps };
+      const grant = db.prepare(`insert into mcpApproveReads values
+        ('rev1',?,'u','o',?,?,null,'2026-12-25T00:00:00Z',unixepoch()*1000,?,null,?,
+          coalesce((select max(seq) from auditLog),0)) returning id`);
+      const approved = '["openid","offline_access","context:read","org:read"]';
+      const attempt = (change: object = {}, scopes = approved, client = "fresh", resource = '["urn:admetos:mcp"]') =>
+        grant.get(client, resource, scopes, JSON.stringify({ ...selection, ...change }), marker);
+      expect(active.all()).toEqual([prior]);
+      for (const invalid of [
+        { version: 2 }, { mode: "inherit" }, { graph: true }, { graphTools: [] }, { expiresAt: now }, { expiresAt: now + 2600000 },
+        { fixedReadListDigest: null }, { readGrantLimit: 1 }, { apps: [] }, { apps: [{ ...app, tools: [] }] },
+        { apps: [{ ...app, scopes: [] }] }, { apps: [{ ...app, tools: Array(65).fill("test") }] },
+      ]) expect(() => attempt(invalid)).toThrow();
+      for (const scopes of ["[]", '["openid","context:read"]', '["org:read","context:read","context:read"]',
+        '["org:read","context:read","context:write"]', '["org:read","context:read",null]']) {
+        expect(() => attempt({}, scopes)).toThrow();
+      }
+      expect(() => attempt({}, approved, "old")).toThrow();
+      expect(() => attempt({}, approved, "fresh", '["other"]')).toThrow();
+      expect(active.all()).toEqual([prior]);
+      expect(db.prepare("select * from mcpBoundary").all()).toEqual([]);
+      expect(attempt()).toEqual({ id: "rev1" });
+      expect(() => attempt()).toThrow();
+      expect(active.all()).toEqual([{ id: "rev1", mcpBound: 1, mcpRevision: 0, scopes: approved }, prior]);
+      expect(db.prepare("select revision,boundary,receipt from mcpBoundary").all()).toEqual([
+        { revision: 1, boundary: JSON.stringify(selection), receipt: marker },
+      ]);
+      expect(db.prepare("select * from mcpApproveReads").all()).toEqual([]);
+      expect(db.prepare("select action from auditLog order by seq").all().map(r => r.action))
+        .toEqual(["mcp_consent.granted", "mcp_permissions.changed", "mcp_consent.granted"]);
+      const modes = db.prepare("select mcpReadMode from oauthConsent order by clientId");
+      expect(modes.all()).toEqual([{ mcpReadMode: 1 }, { mcpReadMode: 0 }]);
+      const old = () => db.exec("update oauthConsent set mcpReadMode=1 where id='original'");
+      expect(old).toThrow();
+      expect(db.prepare("select at,clientRow,registrationRevision,boundary,receipt from mcpReadApproval").all())
+        .toEqual([{ at: expect.any(Number), clientRow: "two", registrationRevision: 0, boundary: JSON.stringify(selection), receipt: marker }]);
+      const release = () => db.exec("update oauthConsent set mcpReadMode=2, scopes=scopes where id='rev1'");
+      db.exec(`create trigger skip_change before insert on auditLog when new.action='mcp_consent.changed'
+        begin select raise(ignore); end`);
+      expect(release).toThrow();
+      expect(modes.all()[0]).toEqual({ mcpReadMode: 1 });
+      expect(active.all()[0]!.mcpRevision).toBe(0);
+      db.exec("drop trigger skip_change");
+      release();
+      expect(modes.all()[0]).toEqual({ mcpReadMode: 2 });
+      expect(active.all()[0]!.mcpRevision).toBe(1);
+      expect(() => db.exec("delete from mcpReadApproval")).toThrow();
+      db.exec("delete from oauthConsent where id='rev1'");
+      expect(active.all()).toEqual([prior]);
+      expect(db.prepare("select * from mcpReadApproval").all()).toEqual([]);
     });
   });
 

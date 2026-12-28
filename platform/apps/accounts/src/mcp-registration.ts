@@ -16,6 +16,11 @@ export interface ClientRecord {
 export const publicRegistration = sql`c."tokenEndpointAuthMethod" = 'none' and c."softwareId" is null
   and coalesce(c."skipConsent",0) = 0 and coalesce(c.disabled,0) = 0`;
 
+// 0022 and 0027 advance this revision even if a callback, proof mode
+// or enabled state later returns to its initial value.
+export const readRegistrationMatches = sql`f."consentId"=a.id and f."clientRow"=c.id
+  and f."registrationRevision"=c."mcpRevision" and ${publicRegistration}`;
+
 export const clientFields = sql`c."clientId", c.id as "registrationId", c."mcpRevision" as revision,
   coalesce(c."dpopBoundAccessTokens", 0) as dpop, c."redirectUris" as redirects, c."clientDiscoveryId" as discovery,
   case when ${publicRegistration} then 1 else 0 end as "publicClient"`;

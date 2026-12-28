@@ -54,6 +54,7 @@
     "mcp:bench:declarations": "MCP_DECLARATION_BENCH=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-products.test.ts -t 'reuses only complete' --silent=false --reporter=verbose",
     "mcp:bench:deployment": "MCP_DEPLOY_BENCH=1 pnpm --filter @admetos/mcp exec vitest run test/deployment.test.ts --reporter=verbose --silent=false",
     "mcp:bench:batch": "MCP_LIST_BENCH=1 pnpm --filter @admetos/accounts exec vitest run test/mcp.test.ts -t 'counts signing lookups' --reporter=verbose --silent=false",
+    "mcp:bench:consent": "MCP_CONSENT_BENCH=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-consent-load.test.ts --reporter=verbose --silent=false",
     "mcp:bench:authority": "MCP_BENCH=1 pnpm --filter @admetos/accounts exec vitest run test/mcp.test.ts -t 'resolves each live' --reporter=verbose --silent=false",
     "mcp:bench:teams": "MCP_BENCH=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-team-scale.test.ts --silent=false --reporter=verbose",
     "mcp:bench:permissions": "pnpm --filter @admetos/contracts build && node --expose-gc packages/contracts/bench/mcp-access.mjs",

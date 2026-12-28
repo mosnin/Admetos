@@ -2,13 +2,13 @@ import type { SigningKeyCheck } from "./mcp-public-key.js";
 import { sql } from "kysely";
 import { generateRandomString } from "better-auth/crypto";
 import { currentTrace } from "@admetos/sdk/trace";
-import { AGENT_AUTHORITY_APP, MCP_AUDIENCE, MCP_GATEWAY_APP, OrgClaim, sortedTeamIds } from "@admetos/contracts";
+import { AGENT_AUTHORITY_APP, MCP_AUDIENCE, MCP_GATEWAY_APP, OrgClaim, mcpGrantKind, sortedTeamIds } from "@admetos/contracts";
 import { INSTALLATION_STATUS } from "./installations.js";
 import type { Sql } from "./limits.js";
 import { graphSource, grantsGraph, type GraphSource } from "./mcp-graph-source.js";
-import { clientFields, type ClientRecord } from "./mcp-registration.js";
+import { clientFields, readRegistrationMatches, type ClientRecord } from "./mcp-registration.js";
 import { strongestRole } from "./org.js";
-import { canManage, readPrincipalState } from "./mcp-boundaries.js";
+import { canManage, firstReadCeiling, readPrincipalState } from "./mcp-boundaries.js";
 
 /** Single-statement reads on the primary Accounts database. Each catalog
  * request, exchange and redemption reads again. Nothing is cached across
@@ -90,7 +90,7 @@ export function keyPrincipalState(store: Sql, keyId: string, userId: string, org
   return readPrincipalState(store, credentialQuery({ keyId, userId, orgId }), orgId, { kind: "key", keyId, userId }, apps, signingKey);
 }
 
-export function prospectiveKeyQuery(userId: string, orgId: string) {
+export function prospectiveMemberQuery(userId: string, orgId: string) {
   return sql<MemberRow>`select ${memberFields}
     from member m ${memberJoins}
     where m."userId" = ${userId} and m."organizationId" = ${orgId} limit 2`;
@@ -99,7 +99,7 @@ export function prospectiveKeyQuery(userId: string, orgId: string) {
 /** A prospective key has no credential yet. Resolve its verified owner,
  * role, teams and limits together, including the expected empty key slot. */
 export function prospectiveKeyState(store: Sql, keyId: string, userId: string, orgId: string) {
-  return readPrincipalState(store, prospectiveKeyQuery(userId, orgId), orgId, { kind: "key", keyId, userId });
+  return readPrincipalState(store, prospectiveMemberQuery(userId, orgId), orgId, { kind: "key", keyId, userId });
 }
 
 /** Commit only a use of the key and membership we just verified. If the
@@ -135,6 +135,10 @@ interface ConsentRow extends MemberRow, ClientRecord {
   bound: number | null;
   grantId?: string | null;
   ceiling?: string | null;
+  readMode: number | null;
+  initialAt?: number | null;
+  initialBoundary?: string | null;
+  initialReceipt?: string | null;
   sessionEnd?: string | null;
   refreshEnd?: string | null;
 }
@@ -157,18 +161,36 @@ export async function consentState(
   const authorization = grantId ? sql`, g.id as "grantId", g.ceiling` : sql``;
   const lineage = grantId ? sql`left join "mcpOAuthGrant" g on g.id=${grantId} and g."consentId"=a.id
     and g."expiresAt">cast(strftime('%s','now') as integer)` : sql``;
+  // An ordinary token still needs the mode to refuse a missing pin. It
+  // never needs a second join or the full review. The management page
+  // presents the maximum for a *new* sign-in under the current mode.
+  const pinned = grantId !== undefined && mcpGrantKind(grantId) === "firstReads";
+  const withApproval = pinned || (!grantId && !sid);
+  const record = withApproval ? sql`, f."at" as "initialAt", f.boundary as "initialBoundary",
+    f.receipt as "initialReceipt"` : sql``;
+  const approval = withApproval ? sql`left join "mcpReadApproval" f on ${readRegistrationMatches}
+    ${pinned ? sql`and g.id is not null` : sql`and a."mcpReadMode"=1`}` : sql``;
   // Collapsing identical records is safe. Conflicting rows never combine
   // their scopes and the order in which SQLite finds them cannot matter.
   const query = sql<ConsentRow>`
     select distinct ${memberFields}, ${clientFields}, c.metadata, r."resourceId" as audience,
-      a.scopes, a."mcpBound" as bound ${authorization} ${dock}
+      a.scopes, a."mcpBound" as bound, a."mcpReadMode" as "readMode" ${authorization} ${record} ${dock}
     from member m ${memberJoins}
     left join "oauthClient" c on c."clientId" = ${client} and coalesce(c.disabled,0) = 0
     left join "oauthClientResource" r on r."clientId" = c."clientId" and r."resourceId" = ${MCP_AUDIENCE}
     left join "oauthConsent" a on a."referenceId" = m."organizationId" and a."userId" = m."userId" and a."clientId" = c."clientId"
-    ${lineage}
+    ${lineage} ${approval}
     where m."userId" = ${user} and m."organizationId" = ${org} limit 2`;
-  return readPrincipalState(store, query, org, { kind: "client", userId: user, clientId: client }, apps, signingKey);
+  const state = await readPrincipalState(store, query, org, { kind: "client", userId: user, clientId: client }, apps, signingKey);
+  if (!state) return;
+  const { identity } = state;
+  if (pinned || identity.readMode === 1) {
+    if (!withApproval || !identity.readMode || (grantId && identity.grantId !== grantId)) return;
+    try {
+      state.limits.firstReads = await firstReadCeiling(org, user, client, identity);
+    } catch { return; }
+  }
+  return state;
 }
 
 export async function agentState(store: Sql, org: string, agent: string, request: { apps?: readonly string[]; graph?: boolean; signingKey?: SigningKeyCheck } | { viewer: string }) {

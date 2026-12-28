@@ -1,7 +1,8 @@
-import { MCP_READ_GRANT_MAX, MCP_MIXED_READ_SCOPES, MCP_READ_LIST_APPS, MCP_READ_LIST_BYTES, MCP_READ_LIST_LIMIT,
+import { MCP_READ_GRANT_MAX, MCP_MIXED_READ_SCOPES, MCP_READ_LIST_LIMIT,
   MCP_FIXED_INPUT_BYTES, MCP_FIXED_INPUT_TOOLS } from "@admetos/contracts";
 import { ACCESS_KEY_NAME_MAX } from "./access-keys.js";
 import { READ_KEY_MINUTES, type FixedReadChoices, type FixedReadReview } from "./mcp-fixed-read.js";
+import { readListField, readOptions } from "./mcp-read-fields.js";
 import { esc, hidden, page } from "./pages.js";
 import { button, callout, emptyState, input, panel, select, stateWord, view } from "./ui.js";
 
@@ -35,15 +36,7 @@ export function readKeyChoicesPage(e: FixedReadChoices) {
       ${button("Show available reads")}
     </form>`,
   });
-  const choices = e.apps.map(app => `<details class="ui-sec">
-    <summary class="ui-pad">${esc(app.name)} · ${app.tools.length} available</summary>
-    <ul class="ui-choices" role="list" data-cols>
-      ${app.tools.map(t => `<li><label class="ui-choice ui-consent rounded-control" data-control>
-        <input type="checkbox" name="choice" value="${esc([t.name, ...t.scopes].join(" "))}">
-        <span class="ui-row-main"><span class="ui-row-title">${esc(t.name)}</span>
-        <span class="ui-row-meta">${esc(t.scopes.join(" + "))}${t.scopes.some(s => MCP_MIXED_READ_SCOPES.includes(s)) ? " · Scope also covers actions" : ""}</span></span>
-      </label></li>`).join("")}
-    </ul></details>`).join("");
+  const choices = readOptions(e.apps);
   const details = panel({
     id: "create", label: "Choose reads",
     bodyHtml: `${callout(warn)}<form method="post" action="${path}" aria-label="Prepare a fixed read key">
@@ -64,12 +57,7 @@ export function readKeyChoicesPage(e: FixedReadChoices) {
       ${e.after || e.next ? `<div class="ui-pad">Switching pages clears unsaved choices. A pasted list can cover several pages.
         ${e.after ? `<a class="ui-btn rounded-control" href="${nav()}">First apps</a>` : ""}
         ${e.next ? `<a class="ui-btn rounded-control" href="${nav(e.next)}">Next apps</a>` : ""}</div>` : ""}
-      <details class="ui-sec"><summary class="ui-pad">Use a read list instead</summary>
-      <div class="ui-pad"><p>Use a person’s list from the Admetos toolkit or a saved connection, across up to ${MCP_READ_LIST_APPS} apps. Leave the checkboxes above empty. Never paste a key or token.</p>
-      <span class="ui-field"><label class="ui-label" for="read-list">Read list for a person</label>
-      <textarea class="ui-input rounded-control" name="readList" id="read-list" maxlength="${MCP_READ_LIST_BYTES}" spellcheck="false" autocomplete="off" autocapitalize="off" rows="5"
-        placeholder="admetos.read-list/v1 person&#10;drive_list_files drive:read"></textarea></span></div>
-      </details>
+      ${readListField()}
       <details class="ui-sec"><summary class="ui-pad">Restrict the arguments for every read</summary>
       <div class="ui-pad">
         <p>Optional. For up to ${MCP_FIXED_INPUT_TOOLS} selected reads, enter one JSON object with a complete set of arguments for each tool. Omitted and extra arguments will differ. Leave blank to let the host choose arguments.</p>

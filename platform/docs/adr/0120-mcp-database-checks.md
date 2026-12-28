@@ -4,6 +4,8 @@ Branch decision, 27 December 2026. Extends [the rollout procedure](../runbooks/m
 
 An issuer can have a configured database ID while still missing the latest column, receipt trigger or index. An entry in a migration table cannot establish that its trigger definitions remain intact. The operator needs a check after applying migrations and before promoting the new code.
 
+[ADR 0171](0171-mcp-schema-v2.md) supersedes the version 1 transfer encoding in D208 and retains byte comparison in both directions.
+
 ## Decisions
 
 | ID | Decision | Reason and cost |

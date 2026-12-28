@@ -41,6 +41,8 @@ import { isPasswordCompromised } from "better-auth/plugins";
 import { delegatedSubject } from "./mcp-gateway-binding.js";
 import { approvedMcpScopes, mcpConsent, withConsentReview } from "./mcp-consent.js";
 import { mcpConsentPage } from "./mcp-consent-page.js";
+import { consentReads, matchesReadCode } from "./mcp-consent-reads.js";
+import { readConsentChoices, readConsentReview } from "./mcp-consent-reads-page.js";
 import { BREACHED_PASSWORD, chosenOrg, TWO_FACTOR_COOKIE, breachedPasswordCheckOn, isOperator, storedTokenHash, type Auth, type AuthEnv } from "./auth.js";
 import type { HumanCheck } from "./turnstile.js";
 import { GOOGLE_STEP_SECONDS, GoogleRefused, codeChallenge, googleAuthorizeUrl, googleIdentity, timingSafeEqual, type GoogleConfig, type GoogleRefusal } from "./google.js";
@@ -1024,33 +1026,73 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return ["Admetos", ...ART_APPS, ...apps];
   }
 
+  async function readCallback(url: string, consentId: string) {
+    const codes = URL.canParse(url) ? new URL(url).searchParams.getAll("code") : [];
+    if (codes.length !== 1 || !codes[0]) return false;
+    return matchesReadCode(auth.security.db, await storedTokenHash(codes[0]), consentId).catch(() => false);
+  }
+
+  // The restricted flow has a dedicated form. Do not treat an invalid
+  // submission as a request for the host's full list of scopes.
+  app.post("/consent/reads", bodyLimit({ maxSize: 256 * 1024 }), async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    if (new URL(c.req.url).search || !/^application\/x-www-form-urlencoded(?:;|$)/i.test(c.req.header("content-type") ?? "")) {
+      return errorPage("Invalid read selection form.");
+    }
+    const form = new URLSearchParams(await c.req.text());
+    const requests = form.getAll("oauth_query");
+    const review = requests.length === 1 && requests[0] && await reviewMcp(c, requests[0]);
+    if (!review) return errorPage("The connection request changed. Start again from the client.");
+    const result = await consentReads(auth.security.db, review, form, (await auth.$context).secret);
+    if (!result) return errorPage("Check the new connection, requested scopes, workspace and read list. Restart from the client to review again.");
+    if (result.step !== "approve") {
+      const client = selfChosenName(review.clientName, await registeredAppNames((await auth.$context).adapter));
+      return result.step === "choose" ? readConsentChoices(review, client, result.menu)
+        : readConsentReview(review, client, result.choice);
+    }
+    const { reads } = result;
+    const approved = reads.approved;
+    const saved = await withConsentReview({ ...review.identity, decision: { review, approved, reads } }, () =>
+      callAuth(c, "/oauth2/consent", { accept: true, oauth_query: review.oauthQuery, scope: approved.join(" ") }));
+    const url = redirectUrl(saved.json);
+    if (!url || !await readCallback(url, reads.consentId)) {
+      return errorPage("The connection could not be confirmed. Review MCP permissions before trying again.");
+    }
+    return seeOther(url, saved.cookies);
+  });
+
   app.post("/consent", bodyLimit({ maxSize: 128 * 1024 }), async (c) => {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
     const form = new URLSearchParams(await c.req.text());
     const one = (key: string) => form.getAll(key).length === 1 ? form.get(key)! : "";
     const oauth_query = one("oauth_query");
     const accept = one("accept");
+    if (form.has("step") || form.has("readReview") || form.has("readList")) return errorPage("Invalid consent form");
     if (!oauth_query || (accept !== "true" && accept !== "false")) return errorPage("Invalid consent form");
     const query = new URLSearchParams(oauth_query);
     const marker = query.getAll("resource").includes(MCP_AUDIENCE) || form.has("mcp_review") || form.has("permission");
     const clientId = query.get("client_id");
     let result: AuthCall;
+    let retained: string | undefined;
     if (accept === "true" && (marker || (clientId && await isMcpClient((await auth.$context).adapter, clientId)))) {
       const review = await reviewMcp(c, oauth_query);
       if (!review) return errorPage("The connection or workspace changed. Start again from the client.");
-      const approved = approvedMcpScopes(review, form);
-      if (approved === "stale") return errorPage("This consent page has changed. Start again from the client.");
-      if (approved === "invalid") {
+      const choices = approvedMcpScopes(review, form);
+      if (choices === "stale") return errorPage("This consent page has changed. Start again from the client.");
+      if (choices === "invalid") {
         const names = await registeredAppNames((await auth.$context).adapter);
         return mcpConsentPage(review, selfChosenName(review.clientName, names), true);
       }
-      result = await withConsentReview({ ...review.identity, decision: { review, approved } }, () =>
+      const { approved } = choices;
+      if (review.readMode === 1 && !choices.useCurrent && review.consentId) retained = review.consentId;
+      result = await withConsentReview({ ...review.identity, decision: { review, ...choices } }, () =>
         callAuth(c, "/oauth2/consent", { accept: true, oauth_query, scope: approved.join(" ") }));
     } else {
       result = await callAuth(c, "/oauth2/consent", { accept: accept === "true", oauth_query });
     }
     const url = redirectUrl(result.json);
     if (!url) return errorPage(errorMessage(result.json));
+    if (retained && !await readCallback(url, retained)) return errorPage("Review the current connection in MCP permissions before trying again.");
     return seeOther(url, result.cookies);
   });
 

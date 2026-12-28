@@ -2,7 +2,7 @@ import * as oauth from "oauth4webapi";
 import { jwtVerify } from "jose";
 import {
   ACCEPT_CREDENTIAL_META, AccessTokenClaims, MemberRole, MCP_AUDIENCE, MCP_CLIENT_SCOPES, MCP_CORS_REQUEST_HEADERS,
-  MCP_DPOP_ALGORITHMS, Slug, mcpGatewayAudience, mcpMount, type Scope,
+  MCP_DPOP_ALGORITHMS, Slug, mcpGatewayAudience, mcpGrantKind, mcpMount, type Scope,
 } from "@admetos/contracts";
 import { issuerKeys } from "./jwks.js";
 import { createGatewayClient } from "./mcp-client.js";
@@ -228,7 +228,7 @@ function issuer(o: Enrollment, as: oauth.AuthorizationServer, clientId: string, 
       !["app", "agent", "key", "act", "admetos_mcp"].some(k => k in payload));
     if (o.expected) check(c.sub === o.expected.subject && c.org.id === o.expected.organizationId);
     check(record(payload.cnf) && Object.keys(payload.cnf).length === 1 && payload.cnf.jkt === thumbprint);
-    check(typeof payload.mcpGrant === "string" && /^[a-f0-9]{32}$/.test(payload.mcpGrant));
+    check(typeof payload.mcpGrant === "string" && mcpGrantKind(payload.mcpGrant) !== undefined);
     const scopes = c.scope.split(" ") as Scope[];
     check(scopes.includes("openid") && new Set(scopes).size === scopes.length &&
       scopes.every(s => (previous?.scopes ?? o.scopes).includes(s)));

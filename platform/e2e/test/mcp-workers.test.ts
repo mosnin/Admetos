@@ -169,6 +169,25 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     } });
     expect(plain.status).toBe(401);
     await plain.body?.cancel();
+    const chosen = ["drive_list_files", "candor_evidence_list"];
+    const readHost = await oauthHost(stack, acme.owner.browser, "acme", proofs, [
+      "admetos.read-list/v1 person", "candor_evidence_list drive:app", "drive_list_files drive:read", "",
+    ].join("\n"));
+    const consentId = await accounts.prepare("select id from oauthConsent where mcpReadMode=1").first<string>("id");
+    expect(consentId).toBeTruthy();
+    expect(await accounts.prepare("select count(*) from mcpReadApproval").first("count(*)")).toBe(1);
+    await stack.submit(acme.owner.browser, "/mcp-permissions",
+      new URLSearchParams({ org: "acme", target: "client:" + consentId, revision: "1", preset: "inherit" }));
+    expect(await accounts.prepare("select revision from mcpBoundary where kind='client'").first("revision")).toBe(2);
+    const reviewed = { token: readHost.current, signal: AbortSignal.timeout(15_000) };
+    const visibility = await signed.checkReads({ ...reviewed, names: [...chosen, "drive_search_files"] });
+    expect(visibility.reads.map(row => row.state)).toEqual(["listed", "listed", "unavailable"]);
+    const approved = await signed.prepareReads({ ...reviewed, names: chosen });
+    const useSelection = () => signed.readGroup({
+      token: readHost.current, signal: AbortSignal.timeout(15_000), prepared: approved, reads: chosen.map(name => ({ name })),
+    });
+    expect(await useSelection()).toMatchObject({ status: "returned", complete: true,
+      outcomes: chosen.map(name => ({ state: "success", name })) });
     const limited = await issue(["drive:read"]);
     const preview = await stack.submit(acme.owner.browser, "/mcp-permissions", new URLSearchParams({
       org: "acme", target: "workspace", preset: "inherit", enrollment: "require", revision: "0", intent: "preview",
@@ -285,6 +304,7 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
       new URLSearchParams({ org: "acme", target: "team:" + teams.at(-1), revision: "0", preset: "off" }));
     expect(await list()).toHaveLength(MCP_CORE_TOOL_NAMES.length);
     expect(await list(oauth)).toHaveLength(MCP_CORE_TOOL_NAMES.length);
+    expect(await useSelection()).toMatchObject({ status: "refused", reason: "confirmation", complete: false });
     expect(await readTogether()).toMatchObject({ status: "refused", reason: "confirmation", complete: false });
     expect((await oauthRead()).isError).toBe(true);
     expect((await find()).hits).toEqual([]);
@@ -318,7 +338,8 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
       person: expect.any(Number), agent: expect.any(Number),
     } });
     expect(report.operations.find(o => o.operation === "admetos_read")).toMatchObject({ requests: 6, toolErrors: 4 });
-    expect(report.operations.find(o => o.operation === "admetos_read_group")).toMatchObject({ requests: 2, toolErrors: 1 });
+    // Both the DPoP client and the key tried one group before and after the team block.
+    expect(report.operations.find(o => o.operation === "admetos_read_group")).toMatchObject({ requests: 4, toolErrors: 2 });
     expect(report.operations[0]!.toolErrors).toBeGreaterThan(0);
     expect(report.operations[0]!.clientErrors).toBeGreaterThan(0);
     // A lifetime limit belongs to a key, even when two isolates each
@@ -410,7 +431,7 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const order = await verifyMcpCommandOrder({ open: () => d1McpCommands(db) });
     expect(order.ok).toBe(true);
     console.log("MCP_D1_ORDER", JSON.stringify(order));
-    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, fixedReadGrants: usage, sharedQuota: rush.length, oneProof: true, personTools: names.length, agentTools: delegated.length, contenders: burst.length, decisions: stack.policy.requests.length }));
+    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, oauthSelectedReads: chosen.length, fixedReadGrants: usage, sharedQuota: rush.length, oneProof: true, personTools: names.length, agentTools: delegated.length, contenders: burst.length, decisions: stack.policy.requests.length }));
   } finally {
     await stack.dispose();
     env.sqlite.close();

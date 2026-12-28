@@ -14,7 +14,7 @@ One workspace address connects an AI host to the products installed there. Accou
 | Compare two full settings or require that a change only reduces access | [Review a change across all pages](specs/mcp-permissions.md#compare-two-saved-revisions) |
 | Verify exactly which settings were saved | [Download and check a private revision receipt](specs/mcp-permissions.md#verify-a-saved-revision) |
 | Restrict a key to a file, query or other fixed selector | [Review exact arguments](specs/mcp-permissions.md#restrict-the-read-arguments) and [verify privately](specs/mcp-permissions.md#check-one-receipt) |
-| Give one connection a few specific reads | [Prepare and preview a read list](specs/mcp-permissions.md#prepare-a-read-list) or [create a fixed read key](specs/mcp-permissions.md#create-a-fixed-read-key) |
+| Give one connection a few specific reads | [Choose on first OAuth sign-in](specs/mcp-permissions.md#choose-specific-reads-at-sign-in), [preview a list](specs/mcp-permissions.md#prepare-a-read-list) or [create a fixed read key](specs/mcp-permissions.md#create-a-fixed-read-key) |
 | Find out what can be used today | [Generated product inventory](specs/mcp-products.md) and [eleven built-in tools](specs/mcp-gateway.md#tools) |
 | Inspect search results in a supported chat host | [Optional search view](specs/mcp-gateway.md#optional-search-view) |
 | Select product-specific instructions and verify the files | [Eight product guides](../integrations/mcp/README.md#product-guides) and [host approval](specs/mcp-gateway.md#approved-product-guides) |
@@ -34,7 +34,7 @@ For an offline rehearsal with Node.js, run `pnpm mcp:practice --out /tmp/admetos
 
 Use `https://mcp.admetos.org/<workspace-slug>` or the exact resource URL the operator supplied. Confirm the issuer and workspace before connecting. The default address exposes eleven tools. A host that requires individually named tools can use `/<workspace-slug>/all` on the same base and follow every `nextCursor`. Both addresses apply the same permissions.
 
-A useful first test is a Drive lookup. At [OAuth consent](specs/mcp-permissions.md#choose-oauth-permissions), select only `drive:read`. In Accounts, restrict the connection to `drive:read` and `list_files`, leave graph access off, choose an end time for temporary access and preview the result. After signing in, make these tool calls through the host. Each line is a name with its arguments, in order.
+A useful first test is a Drive lookup. On a new connection, [choose specific reads](specs/mcp-permissions.md#choose-specific-reads-at-sign-in), select `drive_list_files` and verify `drive:read`, the UTC deadline and refresh choice. For an existing connection, restrict the client to `drive:read` and `list_files` in Accounts and leave graph access off. After signing in, make these tool calls through the host. Each line is a name with its arguments, in order.
 
 ```json
 [
@@ -197,6 +197,8 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D576–D589](adr/0167-mcp-read-grants.md) | How can one fixed key stop after a user-selected number of read grants? | [Set the limit](specs/mcp-permissions.md#limit-read-grants), [upgrade](runbooks/mcp.md#read-grant-rollout) and [verify](testing/mcp-evidence.md#read-grant-verification) |
 | [D590–D603](adr/0168-mcp-exact-receipts.md) | How can a reviewer verify one saved approval and its per-tool scopes offline? | [Operator](specs/mcp-permissions.md#check-one-receipt), [CLI](../packages/conformance/README.md#verify-one-private-receipt) and [tests](testing/mcp-evidence.md#one-receipt) |
 | [D604–D619](adr/0169-mcp-fixed-inputs.md) | How can a person restrict a key to exact read arguments and independently verify them? | [Setup](specs/mcp-permissions.md#restrict-the-read-arguments) and [evidence](testing/mcp-evidence.md#fixed-argument-verification) |
+| [D620–D648](adr/0170-mcp-consent-reads.md) | How can a person review specific tools before a new OAuth client gets its first token? | [First connection](specs/mcp-permissions.md#choose-specific-reads-at-sign-in) and [verification](testing/mcp-evidence.md#first-oauth-read-selection) |
+| [D649–D655](adr/0171-mcp-schema-v2.md) | How can a growing schema still be compared in one bounded statement? | [Comparison](runbooks/mcp.md#database-comparison) and [local results](testing/mcp-evidence.md#schema-query-version-2) |
 
 ## Limits that affect a rollout
 

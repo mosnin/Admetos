@@ -8,7 +8,7 @@ import type { OAuthExtensionGrantHandler } from "@better-auth/oauth-provider";
 import { base64url, createLocalJWKSet, jwtVerify, type JSONWebKeySet, type JWTPayload, type JWTVerifyGetKey } from "jose";
 import {
   ACCESS_TOKEN_TYPE,
-  mcpMount, mcpGatewayAudience,
+  mcpMount, mcpGatewayAudience, mcpGrantKind,
   AGENT_AUTHORITY_APP,
   AGENT_LAYER_APP,
   AGENTS_GATEWAY_SCOPE,
@@ -239,7 +239,7 @@ export async function resolveAuthority(
 
   const sid = payload.app === AGENT_LAYER_APP && typeof payload.sid === "string" ? payload.sid : undefined;
   const grant = payload.mcpGrant;
-  if (grant !== undefined && (typeof grant !== "string" || !/^[a-f0-9]{32}$/.test(grant))) {
+  if (grant !== undefined && (typeof grant !== "string" || !mcpGrantKind(grant))) {
     throw new Refused("invalid_grant", "invalid MCP authorization");
   }
   const state = await consentState(rules, expected.id, userId, clientId, apps, sid, grant, signingKey);

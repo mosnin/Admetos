@@ -2,21 +2,20 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import closing
-from hashlib import sha256
 import json
 import os
-from pathlib import Path
 import re
 import secrets
 import sqlite3
 import stat
 import sys
+from contextlib import closing
+from hashlib import sha256
+from pathlib import Path
 
 from preflight import LOCAL_STORAGE, SOURCE, load
 
-
-FORMAT = "admetos.mcp.schema/v1"
+FORMAT = "admetos.mcp.schema/v2"
 LIMIT = 96 * 1024
 # D1 owns internal bookkeeping. Exempt only its own objects and the
 # migration ledger table. Count unexpected triggers on application tables.
@@ -70,7 +69,24 @@ def replay(service: str, db: sqlite3.Connection):
 
 
 def literal(value) -> str:
-    return "'" + encode(value).replace("'", "''") + "'"
+    # Every string stays inside one SQLite single-quoted literal. Encode
+    # the delimiter, statement separator and comment introducers in JSON
+    # as well, so a transport cannot split statements inside the data.
+    data = encode(value).translate({ord(c): f"\\u{ord(c):04x}" for c in "';/-"})
+    require(data.isascii() and not any(c in data for c in "';\n\r\x00"))
+    return "'" + data + "'"
+
+
+def definitions(objects):
+    # Transfer UTF-8 definitions once, then reconstruct precisely the
+    # uppercase hex field used in the source fingerprint and both EXCEPTs.
+    rows = []
+    for kind, name, owner, encoded in objects:
+        text = bytes.fromhex(encoded).decode("utf-8")
+        require(all("\x00" not in s for s in (kind, name, owner, text)))
+        rows.append([kind, name, owner, text])
+    return f"""select json_extract(value,'$[0]'), json_extract(value,'$[1]'),
+          json_extract(value,'$[2]'), hex(json_extract(value,'$[3]')) from json_each({literal(rows)})"""
 
 
 def compile_service(service: str, plan: str):
@@ -80,15 +96,14 @@ def compile_service(service: str, plan: str):
         objects = db.execute(OBJECTS + " order by type, name").fetchall()
         require(bool(objects))
         contract = fingerprint(encode([FORMAT, service, binding(service), migrations, objects]).encode())
-        # Encode complete definitions as hex. The only executable SQL in
+        # Compare complete definitions as hex. The only executable SQL in
         # the output is the fixed metadata SELECT. Exact comparison also
         # catches a changed trigger body with the same name and columns.
         sql = f"""with
  ledger(position, filename) as (select key, value from json_each({literal(list(migrations))})),
  applied(position, filename) as (select row_number() over (order by id) - 1, name from d1_migrations),
  expected(kind, identifier, owner, definition) as (
-   select json_extract(value,'$[0]'), json_extract(value,'$[1]'),
-          json_extract(value,'$[2]'), json_extract(value,'$[3]') from json_each({literal(objects)})
+   {definitions(objects)}
  ),
  actual(kind, identifier, owner, definition) as ({OBJECTS})
 select '{plan}' as plan, '{service}' as service, '{contract}' as contract,
@@ -99,14 +114,14 @@ select '{plan}' as plan, '{service}' as service, '{contract}' as contract,
  (select count(*) from (select * from actual except select * from expected)) as extraOrChanged;
 """
         require(len(sql.encode()) <= LIMIT)
-        expected = dict(plan=plan, service=service, contract=contract, migrations=len(migrations), objects=len(objects),
-                        wrongPosition=0, missingOrChanged=0, extraOrChanged=0)
+        expected = {"plan": plan, "service": service, "contract": contract, "migrations": len(migrations), "objects": len(objects),
+                        "wrongPosition": 0, "missingOrChanged": 0, "extraOrChanged": 0}
         db.execute("pragma query_only=on")
         cursor = db.execute(sql)
         row, = cursor.fetchall()
         require(dict(zip((col[0] for col in cursor.description), row)) == expected)
-        summary = dict(service=service, binding=binding(service), contract=contract, objects=len(objects),
-                       migrations=len(migrations), latest=list(migrations)[-1])
+        summary = {"service": service, "binding": binding(service), "contract": contract, "objects": len(objects),
+                       "migrations": len(migrations), "latest": list(migrations)[-1]}
         return summary, sql.encode(), expected
 
 
@@ -159,7 +174,7 @@ def run(mode: str, root: Path | None):
     sources = {s: compile_service(s, plan) for s in sorted(LOCAL_STORAGE)}
     summaries = [summary for summary, _, _ in sources.values()]
     contract = fingerprint(encode([FORMAT, summaries]).encode())
-    details = dict(format=FORMAT, contract=contract, databases=summaries)
+    details = {"format": FORMAT, "contract": contract, "databases": summaries}
     index = (encode({**details, "plan": plan}) + "\n").encode()
     require(len(index) <= LIMIT)
     errors = {}

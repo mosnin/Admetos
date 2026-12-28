@@ -261,6 +261,8 @@ const areas = new Map([
   ["0167", "Lifetime read grants"],
   ["0168", "Review a single receipt"],
   ["0169", "Fixed read arguments"],
+  ["0170", "OAuth read selection"],
+  ["0171", "Metadata query encoding"],
 ]);
 options("area", areas);
 function decisions() {

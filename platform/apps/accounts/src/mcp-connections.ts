@@ -15,6 +15,7 @@ interface Option {
   scopes?: string[];
   via?: McpConnection;
   fixedRead?: boolean;
+  firstReads?: "retained" | "earlier";
   grantUsage?: { used: number; limit: number };
 }
 const PAGE = 12;
@@ -94,8 +95,8 @@ export async function permissionConnections(
         ...(k.readGrantLimit !== null ? { grantUsage: { used: k.readGrantsUsed, limit: k.readGrantLimit } } : {}),
       }));
     }
-    const { rows } = await sql<ClientRecord & { id: string; clientId: string; name: string | null; scopes: string }>`
-      select a.id, ${clientFields}, c.name, a.scopes from "oauthConsent" a
+    const { rows } = await sql<ClientRecord & { id: string; clientId: string; name: string | null; scopes: string; mode: number }>`
+      select a.id, ${clientFields}, c.name, a.scopes, a."mcpReadMode" as mode from "oauthConsent" a
       join "oauthClient" c on c."clientId" = a."clientId"
       join "oauthClientResource" r on r."clientId" = c."clientId" and r."resourceId" = ${MCP_AUDIENCE}
       where a."userId" = ${userId} and a."referenceId" = ${org} and coalesce(c.disabled,0) = 0
@@ -105,6 +106,7 @@ export async function permissionConnections(
       order by a.id limit ${limit}`.execute(store);
     return Promise.all(rows.map(async (c): Promise<Option> => ({
       via: { kind: "oauth", dpop: c.dpop === 1, registration: choice === "client:" + c.id ? (await registration(c))?.pin : undefined },
+      firstReads: c.mode === 1 ? "retained" : c.mode === 2 ? "earlier" : undefined,
       value: "client:" + c.id, label: "OAuth · " + (c.name || "Client") + " · " + c.id.slice(-6),
       target: { kind: "client", userId, clientId: c.clientId }, scopes: consentScopes(c.scopes),
     })));

@@ -1,12 +1,12 @@
 """Run the generated SQL on real SQLite metadata, independent of any configured D1 target."""
-from contextlib import closing
 import json
-from pathlib import Path
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import closing
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -29,6 +29,38 @@ def wrapper(row):
 
 
 class DatabaseCheck(unittest.TestCase):
+    def test_compact_data_round_trips_every_scalar_width_and_sql_delimiter(self):
+        texts = [
+            "one ' double '' semicolon ; -- /* */ \t\r\n",
+            "'; select 'literal'; \u2028\u2029äéße\u0301数据🇦🇹🦆", r"""\"'";\/\r\n\t\u1234\ud83d""",
+            "".join(chr(i) for i in range(1, 256)),
+            "".join(map(chr, (0x7ff, 0x800, 0xd7ff, 0xe000, 0xffff, 0x10000, 0x10ffff))),
+        ]
+        for c in "';/-\\\"":
+            for n in range(1, 16):
+                texts.append("\\" * n + c * n + "\\u0027" * n)
+        objects = [("trigger", "k" + str(i) + "';", "name--", text.encode().hex().upper())
+                   for i, text in enumerate(texts)]
+        sql = check.definitions(objects)
+        self.assertTrue(sql.isascii())
+        for separator in (";", "--", "/*", "*/"):
+            self.assertNotIn(separator, sql)
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.execute("pragma query_only=on")
+            self.assertEqual(db.execute(sql).fetchall(), objects)
+        for bad in ("00", "C0", "FF", "EDA080", "0061"):
+            with self.assertRaises(ValueError):
+                check.definitions([("table", "name", "owner", bad)])
+
+    def test_each_statement_stays_inside_the_read_only_budget(self):
+        self.assertEqual(check.FORMAT, "admetos.mcp.schema/v2")
+        self.assertEqual(check.LIMIT, 96 * 1024)
+        for service in check.LOCAL_STORAGE:
+            _, statement, _ = check.compile_service(service, "b" * 32)
+            self.assertLessEqual(len(statement), 96 * 1024)
+            self.assertEqual(statement.count(b";"), 1)
+            self.assertTrue(statement.endswith(b";\n"))
+
     def directory(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -50,9 +82,9 @@ class DatabaseCheck(unittest.TestCase):
                 db.execute("pragma query_only=on")
                 reads = set()
 
-                def allow(action, name, *_):
+                def allow(action, name, *_, observed=reads):
                     if action == sqlite3.SQLITE_READ:
-                        reads.add(name)
+                        observed.add(name)
                     return sqlite3.SQLITE_OK
 
                 db.set_authorizer(allow)

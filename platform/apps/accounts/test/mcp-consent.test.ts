@@ -1,91 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { decodeJwt } from "jose";
-import { MCP_AUDIENCE, MCP_CLIENT_SCOPES, MCP_ORIGIN } from "@admetos/contracts";
-import { pkcePair } from "@admetos/sdk";
-import { ISSUER, follow, manifest, org, queryOf, register, setup } from "./helpers.js";
-import { installFirstPartyApp } from "../src/clients.js";
 import { resolveAuthority } from "../src/mcp.js";
 import { mcpConsentGrant } from "../src/mcp-consent.js";
 import { runRetention } from "../src/retention.js";
 import { sameConsentWorkspace, withConsentReview } from "../src/mcp-consent.js";
-
-const callback = "http://127.0.0.1:9632/complete";
-const resource = MCP_ORIGIN + "/acme";
-const type = "application/x-www-form-urlencoded";
-
-async function world() {
-  const env = await setup();
-  const acme = await org(env, "acme");
-  const { browser } = acme.owner;
-  await register(env, {
-    ...(manifest({ id: "agenda", firstParty: true, scopes: ["openid", "org:read", "context:read", "context:write"] }) as object),
-    mcp: { url: "https://agenda.example.org/mcp", tools: [
-      { name: "read_note", effect: "read", access: { scopes: ["context:read"], principals: ["person"] } },
-      { name: "write_note", effect: "write", access: { scopes: ["context:write"], principals: ["person"] } },
-    ] },
-  });
-  await installFirstPartyApp(env.auth, env.config, { org: "acme", appId: "agenda" }, { headers: env.operator });
-  const registered = await env.app.request(ISSUER + "/oauth2/register", {
-    method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ client_name: "Scope fixture", redirect_uris: [callback] }),
-  });
-  expect(registered.ok).toBe(true);
-  const { client_id } = await registered.json() as { client_id: string };
-  const token = async (params: Record<string, string>) => {
-    const res = await env.app.request(ISSUER + "/oauth2/token", {
-      method: "POST", headers: { "content-type": type },
-      body: new URLSearchParams({ resource, client_id, ...params }).toString(),
-    });
-    const body = await res.json() as { access_token?: string; refresh_token?: string; error?: string };
-    return { status: res.status, access: body.access_token, refresh: body.refresh_token, error: body.error };
-  };
-  const refresh = (refresh_token: string, scope?: string) =>
-    token({ grant_type: "refresh_token", refresh_token, ...(scope ? { scope } : {}) });
-
-  async function open(scope: string | null = MCP_CLIENT_SCOPES.join(" ")) {
-    const { verifier, challenge } = await pkcePair();
-    const start = new URL("/oauth2/authorize", ISSUER);
-    start.search = new URLSearchParams({
-      response_type: "code", client_id, redirect_uri: callback, resource, ...(scope === null ? {} : { scope }),
-      state: "review", prompt: "consent", code_challenge: challenge, code_challenge_method: "S256",
-    }).toString();
-    const screen = await follow(browser, start.href);
-    expect(new URL(screen.url).pathname).toBe("/consent");
-    expect(screen.res.headers.get("cache-control")).toContain("no-store");
-    const html = await screen.res.text();
-    const stamp = /name="mcp_review" value="([^"]+)"/.exec(html)?.[1];
-    expect(stamp).toBeTruthy();
-    const fields = (permissions: string[], accept = "true") => {
-      const form = new URLSearchParams({ accept, oauth_query: queryOf(screen.url), mcp_review: stamp! });
-      for (const p of permissions) form.append("permission", p);
-      return form;
-    };
-    const submit = (body: URLSearchParams, origin = ISSUER) => browser.fetch("/consent", {
-      method: "POST", headers: { origin, "content-type": type }, body: body.toString(),
-    });
-    async function approve(...permissions: string[]) {
-      const response = await submit(fields(permissions));
-      expect(response.status).toBe(303);
-      const url = new URL(response.headers.get("location")!);
-      expect(url.origin + url.pathname).toBe(callback);
-      expect(url.searchParams.get("iss")).toBe(ISSUER);
-      expect(url.searchParams.get("state")).toBe("review");
-      const code = url.searchParams.get("code");
-      expect(code).toBeTruthy();
-      return () => token({ grant_type: "authorization_code", code: code!, code_verifier: verifier, redirect_uri: callback });
-    }
-    return { fields, submit, approve, html, url: screen.url };
-  }
-  const catalog = (access: string) => env.app.request(ISSUER + "/mcp/apps?access=1", { headers: { authorization: "Bearer " + access } });
-  async function tools(access: string) {
-    const res = await catalog(access);
-    expect(res.status).toBe(200);
-    const rows = await res.json() as { apps: { tools: { name: string }[] }[] };
-    return rows.apps.flatMap(app => app.tools.map(t => t.name)).sort();
-  }
-  const stored = () => env.sqlite.prepare('select scopes from "oauthConsent" where "clientId"=?').all(client_id);
-  return { acme, env, client_id, browser, open, refresh, catalog, tools, stored };
-}
+import { MCP_AUDIENCE } from "@admetos/contracts";
+import { org } from "./helpers.js";
+import { world } from "./mcp-consent-fixture.js";
 
 describe("choosing MCP scopes at OAuth consent", () => {
   it("limits first grants and rotated refresh tokens to checked boxes", async () => {
