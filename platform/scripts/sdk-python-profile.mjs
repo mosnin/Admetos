@@ -10,7 +10,7 @@ const z = load("zod");
 const schema = (value) => z.toJSONSchema(value);
 const profile = {
   profileVersion: 1,
-  packageVersion: JSON.parse(readFileSync(new URL("../packages/sdk/package.json", import.meta.url), "utf8")).version,
+  packageVersion: JSON.parse(readFileSync(new URL("../packages/sdk/package.json", import.meta.url), "utf8")).version.replace(/-rc\.(\d+)$/, "rc$1"),
   issuer: c.ADMETOS_ISSUER, origin: c.MCP_ORIGIN, authority: c.AGENT_AUTHORITY_APP,
   audience: c.MCP_AUDIENCE, maxLifetime: c.AGENT_TOKEN_TTL_SECONDS,
   scopes: Object.keys(c.SCOPES).filter(s => !c.PERSON_SCOPES.includes(s)).sort(),

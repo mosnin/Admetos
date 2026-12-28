@@ -56,7 +56,7 @@ async function exercise(version, Client, Transport, mode) {
     try {
       await client.connect(transport, { timeout: 15000 });
       assert.equal(client.getServerVersion().name, app);
-      assert.equal(client.getServerVersion().version, "0.9.0");
+      assert.equal(client.getServerVersion().version, JSON.parse(readFileSync(join(root, "node_modules/@admetos/sdk/package.json"), "utf8")).version);
       assert(client.getInstructions().includes(subject));
       // The 1.x Client does not expose this value.
       const protocol = client.getNegotiatedProtocolVersion?.() ?? null;

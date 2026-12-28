@@ -87,8 +87,8 @@ def read(path):
     return json.loads(Path(path).read_bytes())
 
 
-def review_signed(data):
-    check(data["webExperiment"] == 1 and data["sdk"] == "0.9.0" and data["sqlite"], "versions")
+def review_signed(data, sdk):
+    check(data["webExperiment"] == 1 and data["sdk"] == sdk and data["sqlite"], "versions")
     def budget(reads, writes):
         return dict(selections=1, transactions=1, lookups=reads, otherReads=0, writes=writes)
     expected = []
@@ -102,8 +102,8 @@ def review_signed(data):
     check(data["signed"] == expected, "one lookup and at most one write to end every browser")
 
 
-def compare(data, independent):
-    review_signed(data)
+def compare(data, independent, sdk="0.9.0"):
+    review_signed(data, sdk)
     check({k: data[k] for k in independent} == independent, "independent ordered placement streams")
 
 
@@ -172,5 +172,5 @@ if __name__ == "__main__":
         check(args.reports, "supply one or more SDK reports")
         expected = population() if args.full else read(BASE / "web-independent.json")
         for path in args.reports:
-            compare(read(path), expected)
+            compare(read(path), expected, json.loads((BASE.parent / "api.json").read_bytes())["packages"]["@admetos/sdk"]["version"])
         print("Checked every placement stream and the six signed SQL workloads per runtime.")
