@@ -400,6 +400,19 @@ describe("a person through the gateway", () => {
 });
 
 describe("a person's gateway token after the client loses standing", () => {
+  it("requires the original scopes to remain consented even when the consent row still exists", async () => {
+    const w = await world();
+    const { clientId, token } = await personToken(w);
+    expect((await catalog(w.env, token)).status).toBe(200);
+    const db = (await w.env.auth.$context).adapter;
+    const where = [{ field: "clientId", value: clientId }];
+    await db.update({ model: "oauthConsent", where, update: { scopes: ["org:read"] } });
+    expect(await db.findOne({ model: "oauthConsent", where })).toBeTruthy();
+    expect((await catalog(w.env, token)).status).toBe(401);
+    expect((await exchange(w.env, w.gateway, token, "operate")).json.error).toBe("invalid_grant");
+    expect((await exchange(w.env, w.gateway, token, "operate", { resource: EVENTS_AUDIENCE })).json.error).toBe("invalid_grant");
+  });
+
   it("is refused once the operator disables the MCP client", async () => {
     const w = await world();
     const { clientId, token } = await personToken(w);
@@ -425,6 +438,19 @@ describe("a person's gateway token after the client loses standing", () => {
 });
 
 describe("an agent through the gateway", () => {
+  it("keeps an old authority installation out of the next agent grant", async () => {
+    const w = await world();
+    const read = async () => (await catalog(w.env, await agentGatewayToken(w), "?app=operate")).json.apps![0]!;
+    const before = await read();
+    expect((await read()).catalogBinding).toEqual(before.catalogBinding);
+    const db = (await w.env.auth.$context).adapter;
+    await uninstall(db, { orgId: w.acme.id, appId: "govern", by: w.acme.owner.id });
+    await w.seed("govern");
+    const after = await read();
+    expect(after.installationBinding).toEqual(before.installationBinding);
+    expect(after.catalogBinding).not.toEqual(before.catalogBinding);
+  });
+
   it("gets a gateway token from Govern with what the org's apps grant agents", async () => {
     const w = await world();
     const token = await agentGatewayToken(w);

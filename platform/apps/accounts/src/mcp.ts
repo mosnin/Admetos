@@ -44,9 +44,15 @@ import type { AccessKeyCheck } from "./access-keys.js";
  * subject now, not as it was when the token was issued.
  */
 
-export type Subject =
+/** Stable only through renewal of the same live authority. Stays in Accounts. */
+export type GatewayAuthority =
+  | { kind: "consent" | "access-key" | "dock"; id: string }
+  | { kind: "agent"; id: string; installation: { id: string; generation: number } };
+
+export type Subject = { authority: GatewayAuthority } & (
   | { kind: "person"; userId: string; org: OrgClaim; scopes: string[]; clientId: string; exp: number }
-  | { kind: "agent"; agentId: string; name: string; org: OrgClaim; scopes: string[]; clientId: string; app: string; exp: number };
+  | { kind: "agent"; agentId: string; name: string; org: OrgClaim; scopes: string[]; clientId: string; app: string; exp: number }
+);
 
 export class Refused extends Error {
   constructor(
@@ -97,6 +103,7 @@ export async function resolveSubject(db: Db, payload: JWTPayload, accessKeys?: A
     if (!current || current.slug !== org.slug) throw new Refused("invalid_grant", "unknown organization");
     return {
       kind: "agent",
+      authority: { kind: "agent", id: principal.id, installation: InstallationLifetime.parse({ id: authority.id, generation: authority.generation }) },
       agentId: principal.agentId,
       name: principal.name,
       org: OrgClaim.parse({ id: current.id, slug: current.slug, name: current.name, role: AGENT_ROLE }),
@@ -128,19 +135,19 @@ export async function resolveSubject(db: Db, payload: JWTPayload, accessKeys?: A
     const keyId = typeof payload.key === "string" ? payload.key : "";
     const why = accessKeys && keyId ? await accessKeys(keyId, user.id, org.id) : "access keys are not accepted here";
     if (why) throw new Refused("invalid_grant", why);
-    return { kind: "person", userId: user.id, org, scopes, clientId, exp };
+    return { kind: "person", userId: user.id, org, scopes, clientId, exp, authority: { kind: "access-key", id: keyId } };
   }
   // The agent layer, reading as the person who summoned a specialist (ADR 0027, A4): its dock session must still be live.
   if (await isAgentLayerClient(db, clientId)) {
     if (scopes.length !== 1 || scopes[0] !== AGENTS_GATEWAY_SCOPE) throw new Refused("invalid_grant", `the agent layer carries ${AGENTS_GATEWAY_SCOPE} alone`);
     const sid = typeof payload.sid === "string" ? payload.sid : undefined;
-    if (!(await liveDockSession(db, clientId, user.id, org.id, sid))) throw new Refused("invalid_grant", "the dock session has ended");
-    return { kind: "person", userId: user.id, org, scopes, clientId, exp };
+    if (!sid || !(await liveDockSession(db, clientId, user.id, org.id, sid))) throw new Refused("invalid_grant", "the dock session has ended");
+    return { kind: "person", userId: user.id, org, scopes, clientId, exp, authority: { kind: "dock", id: sid } };
   }
   // The MCP client the person signed in through: still registered and enabled,
   // and still holding their consent for this org (consent is per user, client and org).
   if (!(await isMcpClient(db, clientId))) throw new Refused("invalid_grant", "the client is unknown or disabled");
-  const consent = await db.findOne({
+  const consent = await db.findOne<{ id: string; scopes: unknown }>({
     model: "oauthConsent",
     where: [
       { field: "userId", value: user.id },
@@ -148,8 +155,12 @@ export async function resolveSubject(db: Db, payload: JWTPayload, accessKeys?: A
       { field: "referenceId", value: org.id },
     ],
   });
-  if (!consent) throw new Refused("invalid_grant", "consent for the client was revoked");
-  return { kind: "person", userId: user.id, org, scopes, clientId, exp };
+  if (!consent?.id) throw new Refused("invalid_grant", "consent for the client was revoked");
+  // A narrower consent invalidates the earlier token. The gateway must
+  // never evaluate policy with a wider scope set than the live grant.
+  const granted = new Set(list(consent.scopes));
+  if (scopes.some(scope => !granted.has(scope))) throw new Refused("invalid_grant", "consent changed, obtain a current gateway token");
+  return { kind: "person", userId: user.id, org, scopes, clientId, exp, authority: { kind: "consent", id: consent.id } };
 }
 
 /**
@@ -188,7 +199,7 @@ async function grantedScopes(subject: Subject, app: NonNullable<Awaited<ReturnTy
     tools: [...effective].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
   }) : undefined;
   const catalogBinding = installationBinding ? await argumentsHash({
-    version: "admetos.mcp.catalog-binding.v1", installationBinding,
+    version: "admetos.mcp.catalog-binding.v1", installationBinding, authority: subject.authority,
     role: subject.org.role, membershipVersion: subject.org.membershipVersion,
     teams: [...new Set(subject.org.teams)].sort(), client: subject.clientId, kind: subject.kind,
     principal: subject.kind === "person" ? subject.userId : subject.agentId,
