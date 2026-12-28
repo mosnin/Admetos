@@ -1,4 +1,6 @@
-import { PRIVATE_FETCH, AdmetosError, readUtf8 as readBody, type ErrorCode } from "./http.js";
+import { parseJson } from "./wire-json.js";
+import { PRIVATE_FETCH, AdmetosError, assertResponse, readUtf8 as readBody, type ErrorCode } from "./http.js";
+import { deadline, waitForRetry } from "./request-base.js";
 import { AGENT_TOKEN_HEADER } from "@admetos/contracts";
 import { activeTraceparent, formatTraceparent, startTrace } from "./context.js";
 
@@ -28,57 +30,10 @@ export interface ClientOptions {
   onRequest?: (metric: RequestMetric) => void;
 }
 
-export function serviceBase(value: string): string {
-  const url = new URL(value);
-  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || /[?#]/.test(value)) {
-    throw new TypeError("Expected an HTTPS service base without credentials, query or fragment");
-  }
-  return url.href.replace(/\/+$/, "");
-}
-
-export function boundedInteger(value: number, max: number): number {
-  if (!Number.isSafeInteger(value) || value < 1 || value > max) throw new AdmetosError("invalid_argument");
-  return value;
-}
-
+export { boundedInteger, deadline, serviceBase } from "./request-base.js";
 export { isObject } from "./json.js";
 
-/** Bound recursive validators and reject values whose JSON representation changes their meaning. */
-function inspectJson(parsed: unknown, outgoing: boolean): void {
-  let nodes = 0;
-  function check(v: unknown, depth: number): void {
-    const code = outgoing ? "invalid_argument" : "invalid_response";
-    if (++nodes > 100_000 || depth > 48) throw new AdmetosError(code);
-    if (v === null || typeof v === "string" || typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v))) return;
-    if (typeof v !== "object") throw new AdmetosError(code);
-    if (outgoing) {
-      const proto = Object.getPrototypeOf(v);
-      if (Array.isArray(v) ? proto !== Array.prototype || Object.keys(v).length !== v.length :
-          proto !== Object.prototype && proto !== null) throw new AdmetosError(code);
-      for (const [name, desc] of Object.entries(Object.getOwnPropertyDescriptors(v))) {
-        if (Array.isArray(v) && name === "length") continue;
-        if (desc.get || desc.set || !desc.enumerable || (Array.isArray(v) && !/^(0|[1-9][0-9]*)$/.test(name))) {
-          throw new AdmetosError(code);
-        }
-      }
-    }
-    for (const child of Object.values(v)) check(child, depth + 1);
-  }
-  check(parsed, 0);
-}
-
-export function encodeJson(value: unknown, max = 256 * 1024): string {
-  inspectJson(value, true);
-  const body = JSON.stringify(value);
-  if (new TextEncoder().encode(body).length > max) throw new AdmetosError("payload_too_large");
-  return body;
-}
-
-export function parseJson(text: string): unknown {
-  const parsed: unknown = JSON.parse(text);
-  inspectJson(parsed, false);
-  return parsed;
-}
+export { encodeJson, parseJson } from "./wire-json.js";
 
 export function retryAfter(value: string | null): number | undefined {
   if (!value) return;
@@ -96,33 +51,6 @@ export function httpCode(status: number): ErrorCode {
     case 429: return "rate_limited";
     default: return status >= 500 ? "unavailable" : "http_error";
   }
-}
-
-/** A deadline remains effective even when the injected token provider ignores cancellation. */
-export async function deadline<T>(ms: number, outer: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  boundedInteger(ms, 120_000);
-  if (outer?.aborted) throw new AdmetosError("aborted");
-  const controller = new AbortController();
-  const cancel = () => controller.abort(new AdmetosError("aborted"));
-  outer?.addEventListener("abort", cancel, { once: true });
-  const timer = setTimeout(() => controller.abort(new AdmetosError("deadline_exceeded")), ms);
-  const { signal } = controller;
-  try {
-    const stopped = new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
-    return await Promise.race([work(signal), stopped]);
-  } finally {
-    clearTimeout(timer);
-    outer?.removeEventListener("abort", cancel);
-  }
-}
-
-function waitForRetry(delay: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    signal.throwIfAborted();
-    const timer = setTimeout(() => { signal.removeEventListener("abort", stop); resolve(); }, delay);
-    function stop() { clearTimeout(timer); reject(signal.reason); }
-    signal.addEventListener("abort", stop, { once: true });
-  });
 }
 
 interface RequestSpec extends CallOptions {
@@ -169,7 +97,7 @@ export async function requestJson(opts: ClientOptions, spec: RequestSpec): Promi
         try {
           const bearer = typeof opts.token === "function" ? await opts.token(signal) : opts.token;
           signal.throwIfAborted();
-          if (!bearer || typeof bearer !== "string" || /[^\x21-\x7e]/.test(bearer)) throw new AdmetosError("unauthenticated");
+          if (!bearer || typeof bearer !== "string" || bearer.length > 32 * 1024 || /[^\x21-\x7e]/.test(bearer)) throw new AdmetosError("unauthenticated");
           const headers = {
             accept: "application/json",
             ...(spec.body !== undefined ? { "content-type": "application/json" } : {}),
@@ -182,6 +110,7 @@ export async function requestJson(opts: ClientOptions, spec: RequestSpec): Promi
             method, headers, body: spec.body, signal, ...PRIVATE_FETCH,
           });
           status = response.status;
+          assertResponse(response, spec.url, signal);
           if (!response.ok) {
             void response.body?.cancel().catch(() => {});
             throw new AdmetosError(httpCode(status), true, status, retryAfter(response.headers.get("retry-after")), traceId);
@@ -243,6 +172,7 @@ export async function postOnce(
         body: spec.body,
       });
       status = res.status;
+      assertResponse(res, spec.url, signal);
       if (!res.ok) failure = httpCode(res.status);
       let data: unknown;
       try {

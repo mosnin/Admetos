@@ -1,4 +1,7 @@
 import { createRemoteJWKSet, customFetch, errors, type JWTVerifyGetKey } from "jose";
+import { privateJson } from "./private-json.js";
+import { serviceBase } from "./request-base.js";
+import { isObject } from "./json.js";
 import { ACCOUNTS_EVENT_TYPES, ADMETOS_ISSUER, SigningKeyRetiredData } from "@admetos/contracts";
 
 /**
@@ -15,33 +18,66 @@ import { ACCOUNTS_EVENT_TYPES, ADMETOS_ISSUER, SigningKeyRetiredData } from "@ad
  */
 export const JWKS_CACHE_MAX_AGE_MS = 120_000;
 export const JWKS_COOLDOWN_MS = 30_000;
-/** Retired kids remembered per key set. Retirements are rare; the oldest is dropped past this. */
-const FORGOTTEN_MAX = 64;
+// Keep revocation monotonic. On exhaustion stop trusting the set. Recovery
+// requires a new set backed by a reconciled issuer, never FIFO eviction.
+const FORGOTTEN_MAX = 4096;
+const sharedLimit = 64;
+const activeChecks = new WeakMap<JWTVerifyGetKey, (kid?: string) => void>();
+
+/** Recheck after the signature operation. Key resolution itself may predate a retirement. */
+export function assertKeyActive(keys: JWTVerifyGetKey, kid?: string): void {
+  activeChecks.get(keys)?.(kid);
+}
 
 export interface IssuerKeys extends JWTVerifyGetKey {
   /** Refuse `kid` from now on and drop the cached set, so the next verification refetches it. */
   forget(kid: string): void;
 }
 
+function keyId(kid: unknown): kid is string {
+  return typeof kid === "string" && kid.length > 0 && kid.length <= 128;
+}
+
 export function issuerKeys(issuer: string = ADMETOS_ISSUER, opts: { fetch?: typeof fetch } = {}): IssuerKeys {
-  const url = new URL(`${issuer}/.well-known/jwks.json`);
+  const url = new URL(serviceBase(issuer) + "/.well-known/jwks.json");
   const remote = () =>
     createRemoteJWKSet(url, {
       cacheMaxAge: JWKS_CACHE_MAX_AGE_MS,
       cooldownDuration: JWKS_COOLDOWN_MS,
-      ...(opts.fetch ? { [customFetch]: opts.fetch } : {}),
+      async [customFetch](_url, init) {
+        const { status, data } = await privateJson(opts.fetch ?? fetch, url.href, {
+          method: "GET", headers: init.headers, signal: init.signal,
+        }, 256 * 1024, 5_000);
+        if (status !== 200 || !Array.isArray(data.keys) || data.keys.length > 128) throw new errors.JWKSInvalid();
+        const seen = new Set<string>();
+        for (const key of data.keys) {
+          if (!isObject(key) || !keyId(key.kid) || seen.has(key.kid) ||
+              Object.hasOwn(key, "d") || Object.hasOwn(key, "k")) throw new errors.JWKSInvalid();
+          seen.add(key.kid);
+        }
+        return Response.json({ keys: data.keys });
+      },
     });
   let current = remote();
   const forgotten = new Set<string>();
-  const keys: JWTVerifyGetKey = (header, token) => {
-    if (header.kid !== undefined && forgotten.has(header.kid)) throw new errors.JWKSNoMatchingKey();
-    return current(header, token);
+  let exhausted = false;
+  const check = (kid?: string) => {
+    if (!keyId(kid) || exhausted || forgotten.has(kid)) throw new errors.JWKSNoMatchingKey();
   };
+  const keys: JWTVerifyGetKey = async (header, token) => {
+    const kid = header.kid;
+    check(kid);
+    const key = await current(header, token);
+    check(kid);
+    return key;
+  };
+  activeChecks.set(keys, check);
   return Object.assign(keys, {
     forget(kid: string) {
-      forgotten.delete(kid);
-      forgotten.add(kid);
-      if (forgotten.size > FORGOTTEN_MAX) forgotten.delete(forgotten.values().next().value as string);
+      if (!keyId(kid)) throw new TypeError("Invalid key id");
+      if (exhausted || forgotten.has(kid)) return;
+      if (forgotten.size >= FORGOTTEN_MAX) exhausted = true;
+      else forgotten.add(kid);
       current = remote();
     },
   });
@@ -50,8 +86,12 @@ export function issuerKeys(issuer: string = ADMETOS_ISSUER, opts: { fetch?: type
 /** One key set per issuer for verifiers built without `jwks`, so `forgetRetiredKey` reaches them. */
 const shared = new Map<string, IssuerKeys>();
 export function sharedIssuerKeys(issuer: string = ADMETOS_ISSUER): IssuerKeys {
-  let keys = shared.get(issuer);
-  if (!keys) shared.set(issuer, (keys = issuerKeys(issuer)));
+  const address = serviceBase(issuer);
+  let keys = shared.get(address);
+  if (!keys) {
+    if (shared.size >= sharedLimit) throw new Error("Issuer capacity exhausted");
+    shared.set(address, (keys = issuerKeys(address)));
+  }
   return keys;
 }
 

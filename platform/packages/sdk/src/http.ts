@@ -3,7 +3,7 @@
  * cookie jar and its RequestInit omits this optional field. Spread the
  * portable settings to keep both environments type-safe.
  */
-export const PRIVATE_FETCH = Object.freeze({ redirect: "manual", credentials: "omit", cache: "no-store" } as const);
+export const PRIVATE_FETCH = Object.freeze({ redirect: "manual", credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer" } as const);
 
 export type ErrorCode =
   | "invalid_argument" | "unauthenticated" | "forbidden" | "not_found" | "conflict"
@@ -21,6 +21,16 @@ export class AdmetosError extends Error {
     readonly traceId?: string,
   ) {
     super(status ? `Admetos: ${code} (HTTP ${status})` : `Admetos: ${code}`);
+  }
+}
+
+/** Redirects, responses for a different resource and late completions never carry authority. */
+export function assertResponse(res: Response, url: string, signal: AbortSignal) {
+  if (signal.aborted || res.redirected || res.type === "opaqueredirect" ||
+      res.status < 200 || (res.status >= 300 && res.status < 400) ||
+      (res.url && res.url !== new URL(url).href)) {
+    void res.body?.cancel().catch(() => {});
+    throw new AdmetosError(signal.aborted ? "aborted" : "invalid_response", true, res.status);
   }
 }
 
