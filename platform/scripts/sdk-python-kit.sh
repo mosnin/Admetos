@@ -9,6 +9,8 @@ mkdir -- "$2"
 out="$(cd "$2" && pwd -P)"
 cp "$1" "$out/contract.v1.json"
 cd "$(dirname "$0")/.."
+python3 -IBS scripts/sdk-gateway-lock.py
+cp python/requirements-gateway.txt "$out/"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 export PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_INPUT=1 PYTHONDONTWRITEBYTECODE=1

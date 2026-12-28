@@ -2,7 +2,7 @@
 
 `admetos-agent` 0.10.0 is a private preview for a trusted Python host. It runs a bounded turn as one independently verified agent. Generate an annotated client for selected tools in a reviewed application, authorize each exact call, retain a durable claim before sending a change and check its receipt after a lost reply.
 
-The base wheel uses Python 3.11 or newer, including `sqlite3`. It has no runtime dependencies. The host can provide its own verified credentials and transport. The optional `gateway` extra supplies HTTPX and PyJWT adapters. No account, credential or policy is included.
+The base wheel uses Python 3.11 or newer, including `sqlite3`. It has no runtime dependencies. The host can provide its own verified credentials and transport. The optional `gateway` extra supplies HTTPX and PyJWT adapters. In a fresh environment, install the bundled `requirements-gateway.txt` with `pip install --only-binary=:all: --require-hashes -r requirements-gateway.txt` before installing the local wheel with the extra and `--no-index`. Recheck dependencies and their supported platforms before production use. No account, credential or policy is included.
 
 ## Run the offline example
 
