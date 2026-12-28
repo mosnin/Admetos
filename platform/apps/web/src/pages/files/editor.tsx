@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, ERROR_COPY, Modal, inputCls } from "../../components/ui";
 import { ClientError } from "../../client/port";
 import type { DriveItem } from "../../client/types";
@@ -13,9 +13,12 @@ import { FormatBar } from "./format-bar";
 import { type Format, markdownEdit, replaceText } from "./markdown";
 
 import { defaults, type Draft } from "./draft";
+import { DraftStatus, useWorkingDraft } from "./working-drafts";
+import { useShell } from "../../shell";
 
 export function Editor({
-  review,  draft,
+  review,
+  draft,
   target,
   onClose,
   onSaved,
@@ -24,40 +27,68 @@ export function Editor({
   review?: import("./intake").Review;
   target: UploadTarget;
   onClose: () => void;
-  onSaved: (item: DriveItem) => void;
+  onSaved: (item: DriveItem, cleanupFailed?: boolean) => void;
 }) {
   const client = useClient();
-  const [name, setName] = useState(draft.name);
+  const { viewer } = useShell();
+  const [name, setName] = useState(draft.recovery?.changed ? "Copy of " + draft.name : draft.name);
   const initialFocus = useRef(true);
   const field = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState(draft.text);
   const [preview, setPreview] = useState(false);
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirty] = useState(!!draft.recovery);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [conflict, setConflict] = useState(false);
+  const [conflict, setConflict] = useState(!!draft.recovery?.changed);
   const sheet = useMemo(() => (draft.mode === "table" ? readDelimited(draft.text, extension(draft.name) === "tsv") : null), [draft]);
   const [rows, setRows] = useState(() => {
-    const initial = draft.rows ?? (draft.item ? sheet?.rows : undefined);
+    const initial = draft.rows ?? (draft.item || draft.recovery ? sheet?.rows : undefined);
     if (initial?.length) return initial;
     return Array.from({ length: 12 }, () => Array.from({ length: 6 }, () => ""));
   });
   const title = defaults[draft.mode][0];
   const replacing = !!draft.item && !conflict;
+  // A textarea normalizes line endings on input. Preserve the source's
+  // preferred convention in both published and recovered text.
+  const serialize = useCallback(() => {
+    if (sheet)
+      return delimitedText(rows, {
+        ...sheet,
+        delimiter: extension(name) === "tsv" ? "\t" : replacing ? sheet.delimiter : ",",
+        escapeFormulae: draft.imported === "sheet",
+      });
+    return draft.text.includes("\r\n") ? text.replace(/\r?\n/g, "\r\n") : text;
+  }, [sheet, rows, name, replacing, draft, text]);
+  const store = useWorkingDraft(draft, target, name, serialize, dirty, busy);
+  const leave = async (keep: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    if (keep ? await store.keep() : await store.discard()) {
+      onClose();
+      return;
+    }
+    setBusy(false);
+    setConfirm(false);
+    setError(
+      keep
+        ? "Could not save the private draft. Keep this tab open until it saves."
+        : "Could not discard the draft. Check your connection or reopen the latest draft in Files.",
+    );
+  };
   const valid = isValidName(name);
   const close = () => {
     if (!busy) dirty ? setConfirm(true) : onClose();
   };
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty || store.status === "ready") return;
     const warn = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = "";
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  }, [dirty, store.status]);
   const apply = (command: Format) => {
     if (!field.current || busy) return;
     const el = field.current;
@@ -65,7 +96,7 @@ export function Editor({
     setDirty(true);
   };
   const save = async () => {
-    if (busy || !valid || sheet?.truncated || sheet?.malformed) return;
+    if (busy || !store.online || !viewer || !valid || sheet?.truncated || sheet?.malformed) return;
     const tsv = extension(name) === "tsv";
     const baseName = name.trim();
     const suffix = sheet && !/\.(csv|tsv)$/i.test(baseName) ? ".csv" : !baseName.includes(".") ? "." + extension(defaults[draft.mode][1]) : "";
@@ -74,9 +105,7 @@ export function Editor({
       setError("Choose a shorter file name.");
       return;
     }
-    const value = sheet
-      ? delimitedText(rows, { ...sheet, delimiter: tsv ? "\t" : replacing ? sheet.delimiter : ",", escapeFormulae: draft.imported === "sheet" })
-      : text;
+    const value = serialize();
     const type = sheet ? (tsv ? "text/tab-separated-values" : "text/csv") : (draft.contentType ?? defaults[draft.mode][2]);
     const file = new File([value], fileName, { type });
     if (file.size > limits[draft.mode]!) {
@@ -88,21 +117,19 @@ export function Editor({
     let handle: string | undefined;
     try {
       const version = replacing ? { replace: draft.item!.id, baseVersionId: draft.item!.versionId } : {};
-      const destination={...target,...version};
-      const checked=review?await review(file,destination):{file,target:destination};
-      if (!checked) return;
-      const item = await uploadFile(
-        client,
-        checked.file,
-        checked.target,
-        {
-          onHandle: (h) => {
-            handle = h;
-          },
+      const destination = { ...target, ...version, actor: { workspace: viewer.workspace.id, person: viewer.person.id } };
+      const checked = review ? await review(file, destination) : { file, target: destination };
+      if (!checked) {
+        setBusy(false);
+        return;
+      }
+      const item = await uploadFile(client, checked.file, checked.target, {
+        onHandle: (h) => {
+          handle = h;
         },
-      );
+      });
       setDirty(false);
-      onSaved(item);
+      onSaved(item, !(await store.discard()));
     } catch (e) {
       if (handle) void client.driveAbortUpload(handle).catch(() => undefined);
       if (replacing && e instanceof ClientError && e.code === "conflict") {
@@ -155,13 +182,20 @@ export function Editor({
             size="sm"
             variant="primary"
             loading={busy}
-            disabled={!valid || (replacing && !dirty) || sheet?.truncated || sheet?.malformed}
+            disabled={!store.online || !viewer || !valid || (replacing && !dirty) || sheet?.truncated || sheet?.malformed}
             onClick={() => void save()}
           >
             {conflict ? "Save copy" : replacing ? "Save version" : "Create"}
           </Button>
         </div>
       </div>
+      {draft.recovery && (
+        <p className="files-notice">
+          {conflict
+            ? "A newer version exists. Save your draft as a separate copy."
+            : "Recovered your private draft. Save to publish your changes."}
+        </p>
+      )}
       {draft.imported && (
         <p className="files-notice">
           {draft.imported === "sheet"
@@ -244,6 +278,7 @@ export function Editor({
         )}
       </div>
       <div className="files-edit-foot">
+        {dirty && <DraftStatus store={store} />}
         {sheet
           ? "CSV and TSV store values as text. Formulas are not evaluated."
           : draft.mode === "code"
@@ -254,18 +289,23 @@ export function Editor({
       </div>
       <Modal
         open={confirm}
-        title="Discard unsaved edits?"
+        title="Finish editing?"
         onClose={() => setConfirm(false)}
         footer={
           <>
-            <Button onClick={() => setConfirm(false)}>Keep editing</Button>
-            <Button variant="danger" onClick={onClose}>
+            <Button disabled={busy} onClick={() => setConfirm(false)}>
+              Keep editing
+            </Button>
+            <Button variant="primary" disabled={!store.online || busy} onClick={() => void leave(true)}>
+              Keep draft
+            </Button>
+            <Button variant="danger" disabled={busy} onClick={() => void leave(false)}>
               Discard
             </Button>
           </>
         }
       >
-        Changes to {name} will be lost.
+        Keep a private draft of {name} in Files for seven days, or discard your changes.
       </Modal>
     </FilesWindow>
   );

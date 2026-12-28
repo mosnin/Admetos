@@ -80,7 +80,7 @@ export function StorageSummary({
         </p>
         <Meter usage={usage} />
         <p className="tabular">
-          {displayBytes(available)} available{reserved > 0 ? " · " + displayBytes(reserved) + " reserved for uploads" : ""}
+          {displayBytes(available)} available{reserved > 0 ? " · " + displayBytes(reserved) + " reserved for uploads and drafts" : ""}
         </p>
         {manager && <StorageControls usage={usage} name={name} reload={reload} tick={tick} />}
       </div>

@@ -472,6 +472,7 @@ export const PREVIEW_REQUEST = `dfr_${"preview".padEnd(40, "0")}`;
  * shares change, so previews and tests drive the page the way Drive would answer it.
  */
 function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) {
+  const drafts=new Map<string,import("@admetos/contracts").DraftReplies["readDraft"]>();
   const personalFiles:import("@admetos/contracts").FilesProfile={settings:{start:"overview",density:"comfortable",suggestions:true,rail:true},collections:[],labels:[]};
   const refs=new Map<string,{id:string;target:string;location:string}>();
   const hiddenHome=new Set<string>();
@@ -545,6 +546,21 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
     },
     // Fixture accounts have no installed third-party recipients.
     files: async (input:import("@admetos/contracts").FilesCommand):Promise<never>=>{
+      if (input.op==="drafts")return [...drafts.values()].map(({text,...meta})=>meta) as never;
+      if(input.op==="saveDraft"){
+        const {draft,text}=input;
+        if((drafts.get(draft.id)?.revision??0)!==draft.revision)throw new ClientError("conflict");
+        const row={...draft,text,bytes:new TextEncoder().encode(text).length,changed:false,updated:new Date().toISOString(),expires:new Date(Date.now()+7*86400000).toISOString(),revision:draft.revision+1};
+        drafts.set(row.id,row);
+        return row as never;
+      }
+      if(input.op==="readDraft"||input.op==="discardDraft"){
+        const row=drafts.get(input.id);
+        if(!row||row.revision!==input.revision)throw new ClientError("conflict");
+        if(input.op==="readDraft")return row as never;
+        drafts.delete(input.id);
+        return null as never;
+      }
       if(input.op==="policy")return (input.value??{external:false,links:true,externalEdits:false,privateStart:false}) as never;
       if(input.op==="apps")return [] as never;
       if(input.op==="sharing")return {manager:false,canShare:true,locked:false,inherited:false,limited:false} as never;

@@ -313,8 +313,8 @@ function CreateButtons({ commands, here, uploads, onCreate, usage, limitedAllowe
               ]
             : []),
           { label: "Upload folder", onSelect: () => directory.current?.click() },
-          { label: "Document", onSelect: () => onCreate(newDraft("markdown"), here), separator: true },
-          { label: "Spreadsheet", onSelect: () => onCreate(newDraft("table"), here) },
+          { label: "Document · Markdown", onSelect: () => onCreate(newDraft("markdown"), here), separator: true },
+          { label: "Spreadsheet · CSV", onSelect: () => onCreate(newDraft("table"), here) },
           { label: "Code snippet", onSelect: () => onCreate(newDraft("code"), here) },
           { label: "Text file", onSelect: () => onCreate(newDraft("text"), here) },
         ]}

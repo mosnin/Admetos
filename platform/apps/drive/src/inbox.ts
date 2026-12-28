@@ -54,7 +54,7 @@ function expires(d: Drive, value: string) {
   if (!Number.isFinite(at) || at <= d.now() || at > d.now() + day * 90) throw new DriveError("invalid", "Choose an expiration within 90 days");
   return at;
 }
-async function throttle(d: Drive, p: Person, op: string, max: number) {
+export async function throttle(d: Drive, p: Person, op: string, max: number) {
   const r = await d.db
     .prepare(
       `INSERT INTO files_throttle(user_id,operation,window,uses) VALUES(?,?,?,1)

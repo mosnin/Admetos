@@ -1,0 +1,277 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { DraftSummary, FilesDraft } from "@admetos/contracts";
+import { Button, Modal } from "../../components/ui";
+import { ClientError } from "../../client/port";
+import type { DrivePlace } from "../../client/types";
+import { useOnline, useClient, useResource } from "../../lib/data";
+import type { UploadTarget } from "../../lib/upload";
+import { useShell } from "../../shell";
+import { stamp } from "../../lib/format";
+import { type Draft, defaults } from "./draft";
+import { displayBytes } from "./formats";
+import { SymbolIcon } from "./symbol";
+
+const newKey = () => "drf_" + crypto.randomUUID().replaceAll("-", "");
+type State = "waiting" | "writing" | "ready" | "error" | "conflict" | "offline";
+export function useWorkingDraft(draft: Draft, target: UploadTarget, name: string, serialize: () => string, dirty: boolean, busy: boolean) {
+  const client = useClient(),
+    online = useOnline(),
+    { viewer } = useShell();
+  const [status, show] = useState<State>(draft.recovery ? "ready" : "waiting");
+  const [key] = useState(() => draft.recovery?.id ?? newKey());
+  const active = useRef(key);
+  const revision = useRef(draft.recovery?.revision ?? 0);
+  const savedValue = useRef(draft.recovery ? { name, serialize } : undefined);
+  const serial = useRef(Promise.resolve(true));
+  const stopped = useRef(false),
+    generation = useRef(0);
+  const actor = viewer ? { workspace: viewer.workspace.id, person: viewer.person.id } : null;
+  const write = useCallback(
+    (explicit = false) => {
+      const n = ++generation.current;
+      async function next() {
+        if (stopped.current || (!explicit && n !== generation.current)) return false;
+        if (!actor || !online) {
+          show("offline");
+          return false;
+        }
+        show("writing");
+        try {
+          const source = draft.recovery?.source ?? (draft.item?.versionId ? { file: draft.item.id, version: draft.item.versionId } : undefined);
+          const metadata: FilesDraft = {
+            id: active.current,
+            revision: revision.current,
+            name,
+            mode: draft.mode,
+            space: target.space ?? "workspace",
+            folder: target.folder,
+            source,
+            imported: draft.imported,
+          };
+          const saved = await client.files({ op: "saveDraft", actor, draft: metadata, text: serialize() });
+          revision.current = saved.revision;
+          savedValue.current = { name, serialize };
+          if (n === generation.current) show("ready");
+          return true;
+        } catch (e) {
+          if (n === generation.current) show(e instanceof ClientError && e.code === "conflict" ? "conflict" : "error");
+          return false;
+        }
+      }
+      serial.current = serial.current.then(next, next);
+      return serial.current;
+    },
+    [actor?.workspace, actor?.person, online, client, name, draft, serialize, target.space, target.folder],
+  );
+
+  useEffect(() => {
+    if (!dirty || busy || stopped.current) return;
+    if (savedValue.current?.name === name && savedValue.current.serialize === serialize) {
+      show("ready");
+      return;
+    }
+    if (!online) {
+      show("offline");
+      return;
+    }
+    show("waiting");
+    const timer = setTimeout(() => void write(), revision.current ? 2900 : 1600);
+    return () => {
+      clearTimeout(timer);
+      generation.current++;
+    };
+  }, [dirty, busy, write, online, name, serialize]);
+
+  const discard = async () => {
+    stopped.current = true;
+    await serial.current;
+    if (!revision.current || status === "conflict") return true;
+    try {
+      await client.files({ op: "discardDraft", id: active.current, revision: revision.current });
+      revision.current = 0;
+      return true;
+    } catch {
+      stopped.current = false;
+      show("error");
+      return false;
+    }
+  };
+  const keep = async () => {
+    if (status === "conflict") {
+      active.current = newKey();
+      revision.current = 0;
+    }
+    return (savedValue.current?.name === name && savedValue.current.serialize === serialize) || (await write(true));
+  };
+  return { discard, keep, status, online };
+}
+export function DraftStatus({ store }: { store: ReturnType<typeof useWorkingDraft> }) {
+  const words = {
+    ready: "Private draft saved · 7 days",
+    waiting: "Unsaved changes",
+    writing: "Saving draft…",
+    offline: "Offline · changes in this tab",
+    conflict: "Draft changed in another tab",
+    error: "Draft could not be saved",
+  };
+  return (
+    <div className="files-draft-state" role="status">
+      {words[store.status]}
+      {store.online && (store.status === "error" || store.status === "conflict") && (
+        <button type="button" className="files-link" onClick={() => void store.keep()}>
+          {store.status === "conflict" ? "Keep another draft" : "Retry"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+type Recovered = { draft: Draft; target: DrivePlace };
+export function useDrafts(resume: (state: Recovered) => void, tick: number) {
+  const client = useClient(),
+    { viewer } = useShell();
+  const store = useResource("files:drafts:" + viewer?.workspace.id + ":" + viewer?.person.id, (c) => c.files({ op: "drafts" }));
+  const [open, display] = useState(false),
+    [busy, wait] = useState(false),
+    [error, fail] = useState(""),
+    [deleting, confirm] = useState("");
+  const list = store.error ? [] : (store.data ?? []);
+  const last = useRef(tick);
+  useEffect(() => {
+    if (tick !== last.current) {
+      last.current = tick;
+      store.reload();
+    }
+  }, [tick, store.reload]);
+  function show() {
+    display(true);
+    store.reload();
+    confirm("");
+    fail("");
+  }
+  async function recover(row: DraftSummary) {
+    wait(true);
+    fail("");
+    try {
+      const { text, ...meta } = await client.files({ op: "readDraft", id: row.id, revision: row.revision });
+      const file = meta.source ? await client.driveFile(meta.source.file) : undefined;
+      if (file && (file.item.trashedAt || file.item.readOnly || file.external)) throw new Error();
+      const changed = !!file && file.item.versionId !== meta.source?.version;
+      const info = { ...meta, changed };
+      resume({
+        draft: {
+          name: file?.item.name ?? meta.name,
+          mode: meta.mode,
+          text,
+          imported: meta.imported,
+          ...(file ? { item: { ...file.item, versionId: meta.source!.version }, contentType: file.mediaType } : {}),
+          recovery: info,
+        },
+        target: {
+          space: (file ? (viewer?.workspace.personal ? "workspace" : "private") : meta.space) as DrivePlace["space"],
+          folder: file ? null : meta.folder,
+        },
+      });
+      display(false);
+    } catch {
+      store.reload();
+      fail("The draft or your access changed. Refresh to see available drafts.");
+    } finally {
+      wait(false);
+    }
+  }
+  async function remove(row: DraftSummary) {
+    if (deleting !== row.id) {
+      confirm(row.id);
+      return;
+    }
+    wait(true);
+    fail("");
+    try {
+      await client.files({ op: "discardDraft", id: row.id, revision: row.revision });
+      store.set(list.filter((item) => item.id !== row.id));
+      confirm("");
+      if (list.length === 1) display(false);
+    } catch {
+      fail("This draft could not be discarded. Refresh to check its latest version.");
+      store.reload();
+    } finally {
+      wait(false);
+    }
+  }
+  const count = list.length;
+  const notice = count ? (
+    <div className="files-working">
+      <SymbolIcon name="file" size={17} />
+      <button type="button" onClick={show}>
+        Continue editing · {count} private {count === 1 ? "draft" : "drafts"}
+      </button>
+      {list[0] && <span>{list[0].name || "Untitled"}</span>}
+    </div>
+  ) : null;
+  const modal = (
+    <Modal
+      open={open}
+      onClose={() => {
+        if (!busy) display(false);
+      }}
+      title="Private drafts"
+      footer={
+        <>
+          <Button
+            disabled={busy}
+            onClick={() => {
+              store.reload();
+              fail("");
+            }}
+          >
+            Refresh
+          </Button>
+          <Button disabled={busy} onClick={() => display(false)}>
+            Done
+          </Button>
+        </>
+      }
+    >
+      <div className="files-working-list">
+        <p>
+          Only you can see these drafts. They reserve space for seven days after your last edit. Anyone with access to the destination can see
+          the file once you publish it.
+        </p>
+        {store.error ? (
+          <p role="alert">Could not check drafts.</p>
+        ) : store.status === "loading" ? (
+          <p>Checking drafts…</p>
+        ) : !list.length ? (
+          <p>No unfinished edits.</p>
+        ) : (
+          list.map((row) => (
+            <section key={row.id}>
+              <strong>{row.name || defaults[row.mode][1]}</strong>
+              <small>
+                {defaults[row.mode][0]} · {displayBytes(row.bytes)} · Updated {stamp(row.updated)}
+              </small>
+              <small>Expires {stamp(row.expires)}</small>
+              {row.changed && <p>A newer version exists. Your draft will open as a separate copy.</p>}
+              <div>
+                <Button size="sm" variant="primary" disabled={busy} onClick={() => void recover(row)}>
+                  Resume editing
+                </Button>
+                <Button size="sm" variant={deleting === row.id ? "danger" : "ghost"} disabled={busy} onClick={() => void remove(row)}>
+                  {deleting === row.id ? "Discard permanently" : "Discard"}
+                </Button>
+                {deleting === row.id && (
+                  <Button size="sm" disabled={busy} onClick={() => confirm("")}>
+                    Cancel
+                  </Button>
+                )}
+              </div>
+            </section>
+          ))
+        )}
+        {error && <p role="alert">{error}</p>}
+      </div>
+    </Modal>
+  );
+  return { show, notice, modal, reload: store.reload };
+}

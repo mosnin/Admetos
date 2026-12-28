@@ -1,6 +1,7 @@
 import type { DriveItem } from "../../client/types";
 export type EditMode = "text" | "code" | "markdown" | "table";
 export type Draft = {
+  recovery?: import("@admetos/contracts").DraftSummary;
   mode: EditMode;
   name: string;
   text: string;

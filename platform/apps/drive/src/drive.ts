@@ -289,7 +289,7 @@ function peakStmt(d: Drive, orgId: string): D1PreparedStatement {
 // ---- workspaces and access ----------------------------------------------------
 
 /** A workspace's usage row, made on first touch: a personal Drive needs no setup. */
-async function ensureOrg(d: Drive, orgId: string, personal: boolean): Promise<void> {
+export async function ensureOrg(d: Drive, orgId: string, personal: boolean): Promise<void> {
   await d.db.prepare("INSERT OR IGNORE INTO org_usage (org_id, personal, quota_bytes) VALUES (?, ?, ?)").bind(orgId, personal ? 1 : 0, personal ? DRIVE_DEFAULT_QUOTA.personal : DRIVE_DEFAULT_QUOTA.team).run();
 }
 
@@ -3964,6 +3964,10 @@ async function removeSearch(d: Drive, org: string, ids: string[]) {
 /** Abort expired uploads, finish ones left completing, purge expired trash and deleted workspaces. Bounded per run. */
 export async function sweep(d: Drive): Promise<{ aborted: number; finished: number; purged: number; previews: number }> {
   const now = d.now();
+  await d.db.batch([
+    d.db.prepare("DELETE FROM files_draft WHERE id IN (SELECT id FROM files_draft WHERE expires_at<=? LIMIT 100)").bind(now),
+    d.db.prepare("DELETE FROM files_draft_stage WHERE object_key IN (SELECT object_key FROM files_draft_stage WHERE expires_at<=? LIMIT 100)").bind(now),
+  ]);
   const out = { aborted: 0, finished: 0, purged: 0, previews: 0 };
   await endTrashedEditLinks(d, null, { type: "system", id: DRIVE_APP });
   await d.db.prepare("UPDATE files_app_grant SET revoked_at=? WHERE id IN (SELECT id FROM files_app_grant WHERE revoked_at IS NULL AND expires_at<=? LIMIT 250)").bind(now,now).run();

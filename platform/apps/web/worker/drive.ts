@@ -278,6 +278,15 @@ export async function driveApi(
     return answer(result, (f) => toDriveFileItem(f, viewer));
   }
 
+  // Draft text can exceed a normal action envelope. Require a bounded,
+  // known-length JSON body on this route and keep other actions small.
+  if(seg[0]==="drafts"&&seg.length===1){
+    const len=Number(req.headers.get("content-length"));
+    if(!Number.isSafeInteger(len)||len<=0||len>16*1024*1024)return json({error:"too_large"},413);
+    const action=FilesCommand.safeParse(await req.json().catch(()=>null));
+    if(!action.success||action.data.op!=="saveDraft")return json({error:"invalid"},400);
+    return answer(await drive.command(c,action.data),v=>v);
+  }
   const b = await body(req);
   if (!b) return json({ error: "invalid" }, 400);
 
@@ -285,6 +294,7 @@ export async function driveApi(
     const parsed=FilesCommand.safeParse(b);
     if (!parsed.success) return json({error:"invalid"},400);
     const action=parsed.data;
+    if(action.op==="saveDraft")return json({error:"invalid"},400);
     const user=action.op==="access"?action.user:undefined;
     const memberRole=user ? user===c.userId ? c.role : (await people())?.roles?.get(user) :undefined;
     return answer(await drive.command(c,action,{...(memberRole?{memberRole}:{}),...(record.emailVerified===true?{verifiedEmail:record.email}:{})}),v=>v);

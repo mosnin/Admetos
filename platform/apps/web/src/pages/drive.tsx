@@ -22,6 +22,7 @@ import { Organizer, useOrganization, OrganizationDialogs } from "./files/organiz
 import { Inspector } from "./files/inspector";
 import { SymbolIcon } from "./files/symbol";
 import { useIntake } from "./files/intake";
+import { useDrafts } from "./files/working-drafts";
 import { useUploads } from "../components/file-transfers";
 import { Viewer } from "./files/viewer";
 import "./files/files.css";
@@ -257,6 +258,7 @@ function Files() {
   const [activity, setActivity] = useState(false);
   const [endLinks, setEndLinks] = useState(false);
   const [editor, setEditor] = useState<{ draft: Draft; target: { folder: string | null; space: DriveSpaceChoice } }>();
+  const drafts=useDrafts(setEditor,tick);
   const panel = useRef<HTMLDivElement>(null);
   const key = inInbox ? "files:inbox" : (overview ? "overview:" : "") + driveKey(at);
   useEffect(() => {
@@ -318,6 +320,7 @@ function Files() {
   };
   const others: MenuItem[] = [
     { label: "Preferences", onSelect: () => org.show("options") },
+    { label: "Private drafts", onSelect:drafts.show },
     { label: "Keyboard shortcuts", onSelect: () => org.show("keys") },
     ...(org.manager
       ? [
@@ -381,6 +384,7 @@ function Files() {
               </p>
             )}
             {view === "shared" && <Inbox shared open={openIncoming} />}
+            {overview&&!picker.choose&&drafts.notice}
             {inInbox ? (
               <Inbox open={openIncoming} />
             ) : !bare || org.ready ? (
@@ -467,10 +471,11 @@ function Files() {
               review={review}
               draft={editor.draft}
               target={editor.target}
-              onClose={() => setEditor(undefined)}
-              onSaved={(item) => {
+              onClose={() => {setEditor(undefined);drafts.reload();usage.reload()}}
+              onSaved={(item,cleanupFailed) => {
                 setEditor(undefined);
                 refresh();
+                if(cleanupFailed)commands.setError("File saved. A private draft may still be available in Files settings.");
                 if (!editor.draft.item) setGallery([]);
                 preview(item, false, !!id);
               }}
@@ -484,6 +489,7 @@ function Files() {
         )}
         {dialog}
         {picker.confirm}
+        {drafts.modal}
         {commands.sharing && (
           <ShareSheet
             item={commands.sharing}

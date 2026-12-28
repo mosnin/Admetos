@@ -250,3 +250,15 @@
 .files-picker-review .files-choice input[type=radio]{width:16px;height:16px;accent-color:hsl(var(--primary));flex:none}
 .files-picker-review .files-choice label:has(input:disabled){opacity:.62;cursor:not-allowed}
 .files-picker-review legend{font-size:12px;font-weight:550;padding:0 4px}
+
+.files-working,.files-working-list section div,.files-draft-state{display:flex;align-items:center;gap:10px}
+.files-working{background:var(--files-mist);border-radius:11px;padding:10px 14px;margin:8px 0 16px;line-height:1.5;font-size:13px}
+.files-working button,.files-draft-state button{color:var(--file-brand);cursor:pointer;font-weight:500}
+.files-working span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--file-muted);min-width:0}
+.files-working-list{display:grid;gap:14px}
+.files-working-list section{border-top:1px solid hsl(var(--border));padding-top:12px;display:grid;gap:3px;overflow-wrap:anywhere}
+.files-working-list section div{margin-top:9px;flex-wrap:wrap;gap:6px}
+.files-working-list :is(small,p){line-height:1.6;font-size:13px;color:hsl(var(--muted-foreground))}
+.files-working-list p[role=alert]{color:hsl(var(--destructive))}
+.files-edit-foot:has(.files-draft-state){display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.files-draft-state{color:hsl(var(--foreground));font-size:12px;font-weight:500}

@@ -63,7 +63,8 @@ async function edit(page) {
   const click = async (name) => btn(page, name).click();
   await browserPage(page, "/drive");
   await page.waitForURL(server + "/files");
-  await click("New folder");
+  await click("New");
+  await item(page,"New folder").click();
   const field = input(page, "Name");
   await field.fill("Draft " + run);
   await field.press("Enter");
@@ -77,7 +78,7 @@ async function edit(page) {
     await item(page, kind).click();
     await input(page, "File name").fill(name);
   }
-  await create("Document", title);
+  await create("Document · Markdown", title);
   const body = input(page, "Document content");
   await body.fill("Field notes\n\nA sunny morning in " + run);
   await body.evaluate((el) => el.setSelectionRange(0, 0));
@@ -116,7 +117,7 @@ async function edit(page) {
   await btn(page.getByRole("dialog", { name: "Restore version" }), "Restore").click();
   await history.getByText(/Version 3/).waitFor();
   await click("Close preview");
-  await create("Spreadsheet", csv);
+  await create("Spreadsheet · CSV", csv);
   await input(page, "A1").fill("Team, region");
   await input(page, "B1").fill("Forecast");
   await input(page, "A2").fill("Design");
@@ -306,7 +307,8 @@ async function storage(page) {
   }
   await btn(page, "My files").click();
   const name = "Discard " + run;
-  await btn(page, "New folder").click();
+  await btn(page,"New").click();
+  await item(page,"New folder").click();
   await input(page, "Name").fill(name);
   await input(page, "Name").press("Enter");
   await btn(page, name).click();
@@ -349,7 +351,11 @@ async function copyAndDownload(page) {
   await btn(dialog, "Create").click();
   await dialog.getByText(name, { exact: true }).waitFor();
   await btn(dialog, "Copy here").click();
-  await page.getByText("Copied " + title, { exact: true }).waitFor();
+  const review=page.getByRole("dialog",{name:"Copy · 1 item"});
+  await review.getByText(title,{exact:true}).waitFor();
+  await btn(review,"Copy 1").click();
+  await btn(page.getByRole("dialog",{name:"Copy results"}),"Done").click();
+  await page.getByText("1 completed", { exact: true }).waitFor();
   await browserPage(page, "/files?space=private");
   await btn(page, name).waitFor();
   await input(page, "Select " + name).check();

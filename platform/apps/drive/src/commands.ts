@@ -16,6 +16,7 @@ import {
 
 import { apps, connect, disconnect } from "./connections.js";
 import { handleInbox } from "./inbox.js";
+import { handleDrafts } from "./drafts.js";
 import { organize } from "./organize.js";
 
 export async function command(d: Drive, p: Principal, input: FilesCommand, context: FilesContext = {}): Promise<FilesReply> {
@@ -23,6 +24,11 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
   if (p.kind !== "person" || !parsed.success) throw new DriveError("invalid", "Invalid Files action");
   const request = parsed.data;
   switch (request.op) {
+    case "drafts":
+    case "readDraft":
+    case "discardDraft":
+    case "saveDraft":
+      return handleDrafts(d,p,request);
     case "agentAccess": return agentAccess(d,p,request.id,request.agent,request.version);
     case "connect": return connect(d,p,context,request);
     case "disconnect": return disconnect(d,p,request.id);
