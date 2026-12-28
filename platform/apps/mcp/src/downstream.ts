@@ -6,6 +6,7 @@
  * response from an SSE stream.
  */
 
+import { MCP_PROTOCOL_VERSIONS } from "@admetos/contracts";
 import { AdmetosError, PRIVATE_FETCH, assertResponse, parseWireJson, readUtf8 } from "@admetos/sdk/http";
 
 export const DOWNSTREAM_PROTOCOL_VERSION = "2025-06-18";
@@ -41,6 +42,8 @@ export class DownstreamError extends Error {
 }
 
 export interface DownstreamSession {
+  /** Endpoint, session id, negotiated revision and bearer header, in UTF-8. */
+  readonly retainedBytes: number;
   /**
    * `headers` go on this one request only, after the session's own, which they
    * never replace. `signal` is this request's deadline; without it the one the
@@ -50,7 +53,7 @@ export interface DownstreamSession {
   request(method: string, params: Record<string, unknown>, headers?: Record<string, string>, signal?: AbortSignal): Promise<unknown>;
 }
 
-export async function openSession(doFetch: (url: string, init: RequestInit) => Promise<Response>, url: string, token: string, signal: AbortSignal): Promise<DownstreamSession> {
+export async function openSession(doFetch: (url: string, init: RequestInit) => Promise<Response>, url: string, token: string, signal: AbortSignal, active: () => boolean = () => true): Promise<DownstreamSession> {
   let id = 0;
   const headers: Record<string, string> = {
     authorization: `Bearer ${token}`,
@@ -60,6 +63,7 @@ export async function openSession(doFetch: (url: string, init: RequestInit) => P
 
   async function post(message: Record<string, unknown>, extra?: Record<string, string>, deadline: AbortSignal = signal): Promise<Response> {
     if (deadline.aborted) throw new DownstreamError("timed out");
+    if (!active()) throw new DownstreamError("grant expired");
     let res: Response;
     try {
       res = await doFetch(url, { method: "POST", headers: { ...extra, ...headers }, body: JSON.stringify(message), ...PRIVATE_FETCH, signal: deadline });
@@ -83,7 +87,15 @@ export async function openSession(doFetch: (url: string, init: RequestInit) => P
     if (!res.ok) throw new DownstreamError(`${method} answered ${res.status}`, res.status >= 500 || res.status === 408, res.status);
     // A stateful server names the session on the initialize response; every later request carries it.
     const session = method === "initialize" ? res.headers.get("mcp-session-id") : null;
-    if (session) headers["mcp-session-id"] = session;
+    if (session !== null) {
+      // The MCP session header can be retained for reuse across requests.
+      // Bound visible ASCII and reject joined responses or empty ids.
+      if (!/^[\x21-\x7e]{1,4096}$/.test(session)) {
+        void res.body?.cancel().catch(() => {});
+        throw new DownstreamError("invalid session");
+      }
+      headers["mcp-session-id"] = session;
+    }
     let reply: Awaited<ReturnType<typeof readReply>>;
     try {
       reply = await readReply(res, msgId, deadline ?? signal);
@@ -108,12 +120,19 @@ export async function openSession(doFetch: (url: string, init: RequestInit) => P
     capabilities: {},
     clientInfo: { name: "admetos-mcp-gateway", version: "0.1.0" },
   })) as { protocolVersion?: unknown } | undefined;
-  if (typeof init?.protocolVersion === "string") headers["mcp-protocol-version"] = init.protocolVersion;
+  if (init?.protocolVersion !== undefined) {
+    if (typeof init.protocolVersion !== "string" || !MCP_PROTOCOL_VERSIONS.some(v => v === init.protocolVersion)) {
+      throw new DownstreamError("invalid protocol version");
+    }
+    headers["mcp-protocol-version"] = init.protocolVersion;
+  }
   await post({ jsonrpc: "2.0", method: "notifications/initialized" }).then(
     (r) => { void r.body?.cancel().catch(() => {}); },
     () => undefined,
   );
-  return { request };
+  if (!active()) throw new DownstreamError("grant expired");
+  const retainedBytes = new TextEncoder().encode(url + JSON.stringify(headers)).length;
+  return { request, retainedBytes };
 }
 
 async function readReply(res: Response, msgId: number, signal: AbortSignal): Promise<{ result?: unknown; error?: { code: number; message: string; data?: unknown } }> {

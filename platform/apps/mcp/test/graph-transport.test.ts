@@ -93,6 +93,40 @@ describe("Graph and application response budgets", () => {
     expect(stopped).toBe(true);
   });
 
+  it("bounds retained session credentials and rejects malformed negotiation values before reuse", async () => {
+    for (const [id, protocolVersion] of [
+      ["", "2025-06-18"], ["a, b", "2025-06-18"], ["a".repeat(4097), "2025-06-18"],
+      ["valid", "unknown"], ["valid", null],
+    ] as const) {
+      let contacts = 0;
+      const client = openSession(async () => {
+        contacts++;
+        return Response.json({ id: 1, result: { protocolVersion } }, { headers: { "mcp-session-id": id } });
+      }, "https://example.test/mcp", "fixture", signal());
+      await expect(client).rejects.toMatchObject({ maybeDelivered: false });
+      expect(contacts).toBe(1);
+    }
+  });
+
+  it("checks the remaining grant on a cold opening and every request in a warm session", async () => {
+    let active = false, count = 0;
+    const open = () => openSession(async (_url, init) => {
+      count++;
+      const msg = JSON.parse(init.body as string);
+      if (msg.method === "notifications/initialized") return new Response(null, { status: 202 });
+      return Response.json({ id: msg.id, result: { protocolVersion: "2025-06-18" } });
+    }, "https://example.test/mcp", "synthetic-fixture", signal(), () => active);
+    await expect(open()).rejects.toMatchObject({ message: "grant expired", maybeDelivered: false });
+    expect(count).toBe(0);
+    active = true;
+    const client = await open();
+    expect(client.retainedBytes).toBeGreaterThan(50);
+    expect(count).toBe(2);
+    active = false;
+    await expect(client.request("tools/call", {})).rejects.toMatchObject({ message: "grant expired", maybeDelivered: false });
+    expect(count).toBe(2);
+  });
+
   it("never interprets a malformed error flag or metadata as a confirmed success", async () => {
     for (const result of [{ isError: 0 }, { isError: "true" }, { _meta: [] }, { _meta: null }]) {
       const client = await session(() => Response.json({ id: 2, result }));
