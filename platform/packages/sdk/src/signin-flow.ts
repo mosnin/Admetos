@@ -6,7 +6,7 @@ import {
 import { admetosVerifier, appAudience, authorizeUrl, pkcePair } from "./auth.js";
 import { freezeJson } from "./definition.js";
 import { SECURITY_HEADERS } from "./headers.js";
-import { sharedIssuerKeys } from "./jwks.js";
+import { assertKeyActive, sharedIssuerKeys } from "./jwks.js";
 import { appAccessAudience } from "./principal.js";
 import { basicAuth } from "./oauth.js";
 import { storeKey, type AtomicStore, type StoreReader, type Transaction } from "./storage.js";
@@ -164,6 +164,8 @@ export function authorization(
           const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(tokens.access_token));
           if (payload.at_hash !== base64url.encode(new Uint8Array(digest, 0, 16))) return deny();
         }
+        assertKeyActive(jwks, protectedHeader.kid);
+        assertKeyActive(jwks, decodeProtectedHeader(tokens.access_token).kid);
         signal.throwIfAborted();
         return Object.freeze({
           identity: freezeJson(identity), access: freezeJson(access),

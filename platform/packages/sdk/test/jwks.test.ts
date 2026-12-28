@@ -94,3 +94,76 @@ describe("issuer keys (ADR 0028)", () => {
     expect((await b.verifyAccessToken(await world.token(world.current))).sub).toBe("usr_abc12345");
   });
 });
+
+describe("issuer key trust boundaries", () => {
+  it("rechecks retirement during key resolution, even for a stale in-flight document", async () => {
+    const iss = "https://keys.example";
+    const world = await issuer(iss);
+    const stale = await world.fetch(iss);
+    let resolve!: (response: Response) => void;
+    let request!: () => void;
+    const fetching = new Promise<void>((r) => { request = r; });
+    const fetch = vi.fn<typeof globalThis.fetch>(async (_input, init) => {
+      expect(init).toMatchObject({ credentials: "omit", cache: "no-store", redirect: "manual", referrerPolicy: "no-referrer" });
+      request();
+      return new Promise<Response>((done) => { resolve = done; });
+    });
+    const keys = issuerKeys(iss, { fetch });
+    const v = admetosVerifier({ issuer: iss, audience: EVENTS_AUDIENCE, jwks: keys });
+    const result = v.verifyAccessToken(await world.token(world.stolen));
+    await fetching;
+    v.forget(world.stolen.kid);
+    resolve(stale);
+    await expect(result).rejects.toThrow("invalid token");
+    await expect(v.verifyAccessToken(await world.token(world.stolen))).rejects.toThrow();
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("keeps old retirements, ignores duplicates and fails closed on capacity exhaustion", async () => {
+    const iss = "https://keys.example";
+    const world = await issuer(iss);
+    const keys = issuerKeys(iss, { fetch: world.fetch });
+    const v = admetosVerifier({ issuer: iss, audience: EVENTS_AUDIENCE, jwks: keys });
+    const token = await world.token(world.current);
+    keys.forget(world.stolen.kid);
+    for (let i = 1; i < 4096; i++) keys.forget("retired-" + i);
+    await expect(v.verifyAccessToken(await world.token(world.stolen))).rejects.toThrow();
+    await expect(v.verifyAccessToken(token)).resolves.toMatchObject({ sub: "usr_abc12345" });
+    keys.forget(world.stolen.kid);
+    await v.verifyAccessToken(token);
+    expect(world.fetches()).toBe(1);
+    keys.forget("one-more");
+    await expect(v.verifyAccessToken(token)).rejects.toThrow();
+    expect(world.fetches()).toBe(1);
+  });
+
+  it("requires a bounded, unambiguous public set over HTTPS", async () => {
+    const iss = "https://keys.example";
+    const world = await issuer(iss);
+    const token = await world.token(world.current);
+    for (const address of ["http://keys.example", iss + "?query", iss + "#id", "https://user@keys.example"]) {
+      expect(() => issuerKeys(address)).toThrow(TypeError);
+    }
+    for (const data of [
+      { keys: [world.current.jwk, world.current.jwk] },
+      { keys: [{ ...world.current.jwk, d: "private" }] },
+      { keys: [world.current.jwk], extension: "x".repeat(256 * 1024) },
+    ]) {
+      const jwks = issuerKeys(iss, { fetch: async () => Response.json(data) });
+      const v = admetosVerifier({ issuer: iss, audience: EVENTS_AUDIENCE, jwks });
+      await expect(v.verifyAccessToken(token)).rejects.toThrow("invalid token");
+    }
+  });
+
+  it("requires a key id on the remote path before making a request", async () => {
+    const iss = "https://keys.example";
+    const world = await issuer(iss);
+    const v = admetosVerifier({ issuer: iss, audience: EVENTS_AUDIENCE, jwks: issuerKeys(iss, { fetch: world.fetch }) });
+    const token = await new SignJWT({ client_id: "operate", scope: "openid", org })
+      .setProtectedHeader({ alg: "ES256", typ: "at+jwt" })
+      .setIssuer(iss).setSubject("usr_abc12345").setAudience(EVENTS_AUDIENCE).setJti("jti-12345678")
+      .setIssuedAt().setExpirationTime("5m").sign(world.current.privateKey);
+    await expect(v.verifyAccessToken(token)).rejects.toThrow();
+    expect(world.fetches()).toBe(0);
+  });
+});
