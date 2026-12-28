@@ -12,7 +12,8 @@ import { BASE_CSS, paragraphs } from "./portal.js";
 import type { ReviewService } from "./reviews.js";
 import type { Service, Settings } from "./service.js";
 import { csrfField, htmlPage, MEMBER_PAGE_HEADERS, seeOther } from "./shell.js";
-import type { Member, SignIn } from "./signin.js";
+import {readCookie,type Member, type SignIn } from "./signin.js";
+import type {DrivePort} from "./drive.js";
 import type { TrustPages } from "./trustpage.js";
 
 /**
@@ -43,6 +44,7 @@ import type { TrustPages } from "./trustpage.js";
  * - `/o/<kind>/<id>` (app.ts): a declared object's page for a signed-in browser.
  */
 export interface MemberPagesDeps {
+  drive:DrivePort;
   db: D1Database;
   signin: SignIn;
   grants: Grants;
@@ -564,10 +566,44 @@ export function createMemberPages(deps: MemberPagesDeps) {
       c,
       "Add evidence",
       `<h1>Add evidence</h1><p class="notice" role="status">${esc(note)}</p><section><p>File: <code>${esc(driveUrn)}</code></p>` +
-        `<form method="post" action="/app/evidence/add">${csrfField(csrf)}<input type="hidden" name="driveUrn" value="${esc(driveUrn)}">${itemFields(e)}<button type="submit">Add as evidence</button></form></section><p><a href="/app/evidence">Back to evidence</a></p>`,
+        `<form method="post" action="/app/evidence/add">${csrfField(csrf)}<input type="hidden" name="driveUrn" value="${esc(driveUrn)}">${str(f.selectedVersion)?`<input type="hidden" name="selectedVersion" value="${esc(str(f.selectedVersion))}">`:""}${itemFields(e)}<button type="submit">Add as evidence</button></form></section><p><a href="/app/evidence">Back to evidence</a></p>`,
       status,
     );
   };
+
+  // Candor uses server rendered, script-free pages. A short, session-bound
+  // round trip replaces postMessage. The URL carries only IDs, never bytes,
+  // bearer credentials, a name, or the member's CSRF token.
+  const pickerCookie="__Host-candor-files";
+  const flowCookie=(value:string)=>pickerCookie+"="+value+"; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age="+(value?900:0);
+  const flowValue=async(state:string,member:Member)=>{
+    const data=JSON.stringify(["candor-files",state,member.principal.org,member.principal.id,member.csrf]);
+    return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(data))),v=>v.toString(16).padStart(2,"0")).join("");
+  };
+  app.post("/evidence/choose",async c=>{
+    const f=await form(c);
+    if(f instanceof Response)return f;
+    const member=c.get("member"),p=member.principal;
+    if(!isAdmin(p))return refusal(c,{code:"forbidden",message:"Only a workspace manager can add evidence."},"/app/evidence");
+    const state=crypto.randomUUID();
+    const target=new URL("/files","https://app.admetos.org");
+    target.search=new URLSearchParams({app:"candor",origin:new URL(deps.publicUrl).origin,workspace:p.org,request:state,pick:"copy",handoff:"candor-evidence"}).toString();
+    return seeOther(target.href,{"set-cookie":flowCookie(await flowValue(state,member)),"referrer-policy":"no-referrer"});
+  });
+  app.get("/evidence/from-files",async c=>{
+    const member=c.get("member"),p=member.principal,state=c.req.query("state")??"";
+    if(!isAdmin(p)||!/^[0-9a-f-]{36}$/.test(state)||readCookie(c.req.raw,pickerCookie)!==await flowValue(state,member))
+      return refusal(c,{code:"forbidden",message:"Open the file chooser again from Evidence."},"/app/evidence");
+    const finish=(r:Response)=>{r.headers.set("set-cookie",flowCookie(""));return r;};
+    if(c.req.query("cancel")==="1")return finish(seeOther("/app/evidence"));
+    const id=c.req.query("id")??"",version=c.req.query("version")??"";
+    const result=/^fil_[a-zA-Z0-9]{16,40}$/.test(id)?await deps.drive.file(p.org,id):null;
+    if(!result?.ok||!result.value.inCandorSpace||result.value.scan!=="clean"||result.value.trashed||result.value.versionId!==version)
+       return finish(refusal(c,{code:"file_not_ready",message:"The selected copy is unavailable or has changed. Choose it again."},"/app/evidence"));
+    const file=result.value;
+    return finish(addAgain(c,file.urn,{title:file.name?.slice(0,200)??"",selectedVersion:file.versionId,tier:"nda"},
+     "Copied to Candor. Review the title and who can access this copy before adding it as evidence."));
+  });
 
   app.get("/evidence", async (c) => {
     const p = c.get("member").principal;
@@ -580,7 +616,7 @@ export function createMemberPages(deps: MemberPagesDeps) {
     const admin = isAdmin(p);
     const body = [
       "<h1>Evidence</h1>",
-      `<section><p class="muted">Each item is one file in Candor's space in Drive. Trust page content lists items by id; answers cite them by URN.</p>`,
+      `<section><p class="muted">Each item is one file in Candor’s space in Admetos Files. Trust page content lists items by id; answers cite them by URN.</p>`,
       evidence.length
         ? `<table><thead><tr><th>Title</th><th>Id</th><th>URN</th><th>Tier</th><th>Status</th><th>Valid until</th></tr></thead><tbody>${evidence
             .map(
@@ -592,11 +628,13 @@ export function createMemberPages(deps: MemberPagesDeps) {
       next ? `<p><a href="/app/evidence?${esc(new URLSearchParams({ ...(status ? { status } : {}), cursor: next }).toString())}">Older items</a></p>` : "",
       "</section>",
       admin
-        ? `<section><h2>Upload a file</h2><form method="post" action="/app/evidence/upload" enctype="multipart/form-data">${csrfField(csrf)}` +
+        ? `<section><h2>Choose from Admetos Files</h2><p>Add an independent copy to Candor. You’ll review the audience before adding it as evidence.</p>`+
+          `<form method="post" action="/app/evidence/choose">${csrfField(csrf)}<button type="submit">Choose from Files</button></form></section>`+
+          `<section><h2>Upload a file</h2><form method="post" action="/app/evidence/upload" enctype="multipart/form-data">${csrfField(csrf)}` +
           `<label>File (at most ${MAX_PAGE_UPLOAD_BYTES / 1024 ** 2} MiB) <input type="file" name="file" required></label>${itemFields()}<button type="submit">Upload and add</button></form>` +
-          `<p class="muted">The file goes to Candor's space in your Drive. Drive scans it before Candor serves it.</p></section>` +
-          `<section><h2>Add a file already in Candor's space in Drive</h2><form method="post" action="/app/evidence/add">${csrfField(csrf)}` +
-          `<label>Drive file URN <input type="text" name="driveUrn" placeholder="urn:admetos:drive:file:fil_..." required></label>${itemFields()}<button type="submit">Add as evidence</button></form></section>`
+          `<p class="muted">Files scans the upload before Candor can share it.</p></section>` +
+          `<section><h2>Add a file already in Candor’s app files</h2><form method="post" action="/app/evidence/add">${csrfField(csrf)}` +
+          `<label>File reference <input type="text" name="driveUrn" placeholder="urn:admetos:drive:file:fil_..." required></label>${itemFields()}<button type="submit">Add as evidence</button></form></section>`
         : `<p class="muted">An owner or admin adds and changes evidence.</p>`,
     ].join("");
     return page(c, "Evidence", body);
@@ -634,7 +672,7 @@ export function createMemberPages(deps: MemberPagesDeps) {
     if (f instanceof Response) return f;
     const body = itemBody(f, { clearable: false });
     if (typeof body === "string") return refusal(c, { code: "invalid_request", message: body }, "/app/evidence");
-    const added = await deps.evidence.add(c.get("member").principal, { driveUrn: str(f.driveUrn).trim(), ...body });
+    const added = await deps.evidence.add(c.get("member").principal, { driveUrn: str(f.driveUrn).trim(), ...(str(f.selectedVersion)?{selectedVersion:str(f.selectedVersion)}:{}), ...body });
     if (added.ok) return seeOther(`/app/evidence/${encodeURIComponent(added.value.evidence.id)}?done=evidence_added`);
     if (added.code === "file_not_ready" && str(f.driveUrn).trim()) return addAgain(c, str(f.driveUrn).trim(), f, added.message, 409);
     return refusal(c, added, "/app/evidence");

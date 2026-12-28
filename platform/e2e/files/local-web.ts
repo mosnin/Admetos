@@ -63,7 +63,7 @@ export default {
       const response = await driveApi(request, env.DRIVE, record, url, key, directory, undefined, async (target) =>
         target.app === "notes" && target.workspace === "org_studio" && target.origin === "https://notes.example.test"
           ? { ...target, name: "Notes" }
-          : null,
+          : target.app==="candor"&&target.workspace==="org_studio"&&target.origin==="https://candor.sh"&&target.mode==="copy"?{...target,name:"Candor"}:null,
       );
       return response ?? new Response(null, { status: 404 });
     }

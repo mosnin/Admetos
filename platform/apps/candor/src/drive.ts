@@ -17,6 +17,7 @@ import { CANDOR_APP } from "./ids.js";
 
 /** What Candor needs to know about a file. `space` is always checked to be Candor's own before anything is served. */
 export interface DriveFileInfo {
+  name?:string;
   id: string;
   urn: string;
   versionId: string;
@@ -63,6 +64,7 @@ function info(f: DriveFile): DriveFileInfo {
   return {
     id: f.id,
     urn: f.urn,
+    name:f.name,
     versionId: f.versionId,
     scan: f.scan,
     trashed: f.trashedAt !== null,

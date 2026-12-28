@@ -227,3 +227,52 @@ describe("who may set up", () => {
     expect(w.rows("SELECT org_id, slug FROM org_settings")).toEqual([{ org_id: ORG_A, slug: "acme" }]);
   });
 });
+
+describe("Admetos Files handoff",()=>{
+ it("takes a session-bound, single-use return, then asks the owner to review the copy before publishing",async()=>{
+  const w=await world(),b=await signedIn(w);
+  const page=await b.get("/app/evidence");
+  expect(page.text).toContain("Choose from Files");
+  expect(page.text).not.toMatch(/<script/i);
+  expect((await b.post("/app/evidence/choose",{csrf:"bad"})).status).toBe(403);
+  const start=await b.post("/app/evidence/choose");
+  expect(start.status).toBe(303);
+  const url=new URL(start.location!);
+  expect(url.origin).toBe("https://app.admetos.org");
+  expect(Object.fromEntries(url.searchParams)).toMatchObject({origin:"https://candor.sh",pick:"copy",app:"candor",workspace:ORG_A,handoff:"candor-evidence"});
+  const file=w.drive.add({org:ORG_A});
+  const target="/app/evidence/from-files?"+new URLSearchParams({state:url.searchParams.get("request")!,id:file.id,version:file.versionId});
+  expect((await b.get(target+"x")).status).toBe(409);
+  expect((await b.get(target)).status).toBe(403);
+  const next=await b.post("/app/evidence/choose");
+  const state=new URL(next.location!).searchParams.get("request")!;
+  const response="/app/evidence/from-files?"+new URLSearchParams({state,id:file.id,version:file.versionId});
+  expect((await (await signedIn(w)).get(response)).status).toBe(403);
+  const result=await b.get(response);
+  expect(result.status).toBe(200);
+  expect(result.text).toContain(w.drive.urn(file));
+  expect(result.text).toContain("Review the title");
+  expect(result.text).not.toContain("<script");
+  expect((await b.get(response)).status).toBe(403);
+  expect(w.rows("SELECT id FROM evidence")).toHaveLength(0);
+  const body={title:"Copy of security review",tier:"nda",driveUrn:w.drive.urn(file),selectedVersion:file.versionId};
+  expect((await b.post("/app/evidence/add",body)).status).toBe(303);
+  expect(w.rows("SELECT drive_version_id FROM evidence")).toMatchObject([{drive_version_id:file.versionId}]);
+ });
+ it("declines members, unavailable originals, other app spaces and changed copies",async()=>{
+  const w=await world(),b=await signedIn(w),member=await signedIn(w,MEMBER);
+  await member.get("/app/evidence");
+  expect((await member.post("/app/evidence/choose")).status).toBe(403);
+  await b.get("/app/evidence");
+  for(const file of [w.drive.add({org:ORG_B}),w.drive.add({org:ORG_A,scan:"pending"}),w.drive.add({org:ORG_A,space:"other"})]){
+   const start=await b.post("/app/evidence/choose");
+   const state=new URL(start.location!).searchParams.get("request")!;
+   expect((await b.get("/app/evidence/from-files?"+new URLSearchParams({state,id:file.id,version:file.versionId}))).status).toBe(409);
+  }
+  const file=w.drive.add({org:ORG_A});
+  const current=file.versionId;
+  w.drive.version(file.id,"changed");
+  expect((await b.post("/app/evidence/add",{driveUrn:w.drive.urn(file),selectedVersion:current,title:"Changed",tier:"nda"})).status).toBe(409);
+  expect(w.rows("SELECT id FROM evidence")).toHaveLength(0);
+ });
+});

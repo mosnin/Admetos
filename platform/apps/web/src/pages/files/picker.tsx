@@ -15,7 +15,7 @@ import { stamp } from "../../lib/format";
 import { displayBytes } from "./formats";
 import { SymbolIcon } from "./symbol";
 
-type Intent = { target: FileRecipient; request: string; rules?: PickConstraints; multiple?: true; suggest?: string[] };
+type Intent = { handoff?:true; target: FileRecipient; request: string; rules?: PickConstraints; multiple?: true; suggest?: string[] };
 type Choice = { item: DriveItem; tracking: "latest" | "keep"; action: "read" | "edit"; days: number };
 export type Choose = (file: DriveItem, ...rest: DriveItem[]) => void;
 /** Never use an unverified URL as a postMessage destination, even on cancel. */
@@ -37,6 +37,10 @@ export function pickerIntent(query: URLSearchParams, workspace: string): Intent 
   const url = new URL(origin);
   if (url.protocol !== "https:" || url.origin !== origin) return null;
   const result: Intent = { target: { app, origin, workspace, mode }, request };
+  if(query.has("handoff")){
+    if(query.get("handoff")!=="candor-evidence" || app!=="candor" || mode!=="copy" || !/^[0-9a-f-]{36}$/.test(request) || query.has("multiple"))return null;
+    result.handoff=true;
+  }
   const raw = query.get("rules");
   if (raw) {
     if (raw.length > 4096) return null;
@@ -80,7 +84,7 @@ export function useFilePicker(query: URLSearchParams, workspace: string) {
     finish(false);
     report("");
     delivered(undefined);
-    if (!intent || !window.opener || window.opener.closed) {
+    if (!intent || (!intent.handoff&&(!window.opener || window.opener.closed))) {
       setVerified({ key, answer: null });
       return;
     }
@@ -157,6 +161,11 @@ export function useFilePicker(query: URLSearchParams, workspace: string) {
     select((items) => items.map((choice, j) => (i === j ? { ...choice, ...value } : choice)));
   const back = (answer?: FilesPickerAnswer) => {
     if (!target || !intent || (answer && !matches(target, answer))) return;
+    if(intent.handoff){
+      const next=new URL("/app/evidence/from-files",target.origin);
+      next.search=new URLSearchParams({state:intent.request,...(answer?.file?{id:answer.file.id,version:answer.file.versionId}:{cancel:"1"})}).toString();
+      finish(true);window.location.replace(next.href);return;
+    }
     if (window.opener && !window.opener.closed) {
       const selected = answer?.file;
       const file = selected ? { ...selected, workspace } : null;
@@ -186,7 +195,7 @@ export function useFilePicker(query: URLSearchParams, workspace: string) {
   const send = async () => {
     const first = choices[0];
     if (!intent || !target || !first || busy) return;
-    if (!window.opener || window.opener.closed) {
+    if (!intent.handoff&&(!window.opener || window.opener.closed)) {
       report("The requesting window closed. Choose again from the connected app.");
       return;
     }

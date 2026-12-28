@@ -43,6 +43,7 @@ const routePicker = async (route) => {
         'await ({one:pickFile,many:pickFiles,folder:pickFolder})[query.get("kind")](JSON.parse(query.get("options"))));};</script>',
     });
   }
+  if(url.origin==="https://candor.sh"&&url.pathname==="/app/evidence/from-files")return route.fulfill({contentType:"text/plain",body:"Evidence form"});
   if (url.origin !== files) return route.abort();
   const headers = { ...request.headers(), "accept-encoding": "identity" };
   if (headers.origin === files) headers.origin = server;
@@ -126,6 +127,19 @@ try{
  await btn(entry,"Revoke access").click();
  await entry.waitFor({state:"detached"});
  assert.equal((await owner.post("/actions",{op:"apps"})).filter(g=>g.file.id===one.id).length,0);
+ const candor=await ctx.newPage(), state=randomUUID();
+ await candor.goto(files+"/files?"+new URLSearchParams({workspace:"org_studio",pick:"copy",app:"candor",origin:"https://candor.sh",request:state,handoff:"candor-evidence",folder:place.id}));
+ await candor.getByText("Choose a file for Candor").waitFor();
+ await input(candor,"Select "+title).check();
+ await btn(candor,"Choose file").click();
+ await btn(candor,"Send copy").click();
+ await candor.waitForURL("https://candor.sh/app/evidence/from-files?*");
+ const receipt=new URL(candor.url()).searchParams;
+ assert.equal(receipt.get("state"),state);
+ assert.notEqual(receipt.get("id"),one.id);
+ const independent=await owner.get("/files/"+receipt.get("id"));
+ assert.equal(independent.item.app,"candor");
+ assert.equal(receipt.get("version"),independent.item.versionId);
  assert.deepEqual(errors,[]);
  console.log("Multi-select, file type filters, pin/latest, direct grant, verified writable folder and revocation passed");
 }catch(e){

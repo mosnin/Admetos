@@ -125,6 +125,7 @@ const Title = z.string().trim().min(1).max(200);
 export const AddEvidence = z
   .object({
     driveUrn: z.string().max(256),
+    selectedVersion: z.string().regex(/^ver_[a-zA-Z0-9]{16,40}$/).optional(),
     title: Title,
     tier: z.enum(EVIDENCE_TIERS),
     validFrom: When.optional(),
@@ -354,6 +355,7 @@ export function createEvidence(deps: EvidenceDeps) {
       const f = await drive.file(caller.org, fileId);
       if (!f.ok) return fail(driveRefusal(f.code).code, driveRefusal(f.code).message);
       if (!servable(f.value)) return fail("file_not_ready", "the file is not in Candor's space in Drive, not scanned clean, or blocked");
+      if(input.selectedVersion && input.selectedVersion!==f.value.versionId)return fail("file_not_ready","This file changed. Choose the version to review in Files again.");
       const at = iso(now());
       const row: Row = {
         org_id: caller.org,

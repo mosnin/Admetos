@@ -54,7 +54,7 @@ const tabs = [
   ["apps", "Apps"],
   ["trash", "Trash"],
 ] as const;
-const reserved = ["scenario", "pick", "request", "origin", "app", "workspace", "rules", "multiple", "suggest"];
+const reserved = ["scenario", "pick", "request", "origin", "app", "workspace", "rules", "multiple", "suggest","handoff"];
 export interface Destination {
   inbox?: boolean;
   overview?: boolean;
