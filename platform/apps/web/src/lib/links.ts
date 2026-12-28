@@ -4,17 +4,13 @@
 // the product's manifest declares. So a notification, a product or another person can link to /l/<urn> on
 // the app's origin and land on the right screen, signed in, in the right workspace.
 
-/** Same pattern as OBJECT_URN_PATTERN in @admetos/contracts (a test keeps them equal; the app does not ship zod). */
-export const URN_PATTERN = /^urn:admetos:([a-z][a-z0-9-]*[a-z0-9]):([a-z][a-z0-9_]{0,39}):([A-Za-z0-9._~-]{1,128})$/;
+// The dependency-free placement entry shares the parser without shipping the schema runtime.
+import { parseUrn } from "@admetos/contracts/placement";
+export { OBJECT_URN_PATTERN as URN_PATTERN, parseUrn } from "@admetos/contracts/placement";
 
 export const ISSUER = "https://accounts.admetos.org";
 
 export type Destination = { kind: "app"; path: string } | { kind: "product"; href: string } | { kind: "invalid" };
-
-export function parseUrn(urn: string): { app: string; kind: string; id: string } | null {
-  const m = URN_PATTERN.exec(urn);
-  return m ? { app: m[1]!, kind: m[2]!, id: m[3]! } : null;
-}
 
 const q = encodeURIComponent;
 
@@ -24,7 +20,10 @@ export function destinationFor(urn: string, issuer: string = ISSUER): Destinatio
   const { app, kind, id } = p;
   if (kind === "call_approval" && (app === "govern" || app === "mcp")) return { kind: "app", path: `/governance?approval=${q(id)}` };
   if (kind === "mandate" && app === "govern") return { kind: "app", path: `/governance/mandates?mandate=${q(id)}` };
-  if (kind === "agent" && (app === "govern" || app === "accounts" || app === "agents")) return { kind: "app", path: `/agents/${q(id)}` };
+  if (kind === "agent" && (app === "govern" || app === "accounts" || app === "agents")) {
+    if (id === "." || id === "..") return { kind: "invalid" };
+    return { kind: "app", path: `/agents/${q(id)}` };
+  }
   if (app === "connections" && kind === "connection") return { kind: "app", path: `/connections?connection=${q(id)}` };
   if (app === "cards" && kind === "card") return { kind: "app", path: `/billing?card=${q(id)}` };
   if (app === "drive") return { kind: "app", path: `/drive?item=${q(urn)}` };
@@ -37,7 +36,7 @@ export function safeReturnPath(raw: string | null | undefined): string {
   if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/\\")) return "/";
   try {
     const u = new URL(raw, "https://app.invalid");
-    return u.origin === "https://app.invalid" ? `${u.pathname}${u.search}${u.hash}` : "/";
+    return u.origin === "https://app.invalid" && !u.pathname.startsWith("//") ? `${u.pathname}${u.search}${u.hash}` : "/";
   } catch {
     return "/";
   }

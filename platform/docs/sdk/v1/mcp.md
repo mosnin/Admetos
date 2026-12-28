@@ -95,18 +95,20 @@ The [earlier rule](evidence/negotiation-control.json) omitted required fields. E
 
 ### Message cost
 
-[Six independent transcripts](evidence/mcp-wire.json) each read the empty note 64 times. The numbers count UTF-8 request and response bytes including LF over each prefix. All six used the installed project, fixed tool arguments and no network. Transport headers, process time, model tokens and latency are outside these counts.
+[Six transcripts from this build](mcp-wire.json) each read the empty note 64 times. The numbers count UTF-8 request and response bytes including LF over each prefix. All six used the installed project, fixed tool arguments and no network. Transport headers, process time, model tokens and latency are outside these counts.
 
 | First exchange | 1 read | 8 reads | 64 reads |
 |---|---:|---:|---:|
-| Handshake and list, default server | 4,300 | 6,607 | 25,143 |
-| Handshake and list, opted-in server | 4,300 | 6,607 | 25,143 |
-| Failed discovery probe then handshake and list | 4,642 | 6,951 | 25,487 |
-| Discovery and list | 5,065 | 9,365 | 43,861 |
-| Handshake with a known tool | 858 | 3,163 | 21,699 |
-| Direct per-request call to a known tool | 614 | 4,912 | 39,406 |
+| Handshake and list, default server | 4,316 | 6,623 | 25,159 |
+| Handshake and list, opted-in server | 4,316 | 6,623 | 25,159 |
+| Failed discovery probe then handshake and list | 4,658 | 6,967 | 25,503 |
+| Discovery and list | 5,083 | 9,390 | 43,942 |
+| Handshake with a known tool | 859 | 3,164 | 21,700 |
+| Direct per-request call to a known tool | 615 | 4,920 | 39,470 |
 
-The direct path removed initial messages for one known read. Per-message metadata cost more across repeated reads. Keep discovery when the host requires a catalog comparison. To reproduce the transcript after installing an unmodified kit, run `node checks/sdk-mcp-wire.mjs field-notes --check architecture/evidence/mcp-wire.json` at its root.
+The [0.9.0 transcripts](evidence/mcp-wire.json) used a shorter package version and a less restrictive record schema. The current list carries 15 more bytes across three patterns. A handshake carries the version once. The per-request protocol carries it on each successful reply.
+
+The direct path removed initial messages for one known read. Per-message metadata cost more across repeated reads. Keep discovery when the host requires a catalog comparison. To reproduce the transcript after installing an unmodified kit, run `node checks/sdk-mcp-wire.mjs field-notes --check architecture/mcp-wire.json` at its root.
 
 ## Roll out or roll back
 

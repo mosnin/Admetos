@@ -14,6 +14,7 @@ node scripts/sdk-api.mjs
 node scripts/sdk-python-profile.mjs
 python3 -IBS scripts/sdk-python-api.py
 node scripts/sdk-wire.mjs --check
+node scripts/sdk-vocabulary.mjs --check
 mkdir "$dest/packs"
 for part in contracts sdk conformance; do
   (cd "packages/$part" && pnpm pack --pack-destination "$dest/packs")
@@ -47,7 +48,7 @@ mkdir -p "$dest/checks/tla"
 cp specs/tla/{*.cfg,*.tla,run.sh} "$dest/checks/tla/"
 cp scripts/sdk-census.mjs packages/sdk/bench/geometry.mjs scripts/geometry-crosscheck.py "$dest/checks/"
 cp scripts/sdk-counter{.mjs,-guide.mjs,-trace.mjs,-load.mjs,-evidence.py} "$dest/checks/"
-cp scripts/sdk-guide-blocks.mjs scripts/sdk-assurance-guide.mjs scripts/sdk-meter-{guide.mjs,load.mjs,evidence.py} "$dest/checks/"
+cp scripts/sdk-guide-blocks.mjs scripts/sdk-assurance-guide.mjs scripts/sdk-vocabulary.mjs scripts/sdk-meter-{guide.mjs,load.mjs,evidence.py} "$dest/checks/"
 cp scripts/sdk-attachment-{check.mjs,guide.mjs,evidence.py} "$dest/checks/"
 cp scripts/sdk-group-{read.mjs,guide.mjs,evidence.py} "$dest/checks/"
 cp scripts/sdk-transfer*.mjs scripts/sdk-transfer*.py "$dest/checks/"

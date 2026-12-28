@@ -10,6 +10,7 @@ node scripts/sdk-python-profile.mjs
 python3 -IBS scripts/sdk-python-api.py
 python3 -IBS scripts/sdk-gateway-lock.py
 node scripts/sdk-wire.mjs --check
+node scripts/sdk-vocabulary.mjs --check
 python3 scripts/geometry-vectors.py --check
 (cd python && PYTHONPATH=src python3 -BS -m unittest discover -s tests)
 python3 -IBS scripts/sdk-intervals.py

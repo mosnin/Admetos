@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
-assert(process.argv[2], "Pass the installed and built Field Notes directory");
+assert(process.argv[2] && (process.argv.length === 3 || (process.argv.length === 5 && process.argv[3] === "--check")),
+  "Supply the installed and built Field Notes directory and optionally --check FILE");
 const root = resolve(process.argv[2]);
 const require = createRequire(join(root, "package.json"));
 async function installed(name) {
@@ -115,4 +116,11 @@ for (const before of forms) {
   }
   matrix.push(row);
 }
-console.log(JSON.stringify({ experiment: 1, node: process.version, sdk: SDK_VERSION, commands, change, matrix, registration }, null, 2));
+const result = { experiment: 1, sdk: SDK_VERSION, commands, change, matrix, registration };
+if (process.argv[3] === "--check") {
+  // The runtime may differ. Every package, contract and review field must agree.
+  const { node, ...expected } = JSON.parse(readFileSync(process.argv[4], "utf8"));
+  assert.match(node, /^v\d+\.\d+\.\d+$/);
+  assert.deepEqual(result, expected);
+  console.log("Verified the reviewed contract, registration, three exit codes and %d comparisons.", matrix.length ** 2);
+} else console.log(JSON.stringify({ node: process.version, ...result }, null, 2));

@@ -1274,10 +1274,58 @@ def negotiation():
     return dict(servers=len(names), valid=2, refused=len(names)-2, failedExchangeCalls=0)
 
 
+def assurance_replay():
+    """Check the current fixture against the archival controls without editing either."""
+    def current(name):
+        return json.loads((BASE.parent / (name + ".json")).read_text())
+
+    packages = current("api")["packages"]
+    sdk = packages["@admetos/sdk"]["version"]
+    python = current("python-api")["version"]
+    check(len(packages) == 3 and all(v["version"] == sdk for v in packages.values()), "mixed surface")
+    check(sdk.replace("-rc.", "rc") == python, "wheel version")
+    # In the read-only listing, three record patterns replace '*' with '{0,38}'.
+    # Validate the full transcripts, including the unmodified request sizes.
+    frames = load("mcp-wire")
+    frames.update(experiment=2, sdk=sdk)
+    for trial in frames["trials"]:
+        modern = trial["start"] in ("direct", "discover")
+        for row in trial["results"]:
+            versions = row["received"] if modern else 1
+            row["responseBytes"] += (len(sdk.encode()) - len("0.9.0")) * versions + (15 if trial["list"] else 0)
+    check(frames == current("mcp-wire"), "updated transcript bytes")
+
+    release = current("contract-review")
+    archived = load("app-review-node22")
+    for key in ("experiment", "commands", "matrix"):
+        check(release[key] == archived[key], "release comparison " + key)
+    check(release["sdk"] == sdk, "review SDK version")
+
+    def identities(report):
+        return [entry[key]["contractDigest"] for entry in (report["registration"]["beforeWeb"], report["change"])
+                for key in ("baseline", "candidate")]
+
+    earlier = load("web-registration")
+    before, after = identities(earlier), identities(release)
+    check(len(set(before + after)) == 8, "four new contract identities")
+    remapped = json.dumps(earlier)
+    for previous, fresh in zip(before, after):
+        check(fresh.startswith("sha256:") and len(fresh) == 71 and
+              all(c in "0123456789abcdef" for c in fresh[7:]), "contract digest")
+        remapped = remapped.replace(previous, fresh)
+    check(json.loads(remapped) == {k: release[k] for k in earlier}, "registration comparison or policy changed")
+    paired = load("python")
+    check(before[2] == paired["vectors"]["contract"], "prior Python pin")
+    paired.update(package=python, runVersion=2)
+    paired["vectors"].update(contract=after[2], recordBoundaries=7 * 5 * 5)
+    check(current("python-interop") == paired, "current Python pin and mixed-runtime oracle")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
+    assurance_replay()
     compatibility("compatibility", 17, 7, 34)
     compatibility("compatibility-compact", 19, 7, 34)
     compatibility("compatibility-position", 22, 8, 34)

@@ -136,10 +136,12 @@ A host with existing infrastructure may instead supply `Gateway(token, verify, p
 
 Revision 1.8 adds the web logout endpoint to Field Notes. Its private contract digest changes even though every tool policy is identical. Compare [the prior trial](evidence/python-pre-web.json) and [the registration comparison](evidence/web-registration.json) before regenerating. Generate from your own approved snapshot. Never copy the starter's digest into a deployed client.
 
-Compare the [Python surface](python-api.json), [wire cases](interop.json) and [mixed-runtime results](evidence/python.json) when changing this profile. After building the supplied Node example with `npm test`, an optional interop check from the kit root needs local Node 22.24 or 24 as well as the installed Python environment.
+Compare the [Python surface](python-api.json), [wire cases](interop.json) and [current mixed-runtime results](python-interop.json) when changing this profile. The [0.9.0 run](evidence/python.json) retains its original package and contract digest. After building the supplied Node example with `npm test`, an optional interop check from the kit root needs local Node 22.24 or 24 as well as the installed Python environment.
 
 ```sh
 "$PY" -IB checks/sdk-python-cross.py field-notes --check
 ```
+
+Upgrade the Python reader first. The 0.10 reader recognizes the exact earlier receipt schema and its record pattern. It preserves the reviewed descriptor and original contract digest, while applying the 40-character app limit to values. An unrecognized pattern or a changed receipt shape remains unsupported. An older reader can refuse the new contract. Regenerate clients, compare the new application descriptor, review the gateway listing, then switch the approved digest together with the deployment. Do not rewrite an in-flight operation or accept either descriptor interchangeably. Reconcile held operations against their original reviewed contract.
 
 This check starts isolated local processes with synthetic data, stops two at controlled boundaries in each language order, and compares their durable records. See [verification](verification.md) for the limits and the separate test through Accounts and the gateway.

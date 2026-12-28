@@ -24,6 +24,28 @@ class Projection(unittest.TestCase):
         with self.assertRaisesRegex(AdmetosError, "conflict"):
             Application(json.dumps(data), tools=SELECTION, expected_digest=app.contract_digest)
 
+    def test_previous_review_keeps_its_descriptor_and_checks_current_values(self) -> None:
+        previous = r"^urn:admetos:([a-z][a-z0-9-]*[a-z0-9]):([a-z][a-z0-9_]{0,39}):([A-Za-z0-9._~-]{1,128})$"
+        data = release()
+        save = data["tools"][2]
+        item = save["outputSchema"]["properties"]["subject"]
+        self.assertNotEqual(item["pattern"], previous)
+        item["pattern"] = previous
+        save["inputSchema"]["properties"]["urn"] = item
+        pinned = digest(data)
+        app = Application(json.dumps(data), tools=SELECTION, expected_digest=pinned)
+        self.assertEqual(app.contract_digest, pinned)
+        self.assertEqual(app.describe("save")["outputSchema"], save["outputSchema"])
+        validator = field(item)
+        validator.validate("urn:admetos:" + "a" * 40 + ":note:abc")
+        with self.assertRaises(AdmetosError):
+            validator.validate("urn:admetos:" + "a" * 41 + ":note:abc")
+        item["maxLength"] = 255
+        with self.assertRaises(AdmetosError):
+            Application(json.dumps(data), tools=["save"])
+        with self.assertRaisesRegex(AdmetosError, "conflict"):
+            Application(json.dumps(release()), tools=SELECTION, expected_digest=pinned)
+
     def test_scope(self) -> None:
         for names in [(), ("get", "get"), ("none",), ("get",) * 26]:
             with self.assertRaises(AdmetosError):

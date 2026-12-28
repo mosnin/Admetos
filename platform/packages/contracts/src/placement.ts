@@ -29,7 +29,9 @@ export function stableHash(text: string): string {
  * Five segments, so it never collides with an audience (`urn:admetos:app:<id>`,
  * four segments).
  */
-export const OBJECT_URN_PATTERN = /^urn:admetos:([a-z][a-z0-9-]*[a-z0-9]):([a-z][a-z0-9_]{0,39}):([A-Za-z0-9._~-]{1,128})$/;
+export const OBJECT_URN_PATTERN = new RegExp(
+  `^urn:admetos:([a-z][a-z0-9-]{0,${MAX_SLUG_LENGTH - 2}}[a-z0-9]):([a-z][a-z0-9_]{0,39}):([A-Za-z0-9._~-]{1,128})$`,
+);
 
 export interface ParsedUrn {
   app: string;
@@ -38,8 +40,9 @@ export interface ParsedUrn {
 }
 
 export function parseUrn(urn: string): ParsedUrn | null {
+  if (typeof urn !== "string" || urn.length > 256) return null;
   const m = OBJECT_URN_PATTERN.exec(urn);
-  if (!m || m[1]!.length > MAX_SLUG_LENGTH) return null;
+  if (!m) return null;
   return { app: m[1]!, kind: m[2]!, id: m[3]! };
 }
 

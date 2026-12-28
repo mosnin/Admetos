@@ -13,6 +13,9 @@ PACKAGE_VERSION: str = PROFILE["packageVersion"]
 META = mapping(PROFILE["meta"])
 _TIME = PROFILE["receipt"]["properties"]["committedAt"]
 _DIALECT = "https://json-schema.org/draft/2020-12/schema"
+# The only earlier record pattern accepted by the 0.10 reader. Keep the original
+# descriptor for exact grant review. Validate values with today's bounded grammar.
+_RECORD_090 = r"^urn:admetos:([a-z][a-z0-9-]*[a-z0-9]):([a-z][a-z0-9_]{0,39}):([A-Za-z0-9._~-]{1,128})$"
 _BAD_FIELDS = frozenset({"constructor", "prototype", "__proto__"})
 
 
@@ -137,6 +140,8 @@ def field(value: object, depth: int = 0, *, platform: bool = False) -> Field:
         elif "const" in row:
             allowed = (text(row.pop("const"), 256, 0),)
         pattern = text(row.pop("pattern"), 512) if "pattern" in row else None
+        if pattern == _RECORD_090:
+            pattern = PROFILE["receipt"]["properties"]["subject"]["pattern"]
         if pattern is not None and pattern not in PROFILE["patterns"]:
             invalid()
         result = Field("string", minimum=low, maximum=high, values=allowed, pattern=pattern)

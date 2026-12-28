@@ -72,7 +72,7 @@ Run `npm run test:owners` for an on-disk example. Five notes move from one write
 
 Run `npm run test:ranges` to divide a shared home. In this fixture a person and an agent in separate workspaces use the same operation key. Check the receipts on two writers and again after [returning to one writer](contraction.md). From the kit root use `python3 -IBS checks/sdk-range-suite.py` for the small placement and migration tests. See `architecture/ranges.md` and `architecture/range-checks.md` for limits, platforms and larger replays.
 
-After building Field Notes, run `node checks/sdk-assurance-guide.mjs field-notes` from the kit root. The check compiles the [review examples](assurance.md), compares two distinct role listings and confirms the stateful profile blocks a manifest-only test.
+After building Field Notes, run `node checks/sdk-vocabulary.mjs field-notes` to replay the portable record names. Run `node checks/sdk-assurance-guide.mjs field-notes` from the kit root. The check compiles the [review examples](assurance.md), compares two distinct role listings and confirms the stateful profile blocks a manifest-only test.
 
 From the kit root run `node checks/sdk-counter-guide.mjs field-notes` to share one workspace allowance between a person and an agent. Check the retained [capacity measurements](verification.md) with `python3 -IBS checks/sdk-counter-evidence.py`.
 
@@ -208,7 +208,7 @@ done
 
 The official Python clients contact the example service over a local test pipe. They use a mock issuer, recover a lost save reply by reading its receipt, distinguish a replay from a conflict, and check agent withdrawal and event delivery. The second script uses standard MCP stdio, including a fresh process after an edit. Compare against the originals before editing the starter. A different app id changes the expected receipt. Never expose the fixture or supply production credentials.
 
-The wire comparison uses only the installed Node project. Run `node checks/sdk-mcp-wire.mjs field-notes --check architecture/evidence/mcp-wire.json` at the kit root. This compares six transcripts with 384 reads across both protocols.
+The wire comparison uses only the installed Node project. Run `node checks/sdk-mcp-wire.mjs field-notes --check architecture/mcp-wire.json` at the kit root. This compares six transcripts with 384 reads across both protocols. Run `node checks/sdk-contract-review.mjs field-notes --check architecture/contract-review.json` to verify the version, CLI outcomes, full contract digests and 2,401 compatibility comparisons.
 
 ## Read next
 

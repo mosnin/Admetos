@@ -37,6 +37,48 @@
       }
     },
     {
+      "name": "browser normalization drops an object slot",
+      "schema": "admetos.app.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "manifestVersion": 1,
+        "id": "demo",
+        "name": "Demo",
+        "description": "A demo app.",
+        "homepage": "https://demo.example",
+        "publisher": {
+          "name": "Demo Co",
+          "url": "https://demo.example"
+        },
+        "auth": {
+          "redirectUris": [
+            "https://demo.example/cb"
+          ],
+          "backchannelLogoutUri": "https://demo.example/logout",
+          "scopes": [
+            "openid",
+            "events:subscribe"
+          ]
+        },
+        "events": {
+          "subscribes": [
+            {
+              "filter": "com.admetos.operate.*",
+              "endpoint": "https://demo.example/hooks"
+            }
+          ]
+        },
+        "objects": [
+          {
+            "kind": "note",
+            "is": "document",
+            "url": "https://demo.example/items/{id}/../home"
+          }
+        ]
+      }
+    },
+    {
       "name": "unsupported manifest version",
       "schema": "admetos.app.schema.json",
       "structural": false,
@@ -2032,6 +2074,98 @@
           {
             "rel": "about",
             "urn": "urn:admetos:sales:lead:17",
+            "is": "person"
+          }
+        ]
+      }
+    },
+    {
+      "name": "link to an app of length 1",
+      "schema": "record-view.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "viewVersion": 1,
+        "version": 1,
+        "revision": 9,
+        "visibility": "workspace",
+        "object": {
+          "is": "document",
+          "title": "Intro"
+        },
+        "links": [
+          {
+            "rel": "about",
+            "urn": "urn:admetos:a:lead:17",
+            "is": "person"
+          }
+        ]
+      }
+    },
+    {
+      "name": "link to an app of length 2",
+      "schema": "record-view.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "viewVersion": 1,
+        "version": 1,
+        "revision": 9,
+        "visibility": "workspace",
+        "object": {
+          "is": "document",
+          "title": "Intro"
+        },
+        "links": [
+          {
+            "rel": "about",
+            "urn": "urn:admetos:aa:lead:17",
+            "is": "person"
+          }
+        ]
+      }
+    },
+    {
+      "name": "link to an app of length 40",
+      "schema": "record-view.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "viewVersion": 1,
+        "version": 1,
+        "revision": 9,
+        "visibility": "workspace",
+        "object": {
+          "is": "document",
+          "title": "Intro"
+        },
+        "links": [
+          {
+            "rel": "about",
+            "urn": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:lead:17",
+            "is": "person"
+          }
+        ]
+      }
+    },
+    {
+      "name": "link to an app of length 41",
+      "schema": "record-view.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "viewVersion": 1,
+        "version": 1,
+        "revision": 9,
+        "visibility": "workspace",
+        "object": {
+          "is": "document",
+          "title": "Intro"
+        },
+        "links": [
+          {
+            "rel": "about",
+            "urn": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:lead:17",
             "is": "person"
           }
         ]
@@ -7198,7 +7332,7 @@
     {
       "name": "record belonging to an overlong app name",
       "schema": "archived-record.v1.schema.json",
-      "structural": true,
+      "structural": false,
       "runtime": false,
       "value": {
         "subject": "urn:admetos:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:note:a",

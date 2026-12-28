@@ -97,25 +97,14 @@ fi
 node "$guide/../../../e2e/scripts/sdk-result-matrix.mjs" --check
 node "$guide/../../../e2e/scripts/sdk-stdio.mjs" "$work/field-notes" --check
 node "$guide/../../../e2e/scripts/sdk-stdio.mjs" "$work/field-notes" --modern --check
-node "$guide/../../../scripts/sdk-mcp-wire.mjs" "$work/field-notes" --check "$guide/evidence/mcp-wire.json"
+node "$guide/../../../scripts/sdk-mcp-wire.mjs" "$work/field-notes" --check "$guide/mcp-wire.json"
 node "$guide/../../../scripts/sdk-negotiation.mjs" "$work/field-notes" --check "$guide/evidence/negotiation.json"
 node "$guide/../../../scripts/sdk-local.mjs" "$work/field-notes"
 node "$guide/../../../e2e/scripts/sdk-bundle-audit.mjs" "$work/field-notes" --check
 # A caller view must leave invisible tools unresolved. The installed CLI and library must agree.
 node "$guide/../../../scripts/sdk-adoption.mjs" "$work/field-notes"
 # Compare the installed CLI with all retained finite reader outcomes.
-node "$guide/../../../scripts/sdk-contract-review.mjs" "$work/field-notes" > "$work/review.json"
-node --input-type=module - "$guide/evidence/app-review-node22.json" "$work/review.json" "$guide/evidence/web-registration.json" <<'JS'
-import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-const replay = file => {
-  const { node, ...result } = JSON.parse(readFileSync(file, "utf8"));
-  return result;
-};
-const { change, registration, ...run } = replay(process.argv[3]);
-assert.deepEqual({ ...run, change: registration.beforeWeb }, replay(process.argv[2]));
-assert.deepEqual({ change, registration }, JSON.parse(readFileSync(process.argv[4], "utf8")));
-JS
+node "$guide/../../../scripts/sdk-contract-review.mjs" "$work/field-notes" --check "$guide/contract-review.json"
 # Check fleet envelopes and the capacity timeline independently of timing and memory.
 node "$guide/../../../scripts/sdk-demand.mjs" "$work/field-notes" --small > "$work/demand.json"
 python3 -IBS "$guide/../../../scripts/sdk-demand.py" --check "$work/demand.json"
@@ -213,6 +202,7 @@ node "$guide/../../../scripts/sdk-local.mjs" "$work/offline-notes"
 node "$guide/../../../scripts/sdk-attachment-guide.mjs" "$work/offline-notes"
 node "$guide/../../../scripts/sdk-census.mjs" "$work/offline-notes" > "$work/placement.json"
 node "$guide/../../../scripts/sdk-assurance-guide.mjs" "$work/offline-notes"
+node "$guide/../../../scripts/sdk-vocabulary.mjs" "$work/offline-notes"
 node "$guide/../../../scripts/sdk-counter-guide.mjs" "$work/offline-notes"
 node "$guide/../../../scripts/sdk-counter.mjs" "$work/offline-notes" > "$work/counter.json"
 python3 -IBS "$guide/../../../scripts/sdk-counter-evidence.py" "$work/counter.json"

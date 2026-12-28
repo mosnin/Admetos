@@ -42,7 +42,7 @@
     "output": "com.admetos/untrusted-output"
   },
   "patterns": [
-    "^urn:admetos:([a-z][a-z0-9-]*[a-z0-9]):([a-z][a-z0-9_]{0,39}):([A-Za-z0-9._~-]{1,128})$",
+    "^urn:admetos:([a-z][a-z0-9-]{0,38}[a-z0-9]):([a-z][a-z0-9_]{0,39}):([A-Za-z0-9._~-]{1,128})$",
     "^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$",
     "^adm\\.r1\\.[0-9a-f]{32}\\.[0-9a-f]{64}$",
     "^sha256:[0-9a-f]{64}$",
@@ -71,7 +71,7 @@
       "subject": {
         "type": "string",
         "maxLength": 256,
-        "pattern": "^urn:admetos:([a-z][a-z0-9-]*[a-z0-9]):([a-z][a-z0-9_]{0,39}):([A-Za-z0-9._~-]{1,128})$"
+        "pattern": "^urn:admetos:([a-z][a-z0-9-]{0,38}[a-z0-9]):([a-z][a-z0-9_]{0,39}):([A-Za-z0-9._~-]{1,128})$"
       },
       "tool": {
         "type": "string",
