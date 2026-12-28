@@ -23,6 +23,7 @@ ADR = ROOT / "docs/adr/0079-application-sdk.md"
 GROUPS = [
     ("Guide", [
         ("overview", "Overview", "README.md"), ("first-read", "Start with one read", "first-read.md"),
+        ("assurance", "Security and migration", "assurance.md"),
         ("adoption", "Review an existing server", "adoption.md"),
         ("project", "Create a project", "project.md"),
         ("quickstart", "Build an application", "quickstart.md"),
@@ -116,7 +117,7 @@ def chapter(key, path, assets):
         soup.h1.find_next_sibling("p")["class"] = "version"
         first = soup.find("p", class_="version").find_next_sibling("p")
         first["class"] = "intro"
-        cta = soup.find("p", class_="intro").find_next_sibling("p")
+        cta = soup.find("a", href="#first-read").find_parent("p")
         cta.insert_after(html('<p class="actions screen"><a class="primary" data-squircle href="#first-read">Add one read tool</a>'
                               '<a href="#project">Create a project</a>'
                               '<a href="#lab">Explore placement →</a></p>'))
@@ -258,6 +259,7 @@ def articles(assets):
 
 def python_reference(data, version):
     """Expose the same public names and types as the checked, dependency-free inventory."""
+    version = re.sub(r"-rc\.(\d+)$", r"rc\1", version)
     if data["version"] != version:
         raise ValueError("Python and TypeScript preview versions differ")
     modules = {}
