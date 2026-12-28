@@ -90,7 +90,8 @@ def measures(src):
 
 def verify(path, version=None):
     report = json.loads(path.read_text())
-    require((report["width"],report["max"],report["sdk"])==(W,MAX,"0.9.0"),"contract")
+    sdk = "0.9.0" if version else json.loads((BASE.parent / "api.json").read_bytes())["packages"]["@admetos/sdk"]["version"]
+    require((report["width"],report["max"],report["sdk"])==(W,MAX,sdk),"contract")
     full = report["full"]
     require(type(full) is bool and report["elapsedMs"]>0 and report["processPeakKiB"]>0, "measurement")
     if version:

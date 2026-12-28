@@ -59,10 +59,10 @@ def phase(kind):
                 attempts=len(messages), replies=[204] if deliver else [], committed=int(deliver), **observed)
 
 
-def replay(report):
+def replay(report, sdk):
     current = report["experiment"] == 2
     check(current or report["experiment"] == 1, "unknown setup")
-    check(report["version"] == "0.9.0", "installed version")
+    check(report["version"] == sdk, "installed version")
     check(set(report["code"]) == (CODE | ADDED if current else CODE), "measured files")
     equal(report["legacy"], [legacy(t) for t in ("before", "lost", "after")], "immediate delivery")
     kinds = [("register", "register"), ("register", "enable"), ("enable", "enable")]
@@ -124,12 +124,12 @@ def measure(report):
     return "cost"
 
 
-def validate(data):
+def validate(data, sdk="0.9.0"):
     for key in ("wrangler", "miniflare", "workerd"):
         check(bool(data["runtime"][key]), key)
     for value in data.get("code", {}).values():
         check(len(value) == 64 and bytes.fromhex(value).hex() == value, "source digest")
-    return measure(data) if "cases" in data else replay(data)
+    return measure(data) if "cases" in data else replay(data, sdk)
 
 
 def review():
@@ -160,5 +160,5 @@ if __name__ == "__main__":
     options = parser.parse_args()
     result = review()
     for path in options.observe:
-        validate(json.loads(path.read_bytes()))
+        validate(json.loads(path.read_bytes()), json.loads((BASE.parent / "api.json").read_bytes())["packages"]["@admetos/sdk"]["version"])
     print(json.dumps(result, indent=2))

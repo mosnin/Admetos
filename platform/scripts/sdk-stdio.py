@@ -69,7 +69,7 @@ async def exercise(root, modern):
             async with connect(root / "dev.mjs", writable, mode, modern) as (client, server, protocol, instructions):
                 per_request = modern and CLIENT == "2.4.1" and mode != "legacy"
                 check(protocol == (REVISION if per_request else "2025-11-25"), "version")
-                identity = dict(name=app, version="0.9.0")
+                identity = dict(name=app, version=json.loads((root / "node_modules/@admetos/sdk/package.json").read_bytes())["version"])
                 if mode == REVISION:
                     # This mode skips discovery altogether. List tools in the first request.
                     check(server is None and instructions is None, "expected a direct request")

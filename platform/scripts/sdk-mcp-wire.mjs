@@ -14,7 +14,7 @@ const _meta = {
   "io.modelcontextprotocol/protocolVersion": modern, "io.modelcontextprotocol/clientCapabilities": {},
   "io.modelcontextprotocol/clientInfo": clientInfo,
 };
-const server = { name: app, version: "0.9.0" };
+const server = { name: app, version: JSON.parse(readFileSync(join(root, "node_modules/@admetos/sdk/package.json"), "utf8")).version };
 const samples = [1, 8, 64];
 
 function trial(start, enabled, list) {

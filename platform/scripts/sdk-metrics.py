@@ -99,7 +99,7 @@ def checked_sample(phase, sample):
         ("service.name", "field-notes"), ("service.namespace", "admetos"), ("service.instance.id", instance)
     ])}, "resource attributes")
     check(set(scope) == {"scope", "metrics"} and
-          scope["scope"] == dict(name="@admetos/sdk", version="0.9.0"), "scope")
+          scope["scope"] == dict(name="@admetos/sdk", version=json.loads((BASE.parent / "api.json").read_bytes())["packages"]["@admetos/sdk"]["version"]), "scope")
     rows = expected(phase)
     names, start, end = set(), set(), set()
     points = []

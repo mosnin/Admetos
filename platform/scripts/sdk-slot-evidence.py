@@ -244,11 +244,11 @@ def compare_handlers(hashes):
     return n
 
 
-def delivery(report):
+def delivery(report, sdk="0.9.0"):
     home = runpy.run_path(str(HERE / "geometry-vectors.py"))["home"]
     a,b,subject = "org_workspaceA","org_workspaceB","urn:admetos:notes:note:demo"
     old = "baseline" in report
-    check(report["version"]=="0.9.0" and report["experiment"]==1, "installed preview")
+    check(report["version"]==sdk and report["experiment"]==1, "installed preview")
     routes = [[org,home(org,subject)] for org in [a]*(2 if old else 6)+[b]]
     facts = dict(routes=routes,committed=[2,1])
     if old:
@@ -331,7 +331,7 @@ if __name__=="__main__":
         if "layouts" in data:
             measure(data)
         elif "routes" in data:
-            delivery(data)
+            delivery(data, json.loads((BASE.parent / "api.json").read_bytes())["packages"]["@admetos/sdk"]["version"])
         else:
             replay(data)
     print(json.dumps(result,indent=2))
