@@ -8,6 +8,13 @@ import { ISSUER, consent, follow, manifest, operatorBrowser, org, person, regist
 import { httpAccounts } from "@admetos/mcp/src/accounts.js";
 import { createGateway, gatewayTokenVerifier } from "@admetos/mcp/src/gateway.js";
 import { memoryPolicy } from "@admetos/mcp/src/policy.js";
+import { activeInstallation } from "@admetos/accounts/src/installations.js";
+import { currentMembershipVersion } from "@admetos/accounts/src/security.js";
+import { memoryStore } from "@admetos/sdk/storage";
+import { CLIENT_PROFILE_RULES } from "@admetos/conformance";
+import { exerciseNotes } from "../../packages/conformance/templates/notes/src/checks.js";
+import { notes } from "../../packages/conformance/templates/notes/src/contract.js";
+import { createService, registry } from "../../packages/conformance/templates/notes/src/server.js";
 
 /**
  * "Any AI connects once" (ADR 0058): every major client, as a profile, adds
@@ -47,14 +54,18 @@ async function world(modern = false) {
   const operator = await operatorBrowser(env);
   const client = await registerThroughPage(env, { ...(manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }) as object), name: "Admetos MCP" }, { browser: operator });
   const acme = await org(env, "acme");
+  const applications = new Map<string, (request: Request) => Promise<Response>>();
   const gateway = createGateway({
     ...(modern ? { mcp: mcp20260728 } : {}),
     origin: MCP_ORIGIN,
     issuer: ISSUER,
     verify: gatewayTokenVerifier({ issuer: ISSUER, jwks }),
     accounts: httpAccounts({ issuer: ISSUER, clientId: client.clientId, clientSecret: client.clientSecret!, fetch: accountsFetch }),
-    fetch: (async (input: RequestInfo | URL) => {
-      throw new TypeError(`no app at ${String(input)}`);
+    fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const dispatch = applications.get(request.url);
+      if (!dispatch) throw new TypeError("Unexpected product URL");
+      return dispatch(request);
     }) as typeof fetch,
     resolve: async () => ["93.184.216.34"],
     policy: memoryPolicy(),
@@ -91,7 +102,7 @@ async function world(modern = false) {
     };
   }
 
-  return { env, acme, network, cimdReads };
+  return { env, acme, network, cimdReads, applications, jwks };
 }
 
 /**
@@ -192,6 +203,62 @@ beforeAll(async () => {
 
 describe("any AI connects once: the client matrix against the gateway", () => {
   const ids = Object.keys(CLIENT_PROFILES) as ClientProfileId[];
+
+  it("proves one installed Field Notes read through each profile during a stateful app review", { timeout: 180_000 }, async () => {
+    const local = await world(true);
+    const { env, acme, applications, jwks } = local;
+    try {
+      const { owner, id: orgId } = acme;
+      const appId = notes.manifest.id;
+      await registerThroughPage(env, notes.manifest, { browser: await operatorBrowser(env) });
+      const page = await owner.browser.fetch("/install?app=" + appId);
+      const reviewedGrant = /name="reviewedGrant" value="([^"]+)"/.exec(await page.text())?.[1];
+      expect(reviewedGrant).toBeTruthy();
+      expect((await owner.browser.post("/install", { app: appId, organizationId: orgId, reviewedGrant: reviewedGrant! })).status).toBe(303);
+      const grant = await activeInstallation((await env.auth.$context).adapter, orgId, appId);
+      const membershipVersion = await currentMembershipVersion(env.auth.security.db, orgId, owner.id);
+      const store = memoryStore();
+      store.transaction(tx => {
+        registry.install(tx, { orgId, accountsId: grant!.id, accountsGeneration: grant!.generation, scopes: grant!.scopes, expectedRevision: 0 });
+        expect(registry.enroll(tx, { orgId, userId: owner.id, role: "owner", membershipVersion })).toBe(true);
+      });
+      const urn = "urn:admetos:fieldnotes:note:sample";
+      const app = createService({
+        issuer: ISSUER, jwks, store, lookup: () => null, mcp: mcp20260728,
+        permit: (_tx, { principal, action }) =>
+          principal.kind === "person" && principal.id === owner.id && principal.org.id === orgId &&
+          (!action || (action.effect === "read" && action.tool === "get" && action.target === urn)),
+      });
+      const reads: string[] = [];
+      let current = "";
+      applications.set(notes.manifest.mcp.url, async request => {
+        const rpc = await request.clone().json() as { method: string; params?: { name?: string } };
+        const reply = await app.fetch(request);
+        if (rpc.method === "tools/call" && rpc.params?.name === "get") {
+          const body = await reply.clone().json() as { result?: { structuredContent?: unknown; isError?: boolean } };
+          if (reply.ok && !body.result?.isError && notes.tools.get.output.safeParse(body.result?.structuredContent).success) reads.push(current);
+        }
+        return reply;
+      });
+      const pasted = async () => `Bearer ${await mintKey(owner.browser, "acme")}`;
+      const { ep } = endpoint(local, owner.browser, MCP_ORIGIN + "/acme/all", pasted);
+      const { review, delivery } = await exerciseNotes({
+        ...ep, call: { name: appId + "_get", arguments: { urn } },
+        async token(profile) {
+          current = profile.id;
+          return ep.token(profile);
+        },
+      });
+      expect(delivery.filter(r => !r.ok).map(r => r.id)).toEqual([]);
+      expect(review).toMatchObject({
+        appId, readyForReview: true, problems: [], missingSubscriptions: [], unproven: [], failed: [],
+      });
+      expect(review.passed).toEqual(expect.arrayContaining([...CLIENT_PROFILE_RULES]));
+      expect(reads.sort()).toEqual([...ids].sort());
+    } finally {
+      env.sqlite.close();
+    }
+  });
 
   it("uses per-request metadata end to end after the same browser consent flow", { timeout: 60_000 }, async () => {
     const dual = await world(true);
