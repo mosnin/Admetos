@@ -18,7 +18,7 @@ def claims() -> dict[str, Any]:
         "iss": ISSUER,
         "aud": PROFILE["audience"],
         "app": "govern",
-        "scope": "org:read",
+        "scope": "context:read context:write",
         "sub": "agent:" + AGENT.agent_id,
         "client_id": "test",
         "jti": "fixture1",

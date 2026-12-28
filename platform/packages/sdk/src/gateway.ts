@@ -3,7 +3,7 @@ import {
   ApprovalHandle, CatalogSelection, CatalogObservation, CLIENT_TOOL_NAME, ETAG_META, MCP_CATALOG_META, MCP_TOOL_ERROR_META, IDEMPOTENCY_META, INDETERMINATE_META,
   IndeterminateCall, JOURNAL_META, JournalId, MANDATE_META, MCP_ORIGIN, MCP_PROTOCOL_VERSIONS,
   MandateId, OperationKey, RecordHold, PENDING_APPROVAL_META, PendingApproval, PolicyReason, Sha256Ref, Slug,
-  TaintLabel, TraceId, UNTRUSTED_INPUT_META, UNTRUSTED_OUTPUT_META,
+  TaintLabel, TraceId, UNTRUSTED_INPUT_META, UNTRUSTED_OUTPUT_META, type Scope,
   argumentsHash, canonicalJson, federatedToolName, mcpAddress, strongEtag, toolErrorDetails,
 } from "@admetos/contracts";
 import { validateShape, type Application, type InputOf, type OutputOf, type ToolDefinition, type ToolDefinitions } from "./definition.js";
@@ -17,6 +17,12 @@ import type { mcp20260728 } from "./mcp.js";
 export { AdmetosError, type ErrorCode, type CallOptions, type ClientOptions, type RequestMetric } from "./transport.js";
 
 export interface GatewayOptions extends ClientOptions {
+  /**
+   * Typed tool calls supply the local declaration's required scopes. The
+   * token provider may refuse or narrow each request. Discovery, approvals
+   * and untyped calls have no trusted tool declaration.
+   */
+  token: string | ((signal: AbortSignal, required?: readonly Scope[]) => string | Promise<string>);
   slug: string;
   /** Defaults to the public gateway. Can include a reverse proxy prefix. */
   baseUrl?: string;
@@ -194,10 +200,13 @@ export async function connectGateway(options: GatewayOptions, init: CallOptions 
   let version: string | undefined;
   let sequence = 0;
 
-  async function rpc(method: "initialize" | "tools/list" | "tools/call", params: Message, call: CallOptions): Promise<Reply> {
+  async function rpc(method: "initialize" | "tools/list" | "tools/call", params: Message, call: CallOptions, required?: readonly Scope[]): Promise<Reply> {
     const id = ++sequence;
     const modern = profile?.outbound(method === "initialize" ? "server/discover" : method, info, params);
-    const response = await requestJson(opts, {
+    const provide = opts.token;
+    const credentials = required && typeof provide === "function"
+      ? { ...opts, token: (signal: AbortSignal) => provide(signal, required) } : opts;
+    const response = await requestJson(credentials, {
       ...common(call), operation: method === "tools/list" ? "list" : method === "tools/call" ? "call" : "initialize",
       url, headers: {
         accept: "application/json, text/event-stream",
@@ -285,7 +294,7 @@ export async function connectGateway(options: GatewayOptions, init: CallOptions 
     };
     let received = false;
     try {
-      const reply = await rpc("tools/call", { name, arguments: args, ...(Object.keys(meta).length ? { _meta: meta } : {}) }, call);
+      const reply = await rpc("tools/call", { name, arguments: args, ...(Object.keys(meta).length ? { _meta: meta } : {}) }, call, spec?.scopes);
       received = true;
       if (reply.error) return rpcError(reply.error, !!profile);
       const parsed = await outcome(reply.result, name, args, spec);

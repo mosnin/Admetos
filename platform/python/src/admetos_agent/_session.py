@@ -88,7 +88,7 @@ class Session:
             self._id += 1
             envelope.update(id=self._id, params=params)
         body = canonical(envelope).encode("utf-8")
-        token = await self.gateway._credential(self.agent)
+        token = await self.gateway._credential(self.agent, tool.scopes if tool else ())
         request = Request(self.url, token, body, None if method == "initialize" else VERSION)
         self._live()
         # From this point a failed return can hide a commit.

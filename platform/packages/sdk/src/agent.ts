@@ -144,7 +144,7 @@ async function startHost<T extends ToolDefinitions, K extends AgentTool<T>>(
   };
   const client = await connectGateway({
     slug, mode: "all", mcp: options.mcp, baseUrl: options.baseUrl, timeoutMs: options.timeoutMs, fetch: options.fetch, onRequest: options.onRequest,
-    async token(requestSignal) {
+    async token(requestSignal, required) {
       const raw = await token(requestSignal);
       let scope: string;
       try {
@@ -159,7 +159,8 @@ async function startHost<T extends ToolDefinitions, K extends AgentTool<T>>(
       } catch {
         throw new AdmetosError("unauthenticated");
       }
-      if (needsGraph && !hasScope(scope, "events:read")) throw new AdmetosError("forbidden");
+      if ((needsGraph && !hasScope(scope, "events:read")) ||
+          required?.some((s) => !hasScope(scope, s))) throw new AdmetosError("forbidden");
       ensureLive();
       return raw;
     },
