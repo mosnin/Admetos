@@ -746,6 +746,8 @@ This amendment adds a local `demo:inbox` to new Field Notes projects. Existing i
 | `e937663`, `05b10f3`, `89495fb`, `5cb67e3` | Update build tooling, compare constrained type parameters and bind key retirement to trusted issuer configuration. |
 | `48bb577`, `cb2b276` | Apply the record name limit to schemas and agents. Verify canonical UTF-8 delivery bytes, clocks and signature fields. |
 | `ffd1be1`, `f7171bb` | Pin the optional guide toolchain. Capture each delivery effect before a session check can record activity. |
+| `5570141`, `5f887d5` | Update the review evidence and retain the helper declaration digest. |
+| `5777ab1` | Bind qualified invocations to the product request. Guard labels and keys through mixed gateway releases. |
 
 ## Graduation criteria
 
