@@ -27,6 +27,7 @@ export type Action =
   | "cut"
   | "clipboard"
   | "ask"
+  | "plan"
   | "shortcut"
   | "copy"
   | "rename"
@@ -322,6 +323,7 @@ export function Browser(props: Props) {
     list.push({ label: "View details", onSelect: () => org.inspect(d) });
     if (folder) list.push(action("Search in folder", "within"));
     if(!folder && !props.choose && d.versionId && d.app==="drive")list.push(action("Ask about this file","ask"));
+    if(!folder && !props.choose && !props.chooseFolder && d.versionId && d.app==="drive")list.push(action("Plan file actions…","plan"));
     if (!folder) list.push({ label: "File details and versions", onSelect: () => open(d, true) });
     if (view !== "home" && !d.restrictedParent && (d.folder || d.space)) list.push(action("Show file location", "location"));
     const blocked=restricted[d.id]?.denied??[];
@@ -673,6 +675,7 @@ export function Browser(props: Props) {
                 <Options
                   label="Organize"
                   items={[
+                    ...(!props.choose&&!props.chooseFolder&&chosen.length<=20 && chosen.every(d=>d.versionId&&d.app==="drive")?[{label:"Plan file actions…",onSelect:()=>batch("plan")}]:[]),
                     ...(!props.choose && chosen.length<=10 && chosen.every(d=>d.versionId&&d.app==="drive")?[{label:"Ask about selection",onSelect:()=>batch("ask")}]:[]),
                     { label: "Add to collection", onSelect: () => org.select({ action: "collect", items: chosen }) },
                     { label: "Add shortcut…", onSelect: () => batch("shortcut") },

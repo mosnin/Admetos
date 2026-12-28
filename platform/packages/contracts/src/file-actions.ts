@@ -3,6 +3,7 @@ import {DeliveryActions,type DeliveryReplies} from "./files-delivery.js";
 import {FileWorkActions,type FileWorkReplies} from "./files-work.js";
 import {DigestActions,type DigestReplies} from "./files-digest.js";
 import {RecordActions,type RecordReplies} from "./files-records.js";
+import {AssistActions,type AssistReplies} from "./files-assist.js";
 import {LiveActions,type LiveReplies} from "./files-live.js";
 import {HandoffActions,type HandoffReplies} from "./files-handoff.js";
 import {AdminActions,type AdminReplies} from "./files-admin.js";
@@ -66,6 +67,7 @@ export const FilesCommand = z.discriminatedUnion("op", [
   z.strictObject({op:z.literal("taskFiles"),ids:z.array(z.string().regex(/^fil_[A-Za-z0-9]{16,40}$/)).min(1).max(60)}),
   ...DigestActions,
   ...RecordActions,
+  ...AssistActions,
   ...LiveActions,
   ...HandoffActions,
   ...AdminActions,
@@ -145,7 +147,7 @@ export interface FileCollision {
   matches: number;
 }
 export type HeldSubmission = { id: string; name: string; bytes: number; state: "blocked" | "waiting"; attempts: number; at: string };
-export interface FilesReplies extends RecordReplies, DigestReplies, FileWorkReplies, DeliveryReplies, LiveReplies, HandoffReplies, AdminReplies, SourceReplies, ArchiveReplies, RecoveryReplies, ChangeReplies, ApprovalReplies, InboxReplies, DraftReplies, ReaderReplies {
+export interface FilesReplies extends AssistReplies, RecordReplies, DigestReplies, FileWorkReplies, DeliveryReplies, LiveReplies, HandoffReplies, AdminReplies, SourceReplies, ArchiveReplies, RecoveryReplies, ChangeReplies, ApprovalReplies, InboxReplies, DraftReplies, ReaderReplies {
   agentAccess: { role:DriveRole|"none"; versionId:string; canShare:boolean; canPin:boolean; canCopy:boolean };
   profile: FilesProfile;
   dismiss: null;

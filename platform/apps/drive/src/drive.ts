@@ -72,6 +72,7 @@ import { contentResponse, parseRange } from "./content.js";
 import { zipStream } from "./zip.js";
 import { checkRelocation,enforce, enforceTree, permissions, restricted } from "./delivery.js";
 import { appMayFinish } from "./connections.js";
+import { reviewedWhen, type MoveSeal } from "./move-review.js";
 import { canonicalJson, constantTimeEqual, hmacSha256Hex, newId, randomText, sha256Hex } from "./util.js";
 
 /**
@@ -3243,6 +3244,7 @@ interface PriorState {
   trashedVia: string | null;
 }
 interface PlanItem {
+  review?: MoveSeal;
   file: string;
   /** The folder a move or a restore puts it in; null is the root. Unused by trash. */
   to: string | null;
@@ -3316,7 +3318,7 @@ async function storePlan(d: Drive, p: Principal, op: PlanOp, items: PlanItem[], 
  * `applyBulkPlan` takes. Each file is checked exactly as its single tool (`moveFile`, `trash`, `restore`)
  * checks it, no more and no less.
  */
-export async function planBulk(d: Drive, p: Principal, input: { op: BulkOp; files: string[]; folderId?: string | null }): Promise<BulkPlan> {
+export async function planBulk(d: Drive, p: Principal, input: { op: BulkOp; files: string[]; folderId?: string | null },review?:{seal:MoveSeal;version:string;name:string}): Promise<BulkPlan> {
   if (!canWrite(p)) throw new DriveError("forbidden", "This token cannot write to Files");
   const ids = [...new Set(input.files)];
   if (ids.length === 0) throw new DriveError("invalid", "Name at least one file");
@@ -3370,7 +3372,11 @@ export async function planBulk(d: Drive, p: Principal, input: { op: BulkOp; file
       // As restore: a file whose folder stays in the trash comes back to the root.
       if (file.folder_id && (await folderRow(d, file.folder_id))?.trashed_at !== null) to = null;
     }
-    items.push({ file: file.id, to, state: stateOf(file) });
+    if(review){
+      if(input.op!=="move"||review.version!==file.version_id||review.name!==file.name||review.seal.from!==file.folder_id||review.seal.to!==to)throw new DriveError("conflict","Review the file again");
+      await checkRelocation(d,file.org_id,file.id,to);
+    }
+    items.push({ file: file.id, to, state: stateOf(file), ...(review?{review:review.seal}:{}) });
     out.items.push({ file: file.id, name: file.name, from: file.folder_id, to: input.op === "trash" ? file.folder_id : to });
   }
   const stored = await storePlan(d, p, input.op, items, DRIVE_BULK_PLAN_SECONDS * 1000, null);
@@ -3470,10 +3476,15 @@ export async function applyBulkPlan(d: Drive, p: Principal, input: { plan: strin
       when: "EXISTS (SELECT 1 FROM file WHERE id = ? AND revision = ?) AND (? IS NULL OR EXISTS (SELECT 1 FROM folder WHERE id = ? AND trashed_at IS NULL))",
       args: [file.id, st.revision, into, into],
     };
+    if(item.review){
+      const check=reviewedWhen(item.review,at);
+      guard.when+=" AND "+check.when;
+      guard.args.push(...check.args);
+    }
     // The whole state this changes, read at the revision the guard holds it to: an undo writes all of it back.
     const was: PriorState = { folderId: file.folder_id, trashedAt: file.trashed_at, trashedVia: file.trashed_via };
     const next: PriorState = prior ?? (row.op === "move" ? { ...was, folderId: item.to } : row.op === "trash" ? { ...was, trashedAt: at, trashedVia: null } : { folderId: item.to, trashedAt: null, trashedVia: null });
-    const back: PlanItem = { file: file.id, to: was.folderId, state: { folderId: next.folderId, revision: st.revision + 1, trashed: next.trashedAt !== null }, prior: was };
+    const back: PlanItem = { ...(item.review?{review:item.review}:{}),file: file.id, to: was.folderId, state: { folderId: next.folderId, revision: st.revision + 1, trashed: next.trashedAt !== null }, prior: was };
     const subject = driveUrn("file", file.id);
     const base = { org: file.org_id, fileId: file.id, space: file.space_kind, by: evActor(actor) };
     const change = prior
@@ -3490,7 +3501,7 @@ export async function applyBulkPlan(d: Drive, p: Principal, input: { plan: strin
         ]
       : row.op === "move"
         ? [
-            auditStmt(d, file.org_id, actor, "file.moved", file.id, { folder: item.to, plan: row.id }, guard),
+            auditStmt(d, file.org_id, actor, "file.moved", file.id, { folder: item.to, plan: row.id, ...(item.review?{reviewed:1}:{}) }, guard),
             eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileMoved, subject, { ...base, folderId: item.to }, guard),
             d.db.prepare(`UPDATE file SET folder_id = ?, updated_at = ?, revision = revision + 1 WHERE id = ? AND ${guard.when}`).bind(item.to, at, file.id, ...guard.args),
           ]

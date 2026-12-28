@@ -7,6 +7,7 @@ import { useClient, useResource } from "../../lib/data";
 import { useShell } from "../../shell";
 import { Button, Modal } from "../../components/ui";
 import type { Destination } from "../drive";
+import { ClassificationReview } from "./assist";
 import type { Commands } from "./commands";
 import { failed, focusRow, spaceOptions } from "./actions";
 import { SymbolIcon } from "./symbol";
@@ -17,7 +18,7 @@ const defaultProfile: FilesProfile = {
   collections: [],
   labels: [],
 };
-type Panel = "dataRules" | "exits" | "accessReview" | "policy" | "options" | "keys" | "addGroup" | "manageLabels";
+type Panel = "classification" | "dataRules" | "exits" | "accessReview" | "policy" | "options" | "keys" | "addGroup" | "manageLabels";
 type Selection = { action: "collect" | "label"; items: DriveItem[] };
 export function useOrganization(go: (to: Destination) => void, commands: Commands, tick: number) {
   const client = useClient(),
@@ -311,6 +312,7 @@ export function OrganizationDialogs({ current }: { current?: string }) {
         </Modal>
       )}
       {(group || panel === "addGroup") && <CollectionForm close={close} current={current} />}
+      {panel === "classification" && manager && <ClassificationReview close={close} />}
       {panel === "manageLabels" && manager && <LabelForm close={close} />}
       {selection && <OrganizeSelection selection={selection} close={close} />}
     </>
@@ -373,7 +375,7 @@ function CollectionForm({ close, current }: { close: () => void; current?: strin
   );
 }
 function LabelForm({ close }: { close: () => void }) {
-  const { profile, reload } = useOrganizer();
+  const { profile, reload, show } = useOrganizer();
   const [name, set] = useState(""),
     [values, choices] = useState("");
   const [remove, confirm] = useState("");
@@ -404,6 +406,7 @@ function LabelForm({ close }: { close: () => void }) {
         }}
       >
         <p>Everyone in this workspace can see the labels. Editors can apply one value per label to items they can edit.</p>
+        <button type="button" className="files-link" onClick={()=>show("classification")}>Review label requests</button>
         {profile.labels.map((label) => (
           <div className="files-label-line" key={label.id}>
             <div>

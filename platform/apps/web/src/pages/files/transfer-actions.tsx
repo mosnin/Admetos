@@ -11,7 +11,8 @@ import { useOrganizer } from "./organization";
 type Role = "viewer" | "commenter" | "editor";
 export type ClipboardItems = { items: DriveItem[]; cut: boolean };
 export type Delivery =
-  { kind: "share"; items: DriveItem[] } | { kind: "copy" | "move" | "shortcut"; items: DriveItem[]; to: DrivePlace; name: string };
+  | { kind: "share"; items: DriveItem[]; member?: string; role?: Role }
+  | { kind: "copy" | "move" | "shortcut"; items: DriveItem[]; to: DrivePlace; name: string };
 type Review = { item: DriveItem; reason?: string; note?: string; plan?: DriveCopyPlan };
 type Outcome = { ok: boolean; text: string };
 const roles = { none: "No access", viewer: "Can view", commenter: "Can comment", editor: "Can edit" };
@@ -86,9 +87,9 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
   const directory = useResource(!sharing || personal ? "members:none" : "members", (c) =>
     !sharing || personal ? Promise.resolve({ members: [], teams: [] }) : c.members(),
   );
-  const people = directory.data?.members.filter((m) => m.id.startsWith("usr_") && m.id !== viewer?.person.id) ?? [];
-  const [member, person] = useState("");
-  const [role, level] = useState<Role>("viewer");
+  const people = directory.data?.members.filter((m) => m.id.startsWith("usr_") && !m.invited && m.id !== viewer?.person.id) ?? [];
+  const [member, person] = useState(sharing ? (request.member ?? "") : "");
+  const [role, level] = useState<Role>(sharing ? (request.role ?? "viewer") : "viewer");
   const [rows, setRows] = useState<Review[]>();
   const [outcomes, setOutcomes] = useState<Outcome[]>([]);
   const [busy, setBusy] = useState(false);
@@ -243,7 +244,12 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
             {done ? "Done" : "Cancel"}
           </Button>
           {!done && (
-            <Button variant="primary" loading={busy} disabled={!selected.length} onClick={() => void submit()}>
+            <Button
+              variant="primary"
+              loading={busy}
+              disabled={!selected.length || (sharing && (directory.error != null || !people.some((m) => m.id === member)))}
+              onClick={() => void submit()}
+            >
               {verb} {selected.length || ""}
             </Button>
           )}
