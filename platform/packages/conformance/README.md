@@ -173,6 +173,8 @@ Every token a check expects accepted carries the scopes Accounts would grant you
 
 ### Snapshots and bookkeeping
 
+Return a stable, complete JSON view from an isolated store after the delivery finishes its work. The suite captures a canonical representation at each observation, including before any later delivery can mutate shared objects. For wrong-workspace events and another app's removal, it checks each delivery before reading access again. An access check may record the use of a key. Test that behavior separately. Keep authorization records in the snapshot.
+
 `snapshot` is everything the app holds. The redelivery and cross-org checks compare it before and after a delivery, so a ledger of the (org, event id) pairs the app received would count as a change, though recording an ignored event is right. Put that ledger under its own top-level key and name it in `bookkeeping`; those checks then compare the snapshot without it. Only delivery bookkeeping may be listed: memberships, profiles, sessions, tokens and work records are the state those checks exist to watch. The erasure check still searches the whole snapshot, bookkeeping included, for the erased person's name, each part of it and their email.
 
 `members.seed` gets the person's `name` and also `givenName` and `familyName`; store them as your sign-in does. The seeded names are distinctive, so a search for one part never finds another person or a word of your own.
