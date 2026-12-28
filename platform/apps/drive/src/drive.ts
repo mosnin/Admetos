@@ -1319,11 +1319,11 @@ async function releaseObjects(d: Drive, keys: string[]): Promise<void> {
  */
 // Check the pin and current version *inside* every statement of the D1
 // transaction, including accounting. A simultaneous pin wins if committed first.
-const releasable = `EXISTS (SELECT 1 FROM file_version r JOIN file f ON f.id=r.file_id
-  WHERE r.id=?1 AND r.retained_at IS NULL AND f.version_id<>r.id AND f.trashed_at IS NULL)`;
+const releasable = (d:Drive) => `EXISTS (SELECT 1 FROM file_version r JOIN file f ON f.id=r.file_id
+  WHERE r.id=?1 AND r.retained_at IS NULL AND COALESCE(r.undo_until,0)<=${Math.trunc(d.now())} AND f.version_id<>r.id AND f.trashed_at IS NULL)`;
 function forgetStmts(d: Drive, orgId: string, mine: { col: "id" | "file_id"; value: string }): D1PreparedStatement[] {
   const c = mine.col;
-  const guard = c === "id" ? " AND " + releasable : "";
+  const guard = c === "id" ? " AND " + releasable(d) : "";
   return [
     d.db.prepare(`SELECT DISTINCT object_key FROM file_version WHERE ${c} = ?1${guard}`).bind(mine.value),
     // Capture opening usage on a day whose first operation is a purge.
@@ -1350,8 +1350,8 @@ const forgottenKeys = (out: D1Result[]): string[] => (out[0]?.results as { objec
  * survive outside that window and still count towards physical storage. */
 async function pruneVersions(d: Drive, fileId: string, byLink = false): Promise<void> {
   const { results } = await d.db
-    .prepare(`SELECT id,org_id FROM (SELECT id,org_id,retained_at FROM file_version WHERE file_id = ? AND created_by_type ${byLink ? "=" : "<>"} 'link' ORDER BY version DESC LIMIT -1 OFFSET ?) WHERE retained_at IS NULL`)
-    .bind(fileId, DRIVE_MAX_VERSIONS)
+    .prepare(`SELECT id,org_id FROM (SELECT id,org_id,retained_at,undo_until FROM file_version WHERE file_id = ? AND created_by_type ${byLink ? "=" : "<>"} 'link' ORDER BY version DESC LIMIT -1 OFFSET ?) WHERE retained_at IS NULL AND COALESCE(undo_until,0)<=?`)
+    .bind(fileId, DRIVE_MAX_VERSIONS,d.now())
     .all<{ id: string; org_id: string }>();
   for (const v of results) await dropVersion(d, v);
 }
@@ -1359,7 +1359,7 @@ async function pruneVersions(d: Drive, fileId: string, byLink = false): Promise<
 async function dropVersion(d: Drive, v: { id: string; org_id: string }, audit?:D1PreparedStatement) {
   const out = await d.db.batch([
     ...forgetStmts(d, v.org_id, { col: "id", value: v.id }),
-    d.db.prepare("DELETE FROM file_version WHERE id = ?1 AND "+releasable).bind(v.id),
+    d.db.prepare("DELETE FROM file_version WHERE id = ?1 AND "+releasable(d)).bind(v.id),
     ...(audit ? [audit] : []),
   ]);
   await releaseObjects(d, forgottenKeys(out));
@@ -1389,6 +1389,7 @@ export async function versionAction(d:Drive,p:Principal,id:string,version:string
   const keep=action==="keep";
   const [changed]=await d.db.batch([
     d.db.prepare(`UPDATE file_version SET retained_at=${keep?"COALESCE(retained_at,?)":"?"},retained_by=${keep?"COALESCE(retained_by,?)":"?"},retained_for=${keep?"COALESCE(retained_for,?)":"?"}
+      ,retain_until=NULL ${keep?"":",retain_reason=NULL"}
       WHERE id=? AND file_id=? AND scan='clean' AND EXISTS(SELECT 1 FROM file WHERE id=? AND trashed_at IS NULL AND scan='clean'${app?" AND version_id=?":""})
       ${keep?"":`AND retained_at IS NOT NULL AND retained_by=? AND NOT EXISTS(SELECT 1 FROM files_approval a
        WHERE a.version_id=file_version.id AND (a.state='approved' OR (a.state='pending' AND a.due_at>?)))`}`)
@@ -1410,10 +1411,10 @@ export async function writeFile(d: Drive, p: Principal, input: { space?: DriveSp
 
 export async function getFile(d: Drive, p: Principal, id: string): Promise<{ file: DriveFile; level: number; versions: FileVersionInfo[]; shares: DriveShare[] }> {
   const { file, level } = await fileFor(d, p, id, VIEWER);
-  const { results } = await d.db.prepare(`SELECT id, version, bytes, media_type, created_at,retained_at,retained_by,retained_for,created_by_type,created_by,change_note,note_revision,
+  const { results } = await d.db.prepare(`SELECT id, version, bytes, media_type, created_at,retained_at,retained_by,retained_for,created_by_type,created_by,change_note,note_revision,undo_until,retain_until,retain_reason,
     EXISTS(SELECT 1 FROM files_approval a WHERE a.version_id=file_version.id AND (a.state='approved' OR (a.state='pending' AND a.due_at>?))) AS protected
     FROM file_version WHERE file_id = ? AND scan='clean' ORDER BY version DESC`)
-    .bind(d.now(),file.id).all<{ id: string; version: number; bytes: number; media_type: string; created_at: number;retained_at:number|null;retained_by:string|null;retained_for:string|null;created_by_type:"user"|"agent"|"app"|"link";created_by:string;change_note:string|null;note_revision:number;protected:number }>();
+    .bind(d.now(),file.id).all<{ id: string; version: number; bytes: number; media_type: string; created_at: number;retained_at:number|null;retained_by:string|null;retained_for:string|null;created_by_type:"user"|"agent"|"app"|"link";created_by:string;change_note:string|null;note_revision:number;protected:number;undo_until:number|null;retain_until:number|null;retain_reason:string|null }>();
   const invited=p.kind==="person"&&!!p.guest;
   const shares = !invited && level >= EDITOR ? await sharesOf(d, "file", file.id) : [];
   const manager=p.kind==="person" && level>=EDITOR && (level>=MANAGER || (file.created_by_type==="user" && file.created_by===p.userId));
@@ -1423,8 +1424,9 @@ export async function getFile(d: Drive, p: Principal, id: string): Promise<{ fil
       editor:{type:v.created_by_type,...(v.created_by_type==="user"?{id:v.created_by}:{})},
       note:{text:v.change_note??"",revision:v.note_revision,editable:level>=EDITOR&&canWrite(p)&&(level>=MANAGER||(v.created_by_type==="user"&&v.created_by===p.userId))}
     }:{}),
-    ...(v.retained_at!==null && p.kind==="person" ? {retained:{at:iso(v.retained_at),canRelease:!v.protected&&(manager || (level>=EDITOR && v.retained_by===p.userId)),...(level>=EDITOR && v.retained_for?{forApp:v.retained_for}:{})}}:{}),
-    ...(v.retained_at===null && manager && v.id!==file.version_id ? {removable:true}:{}),
+    ...(v.retained_at!==null && p.kind==="person" ? {retained:{at:iso(v.retained_at),canRelease:!v.protected&&(manager || (level>=EDITOR && v.retained_by===p.userId)),...(level>=EDITOR && v.retained_for?{forApp:v.retained_for}:{}),...(v.retain_until?{until:iso(v.retain_until)}:{}),...(v.retain_reason?{reason:v.retain_reason}:{})}}
+     :p.kind==="person"&&v.undo_until&&v.undo_until>d.now()?{retained:{at:iso(v.created_at),until:iso(v.undo_until),canRelease:false,undo:true}}:{}),
+    ...(v.retained_at===null && manager && v.id!==file.version_id && (v.undo_until??0)<=d.now() ? {removable:true}:{}),
   }));
   if(invited)return {file:{...fileView(file),folderId:null},level,versions:versions.filter(v=>v.id===file.version_id).map(({id,version,bytes,mediaType,createdAt})=>({id,version,bytes,mediaType,createdAt})),shares:[]};
   return { file: fileView(file), level, versions, shares };
@@ -1838,8 +1840,9 @@ async function purgeFile(d: Drive, file: FileRow, actor: Actor, reason: "purged"
 }
 
 /** Make an earlier version current again, as a new version pointing at the same bytes: nothing is copied, nothing lost. */
-export async function restoreVersion(d: Drive, p: Principal, id: string, versionId: string): Promise<{ version: number; previousVersion: string }> {
+export async function restoreVersion(d: Drive, p: Principal, id: string, versionId: string, recovery?:{plan:string;expected:string;revision:number;until:number}): Promise<{ version: number; previousVersion: string }> {
   const { file } = await fileFor(d, p, id, EDITOR);
+  if(recovery&&(file.version_id!==recovery.expected||file.revision!==recovery.revision||file.trashed_at!==null||file.scan!=="clean"))throw new DriveError("conflict","This file changed since the preview");
   await checkContentLock(d,file.id);
   const v = await d.db.prepare("SELECT * FROM file_version WHERE file_id = ? AND id = ?").bind(file.id, versionId).first<{ object_key: string; bytes: number; sha256: string; media_type: string; scan: "clean" | "pending" | "blocked" }>();
   if (!v || v.scan === "blocked") throw new DriveError("not_found", "No such version");
@@ -1852,14 +1855,25 @@ export async function restoreVersion(d: Drive, p: Principal, id: string, version
     d.db
       .prepare(
         `INSERT INTO file_version (id, file_id, org_id, version, object_key, bytes, counted, sha256, media_type, scan, created_by_type, created_by, created_at)
-         SELECT ?, f.id, f.org_id, f.version + 1, v.object_key, v.bytes, 0, v.sha256, v.media_type, v.scan, ?, ?, ? FROM file f JOIN file_version v ON v.id = ? AND v.file_id = f.id WHERE f.id = ?`,
+         SELECT ?, f.id, f.org_id, f.version + 1, v.object_key, v.bytes, 0, v.sha256, v.media_type, v.scan, ?, ?, ?
+          FROM file f JOIN file_version v ON v.id = ? AND v.file_id = f.id WHERE f.id = ? AND f.version_id=? AND f.revision=?
+          ${recovery?`AND v.scan='clean' AND f.trashed_at IS NULL AND EXISTS(SELECT 1 FROM files_rewind WHERE id=? AND expires_at>? AND started_at IS NOT NULL AND applied_at IS NULL)
+            AND NOT EXISTS(SELECT 1 FROM files_rewind_item WHERE plan_id=? AND file_id=f.id)
+            AND NOT EXISTS(SELECT 1 FROM files_approval WHERE file_id=f.id AND state='pending' AND due_at>?)`:""}`,
       )
-      .bind(newVersion, actor.type, actor.id, now, versionId, file.id),
+      .bind(newVersion, actor.type, actor.id, now, versionId, file.id,file.version_id,file.revision,...(recovery?[recovery.plan,now,recovery.plan,now]:[])),
     d.db
       .prepare("UPDATE file SET version = version + 1, version_id = ?, media_type = ?, bytes = ?, sha256 = ?, scan = ?, updated_at = ?, revision = revision + 1 WHERE id = ? AND EXISTS (SELECT 1 FROM file_version WHERE id = ?)")
       .bind(newVersion, v.media_type, v.bytes, v.sha256, v.scan, now, file.id, newVersion),
     eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileVersioned, driveUrn("file", file.id), { org: file.org_id, fileId: file.id, space: file.space_kind, by: evActor(actor), versionId: newVersion, version: file.version + 1 }, newVersion),
     auditStmt(d, file.org_id, actor, "file.version_restored", file.id, { from: versionId, version: newVersion }, newVersion),
+    ...(recovery?[
+      d.db.prepare("UPDATE file_version SET undo_until=max(COALESCE(undo_until,0),?) WHERE id=? AND EXISTS(SELECT 1 FROM file_version WHERE id=?)")
+        .bind(recovery.until,file.version_id,newVersion),
+      d.db.prepare("UPDATE file_version SET change_note=?,note_by=?,note_revision=1 WHERE id=?").bind("Recovered an earlier version",actor.id,newVersion),
+      d.db.prepare(`INSERT INTO files_rewind_item(plan_id,file_id,prior_id,new_id,revision)
+       SELECT ?,id,?,version_id,revision FROM file WHERE id=? AND version_id=?`).bind(recovery.plan,file.version_id,file.id,newVersion)
+    ]:[]),
   ]).catch(lockConflict);
   if (!(await d.db.prepare("SELECT 1 AS x FROM file_version WHERE id = ?").bind(newVersion).first())) throw new DriveError("not_found", "No such version");
   await indexFile(d, file.id);
@@ -3991,6 +4005,7 @@ async function removeSearch(d: Drive, org: string, ids: string[]) {
 export async function sweep(d: Drive): Promise<{ aborted: number; finished: number; purged: number; previews: number }> {
   const now = d.now();
   await d.db.batch([
+    d.db.prepare("DELETE FROM files_rewind WHERE id IN (SELECT id FROM files_rewind WHERE expires_at<=? LIMIT 200)").bind(now),
     // Byte-days continue when no one uploads. Fill only today's record
     // from live usage, never infer a peak for a day missed in the past.
     d.db.prepare(`INSERT OR IGNORE INTO storage_day(org_id,day,peak_bytes)
@@ -4003,6 +4018,20 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     d.db.prepare("DELETE FROM files_position WHERE rowid IN (SELECT rowid FROM files_position WHERE updated_at<=? LIMIT 1000)").bind(now-90*86400000),
   ]);
   const out = { aborted: 0, finished: 0, purged: 0, previews: 0 };
+  const expiredVersions=await d.db.prepare(`SELECT id,file_id,org_id,created_by_type FROM file_version
+    WHERE retain_until<=? OR undo_until<=? LIMIT 24`).bind(now,now).all<{id:string;file_id:string;org_id:string;created_by_type:string}>();
+  for(const v of expiredVersions.results){
+    await d.db.batch([
+      d.db.prepare("UPDATE file_version SET undo_until=NULL WHERE id=? AND undo_until<=?").bind(v.id,now),
+      d.db.prepare(`UPDATE file_version SET retained_by=NULL,retained_at=NULL,retain_reason=NULL,retain_until=NULL
+        WHERE id=? AND retain_until<=? AND retained_for IS NULL
+        AND NOT EXISTS(SELECT 1 FROM files_approval a WHERE a.version_id=file_version.id AND
+          (a.state='approved' OR (a.state='pending' AND a.due_at>?)))`).bind(v.id,now,now),
+      auditStmt(d,v.org_id,{type:"system",id:DRIVE_APP},"version.expired",v.file_id,{version:v.id},{when:"changes()=1",args:[]}),
+      d.db.prepare("UPDATE file_version SET retain_until=NULL WHERE id=? AND retain_until<=?").bind(v.id,now)
+    ]);
+    await pruneVersions(d,v.file_id,v.created_by_type==="link");
+  }
   await endTrashedEditLinks(d, null, { type: "system", id: DRIVE_APP });
   await d.db.prepare("UPDATE files_app_grant SET revoked_at=? WHERE id IN (SELECT id FROM files_app_grant WHERE revoked_at IS NULL AND expires_at<=? LIMIT 250)").bind(now,now).run();
   const { results: expired } = await d.db.prepare("SELECT * FROM upload WHERE status = 'open' AND expires_at <= ? LIMIT 100").bind(now).all<UploadRow>();

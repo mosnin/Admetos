@@ -333,6 +333,7 @@ function Files() {
   const others: MenuItem[] = [
     { label: "Preferences", onSelect: () => org.show("options") },
     { label: "Private drafts", onSelect:drafts.show },
+    { label: "File recovery", onSelect:()=>commands.showRestore([]) },
     { label: "Keyboard shortcuts", onSelect: () => org.show("keys") },
     ...(org.manager
       ? [

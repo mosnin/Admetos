@@ -185,7 +185,7 @@ export async function handleApprovals(
           .bind(id, JSON.stringify(a.reviewers), id),
         d.db
           .prepare(
-            `UPDATE file_version SET retained_by=COALESCE(retained_by,?),retained_at=COALESCE(retained_at,?)
+            `UPDATE file_version SET retained_by=COALESCE(retained_by,?),retained_at=COALESCE(retained_at,?),retain_until=NULL
       WHERE id=? AND file_id=? AND EXISTS (SELECT 1 FROM files_approval WHERE id=?)`,
           )
           .bind(p.userId, now, a.version, file.id, id),

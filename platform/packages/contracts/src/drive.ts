@@ -777,7 +777,7 @@ export interface FileVersionInfo {
   bytes:number;
   mediaType:string;
   createdAt:string;
-  retained?: { at:string; forApp?:string; canRelease:boolean };
+  retained?: { at:string; forApp?:string; canRelease:boolean; reason?:string; until?:string; undo?:boolean };
   removable?:boolean;
 }
 

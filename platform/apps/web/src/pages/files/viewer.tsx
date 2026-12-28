@@ -26,6 +26,7 @@ import { RevisionPanel, useRevisionControls } from "./approvals";
 import { ClientError } from "../../client/port";
 import { ChangeNote, CompareVersions, Suggestions } from "./file-changes";
 import { compareLimit } from "./comparison";
+import { StorageAndRetention, ReleaseEstimate } from "./version-storage";
 
 interface Props {
   destination: ArchiveDestination;
@@ -273,6 +274,7 @@ function Versions({
   const [conflict, setConflict] = useState<File>();
   const [compare, showCompare] = useState(false);
   const [note, annotate] = useState<DriveFileDetail["versions"][number]>();
+  const [usage, showUsage] = useState<DriveFileDetail["versions"][number]>();
   const v = file.versions.find((v) => v.id === version) ?? file.versions.find((v) => v.current);
   const item: DriveItem = {
     ...file.item,
@@ -502,6 +504,12 @@ function Versions({
                       {one.current ? " · Current" : ""}
                       {one.retained ? " · Kept" : ""}
                       {one.retained?.forApp && <small>For {appName(one.retained.forApp)}</small>}
+                      {one.retained?.until && (
+                        <small>
+                          {one.retained.undo ? "Batch undo" : "Kept"} until {stamp(one.retained.until)}
+                        </small>
+                      )}
+                      {one.retained?.reason && <small>{one.retained.reason}</small>}
                       <small>
                         {stamp(one.at)} · {displayBytes(one.bytes)}
                         {one.editor && " · " + one.editor}
@@ -511,6 +519,7 @@ function Versions({
                     <Menu
                       label={"Actions for version " + one.version}
                       items={[
+                        ...(!file.external && writable ? [{ label: "Storage and retention", onSelect: () => showUsage(one) }] : []),
                         ...(one.note?.editable
                           ? [{ label: one.note.text ? "Edit change note" : "Add change note", onSelect: () => annotate(one) }]
                           : []),
@@ -590,6 +599,7 @@ function Versions({
       </FileReview.Provider>
       {compare && v && file.versions.length > 1 && <CompareVersions file={file} active={v} close={() => showCompare(false)} />}
       {note && <ChangeNote file={file.item.id} version={note} close={() => annotate(undefined)} refresh={onChange} />}
+      {usage && <StorageAndRetention id={file.item.id} version={usage} close={() => showUsage(undefined)} refresh={onChange} />}
       <Modal
         open={!!extract}
         title="Save a copy"
@@ -639,6 +649,7 @@ function Versions({
             </>
           }
         >
+          <ReleaseEstimate id={file.item.id} version={confirm.one} />
           {confirm.op === "delete"
             ? "This permanently removes the saved version."
             : "The regular history limit will apply again. An older version may be removed immediately."}{" "}

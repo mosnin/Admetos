@@ -9,6 +9,7 @@ import { ClientError } from "../../client/port";
 import type { Action } from "./browser";
 import { fileLink } from "./formats";
 import { ColorDialog } from "./display";
+import { RestoreHistory } from "./restore-history";
 
 type Undo = () => Promise<void>;
 type Status = { text: string; undo?: Undo };
@@ -24,6 +25,7 @@ export function useCommands(refresh: () => void) {
     setEditing(id);
   };
   const [clip, setClip] = useState<ClipboardItems>();
+  const [restoreFiles, showRestore] = useState<string[]>();
   const [delivery, setDelivery] = useState<Delivery>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -236,6 +238,8 @@ export function useCommands(refresh: () => void) {
     }
   };
   return {
+    restoreFiles,
+    showRestore,
     clip,
     setClip,
     delivery,
@@ -279,6 +283,7 @@ export function CommandDialogs({ commands: c }: { commands: Commands }) {
   return (
     <>
       {c.delivery && <ReviewDelivery commands={c} request={c.delivery} />}
+      {c.restoreFiles && <RestoreHistory files={c.restoreFiles} close={() => c.showRestore(undefined)} refresh={c.refresh} />}
       {coloring && (
         <ColorDialog
           item={coloring}

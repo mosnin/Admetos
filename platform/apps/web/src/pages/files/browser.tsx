@@ -661,6 +661,7 @@ export function Browser(props: Props) {
                     { label: "Add to collection", onSelect: () => org.select({ action: "collect", items: chosen }) },
                     { label: "Add shortcut…", onSelect: () => batch("shortcut") },
                     { label: "Copy to clipboard", onSelect: () => batch("clipboard") },
+                    ...(chosen.length<=100&&chosen.every(item=>item.kind!=="folder")?[{label:"Restore by time",onSelect:()=>org.commands.showRestore(chosen.map(item=>item.id))}]:[]),
                     ...(sameSpace && canWrite ? [{ label: "Cut", onSelect: () => batch("cut") }] : []),
                     ...(props.collection ? [{ label: "Remove from collection", onSelect: () => void removeRefs(chosen) }] : []),
                     ...(org.profile.labels.length
