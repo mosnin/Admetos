@@ -76,5 +76,5 @@ JS
 done
 node scripts/sdk-creator-setup.mjs "$bootstrap" "$dest"
 node "$dest/checks/sdk-creator-check.mjs"
-(cd "$dest" && node verify.mjs --record && node verify.mjs)
+(cd "$dest" && node verify.mjs --record && node verify.mjs --clean && node verify.mjs)
 printf 'Ready in %s\n' "$dest"
