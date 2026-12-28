@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { WEBHOOK_SIGNATURE_HEADER, residentUrn } from "@admetos/contracts";
+import { residentsClient } from "@admetos/sdk/agents";
 import { createEvent } from "@admetos/sdk/events";
 import { signWebhook } from "@admetos/sdk/webhooks";
 import { ResidentHost, memoryAlarms, memoryFloor, memoryStore, residentRoutes, type Caller } from "../src/index.js";
@@ -39,6 +40,28 @@ function app() {
 const spec = { name: "Scout", instructions: "Watch the deals.", owner: { kind: "person", sub: "usr_ada" }, model: { via: "admetos", model: "anthropic/m" }, wakes: [{ kind: "mention" }] };
 
 describe("the resident API", () => {
+  it("serves the SDK across draft, version, ownership, activation and stop", async () => {
+    const { routes } = app();
+    const client = (subject: string) => residentsClient({
+      url: "https://agents.example", token: () => subject,
+      fetch: (async (input, init) => routes.request(String(input), init)) as typeof fetch,
+    });
+    const owner = client("ada");
+    await expect(client("app").list()).rejects.toMatchObject({ status: 403 });
+    const { resident: first } = await owner.create(spec, "first");
+    expect((await owner.create(spec, "first")).resident.id).toBe(first.id);
+    expect((await owner.get(first.id)).resident.state).toBe("draft");
+    await expect(client("bob").get(first.id)).rejects.toMatchObject({ status: 404 });
+    expect((await client("bob").list()).residents).toHaveLength(0);
+    const { resident: changed } = await owner.update(first.id, { ...spec, name: "Changed" }, first.version);
+    await expect(owner.update(first.id, spec, first.version)).rejects.toMatchObject({ status: 409 });
+    expect((await owner.move(first.id, "activate", changed.version)).resident.state).toBe("active");
+    expect((await owner.turns(first.id)).turns).toEqual([]);
+    expect((await owner.proposals(first.id)).proposals).toEqual([]);
+    expect((await owner.move(first.id, "stop")).resident.state).toBe("stopped");
+    expect((await owner.list()).residents[0]?.state).toBe("stopped");
+  });
+
   it("creates, reads, updates under If-Match and moves a resident; another member sees nothing", async () => {
     const { call } = app();
     expect((await call("POST", "/v1/residents", null, spec)).status).toBe(401);

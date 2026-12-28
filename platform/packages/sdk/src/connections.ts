@@ -2,11 +2,15 @@ import {
   ADMETOS_ISSUER,
   CONNECTIONS_AUDIENCE,
   ConnectionActor,
-  type ExecuteRequest,
+  EXECUTE_ERRORS, ExecuteRequest, TOOLKIT_KINDS,
   type ExecuteResult,
   type ToolkitStatus,
   type ToolSchema,
 } from "@admetos/contracts";
+import * as z from "zod";
+import { segment } from "./private-json.js";
+import { serviceBase } from "./request-base.js";
+import { serviceRequests } from "./service-request.js";
 import { appToken } from "./auth.js";
 
 /**
@@ -40,40 +44,29 @@ export interface ConnectionsClientOptions {
 
 type Actor = { kind: "person" | "agent"; id: string };
 
-/** The current trace from `@admetos/sdk/trace`, if it is loaded and a trace is current (read without importing it). */
-function currentTraceparent(): string | undefined {
-  const read = (globalThis as Record<symbol, unknown>)[Symbol.for("@admetos/sdk/trace.currentTraceparent")];
-  return typeof read === "function" ? (read as () => string | undefined)() : undefined;
+const Toolkit = z.object({ slug: z.string(), name: z.string(), kind: z.enum(TOOLKIT_KINDS), usable: z.boolean() });
+const Tool = z.object({
+  slug: z.string(), name: z.string(), description: z.string(), inputSchema: z.record(z.string(), z.unknown()),
+});
+const Execution = z.object({
+  ok: z.boolean(), data: z.unknown().optional(),
+  error: z.object({ code: z.enum(EXECUTE_ERRORS), message: z.string() }).optional(),
+  receipt: z.string().min(1), source: z.enum(["connection", "instant"]).optional(),
+  connection: z.string().optional(), credits: z.number().nonnegative().optional(),
+  traceId: z.string().optional(), etag: z.string().optional(),
+}).refine((result) => result.ok === (result.error === undefined));
+
+function checked<T>(schema: z.ZodType<T>, data: unknown): T {
+  const parsed = schema.safeParse(data);
+  if (!parsed.success) throw new ConnectionsError(0, "invalid_response", "Malformed connections response");
+  return parsed.data;
 }
 
 export function connectionsClient(opts: ConnectionsClientOptions) {
-  const base = (opts.url ?? CONNECTIONS_URL).replace(/\/$/, "");
-  const doFetch = opts.fetch ?? fetch;
-
-  async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-    const traceparent = currentTraceparent();
-    const deadline = AbortSignal.timeout(DEADLINE_MS);
-    let res: Response;
-    try {
-      res = await doFetch(`${base}${path}`, {
-        method,
-        headers: {
-          authorization: `Bearer ${await opts.token()}`,
-          accept: "application/json",
-          ...(body !== undefined ? { "content-type": "application/json" } : {}),
-          ...(traceparent ? { traceparent } : {}),
-        },
-        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-        redirect: "error",
-        signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
-      });
-    } catch {
-      throw new ConnectionsError(0, "unreachable", "the connections service did not answer");
-    }
-    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!res.ok) throw new ConnectionsError(res.status, typeof json.error === "string" ? json.error : `http_${res.status}`, typeof json.message === "string" ? json.message : `connections answered ${res.status}`);
-    return json as T;
-  }
+  const request = serviceRequests({
+    url: opts.url ?? CONNECTIONS_URL, token: opts.token, fetch: opts.fetch, timeoutMs: DEADLINE_MS,
+    failure: (status, code) => new ConnectionsError(status, code, "Connections " + code),
+  });
 
   const actorQuery = (actor?: Actor) => (actor ? `actor=${encodeURIComponent(`${ConnectionActor.parse(actor).kind}:${actor.id}`)}` : "");
 
@@ -81,12 +74,14 @@ export function connectionsClient(opts: ConnectionsClientOptions) {
     /** Every catalog toolkit, and whether the caller can use it now. */
     async toolkits(opts: { actor?: Actor; signal?: AbortSignal } = {}): Promise<ToolkitStatus[]> {
       const q = actorQuery(opts.actor);
-      return (await request<{ toolkits: ToolkitStatus[] }>("GET", `/v1/toolkits${q ? `?${q}` : ""}`, undefined, opts.signal)).toolkits;
+      const data = await request("GET", `/v1/toolkits${q ? `?${q}` : ""}`, undefined, { signal: opts.signal });
+      return checked(Toolkit.array(), data.toolkits);
     },
     /** The tools of the toolkits asked for that the caller can use, with input schemas, for the product's own agents. */
     async tools(toolkits: string[], opts: { actor?: Actor; signal?: AbortSignal } = {}): Promise<ToolSchema[]> {
       const q = [`toolkits=${encodeURIComponent(toolkits.join(","))}`, actorQuery(opts.actor)].filter(Boolean).join("&");
-      return (await request<{ tools: ToolSchema[] }>("GET", `/v1/tools?${q}`, undefined, opts.signal)).tools;
+      const data = await request("GET", `/v1/tools?${q}`, undefined, { signal: opts.signal });
+      return checked(Tool.array(), data.tools);
     },
     /**
      * Run one tool. A refusal or a tool failure is an answer (`ok: false` with
@@ -95,7 +90,9 @@ export function connectionsClient(opts: ConnectionsClientOptions) {
      */
     async execute(req: { tool: string; arguments?: Record<string, unknown>; actor?: Actor; connection?: string }, opts: { signal?: AbortSignal } = {}): Promise<ExecuteResult> {
       const body: ExecuteRequest = { tool: req.tool, arguments: req.arguments ?? {}, ...(req.actor ? { actor: req.actor as ExecuteRequest["actor"] } : {}), ...(req.connection ? { connection: req.connection } : {}) };
-      return request<ExecuteResult>("POST", "/v1/execute", body, opts.signal);
+      const parsed = ExecuteRequest.safeParse(body);
+      if (!parsed.success) throw new ConnectionsError(0, "invalid_argument", "Invalid connections request");
+      return checked(Execution, await request("POST", "/v1/execute", parsed.data, { signal: opts.signal }));
     },
   };
 }
@@ -108,23 +105,39 @@ export type ConnectionsClient = ReturnType<typeof connectionsClient>;
  * granted them.
  */
 export function connectionsTokens(opts: { issuer?: string; clientId: string; clientSecret: string; fetch?: typeof fetch }) {
+  const { issuer = ADMETOS_ISSUER, clientId, clientSecret, fetch: fetcher } = opts;
   const cache = new Map<string, { token: string; until: number }>();
-  return async (org: string): Promise<string> => {
+  const pending = new Map<string, Promise<string>>();
+  const get = async (org: string): Promise<string> => {
+    if (typeof org !== "string" || !org || org.length > 128 || org.trim() !== org) {
+      throw new ConnectionsError(0, "invalid_argument", "Expected a workspace");
+    }
     const hit = cache.get(org);
-    if (hit && hit.until > Date.now()) return hit.token;
-    const t = await appToken({
-      issuer: opts.issuer ?? ADMETOS_ISSUER,
-      clientId: opts.clientId,
-      clientSecret: opts.clientSecret,
-      org,
-      resource: CONNECTIONS_AUDIENCE,
-      scopes: ["connections:read", "connections:use"],
-      ...(opts.fetch ? { fetch: opts.fetch } : {}),
-      signal: AbortSignal.timeout(10_000),
-    });
-    cache.set(org, { token: t.access_token, until: Date.now() + Math.max(0, t.expires_in - 30) * 1000 });
-    return t.access_token;
+    const start = Date.now();
+    if (hit && hit.until > start) return hit.token;
+    cache.delete(org);
+    const inflight = pending.get(org);
+    if (inflight) return inflight;
+    if (pending.size >= 32) throw new ConnectionsError(0, "capacity_exhausted", "Too many token requests");
+    const task = appToken({
+      issuer, clientId, clientSecret, org, resource: CONNECTIONS_AUDIENCE,
+      scopes: ["connections:read", "connections:use"], fetch: fetcher,
+    }).then((t) => {
+      if (pending.get(org) !== task) throw new ConnectionsError(0, "aborted", "Grant invalidated");
+      if (cache.size >= 256) cache.delete(cache.keys().next().value!);
+      cache.set(org, { token: t.access_token, until: start + Math.max(0, Math.min(300, t.expires_in) - 30) * 1000 });
+      return t.access_token;
+    }).finally(() => { if (pending.get(org) === task) pending.delete(org); });
+    pending.set(org, task);
+    return task;
   };
+  return Object.assign(get, {
+    /** Clear the local credential on a grant change. Also invalidate an in-flight mint. */
+    clear(org?: string) {
+      if (org === undefined) { cache.clear(); pending.clear(); }
+      else { cache.delete(org); pending.delete(org); }
+    },
+  });
 }
 
 /**
@@ -133,7 +146,7 @@ export function connectionsTokens(opts: { issuer?: string; clientId: string; cli
  * (accepted only on a redirect host of an app installed in that workspace).
  */
 export function connectUrl(opts: { org: string; toolkit?: string; returnTo?: string; accountsUrl?: string }): string {
-  const url = new URL(`/orgs/${encodeURIComponent(opts.org)}/connections`, opts.accountsUrl ?? ADMETOS_ISSUER);
+  const url = new URL(`/orgs/${segment(opts.org)}/connections`, serviceBase(opts.accountsUrl ?? ADMETOS_ISSUER));
   if (opts.toolkit) url.searchParams.set("toolkit", opts.toolkit);
   if (opts.returnTo) url.searchParams.set("return_to", opts.returnTo);
   return url.toString();

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { agentRegistryClient } from "@admetos/sdk/agents";
 import { SECURITY_HEADERS } from "@admetos/sdk/headers";
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
 import { ConsumerBatch, ConsumerBinding, CALL_APPROVAL_EVENT_TYPES, MAX_QUIET_SECONDS, QUIET_TYPE, type CallApprovalReactor, QuietNotice, ACCOUNTS_EVENT_TYPES, AGENT_TOKEN_HEADER, EVENTS_AUDIENCE, accountsUrn, EventEnvelope as Envelope, WEBHOOK_SIGNATURE_HEADER, type ActClaim, type EventEnvelope, type InstallationGrant, type OrgClaim } from "@admetos/contracts";
@@ -3983,6 +3984,27 @@ describe("the agent registry (ADR 0055)", () => {
     expect(await listing(await token({ app: "podium", org: { ...ORG_A, role: "app" } as unknown as OrgClaim, scope: "events:read", sub: "podium" }))).toContain(HIDDEN);
     // A member outside it is told the record is not there, not that they may not hold it.
     expect((await h.call("POST", "/v1/agents/holds", await person(MEMBER, "usr_someone01"), { urn: HIDDEN, kind: "pause", reason: "owner" })).status).toBe(404);
+  });
+
+  it("uses the SDK for registry isolation, reversible pauses and irreversible stops", async () => {
+    await seed();
+    const client = (org: OrgClaim) => agentRegistryClient({
+      url: "https://events.example", token: () => person(org),
+      fetch: (async (input, init) => h.app.request(String(input), init)) as typeof fetch,
+    });
+    const admin = client(ORG_A);
+    const pause = { urn: OPERATE, kind: "pause", reason: "admin" } as const;
+    expect((await client(ORG_B).list()).agents).toEqual([]);
+    await expect(client(MEMBER).hold(pause)).rejects.toMatchObject({ status: 403 });
+    expect((await admin.hold(pause)).changed).toBe(true);
+    expect((await admin.hold(pause)).changed).toBe(false);
+    const state = async () => (await admin.list()).agents.find((row) => row.title === "Triage")?.status;
+    expect(await state()).toBe("paused");
+    await admin.release(OPERATE);
+    expect(await state()).toBe("active");
+    await admin.hold({ ...pause, kind: "stop" });
+    await expect(admin.release(OPERATE)).rejects.toMatchObject({ status: 409 });
+    expect(await state()).toBe("stopped");
   });
 
   it("lets an org admin hold an agent, announces it once, and shows it in the registry", async () => {
