@@ -79,3 +79,41 @@ The provider must already have an active installation, an `objects` declaration 
 The D1 row stores a personal pointer and the current installation generation. It holds no provider content, title, URL or credential. Each list request resolves at most eight cards. No title or provider is returned for unreadable, deleted or disconnected records. Opening checks the user, provider, exact URL, event, title and installation again. A changed item needs a fresh review. External pages still enforce access on their own sites.
 
 Removing a shortcut leaves the source untouched. Removing a folder removes its personal placements. Departure and workspace closure discard the relevant shortcuts. Disconnecting the product invalidates the pointer and clears the record identifier on the removal event. Providers must publish changes to their Events audience promptly. Access shown here reflects what the provider publishes to Events.
+
+## Add a reviewed action to Open with
+
+A tool can declare its purpose, the media types it accepts, its registered HTTPS page and one of two access levels. Add `drive:app` to the manifest and install it in the workspace. The app endpoint must be on a registered host, with no credentials, query string, template or fragment.
+
+```json
+{
+  "fileActions": {
+    "run": [{
+      "id": "format", "label": "Format text",
+      "purpose": "Format this note and save a revision",
+      "types": ["text/plain"], "access": "edit",
+      "url": "https://notes.example.test/format"
+    }]
+  }
+}
+```
+
+Files renders the action itself and asks the user to confirm one or seven days of access. **Read** pins only the selected revision. **Edit** follows the latest version and requires saving against a base version. The viewer rechecks installation, authorization, declaration, type and version. It opens a separate tab without an opener. The original tab and folder stay in place. The browser may close the new tab after granting access, so the user can always check **Connected apps** for the actual grant.
+
+In the registered page, call `takeFileAction()` from `@admetos/sdk/files` as early as possible. It returns the opaque selection ID from the fragment and removes it from the address bar. Pass this ID to the app backend under the signed-in product session. Treat it as untrusted input. Check the expected workspace and the provider’s own access rules before displaying any details.
+
+```ts
+const selected = await client.selection(grantId)
+if (selected.viewerAction !== "format" || selected.grant.action !== "edit") {
+  throw new Error("Use the approved format action")
+}
+const { file } = selected
+const original = await client.read({ ...file, tracking: "keep" })
+const formatted = formatText(await original.text())
+await client.upload({
+  name: file.name,
+  data: new Blob([formatted], { type: file.mediaType }),
+  replace: file
+})
+```
+
+The backend needs its own current workspace machine credential. A selection ID alone provides no access. Save-back rejects a changed base version and a replacement with a different detected type. Removal, expiry and changing the reviewed tool declaration stop access. Files records the action ID in the connection audit row. Traditional `opens` declarations remain supported for products that use their existing permissions.

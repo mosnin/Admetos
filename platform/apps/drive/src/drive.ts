@@ -930,7 +930,7 @@ async function finishOpen(d: Drive, u: UploadRow, blocked: "reject" | "retain" =
  * completed and when the cron finishes one a crash left.
  */
 async function mayFinish(d: Drive, u: UploadRow): Promise<boolean> {
-  if(u.app_grant)return !!u.replace_file_id && u.by_type==="app" && appMayFinish(d,u.app_grant,u.org_id,u.by_id,u.replace_file_id);
+  if(u.app_grant)return !!u.replace_file_id && u.by_type==="app" && appMayFinish(d,u.app_grant,u.org_id,u.by_id,u.replace_file_id,u.head_hex===null?undefined:sniff(unhex(u.head_hex),u.declared_type));
   if(u.guest_invite)return !!u.replace_file_id && stillInvited(d,u.guest_invite,u.by_id,u.replace_file_id,u.org_id);
   if (u.by_type === "link") return uploadStands(d, u);
   let p: Principal;

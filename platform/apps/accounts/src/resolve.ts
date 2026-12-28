@@ -62,6 +62,7 @@ export function onAppHost(url: string, registered: readonly string[]): boolean {
 
 /** An app that opens a file, and the page that opens this one. */
 export interface Opener {
+  action?: string;
   app: string;
   label: string;
   url: string;
@@ -73,10 +74,10 @@ export interface Opener {
  * through Drive, as the person, when the page opens. Each URL is checked against the app's registered hosts,
  * and an app that is not installed in the org is never offered.
  */
-export async function openersFor(db: Db, urn: string, mediaType: string, installed: ReadonlySet<string>): Promise<Opener[] | null> {
+export async function openersFor(db: Db, urn: string, mediaType: string, installed: ReadonlySet<string>, canRun:ReadonlySet<string>=new Set()): Promise<Opener[] | null> {
   const parsed = parseUrn(urn);
   if (!parsed || parsed.app !== "drive" || parsed.kind !== "file" || !/^[\w.+-]+\/[\w.+-]+/.test(mediaType)) return null;
-  const clients = await db.findMany<{ uri?: string | null; redirectUris?: unknown; metadata?: unknown; disabled?: boolean | null }>({
+  const clients = await db.findMany<{ uri?: string | null; scopes?:unknown; redirectUris?: unknown; metadata?: unknown; disabled?: boolean | null }>({
     model: "oauthClient",
     where: [{ field: "applicationType", value: "web" }],
   });
@@ -84,6 +85,12 @@ export async function openersFor(db: Db, urn: string, mediaType: string, install
   for (const client of clients) {
     const meta = client.disabled ? undefined : clientAppMetadata(client.metadata);
     if (!meta || !installed.has(meta.appId)) continue;
+    if(canRun.has(meta.appId)&&list(client.scopes).includes("drive:app")){
+      for(const action of meta.fileActions?.run??[]){
+        if(opensMediaType(action.types,mediaType)&&onAppHost(action.url,[client.uri??"",...list(client.redirectUris)]))
+          out.push({app:meta.appId,action:action.id,label:action.label,url:action.url});
+      }
+    }
     for (const o of meta.opens ?? []) {
       if (!opensMediaType(o.types, mediaType)) continue;
       const url = openerUrl(o.url, urn);

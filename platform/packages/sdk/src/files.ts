@@ -510,3 +510,15 @@ export function filesReferenceUrl(urn:string,workspace:string,webOrigin=defaultA
  url.search=new URLSearchParams({reference:urn,workspace}).toString();
  return url.href;
 }
+
+/** Read the identifier from a tool's registered page without submitting it in
+ * a URL. Resolve it with the app's machine token and verify viewerAction on
+ * the server before enabling the action. This is never a bearer credential. */
+export function takeFileAction():string|null{
+ const url=new URL(window.location.href);
+ const match=/^#admetosFile=(fga_[a-z0-9]{32})$/.exec(url.hash);
+ if(!match)return null;
+ url.hash="";
+ window.history.replaceState(window.history.state,"",url.href);
+ return match[1]!;
+}

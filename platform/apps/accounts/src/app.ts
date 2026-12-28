@@ -2890,8 +2890,10 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   app.get("/v1/orgs/:org/openers", async (c) => {
     try {
       const { db, caller } = await setupAs(c);
-      const installed = new Set((await listInstallations(db, caller.org.id)).map((i) => i.appId));
-      const found = await openersFor(db, c.req.query("urn") ?? "", c.req.query("type") ?? "", installed);
+      const products = await listInstallations(db, caller.org.id);
+      const installed = new Set(products.map(i=>i.appId));
+      const canRun=new Set(products.filter(i=>i.scopes.includes("drive:app")).map(i=>i.appId));
+      const found = await openersFor(db, c.req.query("urn") ?? "", c.req.query("type") ?? "", installed,canRun);
       if (!found) return c.json({ error: "invalid_request", error_description: "pass a Drive file urn and its media type" }, 400, { "cache-control": "no-store" });
       return c.json({ openers: found }, 200, { "cache-control": "no-store" });
     } catch (err) {

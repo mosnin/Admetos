@@ -516,7 +516,7 @@ export function ConnectedApps({ close, file }: { close?: () => void; file?: stri
               </div>
               <strong dir="auto">{g.file.name}</strong>
               <p>
-                {g.grant.action === "edit" ? "Read and save" : "Read only"} · {g.file.tracking === "keep" ? "Fixed revision" : "Latest version"}{" "}
+                {g.viewerAction?g.viewerAction+" · ":""}{g.grant.action === "edit" ? "Read and save" : "Read only"} · {g.file.tracking === "keep" ? "Fixed revision" : "Latest version"}{" "}
                 · Until {stamp(g.grant.expiresAt)}
               </p>
               {!file&&<AppFields grant={g.grant.id}/>}

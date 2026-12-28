@@ -8,6 +8,7 @@ import { driveApi } from "../../apps/web/worker/drive";
 import { seal, sealKey } from "../../apps/web/worker/seal";
 import { memoryStorage, type SessionRecord, Vault } from "../../apps/web/worker/vault";
 
+const viewerTool={id:"format",label:"Format text",types:["text/plain"],purpose:"Format this note and save a revision",access:"edit",url:"https://notes.example.test/format"};
 const key = btoa(String.fromCharCode(...new Uint8Array(32).fill(11)));
 const identity = (which: string | null): SessionRecord => {
   const who = which === "member" ? "Lena" : which === "other" ? "Eli" : "Robin";
@@ -72,6 +73,9 @@ export default {
     if (path === "/api/agents") return Response.json([]);
     if (!path.startsWith("/r/") && path!=="/api/test-only/alerts" && !/^\/api\/(session|drive|requests|collab)(\/|$)/.test(path))
       return Response.json({ error: "pending", waitingOn: "Unrelated test surface" }, { status: 501 });
+    if(path.endsWith("/open-with")&&request.headers.get("x-test-viewer")==="notes"&&request.method==="GET"&&person!=="guest"){
+      return (await driveApi(request,env.DRIVE,record,url,key,undefined,async(_,type)=>viewerTool.types.includes(type)?[{app:"notes",label:viewerTool.label,action:viewerTool.id,url:viewerTool.url}]:[]))??new Response(null,{status:404});
+    }
     if (path === "/api/drive/picker" || path === "/api/drive/actions" || (path.startsWith("/api/drive/") && path.endsWith("/shares") && request.method==="POST")) {
       if (person === "guest") return new Response(null, { status: 401 });
       if (request.method !== "POST" || request.headers.get("origin") !== url.origin) return new Response(null, { status: 403 });
@@ -110,7 +114,7 @@ export class LocalFilesDirectory extends WorkerEntrypoint {
   return org==="org_studio"&&urn==="urn:admetos:notes:paper:example"?{name:"Notes",app:"notes",is:"document",url:"https://notes.example.test/paper/example",epoch:"ins_test.1"}:null;
  }
  async fileInstallation(org:string,app:string,origin:string) {
-  return org==="org_studio"&&app==="notes"&&origin==="https://notes.example.test"?{name:"Notes",epoch:"ins_test.1",actions:{share:true,create:[{id:"note",label:"Save a note",type:"text/plain",extensions:[".txt"],maxBytes:50000}]}}:null;
+  return org==="org_studio"&&app==="notes"&&origin==="https://notes.example.test"?{name:"Notes",epoch:"ins_test.1",actions:{share:true,run:[viewerTool],create:[{id:"note",label:"Save a note",type:"text/plain",extensions:[".txt"],maxBytes:50000}]}}:null;
  }
 }
 

@@ -379,6 +379,7 @@ export interface DriveActivityRow {
 
 /** An app that opens a file (ADR 0053 decision 25), and its page for this one. */
 export interface DriveOpener {
+  action?: string;
   app: string;
   label: string;
   url: string;

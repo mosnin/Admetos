@@ -1,3 +1,4 @@
+import { FileViewerTool } from "./files-viewer-actions.js";
 import { z } from "zod";
 import { DriveName } from "./drive.js";
 import type { DriveRole, FileReference } from "./drive.js";
@@ -44,8 +45,14 @@ export const FileProductActions = z
       .refine((a) => new Set(a.map((c) => c.id)).size === a.length, "Declare each create action once")
       .optional(),
     share: z.literal(true).optional(),
+    run: z
+      .array(FileViewerTool)
+      .min(1)
+      .max(10)
+      .refine((a) => new Set(a.map((t) => t.id)).size === a.length, "Declare each viewer action once")
+      .optional(),
   })
-  .refine((a) => a.create || a.share, "Declare at least one action");
+  .refine((a) => a.create || a.share || a.run, "Declare at least one action");
 export type FileProductActions = z.infer<typeof FileProductActions>;
 export type FileCreator = z.infer<typeof creator>;
 export type InstalledFileProduct = { epoch: string; name: string; actions?: FileProductActions };

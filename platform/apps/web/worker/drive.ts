@@ -2,7 +2,7 @@
 // the signed-in person, so no token reaches the browser and the page talks only to this origin. Upload parts
 // pass through here too: the page sends each 8 MiB part to /api, and this Worker hands it to Drive with the
 // upload's credential, which stays sealed inside an opaque handle bound to the person who started it.
-import { FileCreationApproval, ArchivePart, PickerSelection,matchesPicker,type FileReference,type GrantedFile,type DriveFile,type PickedFile,FilesCommand, FilesBrowseInput, TeamId, type DriveCaller, type DriveGrantee, type DriveResult, type DriveService, type FileRecipient, type FilesPickerAnswer, type DriveShare, type DriveSpace, type FilesView, type FilesDisplay, type FolderColor } from "@admetos/contracts";
+import { viewerMediaType, FileCreationApproval, ArchivePart, PickerSelection,matchesPicker,type FileReference,type GrantedFile,type DriveFile,type PickedFile,FilesCommand, FilesBrowseInput, TeamId, type DriveCaller, type DriveGrantee, type DriveResult, type DriveService, type FileRecipient, type FilesPickerAnswer, type DriveShare, type DriveSpace, type FilesView, type FilesDisplay, type FolderColor } from "@admetos/contracts";
 import type { DriveActivityRow, DriveFolderView, DriveGranteeInput, DriveOpener, DriveUploadState, DriveUploadTicket } from "../src/client/types";
 import { open, seal, sealKey, sha256url } from "./seal";
 import { parseSearch } from "../src/lib/files-search";
@@ -80,17 +80,6 @@ function grantee(to: DriveGranteeInput | null, c: DriveCaller): { grantee: Drive
   if (to.kind === "link" && LINK_DAYS.includes(to.days)) return { grantee: { kind: "link" }, expiresAt: new Date(Date.now() + to.days * 86_400_000).toISOString() };
   return null;
 }
-
-// The store sniffs ZIP for Office packages. An extension can help a registered
-// reader identify the format but never influences how content is served.
-const packageTypes = new Map([
-  ["docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
-  ["pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"],
-  ["xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
-  ["odt", "application/vnd.oasis.opendocument.text"],
-  ["odp", "application/vnd.oasis.opendocument.presentation"],
-  ["ods", "application/vnd.oasis.opendocument.spreadsheet"],
-]);
 
 /** Accounts' names for the people shares name, asked only when a share names someone other than the viewer. */
 async function namesFor(shares: readonly Pick<DriveShare, "grantee">[], viewerId: string, people: () => Promise<PeopleNames>): Promise<PeopleNames> {
@@ -192,9 +181,9 @@ export async function driveApi(
     if (seg[0] === "files" && idOk(seg[1], "fil_") && seg[2] === "open-with" && seg.length === 3) {
       const r = await drive.get(c, seg[1]);
       if (!r.ok) return answer(r, () => null);
-      if(r.value.external)return json([]);
+      if(r.value.external||r.value.delivery?.denied.includes("apps"))return json([]);
       const media = r.value.mediaType;
-      const type = media === "application/zip" ? packageTypes.get(r.value.name.split(".").pop()!.toLowerCase()) ?? media : media;
+      const type = viewerMediaType(r.value.name,media);
       return json(await openers(r.value.urn, type).then((o) => o ?? []).catch(() => []));
     }
     if (seg[0] === "files" && idOk(seg[1], "fil_") && seg.length === 2) {

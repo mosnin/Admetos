@@ -1,3 +1,4 @@
+import {OpenWith} from "./open-with";
 import { useEffect, useRef, useState } from "react";
 import { ProtectedPreview, DeliveryNotice, PrintPreview } from "./delivery";
 import { type DriveFileDetail, type DriveItem } from "../../client/types";
@@ -47,26 +48,6 @@ interface Props {
   onEdit: (draft: Draft) => void;
   onStructured: (item: DriveItem) => void;
   onChange: () => void;
-}
-
-function OpenWith({ id }: { id: string }) {
-  const r = useResource("drive:open-with:" + id, (c) => c.driveOpenWith(id));
-  const apps = r.data?.filter((o) => o.app !== "drive") ?? [];
-  if (!apps.length) return null;
-  return (
-    <Menu
-      label="Open with"
-      items={apps.map((o) => ({
-        label: "Open in " + o.label,
-        onSelect: () => window.open(o.url, "_blank", "noopener,noreferrer"),
-      }))}
-      trigger={({ open, toggle, ref }) => (
-        <Button ref={ref} size="sm" aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
-          Open with
-        </Button>
-      )}
-    />
-  );
 }
 
 export function Viewer(props: Props) {
@@ -166,7 +147,7 @@ export function Viewer(props: Props) {
                           : "Edit document"}
                     </Button>
                   )}
-                {!denied.includes("apps") && !resource.data.external && !historical && <OpenWith id={id} />}
+                {!denied.includes("apps") && !resource.data.external && !historical && <OpenWith key={id+(resource.data.item.versionId??"")} item={resource.data.item} changed={props.onChange}/>}
                 {offline &&
                   !denied.includes("offline") &&
                   !props.choose &&

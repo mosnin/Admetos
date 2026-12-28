@@ -1,0 +1,81 @@
+import { FileViewerTool, opensMediaType, viewerMediaType, type ViewerToolCommand, type ViewerToolReplies } from "@admetos/contracts";
+import { canRead, canWrite, getFile, DriveError, sharingControls, type Drive } from "./drive.js";
+import { connect, toolStamp } from "./connections.js";
+import { enforce } from "./delivery.js";
+import type { Person } from "./guest.js";
+import { canonicalJson, constantTimeEqual, hmacSha256Hex } from "./util.js";
+const unavailable = () => new DriveError("not_found", "Tool unavailable for this file");
+const changed = () => new DriveError("conflict", "Review the app and the file again");
+
+/** Render the verb, purpose and permission in the Files viewer. The action
+ * runs at the product's registered page. No HTML or script is injected. */
+export async function handleViewerTool(d: Drive, p: Person, a: ViewerToolCommand): Promise<ViewerToolReplies[keyof ViewerToolReplies]> {
+  if (!d.fileInstallation || !canRead(p) || !canWrite(p) || p.guest || p.orgId !== a.actor.workspace || p.userId !== a.actor.person)
+    throw unavailable();
+  const [recipient, detail, controls] = await Promise.all([
+    d.fileInstallation(p.orgId, a.app, a.origin).catch(() => null),
+    getFile(d, p, a.file),
+    sharingControls(d, p, a.file),
+  ]);
+  const parsed = FileViewerTool.safeParse(recipient?.actions?.run?.find((t) => t.id === a.action));
+  if (!parsed.success || !recipient?.name || !recipient.epoch) throw unavailable();
+  const action = parsed.data,
+    file = detail.file;
+  if (
+    file.orgId !== p.orgId ||
+    file.space.kind === "app" ||
+    file.trashedAt ||
+    file.scan !== "clean" ||
+    controls.limited ||
+    new URL(action.url).origin !== a.origin ||
+    !opensMediaType(action.types, viewerMediaType(file.name, file.mediaType))
+  )
+    throw unavailable();
+  await enforce(d, p, p.orgId, file.id, ["apps", "download", "share"], true);
+  if (
+    !controls.canShare ||
+    (file.space.kind === "team" && p.role === "member") ||
+    (!controls.manager && !(file.space.kind === "workspace" && file.createdBy.type === "user" && file.createdBy.id === p.userId))
+  )
+    throw new DriveError("forbidden", "Ask the file owner or manager to connect this tool");
+  if (a.version !== file.versionId) throw changed();
+  const expires = a.op === "approveFileAction" ? a.expires : d.now() + 10 * 60000;
+  const proof = await hmacSha256Hex(
+    d.urlSecret,
+    "files.viewer.v1\n" +
+      canonicalJson({
+        file: a.file,
+        version: a.version,
+        name: file.name,
+        app: a.app,
+        actor: a.actor,
+        expires,
+        origin: a.origin,
+        action,
+        provider: recipient.name,
+        epoch: recipient.epoch,
+      }),
+  );
+  if (a.op === "reviewFileAction")
+    return { app: a.app, provider: recipient.name, name: file.name, version: file.version, bytes: file.bytes, action, proof, expires };
+  if (expires <= d.now() || !constantTimeEqual(a.proof, proof)) throw changed();
+  const granted = await connect(
+    d,
+    p,
+    { app: { id: a.app, origin: a.origin } },
+    {
+      op: "connect",
+      id: file.id,
+      version: a.version,
+      action: action.access,
+      tracking: action.access === "edit" ? "latest" : "keep",
+      days: a.days,
+    },
+    { epoch: recipient.epoch, id: action.id, stamp: await toolStamp(action), name: file.name },
+  );
+  // This opaque identifier alone cannot read anything. The installed app
+  // must still present its own drive:app token with the matching workspace.
+  const url = new URL(action.url);
+  url.hash = new URLSearchParams({ admetosFile: granted.grant.id }).toString();
+  return { url: url.href, grant: granted.grant.id, expiresAt: granted.grant.expiresAt };
+}

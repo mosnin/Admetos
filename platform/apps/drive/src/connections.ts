@@ -1,4 +1,6 @@
-import {enforce,restricted} from "./delivery.js";
+import { canonicalJson, sha256Hex } from "./util.js";
+import { FileViewerTool, opensMediaType, viewerMediaType } from "@admetos/contracts";
+import { enforce, restricted } from "./delivery.js";
 import type { FileChanges, FilesCommand, FilesContext, GrantedFile, DriveReadOptions } from "@admetos/contracts";
 import {
   actorOf,
@@ -29,7 +31,18 @@ type Grant = {
   action: "read" | "edit";
   expires_at: number;
 };
-type Resolved = Grant & { properties:string;property_revision:number;property_version:string|null; name: string; revision: string; media_type: string; bytes: number; object_key: string };
+type Resolved = Grant & {
+  viewer_action: string | null;
+  action_stamp: string | null;
+  properties: string;
+  property_revision: number;
+  property_version: string | null;
+  name: string;
+  revision: string;
+  media_type: string;
+  bytes: number;
+  object_key: string;
+};
 type Request<T extends FilesCommand["op"]> = Extract<FilesCommand, { op: T }>;
 const missing = () => new DriveError("not_found", "Selection unavailable");
 const day = 86400000;
@@ -46,6 +59,7 @@ const active = `SELECT g.*,f.name,v.id revision,v.media_type,v.bytes,v.object_ke
 function describe(row: Resolved): GrantedFile {
   const grant = { id: row.id, action: row.action, expiresAt: new Date(row.expires_at).toISOString() };
   return {
+    ...(row.viewer_action ? { viewerAction: row.viewer_action } : {}),
     app: row.app_id,
     name: row.app_name,
     origin: row.origin,
@@ -73,9 +87,36 @@ async function installation(d: Drive, org: string, app: string, origin: string) 
   return result;
 }
 
+export function toolStamp(action: FileViewerTool) {
+  return sha256Hex(canonicalJson(action));
+}
+async function validTool(
+  registered: FileViewerTool[] | undefined,
+  id: string,
+  stamp: string | null,
+  origin: string,
+  file: { name: string; mediaType: string },
+  action: string,
+) {
+  const current = FileViewerTool.safeParse(registered?.find((r) => r.id === id));
+  return (
+    current.success &&
+    current.data.access === action &&
+    new URL(current.data.url).origin === origin &&
+    opensMediaType(current.data.types, viewerMediaType(file.name, file.mediaType)) &&
+    (await toolStamp(current.data)) === stamp
+  );
+}
+
 /** Creation is accepted only from the verified Web picker. App and workspace
  * identity never come from an untrusted Files action body. */
-export async function connect(d: Drive, p: Person, c: FilesContext, a: Request<"connect">): Promise<GrantedFile> {
+export async function connect(
+  d: Drive,
+  p: Person,
+  c: FilesContext,
+  a: Request<"connect">,
+  tool?: { id: string; epoch: string; stamp: string; name: string },
+): Promise<GrantedFile> {
   if (!c.app || p.guest || !canWrite(p) || !canRead(p)) throw missing();
   const { id: app, origin } = c.app;
   if (!/^[a-z][a-z0-9-]{1,39}$/.test(app) || !URL.canParse(origin) || new URL(origin).protocol !== "https:" || new URL(origin).origin !== origin)
@@ -83,9 +124,20 @@ export async function connect(d: Drive, p: Person, c: FilesContext, a: Request<"
   if (a.action === "edit" && a.tracking !== "latest") throw new DriveError("invalid", "Save-back requires a live selection");
   const [recipient, detail, rule] = await Promise.all([installation(d, p.orgId, app, origin), getFile(d, p, a.id), sharingControls(d, p, a.id)]);
   const f = detail.file;
-  await enforce(d,p,p.orgId,a.id,["share","apps","download"],true);
+  if (
+    tool &&
+    (recipient.epoch !== tool.epoch ||
+      tool.name !== f.name ||
+      !(await validTool(recipient.actions?.run, tool.id, tool.stamp, origin, f, a.action)))
+  )
+    throw missing();
+  await enforce(d, p, p.orgId, a.id, ["share", "apps", "download"], true);
   if (f.orgId !== p.orgId || f.space.kind === "app" || f.trashedAt || f.scan !== "clean" || rule.limited) throw missing();
-  if ((f.space.kind==="team"&&p.role==="member") || !rule.canShare || (!rule.manager && !(f.space.kind === "workspace" && f.createdBy.type === "user" && f.createdBy.id === p.userId)))
+  if (
+    (f.space.kind === "team" && p.role === "member") ||
+    !rule.canShare ||
+    (!rule.manager && !(f.space.kind === "workspace" && f.createdBy.type === "user" && f.createdBy.id === p.userId))
+  )
     throw new DriveError("forbidden", "Ask the owner or a manager to allow app access");
   if (f.versionId !== a.version) throw new DriveError("conflict", "The file changed");
   const id = "fga_" + crypto.randomUUID().replaceAll("-", "");
@@ -95,8 +147,8 @@ export async function connect(d: Drive, p: Person, c: FilesContext, a: Request<"
   const [write] = await d.db.batch([
     d.db
       .prepare(
-        `INSERT INTO files_app_grant(id,org_id,app_id,app_name,origin,installation,owner,file_id,version_id,action,created_at,expires_at)
-   SELECT ?,?,?,?,?,?,?,?,?,?,?,? FROM file WHERE id=? AND org_id=? AND version_id=? AND trashed_at IS NULL AND scan='clean'
+        `INSERT INTO files_app_grant(id,org_id,app_id,app_name,origin,installation,owner,file_id,version_id,action,created_at,expires_at,viewer_action,action_stamp)
+   SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? FROM file WHERE id=? AND org_id=? AND version_id=? AND trashed_at IS NULL AND scan='clean'
    AND NOT EXISTS(SELECT 1 FROM departed WHERE org_id=? AND user_id=?)`,
       )
       .bind(
@@ -112,6 +164,8 @@ export async function connect(d: Drive, p: Person, c: FilesContext, a: Request<"
         a.action,
         d.now(),
         expires,
+        tool?.id ?? null,
+        tool?.stamp ?? null,
         f.id,
         p.orgId,
         a.version,
@@ -124,7 +178,7 @@ export async function connect(d: Drive, p: Person, c: FilesContext, a: Request<"
       actorOf(p),
       "app.connected",
       f.id,
-      { id, app, action: a.action, tracking: a.tracking, expiresAt: expires },
+      { id, app, action: a.action, tracking: a.tracking, expiresAt: expires, ...(tool ? { viewerAction: tool.id } : {}) },
       { when: "changes()=1", args: [] },
     ),
   ]);
@@ -163,9 +217,21 @@ export async function resolveSelection(d: Drive, p: Principal, id: string) {
     .bind(p.orgId, d.now(), p.appId, id)
     .first<Resolved>();
   if (!row) throw missing();
-  if((await restricted(d,p,p.orgId,[row.file_id],["apps","download"],true)).size)throw missing();
+  if ((await restricted(d, p, p.orgId, [row.file_id], ["apps", "download"], true)).size) throw missing();
   const bound = await installation(d, p.orgId, p.appId, row.origin);
   if (bound.epoch !== row.installation) throw missing();
+  if (
+    row.viewer_action &&
+    !(await validTool(
+      bound.actions?.run,
+      row.viewer_action,
+      row.action_stamp,
+      row.origin,
+      { name: row.name, mediaType: row.media_type },
+      row.action,
+    ))
+  )
+    throw missing();
   return row;
 }
 export async function selectedFile(d: Drive, p: Principal, id: string) {
@@ -192,11 +258,11 @@ export async function selectedUpload(
     { name: row.name, bytes: input.bytes, mediaType: input.mediaType, replaceFileId: row.file_id, baseVersionId: row.revision },
   );
 }
-export async function appMayFinish(d: Drive, id: string, orgId: string, appId: string, file: string) {
+export async function appMayFinish(d: Drive, id: string, orgId: string, appId: string, file: string, nextType?: string) {
   const p: Application = { kind: "app", orgId, appId, personal: false };
   try {
     const row = await resolveSelection(d, p, id);
-    return row.file_id === file && row.action === "edit" && !row.version_id;
+    return row.file_id === file && row.action === "edit" && !row.version_id && (!row.viewer_action || !nextType || row.media_type === nextType);
   } catch (e) {
     if (e instanceof DriveError && e.code === "not_found") return false;
     throw e;

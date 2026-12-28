@@ -530,6 +530,7 @@ export interface FileGrant {
   expiresAt:string;
 }
 export interface GrantedFile {
+  viewerAction?:string;
   file:FileReference;
   grant:FileGrant;
   app:string;name:string;origin:string;
