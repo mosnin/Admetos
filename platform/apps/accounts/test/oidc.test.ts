@@ -261,6 +261,21 @@ describe("authorization code + PKCE", () => {
 });
 
 describe("pages", () => {
+  it("shows one Fabric1 tile for a registered pipes client and keeps the pipes audience", async () => {
+    const env = await setup();
+    const input = manifest({ id: "pipes", firstParty: true }) as Record<string, unknown>;
+    const client = await register(env, { ...input, name: "Fabric1" });
+    const login = await env.app.request(`${ISSUER}/login?client_id=${client.clientId}`);
+    const html = await login.text();
+    expect(html).toContain("Continue to Fabric1.");
+    expect(html.match(/data-app="pipes"/g)).toHaveLength(1);
+    expect(html).toContain('<li data-on><span class="ac-app-mark" data-app="pipes">F</span><span class="ac-app-name">Fabric1</span>');
+    expect(html).not.toContain(">Pipes<");
+    const anonymous = await env.app.request(`${ISSUER}/login?client_id=pipes&app=Fabric1`);
+    expect(await anonymous.text()).not.toContain("<li data-on>");
+    expect(appAudience("pipes")).toBe("urn:admetos:app:pipes");
+  });
+
   it("renders the login page", async () => {
     const { app } = await setup();
     const res = await app.request(`${ISSUER}/login`);

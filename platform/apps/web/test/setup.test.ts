@@ -1,10 +1,14 @@
 // Setup (/welcome): what it saves, what it reports back, and how the sidebar's Get started reads it.
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { BrandLogo } from "../src/components/brand-logo";
 import { describe, expect, it } from "vitest";
 import { fakeClient } from "../src/client/fake";
 import { httpClient } from "../src/client/http";
 import { composeClient } from "../src/client/port";
 import { toSetupResult } from "../worker/shapes";
 import { LEDGER_LINE } from "../src/lib/onboarding/ledger";
+import { appName } from "../src/lib/format";
 import { installFor, PRODUCTS } from "../src/lib/onboarding/products";
 import { SETUP_STEPS, stepsDone } from "../src/lib/onboarding/steps";
 
@@ -14,6 +18,15 @@ describe("setup", () => {
   it("offers the ecosystem's products, by their registry names", () => {
     expect(PRODUCTS.map((p) => p.name)).toContain("Operate");
     expect(PRODUCTS).toHaveLength(10);
+    expect(PRODUCTS.filter((p) => p.id === "pipes")).toMatchObject([{ name: "Fabric1" }]);
+    expect(appName("pipes")).toBe("Fabric1");
+  });
+
+  it("renders the Fabric1 weave at the registered slug without rescaling vendor artwork", () => {
+    const logo = (brand: string) => renderToStaticMarkup(createElement(BrandLogo, { brand }));
+    expect(logo("pipes")).toContain('viewBox="0 0 224 224"');
+    expect(logo("pipes")).toContain('fill="currentColor"');
+    expect(logo("github")).toContain('viewBox="0 0 24 24"');
   });
 
   it("a new workspace starts with nothing done", async () => {

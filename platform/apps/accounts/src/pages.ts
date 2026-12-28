@@ -77,7 +77,7 @@ export interface AuthFrame {
 }
 
 /** The apps one Admetos account opens (docs/product-map.md), drawn as letter tiles, never their logos. */
-export const ART_APPS = ["Operate", "Podium", "Pipes", "Stored", "Cadre", "Scalar"] as const;
+export const ART_APPS = ["Operate", "Podium", "Fabric1", "Stored", "Cadre", "Scalar"] as const;
 
 /**
  * The art half (Podium's sign-in): shader light, and on it the one thing Accounts does, one account that opens
@@ -91,7 +91,7 @@ function art(app: string | undefined): string {
   const apps: string[] = asked && !known ? [asked, ...ART_APPS.slice(0, 5)] : [...ART_APPS];
   const tiles = apps
     .map((name) => {
-      const slug = ART_APPS.find((a) => a === name)?.toLowerCase();
+      const slug = name === "Fabric1" ? "pipes" : ART_APPS.find((a) => a === name)?.toLowerCase();
       const on = asked !== undefined && name.toLowerCase() === asked.toLowerCase();
       return `<li${on ? " data-on" : ""}><span class="ac-app-mark"${slug ? ` data-app="${slug}"` : ""}>${esc(([...name][0] ?? "").toUpperCase())}</span><span class="ac-app-name">${esc(name)}</span></li>`;
     })
