@@ -4,6 +4,12 @@
 
 For revision 1.25 follow the [security and migration guide](assurance.md). The archived measurements below describe the specific releases, runtimes and fixtures recorded with them. Recheck the exact dependency lock, loaded packages, authority and deployment independently before rollout.
 
+## Checking authority in the preview
+
+The end-to-end suites in `e2e/test/mcp-clients.test.ts` and `e2e/test/demo.test.ts` exercise Field Notes through the gateway. Recheck an already used OAuth credential and access key after the membership version advances. Renew an agent credential under unchanged authority, revoke the agent, then try both tokens against approval status, record status, explicit continuation and a fresh product call. Require denial and an unchanged product write count. Accounts and gateway tests separately cover replacement authorities, closed journals and policy changes.
+
+The ecosystem audit also substitutes isolated workspaces and product transports to measure grant and revocation behavior across different manifests. That checks the gateway and Accounts on those inputs. Each destination still needs separate live checks of its verifier, data ownership, storage transactions and operator response.
+
 ## Recorded experiments with the previous preview
 
 **27 December 2026 · preview 0.9.0 · Linux x64.** The strongest scale result is a complete placement census of one billion synthetic profiles in a single workspace. The strongest persistence result is a four-writer SQLite trial with interruption, replay and revocation controls. The strongest integration result is an in-process installation using the real Admetos services and an independent, restartable Workers fixture. They answer different questions.
