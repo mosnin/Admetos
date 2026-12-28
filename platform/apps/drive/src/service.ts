@@ -2,7 +2,8 @@ import { DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE, type DriveCaller, type DriveReques
 import { memoryLimiter, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { createLogger, errorFields } from "@admetos/sdk/trace";
 import { DEFAULT_REQUEST_LIMITS, takeRequest, type RequestLimits } from "./request-limits.js";
-import { display, library, personalize, preference } from "./library.js";
+import { directory, display, library, personalize, preference } from "./library.js";
+import { command } from "./commands.js";
 import { browseLink, linkedContent } from "./folder-links.js";
 import { THUMBNAIL_TYPE } from "./preview.js";
 import {
@@ -44,6 +45,7 @@ import {
   requestPutPart,
   requestUploadStatus,
   restore,
+  versionAction,
   restoreVersion,
   roomAccess,
   search,
@@ -94,7 +96,8 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
       return work();
     });
   return {
-    list: (c, at) => result(async () => personalize(d, c, await listFolder(d, person(c), at, { cursor: at.cursor }))),
+    command:(c,input,context)=>result(()=>command(d,person(c),input,context)),
+    list: (c, at) => result(async () => at.browse ? directory(d, person(c), at) : personalize(d, c, await listFolder(d, person(c), at, { cursor: at.cursor }))),
     library: (c, at) => result(() => library(d, person(c), at)),
     display: (c, settings) => result(() => display(d, c, settings)),
     preference: (c, id, action) => result(() => preference(d, person(c), id, action).then(done)),
@@ -126,6 +129,7 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
     restore: (c, id) => result(() => restore(d, person(c), id).then(done)),
     deleteTrash: (c, items) => result(() => deleteTrash(d, person(c), items)),
     purge: (c, id) => result(() => purge(d, person(c), id)),
+    versionAction: (c,id,v,action,app)=>result(()=>versionAction(d,person(c),id,v,action,app).then(done)),
     restoreVersion: (c, id, v) => result(() => restoreVersion(d, person(c), id, v).then(done)),
     share: (c, id, input) => result(() => share(d, person(c), id, input)),
     unshare: (c, id) => result(() => unshare(d, person(c), id).then(done)),

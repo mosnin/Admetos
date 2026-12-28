@@ -60,7 +60,7 @@ describe("file rooms in the service", () => {
     });
     return { server, asked, advance: (ms: number) => (t += ms) };
   }
-  const reader: FileGrant = { role: "viewer", trashed: false, versionIds: [] };
+  const reader: FileGrant = { role: "commenter", trashed: false, versionIds: [] };
 
   it("answers as missing without Drive, and a file room is never made by hand", async () => {
     const plain = new CollabServer({ store: memoryStore() });

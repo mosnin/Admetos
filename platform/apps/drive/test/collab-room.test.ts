@@ -28,7 +28,9 @@ describe("a file's room", () => {
     expect(await join(collab, who(BOB), room)).toMatchObject({ t: "joined", others: [] });
     const seen = await join(collab, who(ADA), room);
     expect(seen).toMatchObject({ t: "joined", others: [{ principalId: BOB }] });
-    // A viewer may comment: Drive has no narrower role than reading.
+    await expect(collab.createThread(who(ADA),room,{body:"Read only"})).rejects.toMatchObject({code:"forbidden"});
+    await share(w.drive, person(BOB), f.id, { grantee: { kind: "person", userId: ADA }, role: "commenter" });
+    await expect(writeFile(w.drive,person(ADA),{name:f.name,bytes:text("No"),replaceFileId:f.id})).rejects.toMatchObject({code:"forbidden"});
     const t = await collab.createThread(who(ADA), room, { body: "Looks right" });
     expect(t.comments[0]!.body).toBe("Looks right");
     // A room is made once, by the first to open it; nobody may make or reconfigure one by hand.
@@ -66,7 +68,7 @@ describe("a file's room", () => {
     await expect(join(collab, who(AGENT.id, "agent"), room)).rejects.toMatchObject({ code: "not_found" });
     await expect(collab.listThreads(who(AGENT.id, "agent"), room)).rejects.toMatchObject({ code: "not_found" });
     expect(await collab.inbox(who(AGENT.id, "agent"))).toEqual([]);
-    await share(w.drive, person(BOB), f.id, { grantee: { kind: "agent", agentId: AGENT.id }, role: "viewer" });
+    await share(w.drive, person(BOB), f.id, { grantee: { kind: "agent", agentId: AGENT.id }, role: "commenter" });
     expect(await join(collab, who(AGENT.id, "agent"), room)).toMatchObject({ t: "joined" });
     await collab.createThread(who(AGENT.id, "agent"), room, { body: "Read it" });
     // Another agent the file was not shared with stays out.

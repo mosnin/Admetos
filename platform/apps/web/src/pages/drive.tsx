@@ -8,9 +8,9 @@ import { PageHead, type MenuItem } from "../components/data";
 import { Button } from "../components/ui";
 import { ResourceScope, useResource } from "../lib/data";
 import { useShell } from "../shell";
-import { ActivitySheet, driveKey, EndEditLinksSheet, mayAllowEditLinks, ShareSheet, spaceFrom } from "./files/actions";
+import { ActivitySheet, driveKey, focusRow, EndEditLinksSheet, mayAllowEditLinks, ShareSheet, spaceFrom } from "./files/actions";
 import { Options, type View } from "./files/browser";
-import { AdvancedSearch } from "./files/find";
+import { AdvancedSearch, QueryChips } from "./files/find";
 import { useDisplay } from "./files/display";
 import { useCommands, CommandDialogs } from "./files/commands";
 import type { Draft } from "./files/draft";
@@ -54,6 +54,7 @@ export interface Destination {
   folder?: string;
   space?: DriveSpaceChoice;
   appTrash?: boolean;
+  searchFolder?: boolean;
 }
 export function listingAt(params: URLSearchParams, personal: boolean): { at: DriveAt; view: View; space: DriveSpaceChoice } {
   const raw = params.get("view");
@@ -76,23 +77,26 @@ export function listingAt(params: URLSearchParams, personal: boolean): { at: Dri
 }
 
 function FileSearch({ value, onSearch }: { value: string; onSearch: (q: string) => void }) {
-  const [text, setText] = useState(value);
+  const ids=value.match(/(?:^|\s)(?:within:fld_|(?:from|to):usr_)[a-zA-Z0-9]{1,64}(?=\s|$)/g) ?? [];
+  const display=ids.reduce((v,id)=>v.replace(id,""),value).trim();
+  const [text, setText] = useState(display);
+  const full=[text.trim(),...ids.map(id=>id.trim())].filter(Boolean).join(" ");
   const [advanced, showAdvanced] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const search = useRef(onSearch);
   search.current = onSearch;
   useEffect(() => {
-    setText(value);
+    setText(display);
   }, [value]);
   useEffect(() => {
-    if (text.trim() === value) return;
-    const timer = setTimeout(() => search.current(text.trim()), 240);
+    if (text.trim() === display) return;
+    const timer = setTimeout(() => search.current(full), 240);
     return () => clearTimeout(timer);
   }, [text, value]);
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
       if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || document.querySelector("dialog[open]")) return;
-      if ((e.target as Element).closest("input,select,textarea,[contenteditable=true]")) return;
+      if ((e.target as Element).closest("input:not([type=checkbox]),select,textarea,[contenteditable=true]")) return;
       e.preventDefault();
       input.current?.focus();
       input.current?.select();
@@ -107,7 +111,7 @@ function FileSearch({ value, onSearch }: { value: string; onSearch: (q: string) 
         className="files-search"
         onSubmit={(e) => {
           e.preventDefault();
-          onSearch(text.trim());
+          onSearch(full);
         }}
       >
         <input
@@ -116,7 +120,7 @@ function FileSearch({ value, onSearch }: { value: string; onSearch: (q: string) 
           placeholder="Search in Files"
           ref={input}
           value={text}
-          maxLength={200}
+          maxLength={Math.max(1,200-(full.length-text.trim().length))}
           autoComplete="off"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
@@ -155,7 +159,7 @@ function FileSearch({ value, onSearch }: { value: string; onSearch: (q: string) 
       </form>
       {advanced && (
         <AdvancedSearch
-          value={text}
+          value={full}
           close={() => showAdvanced(false)}
           apply={(q) => {
             setText(q);
@@ -211,11 +215,20 @@ function Files() {
     commands.edit(null);
     if (panel.current) panel.current.scrollTop = 0;
   }, [key]);
-  const go = ({ view: next, folder, space: home = space, appTrash }: Destination) => {
+  const previousId = useRef(id);
+  useEffect(()=>{
+    if (!id && previousId.current) focusRow(previousId.current,5);
+    previousId.current=id;
+  },[id]);
+  const go = ({ view: next, folder, space: home = space, appTrash, searchFolder }: Destination) => {
     const p = new URLSearchParams();
     for (const k of reserved) if (params.has(k)) p.set(k, params.get(k)!);
     if (next && next !== "home") p.set("view", next);
     if (folder) p.set("folder", folder);
+    if (searchFolder && folder) {
+      p.set("q","within:"+folder);
+      requestAnimationFrame(()=>panel.current?.querySelector<HTMLInputElement>(".files-search input")?.focus());
+    }
     if (appTrash && next === "trash") p.set("space", "apps");
     else if (home !== "workspace" && !personal) p.set("space", home);
     setParams(p);
@@ -231,6 +244,7 @@ function Files() {
   };
   const preview = (d?: DriveItem, details = false, replace = false) => {
     const p = new URLSearchParams(params);
+    p.delete("version");
     if (d) p.set("item", d.urn);
     else p.delete("item");
     if (details) p.set("details", "1");
@@ -281,6 +295,7 @@ function Files() {
             </button>
           ))}
         </nav>
+        {view==="search" && <QueryChips value={at.query??""} apply={search}/>}
         {commands.error && (
           <div className="files-warning" role="alert">
             <span>{commands.error}</span>
@@ -322,6 +337,7 @@ function Files() {
           id={id}
           tick={tick}
           personal={personal}
+          initialVersion={params.get("version")??undefined}
           details={params.has("details")}
           destination={{
             label: personal ? "My files" : "Only me",

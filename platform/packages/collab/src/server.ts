@@ -783,7 +783,7 @@ export function threadUrn(orgId: string, threadId: string): string {
 
 /** Reading a file reaches its room to comment; a trashed file's room is read only. Nobody edits a file through its room. */
 function fileAccess(g: FileGrant): Access {
-  return g.trashed ? "read" : "comment";
+  return g.trashed || g.role==="viewer" ? "read" : "comment";
 }
 
 function key(orgId: string, roomId: string) {

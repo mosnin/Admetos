@@ -226,6 +226,7 @@ export interface Team {
 }
 
 export interface DriveItem {
+  snippet?: string;
   color?: FolderColor;
   mediaType?: string;
   versionId?: string;
@@ -274,6 +275,7 @@ export type DriveSpaceChoice = "workspace" | "private" | `team:${string}`;
 
 /** One folder listing: what is in it, and the folders above it for the breadcrumbs, outermost first. */
 export interface DriveFolderView {
+  total?: number;
   cursor?: string;
   writable?: boolean;
   /** The folder being listed; null at the top of a space and in the trash. */
@@ -291,7 +293,7 @@ export interface DriveShareView {
   /** A person's name ("Former member" once they left), or the viewer's own workspace; null when not known (an agent, another workspace, or Accounts did not answer). */
   name: string | null;
   /** "upload": a file request on a folder, whose holder may only send files into it. */
-  role: "viewer" | "editor" | "upload";
+  role: "viewer" | "commenter" | "editor" | "upload";
   expiresAt: string | null;
 }
 
@@ -301,7 +303,7 @@ export interface DriveFileDetail {
   mediaType: string;
   version: number;
   excerpt: string | null;
-  versions: { id: string; version: number; bytes: number; mediaType?: string; at: string; current: boolean }[];
+  versions: { id: string; version: number; bytes: number; mediaType?: string; at: string; current: boolean; retained?:import("@admetos/contracts").FileVersionInfo["retained"]; removable?:boolean }[];
   shares: DriveShareView[];
 }
 

@@ -15,6 +15,7 @@ import type { Commands } from "./commands";
 import { newDraft, type Draft } from "./draft";
 import { droppedFiles, sourceFiles } from "../../lib/file-drop";
 import { displayBytes } from "./formats";
+import { useBrowse, type BrowseControls } from "./browse";
 import { usePages } from "./paging";
 import { StorageSummary } from "./storage";
 import { Recovery } from "./recovery";
@@ -60,14 +61,18 @@ export function Directory(props: Props) {
   const { at, tick, view, space, go, usage } = props;
   const { viewer } = useShell();
   const personal = viewer?.workspace.personal ?? true;
-  const members = useResource(personal ? "members:none" : "members", (c) => (personal ? Promise.resolve({ members: [], teams: [] }) : c.members()));
+  const members = useResource(personal ? "members:none" : "members", (c) =>
+    personal ? Promise.resolve({ members: [], teams: [] }) : c.members(),
+  );
   const spaces = spaceOptions(members.data ?? null, viewer?.person.id);
   const manager = viewer?.workspace.role === "owner" || viewer?.workspace.role === "admin";
   const trashSpaces = [
     ...(personal ? [{ value: "workspace", label: "My files" }] : spaces),
     ...(manager ? [{ value: "apps", label: "App files" }] : []),
   ];
-  const pages = usePages(driveKey(at), at);
+  const controls = useBrowse(view, props.display, members.data?.members ?? []);
+  const browseAt = { ...at, browse: controls.browse };
+  const pages = usePages(driveKey(controls.defaults ? at : browseAt), browseAt);
   const { resource } = pages;
   const prev = useRef(tick);
   useEffect(() => {
@@ -81,6 +86,15 @@ export function Directory(props: Props) {
   const outside = folder?.app ? "apps" : folder?.sharedSpace ? "shared" : undefined;
   const teamLabel = spaces.find((s) => s.value === home)?.label;
   const title = folder?.name ?? headings[view];
+  const workspace = viewer?.workspace.name || "Workspace";
+  const audience =
+    home === "workspace"
+      ? workspace + " members can edit"
+      : home === "private"
+        ? at.folder
+          ? "Private space · folder grants apply"
+          : "Only you have access unless you share"
+        : (teamLabel ?? "Team") + " members and workspace managers can edit";
   return (
     <>
       <div className="files-heading">
@@ -118,8 +132,15 @@ export function Directory(props: Props) {
             )}
           </div>
         </div>
-        {view === "trash" && resource.data && !resource.data.cursor && resource.data.items.length > 0 && resource.data.items.length <= 100 && (
-          <Button disabled={props.commands.busy} onClick={() => props.commands.setPurge({ items: resource.data!.items })}>
+        {view === "trash" && resource.data && !controls.filtered && resource.data.items.length > 0 && (
+          <Button
+            disabled={props.commands.busy}
+            loading={pages.loading}
+            onClick={async () => {
+              const items = await pages.collect();
+              if (items?.length) props.commands.setPurge({ items });
+            }}
+          >
             Empty trash
           </Button>
         )}
@@ -127,6 +148,16 @@ export function Directory(props: Props) {
           <CreateButtons {...props} here={{ space: home, folder: at.folder ?? null }} />
         )}
       </div>
+      {!personal && !outside && view === "home" && resource.data && (
+        <div className="files-audience">
+          <span>{audience}</span>
+          {home !== "private" && (
+            <button className="files-link" onClick={() => go({ view: "home", space: "private" })}>
+              Switch to Only me
+            </button>
+          )}
+        </div>
+      )}
       {view === "storage" && (
         <StorageSummary
           manager={manager}
@@ -155,9 +186,9 @@ export function Directory(props: Props) {
       {view === "home" && resource.data?.writable === false && (
         <p className="files-notice">You can view this folder. Ask an editor to add files.</p>
       )}
-      {view === "home" && home === "private" && !at.folder && <p className="files-notice">Private to you unless you share an item.</p>}
+
       <Load r={resource} rows={6}>
-        {(data) => <Contents {...props} pages={pages} data={data} home={home} spaceLabel={teamLabel} />}
+        {(data) => <Contents {...props} controls={controls} pages={pages} data={data} home={home} spaceLabel={teamLabel} />}
       </Load>
     </>
   );
@@ -214,7 +245,15 @@ function CreateButtons({ commands, here, uploads, onCreate, usage }: Props & { h
   );
 }
 
-function Contents(props: Props & { pages: ReturnType<typeof usePages>; data: DriveFolderView; home: DriveSpaceChoice; spaceLabel?: string }) {
+function Contents(
+  props: Props & {
+    controls: BrowseControls;
+    pages: ReturnType<typeof usePages>;
+    data: DriveFolderView;
+    home: DriveSpaceChoice;
+    spaceLabel?: string;
+  },
+) {
   const { data, home, spaceLabel, view, at, usage, commands, display, go, uploads, onOpen } = props;
   const client = useClient();
   const { viewer } = useShell();
@@ -304,6 +343,10 @@ function Contents(props: Props & { pages: ReturnType<typeof usePages>; data: Dri
       }}
     >
       <Browser
+        controls={props.controls}
+        total={data.total}
+        collect={() => props.pages.collect(true)}
+        collecting={loading}
         choose={props.choose}
         items={items}
         view={view}
@@ -322,7 +365,8 @@ function Contents(props: Props & { pages: ReturnType<typeof usePages>; data: Dri
         }}
         onAction={(action, selected, to) => {
           const d = selected[0]!;
-          if (action === "rename") edit(d.id);
+          if (action === "within") go({ folder: d.id, space: d.space ?? home, searchFolder: true });
+          else if (action === "rename") edit(d.id);
           else if (action === "location") go({ folder: d.folder ?? undefined, space: d.space ?? home });
           else commands.run(action, selected, here, to);
         }}
@@ -347,6 +391,17 @@ function Contents(props: Props & { pages: ReturnType<typeof usePages>; data: Dri
         <div className="files-drop-hint" role="status">
           <Upload size={32} />
           Drop to upload to {label}
+          {!personal && (
+            <small>
+              {data.folder?.sharedSpace
+                ? "Shared with people who can access this folder"
+                : home === "workspace"
+                  ? viewer?.workspace.name + " members can edit"
+                  : home === "private"
+                    ? "Private space · folder grants apply"
+                    : "Team members can edit"}
+            </small>
+          )}
         </div>
       )}
     </div>

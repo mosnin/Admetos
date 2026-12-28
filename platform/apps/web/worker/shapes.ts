@@ -176,19 +176,20 @@ export function toDriveItems(l: DriveListing, viewer: { id: string; name: string
   const order = new Map(l.order?.map((id, i) => [id, i]));
   const items = [...folders.sort(newest), ...files.sort(newest)];
   if (order.size) items.sort((a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity));
-  return items.map((item) => ({ ...item, ...l.preferences?.[item.id], ...(l.writable === false || readOnly.has(item.id) ? { readOnly: true } : {}) }));
+  return items.map((item) => ({ ...item, ...l.preferences?.[item.id], ...(l.snippets?.[item.id] ? { snippet: l.snippets[item.id] } : {}), ...(l.writable === false || readOnly.has(item.id) ? { readOnly: true } : {}) }));
 }
 
 /** A share as the sheet draws it: the viewer's own workspace by name, anyone else by id, a link by its end. */
 /** People by id, for naming Drive shares: Accounts' members (ADR 0051), or null when Accounts did not answer. */
-export type PeopleNames = ReadonlyMap<string, string> | null;
+export type PeopleNames = (ReadonlyMap<string, string> & { roles?: ReadonlyMap<string,DriveCaller["role"]> }) | null;
 
 /** A person no longer in the workspace: Drive keeps their share, Accounts no longer names them. */
 export const FORMER_MEMBER = "Former member";
 
 /** The workspace's people as a name per person id, for naming shares. Invitations are not people yet. */
 export function peopleNames(w: WorkspaceMembers): Map<string, string> {
-  return new Map(w.members.map((m) => [m.userId, m.name || m.email]));
+  const roles=new Map(w.members.map(m=>[m.userId,m.role]));
+  return Object.assign(new Map(w.members.map((m) => [m.userId, m.name || m.email])),{roles});
 }
 
 /**
@@ -231,13 +232,13 @@ export function toMembers(w: WorkspaceMembers, viewerId: string): { members: Mem
   return { members, teams: w.teams.map((t) => ({ id: t.id, name: t.name, members: t.members })) };
 }
 
-export function toDriveDetail(f: DriveFile & { writable?: boolean; versions: { id: string; version: number; bytes: number; mediaType?: string; createdAt: string }[]; shares: DriveShare[] }, viewer: { id: string; name: string }, workspace: { id: string; name: string }, people: PeopleNames = null): DriveFileDetail {
+export function toDriveDetail(f: DriveFile & { writable?: boolean; versions: { id: string; version: number; bytes: number; mediaType?: string; createdAt: string; retained?:import("@admetos/contracts").FileVersionInfo["retained"]; removable?:boolean }[]; shares: DriveShare[] }, viewer: { id: string; name: string }, workspace: { id: string; name: string }, people: PeopleNames = null): DriveFileDetail {
   return {
     item: { ...toDriveFileItem(f, viewer, true, people), ...(f.writable === false ? { readOnly: true } : {}) },
     mediaType: f.mediaType,
     version: f.version,
     excerpt: f.excerpt,
-    versions: f.versions.map((v) => ({ id: v.id, version: v.version, bytes: v.bytes, mediaType: v.mediaType, at: v.createdAt, current: v.id === f.versionId })),
+    versions: f.versions.map((v) => ({ id: v.id, version: v.version, bytes: v.bytes, mediaType: v.mediaType, at: v.createdAt, current: v.id === f.versionId, ...(v.retained ? { retained:v.retained } : {}), ...(v.removable ? { removable:true } : {}) })),
     shares: f.shares.map((s) => toDriveShare(s, workspace, people, viewer)),
   };
 }

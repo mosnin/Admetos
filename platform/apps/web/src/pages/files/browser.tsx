@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import type { BrowseControls } from "./browse";
 import type { FilesView } from "../../client/port";
 import type { DriveItem } from "../../client/types";
 import { Menu, type MenuItem } from "../../components/data";
@@ -6,13 +7,27 @@ import { Book, Calculator, Camera, Cube, Folder, Music, Star } from "../../compo
 import { Button } from "../../components/ui";
 import { folderColor, type DisplaySettings } from "./display";
 import { useClient } from "../../lib/data";
-import { appName, now, stamp } from "../../lib/format";
-import { Author, authorOf, NameEdit, NEW_FOLDER, recentFirst, zipUrl } from "./actions";
-import { displayBytes, format, MiB, names, sortItems, type SortKey } from "./formats";
+import { appName, stamp } from "../../lib/format";
+import { Author, NameEdit, NEW_FOLDER, recentFirst, zipUrl } from "./actions";
+import { displayBytes, format, MiB, names, type SortKey } from "./formats";
 
 export type View = FilesView | "trash" | "home";
 export type Action =
-  "move" | "trash" | "restore" | "purge" | "copy" | "rename" | "link" | "share" | "star" | "unstar" | "forget" | "download" | "location" | "color";
+  | "within"
+  | "move"
+  | "trash"
+  | "restore"
+  | "purge"
+  | "copy"
+  | "rename"
+  | "link"
+  | "share"
+  | "star"
+  | "unstar"
+  | "forget"
+  | "download"
+  | "location"
+  | "color";
 export const dragType = "application/x-admetos-files";
 const icons = { folder: Folder, document: Book, sheet: Calculator, slides: Book, image: Camera, zip: Cube, audio: Music };
 
@@ -140,6 +155,10 @@ export function Filter({ label, value, onChange, options }: { label: string; val
 }
 
 interface Props {
+  controls: BrowseControls;
+  total?: number;
+  collect: () => Promise<DriveItem[] | undefined>;
+  collecting: boolean;
   choose?: (item: DriveItem) => void;
   items: DriveItem[];
   view: View;
@@ -168,7 +187,6 @@ const timeFilters = [
 const sortLabels = { name: "Name", type: "File type", updated: "Modified", size: "File size", default: "Default order" };
 const kindChoices = [{ value: "", label: "Type" }, ...Object.entries(names).map(([value, label]) => ({ value, label }))];
 const distinct = (items: DriveItem[], read: (item: DriveItem) => string) => [...new Set(items.map(read))].sort();
-const selectionMax = 100;
 
 /** Selection never crosses a location. A bulk action takes an explicit
  * snapshot of visible ids, even if a realtime refresh reorders them. */
@@ -176,28 +194,24 @@ export function Browser(props: Props) {
   const { items, view, draft, editing, display, onName, onOpen, onAction, busy } = props;
   const client = useClient();
   const trash = view === "trash";
-  const [kind, setKind] = useState("");
-  const [author, setAuthor] = useState("");
-  const [product, setProduct] = useState("");
-  const [days, setDays] = useState("");
+  const {
+    chips: { kind, author, product, days },
+    change,
+    clear: clearFilters,
+    filtered,
+    browse: { sort, ascending },
+    order,
+    authors,
+  } = props.controls;
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const typed = useRef({ time: 0, text: "" });
+  const [focus, setFocus] = useState<string>();
   const anchor = useRef<string | null>(null);
   const [over, setOver] = useState<string>();
   const { layout } = display.current;
-  const [localOrder, setLocalOrder] = useState<{ sort: SortKey; ascending: boolean }>({ sort: "default", ascending: true });
-  const { sort, ascending } = view === "home" ? display.current : localOrder;
-  const [warning, setWarning] = useState("");
-  const filtered = !!(kind || author || product || days);
   const clear = () => {
     setSelected(new Set());
-    setWarning("");
     anchor.current = null;
-  };
-  const clearFilters = () => {
-    setKind("");
-    setAuthor("");
-    setProduct("");
-    setDays("");
   };
   useEffect(() => {
     if (draft) clearFilters();
@@ -205,21 +219,7 @@ export function Browser(props: Props) {
   useEffect(() => {
     clear();
   }, [kind, author, product, days]);
-  const all = useMemo(
-    () =>
-      sortItems(
-        items.filter(
-          (d) =>
-            (!kind || format(d).kind === kind) &&
-            (!author || authorOf(d) === author) &&
-            (!product || d.app === product) &&
-            (!days || Date.parse(d.trashedAt ?? d.updatedAt) >= now() - Number(days) * 86400000),
-        ),
-        sort,
-        ascending,
-      ),
-    [items, kind, author, product, days, sort, ascending],
-  );
+  const all = items;
   const shown = [...all];
   if (layout === "grid" && sort === "default") shown.sort((a, b) => Number(b.kind === "folder") - Number(a.kind === "folder"));
   const rows = draft ? [draft, ...shown] : shown;
@@ -232,11 +232,8 @@ export function Browser(props: Props) {
   const sameSpace = chosen.every(
     (d) => !d.sharedSpace && (d.space || d.app === "drive") && d.space === chosen[0]?.space && d.app === chosen[0]?.app,
   );
-  const everyone = chosen.length === Math.min(selectionMax, shown.length) && chosen.length > 0;
-  const select = (ids: string[]) => {
-    setWarning(ids.length > selectionMax ? "Select up to 100 items at a time. The first 100 are selected." : "");
-    setSelected(new Set(ids.slice(0, selectionMax)));
-  };
+  const everyone = chosen.length === shown.length && chosen.length > 0 && !props.more;
+  const select = (ids: string[]) => setSelected(new Set(ids));
   const toggle = (d: DriveItem, range = false) => {
     const next = new Set(chosen.map((s) => s.id));
     const from = shown.findIndex((row) => row.id === anchor.current);
@@ -249,7 +246,11 @@ export function Browser(props: Props) {
     }
     select([...next]);
   };
-  const selectAll = () => (everyone ? clear() : select(shown.map((d) => d.id)));
+  const selectAll = async () => {
+    if (everyone) return clear();
+    const allMatches = props.more ? await props.collect() : shown;
+    if (allMatches) select(allMatches.map((d) => d.id));
+  };
   const batch = (action: Action) => {
     if (!busy && anyone) {
       onAction(action, chosen);
@@ -260,13 +261,7 @@ export function Browser(props: Props) {
     items.filter((d) => d.kind === "folder" && !d.readOnly),
     props.recent,
   );
-  const products = distinct(items, (d) => d.app);
-  const authors = distinct(items, authorOf);
-  const order = (key: SortKey) => {
-    const next = { sort: key, ascending: sort === key ? !ascending : key === "name" || key === "type" || key === "default" };
-    if (view === "home") display.change(next);
-    else setLocalOrder(next);
-  };
+  const products = [...new Set(["drive", ...distinct(items, (d) => d.app), ...(product ? [product] : [])])];
   const arrow = (key: SortKey) => (key !== sort || key === "default" ? "" : ascending ? " ↑" : " ↓");
   const open = (d: DriveItem, details = false) => {
     if (trash) {
@@ -281,10 +276,16 @@ export function Browser(props: Props) {
   };
   const actions = (d: DriveItem): MenuItem[] => {
     const folder = d.kind === "folder";
-    const action = (label: string, act: Action, opts: Partial<MenuItem> = {}): MenuItem => ({ label, onSelect: () => onAction(act, [d]), ...opts });
-    if (trash) return [...(d.readOnly ? [] : [action("Restore", "restore")]), action("Delete forever", "purge", { danger: true, separator: true })];
+    const action = (label: string, act: Action, opts: Partial<MenuItem> = {}): MenuItem => ({
+      label,
+      onSelect: () => onAction(act, [d]),
+      ...opts,
+    });
+    if (trash)
+      return [...(d.readOnly ? [] : [action("Restore", "restore")]), action("Delete forever", "purge", { danger: true, separator: true })];
     const list: MenuItem[] = [{ label: folder ? "Open folder" : "Preview", onSelect: () => open(d) }];
     if (props.choose && !folder && d.versionId) list.unshift({ label: "Choose file", onSelect: () => props.choose?.(d) });
+    if (folder) list.push(action("Search in folder", "within"));
     if (!folder) list.push({ label: "File details and versions", onSelect: () => open(d, true) });
     if (view !== "home" && (d.folder || d.space)) list.push(action("Show file location", "location"));
     list.push({
@@ -377,7 +378,7 @@ export function Browser(props: Props) {
           }
           try {
             const ids: unknown = JSON.parse(e.dataTransfer.getData(dragType));
-            if (!Array.isArray(ids) || ids.length > selectionMax || ids.includes(d.id)) return;
+            if (!Array.isArray(ids) || ids.includes(d.id)) return;
             const from = shown.filter((s) => ids.includes(s.id) && !s.readOnly);
             if (from.length && from.length === ids.length) {
               onAction("move", from, d);
@@ -423,10 +424,20 @@ export function Browser(props: Props) {
             type="button"
             className="files-name-cell"
             data-item={d.id}
+            onFocus={() => setFocus(d.id)}
+            tabIndex={d.id === (shown.some((r) => r.id === focus) ? focus : shown[0]?.id) ? 0 : -1}
             title={d.name}
             aria-label={d.name}
             onClick={(e) => choose(e, d)}
             onKeyDown={(e) => {
+              if (e.key === " " && !e.ctrlKey && !e.metaKey) {
+                e.preventDefault();
+                toggle(d, e.shiftKey);
+              }
+              if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+                e.preventDefault();
+                e.currentTarget.closest("li")?.querySelector<HTMLButtonElement>(".files-more")?.click();
+              }
               if (e.key === "F2" && !d.readOnly && !trash) {
                 e.preventDefault();
                 onAction("rename", [d]);
@@ -443,6 +454,11 @@ export function Browser(props: Props) {
             </span>
             <span className="files-filename">
               <span dir="auto">{d.name}</span>
+              {d.snippet && (
+                <em className="files-match" dir="auto">
+                  {d.snippet}
+                </em>
+              )}
               <small>
                 {format(d).label} · {stamp(date)}
                 {d.readOnly ? " · View only" : ""}
@@ -487,6 +503,53 @@ export function Browser(props: Props) {
       data-layout={layout}
       onKeyDown={(e) => {
         if ((e.target as Element).closest("input:not([type=checkbox]),select,textarea,[role=menu],dialog")) return;
+        const target = (e.target as Element).closest(".files-entry");
+        if (target && !e.altKey && !e.ctrlKey && !e.metaKey && !e.defaultPrevented && !e.nativeEvent.isComposing) {
+          const buttons = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>(".files-name-cell[data-item]"));
+          const i = buttons.findIndex((el) => target.contains(el));
+          const key = e.key;
+          let next = -1;
+          if (key === "Home") next = 0;
+          else if (key === "End") next = buttons.length - 1;
+          else if (key === "ArrowRight" || key === "ArrowLeft") next = i + (key === "ArrowRight" ? 1 : -1);
+          else if (key === "ArrowDown" || key === "ArrowUp") {
+            const step = key === "ArrowDown" ? 1 : -1;
+            next = i + step;
+            if (layout === "grid" && buttons[i]) {
+              const { left, top } = target.getBoundingClientRect();
+              let best = Infinity;
+              for (let j = next; buttons[j]; j += step) {
+                const r = buttons[j]!.closest("li")!.getBoundingClientRect();
+                if ((r.top - top) * step < 2) continue;
+                const delta = Math.abs(r.top - top) * 1000 + Math.abs(r.left - left);
+                if (delta > best) break;
+                best = delta;
+                next = j;
+              }
+            }
+          } else if (key.length === 1 && key.trim() && key !== "/") {
+            const t = performance.now();
+            const prefix = (t - typed.current.time > 800 ? "" : typed.current.text) + key.toLocaleLowerCase();
+            typed.current = { time: t, text: prefix };
+            for (let k = 1; k <= buttons.length; k++) {
+              const j = (i + k) % buttons.length;
+              if (buttons[j]?.title.toLocaleLowerCase().startsWith(prefix)) {
+                next = j;
+                break;
+              }
+            }
+          }
+          if (i >= 0 && buttons[next]) {
+            e.preventDefault();
+            const el = buttons[next]!;
+            el.focus();
+            if (e.shiftKey && key.startsWith("Arrow")) {
+              anchor.current ??= buttons[i]!.dataset.item!;
+              const item = shown.find((row) => row.id === el.dataset.item);
+              if (item) toggle(item, true);
+            }
+          }
+        }
         if (e.key === "Escape" && anyone) {
           e.preventDefault();
           clear();
@@ -508,6 +571,11 @@ export function Browser(props: Props) {
               ×
             </button>
             <span>{chosen.length} selected</span>
+            {props.more && (
+              <Button size="sm" loading={props.collecting} onClick={selectAll}>
+                Select all {props.total?.toLocaleString()}
+              </Button>
+            )}
             {!trash && (
               <>
                 {props.choose && chosen.length === 1 && chosen[0]?.versionId && (
@@ -552,26 +620,21 @@ export function Browser(props: Props) {
         ) : (
           <>
             <div className="files-filters">
-              <Filter label="Type" value={kind} options={kindChoices} onChange={setKind} />
+              <Filter label="Type" value={kind} options={kindChoices} onChange={(value) => change({ kind: value })} />
               {(!props.personal || authors.length > 1 || author) && (
-                <Filter
-                  label="Added by"
-                  value={author}
-                  options={[{ value: "", label: "Added by" }, ...authors.map((a) => ({ value: a, label: a }))]}
-                  onChange={setAuthor}
-                />
+                <Filter label="Added by" value={author} options={authors} onChange={(value) => change({ author: value })} />
               )}
               <Filter
                 label={trash ? "Trashed" : "Modified"}
                 value={days}
                 options={trash ? [{ value: "", label: "Trashed" }, ...timeFilters.slice(1)] : timeFilters}
-                onChange={setDays}
+                onChange={(value) => change({ days: value })}
               />
               {(products.length > 1 || product) && (
                 <Filter
                   label="Product"
                   value={product}
-                  onChange={setProduct}
+                  onChange={(value) => change({ product: value })}
                   options={[{ value: "", label: "Product" }, ...products.map((value) => ({ value, label: appName(value) }))]}
                 />
               )}
@@ -605,10 +668,10 @@ export function Browser(props: Props) {
           </>
         )}
       </div>
-      {warning && (
-        <p role="status" className="files-notice">
-          {warning}
-        </p>
+      {props.collecting && (
+        <div className="files-notice" role="status">
+          Loading items…
+        </div>
       )}
       {rows.length > 0 ? (
         <>
@@ -659,13 +722,13 @@ export function Browser(props: Props) {
           <div className="files-count">
             <span>
               {all.length.toLocaleString()} {all.length === 1 ? "item" : "items"}
-              {props.more ? " loaded" : ""}
+              {props.more ? " loaded of " + (props.total?.toLocaleString() ?? "more") : ""}
             </span>
           </div>
         </>
       ) : filtered ? (
         <div className="files-empty">
-          <h2>No matches{props.more ? " on this page" : ""}</h2>
+          <h2>No matches</h2>
           <Button onClick={clearFilters}>Clear filters</Button>
         </div>
       ) : (

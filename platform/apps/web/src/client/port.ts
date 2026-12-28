@@ -3,7 +3,7 @@
 // the person's tokens) and `fake` (deterministic fixtures, for tests, previews and surfaces whose
 // backend has not landed). Which adapter serves which surface is the SURFACES table, so a surface
 // moves from fake to real by changing one line, and production never shows fixture data.
-import type { DriveStorage, FilesPickerInput, FilesPickerAnswer, FilesTransfers, ResumeTransfer, FilePreferenceAction, FilesDisplay } from "@admetos/contracts";
+import type { FilesCommand, FilesReplies, FilesBrowse, DriveStorage, FilesPickerInput, FilesPickerAnswer, FilesTransfers, ResumeTransfer, FilePreferenceAction, FilesDisplay } from "@admetos/contracts";
 import type {
   Agent,
   AgentRun,
@@ -51,6 +51,7 @@ export type ContentOptions = { folderToken?: string; version?: string; download?
 export type ReadOptions = ContentOptions & { limit: number; signal?: AbortSignal };
 
 export interface DriveAt {
+  browse?: FilesBrowse;
   view?: FilesView;
   query?: string;
   cursor?: string;
@@ -95,6 +96,7 @@ export interface AdmetosClient {
   audit(cursor?: string): Promise<Page<AuditEntry>>;
   members(): Promise<{ members: Member[]; teams: Team[] }>;
   /** One folder (the root when none) of the workspace's shared space or the viewer's private one, or the trash. */
+  files<T extends FilesCommand>(input:T):Promise<FilesReplies[T["op"]]>;
   drive(at?: DriveAt): Promise<DriveFolderView>;
   drivePicker(input: FilesPickerInput): Promise<FilesPickerAnswer>;
   drivePreference(id: string, action: PreferenceAction): Promise<void>;
@@ -142,6 +144,7 @@ export interface AdmetosClient {
   /** A folder's copy is planned first and made only as planned. */
   drivePlanCopy(id: string, to: DrivePlace): Promise<DriveCopyPlan>;
   driveApplyPlan(plan: { plan: string; digest: string; count: number }): Promise<{ applied: number; skipped: number; reasons: string[]; undo: { plan: string; digest: string; count: number } }>;
+  driveVersionAction(id:string, versionId:string, action:import("@admetos/contracts").VersionAction):Promise<void>;
   driveRestoreVersion(fileId: string, versionId: string): Promise<void>;
   /** What happened to a file or folder, or across the workspace for an owner or admin (ADR 0053 decision 23). */
   driveActivity(target: string | null, cursor?: string): Promise<{ items: DriveActivityRow[]; cursor: string | null }>;
@@ -150,7 +153,7 @@ export interface AdmetosClient {
   /** The apps that open this file (ADR 0053 decision 25). */
   driveOpenWith(fileId: string): Promise<DriveOpener[]>;
   /** A link share answers its URL once; it is never shown again. */
-  driveShare(id: string, to: DriveGranteeInput, role: "viewer" | "editor"): Promise<{ share: DriveShareView; linkUrl: string | null }>;
+  driveShare(id: string, to: DriveGranteeInput, role: "viewer" | "commenter" | "editor"): Promise<{ share: DriveShareView; linkUrl: string | null }>;
   driveUnshare(shareId: string): Promise<void>;
   /** A file request on a folder (ADR 0053 decision 18): its link answers once and is never shown again. */
   driveRequestFiles(folderId: string, input: { days: number; note?: string }): Promise<{ share: DriveShareView; linkUrl: string }>;
@@ -214,6 +217,7 @@ export const SURFACES: Record<Surface, { status: "live" | "pending"; source: str
   policies: { status: "pending", source: "Govern policy read (ADR 0025, 0051)" },
   audit: { status: "pending", source: "Accounts audit log JSON (console spec, ADR 0051)" },
   members: { status: "live", source: "Accounts GET /v1/orgs/:org/members (accounts audience, org:read; ADR 0042, 0051)" },
+  files:{status:"live",source:"DriveStore.command"},
   drive: { status: "live", source: "Drive service binding, DriveStore.list (ADR 0053)" },
   drivePicker: { status: "live", source: "Accounts installed web origin and DriveStore.get/attach" },
   driveDisplay: { status: "live", source: "DriveStore.display, personal file layout and sort order" },
@@ -247,6 +251,7 @@ export const SURFACES: Record<Surface, { status: "live" | "pending"; source: str
   driveCopy: { status: "live", source: "Drive service binding, DriveStore.copy (ADR 0053 decision 20)" },
   drivePlanCopy: { status: "live", source: "Drive service binding, DriveStore.planCopy (ADR 0053 decision 20)" },
   driveApplyPlan: { status: "live", source: "Drive service binding, DriveStore.applyPlan (ADR 0053 decision 17)" },
+  driveVersionAction: {status:"live",source:"DriveStore.versionAction"},
   driveRestoreVersion: { status: "live", source: "Drive service binding, DriveStore.restoreVersion (ADR 0053)" },
   driveActivity: { status: "live", source: "Drive service binding, DriveStore.activity (ADR 0053 decision 23)" },
   driveSetEditLinks: { status: "live", source: "Drive service binding, DriveStore.setEditLinks (ADR 0053 decision 24)" },

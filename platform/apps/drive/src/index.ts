@@ -1,5 +1,5 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { ADMETOS_ISSUER, DRIVE_AUDIENCE, type DriveCaller, type DriveReadOptions, type ResumeTransfer, type FilesDisplay, type FilePreferenceAction, type FilesQuery, type DriveRequestAt, type DriveRequestInput, type DriveRoomCaller, type DriveGrantee, type DriveRole, type DriveSpace } from "@admetos/contracts";
+import { ADMETOS_ISSUER, DRIVE_AUDIENCE, type DriveCaller, type DriveReadOptions, type ResumeTransfer, type FilesDisplay, type FilePreferenceAction, type FilesCommand, type FilesContext, type VersionAction, type FilesDirectory, type FilesQuery, type DriveRequestAt, type DriveRequestInput, type DriveRoomCaller, type DriveGrantee, type DriveRole, type DriveSpace } from "@admetos/contracts";
 import { admetosVerifier, verifyAgentToken } from "@admetos/sdk/auth";
 import { durableObjectLimiter, memoryLimiter, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { flushSpans, tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans";
@@ -137,7 +137,8 @@ export class DriveStore extends WorkerEntrypoint<Env> {
     if (!drive) throw new Error("Files storage is not configured");
     return driveService(drive, { limiter: limiterFor(this.env) });
   }
-  list(c: DriveCaller, at: { space: DriveSpace; folderId?: string | null; trashed?: boolean; cursor?: string }) {
+  command(c:DriveCaller,input:FilesCommand,context?:FilesContext) {return this.service().command(c,input,context);}
+  list(c: DriveCaller, at: FilesDirectory) {
     return this.service().list(c, at);
   }
   library(c: DriveCaller, at: FilesQuery) {
@@ -241,6 +242,9 @@ export class DriveStore extends WorkerEntrypoint<Env> {
   }
   zipUrl(c: DriveCaller, id: string) {
     return this.service().zipUrl(c, id);
+  }
+  versionAction(c: DriveCaller, id: string, versionId: string, action: VersionAction, app?: string) {
+    return this.service().versionAction(c,id,versionId,action,app);
   }
   restoreVersion(c: DriveCaller, id: string, versionId: string) {
     return this.service().restoreVersion(c, id, versionId);

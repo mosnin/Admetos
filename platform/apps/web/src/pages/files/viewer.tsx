@@ -9,9 +9,10 @@ import { appName, stamp } from "../../lib/format";
 import { type UploadTarget, uploadFile } from "../../lib/upload";
 import { Author, failed, fileSubject, History, Shares } from "./actions";
 import type { Draft } from "./draft";
-import { displayBytes, format } from "./formats";
+import { displayBytes, fileLink, format } from "./formats";
 import type { ArchiveDestination } from "./unpack";
 import { Preview } from "./preview";
+import { AccessLine } from "./access";
 import { FilesWindow } from "./window";
 
 interface Props {
@@ -19,6 +20,7 @@ interface Props {
   choose?: (item: DriveItem) => void;
   id: string;
   gallery: DriveItem[];
+  initialVersion?: string;
   details: boolean;
   personal: boolean;
   tick: number;
@@ -57,7 +59,8 @@ export function Viewer(props: Props) {
   const visited = useRef(false);
   const [details, setDetails] = useState(props.details);
   const [pending, setPending] = useState(false);
-  const [version, setVersion] = useState<string>();
+  const [version, setVersion] = useState<string | undefined>(props.initialVersion);
+  const missing = version && resource.data && !resource.data.versions.some((v) => v.id === version);
   const historical = resource.data?.versions.find((v) => v.id === version && !v.current);
   const index = gallery.findIndex((item) => item.id === id);
   const previous = gallery[index - 1];
@@ -81,7 +84,9 @@ export function Viewer(props: Props) {
         onKeyDown={(e) => {
           if (pending || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || e.defaultPrevented) return;
           if (
-            (e.target as Element).closest("textarea,input,select,audio,video,[contenteditable=true],[role=menu],.files-side,.files-sheet,.t-modal")
+            (e.target as Element).closest(
+              "textarea,input,select,audio,video,[contenteditable=true],[role=menu],.files-side,.files-sheet,.files-reader-body,.t-modal",
+            )
           )
             return;
           const step = e.key === "ArrowLeft" ? previous : e.key === "ArrowRight" ? next : null;
@@ -96,7 +101,7 @@ export function Viewer(props: Props) {
             ×
           </button>
           <h2 title={resource.data?.item.name}>{resource.data?.item.name ?? "Preview"}</h2>
-          {resource.data && !resource.error && (
+          {resource.data && !resource.error && !missing && (
             <>
               <PresenceStack subject={{ kind: "file", id, title: resource.data.item.name }} />
               <div className="files-head-actions">
@@ -125,7 +130,12 @@ export function Viewer(props: Props) {
             </>
           )}
         </header>
-        {resource.error && resource.status === "ready" ? (
+        {missing ? (
+          <div className="files-message" role="alert">
+            This saved version is unavailable.
+            <Button onClick={() => setVersion(undefined)}>Open latest version</Button>
+          </div>
+        ) : resource.error && resource.status === "ready" ? (
           <div className="files-message" role="alert">
             Can’t verify access. <Button onClick={resource.reload}>Retry</Button>
           </div>
@@ -188,6 +198,7 @@ function Versions({
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [extract, setExtract] = useState<File | null>(null);
+  const [confirm, setConfirm] = useState<{ one: DriveFileDetail["versions"][number]; op: "release" | "delete" }>();
   const [restoring, setRestoring] = useState<string>();
   const v = file.versions.find((v) => v.id === version) ?? file.versions.find((v) => v.current);
   const item: DriveItem = {
@@ -294,7 +305,9 @@ function Versions({
             <dt>{current ? "Modified" : "Version saved"}</dt>
             <dd>{stamp(current ? file.item.updatedAt : v!.at)}</dd>
             <dt>Access</dt>
-            <dd>{writable ? "Can edit" : "View only"}</dd>
+            <dd>
+              <AccessLine id={item.id} />
+            </dd>
           </dl>
           <section>
             <div className="files-side-heading">
@@ -316,6 +329,9 @@ function Versions({
                 if (f) void save(f, true);
               }}
             />
+            <p className="files-version-note">
+              Files keeps the newest 50 versions. Retained versions also use storage until released or deleted with the file.
+            </p>
             <ul className="files-versions">
               {file.versions.map((one) => (
                 <li key={one.id}>
@@ -329,10 +345,53 @@ function Versions({
                   >
                     Version {one.version}
                     {one.current ? " · Current" : ""}
+                    {one.retained ? " · Kept" : ""}
+                    {one.retained?.forApp && <small>For {appName(one.retained.forApp)}</small>}
                     <small>
                       {stamp(one.at)} · {displayBytes(one.bytes)}
                     </small>
                   </button>
+                  <Menu
+                    label={"Actions for version " + one.version}
+                    items={[
+                      {
+                        label: "Copy link to version",
+                        onSelect: () =>
+                          void action(
+                            "Copying link",
+                            async () => {
+                              const url = new URL(fileLink(item), location.origin);
+                              url.searchParams.set("version", one.id);
+                              await navigator.clipboard.writeText(url.toString());
+                            },
+                            "Link copied. Access is unchanged.",
+                          ),
+                      },
+                      ...(!one.retained && writable
+                        ? [
+                            {
+                              label: "Keep this version",
+                              onSelect: () =>
+                                void action("Keeping version", () => client.driveVersionAction(item.id, one.id, "keep"), "Version kept."),
+                            },
+                          ]
+                        : []),
+                      ...(one.retained?.canRelease ? [{ label: "Release version", onSelect: () => setConfirm({ one, op: "release" }) }] : []),
+                      ...(one.removable ? [{ label: "Delete version", danger: true, onSelect: () => setConfirm({ one, op: "delete" }) }] : []),
+                    ]}
+                    trigger={({ open, toggle, ref }) => (
+                      <button
+                        ref={ref}
+                        className="files-glyph"
+                        aria-expanded={open}
+                        disabled={busy}
+                        aria-label={"Actions for version " + one.version}
+                        onClick={toggle}
+                      >
+                        …
+                      </button>
+                    )}
+                  />
                   {!one.current && writable && (
                     <Button size="sm" disabled={busy} variant="ghost" onClick={() => setRestoring(one.id)}>
                       Restore
@@ -346,6 +405,8 @@ function Versions({
             <h3>Shared with</h3>
             {file.shares.length ? (
               <Shares
+                id={item.id}
+                reload={writable ? onChange : undefined}
                 shares={file.shares}
                 onRemove={writable && !busy ? (s) => void action("Removing access", () => client.driveUnshare(s.id)) : undefined}
               />
@@ -382,6 +443,40 @@ function Versions({
       >
         Save {extract?.name} to {personal ? "My files" : "Only me"}?
       </Modal>
+      {confirm && (
+        <Modal
+          open
+          onClose={() => setConfirm(undefined)}
+          title={(confirm.op === "delete" ? "Delete" : "Release") + " version " + confirm.one.version + "?"}
+          footer={
+            <>
+              <Button onClick={() => setConfirm(undefined)}>Cancel</Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  const { op, one } = confirm;
+                  setConfirm(undefined);
+                  void action(
+                    "Updating version",
+                    async () => {
+                      await client.driveVersionAction(item.id, one.id, op);
+                      if (version === one.id) setVersion(undefined);
+                    },
+                    op === "delete" ? "Version deleted." : "Version released.",
+                  );
+                }}
+              >
+                {confirm.op === "delete" ? "Delete version" : "Release version"}
+              </Button>
+            </>
+          }
+        >
+          {confirm.op === "delete"
+            ? "This permanently removes the saved version."
+            : "The regular history limit will apply again. An older version may be removed immediately."}{" "}
+          Links and attachments to this version may stop working.
+        </Modal>
+      )}
       <Modal
         open={!!restoring}
         title="Restore version"

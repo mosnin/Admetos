@@ -1,6 +1,16 @@
-import type { DriveCaller, DriveListing, FilesQuery, FilePreference, FilePreferenceAction, FilesDisplay, FolderColor } from "@admetos/contracts";
-import { searchConditions } from "./filters.js";
-import { DriveError, type Drive, type Principal, visibleItem, visiblePage } from "./drive.js";
+import type {
+  DriveCaller,
+  DriveListing,
+  FilesDirectory,
+  FilesQuery,
+  FilePreference,
+  FilePreferenceAction,
+  FilesDisplay,
+  FolderColor,
+} from "@admetos/contracts";
+import { ftsQuery } from "./search.js";
+import { kindSql, searchConditions } from "./filters.js";
+import { DriveError, type Drive, type Principal, listFolder, visibleItem, visiblePage } from "./drive.js";
 
 type Preference = { color: FolderColor | null; target_id: string; starred_at: number | null; opened_at: number | null };
 
@@ -65,42 +75,97 @@ export async function display(d: Drive, c: DriveCaller, value?: FilesDisplay): P
 }
 
 const PAGE = 100;
+type Scope = { parent: string } | { kind: string; ref: string };
+type Candidate = Preference & { grp: number; keyval: number | string; tie: string; total: number };
 
-/** Candidate pages. Filter out inaccessible spaces *before* paging, so unrelated
- * private data can't displace a person's results. A live check through visiblePage
- * is still required before any name or metadata leaves the service. */
+export function directory(d: Drive, p: Principal, at: FilesDirectory) {
+  return listFolder(d, p, at, { read: (scope) => results(d, p, { ...at, view: "search" }, scope) });
+}
+
 export async function library(d: Drive, p: Principal, at: FilesQuery): Promise<DriveListing> {
+  return { folder: null, ...(await results(d, p, at)) };
+}
+
+// The continuation is a sort position, never a grant. Inserting or removing
+// earlier rows doesn't skip the next item. Renamed rows may move across the
+// boundary, so the client de-duplicates and refreshes before bulk actions.
+function boundary(cursor: string, desc: boolean, bind: (v: number | string) => string) {
+  let value: unknown;
+  try {
+    if (cursor.length < 4096) value = JSON.parse(cursor);
+  } catch {
+    /* malformed */
+  }
+  if (
+    !Array.isArray(value) ||
+    value.length !== 4 ||
+    ![0, 1].includes(value[0]) ||
+    !(typeof value[1] === "string" || Number.isSafeInteger(value[1])) ||
+    typeof value[2] !== "string" ||
+    typeof value[3] !== "string"
+  )
+    throw new DriveError("invalid", "Invalid cursor");
+  const [grp, key, tie, id] = value.map(bind);
+  return `WHERE grp>${grp} OR (grp=${grp} AND (keyval ${desc ? "<" : ">"} ${key} OR (keyval=${key} AND (tie,target_id) > (${tie},${id}))))`;
+}
+
+async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): Promise<Omit<DriveListing, "folder">> {
   if (p.kind !== "person") throw new DriveError("not_found", "Collection unavailable");
-  if (at.cursor && !/^\d{1,9}$/.test(at.cursor)) throw new DriveError("invalid", "Invalid cursor");
-  const offset = Number(at.cursor || 0);
-  const appTrash = at.trashed === true;
-  if (appTrash && at.view !== "apps") throw new DriveError("invalid", "Use a trash space");
-  if (appTrash && p.role === "member") throw new DriveError("forbidden", "App trash is limited to workspace managers");
-  const state = appTrash
+  const { browse } = at;
+  if (!browse && at.cursor && !/^\d{1,9}$/.test(at.cursor)) throw new DriveError("invalid", "Invalid cursor");
+  const offset = browse ? 0 : Number(at.cursor || 0);
+  const trash = at.trashed === true;
+  if (trash && !scope && at.view !== "apps") throw new DriveError("invalid", "Use a trash space");
+  if (trash && !scope && p.role === "member") throw new DriveError("forbidden", "App trash is limited to workspace managers");
+  const state = trash
     ? "trashed_at IS NOT NULL AND trashed_via IS NULL AND id NOT IN (SELECT target_id FROM file_deletion)"
     : "trashed_at IS NULL";
-  const query = (at.query ?? "").trim().slice(0, 200);
-  const matches = new Set<string>();
-  if (at.view === "search") {
-    if (!query && !at.filters) return { folder: null, folders: [], files: [] };
-  }
-  if (at.view === "search" && query && !at.filters?.nameOnly) {
-    for (const id of await d.text.query(p.orgId, query, 500)) matches.add(id);
-    if (d.semantic) for (const id of await d.semantic.query(p.orgId, query, 50)) matches.add(id);
-  }
-  // All values are bound. Only the fixed clauses below enter SQL.
-  const filters: Record<FilesQuery["view"], [string, string]> = {
+  const search = !scope && at.view === "search";
+  const query = search ? (at.query ?? "").trim().slice(0, 200) : "";
+  if (search && !query && !at.filters && !browse?.filters) return { folders: [], files: [] };
+  const args: (number | string)[] = [p.orgId, p.userId, d.now(), p.role === "member" ? 0 : 1];
+  const bind = (v: string | number) => "?" + args.push(v);
+  const views: Record<FilesQuery["view"], [string, string]> = {
     recent: ["pref.opened_at IS NOT NULL", "pref.opened_at"],
     starred: ["pref.starred_at IS NOT NULL", "pref.starred_at"],
     shared: ["n.id IN (SELECT id FROM direct)", "n.modified"],
-    apps: [appTrash ? "n.space_kind = 'app'" : "n.space_kind = 'app' AND n.parent IS NULL", "n.modified"],
+    apps: [trash ? "n.space_kind = 'app'" : "n.space_kind = 'app' AND n.parent IS NULL", "n.modified"],
     storage: ["n.bytes IS NOT NULL", "n.bytes"],
-    search: ["instr(lower(n.name), lower(?5)) OR n.id IN (SELECT value FROM json_each(?6))", "n.modified"],
+    search: ["1", "n.modified"],
   };
-  const [filter, order] = filters[at.view];
-  const bind: (number | string)[] = [p.orgId, p.userId, d.now(), p.role === "member" ? 0 : 1];
-  if (at.view === "search") bind.push(query, JSON.stringify([...matches]));
-  const conditions = at.view === "search" && at.filters ? searchConditions(at.filters, bind) : "";
+  if (!Object.hasOwn(views, at.view)) throw new DriveError("invalid", "Invalid view");
+  let [filter, order] = views[at.view];
+  let terms: string | null = null;
+  if (scope) {
+    filter =
+      "parent" in scope
+        ? "n.parent=" + bind(scope.parent)
+        : `n.space_kind=${bind(scope.kind)} AND n.space_ref=${bind(scope.ref)}${trash ? "" : " AND n.parent IS NULL"}`;
+  } else if (query) {
+    const word = bind(query);
+    const inName = `instr(lower(n.name),lower(${word}))`;
+    filter = inName;
+    if (!at.filters?.nameOnly) {
+      terms = ftsQuery(query);
+      if (terms) filter += ` OR n.id IN (SELECT file_id FROM file_text WHERE file_text MATCH ${bind(terms)} AND org_id=?1)`;
+      if (d.semantic) {
+        const ids = await d.semantic.query(p.orgId, query, 50).catch(() => []);
+        if (ids.length) filter += ` OR n.id IN (SELECT value FROM json_each(${bind(JSON.stringify(ids))}))`;
+      }
+    }
+    order = `CASE WHEN lower(n.name)=lower(${word}) THEN 3 WHEN ${inName}=1 THEN 2 WHEN ${inName}>0 THEN 1 ELSE 0 END`;
+  }
+  let conditions = "";
+  for (const filters of [at.filters, browse?.filters]) {
+    if (!filters) continue;
+    if (filters.within && !(await visibleItem(d, p, filters.within))?.folder) throw new DriveError("not_found", "Folder unavailable");
+    conditions += searchConditions(filters, args);
+  }
+  const sort = browse?.sort ?? "default";
+  const column = { name: "lower(n.name)", size: "coalesce(n.bytes,0)", updated: "n.modified", type: kindSql, default: order };
+  if (!Object.hasOwn(column, sort)) throw new DriveError("invalid", "Invalid order");
+  const desc = sort === "default" || !browse?.ascending;
+  const after = browse && at.cursor ? boundary(at.cursor, desc, bind) : "";
   const rows = await d.db
     .prepare(
       `
@@ -114,33 +179,43 @@ export async function library(d: Drive, p: Principal, at: FilesQuery): Promise<D
       UNION SELECT f.id FROM folder f JOIN inherited i ON f.parent_id = i.id WHERE f.org_id = ?1
     ),
     nodes(id, parent, space_kind, space_ref, name, modified, bytes, created_by_type, created_by, media_type) AS (
-      SELECT id, folder_id, space_kind, space_ref, name, ${appTrash ? "trashed_at" : "updated_at"}, bytes, created_by_type, created_by, media_type FROM file
+      SELECT id, folder_id, space_kind, space_ref, name, ${trash ? "trashed_at" : "updated_at"}, bytes, created_by_type, created_by, media_type FROM file
        WHERE org_id = ?1 AND ${state} AND scan = 'clean'
       UNION ALL
-      SELECT id, parent_id, space_kind, space_ref, name, ${appTrash ? "trashed_at" : "coalesce(updated_at, created_at)"}, NULL, created_by_type, created_by, NULL FROM folder
+      SELECT id, parent_id, space_kind, space_ref, name, ${trash ? "trashed_at" : "coalesce(updated_at,created_at)"}, NULL, created_by_type, created_by, NULL FROM folder
        WHERE org_id = ?1 AND ${state}
-    )
-    SELECT n.id AS target_id, pref.starred_at, pref.opened_at,pref.color FROM nodes n
-      LEFT JOIN file_preference pref ON pref.org_id = ?1 AND pref.user_id = ?2 AND pref.target_id = n.id
+    ),
+    authorized AS (
+      SELECT n.id AS target_id, pref.starred_at, pref.opened_at,pref.color,
+         ${scope || sort !== "default" ? "n.bytes IS NOT NULL" : "0"} AS grp, ${column[sort]} AS keyval,
+         ${browse ? "lower(n.name)" : "''"} AS tie, count(*) OVER () AS total
+      FROM nodes n LEFT JOIN file_preference pref ON pref.org_id=?1 AND pref.user_id=?2 AND pref.target_id=n.id
       WHERE (${filter})${conditions} AND (
         n.space_kind = 'workspace'
         OR (n.space_kind = 'private' AND (n.space_ref = ?2 OR (?4 AND n.space_ref IN (SELECT user_id FROM departed WHERE org_id = ?1))))
         OR (n.space_kind = 'app' AND ?4)
-        OR (n.space_kind = 'team' AND (?4 OR n.space_ref IN (SELECT team_id FROM team_member WHERE org_id = ?1 AND user_id = ?2)))
+        OR (n.space_kind = 'team' AND n.space_ref IN (SELECT team_id FROM team WHERE org_id=?1)
+           AND (?4 OR n.space_ref IN (SELECT team_id FROM team_member WHERE org_id = ?1 AND user_id = ?2)))
         OR n.id IN (SELECT id FROM direct) OR n.parent IN (SELECT id FROM inherited)
-      )
-    ORDER BY ${order} DESC, n.id LIMIT ${PAGE + 1} OFFSET ?`,
+      ) AND (?4 OR n.space_kind<>'team' OR n.space_ref NOT IN (SELECT team_id FROM team WHERE org_id=?1 AND deleted_at IS NOT NULL))
     )
-    .bind(...bind, offset)
-    .all<Preference>();
-  const out: DriveListing = { folder: null, files: [], folders: [], order: [], preferences: {}, readOnly: [] };
-  if (rows.results.length > PAGE) out.cursor = String(offset + PAGE);
+    SELECT * FROM authorized ${after}
+    ORDER BY grp, keyval ${desc ? "DESC" : "ASC"}, tie, target_id LIMIT ${PAGE + 1} OFFSET ?`,
+    )
+    .bind(...args, offset)
+    .all<Candidate>();
   const page = rows.results.slice(0, PAGE);
+  const out: Omit<DriveListing, "folder"> = { files: [], folders: [], order: [], preferences: {}, readOnly: [] };
+  if (browse) out.total = page[0]?.total ?? 0;
+  if (rows.results.length > PAGE) {
+    const last = page[PAGE - 1]!;
+    out.cursor = browse ? JSON.stringify([last.grp, last.keyval, last.tie, last.target_id]) : String(offset + PAGE);
+  }
   const visible = await visiblePage(
     d,
     p,
     page.map((r) => r.target_id),
-    appTrash,
+    trash,
   );
   for (const r of page) {
     const node = visible.get(r.target_id);
@@ -149,7 +224,17 @@ export async function library(d: Drive, p: Principal, at: FilesQuery): Promise<D
     if (node.file) out.files.push(node.file);
     out.order!.push(r.target_id);
     if (!node.writable) out.readOnly!.push(r.target_id);
-    out.preferences![r.target_id] = describe(r);
+    if (r.color || r.opened_at !== null || r.starred_at !== null) out.preferences![r.target_id] = describe(r);
+  }
+  if (terms && out.files.length) {
+    const snippets = await d.db
+      .prepare(
+        `SELECT file_id,snippet(file_text,1,'','','…',18) AS body
+      FROM file_text WHERE file_text MATCH ? AND org_id=? AND file_id IN (SELECT value FROM json_each(?))`,
+      )
+      .bind(terms, p.orgId, JSON.stringify(out.files.map((f) => f.id)))
+      .all<{ file_id: string; body: string }>();
+    out.snippets = Object.fromEntries(snippets.results.filter((r) => r.body).map((r) => [r.file_id, r.body.slice(0, 260)]));
   }
   return out;
 }

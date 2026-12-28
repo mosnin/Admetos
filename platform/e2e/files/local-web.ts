@@ -53,10 +53,12 @@ export default {
     if (path === "/api/agents") return Response.json([]);
     if (!path.startsWith("/r/") && !/^\/api\/(session|drive|requests)(\/|$)/.test(path))
       return Response.json({ error: "pending", waitingOn: "Unrelated test surface" }, { status: 501 });
-    if (path === "/api/drive/picker") {
+    if (path === "/api/drive/picker" || path === "/api/drive/actions") {
       if (person === "guest") return new Response(null, { status: 401 });
       if (request.method !== "POST" || request.headers.get("origin") !== url.origin) return new Response(null, { status: 403 });
-      const response = await driveApi(request, env.DRIVE, record, url, key, undefined, undefined, async (target) =>
+      const same=[identity(null),identity("member"),identity("other"),identity("personal")].filter(r=>r.org?.id===record.org?.id);
+      const directory=async()=>Object.assign(new Map(same.map(r=>[r.sub,r.name])),{roles:new Map(same.map(r=>[r.sub,r.org!.role]))});
+      const response = await driveApi(request, env.DRIVE, record, url, key, directory, undefined, async (target) =>
         target.app === "notes" && target.workspace === "org_studio" && target.origin === "https://notes.example.test"
           ? { ...target, name: "Notes" }
           : null,

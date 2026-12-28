@@ -1,4 +1,5 @@
 import type { FilesFilters } from "@admetos/contracts";
+import { ftsQuery } from "./search.js";
 import { DriveError } from "./drive.js";
 
 // The only patterns that enter SQL are constants from this table. Filter
@@ -52,15 +53,48 @@ export function searchConditions(filters: FilesFilters, bindings: (string | numb
   if (filters.in === "shared") clauses.push("n.id IN (SELECT id FROM direct) OR n.parent IN (SELECT id FROM inherited)");
   else if (filters.in === "private") clauses.push("n.space_kind='private' AND n.space_ref=?2");
   else if (filters.in) clauses.push("n.space_kind=" + bind(filters.in === "apps" ? "app" : filters.in));
+  if (filters.creator) clauses.push("n.created_by_type='user' AND n.created_by=" + bind(filters.creator));
+  if (filters.recipient)
+    clauses.push(
+      "n.id IN (SELECT target_id FROM share WHERE org_id=?1 AND grantee_kind='person' AND (expires_at IS NULL OR expires_at>?3) AND grantee_id=" +
+        bind(filters.recipient) +
+        ") AND (n.created_by=?2 OR ?4)",
+    );
+  if (filters.product)
+    clauses.push(filters.product === "drive" ? "n.space_kind<>'app'" : "n.space_kind='app' AND n.space_ref=" + bind(filters.product));
+  if (filters.modifiedSince != null) clauses.push("n.modified >= " + bind(filters.modifiedSince));
+  if (filters.maximumBytes != null) {
+    if (!Number.isSafeInteger(filters.maximumBytes) || filters.maximumBytes < 0) throw new DriveError("invalid", "Invalid size");
+    clauses.push("n.bytes <= " + bind(filters.maximumBytes));
+  }
+  if (filters.within)
+    clauses.push(`n.parent IN (WITH RECURSIVE branch(id) AS (
+    SELECT id FROM folder WHERE org_id=?1 AND id=${bind(filters.within)} AND trashed_at IS NULL
+    UNION SELECT f.id FROM folder f JOIN branch b ON f.parent_id=b.id WHERE f.org_id=?1 AND f.trashed_at IS NULL
+  ) SELECT id FROM branch)`);
+  for (const term of filters.exclude?.slice(0, 8) ?? []) {
+    const q = ftsQuery(term);
+    clauses.push("instr(lower(n.name),lower(" + bind(term) + "))=0");
+    if (q && !filters.nameOnly) clauses.push("n.id NOT IN (SELECT file_id FROM file_text WHERE org_id=?1 AND file_text MATCH " + bind(q) + ")");
+  }
   const type = filters.type;
   if (type === "folder") clauses.push("n.bytes IS NULL");
+  else if (type === "other") clauses.push(kindSql + " = 'other'");
   else if (type) {
     if (!Object.hasOwn(extensions, type)) throw new DriveError("invalid", "Invalid file type");
-    const match = extensions[type]
-      .split(" ")
-      .map((ext) => "n.name LIKE '%." + ext + "'")
-      .join(" OR ");
-    clauses.push("n.bytes IS NOT NULL AND (" + match + " OR " + detected[type] + ")");
+    clauses.push("n.bytes IS NOT NULL AND (" + testKind(type) + ")");
   }
   return clauses.map((clause) => " AND (" + clause + ")").join("");
 }
+
+function testKind(kind: keyof typeof extensions) {
+  const endings = extensions[kind]
+    .split(" ")
+    .map((ext) => "n.name LIKE '%." + ext + "'")
+    .join(" OR ");
+  return endings + " OR " + detected[kind];
+}
+export const kindSql =
+  "CASE WHEN n.bytes IS NULL THEN 'folder' " +
+  (Object.keys(extensions) as (keyof typeof extensions)[]).map((k) => "WHEN " + testKind(k) + " THEN '" + k + "'").join(" ") +
+  " ELSE 'other' END";

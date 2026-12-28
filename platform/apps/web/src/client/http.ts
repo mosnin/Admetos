@@ -60,7 +60,8 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     revokeMandate: (id, key) => post(`/api/mandates/${encodeURIComponent(id)}/revoke`, {}, key),
     policies: pending("policies"),
     audit: pending("audit"),
-    drive: (at = {}) => get(`/api/drive${q({ folder: at.folder, space: at.space && at.space !== "workspace" ? at.space : undefined, trash: at.trash ? "1" : undefined, view: at.view, q: at.query, cursor: at.cursor })}`),
+    files: input=>post("/api/drive/actions",input),
+    drive: (at = {}) => get(`/api/drive${q({ folder: at.folder, browse: at.browse ? JSON.stringify(at.browse) : undefined, space: at.space && at.space !== "workspace" ? at.space : undefined, trash: at.trash ? "1" : undefined, view: at.view, q: at.query, cursor: at.cursor })}`),
     driveContentUrl,
     driveRead: async (id, opts) => {
       const response = await fetcher(driveContentUrl(id, opts), { credentials: "same-origin", signal: opts.signal });
@@ -121,6 +122,7 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     driveCopy: (id, to) => post(`/api/drive/items/${encodeURIComponent(id)}/copy`, to),
     drivePlanCopy: (id, to) => post(`/api/drive/items/${encodeURIComponent(id)}/copy`, to),
     driveApplyPlan: (plan) => post("/api/drive/plans/apply", plan),
+    driveVersionAction: (id,v,action) => post(`/api/drive/files/${encodeURIComponent(id)}/versions/${encodeURIComponent(v)}/${action}`,{}).then(()=>undefined),
     driveRestoreVersion: (id, version) => post(`/api/drive/files/${encodeURIComponent(id)}/versions/${encodeURIComponent(version)}/restore`, {}).then(() => undefined),
     driveActivity: (target, cursor) => get(`/api/drive/activity?${new URLSearchParams({ ...(target ? { target } : {}), ...(cursor ? { cursor } : {}) })}`),
     driveSetEditLinks: (on) => post("/api/drive/settings/edit-links", { on }).then(() => undefined),

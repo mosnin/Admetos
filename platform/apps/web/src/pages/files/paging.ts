@@ -46,5 +46,49 @@ export function usePages(key: string, at: DriveAt) {
       setLoading(false);
     }
   };
-  return { resource, more, loading, error };
+  const collect = async (show = false) => {
+    if (loading) return;
+    const seq = current.seq;
+    const valid = () => current === state.current && current.seq === seq;
+    setLoading(true);
+    setError("");
+    try {
+      const snapshot = await collectPages(client, at, valid);
+      if (show) {
+        current.pages = snapshot.pages;
+        resource.set(snapshot.data);
+      }
+      return snapshot.data.items;
+    } catch {
+      if (current === state.current) setError("Couldn’t confirm the full list. Refresh and try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+  return { resource, more, collect, loading, error };
+}
+
+/** Snapshot every matching root before confirmation. Each read re-authorizes
+ * the user. Never widen a destructive action to items arriving afterwards. */
+export async function collectPages(client: AdmetosClient, at: DriveAt, valid: () => boolean = () => true) {
+  let data = await client.drive(at);
+  const seen = new Set(data.items.map((item) => item.id));
+  const items = [...data.items];
+  const cursors = new Set<string>();
+  const total = data.total;
+  let pages = 1;
+  while (data.cursor) {
+    if (cursors.has(data.cursor) || !valid()) throw new Error("Listing changed");
+    cursors.add(data.cursor);
+    data = await client.drive({ ...at, cursor: data.cursor });
+    if (total !== data.total) throw new Error("Count changed");
+    for (const item of data.items) {
+      if (seen.has(item.id)) throw new Error("Item moved");
+      seen.add(item.id);
+      items.push(item);
+    }
+    pages++;
+  }
+  if (!valid() || (total != null && items.length !== total)) throw new Error("Listing changed");
+  return { data: { ...data, items }, pages };
 }

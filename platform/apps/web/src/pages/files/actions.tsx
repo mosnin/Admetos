@@ -21,7 +21,8 @@ import { FilterMenu } from "../../components/data";
 import { Load } from "../../components/load";
 import { Avatar, Button, cx, ERROR_COPY, inputCls, Modal, Segmented } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
-import { appName, left, stamp } from "../../lib/format";
+import { AccessLine, baseAudience, Grant } from "./access";
+import { appName, stamp } from "../../lib/format";
 import { EmptyNote } from "../../components/page";
 import { Sheet } from "../../components/sheet";
 import type { DriveAt } from "../../client/port";
@@ -96,6 +97,7 @@ export async function finishEdit(
 
 /** The cache key of one listing, so the page, the move picker and tests agree on it. */
 export function driveKey(at: DriveAt): string {
+  if (at.browse) return JSON.stringify(["browse", at]);
   if (at.view) return JSON.stringify(["files", at.view, at.query ?? "", at.cursor ?? "", !!at.trash]);
   const mine = at.space && at.space !== "workspace" ? `:${at.space}` : "";
   return at.trash ? `drive:trash${mine}` : at.folder ? `drive:${at.folder}` : `drive${mine}`;
@@ -290,28 +292,11 @@ function useShareNames(): ReadonlyMap<string, string> {
   );
 }
 
-export function Shares({ shares, onRemove }: { shares: DriveShareView[]; onRemove?: (s: DriveShareView) => void }) {
-  const names = useShareNames();
-  return (
-    <ul className="divide-y divide-border">
-      {shares.map((s) => (
-        <li key={s.id} className="flex items-center gap-3 py-2 text-[0.8125rem]">
-          <span className="min-w-0 flex-1">
-            <span className="block truncate">{shareLabel(s, names)}</span>
-            <span className="t-meta block text-faint">
-              {s.role === "editor" ? "Can edit" : s.role === "upload" ? "Can upload" : "Can view"}
-              {s.expiresAt ? ` · ${left(s.expiresAt)}` : ""}
-            </span>
-          </span>
-          {onRemove && (
-            <Button size="sm" variant="ghost" onClick={() => onRemove(s)}>
-              Remove
-            </Button>
-          )}
-        </li>
-      ))}
-    </ul>
-  );
+export function Shares({id,shares,onRemove,reload}:{id:string;shares:DriveShareView[];onRemove?:(s:DriveShareView)=>void;reload?:()=>void}) {
+  const names=useShareNames();
+  return <ul className="divide-y divide-border">{shares.map(s=>
+    <Grant id={id} key={s.id} name={shareLabel(s,names)} grant={s} onRemove={onRemove} reload={reload}/>
+  )}</ul>;
 }
 
 /**
@@ -724,10 +709,9 @@ export function ShareSheet({
   );
   const members = useResource("members", (c) => c.members());
   const agents = useResource("agents", (c) => c.agents());
-  // A person is the usual one to share with, as an editor: the sheet opens on them, ready to type a name.
   const [to, setTo] = useState<ShareTo>(solo ? (item.app === "drive" || isFile ? "link" : "agent") : "person");
   const [who, setWho] = useState("");
-  const [role, setRole] = useState<"viewer" | "editor">(to === "link" ? "viewer" : "editor");
+  const [role, setRole] = useState<"viewer" | "commenter" | "editor">("viewer");
   const [find, setFind] = useState("");
   const finder = useRef<HTMLInputElement>(null);
   const [days, setDays] = useState<(typeof DAYS)[number]>("7");
@@ -790,6 +774,7 @@ export function ShareSheet({
         ? await client.driveShare(item.id, grantee, role)
         : await client.driveRequestFiles(item.id, { days: Number(days), ...(note.trim() ? { note: note.trim() } : {}) });
       setAdded((a) => [...a, r.share]);
+      detail.reload();
       setIssued(r.linkUrl ? { id: r.share.id, url: r.linkUrl } : null);
       setWho("");
       setFind("");
@@ -827,6 +812,7 @@ export function ShareSheet({
       }
     >
       <div className="files-share flex flex-col gap-4" aria-busy={busy} inert={busy}>
+        <p className="files-scope">{baseAudience(item,workspace,solo)}</p>
         <Segmented
           label="Share with"
           value={to === "request" ? "link" : to}
@@ -997,10 +983,12 @@ export function ShareSheet({
             onChange={setRole}
             options={[
               { value: "viewer", label: "Can view" },
+              { value: "commenter", label: "Can comment" },
               { value: "editor", label: "Can edit" },
             ]}
           />
         )}
+        {to==="person" && picked && <AccessLine id={item.id} user={who} proposed={role}/>}
         {to === "request" ? (
           <label className="flex flex-col gap-1.5">
             <span className="t-meta text-faint">Note</span>
@@ -1044,6 +1032,8 @@ export function ShareSheet({
           <div>
             <h3 className="t-meta mb-1.5 text-faint">Shared with</h3>
             <Shares
+              id={item.id}
+              reload={()=>{detail.reload();onChange();}}
               shares={shares}
               onRemove={async (s) => {
                 setError(null);

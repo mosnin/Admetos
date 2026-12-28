@@ -38,6 +38,7 @@ export function useFilePicker(query: URLSearchParams, workspace: string) {
   const intent = pickerIntent(query, workspace);
   const [verified, setVerified] = useState<{ key: string; answer: FilesPickerAnswer | null }>();
   const [item, setItem] = useState<DriveItem>();
+  const [tracking, setTracking] = useState<"latest" | "keep">("keep");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
@@ -68,6 +69,7 @@ export function useFilePicker(query: URLSearchParams, workspace: string) {
     target && !done
       ? (file: DriveItem) => {
           setError("");
+          setTracking(file.readOnly ? "latest" : "keep");
           setItem(file);
         }
       : undefined;
@@ -93,7 +95,10 @@ export function useFilePicker(query: URLSearchParams, workspace: string) {
     try {
       // Recheck installation, workspace, file access and the exact displayed
       // version immediately before returning the result.
-      const answer = await client.drivePicker({ ...intent.target, file: { id: item.id, versionId: item.versionId } });
+      const answer = await client.drivePicker({
+        ...intent.target,
+        file: { id: item.id, versionId: item.versionId, ...(target.mode === "reference" ? { tracking } : {}) },
+      });
       if (!answer.file || !matches(answer, target)) throw new Error("Recipient changed");
       back(answer);
     } catch (e) {
@@ -151,10 +156,35 @@ export function useFilePicker(query: URLSearchParams, workspace: string) {
           <p className="font-medium">
             {item.name} · {displayBytes(item.sizeBytes ?? 0)}
           </p>
+          {target.mode === "reference" && (
+            <fieldset className="files-choice">
+              <legend>When the original changes</legend>
+              <label>
+                <input type="radio" name="reference" checked={tracking === "latest"} onChange={() => setTracking("latest")} /> Follow latest
+              </label>
+              <label>
+                <input
+                  type="radio"
+                  name="reference"
+                  disabled={item.readOnly}
+                  checked={tracking === "keep"}
+                  onChange={() => setTracking("keep")}
+                />{" "}
+                Keep this version
+              </label>
+              {item.readOnly ? (
+                <small>Only editors can keep versions.</small>
+              ) : (
+                tracking === "keep" && (
+                  <small>This version stays in workspace storage until released in Details or the file is permanently deleted.</small>
+                )
+              )}
+            </fieldset>
+          )}
           <p>
             {target.mode === "copy"
               ? "This creates an independent attachment for the app and workspace administrators. Later changes to your original won’t sync."
-              : "The app receives the name, size, type and a reference to this version. Reading it still requires your account’s permission."}
+              : "The app receives file details and a reference. Opening it still requires access. Deleting the file or losing access can break this attachment."}
           </p>
           <p className="text-muted-foreground">{target.origin}</p>
           {error && (

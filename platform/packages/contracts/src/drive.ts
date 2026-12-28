@@ -1,3 +1,4 @@
+import type { FilesCommand, FilesContext, FilesReply } from "./file-actions.js";
 import { z } from "zod";
 import { AgentId } from "./ids.js";
 import type { ToolPolicyDeclaration } from "./policy.js";
@@ -217,7 +218,7 @@ export type DriveFolder = z.infer<typeof DriveFolder>;
 
 // ---- sharing ---------------------------------------------------------------
 
-export const DRIVE_ROLES = ["viewer", "editor"] as const;
+export const DRIVE_ROLES = ["viewer", "commenter", "editor"] as const;
 export const DriveRole = z.enum(DRIVE_ROLES);
 export type DriveRole = z.infer<typeof DriveRole>;
 /** What a share gives: a role, or `upload`, which only a file request has (it adds files and reads nothing). */
@@ -457,7 +458,7 @@ export type FilesView = "recent" | "starred" | "shared" | "apps" | "storage" | "
 /** Advanced search filters apply to all visible candidates before paging.
  * Date limits are inclusive UTC calendar days. Size is in bytes. */
 export interface FilesFilters {
-  type?: "folder" | "document" | "sheet" | "slides" | "pdf" | "image" | "video" | "audio" | "code" | "zip";
+  type?: "folder" | "document" | "sheet" | "slides" | "pdf" | "image" | "video" | "audio" | "code" | "zip" | "other";
   in?: "workspace" | "private" | "team" | "apps" | "shared";
   by?: "me" | "others" | "agent" | "app" | "link";
   after?: string;
@@ -466,10 +467,43 @@ export interface FilesFilters {
   minimumBytes?: number;
   starred?: boolean;
   nameOnly?: boolean;
+  creator?: string;
+  recipient?: string;
+  product?: string;
+  /** Folder and all descendants, subject to the same grants as a direct open. */
+  within?: string;
+  exclude?: string[];
+  maximumBytes?: number;
+  modifiedSince?: number;
+}
+export interface FilesBrowse {
+  sort: FilesDisplay["sort"];
+  ascending: boolean;
+  filters?: FilesFilters;
+}
+/** Strict allowlist for compact controls passed by the session Worker. */
+export const FilesBrowseInput = z.strictObject({
+  sort: z.enum(["name","type","size","updated","default"]),
+  ascending: z.boolean(),
+  filters: z.strictObject({
+    type: z.enum(["folder","document","sheet","slides","pdf","image","video","audio","code","zip","other"]).optional(),
+    by: z.enum(["me","others","agent","app","link"]).optional(),
+    creator: z.string().regex(/^usr_[A-Za-z0-9]{1,64}$/).optional(),
+    modifiedSince: z.number().int().nonnegative().optional(),
+    product: z.string().regex(/^[a-zA-Z0-9_.-]{1,128}$/).optional(),
+  }).optional(),
+});
+export interface FilesDirectory {
+  space: DriveSpace;
+  folderId?: string | null;
+  trashed?: boolean;
+  cursor?: string;
+  browse?: FilesBrowse;
 }
 export interface FilesQuery {
   filters?: FilesFilters;
   view: FilesView;
+  browse?: FilesBrowse;
   /** Managers can review trash across app spaces. Other spaces use list(). */
   trashed?: boolean;
   query?: string;
@@ -479,6 +513,8 @@ export interface FilesQuery {
 /** Picker replies contain no download capability. Reference mode preserves
  * the original's ACL. Copy mode names the new, separately managed attachment. */
 export interface FileReference {
+  /** Absent on legacy references. Latest resolves the current version on each read. */
+  tracking?: "keep" | "latest";
   urn: string;
   id: string;
   versionId: string;
@@ -493,7 +529,7 @@ export interface FileRecipient {
   mode: "reference" | "copy";
 }
 export interface FilesPickerInput extends FileRecipient {
-  file?: { id: string; versionId: string };
+  file?: { id: string; versionId: string; tracking?: "keep" | "latest" };
 }
 export interface FilesPickerAnswer extends FileRecipient {
   name: string;
@@ -514,6 +550,9 @@ export interface FilePreference {
 }
 
 export interface DriveListing {
+  /** Count before pagination, under the caller's current grants. */
+  total?: number;
+  snippets?: Record<string, string>;
   /** Person-specific data is separate from shared file metadata. */
   preferences?: Record<string, FilePreference>;
   /** Access to the current folder or the root. Individual items can have additional grants. */
@@ -664,13 +703,25 @@ export interface DriveUploadTicket {
  * pages (ADR 0050, 0051). The app has already verified the person and their
  * role in `caller.orgId`; Drive checks every node against the caller again.
  */
+export type VersionAction = "keep" | "release" | "delete";
+export interface FileVersionInfo {
+  id:string;
+  version:number;
+  bytes:number;
+  mediaType:string;
+  createdAt:string;
+  retained?: { at:string; forApp?:string; canRelease:boolean };
+  removable?:boolean;
+}
+
 export interface DriveService {
-  list(caller: DriveCaller, at: { space: DriveSpace; folderId?: string | null; trashed?: boolean; cursor?: string }): Promise<DriveResult<DriveListing>>;
+  command(caller:DriveCaller, input:FilesCommand, context?:FilesContext):Promise<DriveResult<FilesReply>>;
+  list(caller: DriveCaller, at: FilesDirectory): Promise<DriveResult<DriveListing>>;
   library(caller: DriveCaller, at: FilesQuery): Promise<DriveResult<DriveListing>>;
   display(caller: DriveCaller, settings?: FilesDisplay): Promise<DriveResult<FilesDisplay>>;
   preference(caller: DriveCaller, id: string, action: FilePreferenceAction): Promise<DriveResult<null>>;
   planBulk(caller: DriveCaller, input: { op: "move" | "trash" | "restore"; files: string[]; folderId?: string | null }): Promise<DriveResult<{ plan: string; digest: string; count: number; refused: number; unchanged: number }>>;
-  get(caller: DriveCaller, fileId: string): Promise<DriveResult<DriveFile & { writable: boolean; versions: { id: string; version: number; bytes: number; mediaType: string; createdAt: string }[]; shares: DriveShare[] }>>;
+  get(caller: DriveCaller, fileId: string): Promise<DriveResult<DriveFile & { writable: boolean; versions: FileVersionInfo[]; shares: DriveShare[] }>>;
   search(caller: DriveCaller, query: string): Promise<DriveResult<DriveFile[]>>;
   createFolder(caller: DriveCaller, input: { space: DriveSpace; parentId: string | null; name: string }): Promise<DriveResult<DriveFolder>>;
   startUpload(caller: DriveCaller, input: { space: DriveSpace; folderId: string | null; name: string; bytes: number; mediaType?: string; replaceFileId?: string; baseVersionId?: string; resumable?: boolean }): Promise<DriveResult<DriveUploadTicket>>;
@@ -699,6 +750,7 @@ export interface DriveService {
    */
   deleteTrash(caller: DriveCaller, items: { id: string; trashedAt: string }[]): Promise<DriveResult<{ items: number; pending: boolean }>>;
   purge(caller: DriveCaller, fileId: string): Promise<DriveResult<{ lastCopy: boolean }>>;
+  versionAction(caller:DriveCaller, fileId:string, versionId:string, action:VersionAction, app?:string):Promise<DriveResult<null>>;
   restoreVersion(caller: DriveCaller, fileId: string, versionId: string): Promise<DriveResult<null>>;
   share(caller: DriveCaller, fileId: string, input: { grantee: DriveGrantee; role: DriveRole; expiresAt?: string }): Promise<DriveResult<{ shareId: string; linkUrl?: string }>>;
   unshare(caller: DriveCaller, shareId: string): Promise<DriveResult<null>>;
@@ -771,7 +823,7 @@ export type DriveRoomCaller = { kind: "person"; orgId: string; userId: string; r
 
 /** What a file's room needs to know: how far the caller reaches the file, whether it is in the trash, and its versions. */
 export interface DriveRoomAccess {
-  role: "viewer" | "editor" | "manager";
+  role: "viewer" | "commenter" | "editor" | "manager";
   /** The room is read only: the file is in the trash, or its space is an archive (a deleted team's, ADR 0053 decision 19). */
   trashed: boolean;
   /** Newest first. */

@@ -11,6 +11,7 @@ export const types = {
   code: "Code",
   zip: "Archives",
   folder: "Folders",
+  other: "Other files",
 } satisfies Record<NonNullable<FilesFilters["type"]>, string>;
 export const creators = {
   me: "Me",
@@ -42,13 +43,26 @@ export function parseSearch(input: string): { query: string; filters?: FilesFilt
   const filters: FilesFilters = {};
   const query = text.replace(/\S+/g, (word) => {
     const [op, value, ...rest] = word.toLowerCase().split(":");
+    if (/^-[\p{L}\p{N}_.-]{1,64}$/u.test(word) && (filters.exclude?.length ?? 0) < 8) {
+      (filters.exclude ??= []).push(word.slice(1));
+      return "";
+    }
     if (!value || rest.length) return word;
+    const original = word.slice(word.indexOf(":")+1);
+    if ((op === "from" || op === "to") && /^usr_[A-Za-z0-9]{1,64}$/.test(original)) {
+      filters[op === "from" ? "creator" : "recipient"] = original;
+      return "";
+    }
+    if (op === "within" && /^fld_[A-Za-z0-9]{16,40}$/.test(original)) {
+      filters.within = original;
+      return "";
+    }
     if (op === "type" && Object.hasOwn(types, value)) filters.type = value as FilesFilters["type"];
     else if (op === "by" && Object.hasOwn(creators, value)) filters.by = value as FilesFilters["by"];
     else if (op === "in" && Object.hasOwn(locations, value)) filters.in = value as FilesFilters["in"];
     else if ((op === "after" || op === "before") && validDay(value)) filters[op] = value;
     else if (op === "ext" && /^[0-9a-z]{1,16}$/.test(value)) filters.extension = value;
-    else if (op === "min" && /^\d{1,4}(mib|mb)?$/.test(value) && parseInt(value) > 0) filters.minimumBytes = parseInt(value) * 1048576;
+    else if ((op === "min" || op === "max") && /^\d{1,4}(mib|mb)?$/.test(value) && parseInt(value) > 0) filters[op === "min" ? "minimumBytes" : "maximumBytes"] = parseInt(value) * 1048576;
     else if (op === "is" && value === "starred") filters.starred = true;
     else if (op === "match" && value === "name") filters.nameOnly = true;
     else return word;
@@ -62,6 +76,11 @@ export function searchText(query: string, filters: FilesFilters) {
   for (const key of ["type", "by", "in", "after", "before"] as const) if (filters[key]) tokens.push(key + ":" + filters[key]);
   if (filters.extension) tokens.push("ext:" + filters.extension.toLowerCase());
   if (filters.minimumBytes) tokens.push("min:" + filters.minimumBytes / 1048576 + "MiB");
+  if (filters.maximumBytes) tokens.push("max:" + filters.maximumBytes / 1048576 + "MiB");
+  if (filters.creator) tokens.push("from:" + filters.creator);
+  if (filters.recipient) tokens.push("to:" + filters.recipient);
+  if (filters.within) tokens.push("within:" + filters.within);
+  if (filters.exclude) tokens.push(...filters.exclude.map(word=>"-"+word));
   if (filters.nameOnly) tokens.push("match:name");
   if (filters.starred) tokens.push("is:starred");
   return tokens.filter(Boolean).join(" ");

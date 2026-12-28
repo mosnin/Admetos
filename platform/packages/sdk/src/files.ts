@@ -33,10 +33,15 @@ function id(value: string, type: "file" | "folder") {
 }
 
 /** A durable deep link, carrying no access grant. */
-export function filesUrl(urn: string, webOrigin = defaultApp): string {
+export function filesUrl(reference: string | Pick<FileReference,"urn"|"versionId"|"tracking">, webOrigin = defaultApp): string {
+  const urn=typeof reference==="string"?reference:reference.urn;
   const url = new URL("/files", origin(webOrigin));
   if (urn.startsWith("urn:admetos:drive:folder:") || urn.startsWith("fld_")) url.searchParams.set("folder", id(urn, "folder"));
   else url.searchParams.set("item", "urn:admetos:drive:file:" + id(urn, "file"));
+  if (typeof reference!=="string" && reference.tracking!=="latest") {
+    if (!versionId.test(reference.versionId)) throw new TypeError("Invalid version id");
+    url.searchParams.set("version",reference.versionId);
+  }
   return url.toString();
 }
 
@@ -58,7 +63,7 @@ function validReference(value: unknown): value is FileReference {
     fileId.test(f.id) &&
     f.urn === "urn:admetos:drive:file:" + f.id &&
     typeof f.versionId === "string" &&
-    versionId.test(f.versionId) &&
+    versionId.test(f.versionId) && (f.tracking===undefined || f.tracking==="latest" || f.tracking==="keep") &&
     typeof f.name === "string" &&
     typeof f.mediaType === "string" &&
     Number.isSafeInteger(f.bytes) &&
@@ -199,10 +204,10 @@ export function filesClient(options: FilesClientOptions) {
       return json("usage");
     },
     /** The original bytes as a stream. When passed a selection, pin that version. */
-    read(file: string | Pick<FileReference, "id" | "versionId">, opts: { range?: string; signal?: AbortSignal } = {}) {
+    read(file: string | Pick<FileReference, "id" | "versionId" | "tracking">, opts: { range?: string; signal?: AbortSignal } = {}) {
       const key = id(typeof file === "string" ? file : file.id, "file");
       if (typeof file !== "string" && !versionId.test(file.versionId)) throw new TypeError("Invalid version id");
-      const query = typeof file === "string" ? "" : "?version=" + file.versionId;
+      const query = typeof file === "string" || file.tracking === "latest" ? "" : "?version=" + file.versionId;
       return request("files/" + key + "/content" + query, { signal: opts.signal, headers: opts.range ? { range: opts.range } : {} });
     },
     async upload(input: UploadInput): Promise<DriveFile> {

@@ -2,7 +2,7 @@
 // the signed-in person, so no token reaches the browser and the page talks only to this origin. Upload parts
 // pass through here too: the page sends each 8 MiB part to /api, and this Worker hands it to Drive with the
 // upload's credential, which stays sealed inside an opaque handle bound to the person who started it.
-import { TeamId, type DriveCaller, type DriveGrantee, type DriveResult, type DriveService, type FileRecipient, type FilesPickerAnswer, type DriveShare, type DriveSpace, type FilesView, type FilesDisplay, type FolderColor } from "@admetos/contracts";
+import { FilesCommand, FilesBrowseInput, TeamId, type DriveCaller, type DriveGrantee, type DriveResult, type DriveService, type FileRecipient, type FilesPickerAnswer, type DriveShare, type DriveSpace, type FilesView, type FilesDisplay, type FolderColor } from "@admetos/contracts";
 import type { DriveActivityRow, DriveFolderView, DriveGranteeInput, DriveOpener, DriveUploadState, DriveUploadTicket } from "../src/client/types";
 import { open, seal, sealKey, sha256url } from "./seal";
 import { parseSearch } from "../src/lib/files-search";
@@ -130,12 +130,18 @@ export async function driveApi(
       const trash = url.searchParams.get("trash") === "1";
       const view = url.searchParams.get("view");
       if (view && (!["recent", "starred", "shared", "apps", "storage", "search"].includes(view) || folder || (trash && view !== "apps"))) return json({ error: "invalid" }, 400);
+      const raw = url.searchParams.get("browse");
+      let parsed: unknown;
+      try { if (raw) parsed = JSON.parse(raw); } catch { return json({ error: "invalid" },400); }
+      const state = FilesBrowseInput.optional().safeParse(parsed);
+      if (!state.success) return json({ error: "invalid" },400);
+      const browse = state.data ? { browse: state.data } : {};
       const r = view
-        ? await drive.library(c, { view: view as FilesView, ...(trash ? { trashed: true } : {}), ...(view === "search" ? parseSearch(url.searchParams.get("q") ?? "") : {}), cursor: url.searchParams.get("cursor") ?? undefined })
-        : await drive.list(c, { space: spaceOf(url.searchParams.get("space"), c), folderId: folder || null, ...(trash ? { trashed: true } : {}), ...(url.searchParams.has("cursor") ? { cursor: url.searchParams.get("cursor")! } : {}) });
+        ? await drive.library(c, { ...browse, view: view as FilesView, ...(trash ? { trashed: true } : {}), ...(view === "search" ? parseSearch(url.searchParams.get("q") ?? "") : {}), cursor: url.searchParams.get("cursor") ?? undefined })
+        : await drive.list(c, { ...browse, space: spaceOf(url.searchParams.get("space"), c), folderId: folder || null, ...(trash ? { trashed: true } : {}), ...(url.searchParams.has("cursor") ? { cursor: url.searchParams.get("cursor")! } : {}) });
       const names = r.ok && [...r.value.folders, ...r.value.files].some(f => f.createdBy?.type === "user" && f.createdBy.id !== viewer.id)
         ? await people() : null;
-      return answer(r, (l): DriveFolderView => ({ cursor: l.cursor, writable: l.writable, folder: l.folder ? { id: l.folder.id, name: l.folder.name, ...folderLocation(l.folder.space, viewer.id) } : null, items: toDriveItems(l, viewer, { trash, people: names }), path: (l.path ?? []).map((f) => ({ id: f.id, name: f.name })) }));
+      return answer(r, (l): DriveFolderView => ({ total: l.total, cursor: l.cursor, writable: l.writable, folder: l.folder ? { id: l.folder.id, name: l.folder.name, ...folderLocation(l.folder.space, viewer.id) } : null, items: toDriveItems(l, viewer, { trash, people: names }), path: (l.path ?? []).map((f) => ({ id: f.id, name: f.name })) }));
     }
     if (seg[0] === "search" && seg.length === 1) {
       const q = (url.searchParams.get("q") ?? "").trim().slice(0, 200);
@@ -270,6 +276,15 @@ export async function driveApi(
   const b = await body(req);
   if (!b) return json({ error: "invalid" }, 400);
 
+  if (seg[0]==="actions" && seg.length===1) {
+    const parsed=FilesCommand.safeParse(b);
+    if (!parsed.success) return json({error:"invalid"},400);
+    const action=parsed.data;
+    const user=action.op==="access"?action.user:undefined;
+    const memberRole=user ? user===c.userId ? c.role : (await people())?.roles?.get(user) :undefined;
+    return answer(await drive.command(c,action,memberRole ? {memberRole}:{}),v=>v);
+  }
+
   // A queue may outlive the page that created it. The actor can only narrow
   // the current session. It is never used to determine who is signed in.
   if (b.actor !== undefined) {
@@ -322,15 +337,23 @@ export async function driveApi(
       return json({ error: "forbidden" }, 403);
     const target = { workspace, app, origin, mode, name: verified.name };
     if (file === undefined) return json(target);
-    const chosen = file as { id?: string; versionId?: string } | null;
+    const chosen = file as { id?: string; versionId?: string; tracking?: "latest"|"keep" } | null;
     if (!chosen || typeof chosen.id !== "string" || typeof chosen.versionId !== "string" || !idOk(chosen.id, "fil_") || !idOk(chosen.versionId, "ver_"))
       return json({ error: "invalid" }, 400);
+    if (chosen.tracking !== undefined && (mode !== "reference" || !["keep","latest"].includes(chosen.tracking)))
+      return json({ error:"invalid" },400);
     const r = mode === "copy" ? await drive.attach(c, chosen.id, chosen.versionId, app) : await drive.get(c, chosen.id);
     if (!r.ok) return answer(r, () => null);
     const f = r.value;
     if (f.orgId !== c.orgId || f.trashedAt || f.scan !== "clean" || (mode === "reference" && f.versionId !== chosen.versionId))
       return json({ error: "conflict" }, 409);
-    return json({ ...target, file: { id: f.id, urn: f.urn, versionId: f.versionId, name: f.name, mediaType: f.mediaType, bytes: f.bytes } });
+    // A version-specific reply must survive history rotation. Never silently
+    // downgrade a caller who cannot retain a revision to a moving reference.
+    if (mode==="reference" && chosen.tracking!=="latest") {
+      const kept=await drive.versionAction(c,chosen.id,chosen.versionId,"keep",app);
+      if (!kept.ok) return answer(kept,()=>null);
+    }
+    return json({ ...target, file: { ...(chosen.tracking ? {tracking:chosen.tracking} : {}), id: f.id, urn: f.urn, versionId: f.versionId, name: f.name, mediaType: f.mediaType, bytes: f.bytes } });
   }
   if (seg[0] === "uploads" && seg.length === 1) {
     const name = str(b.name);
@@ -404,7 +427,7 @@ export async function driveApi(
       }
       case "shares": {
         const g = grantee(b.to as DriveGranteeInput | null, c);
-        const role = b.role === "editor" ? "editor" : b.role === "viewer" ? "viewer" : null;
+        const role = b.role === "editor" || b.role==="viewer" || b.role==="commenter" ? b.role : null;
         // An edit link (decision 24) ends within 7 days; Drive refuses a longer one too.
         if (g?.grantee.kind === "link" && role === "editor" && !EDIT_LINK_DAYS.includes((b.to as { days?: number }).days ?? 0)) return json({ error: "invalid" }, 400);
         // Only file links allow replacements. A folder has separate view and upload links.
@@ -420,6 +443,9 @@ export async function driveApi(
     }
     return json({ error: "not_found" }, 404);
   }
+  if (seg[0]==="files" && idOk(seg[1],"fil_") && seg[2]==="versions" && idOk(seg[3],"ver_") && seg.length===5 &&
+    (seg[4]==="keep" || seg[4]==="release" || seg[4]==="delete"))
+    return answer(await drive.versionAction(c,seg[1],seg[3],seg[4]),()=>({}));
   if (seg[0] === "files" && idOk(seg[1], "fil_") && seg[2] === "versions" && idOk(seg[3], "ver_") && seg[4] === "restore" && seg.length === 5) {
     return answer(await drive.restoreVersion(c, seg[1], seg[3]), () => ({}));
   }

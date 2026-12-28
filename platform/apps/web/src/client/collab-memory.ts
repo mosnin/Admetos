@@ -34,7 +34,7 @@ export interface MemoryLiveControls {
 }
 
 /** A preview has no Drive: everyone in it reads every sample file, so a file's discussion can be tried. */
-const PREVIEW_FILES: FileRoomAuthority = { access: async (p) => (p.orgId === ORG ? { role: "viewer", trashed: false, versionIds: [] } : null) };
+const PREVIEW_FILES: FileRoomAuthority = { access: async (p) => (p.orgId === ORG ? { role: "commenter", trashed: false, versionIds: [] } : null) };
 
 export function memoryCollab(opts: { me: { id: string; name: string }; scenario?: Scenario; clock?: () => number; files?: FileRoomAuthority }): MemoryCollab {
   let offset = 0;

@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { FilesFilters } from "@admetos/contracts";
 import { Button, Modal, inputCls } from "../../components/ui";
 import { creators, locations, parseSearch, searchText, types, validDay } from "../../lib/files-search";
+import { useResource } from "../../lib/data";
 import { useShell } from "../../shell";
 
 interface SearchProps {
@@ -12,24 +13,32 @@ interface SearchProps {
 export function AdvancedSearch({ value, apply, close }: SearchProps) {
   const { viewer } = useShell();
   const personal = viewer?.workspace.personal;
+  const people = useMembers();
   const initial = parseSearch(value);
   const [words, setWords] = useState(initial.query);
   const [filters, set] = useState<FilesFilters>(initial.filters ?? {});
   const [min, setMin] = useState(filters.minimumBytes ? String(filters.minimumBytes / 1048576) : "");
-  const next = searchText(words, { ...filters, minimumBytes: Number(min) * 1048576 });
+  const [max, setMax] = useState(filters.maximumBytes ? String(filters.maximumBytes / 1048576) : "");
+  const [except, setExcept] = useState(filters.exclude?.join(" ") ?? "");
+  const excluded = except.trim().split(/\s+/).filter(Boolean);
+  const next = searchText(words, { ...filters, minimumBytes: Number(min) * 1048576, maximumBytes: Number(max) * 1048576, exclude: excluded });
   const error =
     next.length > 200
       ? "Use a shorter search. The limit is 200 characters."
-      : filters.extension && !/^[a-z0-9]{1,16}$/i.test(filters.extension)
-        ? "Enter an extension like csv or docx."
-        : min && !/^[1-9]\d{0,3}$/.test(min)
-          ? "Enter a whole number from 1 to 9,999 MiB."
-          : (filters.after && !validDay(filters.after)) || (filters.before && !validDay(filters.before))
-            ? "Enter valid dates."
-            : filters.after && filters.before && filters.after > filters.before
-              ? "Choose an end date on or after the start date."
-              : "";
-  const choice = (key: "type" | "in" | "by", label: string, options: Record<string, string>) => (
+      : (max && !/^[1-9]\d{0,3}$/.test(max)) || (min && max && Number(min) > Number(max))
+        ? "Choose a maximum between the minimum and 9,999 MiB."
+        : excluded.length > 8 || excluded.some((w) => !/^[\p{L}\p{N}_.-]{1,64}$/u.test(w))
+          ? "Exclude up to eight single words."
+          : filters.extension && !/^[a-z0-9]{1,16}$/i.test(filters.extension)
+            ? "Enter an extension like csv or docx."
+            : min && !/^[1-9]\d{0,3}$/.test(min)
+              ? "Enter a whole number from 1 to 9,999 MiB."
+              : (filters.after && !validDay(filters.after)) || (filters.before && !validDay(filters.before))
+                ? "Enter valid dates."
+                : filters.after && filters.before && filters.after > filters.before
+                  ? "Choose an end date on or after the start date."
+                  : "";
+  const choice = (key: "type" | "in" | "by" | "creator" | "recipient", label: string, options: Record<string, string>) => (
     <label>
       {label}
       <select className={inputCls} value={filters[key] ?? ""} onChange={(e) => set({ ...filters, [key]: e.target.value || undefined })}>
@@ -55,6 +64,8 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
               set({});
               setWords("");
               setMin("");
+              setMax("");
+              setExcept("");
             }}
           >
             Reset
@@ -91,6 +102,8 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
         </label>
         {choice("in", "Location", personal ? { workspace: "My files", apps: "Apps", shared: "Shared with me" } : locations)}
         {choice("by", "Added by", personal ? { me: "Me", agent: "Agents", app: "Apps", link: "Upload links" } : creators)}
+        {people.length > 0 && choice("creator", "Specific creator", Object.fromEntries(people.map((m) => [m.id, m.name || m.email])))}
+        {people.length > 0 && choice("recipient", "Shared directly with", Object.fromEntries(people.map((m) => [m.id, m.name || m.email])))}
         <label>
           Modified from
           <input type="date" className={inputCls} value={filters.after ?? ""} onChange={(e) => set({ ...filters, after: e.target.value })} />
@@ -110,6 +123,21 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
             onChange={(e) => setMin(e.target.value)}
           />
         </label>
+        <label>
+          Maximum size (MiB)
+          <input
+            inputMode="numeric"
+            className={inputCls}
+            value={max}
+            maxLength={4}
+            placeholder="Any size"
+            onChange={(e) => setMax(e.target.value)}
+          />
+        </label>
+        <label className="files-wide">
+          Exclude words
+          <input className={inputCls} value={except} placeholder="draft obsolete" onChange={(e) => setExcept(e.target.value)} />
+        </label>
         <div className="files-advanced-checks">
           <label>
             <input type="checkbox" checked={!!filters.nameOnly} onChange={(e) => set({ ...filters, nameOnly: e.target.checked })} />
@@ -128,5 +156,51 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
         )}
       </form>
     </Modal>
+  );
+}
+
+function useMembers() {
+  const { viewer } = useShell();
+  const solo = viewer?.workspace.personal;
+  const r = useResource(solo ? "members:none" : "members", (c) => (solo ? Promise.resolve({ members: [], teams: [] }) : c.members()));
+  return r.data?.members.filter((m) => m.id.startsWith("usr_")) ?? [];
+}
+
+export function QueryChips({ value, apply }: { value: string; apply: (q: string) => void }) {
+  const people = useMembers();
+  const { query, filters: f = {} } = parseSearch(value);
+  const folder = useResource("search-scope:" + (f.within ?? ""), async (c) =>
+    f.within ? ((await c.drive({ folder: f.within })).folder?.name ?? "") : "",
+  );
+  const person = (id: string) => people.find((m) => m.id === id)?.name ?? "Member";
+  const labels: Partial<Record<keyof FilesFilters, string>> = {
+    type: f.type && types[f.type],
+    in: f.in && locations[f.in],
+    by: f.by && "By " + creators[f.by],
+    within: f.within && "In " + (folder.data || "this folder"),
+    creator: f.creator && "By " + person(f.creator),
+    recipient: f.recipient && "Shared with " + person(f.recipient),
+    starred: f.starred ? "Starred" : "",
+    nameOnly: f.nameOnly ? "Names only" : "",
+    minimumBytes: f.minimumBytes ? "At least " + f.minimumBytes / 1048576 + " MiB" : "",
+    maximumBytes: f.maximumBytes ? "Up to " + f.maximumBytes / 1048576 + " MiB" : "",
+    extension: f.extension && "." + f.extension,
+    after: f.after && "From " + f.after,
+    before: f.before && "Through " + f.before,
+    exclude: f.exclude?.length ? "Without " + f.exclude.join(", ") : "",
+  };
+  const keys = Object.keys(f) as (keyof FilesFilters)[];
+  if (!keys.length) return null;
+  return (
+    <div className="files-query-chips" aria-label="Active search filters">
+      {keys.map((k) => (
+        <button key={k} aria-label={"Remove " + labels[k]} onClick={() => apply(searchText(query, { ...f, [k]: undefined }))}>
+          {labels[k]} <span aria-hidden>×</span>
+        </button>
+      ))}
+      <button className="files-link" onClick={() => apply(query)}>
+        Clear filters
+      </button>
+    </div>
   );
 }

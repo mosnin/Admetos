@@ -711,7 +711,7 @@ describe("Files web routes", () => {
   it("verifies picker target twice and releases only minimal, pinned metadata", async () => {
     const { driveApi } = await import("../worker/drive");
     const source = file({ orgId: "org_1" });
-    const { DRIVE, calls } = setup({ get: () => ok(source), attach: () => ok({ ...source, name: "Attached copy" }) });
+    const { DRIVE, calls } = setup({ get: () => ok(source), versionAction: () => ok(null), attach: () => ok({ ...source, name: "Attached copy" }) });
     const target = { app: "notes", origin: "https://notes.example.com", workspace: "org_1", mode: "reference" as const };
     const selected = { id: FILE, versionId: VER };
     const url = new URL(ORIGIN + "/api/drive/picker");
@@ -727,6 +727,10 @@ describe("Files web routes", () => {
       expect((await ask({ ...target, file: selected, ...bad }))!.status).toBe(403);
     expect(calls).toHaveLength(0);
     const ref = await (await ask({ ...target, file: selected }))!.json();
+    expect(calls.at(-1)).toEqual({method:"versionAction",args:[CALLER,FILE,VER,"keep",target.app]});
+    const latest=await (await ask({...target,file:{...selected,tracking:"latest"}}))!.json();
+    expect(latest).toMatchObject({file:{tracking:"latest"}});
+    expect(calls.at(-1)?.method).toBe("get");
     expect(ref).toEqual({ ...target, name: "Notes", file: { ...selected, urn: source.urn, name: source.name, bytes: source.bytes, mediaType: source.mediaType } });
     expect((await ask({ ...target, file: { ...selected, versionId: "ver_xxxxxxxxxxxxxxxx" } }))!.status).toBe(409);
     expect((await ask({ ...target, mode: "copy", file: selected }))!.status).toBe(200);

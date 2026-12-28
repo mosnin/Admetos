@@ -88,7 +88,8 @@ describe("Files library", () => {
     const b = await writeFile(drive, person(ADA), { name: "Forecast.csv", space: mine, bytes: text("Plan,2026") });
     const grant = await share(drive, person(ADA), root.id, { grantee: { kind: "person", userId: BOB }, role: "viewer" });
     value(await service.preference(bob, a.id, "star"));
-    const search = async (filters: FilesFilters, query = "", c = bob) => value(await service.library(c, { view: "search", filters, query })).order;
+    const search = async (filters: FilesFilters, query = "", c = bob) =>
+      value(await service.library(c, { view: "search", filters, query })).order;
     expect(
       await search(
         { type: "sheet", extension: "csv", in: "shared", by: "others", after: date, before: date, minimumBytes: 9, starred: true },
@@ -232,5 +233,134 @@ describe("Files library", () => {
     expect((await getFile(w.drive, person(ADA), a.id)).file).toMatchObject({ version: 2, excerpt: "C" });
     expect(w.usageRow()).toMatchObject({ used_bytes: 2, reserved_bytes: 0 });
     expect(w.blobs.objects.size).toBe(2);
+  });
+});
+
+describe("whole-directory controls", () => {
+  it("filters and sorts 126 files before paging, with stable continuations across earlier inserts and removals", async () => {
+    const { service, drive, clock } = world();
+    const user = person(ADA);
+    const space = { kind: "workspace" as const };
+    const root = await createFolder(drive, user, { name: "Project", parentId: null });
+    const folderId = root.id;
+    for (let n = 1; n <= 126; n++) {
+      clock.t++;
+      await writeFile(drive, n === 126 ? person(BOB) : user, {
+        folderId,
+        name: String(n).padStart(3, "0") + (n === 126 ? " Decisions.pdf" : ".txt"),
+        bytes: text("decisions " + n),
+      });
+    }
+    const browse = { sort: "name" as const, ascending: false };
+    const at = { space, folderId, browse };
+    const filtered = value(await service.list(ada, { ...at, browse: { ...browse, filters: { type: "pdf", creator: BOB } } }));
+    expect(filtered.total).toBe(1);
+    expect(filtered.files[0]?.name).toBe("126 Decisions.pdf");
+    const first = value(await service.list(ada, at));
+    expect(first.total).toBe(126);
+    expect(first.files[0]?.name).toBe("126 Decisions.pdf");
+    expect(first.files).toHaveLength(100);
+    await writeFile(drive, user, { folderId, name: "999.txt", bytes: text("new") });
+    await writeFile(drive, user, { folderId, name: "998.txt", bytes: text("new") });
+    await trash(drive, user, first.files[0]!.id);
+    const rest = value(await service.list(ada, { ...at, cursor: first.cursor }));
+    expect(rest.files).toHaveLength(26);
+    expect(rest.files[0]?.name).toBe("026.txt");
+    expect(rest.cursor).toBeUndefined();
+    expect(value(await service.list(ada, { ...at, browse: { sort: "type", ascending: true, filters: { type: "other" } } })).total).toBe(0);
+    expect(await service.list(bob, { ...at, cursor: "[1,null,0,0]" })).toMatchObject({ ok: false, code: "invalid" });
+  });
+  it("applies the same grant checks to folder-scoped full text, exclusions, and snippets", async () => {
+    const { service, drive } = world();
+    const owner = person(ADA);
+    const root = await createFolder(drive, owner, { name: "Team", parentId: null, space: mine });
+    const folder = await createFolder(drive, owner, { name: "Operations", parentId: root.id });
+    const record = await writeFile(drive, owner, { folderId: folder.id, name: "Ledger.txt", bytes: text("Amsterdam budget") });
+    await writeFile(drive, owner, { folderId: root.id, name: "Copy", bytes: text("Amsterdam old") });
+    await writeFile(drive, owner, { name: "Outside", bytes: text("Amsterdam budget") });
+    const query = {
+      view: "search" as const,
+      query: "Amsterdam",
+      filters: { within: root.id, exclude: ["old"] },
+      browse: { sort: "default" as const, ascending: true },
+    };
+    expect(await service.library(bob, query)).toMatchObject({ ok: false, code: "not_found" });
+    const grant = await share(drive, owner, root.id, { role: "viewer", grantee: { kind: "person", userId: BOB } });
+    expect(value(await service.library(bob, query))).toMatchObject({
+      total: 1,
+      order: [record.id],
+      snippets: { [record.id]: "Amsterdam budget" },
+    });
+    await unshare(drive, owner, grant.shareId);
+    expect(await service.library(bob, query)).toMatchObject({ ok: false, code: "not_found" });
+  });
+});
+
+describe("retained Files versions", () => {
+  it("preserves an exact attachment beyond 50 changes, rechecks access, and releases its physical bytes once", async () => {
+    const { drive, service, raw } = world();
+    const owner = person(ADA);
+    const file = await writeFile(drive, owner, { space: mine, name: "decision.txt", bytes: text("Original record") });
+    const pin = (action: "keep" | "delete" | "release") => service.versionAction(ada, file.id, file.versionId, action);
+    expect(await pin("delete")).toMatchObject({ ok: false, code: "conflict" });
+    const shared = await share(drive, owner, file.id, { grantee: { kind: "person", userId: BOB }, role: "viewer" });
+    expect(await service.versionAction(bob, file.id, file.versionId, "keep")).toMatchObject({ ok: false, code: "forbidden" });
+    value(await service.versionAction(ada, file.id, file.versionId, "keep", "notes"));
+    for (let i = 1; i <= 51; i++) await writeFile(drive, owner, { name: file.name, replaceFileId: file.id, bytes: text("Change " + i) });
+    const versions = value(await service.get(ada, file.id)).versions;
+    expect(versions).toHaveLength(51);
+    expect(versions.at(-1)).toMatchObject({ id: file.versionId, retained: { forApp: "notes", canRelease: true } });
+    expect(value(await service.get(bob, file.id)).versions.at(-1)?.retained).not.toHaveProperty("forApp");
+    expect(await pin("delete")).toMatchObject({ ok: false, code: "conflict" });
+    await unshare(drive, owner, shared.shareId);
+    expect(await service.get(bob, file.id)).toMatchObject({ ok: false, code: "not_found" });
+    const before = (await service.usage(ada)).bytes;
+    value(await pin("release"));
+    expect(raw.prepare("SELECT id FROM file_version WHERE id=?").get(file.versionId)).toBeUndefined();
+    expect((await service.usage(ada)).bytes).toBe(before - file.bytes);
+    value(await service.versionAction(ada, file.id, versions[1]!.id, "delete"));
+    expect(value(await service.get(ada, file.id)).versions).toHaveLength(49);
+  });
+});
+
+describe("effective permissions", () => {
+  it("explains a redundant viewer grant and the still-editable workspace before removal", async () => {
+    const { drive, service } = world();
+    const file = await writeFile(drive, person(ADA), { name: "Agenda.txt", bytes: text("agenda") });
+    const access = () => service.command(ada, { op: "access", id: file.id, user: BOB }, { memberRole: "member" });
+    expect(value(await access())).toMatchObject({ role: "editor", sources: [{ role: "editor", via: "workspace" }] });
+    const grant = await share(drive, person(ADA), file.id, { grantee: { kind: "person", userId: BOB }, role: "viewer" });
+    expect(value(await access())).toMatchObject({
+      role: "editor",
+      without: { [grant.shareId]: "editor" },
+      sources: [{ via: "workspace" }, { role: "viewer", via: "direct" }],
+    });
+    await unshare(drive, person(ADA), grant.shareId);
+    expect(value(await service.get(bob, file.id)).writable).toBe(true);
+    expect(value(await access())).toMatchObject({ role: "editor", without: {} });
+  });
+  it("checks inherited permissions after direct changes and refuses unverified directory identities", async () => {
+    const { drive, service, clock } = world();
+    const folder = await createFolder(drive, person(ADA), { name: "My notes", space: mine, parentId: null });
+    const file = await writeFile(drive, person(ADA), { name: "Agenda.txt", folderId: folder.id, bytes: text("agenda") });
+    await share(drive, person(ADA), folder.id, { grantee: { kind: "person", userId: BOB }, role: "commenter" });
+    const grant = await share(drive, person(ADA), file.id, { grantee: { kind: "person", userId: BOB }, role: "editor" });
+    const query = { op: "access" as const, id: file.id, user: BOB };
+    expect(await service.command(ada, query)).toMatchObject({ ok: false });
+    expect(value(await service.command(ada, query, { memberRole: "member" }))).toMatchObject({
+      role: "editor",
+      without: { [grant.shareId]: "commenter" },
+    });
+    value(
+      await service.command(ada, { op: "updateShare", id: grant.shareId, role: "viewer", expiresAt: new Date(clock.t + 100).toISOString() }),
+    );
+    expect(value(await service.command(bob, { op: "access", id: file.id }))).toMatchObject({ role: "commenter" });
+    expect(value(await service.get(bob, file.id)).writable).toBe(false);
+    clock.t += 100;
+    expect(value(await service.get(ada, file.id)).shares).toHaveLength(0);
+    expect(await service.command(bob, { op: "access", id: file.id, user: ADA }, { memberRole: "owner" })).toMatchObject({
+      ok: false,
+      code: "forbidden",
+    });
   });
 });

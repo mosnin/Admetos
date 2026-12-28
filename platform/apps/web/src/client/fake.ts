@@ -4,7 +4,7 @@
 // what the next read returns, the way the real service would.
 import { type AdmetosClient, type DriveAt, type BulkInput, type ContentOptions, type ReadOptions, type PreferenceAction, ClientError, type Page, type WorkFilter } from "./port";
 import { parseSearch } from "../lib/files-search";
-import { format } from "../pages/files/formats";
+import { format, sortItems } from "../pages/files/formats";
 import { setupLedger } from "../lib/onboarding/ledger";
 import type { Agent, AgentRun, AuditEntry, Home, LiveWork, Approval, Card, ChatMessage, Connection, DriveCopyPlan, DriveItem, DrivePlace, DriveShareView, DriveSpaceChoice, Mandate, Member, Policy, SetupLedgerEntry, SetupState, SlackChannelsPage, Team, Viewer, Wallet, WorkItem } from "./types";
 
@@ -447,7 +447,7 @@ interface DriveNode {
   parent: string | null;
   space: DriveSpaceChoice;
   trashedAt: string | null;
-  versions: { id: string; version: number; bytes: number; at: string }[];
+  versions: { id: string; version: number; bytes: number; at: string; retained?:{at:string;canRelease:boolean} }[];
   current: string | null;
   shares: DriveShareView[];
   /** Set on a copy, so its activity row says copied the way Drive's audit does. */
@@ -540,6 +540,21 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
       return blob.arrayBuffer();
     },
     // Fixture accounts have no installed third-party recipients.
+    files: async (input:import("@admetos/contracts").FilesCommand):Promise<never>=>{
+      if (input.op==="access") {
+        const n=need(input.id);
+        const direct=n.shares.find(s=>s.ref===input.user);
+        const base=n.space==="workspace" || !input.user;
+        return {role:base?"editor":direct?.role??"none",manager:!input.user,sources:base?[{via:n.space,role:"editor"}]:[],without:direct?{[direct.id]:base?"editor":"none"}:{}} as never;
+      }
+      if (input.op==="updateShare") {
+        const grant=[...nodes.values()].flatMap(n=>n.shares).find(s=>s.id===input.id);
+        if (!grant) throw new ClientError("not_found");
+        grant.role=input.role; grant.expiresAt=input.expiresAt;
+        return null as never;
+      }
+      throw new ClientError("unavailable");
+    },
     drivePicker: async (): Promise<never> => { throw new ClientError("forbidden"); },
     driveDisplay: (settings?: import("@admetos/contracts").FilesDisplay) => wait(() => filesDisplay = settings ?? filesDisplay),
     drivePreference: (fid: string, action: PreferenceAction) => wait(() => {
@@ -558,8 +573,9 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
       bulk.set(plan, entries);
       return { plan, digest: "0".repeat(64), count: entries.length, refused: 0, unchanged: 0 };
     }),
-    drive: ({ folder, space = "workspace", trash = false, view: collection, query }: DriveAt = {}) =>
+    drive: ({ folder, space = "workspace", trash = false, view: collection, query, browse }: DriveAt = {}) =>
       wait(() => {
+        const visible = (): {items:DriveItem[];folder:{id:string;name:string;space?:DriveSpaceChoice}|null;path:{id:string;name:string}[]} => {
         if (collection === "apps" && trash) return { folder: null, items: [...nodes.values()].filter(n => n.trashedAt && n.item.app !== "drive" && (n.parent === null || !hidden(need(n.parent)))).map(view).sort(newest), path: [] };
         if (collection) {
           const { query: term, filters } = parseSearch(query ?? "");
@@ -591,6 +607,16 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
         const path: { id: string; name: string }[] = [];
         for (let at = folder ? need(folder).parent : null; at; at = need(at).parent) path.unshift({ id: at, name: need(at).item.name });
         return { folder: folder ? { id: folder, name: need(folder).item.name, space: need(folder).space } : null, items, path };
+        };
+        const result = visible();
+        if (!browse) return result;
+        const f=browse.filters;
+        const items = result.items.filter(d=>(!f?.type || format(d).kind===f.type)
+          && (!f?.modifiedSince || Date.parse(d.trashedAt ?? d.updatedAt)>=f.modifiedSince)
+          && (!f?.product || d.app===f.product)
+          && (!f?.by || (d.by.kind==="user" ? d.by.name===ME.name?"me":"others" : d.by.kind)===f.by)
+          && (!f?.creator || d.by.name===MEMBERS.find(m=>m.id===f.creator)?.name));
+        return {...result,items:sortItems(items,browse.sort,browse.ascending), total:items.length};
       }),
     driveSearch: (q: string) =>
       wait(() => {
@@ -838,6 +864,14 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
         const n = need(fid);
         return n.item.kind === "document" || n.item.kind === "code" ? [{ app: "operate", label: "Operate", url: `https://operate.example.com/open?file=${encodeURIComponent(n.item.urn)}` }] : [];
       }),
+    driveVersionAction:(fid:string,vid:string,action:import("@admetos/contracts").VersionAction)=>wait(()=>{
+      const n=need(fid), v=n.versions.find(x=>x.id===vid);
+      if (!v) throw new ClientError("not_found");
+      if (action==="delete") {
+        if (n.current===vid || v.retained) throw new ClientError("conflict");
+        n.versions=n.versions.filter(x=>x.id!==vid);
+      } else v.retained=action==="keep"?{at:clock(),canRelease:true}:undefined;
+    }),
     driveRestoreVersion: (fid: string, vid: string) =>
       wait(() => {
         const n = need(fid);
@@ -849,7 +883,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
         n.current = copy.id;
         n.item = { ...n.item, sizeBytes: v.bytes, updatedAt: copy.at };
       }),
-    driveShare: (fid: string, to: { kind: "person"; id: string } | { kind: "agent"; id: string } | { kind: "workspace" } | { kind: "link"; days: number }, role: "viewer" | "editor") =>
+    driveShare: (fid: string, to: { kind: "person"; id: string } | { kind: "agent"; id: string } | { kind: "workspace" } | { kind: "link"; days: number }, role: "viewer" | "commenter" | "editor") =>
       wait(() => {
         const n = need(fid);
         if (to.kind === "link" && n.item.kind === "folder" && (role === "editor" || hidden(n))) throw new ClientError("invalid");

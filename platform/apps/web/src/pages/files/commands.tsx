@@ -74,15 +74,21 @@ export function useCommands(refresh: () => void) {
       const files = items.filter((d) => d.kind !== "folder");
       const folders = items.filter((d) => d.kind === "folder");
       const destination = target?.id ?? null;
-      if (files.length) {
-        const result = await client.drivePlanBulk({ op, files: files.map((d) => d.id), ...(op === "move" ? { folder: destination } : {}) });
-        skipped += result.refused + result.unchanged;
-        if (result.count) {
-          const { plan, digest, count } = result;
-          const done = await client.driveApplyPlan({ plan, digest, count });
-          skipped += done.skipped;
-          applied += done.applied;
-          if (done.applied) undo.push(undoPlan(done.undo));
+      for (let i = 0; i < files.length; i += 100) {
+        const chunk = files.slice(i, i + 100);
+        try {
+          const result = await client.drivePlanBulk({ op, files: chunk.map((d) => d.id), ...(op === "move" ? { folder: destination } : {}) });
+          skipped += result.refused + result.unchanged;
+          if (result.count) {
+            const { plan, digest, count } = result;
+            const done = await client.driveApplyPlan({ plan, digest, count });
+            skipped += done.skipped;
+            applied += done.applied;
+            if (done.applied) undo.push(undoPlan(done.undo));
+          }
+        } catch (e) {
+          if (items.length <= 100) throw e;
+          skipped += chunk.length;
         }
       }
       for (const d of folders) {
@@ -113,7 +119,8 @@ export function useCommands(refresh: () => void) {
         setError("Nothing changed. Check access and the destination, then try again.");
         return;
       }
-      const text = op === "trash" ? "Moved" + label + " to trash" : op === "restore" ? "Restored" + label : "Moved" + label + " to " + target?.name;
+      const text =
+        op === "trash" ? "Moved" + label + " to trash" : op === "restore" ? "Restored" + label : "Moved" + label + " to " + target?.name;
       setStatus({
         text: text + (skipped ? " · " + skipped + " skipped" : ""),
         undo: async () => {
@@ -271,7 +278,9 @@ export function CommandDialogs({ commands: c }: { commands: Commands }) {
           exclude={moving.items.filter((i) => i.kind === "folder").map((i) => i.id)}
           onClose={() => setMoving(undefined)}
           onFolder={c.refresh}
-          onMove={(folder, name, space) => (moving.copy ? c.copy(first, { space, folder }) : c.change("move", moving.items, { id: folder, name }))}
+          onMove={(folder, name, space) =>
+            moving.copy ? c.copy(first, { space, folder }) : c.change("move", moving.items, { id: folder, name })
+          }
         />
       )}
       <Modal
@@ -293,8 +302,8 @@ export function CommandDialogs({ commands: c }: { commands: Commands }) {
               permanently?
             </p>
             <p>
-              All saved versions{purge.items.some((d) => d.kind === "folder") ? " and the contents moved to trash with these folders" : ""} will be
-              deleted. This cannot be undone.
+              All saved versions{purge.items.some((d) => d.kind === "folder") ? " and the contents moved to trash with these folders" : ""} will
+              be deleted. This cannot be undone.
             </p>
             {purge.lastCopy && <p>There are no other visible copies in Files.</p>}
           </div>
@@ -350,7 +359,20 @@ function PurgeButton({ commands: c }: { commands: Commands }) {
         c.setPurge(undefined);
         if (items?.length)
           void c.act("Deleting", async () => {
-            const result = await client.driveDeleteTrash(items.map((d) => ({ id: d.id, trashedAt: d.trashedAt! })));
+            const result = { items: 0, pending: false };
+            // Preserve the exact ids and timestamps confirmed in the dialog.
+            // Stop on conflict. Never retry permanent deletion against a refreshed list.
+            for (let i = 0; i < items.length; i += 100) {
+              try {
+                const batch = await client.driveDeleteTrash(items.slice(i, i + 100).map((d) => ({ id: d.id, trashedAt: d.trashedAt! })));
+                result.items += batch.items;
+                result.pending ||= batch.pending;
+              } catch (e) {
+                if (!i) throw e;
+                c.setError("Stopped after " + i + " selected items. Check Trash before continuing.");
+                break;
+              }
+            }
             c.setStatus({
               text:
                 (result.items === 1 ? "Item deleted" : result.items + " items deleted") +

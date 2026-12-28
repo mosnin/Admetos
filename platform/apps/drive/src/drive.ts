@@ -38,6 +38,12 @@ import {
   driveUrn,
   type DriveEventType,
   type DriveFile,
+  type DriveListing,
+  type DriveCaller,
+  type FileVersionInfo,
+  type FileAccess,
+  type FileAccessSource,
+  type VersionAction,
   type DriveFolder,
   type DriveGrantee,
   type DriveRole,
@@ -109,10 +115,11 @@ const VIEWER = 1;
  * clear it out (trash, purge) and nothing else. Above a viewer so it may trash; below an editor so every other
  * change, which asks for an editor, is refused by the same check that grants it.
  */
+const COMMENTER = 1.5;
 const KEEPER = 2;
 export const EDITOR = 3;
 const MANAGER = 4;
-const ROLE_LEVEL: Record<DriveRole, number> = { viewer: VIEWER, editor: EDITOR };
+const ROLE_LEVEL: Record<DriveRole, number> = { viewer: VIEWER, commenter: COMMENTER, editor: EDITOR };
 
 export function actorOf(p: Principal): Actor {
   return p.kind === "person" ? { type: "user", id: p.userId } : p.kind === "agent" ? { type: "agent", id: p.agentId } : { type: "app", id: p.appId };
@@ -294,7 +301,12 @@ interface Node {
 }
 
 /** What `p` may do with `node`: nothing, view, edit, or manage (share outside, empty the trash). */
-async function levelOn(d: Drive, p: Principal, node: Node): Promise<number> {
+function roleFor(level:number): DriveRole|"none" {
+  if (level>=EDITOR) return "editor";
+  if (level===COMMENTER) return "commenter";
+  return level>=VIEWER?"viewer":"none";
+}
+async function levelOn(d: Drive, p: Principal, node: Node, sources?:FileAccessSource[]): Promise<number> {
   let base = NONE;
   if (node.space_kind === "team") {
     // One read for the team: whether it was deleted, and whether `p` is in it.
@@ -304,7 +316,11 @@ async function levelOn(d: Drive, p: Principal, node: Node): Promise<number> {
       .first<{ deleted_at: number | null; member: number }>();
     // A deleted team's space is an archive: its owners and admins keep it, and nothing else reaches it, not a
     // share or a link made before or after, so nothing can open it again.
-    if (team && team.deleted_at !== null) return p.kind === "person" && p.orgId === node.org_id && (p.role === "owner" || p.role === "admin") ? KEEPER : NONE;
+    if (team && team.deleted_at !== null) {
+      const keeper=p.kind==="person" && p.orgId===node.org_id && p.role!=="member";
+      if (keeper) sources?.push({via:"archive",role:"viewer"});
+      return keeper?KEEPER:NONE;
+    }
     // A team Accounts named: its owners and admins manage it, its members edit it as their newest footing
     // says. Anyone else, and any team Drive never heard of, reaches nothing but what is shared with them.
     if (team && p.kind === "person" && p.orgId === node.org_id) base = p.role === "owner" || p.role === "admin" ? MANAGER : team.member ? EDITOR : NONE;
@@ -322,20 +338,28 @@ async function levelOn(d: Drive, p: Principal, node: Node): Promise<number> {
   }
   // No share grants more than EDITOR, so there is no reason to walk the
   // parent chain for a workspace member or another existing editor.
-  if (base >= EDITOR || p.kind === "app") return base;
+  const initial=roleFor(base);
+  if (initial!=="none") sources?.push({via:node.space_kind,role:initial});
+  if ((base >= EDITOR && !sources) || p.kind === "app") return base;
   const targets = [node.id, ...(await ancestors(d, node.parent)).map((f) => f.id)];
   const marks = targets.map(() => "?").join(",");
   const { results } = await d.db
-    .prepare(`SELECT id, grantee_kind, grantee_id, role FROM share WHERE target_id IN (${marks}) AND grantee_kind <> 'link' AND (expires_at IS NULL OR expires_at > ?)`)
+    .prepare(`SELECT id, target_id, grantee_kind, grantee_id, role, expires_at FROM share WHERE target_id IN (${marks}) AND grantee_kind <> 'link' AND (expires_at IS NULL OR expires_at > ?)`)
     .bind(...targets, d.now())
-    .all<{ id: string; grantee_kind: string; grantee_id: string; role: DriveRole }>();
+    .all<{ id: string; target_id:string; grantee_kind: string; grantee_id: string; role: DriveRole; expires_at:number|null }>();
   for (const s of results) {
     let reaches = false;
     if (p.kind === "person" && p.orgId === node.org_id) reaches = (s.grantee_kind === "person" && s.grantee_id === p.userId) || (s.grantee_kind === "workspace" && s.grantee_id === p.orgId);
     // Another workspace's member reads only through a grant to their workspace, named as consent (ADR 0002).
     else if (p.kind === "person") reaches = s.grantee_kind === "workspace" && s.grantee_id === p.orgId && p.consent === s.id;
     else if (p.kind === "agent" && p.orgId === node.org_id) reaches = s.grantee_kind === "agent" && s.grantee_id === p.agentId;
-    if (reaches) base = Math.max(base, ROLE_LEVEL[s.role]);
+    if (reaches) {
+      base = Math.max(base, ROLE_LEVEL[s.role]);
+      sources?.push({
+        role:s.role,via:s.target_id!==node.id?"folder":s.grantee_kind==="workspace"?"group":"direct",
+        ...(s.target_id===node.id?{grant:s.id}:{}),...(s.expires_at===null?{}:{expiresAt:iso(s.expires_at)}),
+      });
+    }
   }
   return base;
 }
@@ -1116,20 +1140,25 @@ async function releaseObjects(d: Drive, keys: string[]): Promise<void> {
  * count; and, for a key another version still reads, the oldest of those now carries its bytes. One version
  * per key counts its bytes, so summing the counted rows counts each key once.
  */
+// Check the pin and current version *inside* every statement of the D1
+// transaction, including accounting. A simultaneous pin wins if committed first.
+const releasable = `EXISTS (SELECT 1 FROM file_version r JOIN file f ON f.id=r.file_id
+  WHERE r.id=?1 AND r.retained_at IS NULL AND f.version_id<>r.id AND f.trashed_at IS NULL)`;
 function forgetStmts(d: Drive, orgId: string, mine: { col: "id" | "file_id"; value: string }): D1PreparedStatement[] {
   const c = mine.col;
+  const guard = c === "id" ? " AND " + releasable : "";
   return [
-    d.db.prepare(`SELECT DISTINCT object_key FROM file_version WHERE ${c} = ?1`).bind(mine.value),
+    d.db.prepare(`SELECT DISTINCT object_key FROM file_version WHERE ${c} = ?1${guard}`).bind(mine.value),
     d.db
       .prepare(
-        `UPDATE org_usage SET used_bytes = max(0, used_bytes - (SELECT COALESCE(SUM(v.bytes), 0) FROM file_version v WHERE v.${c} = ?1 AND v.counted = 1
+        `UPDATE org_usage SET used_bytes = max(0, used_bytes - (SELECT COALESCE(SUM(v.bytes), 0) FROM file_version v WHERE v.${c} = ?1 AND v.counted = 1${guard}
            AND NOT EXISTS (SELECT 1 FROM file_version o WHERE o.object_key = v.object_key AND o.${c} <> ?1))) WHERE org_id = ?2`,
       )
       .bind(mine.value, orgId),
     d.db
       .prepare(
         `UPDATE file_version SET counted = 1 WHERE id IN (SELECT (SELECT o.id FROM file_version o WHERE o.object_key = v.object_key AND o.${c} <> ?1 ORDER BY o.created_at, o.id LIMIT 1)
-           FROM file_version v WHERE v.${c} = ?1 AND v.counted = 1)`,
+           FROM file_version v WHERE v.${c} = ?1 AND v.counted = 1${guard})`,
       )
       .bind(mine.value),
   ];
@@ -1138,26 +1167,54 @@ function forgetStmts(d: Drive, orgId: string, mine: { col: "id" | "file_id"; val
 /** The keys the first statement of `forgetStmts` read, from a batch's results. */
 const forgottenKeys = (out: D1Result[]): string[] => (out[0]?.results as { object_key: string }[] | undefined ?? []).map((r) => r.object_key);
 
-/** Keep at most DRIVE_MAX_VERSIONS versions; older ones go, with their objects when nothing else points at them. */
-/**
- * Keep a file's newest DRIVE_MAX_VERSIONS versions. A version an edit link wrote (`byLink`) prunes only among
- * the versions links wrote, so a link's holder can never push a member's version out of the history.
- */
-/**
- * Keeps the newest `DRIVE_MAX_VERSIONS` of one kind: versions written through links are counted and dropped
- * only among themselves, and everyone else's only among theirs, so neither kind ever pushes out the other.
- */
+/** Each author class gets its own rolling history. Retained versions
+ * survive outside that window and still count towards physical storage. */
 async function pruneVersions(d: Drive, fileId: string, byLink = false): Promise<void> {
   const { results } = await d.db
-    .prepare(`SELECT id, object_key, bytes, counted, org_id FROM file_version WHERE file_id = ? AND created_by_type ${byLink ? "=" : "<>"} 'link' ORDER BY version DESC LIMIT -1 OFFSET ?`)
+    .prepare(`SELECT id,org_id FROM (SELECT id,org_id,retained_at FROM file_version WHERE file_id = ? AND created_by_type ${byLink ? "=" : "<>"} 'link' ORDER BY version DESC LIMIT -1 OFFSET ?) WHERE retained_at IS NULL`)
     .bind(fileId, DRIVE_MAX_VERSIONS)
-    .all<{ id: string; object_key: string; bytes: number; counted: number; org_id: string }>();
+    .all<{ id: string; org_id: string }>();
   for (const v of results) await dropVersion(d, v);
 }
 
-async function dropVersion(d: Drive, v: { id: string; org_id: string }): Promise<void> {
-  const out = await d.db.batch([...forgetStmts(d, v.org_id, { col: "id", value: v.id }), d.db.prepare("DELETE FROM file_version WHERE id = ?").bind(v.id)]);
+async function dropVersion(d: Drive, v: { id: string; org_id: string }, audit?:D1PreparedStatement) {
+  const out = await d.db.batch([
+    ...forgetStmts(d, v.org_id, { col: "id", value: v.id }),
+    d.db.prepare("DELETE FROM file_version WHERE id = ?1 AND "+releasable).bind(v.id),
+    ...(audit ? [audit] : []),
+  ]);
   await releaseObjects(d, forgottenKeys(out));
+  return !!out[3]?.meta.changes;
+}
+
+export async function versionAction(d:Drive,p:Principal,id:string,version:string,action:VersionAction,app?:string) {
+  if (p.kind!=="person") throw new DriveError("forbidden","Only people manage history");
+  const {file,level}=await fileFor(d,p,id,EDITOR);
+  if (file.org_id!==p.orgId || file.trashed_at!==null || file.scan!=="clean") throw new DriveError("not_found","No such file");
+  if (app && (!/^[a-z][a-z0-9-]{1,39}$/.test(app) || action!=="keep")) throw new DriveError("invalid","Invalid recipient");
+  const record=await d.db.prepare("SELECT retained_at,retained_by,created_by_type FROM file_version WHERE org_id=? AND file_id=? AND id=? AND scan='clean'")
+    .bind(file.org_id,id,version).first<{retained_at:number|null;retained_by:string|null;created_by_type:string}>();
+  if (!record) throw new DriveError("not_found","This version is no longer available");
+  const manager=level>=MANAGER || (file.created_by_type==="user" && file.created_by===p.userId);
+  const audit=auditStmt(d,file.org_id,actorOf(p),"version."+action,id,{version,app:app??null},{when:"changes()=1",args:[]});
+  if (action==="delete") {
+    if (!manager) throw new DriveError("forbidden","Only the file creator or manager may remove history");
+    if (file.version_id===version || record.retained_at!==null || !(await dropVersion(d,{id:version,org_id:file.org_id},audit)))
+      throw new DriveError("conflict","Current and retained versions cannot be deleted");
+    return;
+  }
+  if (action!=="release" && action!=="keep") throw new DriveError("invalid","Unknown version action");
+  if (action==="release" && !manager && record.retained_by!==p.userId) throw new DriveError("forbidden","Only the person who retained it or a manager can release it");
+  const keep=action==="keep";
+  const [changed]=await d.db.batch([
+    d.db.prepare(`UPDATE file_version SET retained_at=${keep?"COALESCE(retained_at,?)":"?"},retained_by=${keep?"COALESCE(retained_by,?)":"?"},retained_for=${keep?"COALESCE(retained_for,?)":"?"}
+      WHERE id=? AND file_id=? AND scan='clean' AND EXISTS(SELECT 1 FROM file WHERE id=? AND trashed_at IS NULL AND scan='clean'${app?" AND version_id=?":""})
+      ${keep?"":"AND retained_at IS NOT NULL AND retained_by=?"}`)
+      .bind(keep ? d.now():null,keep?p.userId:null,app??null,version,id,id,...(app?[version]:[]),...(keep?[]:[record.retained_by])),
+    audit,
+  ]);
+  if (!changed?.meta.changes) throw new DriveError("conflict","The version changed");
+  if (!keep) await pruneVersions(d,id,record.created_by_type==="link");
 }
 
 /** One call for small content (agents' `create_file`, products' attachments): start, one part, complete. */
@@ -1169,11 +1226,18 @@ export async function writeFile(d: Drive, p: Principal, input: { space?: DriveSp
 
 // ---- reading ---------------------------------------------------------------
 
-export async function getFile(d: Drive, p: Principal, id: string): Promise<{ file: DriveFile; level: number; versions: { id: string; version: number; bytes: number; mediaType: string; createdAt: string }[]; shares: DriveShare[] }> {
+export async function getFile(d: Drive, p: Principal, id: string): Promise<{ file: DriveFile; level: number; versions: FileVersionInfo[]; shares: DriveShare[] }> {
   const { file, level } = await fileFor(d, p, id, VIEWER);
-  const { results: versions } = await d.db.prepare("SELECT id, version, bytes, media_type, created_at FROM file_version WHERE file_id = ? ORDER BY version DESC").bind(file.id).all<{ id: string; version: number; bytes: number; media_type: string; created_at: number }>();
+  const { results } = await d.db.prepare("SELECT id, version, bytes, media_type, created_at,retained_at,retained_by,retained_for FROM file_version WHERE file_id = ? AND scan='clean' ORDER BY version DESC")
+    .bind(file.id).all<{ id: string; version: number; bytes: number; media_type: string; created_at: number;retained_at:number|null;retained_by:string|null;retained_for:string|null }>();
   const shares = level >= EDITOR ? await sharesOf(d, "file", file.id) : [];
-  return { file: fileView(file), level, versions: versions.map((v) => ({ id: v.id, version: v.version, bytes: v.bytes, mediaType: v.media_type, createdAt: iso(v.created_at) })), shares };
+  const manager=p.kind==="person" && level>=EDITOR && (level>=MANAGER || (file.created_by_type==="user" && file.created_by===p.userId));
+  const versions=results.map((v) => ({
+    id: v.id, version: v.version, bytes: v.bytes, mediaType: v.media_type, createdAt: iso(v.created_at),
+    ...(v.retained_at!==null && p.kind==="person" ? {retained:{at:iso(v.retained_at),canRelease:manager || (level>=EDITOR && v.retained_by===p.userId),...(level>=EDITOR && v.retained_for?{forApp:v.retained_for}:{})}}:{}),
+    ...(v.retained_at===null && manager && v.id!==file.version_id ? {removable:true}:{}),
+  }));
+  return { file: fileView(file), level, versions, shares };
 }
 
 /**
@@ -1181,11 +1245,11 @@ export async function getFile(d: Drive, p: Principal, id: string): Promise<{ fil
  * whether it is in the trash (its room then takes no new comments), and its versions newest first (a comment
  * anchors to one). A file `p` cannot read is "not found", as everywhere else.
  */
-export async function roomAccess(d: Drive, p: Principal, id: string): Promise<{ role: "viewer" | "editor" | "manager"; trashed: boolean; versionIds: string[] }> {
+export async function roomAccess(d: Drive, p: Principal, id: string): Promise<{ role: "viewer" | "commenter" | "editor" | "manager"; trashed: boolean; versionIds: string[] }> {
   const { file, level } = await fileFor(d, p, id, VIEWER);
   const { results } = await d.db.prepare("SELECT id FROM file_version WHERE file_id = ? ORDER BY version DESC").bind(file.id).all<{ id: string }>();
   // An archive's room is read only, as a trashed file's is: `trashed` is what the room reads that from.
-  return { role: level >= MANAGER ? "manager" : level >= EDITOR ? "editor" : "viewer", trashed: file.trashed_at !== null || level === KEEPER, versionIds: results.map((v) => v.id) };
+  return { role: level >= MANAGER ? "manager" : level >= EDITOR ? "editor" : level===COMMENTER ? "commenter":"viewer", trashed: file.trashed_at !== null || level === KEEPER, versionIds: results.map((v) => v.id) };
 }
 
 /** A folder `p` may see, trashed or not, with how many live files and folders sit directly in it, and its shares for an editor. */
@@ -1300,14 +1364,14 @@ async function childrenOf(d: Drive, where: string, args: string[], page?: { curs
   };
 }
 
-export async function listFolder(d: Drive, p: Principal, at: { space?: DriveSpace; folderId?: string | null; trashed?: boolean }, page?: { cursor?: string }): Promise<{ folder: DriveFolder | null; path?: DriveFolder[]; folders: DriveFolder[]; files: DriveFile[]; writable?: boolean; cursor?: string }> {
+export async function listFolder(d: Drive, p: Principal, at: { space?: DriveSpace; folderId?: string | null; trashed?: boolean }, page?: { cursor?: string; read?: (scope: { parent: string } | { kind: string; ref: string }) => Promise<Omit<DriveListing, "folder">> }): Promise<DriveListing> {
   if (!canRead(p)) throw new DriveError("not_found", "No such folder");
   await ensureOrg(d, p.orgId, p.kind !== "agent" && p.personal);
   const trashed = at.trashed ? "IS NOT NULL" : "IS NULL";
   if (at.folderId) {
     const { folder, level } = await folderFor(d, p, at.folderId, VIEWER);
     const [children, path] = await Promise.all([
-      childrenOf(d, `PARENT = ? AND trashed_at ${trashed}`, [folder.id], page),
+      page?.read ? page.read({ parent: folder.id }) : childrenOf(d, `PARENT = ? AND trashed_at ${trashed}`, [folder.id], page),
       pathTo(d, p, folder),
     ]);
     return { folder: folderView(folder), writable: canWrite(p) && level >= EDITOR && folder.trashed_at === null, path, ...children };
@@ -1323,7 +1387,7 @@ export async function listFolder(d: Drive, p: Principal, at: { space?: DriveSpac
     // No standing in the space: only what was shared with `p` directly, at the root of their view.
     return { folder: null, folders: [], files: at.trashed ? [] : await sharedWith(d, p) };
   }
-  const children = await childrenOf(d, `org_id = ? AND space_kind = ? AND space_ref = ? AND ${where}`, [p.orgId, key.kind, key.ref], page);
+  const children = page?.read ? await page.read(key) : await childrenOf(d, `org_id = ? AND space_kind = ? AND space_ref = ? AND ${where}`, [p.orgId, key.kind, key.ref], page);
   return { folder: null, writable: canWrite(p) && level >= EDITOR, ...children };
 }
 
@@ -1363,11 +1427,11 @@ export async function visibleItem(d: Drive, p: Principal, id: string) {
 /** Resolve a discovery page without a separate D1 round-trip for each
  * workspace item. Re-read live records and rights, including inherited grants
  * and team archives, just as a direct open does. */
-export async function visiblePage(d: Drive, p: Principal, ids: string[], appTrash = false) {
+export async function visiblePage(d: Drive, p: Principal, ids: string[], trashed = false) {
   const visible = new Map<string, NonNullable<Awaited<ReturnType<typeof visibleItem>>>>();
   if (!canRead(p) || !ids.length) return visible;
   const args = [p.orgId, JSON.stringify(ids)];
-  const state = appTrash ? "space_kind = 'app' AND trashed_at IS NOT NULL AND trashed_via IS NULL AND id NOT IN (SELECT target_id FROM file_deletion)" : "trashed_at IS NULL";
+  const state = trashed ? "trashed_at IS NOT NULL AND trashed_via IS NULL AND id NOT IN (SELECT target_id FROM file_deletion)" : "trashed_at IS NULL";
   const [files, folders] = await Promise.all([
     d.db.prepare(`SELECT * FROM file WHERE org_id = ? AND ${state} AND scan = 'clean' AND id IN (SELECT value FROM json_each(?))`).bind(...args).all<FileRow>(),
     d.db.prepare(`SELECT * FROM folder WHERE org_id = ? AND ${state} AND id IN (SELECT value FROM json_each(?))`).bind(...args).all<FolderRow>(),
@@ -1595,6 +1659,44 @@ export async function restoreVersion(d: Drive, p: Principal, id: string, version
 }
 
 // ---- sharing ---------------------------------------------------------------
+
+/** Resolve the same grants used by fileFor, without the fast path that stops
+ * at the first editor. A preview may name only a verified workspace member. */
+export async function accessReport(d:Drive,p:Principal,id:string,member?:{userId:string;role:DriveCaller["role"]}):Promise<FileAccess>{
+  if (p.kind!=="person") throw new DriveError("forbidden","Only people can review access");
+  const subject=member ? {...p,...member}:p;
+  const need=subject.userId===p.userId ? VIEWER:EDITOR;
+  const node=id.startsWith("fld_")?folderNode((await folderFor(d,p,id,need)).folder):fileNode((await fileFor(d,p,id,need)).file);
+  if (node.org_id!==p.orgId) throw new DriveError("not_found","Unavailable");
+  const sources:FileAccessSource[]=[];
+  const level=await levelOn(d,subject,node,sources);
+  const without:FileAccess["without"]={};
+  for (const grant of sources) if (grant.grant) {
+    without[grant.grant]=roleFor(Math.max(NONE,...sources.filter(s=>s.grant!==grant.grant).map(s=>ROLE_LEVEL[s.role])));
+  }
+  return {role:roleFor(level),manager:level>=MANAGER,sources,without};
+}
+
+/** Update a named grant in place. Public, upload and cross-workspace links
+ * use their own consent and expiry paths, and cannot be promoted here. */
+export async function updateGrant(d:Drive,p:Principal,id:string,role:DriveRole,expiresAt:string|null) {
+  const grant=await d.db.prepare("SELECT target_id,grantee_kind,grantee_id,role,expires_at FROM share WHERE id=? AND org_id=? AND grantee_kind<>'link' AND (expires_at IS NULL OR expires_at>?)")
+    .bind(id,p.orgId,d.now()).first<{target_id:string;grantee_kind:string;grantee_id:string;role:DriveRole;expires_at:number|null}>();
+  if (!grant || p.kind!=="person") throw new DriveError("not_found","Share unavailable");
+  if (grant.grantee_kind==="workspace" && grant.grantee_id!==p.orgId) throw new DriveError("forbidden","Share belongs to another workspace");
+  const target=grant.target_id;
+  const node=target.startsWith("fld_")?(await folderFor(d,p,target,EDITOR)).folder:(await fileFor(d,p,target,EDITOR)).file;
+  if (node.trashed_at!==null || node.org_id!==p.orgId) throw new DriveError("conflict","Restore this item first");
+  const exp=expiresAt===null?null:Date.parse(expiresAt);
+  if (exp!==null && (!Number.isFinite(exp)||exp<=d.now())) throw new DriveError("invalid","Choose a future date");
+  const [updated]=await d.db.batch([
+    d.db.prepare("UPDATE share SET role=?, expires_at=? WHERE id=? AND org_id=? AND role=? AND expires_at IS ?")
+      .bind(role,exp,id,p.orgId,grant.role,grant.expires_at),
+    auditStmt(d,p.orgId,actorOf(p),"share.updated",target,{share:id,role,expiresAt:exp},{when:"changes()=1",args:[]}),
+  ]);
+  if (!updated?.meta.changes) throw new DriveError("conflict","Share changed");
+  return null;
+}
 
 export async function share(d: Drive, p: Principal, id: string, input: { grantee: DriveGrantee; role: DriveRole; expiresAt?: string | undefined }): Promise<{ shareId: string; linkUrl?: string }> {
   if (p.kind === "app") throw new DriveError("forbidden", "Apps do not share files");
