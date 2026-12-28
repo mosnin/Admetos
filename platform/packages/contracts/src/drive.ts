@@ -718,6 +718,8 @@ export interface DriveStorage {
 }
 
 export interface DriveUsage {
+  renderer?:boolean;
+  ocr?:boolean;
   peakToday?: number;
   /** Bytes reserved by incomplete uploads are separate from used storage. */
   reservedBytes: number;

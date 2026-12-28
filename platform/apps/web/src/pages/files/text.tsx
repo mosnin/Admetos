@@ -1,3 +1,4 @@
+import StaticFrame from "./static-frame";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { Button } from "../../components/ui";
 import type { Token, Tokens } from "marked";
@@ -110,6 +111,8 @@ export function TextView({
   code?: boolean;
 }) {
   const [source, setSource] = useState(false);
+  const [frame, showFrame] = useState(false);
+  const html = code && (ext === "html" || ext === "htm") && text.length <= 1024 ** 2 && text.length > 0;
   const [wrap, setWrap] = useState(!code);
   const [copy, setCopy] = useState("Copy text");
   const [parsed, setParsed] = useState<{ input: string; tokens: Token[] | Piece[] } | null>(null);
@@ -145,7 +148,13 @@ export function TextView({
             {source ? "Preview" : "Source"}
           </Button>
         )}
-        {!rendered && (
+        {html && (
+          <Button size="sm" aria-pressed={frame} onClick={() => showFrame(!frame)}>
+            {frame ? "Back to source" : "Preview HTML"}
+          </Button>
+        )}
+        {html && frame && <span>Static view · scripts, links, forms and remote content disabled</span>}
+        {!rendered && !frame && (
           <Button variant="ghost" size="sm" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>
             {wrap ? "Unwrap" : "Wrap"}
           </Button>
@@ -167,7 +176,9 @@ export function TextView({
         {action}
       </div>
       <div className="files-reader-body">
-        {!text ? (
+        {html && frame ? (
+          <StaticFrame html={text} />
+        ) : !text ? (
           <p className="files-message">Empty file</p>
         ) : rendered ? (
           <ReviewPaper>{prose(tokens as Token[])}</ReviewPaper>

@@ -1,0 +1,141 @@
+import type { DriveItem, DriveUsageView } from "../../client/types";
+import { displayBytes, extension, format, limits, MiB } from "./formats";
+
+export type Family = { name: string; types: string; preview: string; search: string; edit: string; output: string };
+const text = "Recognized text up to 512 KiB, indexed in stages";
+const office = "Extracted text from eligible packages up to 20 MiB";
+const names = "Name and description";
+const original = "Original";
+const legend = (name: string, types: string, preview: string, search: string, edit: string, output = original): Family => ({
+  name,
+  types,
+  preview,
+  search,
+  edit,
+  output,
+});
+
+export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" | "ocr"> = {}) {
+  const pages = renderer ? " · Page layout when available" : "";
+  const pdf = renderer ? " · PDF when available" : "";
+  return {
+    text: legend("Plain text", "TXT, README, SRT, VTT", "UTF-8 · 4 MiB", text, "Text and subtitles", "Original · Text"),
+    markdown: legend("Markdown", "MD, Markdown, MDX", "Formatted or source · 4 MiB", text, "Markdown with shortcuts", "Original · Markdown"),
+    code: legend(
+      "Code and data",
+      "JS, TS, PY, SQL, YAML, JSON, XML, IPYNB, CSS and more",
+      "Source with language highlighting · 4 MiB",
+      text,
+      "Text without execution",
+    ),
+    html: legend(
+      "Web pages",
+      "HTML, HTM, SVG",
+      "Source · 4 MiB. Optional static HTML up to 1 million characters",
+      text,
+      "Source without execution",
+    ),
+    table: legend(
+      "Delimited text",
+      "CSV, TSV",
+      "Grid · 8 MiB, up to 10,000 rows, 256 columns and 150,000 cells",
+      text,
+      "Sort, filter and edit complete tables",
+      "Original · Delimited text",
+    ),
+    doc: legend(
+      "Word documents",
+      "DOCX, DOTX, DOCM, ODT",
+      "Text and tables · 24 MiB" + pages,
+      office,
+      "Simple DOCX text or a text copy",
+      "Original · Text" + pdf,
+    ),
+    sheet: legend(
+      "Workbooks",
+      "XLSX, XLSM, XLTX, ODS",
+      "Worksheets and cached values · 24 MiB" + pages,
+      office,
+      "Simple XLSX values or a CSV copy",
+      "Original · CSV per sheet" + pdf,
+    ),
+    slides: legend(
+      "Presentations",
+      "PPTX, PPTM, ODP",
+      "Slide text · 24 MiB" + pages,
+      office,
+      "Simple PPTX text or a text copy",
+      "Original · Text" + pdf,
+    ),
+    legacy: legend(
+      "Legacy Office",
+      "DOC, PPT, XLS, RTF",
+      renderer ? "Layout conversion when available · 24 MiB" : "Download to open",
+      names,
+      "In a compatible app",
+      "Original" + pdf,
+    ),
+    pdf: legend(
+      "PDF",
+      "PDF",
+      "Pages, outline and find · 48 MiB",
+      "Embedded text" + (ocr ? " or scanned text" : "") + " up to 20 MiB",
+      "Fill supported forms and comment",
+    ),
+    image: legend(
+      "Images",
+      "PNG, JPEG, WEBP, GIF, AVIF, BMP, HEIC, TIFF",
+      "Zoom and rotate · browser codec required",
+      ocr ? "Recognized text in supported images up to 20 MiB" : names,
+      "Region comments",
+    ),
+    audio: legend(
+      "Audio",
+      "MP3, WAV, OGG, FLAC, M4A, OPUS",
+      "Playback · browser codec required",
+      "Added captions",
+      "Captions and timed comments",
+      "Original · WebVTT",
+    ),
+    video: legend(
+      "Video",
+      "MP4, WEBM, MOV, MKV, AVI",
+      "Playback · browser codec required" + (renderer ? ". Data saver up to 128 MiB and 4 minutes" : ""),
+      "Added captions",
+      "Captions and timed comments",
+      "Original · WebVTT",
+    ),
+    zip: legend(
+      "ZIP archives",
+      "ZIP",
+      "Browse up to 64 MiB and 10,000 entries",
+      names,
+      "Extract to a private folder",
+      "Original · Eligible entries up to 24 MiB",
+    ),
+    other: legend("Other files", "7Z, RAR, PSD, DMG, TAR, PAGES, KEY, BIN and other formats", "Download to open", names, "In a compatible app"),
+  };
+}
+export type FamilyKey = keyof ReturnType<typeof fileSupport>;
+type Input = Pick<DriveItem, "name" | "kind" | "mediaType">;
+export function family(file: Input): FamilyKey {
+  const { kind, reader } = format(file);
+  const ext = extension(file.name);
+  if (reader === "office") return kind === "sheet" ? "sheet" : kind === "slides" ? "slides" : "doc";
+  if (reader === "download") return /^(doc|xls|ppt|rtf)$/.test(ext) ? "legacy" : "other";
+  if (reader === "code" && /^(html?|svg)$/.test(ext)) return "html";
+  return reader;
+}
+type Candidate = { name: string; type: string; size: number };
+export function previewAdvisory(file: Candidate, usage: DriveUsageView) {
+  const probe = { name: file.name, mediaType: file.type, kind: "other" as const };
+  const { reader } = format(probe);
+  const type = family(probe);
+  const cap = type === "legacy" && usage.renderer ? 24 * MiB : limits[reader];
+  if (usage.maxFileBytes !== undefined && file.size > usage.maxFileBytes)
+    return "Exceeds the " + displayBytes(usage.maxFileBytes) + " file limit.";
+  if (cap && file.size > cap) return "Download to open. The preview limit is " + displayBytes(cap) + ".";
+  if (reader === "download" && !cap) return "Download to open in a compatible app.";
+  if (/^(avi|mkv|mov|flac|heic|tiff?|m4v)$/.test(extension(file.name))) return "Playback or display depends on this device. Download if needed.";
+  return null;
+}

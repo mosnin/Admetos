@@ -81,7 +81,7 @@ export function ArchiveView({
     try {
       const usage = await client.driveUsage();
       if (!active.current) return;
-      if (usage.writesHeld) {
+      if (usage.writesHeld && usage.bytes+(usage.reservedBytes??0)+plan.bytes>(usage.freeBytes??0)) {
         setError("Uploads are paused. Check workspace billing before extracting files.");
         return;
       }

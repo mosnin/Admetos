@@ -46,6 +46,7 @@ export {
   withRecent,
 } from "./files/actions";
 
+import { PreviewSession } from "./files/guide";
 const StructuredEditor=lazy(()=>import("./files/structured-editor"));
 const Editor = lazy(() => import("./files/editor").then((m) => ({ default: m.Editor })));
 const tabs = [
@@ -213,7 +214,7 @@ export function DrivePage() {
   // A new person or workspace gets a fresh cache and no prior selections.
   return (
     <ResourceScope key={(viewer?.person.id ?? "") + "/" + (viewer?.workspace.id ?? "")}>
-      <Files />
+      <PreviewSession><Files /></PreviewSession>
     </ResourceScope>
   );
 }
@@ -390,7 +391,7 @@ function Files() {
             )}
             {usage.data?.writesHeld && (
               <p className="files-warning" role="status">
-                Uploads are paused. Check workspace billing to resume storage.
+                Uploads beyond the included storage are paused. Check workspace billing to resume them.
               </p>
             )}
             {view === "shared" && <Inbox shared open={openIncoming} />}

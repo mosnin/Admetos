@@ -29,6 +29,7 @@
     "marked": "18.4.4",
     "motion": "^12.43.0",
     "papaparse": "5.7.2",
+    "parse5": "8.0.0",
     "pdfjs-dist": "6.5.438",
     "prismjs": "1.30.0",
     "react": "^19.0.0",

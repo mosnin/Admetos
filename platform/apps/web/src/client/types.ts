@@ -345,6 +345,8 @@ export interface DriveRequestReceipt {
 export type DriveUploadState = { state: "open"; received: number[] } | { state: "completed"; received: number[]; versionId: string };
 
 export interface DriveUsageView {
+  renderer?:boolean;
+  ocr?:boolean;
   peakToday?:number;
   reservedBytes?: number;
   freeBytes?: number;

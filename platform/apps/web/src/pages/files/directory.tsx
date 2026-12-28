@@ -15,6 +15,7 @@ import type { Commands } from "./commands";
 import { newDraft, type Draft } from "./draft";
 import { droppedFiles, sourceFiles } from "../../lib/file-drop";
 import { displayBytes } from "./formats";
+import { Guide } from "./guide";
 import { useBrowse, type BrowseControls } from "./browse";
 import { usePages } from "./paging";
 import { AskForAccess } from "./inbox";
@@ -250,6 +251,7 @@ export function Directory(props: Props) {
 // The controls and directory body share the same keyed location. A picker
 // opened in one folder cannot silently retarget after a navigation.
 function CreateButtons({ commands, here, uploads, onCreate, usage, limitedAllowed }: Props & { here: DrivePlace; limitedAllowed: boolean }) {
+  const [guide,showGuide]=useState(false);
   const [limited, ask] = useState(false);
   const [name, update] = useState("");
   const client = useClient();
@@ -317,6 +319,7 @@ function CreateButtons({ commands, here, uploads, onCreate, usage, limitedAllowe
           { label: "Spreadsheet · CSV", onSelect: () => onCreate(newDraft("table"), here) },
           { label: "Code snippet", onSelect: () => onCreate(newDraft("code"), here) },
           { label: "Text file", onSelect: () => onCreate(newDraft("text"), here) },
+          {label:"Supported formats",onSelect:()=>showGuide(true),separator:true},
         ]}
       >
         <span aria-hidden>+</span> New
@@ -325,10 +328,11 @@ function CreateButtons({ commands, here, uploads, onCreate, usage, limitedAllowe
         <Folder size={16} />
         New folder
       </Button>
-      <Button variant="primary" disabled={usage.data?.writesHeld} onClick={() => files.current?.click()}>
+      <Button variant="primary" disabled={!!usage.data?.writesHeld && usage.data.bytes+(usage.data.reservedBytes??0)>=(usage.data.freeBytes??0)} onClick={() => files.current?.click()}>
         <Upload size={16} />
         Upload
       </Button>
+      {guide && <Guide usage={usage.data} close={()=>showGuide(false)}/>}
       {limited && (
         <Modal
           open
@@ -423,7 +427,7 @@ function Contents(
         },
       },
     );
-  const canDrop = view === "home" && data.writable !== false && !usage.data?.writesHeld;
+  const canDrop = view === "home" && data.writable !== false && (!usage.data?.writesHeld || usage.data.bytes+(usage.data.reservedBytes??0)<(usage.data.freeBytes??0));
   const [dragging, setDragging] = useState(false);
   const drop = (transfer: DataTransfer, destination?: DriveItem) => {
     const place = destination ? { folder: destination.id, space: destination.space ?? home } : here;

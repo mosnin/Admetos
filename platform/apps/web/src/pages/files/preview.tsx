@@ -12,6 +12,8 @@ import type { readDelimited } from "./table";
 import { useRendition } from "./rendition";
 import { Zoom } from "./zoom";
 import { RegionAction, RegionOverlay, ReviewPaper } from "./review";
+import { FormatsButton, useUnsupported } from "./guide";
+import { family } from "./support";
 import { useFileReview } from "../../lib/file-review";
 
 const Player = lazy(() => import("./player"));
@@ -37,8 +39,9 @@ class ReaderBoundary extends Component<{ children: ReactNode }, { failed: boolea
   }
 }
 
-function Picture({ src, name }: { src: string; name: string }) {
+function Picture({ src, name, item }: { src: string; name: string; item: DriveItem }) {
   const [failed, setFailed] = useState(false);
+  useUnsupported(item, failed);
   const [zoom, setZoom] = useState(1);
   const [rotation, setRotation] = useState(0);
   const review = useFileReview();
@@ -220,6 +223,8 @@ function PreviewBody({ item, onEdit, onFill, onExtract, destination, folderToken
   const size = item.sizeBytes ?? 0;
   const [opened, setOpened] = useState<Opened>();
   const [retry, setRetry] = useState(0);
+  useUnsupported(item, reader === "download" || (!!max && size > max) || (opened?.kind === "error" && opened.message === unable));
+  const guide = personal ? <FormatsButton focus={family(item)} /> : null;
   useEffect(() => {
     if (!max || size > max) return;
     let archive: Archive | undefined;
@@ -266,7 +271,7 @@ function PreviewBody({ item, onEdit, onFill, onExtract, destination, folderToken
   if (reader === "image" || reader === "audio" || reader === "video") {
     const src = client.driveContentUrl(item.id, { folderToken, version: item.versionId });
     return reader === "image" ? (
-      <Picture src={src} name={item.name} />
+      <Picture src={src} name={item.name} item={item} />
     ) : (
       <Player
         item={item}
@@ -280,15 +285,17 @@ function PreviewBody({ item, onEdit, onFill, onExtract, destination, folderToken
   }
   if (!max || size > max)
     return (
-      <p className="files-message">
-        {max ? "The preview limit for this format is " + displayBytes(max) + ". Download the full file to open it." : unable}
-      </p>
+      <div className="files-message files-fallback">
+        <p>{max ? "The preview limit for this format is " + displayBytes(max) + ". Download the full file to open it." : unable}</p>
+        {guide}
+      </div>
     );
   if (!opened) return loading;
   if (opened.kind === "error")
     return (
       <div className="files-message">
         <p>{opened.message}</p>
+        {guide}
         <Button
           onClick={() => {
             setOpened(undefined);

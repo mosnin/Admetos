@@ -697,3 +697,12 @@
 .files-quarantine p, .files-quarantine small {display:block;font-size:12px;color:var(--file-muted);margin:6px 0;}
 .files-quarantine>div {display:flex;align-items:center;flex-wrap:wrap;gap:8px;border-top:var(--file-hair);padding:8px 0;}
 .files-quarantine>div>span {min-width:140px;flex:1;overflow-wrap:anywhere;}
+/* Keep the Files close action legible in development builds where
+   the licensed icon pack uses generic placeholders. */
+.files-panel .t-modal button[aria-label="Close"]:has([data-icon-placeholder]) svg { display: none; }
+.files-panel .t-modal button[aria-label="Close"]:has([data-icon-placeholder])::after {
+  content: "×";
+  font-size: 21px;
+  line-height: 1;
+  font-weight: 400;
+}

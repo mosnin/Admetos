@@ -4,6 +4,7 @@ import { ClientError } from "../../client/port";
 import { Button, Input, Modal } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { displayBytes } from "./formats";
+import { FormatsButton } from "./guide";
 import { CostSheet, CostComparison } from "./costs";
 import { GiB, dailyMicros, dollars } from "./pricing";
 
@@ -102,6 +103,8 @@ export function StorageSummary({
         <button type="button" className="files-link" onClick={trash}>
           Review trash
         </button>
+        <span aria-hidden> · </span>
+        <FormatsButton usage={usage} />
       </div>
     </section>
   );

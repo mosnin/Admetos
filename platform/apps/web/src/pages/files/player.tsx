@@ -7,6 +7,7 @@ import type { DriveItem } from "../../client/types";
 import { useFileReview } from "../../lib/file-review";
 import { cueText } from "./captions";
 import { Transcript, type Publish } from "./transcript";
+import { useUnsupported } from "./guide";
 import { usePosition } from "./position";
 import { duration } from "./review";
 import "./player.css";
@@ -292,6 +293,7 @@ export default function Player({
   const active = track?.cues.find((c) => c.start <= now && c.end > now);
   const moments = review?.points.filter((p) => p.at.timeMs !== undefined) ?? [];
   const captioned = !!tracks?.length;
+  useUnsupported(item,failed);
   if (failed)
     return (
       <p className="files-message" role="alert">

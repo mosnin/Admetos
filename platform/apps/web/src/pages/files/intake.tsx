@@ -9,7 +9,8 @@ import { useClient } from "../../lib/data";
 import { checkSources, type SourceEntry } from "../../lib/file-drop";
 import type { UploadTarget } from "../../lib/upload";
 import { useShell } from "../../shell";
-import { displayBytes } from "./formats";
+import { displayBytes, MiB } from "./formats";
+import { previewAdvisory } from "./support";
 
 type Group = { sources: SourceEntry[]; target: UploadTarget };
 type Intent = Group & { resolve: (groups: Group[]) => void; reject: (e: Error) => void };
@@ -21,6 +22,13 @@ export type Review = (file: File, target: UploadTarget) => Promise<{ file: File;
 const top = (s: SourceEntry) => s.path[0] ?? s.file!.name;
 const key = (name: string) => name.trim().toLowerCase();
 const GiB = 1024 ** 3;
+function previews(sources: SourceEntry[], usage: DriveUsageView) {
+  return sources.flatMap(({ file }) => {
+    if (!file || (file.size < 8 * MiB && file.size <= (usage.maxFileBytes ?? Infinity))) return [];
+    const hint = previewAdvisory(file, usage);
+    return hint ? [{ name: file.name, hint }] : [];
+  });
+}
 const bytes = (sources: SourceEntry[]) => sources.reduce((sum, s) => sum + (s.file?.size ?? 0), 0);
 
 export function estimate(usage: DriveUsageView, additional: number) {
@@ -129,7 +137,7 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
       (result) => {
         if (seq.current !== n) return;
         const projected = estimate(result.usage, bytes(head.sources));
-        if (result.conflicts.length || projected.over || projected.exceeds) setCheck(result);
+        if (result.conflicts.length || projected.over || projected.exceeds || previews(head.sources, result.usage).length) setCheck(result);
         else finish(head, [head]);
       },
       (e) => {
@@ -166,9 +174,19 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
     const skipped = new Set(conflicts.filter((c) => choices[c.key] === "skip").map((c) => c.key));
     const incoming = head.sources.filter((s, i) => !skipped.has(s.path.length ? "dir:" + key(top(s)) : "file:" + i));
     const estimateNow = estimate(usage, bytes(incoming));
-    const blocked = estimateNow.exceeds || (!!usage.writesHeld && estimateNow.over > 0);
+    const warnings = previews(incoming, usage);
+    const oversize = incoming.some((s) => (s.file?.size ?? 0) > (usage.maxFileBytes ?? Infinity));
+    const blocked = oversize || estimateNow.exceeds || (!!usage.writesHeld && estimateNow.over > 0);
     const pricing = incrementalCost(usage, bytes(incoming));
-    const title = conflicts.length ? "Review matching names" : blocked ? "Check storage" : "Review storage cost";
+    const title = conflicts.length
+      ? "Review matching names"
+      : oversize
+        ? "Check file size"
+        : blocked
+          ? "Check storage"
+          : estimateNow.over
+            ? "Review storage cost"
+            : "Before you upload";
     dialog = (
       <Modal
         open
@@ -187,6 +205,18 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
           <strong>
             {viewer?.workspace.name} · {displayBytes(bytes(incoming))} selected
           </strong>
+          {!!warnings.length && (
+            <div className="files-before-upload">
+              {warnings.slice(0, 5).map(({ name, hint }, i) => (
+                <div key={i}>
+                  <strong>{name}</strong>
+                  <br />
+                  <small>{hint}</small>
+                </div>
+              ))}
+              {warnings.length > 5 && <p>{warnings.length - 5} more files with limited previews or size restrictions.</p>}
+            </div>
+          )}
           {conflicts.length > 1 && (
             <div className="flex gap-2">
               <Button size="sm" onClick={() => setChoices({})}>
@@ -237,9 +267,11 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
           )}
           {blocked && (
             <p role="alert">
-              {usage.writesHeld
-                ? "Uploads are paused. Check billing."
-                : "This would exceed the storage limit. Free space or ask a manager to raise the limit."}
+              {oversize
+                ? "Remove the oversized files or choose smaller copies."
+                : usage.writesHeld
+                  ? "Uploads are paused. Check billing."
+                  : "This would exceed the storage limit. Free space or ask a manager to raise the limit."}
             </p>
           )}
         </div>
