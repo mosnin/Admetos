@@ -8,7 +8,7 @@ import { cellLimit, columnLimit, rowLimit, type Worksheet } from "./table";
 type Paragraph = { kind: "paragraph"; level: number; runs: { text: string; bold?: boolean; italic?: boolean }[] };
 export type Block = Paragraph | { kind: "table"; rows: string[][] } | { kind: "break" };
 export type OfficeDocument =
-  | { kind: "document"; blocks: Block[]; nativeDocument?: import("prosemirror-model").Node }
+  | { kind: "document"; blocks: Block[]; nativeDeck?: import("./slides/model").Deck; nativeDocument?: import("prosemirror-model").Node }
   | { kind: "workbook"; sheets: Worksheet[]; nativeBook?: import("./workbook/model").Book };
 
 type Tree = Document | Element;
@@ -240,6 +240,14 @@ export async function readOffice(data: ArrayBuffer, signal: AbortSignal, compare
       if (blocks.length) blocks.push({ kind: "break" });
       for (const [i, p] of descendants(slide, "p").entries()) blocks.push(plain(richString(p), i === 0 ? 2 : 0));
       cap(blocks.length, 6000);
+    }
+    if (!compare && archive.entries.has("customXml/admetos-source.xml")) {
+      try {
+        const source = await (await import("./native-package")).reopen(archive, "slides");
+        if (source !== undefined) return { kind: "document", blocks, nativeDeck: (await import("./slides/model")).docData(source) };
+      } catch {
+        /* normal text fallback */
+      }
     }
     return { kind: "document", blocks };
   } finally {

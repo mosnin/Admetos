@@ -17,9 +17,16 @@ import { DraftStatus, useWorkingDraft } from "./working-drafts";
 import { useShell } from "../../shell";
 
 const LiveEditor = lazy(() => import("./live"));
+const SlidesEditor = lazy(() => import("./slides/editor"));
 const DocumentEditor = lazy(() => import("./writer/editor"));
 const WorkbookEditor = lazy(() => import("./workbook/editor"));
 export function Editor(props: import("./native-editor").EditorProps) {
+  if (props.draft.deck)
+    return (
+      <Suspense fallback={<p role="status">Opening slides…</p>}>
+        <SlidesEditor {...props} />
+      </Suspense>
+    );
   if (props.draft.writer)
     return (
       <Suspense fallback={<p role="status">Opening document…</p>}>

@@ -16,6 +16,7 @@ import { FormatsButton, useUnsupported } from "./guide";
 import { family } from "./support";
 import { useFileReview } from "../../lib/file-review";
 
+const DeckReader = lazy(() => import("./slides/stage"));
 const WriterReader = lazy(() => import("./writer/reader"));
 const Player = lazy(() => import("./player"));
 const Pdf = lazy(() => import("./pdf"));
@@ -154,6 +155,7 @@ function DocumentView({ doc, item, onEdit }: { doc: OfficeDocument; item: DriveI
         }
       />
     );
+  if (doc.nativeDeck) return <DeckReader deck={doc.nativeDeck} />;
   const lines = () =>
     doc.blocks.flatMap((block) =>
       block.kind === "break" ? [""] : block.kind === "table" ? block.rows.map((r) => r.join("\t")) : [block.runs.map((r) => r.text).join("")],
@@ -162,6 +164,24 @@ function DocumentView({ doc, item, onEdit }: { doc: OfficeDocument; item: DriveI
     <div className="files-reader">
       <div className="files-reader-tools">
         <span>{doc.nativeDocument ? "Word document" : "Text preview"}</span>
+        {onEdit && format(item).kind === "slides" && doc.blocks.length > 0 && (
+          <Button
+            size="sm"
+            onClick={() => {
+              const slides: string[][] = [[]];
+              for (const block of doc.blocks) {
+                if (block.kind === "break") slides.push([]);
+                else if (block.kind === "paragraph") {
+                  const text = block.runs.map((r) => r.text).join("");
+                  if (text.trim()) slides.at(-1)!.push(text);
+                } else slides.at(-1)!.push(...block.rows.map((r) => r.join("   ")));
+              }
+              onEdit({ mode: "text", name: base + " copy.pptx", text: "", imported: "text", deck: { kind: "copy", slides } });
+            }}
+          >
+            Create slides from text
+          </Button>
+        )}
         {!doc.nativeDocument && onEdit && doc.blocks.length > 0 ? (
           <Button
             size="sm"

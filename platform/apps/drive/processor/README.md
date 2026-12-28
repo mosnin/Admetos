@@ -49,6 +49,8 @@ FILES_OFFICE_DIR="$work/office" node e2e/files/workbook.mjs
 python3 e2e/files/check-workbook.py "$work/office"
 FILES_OFFICE_DIR="$work/office" node e2e/files/writer.mjs
 python3 e2e/files/check-writer.py "$work/office"
+FILES_OFFICE_DIR="$work/office" node e2e/files/deck.mjs
+python3 e2e/files/check-deck.py "$work/office"
 FILES_CHECK_OCR=1 FILES_OFFICE_DIR="$work/office" node e2e/files/capture.mjs
 kill "$runtime" "$relay"
 docker stop admetos-local-processor-tests

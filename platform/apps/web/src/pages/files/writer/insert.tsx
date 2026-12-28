@@ -1,6 +1,6 @@
 import { useState, useRef } from "react";
 import { Input, Button, Select, Modal } from "../../../components/ui";
-import { cleanHref, validPicture, table, paper } from "./model";
+import { cleanHref, table, paper } from "./model";
 import { ChooseFromFiles } from "../embedded";
 import { useClient } from "../../../lib/data";
 import { useShell } from "../../../shell";
@@ -10,28 +10,7 @@ import type { Command, EditorState } from "prosemirror-state";
 
 export type Adding = "link" | "file" | "photo" | "table";
 type Props = { kind: Adding; state: EditorState; finish: (command?: Command) => void };
-async function preparePicture(file: File) {
-  if (!/^image\/(?:png|jpeg|webp)$/.test(file.type) || file.size > 12 * 1024 * 1024) throw Error();
-  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-  try {
-    if (bitmap.width * bitmap.height > 44_000_000) throw Error();
-    const canvas = document.createElement("canvas");
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw Error();
-    for (let edge = 1500; edge >= 420; edge = Math.floor(edge * 0.74)) {
-      const ratio = Math.min(1, edge / Math.max(bitmap.width, bitmap.height));
-      canvas.width = Math.max(1, Math.floor(bitmap.width * ratio));
-      canvas.height = Math.max(1, Math.floor(bitmap.height * ratio));
-      ctx.imageSmoothingQuality = "high";
-      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      const data = canvas.toDataURL("image/png");
-      if (validPicture(data)) return data;
-    }
-    throw Error();
-  } finally {
-    bitmap.close();
-  }
-}
+import {preparePicture} from "../native-picture";
 export function AddToDocument({ kind, state, finish }: Props) {
   const { viewer } = useShell(),
     client = useClient();

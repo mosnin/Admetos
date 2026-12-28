@@ -64,8 +64,8 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
       "PPTX, PPTM, ODP",
       "Slide text · 24 MiB" + pages,
       office,
-      "Simple PPTX text or a text copy",
-      "Original · Text" + pdf,
+      "Edit simple PPTX text or a copy. Files presentations support editable layers, pictures and speaker notes.",
+      "Original · PPTX · Text" + pdf,
     ),
     legacy: legend(
       "Legacy Office",

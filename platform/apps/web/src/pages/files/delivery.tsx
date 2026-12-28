@@ -466,10 +466,13 @@ export function PrintPreview({ item }: { item: DriveItem }) {
     if (!stage || !item.versionId) return;
     set("");
     wait(true);
+    let teardown: (() => void) | undefined;
     const paper = document.createElement("section");
     paper.className = "files-print-page";
     const cleanup = () => {
       window.removeEventListener("afterprint", cleanup);
+      teardown?.();
+      teardown = undefined;
       paper.remove();
       if (!document.querySelector(".files-print-page")) delete document.body.dataset.filesPrint;
     };
@@ -482,7 +485,13 @@ export function PrintPreview({ item }: { item: DriveItem }) {
       const page = stage.querySelector<HTMLCanvasElement>(".files-pdf canvas[aria-label]");
       const image = stage.querySelector<HTMLImageElement>("img:not([hidden])");
       const documentBody=stage.querySelector<HTMLElement>("article.writer-page");
-      if(documentBody){
+      const slide=stage.querySelector<HTMLElement>(".deck-reader .deck-holder");
+      if(slide){
+        const {printSlide}=await import("./slides/stage");
+        teardown=printSlide(slide,paper);
+        await Promise.all(Array.from(paper.querySelectorAll("img")).map(img=>img.decode()));
+        if(!stage.isConnected||!button.current?.isConnected){cleanup();return;}
+      } else if(documentBody){
         const {printDocument}=await import("./writer/reader");
         paper.replaceChildren(printDocument(documentBody));
         await Promise.all(Array.from(paper.querySelectorAll("img")).map(img=>img.decode()));

@@ -49,7 +49,7 @@ try {
   await guide.getByText("Unavailable previews in this session").click();
   await guide.getByText("Other files · 1").waitFor();
   await guide.getByRole("searchbox").fill(".xlsx");
-  await guide.getByText(/Simple XLSX values/).waitFor();
+  await guide.getByText(/Edit simple values or analyze a copy.*formulas, rules, charts and summary tables/).waitFor();
   await snap("format-guide");
   await b("Clear counts").click();
   await b("Done").click();

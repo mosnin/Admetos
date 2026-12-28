@@ -3,6 +3,7 @@ export type EditMode = "text" | "code" | "markdown" | "table";
 export type Draft = {
   recovery?: import("@admetos/contracts").DraftSummary;
   mode: EditMode;
+  deck?: import("./slides/model").DeckSource;
   writer?: import("./writer/model").WriterSource;
   book?: import("./workbook/model").BookSource;
   name: string;

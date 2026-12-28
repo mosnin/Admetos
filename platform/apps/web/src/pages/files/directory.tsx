@@ -342,6 +342,7 @@ function CreateButtons({ commands, here, uploads, onCreate, usage, limitedAllowe
           { label: "Document · Word", onSelect: () => onCreate({...newDraft("text"),name:"Untitled.docx",writer:{kind:"blank"}},here), separator:true },
           { label: "Document · Markdown", onSelect: () => onCreate(newDraft("markdown"), here) },
           { label: "Workbook · Excel", onSelect: () => onCreate({...newDraft("table"),name:"Untitled.xlsx",book:{kind:"blank"}}, here) },
+          { label: "Presentation · PowerPoint", onSelect:()=>onCreate({...newDraft("text"),name:"Untitled.pptx",deck:{kind:"blank"}},here) },
           { label: "Spreadsheet · CSV", onSelect: () => onCreate(newDraft("table"), here) },
           { label: "Code snippet", onSelect: () => onCreate(newDraft("code"), here) },
           { label: "Text file", onSelect: () => onCreate(newDraft("text"), here) },
