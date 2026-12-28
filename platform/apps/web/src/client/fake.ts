@@ -541,6 +541,10 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
     },
     // Fixture accounts have no installed third-party recipients.
     files: async (input:import("@admetos/contracts").FilesCommand):Promise<never>=>{
+      if (input.op==="index") return {inspection:"basic",bytes:0,status:"name",max:524288,ocr:false} as never;
+      if (input.op==="quarantine") return {engine:"basic",items:[]} as never;
+      if (input.op==="preflight") return [...nodes.values()].filter(n=>!hidden(n)&&n.parent===input.folder&&n.space===input.space&&input.names.includes(n.item.name))
+        .map(n=>({id:n.item.id,name:n.item.name,versionId:n.current,bytes:n.item.sizeBytes,updatedAt:n.item.updatedAt,matches:1})) as never;
       if (input.op==="access") {
         const n=need(input.id);
         const direct=n.shares.find(s=>s.ref===input.user);

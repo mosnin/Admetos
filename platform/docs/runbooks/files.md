@@ -28,7 +28,13 @@ Treat `/r/*`, `/api/requests/*`, `/l/*`, signed content URLs, download tickets a
 3. For production, verify that the Web client is registered from `apps/web/admetos-app.json` with the correct callback and logout URLs in Accounts. Web and Accounts both need the `DRIVE` service binding to `admetos-drive` at `DriveStore`. Accounts supplies membership and installation checks. The storage Worker uses the existing audience `urn:admetos:app:drive`. Do not rename these identifiers.
 4. Use the config command below to create deployment-local Wrangler files. It only reads Cloudflare with `--discover`. The command will not overwrite a different existing config or deploy anything. An ordinary check validates the binding templates. Add `--require-ready` to fail on unresolved identifiers.
 
-For production, set the non-secret identifiers `CLOUDFLARE_ACCOUNT_ID` and `FILES_WEB_CLIENT_ID` in the deployment environment. Discovery reads Wrangler's D1 inventory and checks that the named R2 bucket exists. Alternatively, provide `FILES_D1_ID` and `ACCOUNTS_D1_ID` from the infrastructure inventory and omit `--discover`.
+For production, set the non-secret identifiers `CLOUDFLARE_ACCOUNT_ID`, `FILES_SCANNER_SERVICE` and `FILES_WEB_CLIENT_ID` in the deployment environment. Discovery reads Wrangler's D1 inventory and checks that the named R2 bucket exists. Alternatively, provide `FILES_D1_ID` and `ACCOUNTS_D1_ID` from the infrastructure inventory and omit `--discover`.
+
+## Private inspection services
+
+Use the name of a private Worker with no public routes for `FILES_SCANNER_SERVICE`. The service receives `POST /scan` with the raw object and `x-files-length`. Return JSON `{"verdict":"clean","bytes":123}` only after reading and scanning all 123 bytes, or `{"verdict":"blocked"}` for a positive result. Incomplete reads, timeouts, scan limits and engine errors must fail closed. The production Worker holds unverified upload-link submissions in quarantine. The requester can retry or discard from Storage. Local test-signature and executable checks alone do not provide production malware detection.
+
+Optional `FILES_OCR_SERVICE` receives raw images or PDFs at `POST /text` and returns UTF-8 text. Bind only services approved for the workspace's data. Limit CPU, memory and decompression, keep signatures up to date, and never log object bodies or recognized text. The bindings omit names, IDs and credentials. Use `FILES_PREVIEW_SCANNER_SERVICE` and `FILES_PREVIEW_OCR_SERVICE` for isolated test services. Verify a clean file, a test signature, a partial read, an unavailable scanner, retry and discard before enabling external submissions.
 
 ```sh
 pnpm --filter @admetos/drive exec wrangler whoami
@@ -73,7 +79,7 @@ pnpm --filter @admetos/accounts exec wrangler deploy --dry-run --config "$cfg"
 pnpm --filter @admetos/web exec wrangler deploy --dry-run --config "$cfg"
 ```
 
-For an approved production release, apply the reviewed pending storage migrations through `0014_folder_view_links.sql`, then release storage, Accounts and Web in order. Keep existing unrelated services and secrets configured. Install or publish updated SDK packages through the normal Admetos package release when an external product is ready to use them.
+For an approved production release, apply **all** reviewed pending storage migrations in order, then release storage, Accounts and Web in order. Keep existing unrelated services and secrets configured. Install or publish updated SDK packages through the normal Admetos package release when an external product is ready to use them.
 
 ```sh
 pnpm --filter @admetos/drive exec wrangler d1 migrations apply DB --remote --config "$cfg"

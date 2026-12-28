@@ -462,3 +462,50 @@ describe("file requests", () => {
     expect(await svc.fileRequest({ token: "dfr_" + "z".repeat(40), address: "192.0.2.1" })).toMatchObject({ ok: false, code: "rate_limited" });
   });
 });
+
+describe("submission inspection",()=>{
+  const owner={orgId:ORG,userId:ADA,role:"owner" as const,personal:false};
+  it("holds submissions before publication, never downgrades an inspection, and retries under fresh access",async()=>{
+    const w=world(),{folder,token}=await requested(w);
+    w.drive.requireScanner=true;
+    const {receipt,ticket}=await send(w.drive,token,"Invoice.pdf","%PDF-1.7\nprivate submission");
+    expect(receipt).toMatchObject({pending:true,blocked:false});
+    const id=ticket.uploadId;
+    expect(await completeRequestUpload(w.drive,token,id,ticket.token)).toEqual(receipt);
+    expect((await listFolder(w.drive,person(ADA),{folderId:folder.id})).files).toHaveLength(0);
+    for (const table of ["file","file_version","file_text","preview"]) expect(w.raw.prepare("SELECT count(*) n FROM "+table).get()).toEqual({n:0});
+    expect(await w.service.command(owner,{op:"quarantine"})).toMatchObject({ok:true,value:{engine:"required",items:[{id,attempts:1}]}});
+    expect(await w.service.command({...owner,role:"member",userId:BOB},{op:"quarantine"})).toMatchObject({ok:true,value:{items:[]}});
+    const retry=()=>w.service.command(owner,{op:"inspectUpload",id,action:"retry"});
+    w.drive.requireScanner=false;
+    expect(await retry()).toMatchObject({ok:false});
+    let scanned="";
+    w.drive.scanner={managed:true,async scan({open}){scanned=await new Response(await open!()).text();return "clean";}};
+    expect(await retry()).toMatchObject({ok:true});
+    expect(scanned).toBe("%PDF-1.7\nprivate submission");
+    expect(await retry()).toMatchObject({ok:false});
+    expect((await listFolder(w.drive,person(ADA),{folderId:folder.id})).files).toHaveLength(1);
+    expect(w.raw.prepare("SELECT inspection FROM file_version").get()).toEqual({inspection:"managed"});
+    expect((await w.service.usage(owner)).reservedBytes).toBe(0);
+  });
+  it("discards a held object and releases the reservation while keeping other accounts isolated",async()=>{
+    const w=world(),{token}=await requested(w);
+    w.drive.requireScanner=true;
+    const {ticket}=await send(w.drive,token,"Unknown.bin","data");
+    const reject=(userId:string,role:"member"|"owner")=>w.service.command({...owner,userId,role},{op:"inspectUpload",id:ticket.uploadId,action:"discard"});
+    expect(await reject(BOB,"member")).toMatchObject({ok:false});
+    expect(await reject(ADA,"owner")).toMatchObject({ok:true});
+    expect((await w.service.usage(owner)).reservedBytes).toBe(0);
+    expect(w.raw.prepare("SELECT status FROM upload").get()).toEqual({status:"aborted"});
+  });
+  it("finds a test signature beyond the old prefix, and publishes no excerpt from a blocked submission",async()=>{
+    const w=world(),{token}=await requested(w);
+    const {receipt}=await send(w.drive,token,"Receipt.bin","\0"+"n".repeat(35000)+EICAR);
+    expect(receipt.blocked).toBe(true);
+    expect(w.raw.prepare("SELECT excerpt FROM file").get()).toEqual({excerpt:null});
+    const file=w.raw.prepare("SELECT id FROM file").get() as {id:string};
+    expect(await w.service.command(owner,{op:"inspectUpload",id:file.id,action:"retry"})).toMatchObject({ok:false});
+    expect(await w.service.command(owner,{op:"inspectUpload",id:file.id,action:"discard"})).toMatchObject({ok:true});
+    expect((await w.service.usage(owner)).bytes).toBe(0);
+  });
+});

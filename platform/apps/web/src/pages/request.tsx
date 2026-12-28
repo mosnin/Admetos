@@ -18,7 +18,7 @@ interface Row {
   key: string;
   file: File;
   sent: number;
-  state: "sending" | "sent" | "blocked" | "failed";
+  state: "sending" | "sent" | "pending" | "blocked" | "failed";
   error?: string;
   handle?: string;
 }
@@ -64,7 +64,7 @@ function UploadPage({ token }: { token: string }) {
     }).then(
       (r) =>
         patch(row.key, {
-          state: r.blocked ? "blocked" : "sent",
+          state: r.pending ? "pending" : r.blocked ? "blocked" : "sent",
           sent: row.file.size,
         }),
       (e: unknown) => {
@@ -169,7 +169,7 @@ function UploadPage({ token }: { token: string }) {
                               ? row.error
                               : row.state === "blocked"
                                 ? "Refused by the virus scan"
-                                : row.state === "sent"
+                                : row.state === "pending" ? "Received · waiting for a security check" : row.state === "sent"
                                   ? `Sent · ${bytes(row.file.size) || "0 B"}`
                                   : `${bytes(row.sent) || "0 B"} of ${bytes(row.file.size) || "0 B"}`}
                           </span>

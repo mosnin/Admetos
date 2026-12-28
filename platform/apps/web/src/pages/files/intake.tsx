@@ -1,0 +1,246 @@
+import { useEffect, useRef, useState } from "react";
+import type { FileCollision } from "@admetos/contracts";
+import type { AdmetosClient } from "../../client/port";
+import type { DriveUsageView } from "../../client/types";
+import type { useUploads } from "../../components/file-transfers";
+import { Button, Modal, inputCls } from "../../components/ui";
+import { useClient } from "../../lib/data";
+import { checkSources, type SourceEntry } from "../../lib/file-drop";
+import type { UploadTarget } from "../../lib/upload";
+import { useShell } from "../../shell";
+import { displayBytes } from "./formats";
+
+type Group = { sources: SourceEntry[]; target: UploadTarget };
+type Intent = Group & { resolve: (groups: Group[]) => void; reject: (e: Error) => void };
+type Choice = "keep" | "replace" | "skip";
+type Conflict = { key: string; name: string; existing?: FileCollision; directory: boolean };
+type Check = { conflicts: Conflict[]; usage: DriveUsageView };
+export type Review = (file: File, target: UploadTarget) => Promise<{ file: File; target: UploadTarget } | undefined>;
+
+const top = (s: SourceEntry) => s.path[0] ?? s.file!.name;
+const key = (name: string) => name.trim().toLowerCase();
+const GiB = 1024 ** 3;
+const bytes = (sources: SourceEntry[]) => sources.reduce((sum, s) => sum + (s.file?.size ?? 0), 0);
+
+export function estimate(usage: DriveUsageView, additional: number) {
+  const reserved = usage.reservedBytes ?? 0;
+  const projected = usage.bytes + reserved + additional;
+  const over = Math.max(0, projected - (usage.freeBytes ?? usage.quota));
+  return { projected, over, exceeds: projected > usage.quota, price: ((over / GiB) * (usage.microsPerGiBMonth ?? 0)) / 1e6 };
+}
+export async function inspect(client: AdmetosClient, group: Group): Promise<Check> {
+  const { target, sources } = group;
+  checkSources(sources);
+  const names = [...new Set(sources.map(top))];
+  const duplicates = new Map<string, FileCollision>();
+  if (!target.replace) {
+    // Stay within the session Worker's request-body limit, even for 255
+    // four-byte code points. Do not load unrelated filenames into the page.
+    for (let i = 0; i < names.length; i += 12) {
+      const found = await client.files({
+        op: "preflight",
+        space: target.space ?? "workspace",
+        folder: target.folder,
+        names: names.slice(i, i + 12),
+      });
+      for (const hit of found) duplicates.set(key(hit.name), hit);
+    }
+  }
+  const seen = new Set<string>();
+  const conflicts: Conflict[] = [];
+  sources.forEach((source, i) => {
+    const name = top(source),
+      k = key(name),
+      directory = !!source.path.length;
+    const existing = duplicates.get(k);
+    if (directory && seen.has(k)) return;
+    if (seen.has(k) || existing)
+      conflicts.push({ key: directory ? "dir:" + k : "file:" + i, name, existing: seen.has(k) ? undefined : existing, directory });
+    seen.add(k);
+  });
+  return { conflicts, usage: await client.driveUsage() };
+}
+
+function renamed(name: string, taken: Set<string>, folder: boolean) {
+  const dot = name.lastIndexOf(".");
+  const ext = !folder && dot > 0 ? name.slice(dot) : "";
+  const stem = name.slice(0, name.length - ext.length);
+  for (let i = 2; ; i++) {
+    const suffix = " (" + i + ")" + ext;
+    const candidate = stem.slice(0, Math.max(1, 255 - suffix.length)) + suffix;
+    if (!taken.has(key(candidate))) return candidate;
+  }
+}
+
+export function resolveIntake(group: Group, check: Check, choices: Record<string, Choice>): Group[] {
+  if (!check.conflicts.length) return [group];
+  const conflicts = new Map(check.conflicts.map((c) => [c.key, c]));
+  const renamedDirs = new Map<string, string>();
+  const taken = new Set(group.sources.map((s) => key(top(s))));
+  const out: Group[] = [];
+  const ordinary: SourceEntry[] = [];
+  group.sources.forEach((s, i) => {
+    const name = top(s),
+      k = key(name);
+    const conflict = conflicts.get(s.path.length ? "dir:" + k : "file:" + i);
+    if (!conflict) {
+      ordinary.push(s);
+      return;
+    }
+    const choice = choices[conflict.key] ?? "keep";
+    if (choice === "skip") return;
+    if (choice === "replace" && conflict.existing?.versionId && conflict.existing.matches === 1 && s.file && !s.path.length) {
+      out.push({ sources: [s], target: { ...group.target, replace: conflict.existing.id, baseVersionId: conflict.existing.versionId } });
+      return;
+    }
+    const fresh = (s.path.length && renamedDirs.get(k)) || renamed(name, taken, !!s.path.length);
+    taken.add(key(fresh));
+    if (s.path.length) {
+      renamedDirs.set(k, fresh);
+      ordinary.push({ ...s, path: [fresh, ...s.path.slice(1)] });
+    } else if (s.file) ordinary.push({ file: new File([s.file], fresh, { type: s.file.type, lastModified: s.file.lastModified }), path: [] });
+  });
+  if (ordinary.length) out.unshift({ sources: ordinary, target: group.target });
+  return out;
+}
+
+/** A queue of independent intents. A second drop cannot replace the files or
+ * destination being confirmed in an earlier dialog. */
+export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: string) => void) {
+  const client = useClient();
+  const { viewer } = useShell();
+  const [requests, set] = useState<Intent[]>([]);
+  const head = requests[0];
+  const [check, setCheck] = useState<Check>();
+  const [choices, setChoices] = useState<Record<string, Choice>>({});
+  const seq = useRef(0);
+  const finish = (request: Intent, groups: Group[], error?: Error) => {
+    set((q) => q.filter((v) => v !== request));
+    setCheck(undefined);
+    setChoices({});
+    if (error) request.reject(error);
+    else request.resolve(groups);
+  };
+  useEffect(() => {
+    if (!head) return;
+    const n = ++seq.current;
+    void inspect(client, head).then(
+      (result) => {
+        if (seq.current !== n) return;
+        const projected = estimate(result.usage, bytes(head.sources));
+        if (result.conflicts.length || projected.over || projected.exceeds || result.usage.writesHeld) setCheck(result);
+        else finish(head, [head]);
+      },
+      (e) => {
+        if (seq.current === n)
+          finish(
+            head,
+            [],
+            new Error(e instanceof Error && e.name === "Error" ? e.message : "Couldn’t verify the upload destination or storage. Try again."),
+          );
+      },
+    );
+    return () => {
+      seq.current++;
+    };
+  }, [head, client]);
+  const enqueue = (group: Group) => new Promise<Group[]>((resolve, reject) => set((q) => [...q, { ...group, resolve, reject }]));
+  const add = (sources: SourceEntry[], target: UploadTarget) => {
+    if (!sources.length) return;
+    void enqueue({ sources, target }).then(
+      (groups) => {
+        for (const batch of groups) uploads.add(batch.sources, batch.target);
+      },
+      (e) => onError(e.message),
+    );
+  };
+  const review: Review = async (file, target) => {
+    const actor = viewer ? { workspace: viewer.workspace.id, person: viewer.person.id } : undefined;
+    const [chosen] = await enqueue({ sources: [{ file, path: [] }], target: { ...target, actor } });
+    if (chosen?.sources[0]?.file) return { file: chosen.sources[0].file, target: chosen.target };
+  };
+  let dialog = null;
+  if (head && check) {
+    const { usage, conflicts } = check;
+    const skipped = new Set(conflicts.filter((c) => choices[c.key] === "skip").map((c) => c.key));
+    const incoming = head.sources.filter((s, i) => !skipped.has(s.path.length ? "dir:" + key(top(s)) : "file:" + i));
+    const estimateNow = estimate(usage, bytes(incoming));
+    const blocked = estimateNow.exceeds || !!usage.writesHeld;
+    const title = conflicts.length ? "Review matching names" : blocked ? "Check storage" : "Review storage cost";
+    dialog = (
+      <Modal
+        open
+        title={title}
+        onClose={() => finish(head, [])}
+        footer={
+          <>
+            <Button onClick={() => finish(head, [])}>Cancel</Button>
+            <Button variant="primary" disabled={blocked && !!incoming.length} onClick={() => finish(head, resolveIntake(head, check, choices))}>
+              {!incoming.length ? "Skip all" : incoming.length === 1 ? "Continue" : "Continue with " + incoming.length}
+            </Button>
+          </>
+        }
+      >
+        <div className="files-intake">
+          <strong>
+            {viewer?.workspace.name} · {displayBytes(bytes(incoming))} selected
+          </strong>
+          {conflicts.length > 1 && (
+            <div className="flex gap-2">
+              <Button size="sm" onClick={() => setChoices({})}>
+                Keep all
+              </Button>
+              <Button size="sm" onClick={() => setChoices(Object.fromEntries(conflicts.map((c) => [c.key, "skip"])))}>
+                Skip matches
+              </Button>
+            </div>
+          )}
+          {conflicts.map((c) => (
+            <label key={c.key}>
+              <span>
+                {c.name}
+                <small>
+                  {c.existing
+                    ? c.existing.matches > 1
+                      ? c.existing.matches + " existing items"
+                      : (c.existing.bytes != null ? displayBytes(c.existing.bytes) + " · " : "") +
+                        new Date(c.existing.updatedAt).toLocaleString()
+                    : "Also in this upload"}
+                </small>
+              </span>
+              <select
+                className={inputCls}
+                aria-label={"Action for " + c.name}
+                value={choices[c.key] ?? "keep"}
+                onChange={(e) => setChoices({ ...choices, [c.key]: e.target.value as Choice })}
+              >
+                <option value="keep">Keep both</option>
+                {!c.directory && c.existing?.versionId && c.existing.matches === 1 && <option value="replace">Replace as new version</option>}
+                <option value="skip">Skip</option>
+              </select>
+            </label>
+          ))}
+          {conflicts.length > 0 && <p>Keeping both adds a number to the new name. Replacing preserves access, links and earlier versions.</p>}
+          <p>
+            Up to {displayBytes(estimateNow.projected)} of {displayBytes(usage.quota)} after upload. {displayBytes(usage.freeBytes ?? 0)}{" "}
+            included.
+          </p>
+          {estimateNow.over > 0 && (
+            <p>
+              Additional storage costs $ {((usage.microsPerGiBMonth ?? 0) / 1e6).toFixed(2)} per GiB-month, based on daily peaks. At this usage,
+              about {estimateNow.price < 0.01 ? "less than $0.01" : "$" + estimateNow.price.toFixed(2)} per month before deduplication.
+            </p>
+          )}
+          {blocked && (
+            <p role="alert">
+              {usage.writesHeld
+                ? "Uploads are paused. Check billing."
+                : "This would exceed the storage limit. Free space or ask a manager to raise the limit."}
+            </p>
+          )}
+        </div>
+      </Modal>
+    );
+  }
+  return { uploads: { ...uploads, add }, review, dialog, checking: !!head && !check };
+}

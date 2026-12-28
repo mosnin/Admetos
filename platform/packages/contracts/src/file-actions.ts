@@ -7,6 +7,19 @@ const item = z.string().regex(/^(?:fil|fld)_[a-zA-Z0-9]{16,40}$/);
 const user = z.string().regex(/^usr_[a-zA-Z0-9]{1,64}$/);
 const role = z.enum(["viewer", "commenter", "editor"]);
 export const FilesCommand = z.discriminatedUnion("op", [
+  z.strictObject({ op: z.literal("quarantine") }),
+  z.strictObject({
+    op: z.literal("inspectUpload"),
+    id: z.string().regex(/^(fil|upl)_[a-zA-Z0-9]{16,40}$/),
+    action: z.enum(["retry", "discard"]),
+  }),
+  z.strictObject({ op: z.literal("index"), id: item, retry: z.boolean().optional() }),
+  z.strictObject({
+    op: z.literal("preflight"),
+    folder: item.nullable(),
+    space: z.string().regex(/^(workspace|private|team:tem_[a-zA-Z0-9]{8,64})$/),
+    names: z.array(z.string().min(1).max(255)).max(50),
+  }),
   z.strictObject({ op: z.literal("access"), id: item, user: user.optional() }),
   z.strictObject({
     op: z.literal("updateShare"),
@@ -29,7 +42,20 @@ export interface FileAccess {
   sources: FileAccessSource[];
   without: Record<string, DriveRole | "none">;
 }
+export interface FileCollision {
+  name: string;
+  id: string;
+  versionId?: string;
+  updatedAt: string;
+  bytes?: number;
+  matches: number;
+}
+export type HeldSubmission = { id: string; name: string; bytes: number; state: "blocked" | "waiting"; attempts: number; at: string };
 export interface FilesReplies {
+  quarantine: { engine: "managed" | "basic" | "required"; items: HeldSubmission[] };
+  inspectUpload: null;
+  index: { inspection: string; status: "name" | "pending" | "text" | "partial"; bytes: number; max: number; ocr: boolean };
+  preflight: FileCollision[];
   access: FileAccess;
   updateShare: null;
 }

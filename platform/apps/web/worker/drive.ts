@@ -537,7 +537,7 @@ export async function requestApi(req: Request, drive: DriveService | undefined, 
     const u = await openRequestHandle(sessionKey, token, seg[2]!);
     if (!u) return gone();
     if (seg[3] === "abort") return out(answer(await drive.abortRequestUpload(at, u.id, u.token), () => ({})));
-    return out(answer(await drive.completeRequestUpload(at, u.id, u.token), (v) => ({ name: v.name, bytes: v.bytes, blocked: v.blocked })));
+    return out(answer(await drive.completeRequestUpload(at, u.id, u.token), (v) => ({ name: v.name, bytes: v.bytes, blocked: v.blocked, ...(v.pending?{pending:true}:{}) })));
   }
   if (seg[1] === "uploads" && seg.length === 2) {
     const b = await body(req);

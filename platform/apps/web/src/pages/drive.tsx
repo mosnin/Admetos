@@ -17,6 +17,7 @@ import type { Draft } from "./files/draft";
 import { Directory } from "./files/directory";
 import { useFilePicker } from "./files/picker";
 import { StorageButton } from "./files/storage";
+import { useIntake } from "./files/intake";
 import { useUploads } from "../components/file-transfers";
 import { Viewer } from "./files/viewer";
 import "./files/files.css";
@@ -203,7 +204,8 @@ function Files() {
     usage.reload();
   };
   const commands = useCommands(refresh);
-  const uploads = useUploads(refresh, commands.setError, usage.data?.maxFileBytes);
+  const queue = useUploads(refresh, commands.setError, usage.data?.maxFileBytes);
+  const {uploads,dialog,review,checking}=useIntake(queue,commands.setError);
   const display = useDisplay(commands.setError);
   const [gallery, setGallery] = useState<DriveItem[]>([]);
   const [activity, setActivity] = useState(false);
@@ -337,6 +339,7 @@ function Files() {
           id={id}
           tick={tick}
           personal={personal}
+          review={review}
           initialVersion={params.get("version")??undefined}
           details={params.has("details")}
           destination={{
@@ -363,6 +366,7 @@ function Files() {
           }
         >
           <Editor
+            review={review}
             draft={editor.draft}
             target={editor.target}
             onClose={() => setEditor(undefined)}
@@ -375,6 +379,8 @@ function Files() {
           />
         </Suspense>
       )}
+      {checking && <span role="status" className="sr-only">Checking the destination and storage…</span>}
+      {dialog}
       {picker.confirm}
       {commands.sharing && (
         <ShareSheet

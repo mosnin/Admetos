@@ -12,6 +12,7 @@ import type { Draft } from "./draft";
 import { displayBytes, fileLink, format } from "./formats";
 import type { ArchiveDestination } from "./unpack";
 import { Preview } from "./preview";
+import { IndexDetails } from "./inspection";
 import { AccessLine } from "./access";
 import { FilesWindow } from "./window";
 
@@ -21,6 +22,7 @@ interface Props {
   id: string;
   gallery: DriveItem[];
   initialVersion?: string;
+  review?: import("./intake").Review;
   details: boolean;
   personal: boolean;
   tick: number;
@@ -174,6 +176,7 @@ export function Viewer(props: Props) {
 }
 
 function Versions({
+  review,
   file,
   destination,
   details,
@@ -228,12 +231,18 @@ function Versions({
     const target: UploadTarget = replacing
       ? { folder: item.folder ?? null, replace: item.id, baseVersionId: file.item.versionId }
       : { folder: null, space: personal ? "workspace" : "private" };
+    let checked;
+    try {
+      checked=review?await review(source,target):{file:source,target};
+      if (!checked) return;
+    } catch { setError("Couldn’t check storage or access."); return; }
+    const upload=checked;
     let handle: string | undefined;
     await action(
       "Saving",
       async () => {
         try {
-          await uploadFile(client, source, target, {
+          await uploadFile(client, upload.file, upload.target, {
             onHandle: (h) => {
               handle = h;
             },
@@ -304,6 +313,7 @@ function Versions({
             </dd>
             <dt>{current ? "Modified" : "Version saved"}</dt>
             <dd>{stamp(current ? file.item.updatedAt : v!.at)}</dd>
+            {current && details && <IndexDetails item={item}/>}
             <dt>Access</dt>
             <dd>
               <AccessLine id={item.id} />

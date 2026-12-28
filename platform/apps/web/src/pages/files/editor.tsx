@@ -15,12 +15,13 @@ import { type Format, markdownEdit, replaceText } from "./markdown";
 import { defaults, type Draft } from "./draft";
 
 export function Editor({
-  draft,
+  review,  draft,
   target,
   onClose,
   onSaved,
 }: {
   draft: Draft;
+  review?: import("./intake").Review;
   target: UploadTarget;
   onClose: () => void;
   onSaved: (item: DriveItem) => void;
@@ -87,10 +88,13 @@ export function Editor({
     let handle: string | undefined;
     try {
       const version = replacing ? { replace: draft.item!.id, baseVersionId: draft.item!.versionId } : {};
+      const destination={...target,...version};
+      const checked=review?await review(file,destination):{file,target:destination};
+      if (!checked) return;
       const item = await uploadFile(
         client,
-        file,
-        { ...target, ...version },
+        checked.file,
+        checked.target,
         {
           onHandle: (h) => {
             handle = h;

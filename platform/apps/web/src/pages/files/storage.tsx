@@ -38,6 +38,7 @@ export function StorageButton({ usage, open }: { usage?: DriveUsageView; open: (
             <span className="files-limit"> of {displayBytes(usage.quota)}</span>
           </span>
           <Meter usage={usage} />
+          {usage.freeBytes!=null && <small>{displayBytes(usage.freeBytes)} included · {displayBytes(usage.quota)} limit</small>}
         </>
       )}
     </button>
@@ -230,6 +231,8 @@ function StorageLimit({
         <p>
           This limit applies to everyone in <strong>{name}</strong>. New uploads pause at the limit. Existing files stay available.
         </p>
+        {usage.freeBytes!=null && <Button size="sm" disabled={floor>usage.freeBytes} onClick={()=>setValue(String(usage.freeBytes!/GiB))}>Use included storage only</Button>}
+        {usage.freeBytes!=null && floor>usage.freeBytes && <p>Free {displayBytes(floor-usage.freeBytes)} first to cap this workspace at the included allowance.</p>}
         <label className="block">
           Storage limit in GiB
           <Input

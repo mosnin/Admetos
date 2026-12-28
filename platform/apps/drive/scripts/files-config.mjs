@@ -76,10 +76,39 @@ function substituteDatabase(text, name, value) {
   check(match, "Unexpected Wrangler database format for " + name);
   return prefix + match[1] + JSON.stringify(value) + rest.slice(match[0].length);
 }
+function inspectors() {
+  const prefix = preview ? "FILES_PREVIEW_" : "FILES_";
+  const bindings = [];
+  for (const name of ["SCANNER", "OCR"]) {
+    const key = prefix + name + "_SERVICE";
+    const service = process.env[key];
+    if (!service) continue;
+    check(/^[a-z][a-z0-9-]{0,61}[a-z0-9]$/.test(service), key + " must be a private Worker service name");
+    check(!["admetos-drive", "admetos-drive-preview"].includes(service), "Do not bind the Files Worker to itself");
+    const otherKey = (preview ? "FILES_" : "FILES_PREVIEW_") + name + "_SERVICE";
+    check(process.env[otherKey] !== service, "Preview and production must use separate " + name + " workers");
+    bindings.push({ binding: "FILES_" + name, service });
+  }
+  return bindings;
+}
+function withInspection(template, bindings) {
+  for (const { binding, service } of bindings) {
+    template +=
+      "\n[[" +
+      (preview ? "env.preview." : "") +
+      "services]]\nbinding = " +
+      JSON.stringify(binding) +
+      "\nservice = " +
+      JSON.stringify(service) +
+      "\n";
+  }
+  return template;
+}
 function writeFiles(entries) {
   for (const [app, content] of entries) {
     const file = target(app);
-    if (existsSync(file)) check(readFileSync(file, "utf8") === content, "Review existing apps/" + app + "/" + filename + " before replacing it.");
+    if (existsSync(file))
+      check(readFileSync(file, "utf8") === content, "Review existing apps/" + app + "/" + filename + " before replacing it.");
   }
   const made = [];
   try {
@@ -90,7 +119,14 @@ function writeFiles(entries) {
         made.push(file);
       }
     }
-    const db = resources(read("drive", preview ? "preview" : undefined, true), store);
+    const config = read("drive", preview ? "preview" : undefined, true);
+    const db = resources(config, store);
+    for (const { binding, service } of inspectors()) {
+      check(
+        one(config.services, binding).length === 1 && one(config.services, binding)[0].service === service,
+        "Invalid " + binding + " service",
+      );
+    }
     check(idPattern.test(db.database_id), "Failed to resolve the Files database");
     if (!preview) {
       const accounts = read("accounts", undefined, true);
@@ -144,9 +180,11 @@ async function run() {
   if (!preview && client)
     check(publicClient.test(client) && client !== "REPLACE_WITH_CLIENT_ID", "Provide the registered Web client id, never its secret");
   const missing = [];
+  const bindings = inspectors();
   if (!filesId) missing.push(key);
   if (!preview && !accountsId) missing.push("ACCOUNTS_D1_ID");
   if (!preview && !client) missing.push("FILES_WEB_CLIENT_ID");
+  if (!preview && !one(bindings, "FILES_SCANNER").length) missing.push("FILES_SCANNER_SERVICE");
   if (missing.length) {
     const pending = "Pending " + stage + " identifiers — " + missing.join(", ") + ".";
     check(!args.has("--write") && !args.has("--require-ready"), pending);
@@ -158,7 +196,7 @@ async function run() {
     return;
   }
   const template = (app) => readFileSync(source(app), "utf8");
-  const entries = [["drive", substituteDatabase(template("drive"), store, filesId)]];
+  const entries = [["drive", withInspection(substituteDatabase(template("drive"), store, filesId), bindings)]];
   if (!preview) {
     entries.push(["accounts", substituteDatabase(template("accounts"), "admetos-accounts", accountsId)]);
     entries.push(["web", template("web").replace(/^CLIENT_ID\s*=\s*"[^"]*"/m, "CLIENT_ID = " + JSON.stringify(client))]);

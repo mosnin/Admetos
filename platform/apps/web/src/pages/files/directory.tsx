@@ -17,6 +17,7 @@ import { droppedFiles, sourceFiles } from "../../lib/file-drop";
 import { displayBytes } from "./formats";
 import { useBrowse, type BrowseControls } from "./browse";
 import { usePages } from "./paging";
+import { Quarantine } from "./inspection";
 import { StorageSummary } from "./storage";
 import { Recovery } from "./recovery";
 import type { useUploads } from "../../components/file-transfers";
@@ -168,6 +169,7 @@ export function Directory(props: Props) {
           trash={() => go({ view: "trash" })}
         />
       )}
+      {view==="storage" && <Quarantine tick={tick} refresh={props.commands.refresh}/>}
       {(view === "storage" || view === "home") && props.uploads.available && (view === "storage" || !!usage.data?.reservedBytes) && (
         <Recovery
           tick={tick}

@@ -41,6 +41,8 @@ import {
   type DriveListing,
   type DriveCaller,
   type FileVersionInfo,
+  type HeldSubmission,
+  type FileCollision,
   type FileAccess,
   type FileAccessSource,
   type VersionAction,
@@ -60,6 +62,7 @@ import { z } from "zod";
 import { objectKey, type BlobObject, type BlobStore } from "./blob.js";
 import { builtinScanner, type Scanner } from "./scan.js";
 import { createLogger, errorFields } from "@admetos/sdk/trace";
+import { officePackage,officeText,type OcrEngine } from "./office-text.js";
 import { pdfText } from "./pdftext.js";
 import { PREVIEW_MAX_BYTES, PREVIEW_TEXT_CHARS, previewKey, THUMBNAIL_MAX_BYTES, THUMBNAIL_TYPE, type Thumbnailer } from "./preview.js";
 import { isImage, isText, sniff } from "./sniff.js";
@@ -79,7 +82,9 @@ export interface Drive {
   blobs: BlobStore;
   text: FullTextIndex;
   semantic?: SemanticIndex | undefined;
-  scanner?: Scanner;
+  scanner?: Scanner | undefined;
+  requireScanner?:boolean;
+  ocr?: OcrEngine | undefined;
   /** Makes image thumbnails. Without one, images have none. */
   thumbnailer?: Thumbnailer | undefined;
   /** Runs work after the answer is sent (the Worker's `waitUntil`). Without it, the cron does the work. */
@@ -176,6 +181,9 @@ interface FolderRow {
   remember_by?: string | null;
 }
 interface UploadRow {
+  scan_wait: number;
+  scan_attempts:number;
+  requires_engine:number;
   id: string;
   org_id: string;
   token_hash: string;
@@ -436,6 +444,30 @@ export async function createFolder(d: Drive, p: Principal, input: { space?: Driv
 }
 
 // ---- uploads ---------------------------------------------------------------
+
+/** Resolve exact destinations beyond the first visible page. Return the newest
+ * match and multiplicity, so an ambiguous replacement can never be implicit. */
+export async function preflight(d:Drive,p:Principal,input:{folder:string|null;space:string;names:string[]}):Promise<FileCollision[]> {
+  if (p.kind!=="person") throw new DriveError("forbidden","Only people can upload here");
+  const space:DriveSpace=input.space==="private"?{kind:"private",userId:p.userId}:
+    input.space==="workspace"?{kind:"workspace"}:{kind:"team",teamId:input.space.slice(5)};
+  const target=await placeFor(d,p,space,input.folder);
+  const names=JSON.stringify(input.names.map(n=>n.trim()));
+  const rows=await d.db.prepare(`WITH matches AS (
+    SELECT id,name,version_id,bytes,updated_at FROM file
+      WHERE org_id=?1 AND space_kind=?2 AND space_ref=?3 AND folder_id IS ?4 AND trashed_at IS NULL
+        AND scan='clean' AND name COLLATE NOCASE IN (SELECT value FROM json_each(?5))
+    UNION ALL SELECT id,name,NULL,NULL,coalesce(updated_at,created_at) FROM folder
+      WHERE org_id=?1 AND space_kind=?2 AND space_ref=?3 AND parent_id IS ?4 AND trashed_at IS NULL
+        AND name COLLATE NOCASE IN (SELECT value FROM json_each(?5))
+    ), ranked AS (
+      SELECT *,count(*) OVER(PARTITION BY lower(name)) AS copies,
+        row_number() OVER(PARTITION BY lower(name) ORDER BY updated_at DESC,id) AS n FROM matches
+    ) SELECT * FROM ranked WHERE n=1`).bind(p.orgId,target.kind,target.ref,target.folderId,names)
+      .all<{id:string;name:string;version_id:string|null;bytes:number|null;updated_at:number;copies:number}>();
+  return rows.results.map(r=>({id:r.id,name:r.name,updatedAt:iso(r.updated_at),matches:r.copies,
+    ...(r.version_id?{versionId:r.version_id,bytes:r.bytes!}:{})}));
+}
 
 /** Reserve `bytes` against the workspace's quota, or say why not. Compare-and-set in one statement. */
 async function reserve(d: Drive, orgId: string, bytes: number): Promise<void> {
@@ -736,6 +768,8 @@ export async function discardTransfer(d: Drive, p: Principal, id: string, revisi
   await abort(d, u, "open", revision);
 }
 
+// The search budget is independent of bounded agent and memory reads.
+export const SEARCH_TEXT_BYTES=512*1024;
 async function readText(d: Drive, key: string, mediaType: string, bytes: number): Promise<string | null> {
   return (await textOf(d, key, mediaType, bytes, DRIVE_INDEX_TEXT_BYTES))?.text ?? null;
 }
@@ -746,7 +780,8 @@ async function readText(d: Drive, key: string, mediaType: string, bytes: number)
  */
 async function textOf(d: Drive, key: string, mediaType: string, bytes: number, max: number): Promise<{ text: string; truncated: boolean } | null> {
   if (isText(mediaType) && bytes === 0) return { text: "", truncated: false };
-  const from = isText(mediaType) ? key : mediaType === "application/pdf" ? previewKey(key, "text") : null;
+  const derived=mediaType==="application/pdf" || mediaType==="application/zip" || (isImage(mediaType) && !!d.ocr);
+  const from = isText(mediaType) ? key : derived ? previewKey(key, "text") : null;
   const o = from ? await d.blobs.get(from, { offset: 0, length: max }) : null;
   if (!o) return null;
   return { text: new TextDecoder().decode(await new Response(o.body).arrayBuffer()), truncated: o.size > max };
@@ -805,8 +840,55 @@ async function mayFinish(d: Drive, u: UploadRow): Promise<boolean> {
   return node !== null && (await levelOn(d, p, node)) >= EDITOR;
 }
 
+class PendingScan extends DriveError {}
+
+/** Account managers see names only for destinations they manage. Private
+ * items of other members stay invisible, even in a moderation queue. */
+export async function quarantine(d:Drive,p:Principal) {
+  if(p.kind!=="person")throw new DriveError("forbidden","People only");
+  const items:HeldSubmission[]=[];
+  for(const kind of ["held","blocked"] as const) {
+    const held=kind==="held";
+    const rows=await d.db.prepare(`SELECT id,name,bytes,${held?"completing_at":"updated_at"} AS stamp,
+        ${held?"scan_attempts":"1"} AS attempts,space_kind,space_ref,folder_id,org_id
+      FROM ${held?"upload":"file"} WHERE org_id=? AND ${held?"status='completing' AND scan_wait=1":"scan='blocked' AND trashed_at IS NULL"}
+        AND ((space_kind='private' AND space_ref=?) OR (space_kind<>'private' AND ?)) ORDER BY stamp DESC LIMIT 50`)
+      .bind(p.orgId,p.userId,p.role==="member"?0:1).all<FileRow & {stamp:number;attempts:number}>();
+    for(const row of rows.results){
+      if((await levelOn(d,p,fileNode(row)))<MANAGER)continue;
+      items.push({id:row.id,name:row.name,bytes:row.bytes,state:held?"waiting":"blocked",attempts:row.attempts,at:iso(row.stamp)});
+    }
+  }
+  return {items,engine:d.scanner?.managed?"managed":d.requireScanner?"required":"basic"} as const;
+}
+export async function inspectUpload(d:Drive,p:Principal,id:string,action:"discard"|"retry") {
+  if(p.kind!=="person")throw new DriveError("forbidden","Only people can review submissions");
+  if(id.startsWith("fil_")){
+    const {file}=await fileFor(d,p,id,MANAGER);
+    if(file.scan!=="blocked" || file.trashed_at!==null || action!=="discard")throw new DriveError("conflict","Submission no longer blocked");
+    await purgeFile(d,file,actorOf(p),"purged");
+    return null;
+  }
+  const u=await d.db.prepare("SELECT * FROM upload WHERE id=? AND org_id=? AND scan_wait=1 AND status='completing' AND by_type='link' AND replace_file_id IS NULL")
+    .bind(id,p.orgId).first<UploadRow>();
+  if (!u || !u.folder_id)throw new DriveError("not_found","No such submission");
+  await folderFor(d,p,u.folder_id,MANAGER);
+  const won=await d.db.prepare("UPDATE upload SET scan_wait=2,completing_at=? WHERE id=? AND scan_wait=1 AND status='completing'")
+    .bind(d.now(),id).run();
+  if(!won.meta.changes)throw new DriveError("conflict","Already being reviewed");
+  if(action==="discard" || u.expires_at<=d.now() || !(await mayFinish(d,u))){
+    await abort(d,u,"completing");
+    await auditStmt(d,p.orgId,actorOf(p),"upload.discarded",u.folder_id).run();
+    return null;
+  }
+  const {results}=await d.db.prepare("SELECT n,etag,sha256 FROM upload_part WHERE upload_id=? ORDER BY n").bind(id)
+    .all<{n:number;etag:string;sha256:string}>();
+  await finish(d,u,results,"retain");
+  return null;
+}
+
 async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; sha256: string }[], blocked: "reject" | "retain"): Promise<DriveFile> {
-  if (u.parts > 1) await d.blobs.completeMultipart(u.object_key, u.store_upload_id!, parts.map((p) => ({ n: p.n, etag: p.etag }))).catch((err: unknown) => {
+  if (u.parts > 1 && !u.scan_wait) await d.blobs.completeMultipart(u.object_key, u.store_upload_id!, parts.map((p) => ({ n: p.n, etag: p.etag }))).catch((err: unknown) => {
     // Completed already by an earlier attempt that lost its answer: the object is there.
     if (!(err instanceof Error && /missing|no such/i.test(err.message))) throw err;
   });
@@ -815,8 +897,36 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
   const head = unhex(u.head_hex ?? "");
   const mediaType = sniff(head, u.declared_type);
   const text = await readText(d, u.object_key, mediaType, u.bytes);
-  const verdict = await (d.scanner ?? builtinScanner).scan({ head, mediaType, bytes: u.bytes, text });
-  const excerpt = text === null ? null : text.slice(0, 500);
+  const external=u.by_type==="link";
+  const required=u.requires_engine===1 || !!d.scanner?.managed || (external && d.requireScanner);
+  let verdict:"clean"|"blocked";
+  try {
+    if(required && !d.scanner?.managed)throw new Error("Scanner required");
+    const open=async()=>{
+      const o=await d.blobs.get(u.object_key);
+      if(!o || o.size!==u.bytes)throw new Error("Uploaded bytes unavailable");
+      return o.body;
+    };
+    verdict=await (d.scanner??builtinScanner).scan({head,mediaType,bytes:u.bytes,text,...(external || d.scanner ? {open}:{})});
+    if(verdict!=="blocked" && verdict!=="clean")throw new Error("Unknown verdict");
+  } catch {
+    if(external && !u.replace_file_id){
+      await d.db.batch([
+        d.db.prepare(`UPDATE upload SET scan_wait=1, scan_attempts=scan_attempts+1, requires_engine=?,completing_at=?
+          WHERE id=? AND status='completing'`).bind(required?1:0,d.now(),u.id),
+        auditStmt(d,u.org_id,{type:"system",id:DRIVE_APP},"upload.held",u.folder_id??u.file_id,{attempt:u.scan_attempts+1}),
+      ]);
+      throw new PendingScan("unavailable","The submission is awaiting inspection");
+    }
+    await abort(d,u,"completing");
+    throw new DriveError("unavailable","File inspection could not be completed");
+  }
+  // A grant or upload-only link can expire while a managed scanner streams.
+  if (!(await mayFinish(d,u))) {
+    await abort(d,u,"completing");
+    throw new DriveError("forbidden","Access changed while the upload was being checked");
+  }
+  const excerpt = text === null || verdict!=="clean" ? null : text.slice(0, 500);
   const by: Actor = { type: u.by_type, id: u.by_id };
   const now = d.now();
   const replacing = u.replace_file_id !== null;
@@ -858,7 +968,8 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
   stmts.push(
     d.db.prepare("UPDATE org_usage SET reserved_bytes = max(0, reserved_bytes - ?1), used_bytes = used_bytes + ?2 WHERE org_id = ?3").bind(u.bytes, u.bytes, u.org_id),
     peakStmt(d, u.org_id),
-    d.db.prepare("UPDATE upload SET status = 'completed' WHERE id = ?").bind(u.id),
+    d.db.prepare("UPDATE file_version SET inspection=? WHERE id=?").bind(d.scanner?.managed?"managed":external?"basic-stream":"basic",u.version_id),
+    d.db.prepare("UPDATE upload SET status = 'completed',scan_wait=0 WHERE id = ?").bind(u.id),
     d.db.prepare("DELETE FROM upload_part WHERE upload_id = ?").bind(u.id),
     auditStmt(d, u.org_id, by, replacing ? "file.versioned" : "file.created", u.file_id, { version: u.version_id, scan: verdict }),
   );
@@ -915,7 +1026,7 @@ async function indexFile(d: Drive, fileId: string): Promise<void> {
       if (now === null || now.version_id !== f.version_id || now.name !== f.name || now.scan !== f.scan) return false;
       return !v || (await previewStamp(d, v.object_key)) === v.stamp;
     };
-    const body = v ? await readText(d, v.object_key, v.media_type, v.bytes) : null;
+    const body = v && f.scan==="clean" ? (await textOf(d,v.object_key,v.media_type,v.bytes,SEARCH_TEXT_BYTES))?.text ?? null : null;
     const r = await d.db
       .prepare(`UPDATE file SET excerpt = ?, thumbnail = ? WHERE id = ? AND version_id = ? AND name = ? AND COALESCE((SELECT ${PREVIEW_STAMP} FROM file_version v LEFT JOIN preview p ON p.object_key = v.object_key WHERE v.id = file.version_id), '') = ?`)
       .bind(body === null ? null : body.slice(0, 500), v?.thumbnail ?? 0, f.id, f.version_id, f.name, v?.stamp ?? "")
@@ -924,6 +1035,8 @@ async function indexFile(d: Drive, fileId: string): Promise<void> {
     if (f.scan === "clean") {
       if (!(await same())) continue;
       await d.text.put(f.org_id, f.id, f.name, body ?? "");
+      await d.db.prepare("UPDATE file SET indexed_version=version_id,indexed_bytes=? WHERE id=? AND version_id=? AND name=? AND scan='clean'")
+        .bind(body ? new TextEncoder().encode(body).length:0,f.id,f.version_id,f.name).run();
       if (d.semantic && body) {
         if (!(await same())) continue;
         await d.semantic.put(f.org_id, f.id, `${f.name}\n${body}`);
@@ -951,9 +1064,9 @@ const PREVIEW_RETRY_MS = 10 * 60_000;
  * text of a PDF. Made after the answer is sent, never in the upload's way; anything too big has none.
  */
 async function queuePreview(d: Drive, versionId: string): Promise<void> {
-  const v = await d.db.prepare("SELECT org_id, object_key, media_type, bytes FROM file_version WHERE id = ?").bind(versionId).first<{ org_id: string; object_key: string; media_type: string; bytes: number }>();
+  const v = await d.db.prepare("SELECT v.org_id,v.object_key,v.media_type,v.bytes,f.name FROM file_version v JOIN file f ON f.id=v.file_id WHERE v.id=? AND v.scan='clean' AND f.scan='clean'").bind(versionId).first<{org_id:string;object_key:string;media_type:string;bytes:number;name:string}>();
   if (!v || v.bytes === 0 || v.bytes > PREVIEW_MAX_BYTES) return;
-  if (v.media_type !== "application/pdf" && !(isImage(v.media_type) && d.thumbnailer)) return;
+  if (v.media_type !== "application/pdf" && !(v.media_type==="application/zip" && officePackage(v.name)) && !(isImage(v.media_type) && (d.thumbnailer || d.ocr))) return;
   const r = await d.db
     .prepare("INSERT OR IGNORE INTO preview (object_key, org_id, media_type, bytes, state, created_at) VALUES (?, ?, ?, ?, 'pending', ?)")
     .bind(v.object_key, v.org_id, v.media_type, v.bytes, d.now())
@@ -1019,9 +1132,16 @@ async function makePreview(d: Drive, p: PreviewRow): Promise<void> {
   if (bytes && p.media_type === "application/pdf") {
     const t = await pdfText(bytes, PREVIEW_TEXT_CHARS);
     text = t ? new TextEncoder().encode(t) : null;
+  } else if(bytes && p.media_type==="application/zip") {
+    const t=await officeText(bytes,PREVIEW_TEXT_CHARS);
+    text=t ? new TextEncoder().encode(t):null;
   } else if (bytes && d.thumbnailer) {
     thumb = await d.thumbnailer.thumbnail(bytes);
     if (thumb && (thumb.length === 0 || thumb.length > THUMBNAIL_MAX_BYTES)) thumb = null;
+  }
+  if (!text && bytes && d.ocr && (p.media_type==="application/pdf" || isImage(p.media_type))) {
+    const t=await d.ocr.extract(bytes,p.media_type);
+    text=t ? new TextEncoder().encode(t.slice(0,PREVIEW_TEXT_CHARS)):null;
   }
   if (thumb) await d.blobs.put(previewKey(p.object_key, "thumbnail"), thumb, THUMBNAIL_TYPE);
   if (text) await d.blobs.put(previewKey(p.object_key, "text"), text, "text/plain; charset=utf-8");
@@ -1044,6 +1164,26 @@ async function makePreview(d: Drive, p: PreviewRow): Promise<void> {
     if (text) for (const f of results) await rememberExtracted(d, f.id, p.object_key);
   }
   await d.db.prepare("UPDATE preview SET state = ? WHERE object_key = ? AND state = 'pending'").bind(thumb || text ? "done" : "none", p.object_key).run();
+}
+
+export async function indexStatus(d:Drive,p:Principal,id:string,retry=false) {
+  const {file}=await fileFor(d,p,id,retry?EDITOR:VIEWER);
+  if (file.scan!=="clean" || file.trashed_at!==null)throw new DriveError("not_found","Unavailable");
+  if(retry){
+    await d.db.prepare(`UPDATE preview SET state='pending',attempts=0,claimed_at=NULL,created_at=?
+      WHERE object_key=(SELECT object_key FROM file_version WHERE id=?) AND state='none' AND created_at<?`)
+      .bind(d.now(),file.version_id,d.now()-60000).run();
+    await indexFile(d,file.id);
+    await queuePreview(d,file.version_id);
+  }
+  const row=await d.db.prepare(`SELECT v.inspection,f.indexed_bytes AS bytes, f.indexed_version=f.version_id AS fresh,p.state,p.text_bytes
+    FROM file f JOIN file_version v ON v.id=f.version_id LEFT JOIN preview p ON p.object_key=v.object_key WHERE f.id=? AND f.version_id=?`)
+    .bind(id,file.version_id).first<{inspection:string;bytes:number|null;fresh:number;state:string|null;text_bytes:number|null}>();
+  const max=SEARCH_TEXT_BYTES;
+  const bytes=row?.bytes??0;
+  const truncated=(isText(file.media_type)?file.bytes:row?.text_bytes??0)>max || ((row?.text_bytes??0)>=PREVIEW_TEXT_CHARS);
+  const status=!row?.fresh || row.state==="pending" ? "pending" : !bytes ? "name" : truncated?"partial":"text";
+  return {inspection:row?.inspection??"basic",status,bytes,max,ocr:!!d.ocr} as const;
 }
 
 /** A file's thumbnail, under exactly the check its bytes are under: someone who cannot read the file is told there is no such file. */
@@ -1614,6 +1754,7 @@ async function purgeFile(d: Drive, file: FileRow, actor: Actor, reason: "purged"
   // its bytes. Decided in the same transaction as the delete, from the rows as they stand then.
   const out = await d.db.batch([
     d.db.prepare("INSERT INTO file_purge_guard(id,revision,trashed_at) VALUES (?,?,?)").bind(file.id, file.revision, file.trashed_at),
+    ...(file.scan==="blocked" && file.trashed_at===null ? [d.db.prepare("UPDATE file SET trashed_at=? WHERE id=? AND scan='blocked'").bind(d.now(),file.id)] : []),
     ...forgetStmts(d, file.org_id, { col: "file_id", value: file.id }),
     d.db.prepare("DELETE FROM share WHERE target_kind = 'file' AND target_id = ?").bind(file.id),
     d.db.prepare("DELETE FROM file_version WHERE file_id = ?").bind(file.id),
@@ -1844,7 +1985,7 @@ async function abortRequestUploads(d: Drive, shareIds: string[]): Promise<void> 
 /** Claim a completion nobody has answered for five minutes, so only one caller recovers it. */
 async function claimStranded(d: Drive, u: UploadRow): Promise<boolean> {
   const now = d.now();
-  const won = await d.db.prepare("UPDATE upload SET completing_at = ? WHERE id = ? AND status = 'completing' AND completing_at <= ?").bind(now, u.id, now - STRANDED_MS).run();
+  const won = await d.db.prepare("UPDATE upload SET completing_at = ?,scan_wait=CASE WHEN scan_wait=1 THEN 2 ELSE scan_wait END WHERE id = ? AND status = 'completing' AND completing_at <= ?").bind(now, u.id, now - STRANDED_MS).run();
   return won.meta.changes > 0;
 }
 const STRANDED_MS = 5 * 60_000;
@@ -2040,9 +2181,14 @@ export async function requestUploadStatus(d: Drive, token: string, id: string, u
  * Finish an upload through a request. The answer is what the holder sent and whether the scan refused it;
  * never the file it made, its id, its folder or anything beside it. A repeat answers the same.
  */
-export async function completeRequestUpload(d: Drive, token: string, id: string, uploadToken: string): Promise<{ name: string; bytes: number; blocked: boolean }> {
+export async function completeRequestUpload(d: Drive, token: string, id: string, uploadToken: string): Promise<{ name: string; bytes: number; blocked: boolean; pending?:boolean }> {
   const u = await requestUploadFor(d, token, id, uploadToken);
-  if (u.status !== "completed") await finishOpen(d, u);
+  const waiting={name:u.name,bytes:u.bytes,blocked:false,pending:true};
+  if(u.status==="completing" && u.scan_wait)return waiting;
+  if(u.status!=="completed") {
+    try{await finishOpen(d,u);}
+    catch(error){if(error instanceof PendingScan)return waiting;throw error;}
+  }
   const v = await d.db.prepare("SELECT scan FROM file_version WHERE id = ?").bind(u.version_id).first<{ scan: string }>();
   return { name: u.name, bytes: u.bytes, blocked: v?.scan === "blocked" };
 }
@@ -3693,11 +3839,12 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     const { results: parts } = await d.db.prepare("SELECT n, etag, sha256 FROM upload_part WHERE upload_id = ? ORDER BY n").bind(u.id).all<{ n: number; etag: string; sha256: string }>();
     if ((await fileRow(d, u.file_id))?.version_id === u.version_id) await d.db.prepare("UPDATE upload SET status = 'completed' WHERE id = ?").bind(u.id).run();
     // Finished only while its uploader may still write there (a file request's, while its request stands), as on completion; otherwise it gives back what it held.
-    else if (!(await mayFinish(d, u))) await abort(d, u, "completing");
+    else if ((u.scan_wait && u.expires_at<=now) || !(await mayFinish(d, u))) await abort(d, u, "completing");
     else {
       try {
         await finish(d, u, parts, u.by_type === "link" ? "retain" : "reject");
       } catch (err) {
+        if(err instanceof PendingScan)continue;
         // These terminal outcomes have already cleaned up the upload.
         if (!(err instanceof DriveError && (err.code === "blocked" || err.code === "conflict"))) throw err;
       }
@@ -3750,6 +3897,14 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     d.db.prepare("DELETE FROM bulk_plan WHERE expires_at <= ?").bind(now),
     d.db.prepare("DELETE FROM zip_ticket WHERE expires_at <= ?").bind(now),
   ]);
+  // Reindex old and interrupted clean uploads in bounded chunks. A per-file
+  // failure cannot stop the trash sweep or suppress processing of other files.
+  const pending=await d.db.prepare(`SELECT id,version_id FROM file WHERE (indexed_version IS NULL OR indexed_version<>version_id)
+    AND scan='clean' AND trashed_at IS NULL ORDER BY updated_at,id LIMIT 12`).all<{id:string;version_id:string}>();
+  for(const row of pending.results){
+    try {await indexFile(d,row.id); await queuePreview(d,row.version_id);}
+    catch(err){log.warn("Index refresh failed",errorFields(err));}
+  }
   out.previews = await makePreviews(d);
   // What Stored is told about remembered folders, caught up with every change since the last run (decision 26).
   // Least recently synced first, so every workspace gets its turn however many there are.

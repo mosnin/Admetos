@@ -602,6 +602,7 @@ export interface DriveFileRequest {
 
 /** What an upload through a file request answers: what was sent, and whether the scan refused it. Nothing of the folder. */
 export interface DriveRequestReceipt {
+  pending?:boolean;
   name: string;
   bytes: number;
   blocked: boolean;

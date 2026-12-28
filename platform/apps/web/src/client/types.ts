@@ -328,6 +328,7 @@ export interface DriveRequestView {
 
 /** What a holder learns of a file they sent: its name and size, and whether the scan refused it. */
 export interface DriveRequestReceipt {
+  pending?:boolean;
   name: string;
   bytes: number;
   blocked: boolean;

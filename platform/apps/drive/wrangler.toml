@@ -8,6 +8,9 @@ compatibility_flags = ["nodejs_compat", "fetch_redirect_error"]
 [vars]
 ISSUER = "https://accounts.admetos.org"
 PUBLIC_URL = "https://drive.admetos.org"
+# Production upload links wait for the private full-object scanner binding.
+FILES_REQUIRE_SCANNER = "1"
+# Bind FILES_SCANNER and optionally FILES_OCR as private service bindings. See the Files runbook.
 
 # Secrets (set with `wrangler secret put`, never in this file):
 #   DRIVE_URL_SECRET     32+ random bytes, base64: signs the short-lived content URLs. Without it Drive answers 503.
