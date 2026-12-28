@@ -1075,6 +1075,20 @@ Independent assignment runs on Node 22 and 24 matched **4,636,058** capacity dis
 
 The signed five-app fixture checked 15 names from Candor, Collab, Connections, Drive and Messaging. Alphabetical chunks of six and the planned grouping each made three directory requests. The planned grouping used five signed product listings and alphabetical chunks used seven. Every listing contained just the expected tools, with zero policy or business requests. Removing the Connections grant prevented a subsequent complete preparation. OAuth and client tests also cover the wrong principal, scope drift in both directions, guard reuse, interrupted checks, cancellation and missing schemas. On an incomplete list, all comparison values were withheld.
 
+### Maximum signed plan
+
+Reproduce the [64-read fixture](../../e2e/test/mcp-fleet.test.ts) with `pnpm --filter @admetos/e2e exec vitest run test/mcp-fleet.test.ts`. It is also part of `pnpm mcp:check`.
+
+The run on 28 December 2026 passed on Node 22.24.0 and 24.22.3. The [test](../../e2e/test/mcp-read-fleet.ts) registers 12 synthetic services with real manifests and reviews a 15-minute fixed read key as a member. One product has 53 selected reads. The others each have one. Every product has one more read under the same scope. Across the fleet the selection uses all 11 ordinary pilot scopes. The SDK, Accounts routes, local migrated SQL store, token signatures, reviewed service bindings, gateway and identity checks run in-process. The product handlers, membership data, policy decision point and network are fixtures.
+
+| Phase | Host requests | Key redemptions | Directory lookups | Exchanges | Product lists | Product calls | Policy receipts |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Prepare the list | 11 | 11 | 11 | 11 | 20 | 0 | 0 |
+| Execute on another gateway | 64 | 64 | 64 | 128 | 64 | 64 | 64 |
+| First request after revocation | 1 | 1 refused | 0 | 0 | 0 | 0 | 0 |
+
+The fixture compares every requested selection against the signed grant and product listing. A new gateway instance executes the reviewed reads with three independent slots and fresh single-tool checks. Every response must identify the expected record, tool and workspace and carry a distinct receipt. Separate checks for the 12 excluded names must return unavailable without another product listing. Revocation through Accounts must give HTTP 401 on the next request and leave later reads in that group unsent. Setup, exclusion checks and revocation itself are outside the table. These counts measure this execution path with metadata caches off. They make no deployment latency prediction.
+
 ### Catalog calculations
 
 For each caller and set, enumerate the possible selected counts per product, including zero. Ignore the all-zero vector. With `m` eligible names in an app and `n` selected, there are exactly `choose(m,n)` choices. Multiply those counts across products with integer arithmetic. Membership in an app is the only fact about an individual name that affects either count, since alphabetic sorting keeps each product contiguous. Sum the costs using the resulting multiplicities. The baseline sorts canonical names and fills each six-name request in order.

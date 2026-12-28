@@ -51,7 +51,7 @@ optimal appearances ≤ P + B − ceil((P + 6B − N) / 6)
                     = P + floor((N − P) / 6)
 ```
 
-This bound is sharp for **every** valid pair of counts. Give one app `N − P + 1` names and each other app one name. Any plan must list that first app at least `ceil((N − P + 1) / 6)` times and list all the others. Their sum equals the bound. At 64 reads across 12 apps, one app with 53 reads and eleven singletons attains 20 listings in 11 requests. Each term is monotone in the allowed counts, so these are also the global worst cases for the optimizer. The host can reserve a discovery budget before learning the actual identities with `mcpReadPlanBudget(N, P)`. Exact pair counts still require the distribution.
+This bound is sharp for **every** valid pair of counts. Give one app `N − P + 1` names and each other app one name. Any plan must list that first app at least `ceil((N − P + 1) / 6)` times and list all the others. Their sum equals the bound. At 64 reads across 12 apps, one app with 53 reads and eleven singletons attains 20 listings in 11 requests. Each term is monotone in the allowed counts, so these are also the global worst cases for the optimizer. The [signed maximum case](../testing/mcp-evidence.md#maximum-signed-plan) exercises this distribution from key issuance through execution and revocation. The host can reserve a discovery budget before learning the actual identities with `mcpReadPlanBudget(N, P)`. Exact pair counts still require the distribution.
 
 This bound covers logical metadata work in one plan. It excludes cross-request retries, transport round trips inside a listing, authentication, the separate cost of checking excluded names and actual business reads with fresh comparison.
 
