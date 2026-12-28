@@ -2,7 +2,7 @@
 // the signed-in person, so no token reaches the browser and the page talks only to this origin. Upload parts
 // pass through here too: the page sends each 8 MiB part to /api, and this Worker hands it to Drive with the
 // upload's credential, which stays sealed inside an opaque handle bound to the person who started it.
-import { ArchivePart, PickerSelection,matchesPicker,type FileReference,type GrantedFile,type DriveFile,type PickedFile,FilesCommand, FilesBrowseInput, TeamId, type DriveCaller, type DriveGrantee, type DriveResult, type DriveService, type FileRecipient, type FilesPickerAnswer, type DriveShare, type DriveSpace, type FilesView, type FilesDisplay, type FolderColor } from "@admetos/contracts";
+import { FileCreationApproval, ArchivePart, PickerSelection,matchesPicker,type FileReference,type GrantedFile,type DriveFile,type PickedFile,FilesCommand, FilesBrowseInput, TeamId, type DriveCaller, type DriveGrantee, type DriveResult, type DriveService, type FileRecipient, type FilesPickerAnswer, type DriveShare, type DriveSpace, type FilesView, type FilesDisplay, type FolderColor } from "@admetos/contracts";
 import type { DriveActivityRow, DriveFolderView, DriveGranteeInput, DriveOpener, DriveUploadState, DriveUploadTicket } from "../src/client/types";
 import { open, seal, sealKey, sha256url } from "./seal";
 import { parseSearch } from "../src/lib/files-search";
@@ -335,7 +335,7 @@ export async function driveApi(
     }
     const user=action.op==="access"||action.op==="setLibraryRole"?action.user:action.op==="offerHandoff"?action.recipient:action.op==="answerHandoff"?action.sender:undefined;
     const memberRole=user ? user===c.userId ? c.role : (await people())?.roles?.get(user) :undefined;
-    const participants=action.op==="requestApproval"?action.reviewers:action.op==="requestRecord"?action.recipients:undefined;
+    const participants=action.op==="productShare"?action.recipients.map(r=>r.userId):action.op==="requestApproval"?action.reviewers:action.op==="requestRecord"?action.recipients:undefined;
     const members=participants?.some(id=>id!==c.userId)?await people():undefined;
     return answer(await drive.command(c,action,{...(participants?{members:participants.flatMap(userId=>{
       const role=userId===c.userId?c.role:members?.roles?.get(userId);
@@ -483,7 +483,9 @@ export async function driveApi(
     const replace = b.replace === undefined || b.replace === null ? undefined : str(b.replace, 64);
     if (!name || !name.trim() || typeof bytes !== "number" || !Number.isSafeInteger(bytes) || bytes < 0 || (folder !== null && !idOk(folder, "fld_")) || (replace !== undefined && !idOk(replace ?? undefined, "fil_"))) return json({ error: "invalid" }, 400);
     if (b.baseVersionId !== undefined && (!replace || typeof b.baseVersionId !== "string" || !idOk(b.baseVersionId, "ver_"))) return json({ error: "invalid" }, 400);
-    const r = await drive.startUpload(c, { ...(b.actor && !replace ? { resumable: true } : {}), ...(b.baseVersionId ? { baseVersionId: b.baseVersionId } : {}), space: spaceOf(b.space, c), folderId: folder, name, bytes, ...(typeof b.mediaType === "string" && b.mediaType ? { mediaType: b.mediaType.slice(0, 100) } : {}), ...(replace ? { replaceFileId: replace } : {}) });
+    const reviewed = b.product === undefined ? null : FileCreationApproval.safeParse(b.product);
+    if(reviewed && (!b.actor || !reviewed.success || replace)) return json({error:"invalid"},400);
+    const r = await drive.startUpload(c, { ...(reviewed ? {product:reviewed.data}:b.actor && !replace ? { resumable: true } : {}), ...(b.baseVersionId ? { baseVersionId: b.baseVersionId } : {}), space: spaceOf(b.space, c), folderId: folder, name, bytes, ...(typeof b.mediaType === "string" && b.mediaType ? { mediaType: b.mediaType.slice(0, 100) } : {}), ...(replace ? { replaceFileId: replace } : {}) });
     if (!r.ok) return answer(r, () => null);
     const ticket: DriveUploadTicket = { handle: await sealHandle(sessionKey, owner, { id: r.value.uploadId, token: r.value.token }), parts: r.value.parts, partBytes: r.value.partBytes };
     return json(ticket, 201);

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ObjectDeclaration, ToolPolicyDeclaration } from "@admetos/contracts";
+import { FileProductActions, ObjectDeclaration, ToolPolicyDeclaration } from "@admetos/contracts";
 
 /** The access-token audience (RFC 8707 resource) of an app, by manifest id. */
 export function appAudience(appId: string): string {
@@ -20,6 +20,7 @@ export const AppMetadata = z.object({
   /** The manifest's `objects`: the app's nouns in the shared model, and where each opens (resolve.ts). */
   objects: z.array(ObjectDeclaration).optional(),
   /** The manifest's `opens`: the files it can open from Drive, and where (resolve.ts `openersFor`, ADR 0053 decision 25). */
+  fileActions: FileProductActions.optional(),
   opens: z.array(z.object({ label: z.string(), types: z.array(z.string()), url: z.string() })).optional(),
   /** The manifest's `events.subscribes` filters: the most an installation can grant it on the bus (installations.ts). */
   subscribes: z.array(z.string()).optional(),

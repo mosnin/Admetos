@@ -13,7 +13,10 @@ import { CollectionCheck } from "./source-check";
 import { SymbolIcon } from "./symbol";
 import "./embedded.css";
 
-type SaveInput = { name: string; text: string; mime?: string } | { file: DriveItem };
+type SaveInput =
+  | { name: string; product: string; choose: (name: string, to: DrivePlace) => void }
+  | { name: string; text: string; mime?: string }
+  | { file: DriveItem };
 type Options = { onClose: () => void } & ({ save: SaveInput } | { picked: Attachment[]; onChoose: (a: Attachment[]) => void; action?: string });
 type Location = DriveSpaceChoice | "recent" | "starred" | "shared" | `col_${string}`;
 type Selection = { space: Location; folder?: string; cursor?: string };
@@ -145,6 +148,10 @@ function EmbeddedBrowser(props: Options) {
           return;
         }
       }
+      if ("choose" in save) {
+        save.choose(name.trim(), to);
+        return;
+      }
       if ("file" in save) {
         const latest = await client.driveFile(save.file.id);
         if (!save.file.versionId || latest.item.versionId !== save.file.versionId || latest.item.name !== save.file.name) throw new Error();
@@ -214,7 +221,7 @@ function EmbeddedBrowser(props: Options) {
                 loading={busy}
                 onClick={() => void saveHere()}
               >
-                Save here
+                {save && "choose" in save ? "Review save" : "Save here"}
               </Button>
             )}
           </>
@@ -230,6 +237,11 @@ function EmbeddedBrowser(props: Options) {
         </p>
       ) : (
         <fieldset className="embed-browser" disabled={busy}>
+          {save && "choose" in save && (
+            <p>
+              From <strong>{save.product}</strong> · Choose a folder for a separate copy.
+            </p>
+          )}
           {save && (
             <label>
               File name

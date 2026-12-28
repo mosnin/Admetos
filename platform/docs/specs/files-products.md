@@ -1,0 +1,49 @@
+# Files for linked Admetos products
+
+Use `@admetos/sdk/files` in a product already installed in the current Admetos workspace. All browser interactions take place at the Files route in the signed-in Admetos shell. The product keeps its own access token on its server. This works with an exact registered HTTPS origin. Configure the Files worker’s `FILES_ACCOUNTS` service binding to the Accounts installation directory.
+
+## Save an export or request sharing
+
+Add `drive:app` to the requested scopes and declare the supported actions in the application manifest. Register the manifest and install the app with that scope. These declarations enable the consent screens. They do not grant access to any library or original.
+
+```json
+{
+  "fileActions": {
+    "create": [
+      { "id": "note", "label": "Save a note", "type": "text/plain", "extensions": [".txt"], "maxBytes": 50000 }
+    ],
+    "share": true
+  }
+}
+```
+
+A product can register up to ten distinct creation actions. Each declares one exact media type, one to eight extensions, and its own byte ceiling within the Files limit. Use the type Files can verify from the uploaded bytes. For example, export a PDF with `application/pdf` or a UTF-8 text file with `text/plain`. ZIP-based Office formats use the `application/zip` container type and a matching Office extension. The extension selects a reader that checks the package. The account’s quota, inspection service and budget can set lower limits.
+
+From a user click, open one of these flows with the current OAuth subject and workspace ID. Set `webOrigin` only when running against another trusted Admetos deployment.
+
+```ts
+import { createInFiles, shareInFiles, filesUrl } from "@admetos/sdk/files"
+
+const person = session.sub
+const workspace = session.org.id
+const product = { app: "notes", workspace, person }
+
+async function onSaveClick(text: string) {
+  const file = new File([text], "Meeting notes.txt", { type: "text/plain" })
+  const saved = await createInFiles({ ...product, action: "note", file })
+  if (saved) return filesUrl(saved)
+}
+
+async function onShareClick(fileId: string, memberId: string) {
+  return shareInFiles({
+    ...product, fileId,
+    recipients: [{ userId: memberId, role: "commenter" }]
+  })
+}
+```
+
+- A save creates a new independent copy. The person chooses a writable location, can change the name or keep both copies, and reviews inherited access and storage. Folder IDs, prior names and audience details stay in Admetos. A successful receipt includes a reference with the workspace, URN, ID, version, name, size, type and latest-version tracking. No grant, token or blob URL is returned. Use the picker to explicitly authorize reading or editing.
+- Sharing lets the person change suggestions and review current access. Up to eight active workspace members can receive viewer, commenter or editor rights. Stronger access stays in place and upgrading a direct grant preserves its expiry. No invitation email is sent. The product receives only `granted`, `unchanged` or `canceled`. An app cannot use the result to discover which people or roles were chosen. Recheck actual access before delivering content.
+- Closing the window cancels the handshake. A lost reply or a closed window after confirmation is not proof that the write was canceled. Check Files before repeating it. A failed receipt check deliberately withholds the reference even when the bytes were saved.
+- Messages check both window and origin, a new request UUID, app, action and workspace. The person, file, file ID and suggestions do not enter the URL. Accounts rechecks the client, origin, scopes and installation generation. A save review lasts 30 minutes, a sharing review ten. Changes to the installation, audience, target or content require review again. The transaction guards the reviewed folder state while publishing the upload. The normal R2 transfer, inspection, quota and audit paths apply.
+- Test with `e2e/files/product-actions.mjs`. It runs the built SDK and two independent HTTPS origins in a local browser with synthetic identities. The directory fixture replaces installation lookup. Accounts registration and removal have a separate integration test.

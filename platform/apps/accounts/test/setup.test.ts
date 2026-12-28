@@ -348,7 +348,8 @@ describe("openers (ADR 0053 decision 25)", () => {
 describe("Files picker", () => {
   it("requires an exact web origin, a current workspace installation and the requested grant", async () => {
     const w = await world();
-    const addon = await register(w.env, manifest({ id: "papers", scopes: ["openid", "org:read", "drive:app", "drive:read"] }));
+    const actions = { create: [{ id:"note",label:"Save a note",type:"text/plain",extensions:[".txt"],maxBytes:50000 }],share:true };
+    const addon = await register(w.env, { ...manifest({ id: "papers", scopes: ["openid", "org:read", "drive:app", "drive:read"] }) as object, fileActions:actions });
     const db = (await w.env.auth.$context).adapter;
     const token = await accountsToken(w, w.acme.owner, "acme", w.acme.id);
     const path = (origin: string, mode = "reference", org = w.acme.id) =>
@@ -361,7 +362,7 @@ describe("Files picker", () => {
     const {fileInstallation}=await import("../src/files.js");
     expect((await call(w.env,path(site,"grant"),token)).status).toBe(200);
     expect((await call(w.env,path(site,"folder"),token)).status).toBe(200);
-    expect(await fileInstallation(db,w.acme.id,"papers",site)).toMatchObject({epoch:expect.any(String)});
+    expect(await fileInstallation(db,w.acme.id,"papers",site)).toMatchObject({epoch:expect.any(String),actions});
     expect(await fileInstallation(db,w.acme.id,"papers","https://untrusted.test")).toBeNull();
     for (const value of [site + ":448", site + "/foo", site + ".example.org", "http://papers.example.com", "https://user@papers.example.com", "*"])
       expect((await call(w.env, path(value), token)).status).toBe(404);

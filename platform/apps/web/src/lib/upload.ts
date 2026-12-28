@@ -7,6 +7,7 @@ import { ClientError } from "../client/port";
 import type { DriveItem, DriveRequestReceipt, DriveSpaceChoice } from "../client/types";
 
 export interface UploadTarget {
+  product?: import("@admetos/contracts").FileCreationApproval;
   /** Prevent a queued write if another tab has switched the session. */
   actor?: FilesActor;
   folder: string | null;
@@ -61,7 +62,7 @@ interface Transfer<T> {
 export async function uploadFile(client: AdmetosClient, file: Blob & { name: string }, target: UploadTarget, opts: UploadOptions = {}): Promise<DriveItem> {
   return send(
     {
-      start: () => client.driveStartUpload({ ...(target.actor ? { actor: target.actor } : {}), name: file.name, bytes: file.size, ...(file.type ? { mediaType: file.type } : {}), folder: target.folder, ...(target.space ? { space: target.space } : {}), ...(target.replace ? { replace: target.replace } : {}), ...(target.baseVersionId ? { baseVersionId: target.baseVersionId } : {}) }),
+      start: () => client.driveStartUpload({ ...(target.product ? { product: target.product } : {}), ...(target.actor ? { actor: target.actor } : {}), name: file.name, bytes: file.size, ...(file.type ? { mediaType: file.type } : {}), folder: target.folder, ...(target.space ? { space: target.space } : {}), ...(target.replace ? { replace: target.replace } : {}), ...(target.baseVersionId ? { baseVersionId: target.baseVersionId } : {}) }),
       part: (h, n, b) => client.driveSendPart(h, n, b),
       status: (h) => client.driveUploadStatus(h),
       finish: (h) => client.driveFinishUpload(h),

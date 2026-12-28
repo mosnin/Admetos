@@ -61,7 +61,7 @@ export interface Env extends TracingEnv {
   FILES_SCANNER?: Fetcher;
   FILES_SCAN_LIMIT_MIB?: string;
   FILES_REQUIRE_SCANNER?: string;
-  FILES_ACCOUNTS?: {fileInstallation(org:string,app:string,origin:string):Promise<{name:string;epoch:string}|null>};
+  FILES_ACCOUNTS?: {fileInstallation(org:string,app:string,origin:string):Promise<import("@admetos/contracts").InstalledFileProduct|null>};
   RATE_LIMITER?: DurableObjectNamespace;
 }
 
@@ -197,7 +197,7 @@ export class DriveStore extends WorkerEntrypoint<Env> {
   createFolder(c: DriveCaller, input: { space: DriveSpace; parentId: string | null; name: string }) {
     return this.service().createFolder(c, input);
   }
-  startUpload(c: DriveCaller, input: { space: DriveSpace; folderId: string | null; name: string; bytes: number; mediaType?: string; replaceFileId?: string; baseVersionId?: string; resumable?: boolean }) {
+  startUpload(c: DriveCaller, input: { space: DriveSpace; folderId: string | null; name: string; bytes: number; mediaType?: string; replaceFileId?: string; baseVersionId?: string; resumable?: boolean; product?: import("@admetos/contracts").FileCreationApproval }) {
     return this.service().startUpload(c, input);
   }
   pendingTransfers(c: DriveCaller) {

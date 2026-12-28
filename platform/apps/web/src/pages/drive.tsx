@@ -99,6 +99,8 @@ export function listingAt(params: URLSearchParams, personal: boolean): { at: Dri
   return { view, at, space };
 }
 
+const ProductRequest = lazy(() => import("./files/products"));
+
 export function DrivePage() {
   const { viewer } = useShell();
   const [query]=useSearchParams();
@@ -124,7 +126,7 @@ export function DrivePage() {
   // A new person or workspace gets a fresh cache and no prior selections.
   return (
     <ResourceScope key={(viewer?.person.id ?? "") + "/" + (viewer?.workspace.id ?? "")}>
-      <PreviewSession><Files /></PreviewSession>
+      {query.has("product")?<Suspense fallback={<p role="status">Checking the app…</p>}><ProductRequest key={query.toString()} /></Suspense>:<PreviewSession><Files /></PreviewSession>}
     </ResourceScope>
   );
 }

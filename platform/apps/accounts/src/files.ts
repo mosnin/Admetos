@@ -28,7 +28,8 @@ async function resolveFileProduct(db: Db, orgId: string, app: string, origin: st
       { field: "applicationType", value: "web" },
     ],
   });
-  if (!client || client.disabled || clientAppMetadata(client.metadata)?.appId !== app) return null;
+  const metadata = clientAppMetadata(client?.metadata);
+  if (!client || client.disabled || metadata?.appId !== app) return null;
   const scopes = list(client.scopes);
   if (
     mode === "reference" || mode === "folder"
@@ -45,7 +46,7 @@ async function resolveFileProduct(db: Db, orgId: string, app: string, origin: st
     })
   )
     return null;
-  return { recipient: { app, origin, mode, name: client.name || app, workspace: orgId }, installation };
+  return { recipient: { app, origin, mode, name: client.name || app, workspace: orgId }, installation, actions: metadata.fileActions };
 }
 
 // Only the private InstallationDirectory service receives this value.
@@ -56,5 +57,5 @@ export async function fileInstallation(db: Db, org: string, app: string, origin:
   if (!resolved) return null;
   const stamp = new Date(resolved.installation.updatedAt).getTime();
   if (!Number.isFinite(stamp)) return null;
-  return { epoch: resolved.installation.id + "." + stamp, name: resolved.recipient.name };
+  return { epoch: resolved.installation.id + "." + stamp, name: resolved.recipient.name, ...(resolved.actions ? { actions: resolved.actions } : {}) };
 }

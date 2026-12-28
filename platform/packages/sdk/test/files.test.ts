@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { filesClient, filesUrl, pickFile,pickFiles,pickFolder } from "../src/files.js";
+import { filesClient, filesUrl, pickFile,pickFiles,pickFolder,createInFiles,shareInFiles } from "../src/files.js";
 
 const origin = "https://app.admetos.org";
 const input = { app: "pages", workspace: "org_a" };
@@ -9,6 +9,7 @@ const file = { id, urn: "urn:admetos:drive:file:" + id, versionId: "ver_bbbbbbbb
 function windowFixture() {
   const popup = {
     closed: false,
+    postMessage: vi.fn(),
     close() {
       this.closed = true;
     },
@@ -126,5 +127,50 @@ describe("scoped selections",()=>{
    expect(JSON.parse(String(requests[3]!.init!.body))).toEqual({version:file.versionId,bytes:3});
    await expect(client.upload({replace:{...file,grant:{...grant,action:"read"}},name:"x",data:new Blob()})).rejects.toThrow();
    expect(requests).toHaveLength(4);
+ });
+});
+
+describe("Files product actions",()=>{
+ const options={...input,person:"usr_alice"};
+ it("sends the file only to the verified window and accepts a minimum receipt",async()=>{
+  const h=windowFixture();
+  const blob=new File(["a".repeat(file.bytes)],"Private.txt",{type:file.mediaType});
+  const pending=createInFiles({...options,action:"export",file:blob});
+  const ready={type:"admetos.files.ready",product:"create",action:"export"};
+  expect(h.url().href).not.toMatch(/usr_alice|Private/);
+  const grant={...file,workspace:input.workspace,tracking:"latest"};
+  const response={...ready,type:"admetos.files.result",status:"saved",file:grant};
+  h.post(response);
+  h.post(ready,h.popup,origin+".example.com");
+  h.post(ready,{});
+  h.post({...ready,action:"another"});
+  h.post({...ready,request:"previous"});
+  h.post({...ready,workspace:"org_other"});
+  h.post({...ready,app:"different"});
+  expect(h.popup.postMessage).not.toHaveBeenCalled();
+  h.post(ready);
+  h.post(ready);
+  expect(h.popup.postMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({...options,file:blob,action:"export"}),origin);
+  for(const change of [{grant:{id:"x"}},{workspace:"org_other"},{id:"bad"},{bytes:1},{tracking:"keep"}])
+    h.post({...response,file:{...grant,...change}});
+  expect(h.popup.closed).toBe(false);
+  h.post({...response,file:{...grant,unexpected:"unneeded"}});
+  expect(await pending).toEqual(grant);
+ });
+ it("shares only the outcome and handles canceled, invalid and aborted intents",async()=>{
+  const h=windowFixture();
+  const recipients=[{userId:"usr_bob",role:"viewer" as const}];
+  const pending=shareInFiles({...options,fileId:file.urn,recipients});
+  expect(h.url().href).not.toMatch(/usr_|fil_|viewer/);
+  h.post({type:"admetos.files.ready",product:"share"});
+  const answer={type:"admetos.files.result",product:"share"};
+  h.post({...answer,status:"saved"});
+  expect(h.popup.closed).toBe(false);
+  h.post({...answer,status:"canceled"});
+  expect(await pending).toBe("canceled");
+  await expect(shareInFiles({...options,fileId:id,recipients:[...recipients,...recipients]})).rejects.toThrow();
+  await expect(shareInFiles({...options,fileId:id,webOrigin:"http://other.test"})).rejects.toThrow();
+  const stop=new AbortController(),abort=shareInFiles({...options,fileId:id,signal:stop.signal});
+  stop.abort();await expect(abort).rejects.toMatchObject({name:"AbortError"});
  });
 });

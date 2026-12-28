@@ -105,7 +105,7 @@ export default {
 
 export class LocalFilesDirectory extends WorkerEntrypoint {
  async fileInstallation(org:string,app:string,origin:string) {
-  return org==="org_studio"&&app==="notes"&&origin==="https://notes.example.test"?{name:"Notes",epoch:"ins_test.1"}:null;
+  return org==="org_studio"&&app==="notes"&&origin==="https://notes.example.test"?{name:"Notes",epoch:"ins_test.1",actions:{share:true,create:[{id:"note",label:"Save a note",type:"text/plain",extensions:[".txt"],maxBytes:50000}]}}:null;
  }
 }
 

@@ -1,3 +1,4 @@
+import { beginProduct, publishProduct } from "./products.js";
 import { pageAccess,type PageAccess } from "./page-access.js";
 import { requireLinks,stillInvited,type Guest } from "./guest.js";
 import {
@@ -86,7 +87,7 @@ import { canonicalJson, constantTimeEqual, hmacSha256Hex, newId, randomText, sha
  */
 export interface Drive {
   live?:import("./live-session.js").LiveSpace|undefined;
-  fileInstallation?:((orgId:string,appId:string,origin:string)=>Promise<{name:string;epoch:string}|null>)|undefined;
+  fileInstallation?:((orgId:string,appId:string,origin:string)=>Promise<import("@admetos/contracts").InstalledFileProduct|null>)|undefined;
   db: D1Database;
   blobs: BlobStore;
   text: FullTextIndex;
@@ -212,6 +213,7 @@ interface FolderRow {
   remember_by?: string | null;
 }
 interface UploadRow {
+  product_review:string|null;
   proposal_id:string|null;
   app_grant:string|null;
   guest_invite:string|null;
@@ -285,7 +287,7 @@ function folderView(r: FolderRow): DriveFolder {
 type Guard = { when: string; args: unknown[] };
 
 /** `ifVersion`: written only when that version row exists by then in the same batch, or when the guard holds. */
-function eventStmt(d: Drive, orgId: string, type: DriveEventType, subject: string, data: Record<string, unknown>, ifVersion?: string | Guard): D1PreparedStatement {
+export function eventStmt(d: Drive, orgId: string, type: DriveEventType, subject: string, data: Record<string, unknown>, ifVersion?: string | Guard): D1PreparedStatement {
   // The schema is strict: a name, a type, a size or content cannot reach the bus.
   const parsed = DRIVE_EVENT_DATA[type].parse(data);
   const values = [newId("dev"), orgId, type, subject, JSON.stringify(parsed), outboundTraceparent() ?? null, d.now()];
@@ -588,7 +590,7 @@ async function checkContentLock(d:Drive,id:string,p?:Principal,base?:string){
 export async function startUpload(
   d: Drive,
   p: Principal,
-  input: { space?: DriveSpace; folderId?: string | null; name: string; bytes: number; mediaType?: string | undefined; replaceFileId?: string | undefined; baseVersionId?: string; resumable?: boolean },
+  input: { space?: DriveSpace; folderId?: string | null; name: string; bytes: number; mediaType?: string | undefined; replaceFileId?: string | undefined; baseVersionId?: string; resumable?: boolean; product?: import("@admetos/contracts").FileCreationApproval },
 ): Promise<DriveUploadTicket> {
   const name = DriveName.safeParse(input.name);
   if (!name.success) throw new DriveError("invalid", "A file needs a name without slashes");
@@ -611,7 +613,9 @@ export async function startUpload(
     place = await placeFor(d, p, input.space, input.folderId ?? null);
     fileId = newId("fil");
   }
-  return openUpload(d, p.orgId, place, fileId, { name: name.data, bytes: input.bytes, mediaType: input.mediaType, replaceFileId: input.replaceFileId, baseVersionId: input.baseVersionId, resumable: !!input.resumable && p.kind === "person" && !input.replaceFileId }, actorOf(p), `${d.publicUrl}/v1/uploads`, p.kind === "person" ? p.role : null,p.kind==="person"?p.guest?.invitation:undefined,p.kind==="app"?p.selection?.id:undefined);
+  if(input.product&&(input.replaceFileId||p.kind!=="person"))throw new DriveError("forbidden","Create a new file as a person");
+  const product=input.product&&p.kind==="person"?await beginProduct(d,p,input.product,place,name.data,input.bytes,input.mediaType):undefined;
+  return openUpload(d, p.orgId, place, fileId, { name: name.data, bytes: input.bytes, mediaType: input.mediaType, replaceFileId: input.replaceFileId, baseVersionId: input.baseVersionId, resumable: !product && !!input.resumable && p.kind === "person" && !input.replaceFileId }, actorOf(p), `${d.publicUrl}/v1/uploads`, p.kind === "person" ? p.role : null,p.kind==="person"?p.guest?.invitation:undefined,p.kind==="app"?p.selection?.id:undefined,product);
 }
 
 /**
@@ -630,6 +634,7 @@ async function openUpload(
   role: "owner" | "admin" | "member" | null = null,
   guestInvite?:string,
   appGrant?:string,
+  product?:{review:string;request:string},
 ): Promise<DriveUploadTicket> {
   const id = newId("upl");
   const token = `dut_${randomText(40)}`;
@@ -646,13 +651,14 @@ async function openUpload(
       d.db.prepare("INSERT INTO files_upload_hold(org_id,bytes,included,share_id,link_role,started) VALUES(?,?,?,?,?,?)")
         .bind(orgId,input.bytes,DRIVE_FREE_BYTES,actor.type==="link"?actor.id:null,actor.type==="link"?(input.replaceFileId?"editor":"upload"):null,d.now()),
       d.db.prepare(
-        `INSERT INTO upload (id, org_id, token_hash, space_kind, space_ref, folder_id, name, declared_type, bytes, parts, replace_file_id, base_version_id, file_id, version_id, object_key, store_upload_id, status, by_type, by_id, by_role, trace_id, created_at, expires_at,web_resume,guest_invite,app_grant)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?,?,?,?)`,
+        `INSERT INTO upload (id, org_id, token_hash, space_kind, space_ref, folder_id, name, declared_type, bytes, parts, replace_file_id, base_version_id, file_id, version_id, object_key, store_upload_id, status, by_type, by_id, by_role, trace_id, created_at, expires_at,web_resume,guest_invite,app_grant,product_review,product_request)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?,?,?,?,?,?)`,
       )
-      .bind(id, orgId, await sha256Hex(token), place.kind, place.ref, place.folderId, input.name, input.mediaType?.slice(0, 100) ?? null, input.bytes, parts, input.replaceFileId ?? null, input.baseVersionId ?? null, fileId, versionId, key, storeUpload, actor.type, actor.id, role, outboundTraceparent() ?? null, d.now(), d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000, input.resumable ? 1 : 0,guestInvite??null,appGrant??null)
+      .bind(id, orgId, await sha256Hex(token), place.kind, place.ref, place.folderId, input.name, input.mediaType?.slice(0, 100) ?? null, input.bytes, parts, input.replaceFileId ?? null, input.baseVersionId ?? null, fileId, versionId, key, storeUpload, actor.type, actor.id, role, outboundTraceparent() ?? null, d.now(), d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000, input.resumable ? 1 : 0,guestInvite??null,appGrant??null,product?.review??null,product?.request??null)
     ]);
   } catch (err) {
     if (storeUpload) await d.blobs.abortMultipart(key, storeUpload).catch(() => undefined);
+    if(String(err).includes("upload.product_request"))throw new DriveError("conflict","This request has already started");
     throw budgetError(err);
   }
   return { uploadId: id, url: `${urlBase}/${id}`, token, partBytes: DRIVE_PART_BYTES, parts, expiresAt: iso(d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000) };
@@ -1000,7 +1006,7 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
   const head = unhex(u.head_hex ?? "");
   const mediaType = sniff(head, u.declared_type);
   const text = await readText(d, u.object_key, mediaType, u.bytes);
-  const external=u.by_type==="link"||!!u.guest_invite||!!u.app_grant;
+  const external=u.by_type==="link"||!!u.guest_invite||!!u.app_grant||!!u.product_review;
   const required=u.requires_engine===1 || !!d.scanner?.managed || !!d.requireScanner;
   let verdict:"clean"|"blocked";
   try {
@@ -1013,7 +1019,7 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
     verdict=await (d.scanner??builtinScanner).scan({head,mediaType,bytes:u.bytes,text,...(external || d.scanner ? {open}:{})});
     if(verdict!=="blocked" && verdict!=="clean")throw new Error("Unknown verdict");
   } catch {
-    if(external && !u.replace_file_id){
+    if(external && !u.replace_file_id && !u.product_review){
       await d.db.batch([
         d.db.prepare(`UPDATE upload SET scan_wait=1, scan_attempts=scan_attempts+1, requires_engine=?,completing_at=?
           WHERE id=? AND status='completing'`).bind(required?1:0,d.now(),u.id),
@@ -1036,7 +1042,7 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
   // A rejected version must never hide a clean original. Browser and SDK
   // uploads have no quarantine UI: release their space immediately. Requests
   // retain their original, content-free receipt and moderation contract.
-  if (verdict === "blocked" && (blocked === "reject" || replacing)) {
+  if (verdict === "blocked" && (blocked === "reject" || replacing || !!u.product_review)) {
     await abort(d, u, "completing");
     await d.db.batch([
       auditStmt(d, u.org_id, by, "upload.blocked", u.file_id, { version: u.version_id, space: u.space_kind, ref: u.space_ref }),
@@ -1047,6 +1053,14 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
   }
   const key = u.object_key;
   const stmts: D1PreparedStatement[] = [d.db.prepare("INSERT INTO file_upload_guard(id) VALUES (?)").bind(u.id)];
+  if(u.product_review){
+    try{
+      stmts.push(...await publishProduct(d,{...u,product_review:u.product_review},sha256,mediaType));
+    }catch(e){
+      await abort(d,u,"completing");
+      throw e;
+    }
+  }
   if (replacing) {
     stmts.push(
       d.db
@@ -1113,7 +1127,7 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
       await abort(d,u,"completing");
       lockConflict(err);
     }
-    if (String(err).includes("upload_target_unavailable")) {
+    if (String(err).includes("upload_target_unavailable") || String(err).includes("files_product_changed")) {
       await abort(d, u, "completing");
       throw new DriveError("conflict", "The destination is no longer available");
     }
@@ -2012,7 +2026,7 @@ async function shareState(d:Drive,id:string){
   return {limited:!!row.limited,locked:!!(row.limited||row.direct||row.inherited),inherited:!!row.inherited};
 }
 
-async function requireShare(d:Drive,p:Principal,id:string,level:number,audience?:DriveGrantee["kind"]){
+export async function requireShare(d:Drive,p:Principal,id:string,level:number,audience?:DriveGrantee["kind"]){
   const rule=await shareState(d,id);
   if(rule.locked&&(p.kind!=="person"||level<LIBRARIAN))throw new DriveError("forbidden","Only managers can change sharing here");
   if(rule.limited&&audience&&audience!=="team"&&audience!=="person")throw new DriveError("forbidden","Choose a workspace member or team for this limited folder");

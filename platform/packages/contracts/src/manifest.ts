@@ -10,6 +10,7 @@ import { AGENT_LAYER_APP } from "./agents.js";
 import { CONNECTIONS_APP } from "./connections.js";
 import { MESSAGING_APP } from "./messaging.js";
 import { RESEARCH_APP } from "./research.js";
+import { FileProductActions } from "./files-products.js";
 import { DRIVE_APP } from "./drive.js";
 import { ObjectDeclaration } from "./objects.js";
 import { ToolPolicyDeclaration, toolDeclarationProblems } from "./policy.js";
@@ -131,6 +132,7 @@ export const AppManifest = z.object({
    * family as `text/*`; `url` holds `{urn}` once, where the Drive file's URN goes, on one of the app's own
    * hosts. Opening one tells the app only the URN: it reads the file through Drive, as the person.
    */
+  fileActions: FileProductActions.optional(),
   opens: z
     .array(
       z.object({
@@ -185,6 +187,7 @@ export function isReservedAppId(id: string, firstParty: boolean): boolean {
 /** Validation beyond the schema. Event types a manifest publishes must sit in the app's own namespace. */
 export function manifestProblems(m: AppManifest): string[] {
   const problems: string[] = [];
+  if (m.fileActions && !m.auth.scopes.includes("drive:app")) problems.push("fileActions require the drive:app scope");
   if (isReservedAppId(m.id, m.publisher.firstParty)) problems.push(`id: ${m.id} is reserved for the platform`);
   for (const p of m.events.publishes) {
     if (!p.type.startsWith(`com.admetos.${m.id}.`)) problems.push(`publishes ${p.type} outside com.admetos.${m.id}.*`);
