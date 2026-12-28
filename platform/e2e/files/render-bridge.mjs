@@ -21,7 +21,7 @@ const worker = createServer((req, res) => {
   const format = headers["x-files-format"] ?? "";
   if (
     req.method !== "POST" ||
-    !["/render", "/text"].includes(url) ||
+    !["/render", "/text", "/searchable"].includes(url) ||
     !/^[a-z0-9]{0,10}$/.test(ext) ||
     !["", "paper", "mobile"].includes(format) ||
     !/^[a-z-]+\/[a-z0-9.+-]+$/.test(type)
@@ -38,7 +38,7 @@ const worker = createServer((req, res) => {
   job.stdin.on("error", () => {});
   job.on("close", (code) => {
     const body = Buffer.concat(chunks);
-    const mime = url === "/text" ? "text/plain" : format === "paper" ? "application/pdf" : "video/mp4";
+    const mime = url === "/text" ? "text/plain" : format === "paper" || url === "/searchable" ? "application/pdf" : "video/mp4";
     console.log(url, ext, code, body.length);
     res
       .writeHead(code === 0 ? 200 : 422, { "content-type": mime, "content-length": String(body.length), "x-files-length": String(body.length) })

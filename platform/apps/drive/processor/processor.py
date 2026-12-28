@@ -7,6 +7,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import resource
 import shutil
 import signal
@@ -162,6 +163,31 @@ def recognize(directory, source, content_type):
     return out, "text/plain; charset=utf-8"
 
 
+def searchable(directory, source):
+    """Flatten the input before recognition. Return only pages produced from
+    raster image data, with a selectable OCR text layer and no source links."""
+    with source.open("rb") as stream:
+        require(stream.read(5) == b"%PDF-")
+    info = run(directory, ["pdfinfo", str(source)], 5)
+    match = re.search(rb"(?m)^Pages:\s+(\d+)\s*$", info)
+    require(match is not None)
+    pages = int(match.group(1))
+    require(1 <= pages <= 8)
+    run(directory, ["pdftoppm", "-f", "1", "-l", "8", "-scale-to", "2050", "-jpeg",
+                    "-jpegopt", "quality=88", str(source), "page"], 22)
+    images = sorted(directory.glob("page-*.jpg"))
+    require(len(images) == pages)
+    manifest = directory / "pages.txt"
+    manifest.write_text("".join(str(image) + "\n" for image in images), encoding="utf-8")
+    run(directory, ["tesseract", str(manifest), "recognized", "-l", "eng", "--dpi", "200", "pdf"], 53)
+    out = directory / "recognized.pdf"
+    require(out.stat().st_size < 12 * MIB)
+    info = run(directory, ["pdfinfo", str(out)], 5)
+    require(int(re.search(rb"(?m)^Pages:\s+(\d+)\s*$", info).group(1)) == pages)
+    require(run(directory, ["pdftotext", str(out), "-"], 4).strip())
+    return out, "application/pdf"
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -180,9 +206,9 @@ class Handler(BaseHTTPRequestHandler):
             directory = Path(tmp)
             source = directory / "source"
             try:
-                require(self.path in ("/render", "/text"))
+                require(self.path in ("/render", "/text", "/searchable"))
                 length = int(self.headers["Content-Length"])
-                kind = self.headers.get("X-Files-Format", "") if self.path == "/render" else "text"
+                kind = self.headers.get("X-Files-Format", "") if self.path == "/render" else self.path[1:]
                 require(not self.headers.get("Transfer-Encoding"))
                 require(0 < length <= (128 if kind == "mobile" else 24) * MIB)
                 require(int(self.headers.get("X-Files-Length", length)) == length)
@@ -197,6 +223,9 @@ class Handler(BaseHTTPRequestHandler):
                     result, mime = paper(directory, source, self.headers.get("X-Files-Extension"))
                 elif kind == "mobile":
                     result, mime = mobile(directory, source)
+                elif kind == "searchable" and self.path == "/searchable":
+                    require(length <= 12 * MIB and self.headers.get_content_type() == "application/pdf")
+                    result, mime = searchable(directory, source)
                 elif kind == "text" and self.path == "/text":
                     result, mime = recognize(directory, source, self.headers.get_content_type())
                 else:

@@ -417,6 +417,7 @@ function Files() {
                 usage={usage}
                 display={display}
                 uploads={uploads}
+                review={review}
                 onOpen={(d, order, details) => {
                   setGallery(order);
                   preview(d, details);

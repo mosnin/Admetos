@@ -151,6 +151,7 @@ export class DriveStore extends WorkerEntrypoint<Env> {
     if (!drive) throw new Error("Files storage is not configured");
     return driveService(drive, { limiter: limiterFor(this.env) });
   }
+  searchablePdf(c:DriveCaller,bytes:Uint8Array){return this.service().searchablePdf(c,bytes);}
   command(c:DriveCaller,input:FilesCommand,context?:FilesContext) {return this.service().command(c,input,context);}
   list(c: DriveCaller, at: FilesDirectory) {
     return this.service().list(c, at);

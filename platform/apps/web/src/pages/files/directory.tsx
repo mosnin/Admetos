@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import {lazy,Suspense, useEffect, useRef, useState } from "react";
 import type { DriveAt } from "../../client/port";
 import type { DriveFolderView, DriveItem, DrivePlace, DriveSpaceChoice, DriveUsageView } from "../../client/types";
 import { Folder, Upload } from "../../components/icons";
@@ -28,7 +28,9 @@ import { StorageSummary } from "./storage";
 import { Recovery } from "./recovery";
 import type { useUploads } from "../../components/file-transfers";
 
+const Capture=lazy(()=>import("./capture"));
 interface Props {
+  review:import("./intake").Review;
   overview: boolean;
   choose?: import("./picker").Choose;
   chooseFolder?: import("./picker").Choose;
@@ -170,6 +172,8 @@ export function Directory(props: Props) {
         {view === "home" && resource.data && resource.data.writable !== false && (
           <CreateButtons
             {...props}
+            scanLabel={folder?.name??(home==="private"&&!personal?"Only me":personal?"My files":title)}
+            scanAudience={folder?.limited?"Limited access. Only invited people and groups can open this folder.":outside==="apps"?"This app can open files added here.":outside==="shared"?"Everyone who can access this folder can open this scan.":personal?at.folder?"People with access to this folder can open new files.":"Only you can open this file unless you share it.":audience}
             limitedAllowed={!personal && !outside && home !== "private" && !folder?.limited}
             here={{ space: home, folder: at.folder ?? null }}
           />
@@ -250,7 +254,8 @@ export function Directory(props: Props) {
 
 // The controls and directory body share the same keyed location. A picker
 // opened in one folder cannot silently retarget after a navigation.
-function CreateButtons({ commands, here, uploads, onCreate, usage, limitedAllowed }: Props & { here: DrivePlace; limitedAllowed: boolean }) {
+function CreateButtons({ commands, here, uploads, onCreate, usage, limitedAllowed,review,scanLabel,scanAudience }: Props & { here: DrivePlace; limitedAllowed: boolean;scanLabel:string;scanAudience:string }) {
+  const [capture,scan]=useState(false);
   const [guide,showGuide]=useState(false);
   const [limited, ask] = useState(false);
   const [name, update] = useState("");
@@ -315,6 +320,7 @@ function CreateButtons({ commands, here, uploads, onCreate, usage, limitedAllowe
               ]
             : []),
           { label: "Upload folder", onSelect: () => directory.current?.click() },
+          { label: "Scan document", onSelect:()=>scan(true) },
           { label: "Document · Markdown", onSelect: () => onCreate(newDraft("markdown"), here), separator: true },
           { label: "Spreadsheet · CSV", onSelect: () => onCreate(newDraft("table"), here) },
           { label: "Code snippet", onSelect: () => onCreate(newDraft("code"), here) },
@@ -332,6 +338,7 @@ function CreateButtons({ commands, here, uploads, onCreate, usage, limitedAllowe
         <Upload size={16} />
         Upload
       </Button>
+      {capture&&<Suspense fallback={<p role="status">Opening scanner…</p>}><Capture destination={here} label={scanLabel} audience={scanAudience} ocr={!!usage.data?.ocr} review={review} close={()=>scan(false)} done={commands.refresh}/></Suspense>}
       {guide && <Guide usage={usage.data} close={()=>showGuide(false)}/>}
       {limited && (
         <Modal

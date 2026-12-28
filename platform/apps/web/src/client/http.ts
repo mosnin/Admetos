@@ -63,6 +63,15 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     files: input=>post(input.op==="saveDraft"?"/api/drive/drafts":input.op==="updateTrack"?"/api/drive/captions":"/api/drive/actions",input),
     drive: (at = {}) => get(`/api/drive${q({ folder: at.folder, collection:at.collection,highlights:at.highlights,browse: at.browse ? JSON.stringify(at.browse) : undefined, space: at.space && at.space !== "workspace" ? at.space : undefined, trash: at.trash ? "1" : undefined, view: at.view, q: at.query, cursor: at.cursor })}`),
     driveContentUrl,
+    driveScan:async(actor,bytes,signal)=>{
+      const response=await fetcher("/api/drive/scans",{method:"POST",credentials:"same-origin",redirect:"manual",headers:{"content-type":"application/pdf","x-files-person":actor.person,"x-files-workspace":actor.workspace},body:bytes,signal});
+      if(!response.ok)throw new ClientError(STATUS[response.status]??"unavailable");
+      const size=Number(response.headers.get("content-length"));
+      if(response.headers.get("content-type")!=="application/pdf"||!Number.isInteger(size)||size<12||size>12*1024**2)throw new ClientError("invalid");
+      const result=await response.blob();
+      if(result.size!==size)throw new ClientError("invalid");
+      return result;
+    },
     driveRead: async (id, opts) => {
       const response = await fetcher(driveContentUrl(id, opts), { credentials: "same-origin", signal: opts.signal });
       if (!response.ok) throw new ClientError(STATUS[response.status] ?? "unavailable");

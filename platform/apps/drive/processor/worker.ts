@@ -85,4 +85,4 @@ export function containerEndpoint(paths: string[], maxBytes: number) {
     },
   } satisfies ExportedHandler<Env>;
 }
-export default containerEndpoint(["/render", "/text"], 128 * 1024 ** 2);
+export default containerEndpoint(["/render", "/text", "/searchable"], 128 * 1024 ** 2);

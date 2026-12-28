@@ -8,6 +8,7 @@ The binding is optional. The simplified reader remains available without it. Ope
 - Video data saver is on demand. Eligible files up to 128 MiB and four minutes can generate an H.264/AAC MP4 up to 854 × 480, including portrait and lower-resolution sources. Test codec support in the intended browsers.
 - The renderer caps one result at 24 MiB and its private R2 cache at 256 MiB or 200 results per workspace. Results expire after six hours. Deleting a revision schedules cleanup through the existing durable object-deletion queue. This cache is operator overhead like thumbnails. It does not increase user quota. Plan for compute, R2 operations and temporary storage.
 - Optional OCR uses English Tesseract on supported images and up to eight rasterized pages of a PDF without extractable text. It runs as background extraction. A failed OCR attempt should remain visible in the file's indexing status.
+- **New → Scan document** accepts up to eight photos and creates a PDF up to 12 MiB. Cropping and page ordering run locally. With OCR enabled the signed-in caller can send that PDF for recognition. The converter rasterizes each page and rebuilds a PDF with an English text layer. It returns the result to the caller without storing the source. Saving then follows the normal upload path. Verify recognized text before relying on it. The optional OCR binding must implement both `/text` and `/searchable` for this mode.
 - An antivirus scanner is a separate required production service. Never configure this renderer for FILES_SCANNER. It provides no malware verdict.
 
 ## Configuration
@@ -42,6 +43,7 @@ pnpm --filter @admetos/drive exec wrangler dev --local --ip 127.0.0.1 --port 879
 runtime=$!
 curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8794/api/test-only/ready
 FILES_OFFICE_DIR="$work/office" node e2e/files/conversion.mjs
+FILES_CHECK_OCR=1 FILES_OFFICE_DIR="$work/office" node e2e/files/capture.mjs
 kill "$runtime" "$relay"
 docker stop admetos-local-processor-tests
 docker network rm admetos-processor-tests

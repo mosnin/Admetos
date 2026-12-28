@@ -780,6 +780,7 @@ export interface FileVersionInfo {
 }
 
 export interface DriveService {
+  searchablePdf(caller:DriveCaller,bytes:Uint8Array):Promise<DriveResult<Uint8Array>>;
   command(caller:DriveCaller, input:FilesCommand, context?:FilesContext):Promise<DriveResult<FilesReply>>;
   list(caller: DriveCaller, at: FilesDirectory): Promise<DriveResult<DriveListing>>;
   library(caller: DriveCaller, at: FilesQuery): Promise<DriveResult<DriveListing>>;

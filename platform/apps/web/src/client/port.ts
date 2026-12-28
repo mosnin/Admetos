@@ -106,6 +106,7 @@ export interface AdmetosClient {
   drivePlanBulk(input: BulkInput): Promise<{ plan: string; digest: string; count: number; unchanged: number; refused: number }>;
   driveContentUrl(id: string, options?: ContentOptions): string;
   /** A bounded buffer for document readers. Media uses a streaming URL instead. */
+  driveScan(actor:FilesActor,bytes:Blob,signal:AbortSignal):Promise<Blob>;
   driveRead(id: string, options: ReadOptions): Promise<ArrayBuffer>;
   /** Files whose name or text matches, across every space the viewer can read. */
   driveSearch(query: string): Promise<DriveItem[]>;
@@ -226,6 +227,7 @@ export const SURFACES: Record<Surface, { status: "live" | "pending"; source: str
   drivePreference: { status: "live", source: "DriveStore.preference" },
   drivePlanBulk: { status: "live", source: "DriveStore.planBulk" },
   driveContentUrl: { status: "live", source: "DriveStore.content" },
+  driveScan: { status:"live",source:"DriveStore.searchablePdf, optional private recognition" },
   driveRead: { status: "live", source: "DriveStore.content" },
   driveSearch: { status: "live", source: "Drive service binding, DriveStore.search (ADR 0053)" },
   driveArchive: { status: "live", source: "DriveStore.archive, checked files and folders streamed as a ZIP" },

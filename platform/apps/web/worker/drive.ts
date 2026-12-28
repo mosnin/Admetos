@@ -262,6 +262,18 @@ export async function driveApi(
 
   if (req.method !== "POST") return json({ error: "not_found" }, 404);
 
+  // OCR returns a temporary document to the verified session. Publishing
+  // it still requires the ordinary upload, destination and quota checks.
+  if(seg[0]==="scans"&&seg.length===1){
+    const n=Number(req.headers.get("content-length"));
+    if(req.headers.get("x-files-person")!==c.userId||req.headers.get("x-files-workspace")!==c.orgId)return json({error:"forbidden"},403);
+    if(req.headers.get("content-type")!=="application/pdf"||!Number.isSafeInteger(n)||n<=0||n>12*1024**2)return json({error:"too_large"},413);
+    const input=new Uint8Array(await req.arrayBuffer());
+    if(input.byteLength!==n)return json({error:"invalid"},400);
+    const result=await drive.searchablePdf(c,input);
+    if(!result.ok)return result.code==="blocked"?json({error:"blocked"},451):answer(result,()=>null);
+    return new Response(result.value.slice(),{headers:{"content-type":"application/pdf","content-length":String(result.value.length),"content-disposition":"attachment","cache-control":"no-store","x-content-type-options":"nosniff","content-security-policy":"default-src 'none'; sandbox"}});
+  }
   // An upload's parts carry bytes, not JSON.
   if (seg[0] === "uploads" && seg.length === 4 && seg[2] === "parts") {
     const u = await openHandle(sessionKey, owner, seg[1]!);
