@@ -1,6 +1,6 @@
 # Admetos application SDK
 
-**Architecture v1.24 · SDK preview 0.9.0 · 27 December 2026**
+**Architecture v1.25 · SDK preview 0.10.0 · 28 December 2026**
 
 Read the [security and migration guide](assurance.md) before installing a kit, upgrading a service or reviewing an outside app. It covers credential boundaries, separate caller views and the evidence needed for a pilot.
 

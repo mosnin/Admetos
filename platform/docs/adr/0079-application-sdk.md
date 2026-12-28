@@ -1,6 +1,6 @@
 # 0079 Application SDK, ordered records and stable placement
 
-**Proposed on 26 December 2026.** Amended 27 December. Design [v1.24](../sdk/v1/README.md). Implementation preview 0.9.0. The platform and product owners still need to approve release and operational commitments.
+**Proposed on 26 December 2026.** Amended 28 December. Design [v1.25](../sdk/v1/README.md). Implementation preview 0.10.0. The platform and product owners still need to approve release and operational commitments.
 
 ## Context
 

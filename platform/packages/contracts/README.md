@@ -1,6 +1,6 @@
 # @admetos/contracts
 
-**0.9.0 preview.** Shared runtime schemas and TypeScript types for Admetos products and platform services. Pair with the same release of `@admetos/sdk` and `@admetos/conformance`. The local developer kit includes all three ESM packages, example code and portable schema files.
+**0.10.0 preview.** Shared runtime schemas and TypeScript types for Admetos products and platform services. Pair with the same release of `@admetos/sdk` and `@admetos/conformance`. The local developer kit includes all three ESM packages, example code and portable schema files.
 
 [Signed delivery setup](../../docs/sdk/v1/registration.md) uses `WebhookRequest`, `WebhookBinding`, `WebhookPreparation` and `WebhookStatus`. The preparation includes the one-time private key. Keep only the public binding in setup receipts. Installation references carry the exact Accounts id and generation.
 

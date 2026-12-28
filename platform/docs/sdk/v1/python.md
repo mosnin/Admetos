@@ -109,7 +109,7 @@ In an approved environment install the same local wheel with its `gateway` extra
 
 ```sh
 "$PY" -IB -m pip install \
-  './python/admetos_agent-0.9.0-py3-none-any.whl[gateway]'
+  './python/admetos_agent-0.10.0-py3-none-any.whl[gateway]'
 ```
 
 Configure `admetos_agent.https.gateway(token=..., keys=...)` with two trusted asynchronous providers. The first returns a currently authorized access token for this exact agent. The second supplies the issuer's bounded current public JWKS, obtained independently with rotation, retirement, freshness and outage handling. Do not derive issuer, endpoint or keys from a proposal, a descriptor or a token. Use service-owned credentials and a pinned HTTPS origin. Never paste credentials into an example.

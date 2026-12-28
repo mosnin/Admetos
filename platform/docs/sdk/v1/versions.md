@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Protocol](protocol.md) · [Evidence](verification.md) · [Research](research.md)
 
-**Architecture 1.24 · SDK 0.9.0 preview · 27 December 2026**
+**Architecture 1.25 · SDK 0.10.0 preview · 28 December 2026**
 
 Status is proposed for internal development and pilot review. No package release, listing or change in production authority is implied. The three packages move together. The wire and storage rules have their own lifetimes.
 
@@ -10,13 +10,13 @@ Status is proposed for internal development and pilot review. No package release
 
 | Surface | Current identity | Compatibility obligation |
 |---|---|---|
-| This decision record | `docs/sdk/v1/`, revision 1.24 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
+| This decision record | `docs/sdk/v1/`, revision 1.25 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
 | [Project generator](project.md) | `projectVersion: 1` for local CLI results | Preserve file digest order, no-overwrite behavior, exit codes and plan comparison. Changes to generated code require new review. |
-| Python caller | `admetos-agent` 0.9.0, profile 1 | Compare the [Python API](python-api.json), credential checks, selected tools, generated types and [journal handoff](evidence/python.json). Live deployments pin the whole private app contract. |
-| JavaScript packages | `@admetos/contracts`, `@admetos/sdk`, `@admetos/conformance` 0.9.0 | Pin the same release and run a packed consumer. Review the [entry points and declarations](api.json), CLI, defaults and observable behavior. |
+| Python caller | `admetos-agent` 0.10.0, profile 1 | Compare the [Python API](python-api.json), credential checks, selected tools, generated types and [journal handoff](evidence/python.json). Live deployments pin the whole private app contract. |
+| JavaScript packages | `@admetos/contracts`, `@admetos/sdk`, `@admetos/conformance` 0.10.0 | Pin the same release and run a packed consumer. Review the [entry points and declarations](api.json), CLI, defaults and observable behavior. |
 | Platform protocols | Manifest v1, Accounts, shared model, negotiated MCP versions, application events | Their owning specifications govern compatibility. The SDK cannot upgrade an issuer, change policy or add permission by itself. |
 | [Catalog review](adoption.md) | `catalogReviewVersion: 1` in `@admetos/conformance/review` | Preserve coverage, source ordering, separate request and result directions, and the meaning of unresolved observations. No authority or upgrade decision comes from this report. |
-| [Service measurements](metrics.md) | `@admetos/sdk/metrics` in preview 0.9.0 · OTLP JSON | Keep names, units, upper bounds, role semantics, labels and cumulative temporality stable. A new meter starts a new writer. Private prefix observations have no wire consumer. |
+| [Service measurements](metrics.md) | `@admetos/sdk/metrics` in preview 0.10.0 · OTLP JSON | Keep names, units, upper bounds, role semantics, labels and cumulative temporality stable. A new meter starts a new writer. Private prefix observations have no wire consumer. |
 | [Product metering](meter.md) | Private `MeterPlan` format 1, `meterVersion: 1`, three schemas | Keep the service, installation revision, workspace, app, agent, exact action, representation and key together. Preserve the separation between observation and submission. Read unresolved plans before retiring a format. |
 | [Product files](attachments.md) | Private `AttachmentReservation` format 1 with the current Drive HTTP API | Preserve the original grant, source, organization, app, canonical base URL and ticket. A ticket is a secret. Reconcile old lifetimes before removing a reader. |
 | [Browser sessions](web.md) | `webVersion: 1`, `adm_web1_`, `adm_form1_` | Preserve exact issuer, client, subject and Accounts session routing, current grant checks, end marker retention, handle digest and separate registered origins across upgrades. |
@@ -37,19 +37,19 @@ Status is proposed for internal development and pilot review. No package release
 | [Independent writer transfer](transfer.md) | `transferVersion: 1` with a v1 prefix or v2 interval decision | Bind new slots, the exact stop and both sealed images. Retain the decision with its stop. Refuse activation without the original source. |
 | [Returning to fewer writers](contraction.md) | `joinVersion: 1` under the current owner bindings | Verify actual siblings and identical shared state. Preserve two witnesses and a fresh identity. A complete return to one root starts a fresh tree. |
 | [Ordered ranges](ranges.md) | `rangeVersion: 1`, private route stamp 2 for exact routing | Preserve half-open intervals, UTF-16 order and inclusive lower bounds. Keep the home-only route stamp at 1. Admission revisions cannot move data. |
-| Planning inputs | `RangeSample` in preview 0.9.0 | Use one closed source, a unique snapshot identity and a recorded pricing rule. A run index and a page index provide the same decisions. Derived numeric buffers are local to a process. |
+| Planning inputs | `RangeSample` in preview 0.10.0 | Use one closed source, a unique snapshot identity and a recorded pricing rule. A run index and a page index provide the same decisions. Derived numeric buffers are local to a process. |
 | Access | `snapshotVersion`, `queryVersion`, `decisionVersion` all 1 | Reject incompatible shapes. Match the installed lifetime, revision, source and freshness. Membership and token issuance have separate ordering. |
 | [Private directory transport](directory.md) | `batchVersion: 1` | Keep one workspace, application, layout revision and cell per request. Preserve one decision or refusal in order for each question. Neither delivery nor grouping renews a grant. |
 | A committed record | `receiptVersion: 1` and the record's increasing `version` | Preserve operation scope, canonical input and receipt interpretation across upgrades and tombstones for the supported retention period. |
 | Prepared operation keys | `adm.r1.` and `admetos.record.position.v1` | Enforce the lifetime and predecessor binding on every writer regardless of receipt retention. Carry eligibility schedules with the record and old tombstones across migrations. |
-| Owner scheduling | `AlarmPort` in preview 0.9.0 | One actor, one timer writer and retry ownership through handler return. Quiesce both producer and scheduler before changing the binding. Reconcile imported queues before reopening access. |
-| Model offers | `openModelTurn` in preview 0.9.0 | Provider-facing fields are selected by the host per tool. A step is single use and expires with the turn. Keep existing app and gateway contracts unchanged. |
-| [Grouped product reads](reads.md) | `@admetos/sdk/reads` in preview 0.9.0 | Optional owner queue. No durable state or wire change. Preserve common-view eligibility, current per-caller checks and the exact transaction boundary. |
-| [Bound agent reads](residents.md) | `AgentReadBinding` in `@admetos/sdk/agent` preview 0.9.0 | Preserve host key propagation, exact review and refusal before projection. Key transport is independent of product replay behavior. |
+| Owner scheduling | `AlarmPort` in preview 0.10.0 | One actor, one timer writer and retry ownership through handler return. Quiesce both producer and scheduler before changing the binding. Reconcile imported queues before reopening access. |
+| Model offers | `openModelTurn` in preview 0.10.0 | Provider-facing fields are selected by the host per tool. A step is single use and expires with the turn. Keep existing app and gateway contracts unchanged. |
+| [Grouped product reads](reads.md) | `@admetos/sdk/reads` in preview 0.10.0 | Optional owner queue. No durable state or wire change. Preserve common-view eligibility, current per-caller checks and the exact transaction boundary. |
+| [Bound agent reads](residents.md) | `AgentReadBinding` in `@admetos/sdk/agent` preview 0.10.0 | Preserve host key propagation, exact review and refusal before projection. Key transport is independent of product replay behavior. |
 | Private resident turns | `ledgerVersion: 1` in `@admetos/residents` | Keep turn claims, outstanding effect and local settlement on one owner. A missing version denotes an earlier turn. Drain writers before a change. |
-| Capacity history | `reviewLayoutHistory` on geometry v1, preview 0.9.0 | A private calculation over trusted requirements. Record input versions, price units, range, controls and outputs together. The final shape has no revision or power to change a layout. |
+| Capacity history | `reviewLayoutHistory` on geometry v1, preview 0.10.0 | A private calculation over trusted requirements. Record input versions, price units, range, controls and outputs together. The final shape has no revision or power to change a layout. |
 | Tool error details | `com.admetos/tool-error` v1 in descriptor and result metadata | Strict success schemas stay unchanged. Readers accept the earlier structured error as well. A descriptor marker is required for the gateway to project pending and uncertain results. |
-| Local agent | `@admetos/conformance/stdio` in preview 0.9.0 | A single-process test adapter. Use a matching kit. Session state has no migration path. |
+| Local agent | `@admetos/conformance/stdio` in preview 0.10.0 | A single-process test adapter. Use a matching kit. Session state has no migration path. |
 | [MCP 2026-07-28](mcp.md) | `@admetos/sdk/mcp` and `@admetos/contracts/mcp-wire` | Keep the three handshake revisions by default. Opt in separately by client and endpoint. Migrate pinned callers between operations before reverting a server. |
 | Stored rows | SDK private versioned keys and product data schemas | Only one current writer. Product owners control migration, backup, retention, compatible readers and restoration. A package reinstall cannot migrate stored rows. |
 | Fixtures and results | [Interop cases](interop.json), [evidence](evidence/summary.json) and [test protocol](experiments.md) | Preserve negative examples, original workloads and raw observations. Record an amended experiment before changing its success conditions. |

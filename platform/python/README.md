@@ -1,6 +1,6 @@
 # Admetos agent caller
 
-`admetos-agent` 0.9.0 is a private preview for a trusted Python host. It runs a bounded turn as one independently verified agent. Generate an annotated client for selected tools in a reviewed application, authorize each exact call, retain a durable claim before sending a change and check its receipt after a lost reply.
+`admetos-agent` 0.10.0 is a private preview for a trusted Python host. It runs a bounded turn as one independently verified agent. Generate an annotated client for selected tools in a reviewed application, authorize each exact call, retain a durable claim before sending a change and check its receipt after a lost reply.
 
 The base wheel uses Python 3.11 or newer, including `sqlite3`. It has no runtime dependencies. The host can provide its own verified credentials and transport. The optional `gateway` extra supplies HTTPX and PyJWT adapters. No account, credential or policy is included.
 
