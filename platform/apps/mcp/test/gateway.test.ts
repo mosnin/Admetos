@@ -43,7 +43,7 @@ import { CORE_TOOLS, POLICY_DENIED, POLICY_UNAVAILABLE, TOOLS_PAGE_SIZE, createG
 import { httpGraph } from "../src/graph.js";
 import { PolicyUnavailable, argumentsHash, httpPolicy, memoryPolicy } from "../src/policy.js";
 import { accountsServiceToken, memoryApprovals, sharedSecret } from "../src/govern.js";
-import { durableObjectWaitpoints, HeldCallStore, memoryWaitpoints, scheduleReport } from "../src/waitpoint.js";
+import { durableObjectWaitpoints, HELD_CALL_RECORD_DAYS, HeldCallStore, memoryWaitpoints, REPORT_ATTEMPT_LIMIT, scheduleReport, type AlarmTransaction, type HeldCall } from "../src/waitpoint.js";
 import { d1DecisionStore, decisionLog, loggedWaitpoints } from "../src/decisions.js";
 import { memoryTaintLabels, taintKey, type TaintLabels } from "../src/taint.js";
 import { autonomyMeters, autonomyReport, d1MeterStore, type ShadowBudget } from "../src/autonomy.js";
@@ -1986,6 +1986,124 @@ describe("the approval waitpoint (ADR 0026)", () => {
     expect(appCalls()).toHaveLength(1);
   });
 
+  function alarmHarness(held: HeldCall) {
+    let row: HeldCall | undefined = structuredClone(held);
+    let wake = 0;
+    const logs: Record<string, unknown>[] = [];
+    let rejectAlarm = false;
+    const attempts: number[] = [], messages: unknown[] = [];
+    let run: () => Promise<void> = async () => {};
+    const state = { storage: {
+      async get<T>() { return structuredClone(row) as T | undefined; },
+      async put(_key: string, _value: unknown) { throw new Error("outside a transaction"); },
+      async transaction<T>(fn: (tx: AlarmTransaction) => Promise<T>) {
+        let staged = structuredClone(row), at = wake;
+        const result = await fn({
+          async get<U>() { return structuredClone(staged) as U | undefined; },
+          async put(_key, value) { staged = structuredClone(value) as HeldCall; },
+          async setAlarm(time) { if (rejectAlarm) throw new Error("alarm offline"); at = time; },
+          async delete() { staged = undefined; return true; },
+        });
+        row = staged;
+        wake = at;
+        return result;
+      },
+    } };
+    const object = () => new HeldCallStore(state, {
+      now: () => h.advance(0), log: e => logs.push(e),
+      async report(org, handle, message, signal) {
+        messages.push([org, handle, message, signal.aborted]);
+        attempts.push(row!.pendingReport!.attempt);
+        await run();
+      },
+    });
+    const request = (body: unknown) => object().fetch(new Request("https://waitpoint.invalid/op", {
+      method: "POST", body: JSON.stringify(body),
+    }));
+    const pendingReport = scheduleReport({ outcome: "refused", reason: "policy_changed", traceId: held.traceId }, h.advance(0));
+    const finish = () => request({ op: "finish", from: { status: "held" }, end: { status: "ended", reason: "policy_changed", pendingReport } });
+    return {
+      messages, logs, attempts, finish, pendingReport, request, alarm: () => object().alarm(),
+      snapshot: () => structuredClone(row), due: () => wake, go: () => h.advance(wake - h.advance(0)),
+      reject: (flag: boolean) => { rejectAlarm = flag; }, send: (f: typeof run) => { run = f; },
+      expiry: Date.parse(held.expiresAt) + HELD_CALL_RECORD_DAYS * 86_400_000,
+    };
+  }
+
+  it("commits the finish and its first recovery alarm together and backs off through a reporting outage", async () => {
+    const { id } = await heldCall();
+    const store = alarmHarness(h.waitpoints.calls.get(id)!);
+    store.reject(true);
+    await expect(store.finish()).rejects.toThrow("alarm offline");
+    expect(store.snapshot()?.status).toBe("held");
+    expect(store.due()).toBe(0);
+    store.reject(false);
+    await store.finish();
+    expect(store.snapshot()?.arguments).toBe("");
+    expect(store.due()).toBe(store.pendingReport.retryAt);
+    await store.alarm(); // An early or redelivered alarm.
+    expect(store.attempts).toEqual([]);
+    store.send(async () => { throw new Error("private diagnostic"); });
+    store.go();
+    await store.alarm();
+    const second = store.snapshot()!.pendingReport!;
+    expect(second.attempt).toBe(2);
+    expect(second.retryAt).toBe(store.due());
+    expect(second.retryAt).toBe(store.pendingReport.retryAt + 60_000);
+    expect(JSON.stringify(store.logs)).not.toContain("private diagnostic");
+    store.send(async () => {});
+    store.go();
+    await store.alarm();
+    expect(store.attempts).toEqual([2, 3]);
+    expect(store.messages).toEqual([2, 3].map(() => [ACME.id, id, store.pendingReport.message, false]));
+    expect(store.snapshot()!.pendingReport).toBeUndefined();
+    expect(store.due()).toBe(store.expiry);
+    await store.alarm();
+    expect(store.attempts).toHaveLength(2);
+    store.go();
+    await store.alarm();
+    expect(store.snapshot()).toBeUndefined();
+    expect(appCalls()).toHaveLength(0);
+  });
+
+  it("does not clear an explicit follower's lease or push out retention after a late alarm acknowledgement", async () => {
+    const { id } = await heldCall();
+    const store = alarmHarness(h.waitpoints.calls.get(id)!);
+    await store.finish();
+    store.send(async () => {
+      await store.request({ op: "claimReport", now: store.go() });
+    });
+    store.go();
+    await store.alarm();
+    expect(store.attempts).toEqual([2]);
+    expect(store.snapshot()?.pendingReport).toMatchObject({ attempt: 3, retryAt: store.due() });
+    expect(store.due()).toBeLessThan(store.expiry);
+    await store.request({ op: "acknowledgeReport", attempt: 3 });
+    expect(store.due()).toBe(store.expiry);
+    expect(store.snapshot()?.pendingReport).toBeUndefined();
+    expect(appCalls()).toHaveLength(0);
+  });
+
+  it("limits autonomous retries per handle and deletes the record even when Govern stays offline", async () => {
+    const { id } = await heldCall();
+    const store = alarmHarness(h.waitpoints.calls.get(id)!);
+    await store.finish();
+    store.send(async () => { throw new Error("offline"); });
+    for (let i = 2; i <= REPORT_ATTEMPT_LIMIT; i++) {
+      store.go();
+      await store.alarm();
+      expect(store.snapshot()?.pendingReport?.attempt).toBe(i);
+    }
+    expect(store.logs.at(-1)).toMatchObject({ attempt: REPORT_ATTEMPT_LIMIT, limitReached: true });
+    expect(store.due()).toBe(store.expiry);
+    await store.alarm();
+    expect(store.attempts).toHaveLength(REPORT_ATTEMPT_LIMIT - 1);
+    store.go();
+    await store.alarm();
+    expect(store.snapshot()).toBeUndefined();
+    expect(appCalls()).toHaveLength(0);
+  });
+
   it("persists the same message through the Durable Object port across restarts", async () => {
     const { id } = await heldCall();
     const held = h.waitpoints.calls.get(id)!;
@@ -1993,7 +2111,8 @@ describe("the approval waitpoint (ADR 0026)", () => {
     const state = { storage: {
       async get<T>(key: string) { return structuredClone(rows.get(key)) as T | undefined; },
       async put(key: string, value: unknown) { rows.set(key, structuredClone(value)); },
-      async deleteAll() { rows.clear(); },
+      async delete(key: string) { return rows.delete(key); },
+      async transaction<T>(fn: (tx: AlarmTransaction) => Promise<T>) { return fn(this); },
       async setAlarm(at: number) { expect(at).toBeGreaterThan(Date.parse(held.expiresAt)); },
     } };
     // Reopen on every RPC and serialize requests as the storage input gate does.
@@ -2034,7 +2153,11 @@ describe("the approval waitpoint (ADR 0026)", () => {
     expect(await port.claimReport(id, current.retryAt)).toBeUndefined();
     expect(await port.claim(id, current.retryAt)).toBeUndefined();
     expect((await port.get(id))?.status).toBe("failed");
-    await new HeldCallStore(state).alarm();
+    const stale = new HeldCallStore(state, { now: () => h.advance(0) });
+    await stale.alarm();
+    expect((await port.get(id))?.status).toBe("failed");
+    h.advance(9 * 86_400_000);
+    await stale.alarm();
     expect(await port.get(id)).toBeUndefined();
   });
 

@@ -91,6 +91,29 @@ reach HeldCall HeldCall.cfg NeverSettledExecuted
 reach HeldCall HeldCall.cfg OutcomeNeverFirst
 reach HeldCall HeldCall.cfg NeverReaped
 
+check HeldReport HeldReport.cfg pass
+check HeldReport HeldReport_atomic.cfg violate:ConfirmedOrPending
+check HeldReport HeldReport_old_ack.cfg violate:CurrentAck
+check HeldReport HeldReport_redispatch.cfg violate:SingleEffect
+check HeldReport HeldReport_double.cfg violate:OnePerThreshold
+reach HeldReport HeldReport.cfg NoRecovery
+reach HeldReport HeldReport.cfg NoLostReply
+reach HeldReport HeldReport.cfg NoStaleAck
+reach HeldReport HeldReport.cfg NoContention
+reach HeldReport HeldReport.cfg NoOverlap
+reach HeldReport HeldReport.cfg NoAmbiguity
+
+check JournalApproval JournalApproval.cfg pass
+check JournalApproval JournalApproval_route.cfg violate:OneRoute
+check JournalApproval JournalApproval_orphan.cfg violate:NoOrphan
+check JournalApproval JournalApproval_stale.cfg violate:AtMostOne
+check JournalApproval JournalApproval_version.cfg violate:CurrentRecord
+reach JournalApproval JournalApproval.cfg NoConditionalRepair
+reach JournalApproval JournalApproval.cfg NoUncertainEffect
+reach JournalApproval JournalApproval.cfg NoStaleRelease
+reach JournalApproval JournalApproval.cfg NoDirect
+reach JournalApproval JournalApproval.cfg NoApprovedRace
+
 check MemberLifecycle MemberLifecycle.cfg pass
 check MemberLifecycle MemberLifecycle_today_safety.cfg pass
 check MemberLifecycle MemberLifecycle_today.cfg violate:NoRegression

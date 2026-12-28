@@ -63,7 +63,7 @@ export interface PendingReport {
   retryAt: number;
 }
 
-/** One immutable message per terminal call. Explicit followers take a lease after backoff. */
+/** One immutable message per terminal call. Recovery takes a lease after backoff. */
 export function scheduleReport(message: ApprovalOutcome, now: number, attempt = 1): PendingReport {
   const delay = Math.min(900_000, 30_000 * 2 ** Math.min(5, attempt - 1));
   return { message, attempt, retryAt: now + delay };
@@ -209,12 +209,56 @@ export function memoryWaitpoints(): Waitpoints & { calls: Map<string, HeldCall> 
   };
 }
 
-/** The Durable Object holding one held call. Fetch-only, like the rate limit counter. */
+/** Includes the first inline send. Explicit resumes can continue after this limit. */
+export const REPORT_ATTEMPT_LIMIT = 10;
+
+export interface AlarmTransaction extends Storage {
+  setAlarm(at: number): Promise<void>;
+  delete(key: string): Promise<boolean>;
+}
+
+interface WaitpointState {
+  storage: Storage & { transaction<T>(fn: (txn: AlarmTransaction) => Promise<T>): Promise<T> };
+}
+
+interface Recovery {
+  now?: () => number;
+  // A reporter has no path back into tool dispatch or into the caller's session.
+  report?: (orgId: string, handle: string, message: ApprovalOutcome, signal: AbortSignal) => Promise<void>;
+  log?: (entry: Record<string, unknown>) => void;
+}
+
+function forgetAt(call: HeldCall): number {
+  return Date.parse(call.expiresAt) + HELD_CALL_RECORD_DAYS * 86_400_000;
+}
+
+/**
+ * One object per handle. Commit the first lease and alarm together with
+ * the terminal outcome. The storage transaction never makes a network
+ * request. On a crash the next lease is already scheduled. A late response
+ * can clear only its own attempt. The original deletion deadline never moves.
+ */
 export class HeldCallStore {
-  constructor(
-    private readonly state: { storage: Storage & { setAlarm(at: number): Promise<void>; deleteAll(): Promise<void> } },
-    _env?: unknown,
-  ) {}
+  constructor(private readonly state: WaitpointState, private readonly recovery: Recovery = {}) {}
+
+  private due(call: HeldCall) {
+    const pending = call.pendingReport;
+    return this.recovery.report && pending && pending.attempt < REPORT_ATTEMPT_LIMIT &&
+      call.status !== "held" && call.status !== "running"
+      ? Math.min(forgetAt(call), pending.retryAt)
+      : forgetAt(call);
+  }
+
+  private async apply(tx: AlarmTransaction, body: OpBody): Promise<unknown> {
+    return op({
+      get: <T>(key: string) => tx.get<T>(key),
+      put: async (key, value) => {
+        await tx.put(key, value);
+        // Claiming or releasing a tool call never changes its retention.
+        if (body.op !== "claim" && body.op !== "release") await tx.setAlarm(this.due(value as HeldCall));
+      },
+    }, body);
+  }
 
   async fetch(request: Request): Promise<Response> {
     if (request.method !== "POST") return new Response(null, { status: 405 });
@@ -224,15 +268,46 @@ export class HeldCallStore {
     } catch {
       return Response.json({ error: "invalid json" }, { status: 400 });
     }
-    if (typeof body.op !== "string") return Response.json({ error: "no op" }, { status: 400 });
-    const out = await op(this.state.storage, { ...body, op: body.op });
-    // The record outlives the approval long enough for a late poll, then goes.
-    if (body.op === "put" && out === true && body.call) await this.state.storage.setAlarm(Date.parse(body.call.expiresAt) + HELD_CALL_RECORD_DAYS * 86_400_000);
+    if (!body || typeof body.op !== "string") return Response.json({ error: "no op" }, { status: 400 });
+    const input = { ...body, op: body.op };
+    const out = body.op === "get" ? await op(this.state.storage, input)
+      : await this.state.storage.transaction(tx => this.apply(tx, input));
     return Response.json({ out });
   }
 
   async alarm(): Promise<void> {
-    await this.state.storage.deleteAll();
+    const { report, log } = this.recovery;
+    const now = (this.recovery.now ?? Date.now)();
+    const lease = await this.state.storage.transaction(async tx => {
+      const call = await tx.get<HeldCall>(KEY);
+      if (!call) return;
+      if (!(now < forgetAt(call))) {
+        await tx.delete(KEY);
+        return;
+      }
+      // Alarms can be delivered twice, or after an explicit lease or ack.
+      if (!report || now < this.due(call)) {
+        await tx.setAlarm(this.due(call));
+        return;
+      }
+      const pending = await this.apply(tx, { op: "claimReport", now }) as PendingReport | null;
+      if (!pending) {
+        await tx.setAlarm(forgetAt(call));
+        return;
+      }
+      return { orgId: call.orgId, handle: call.handle, ...pending };
+    });
+    if (!lease || !report) return;
+    const { orgId, handle, message, attempt } = lease;
+    const base = { org: orgId, handle, attempt, outcome: message.outcome, by: "alarm" };
+    try {
+      await report(orgId, handle, message, AbortSignal.timeout(3000));
+    } catch {
+      log?.({ event: "mcp.approvals_unavailable", ...base, op: "report", limitReached: attempt >= REPORT_ATTEMPT_LIMIT });
+      return;
+    }
+    await this.state.storage.transaction(tx => this.apply(tx, { op: "acknowledgeReport", attempt }));
+    log?.({ event: "mcp.approval_report_recovered", ...base });
   }
 }
 

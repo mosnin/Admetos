@@ -1,6 +1,6 @@
 # TLA+ models
 
-Six protocols where at-least-once delivery, concurrency and reordering decide
+Eight models where at-least-once delivery, concurrency and reordering decide
 whether the ecosystem is correct. Each one is modelled small enough for TLC to
 search every interleaving, and `run.sh` checks every model in a few minutes,
 offline once the jar is cached. CI runs it as the `models` job in
@@ -283,3 +283,60 @@ observation. The checks assume unique trusted files, durable local commits,
 truthful authenticated reads and no out-of-band mutation. The executable
 [transfer tests](../../docs/sdk/v1/transfer.md) exercise row ordering,
 binary content, page checkpoints, stop and release with the SQLite adapters.
+
+## Confirming a completed call at Govern
+
+[HeldReport](HeldReport.tla) starts with one approved call. A terminal write
+records a single outcome and leases delivery to Govern. A second reader can
+return when that lease expires. A late acknowledgement can then race another
+attempt. A plain GET stutters on this state. A failed outcome may represent a
+write that reached the product.
+
+The model checks the first three attempts, two recovery readers and arbitrary
+loss before and after Govern commits. A reader represents a caller resuming
+an approval or the object's existing retention alarm. The alarm checks and
+claims within a single transaction. Allowing it a stale read here gives it
+the same disadvantage as an explicit caller. One threshold represents one
+elapsed backoff. The model omits clock durations, expiry and the later retry
+ceiling. There is no eventual delivery claim if the service stays offline.
+
+| Removed condition | Invariant that must fail |
+| --- | --- |
+| Persist the report with the terminal decision | `ConfirmedOrPending` |
+| Accept an acknowledgement only for the current attempt | `CurrentAck` |
+| Reissue only the report | `SingleEffect` |
+| Recheck the lease at the durable claim | `OnePerThreshold` |
+
+Six additional checks require recovery after loss on either side of delivery,
+a stale acknowledgement, a lost claim race, two concurrent sends and failure
+after an effect. The model assumes Govern accepts identical repeats for a
+handle. The gateway, service adapter and SQLite Durable Object tests exercise
+the corresponding transitions. See `apps/mcp/test/gateway.test.ts` and
+`e2e/test/sdk-report.test.ts`.
+
+## Undo after an approval
+
+[JournalApproval](JournalApproval.tla) models a direct undo, two independently
+approved requests for that same inverse, one concurrent edit and up to three
+claim generations. Every principal may be eligible. A direct claim must still
+find an unreserved journal. A held claim must match the one linked approval.
+The object versions the claim even if two starts share a wall clock tick.
+A release is legal only on evidence of no effect. A stopped owner can leave
+the outcome uncertain and is never an excuse to start a new inverse.
+
+| Removed condition | Invariant that must fail |
+| --- | --- |
+| Reserve only the expected journal state | `OneRoute` |
+| Check which approved handle the journal selected | `NoOrphan` |
+| Fence a delayed duplicate release by claim generation | `AtMostOne` |
+| Enforce the version read before dispatch | `CurrentRecord` |
+
+The reachability checks require both routes, two eligible approvals, a late
+release, a repaired conditional conflict and an ambiguous completion. Only
+the conditional profile is modelled. It assumes the product checks the ETag
+and writes in one atomic step. Without production support for that operation
+an observation cannot close the gap before the inverse. The storage and SDK
+tests in `apps/mcp/test/undo.test.ts` exercise the two entry points and the
+handoff from waitpoint to journal. This model abstracts that handoff into a
+single terminal state. It makes no assertion that both systems become
+available or finish reconciling.
