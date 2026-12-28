@@ -105,11 +105,16 @@ Closing a turn prevents further dispatch. It cannot undo a reservation, interrup
 
 ## Connect a real gateway
 
-In an approved environment install the same local wheel with its `gateway` extra. Resolve, review and lock the dependencies before deployment. This step can use your configured package index. The base example above works entirely offline.
+In an approved environment use a new virtual environment for the `gateway` extra. Verify the kit first. The first install below can use a package index or an approved mirror. Only reviewed binary distributions with matching hashes qualify. The second install resolves the wheel's extra against the packages already installed. The base example above works entirely offline.
 
 ```sh
-"$PY" -IB -m pip install \
+python3 -m venv ../gateway-env
+PY=../gateway-env/bin/python
+"$PY" -IB -m pip install --only-binary=:all: --require-hashes \
+  -r ./python/requirements-gateway.txt
+"$PY" -IB -m pip install --no-index \
   './python/admetos_agent-0.10.0rc1-py3-none-any.whl[gateway]'
+"$PY" -IB -m pip check
 ```
 
 Configure `admetos_agent.https.gateway(token=..., keys=...)` with two trusted asynchronous providers. The first returns a currently authorized access token for this exact agent. The second supplies the issuer's bounded current public JWKS, obtained independently with rotation, retirement, freshness and outage handling. Do not derive issuer, endpoint or keys from a proposal, a descriptor or a token. Use service-owned credentials and a pinned HTTPS origin. Never paste credentials into an example.

@@ -11,6 +11,15 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 bash scripts/sdk-python-kit.sh "$notes/.admetos/contract.v1.json" "$tmp/python"
 export PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_INPUT=1
+# Test the exact optional dependency set a new host installs from the kit,
+# without type checker or CI dependencies completing a missing package.
+python3 -IB -m venv "$tmp/gateway"
+gw="$tmp/gateway/bin/python"
+"$gw" -IB -m pip install --require-hashes --only-binary=:all: -r "$tmp/python/requirements-gateway.txt"
+wheel=("$tmp/python"/*.whl)
+"$gw" -IB -m pip install --no-index --no-cache-dir "${wheel[0]}[gateway]"
+"$gw" -IB -m pip check
+"$gw" -IB -m unittest discover -s python/tests-gateway
 python3 -IB -m venv "$tmp/check"
 py="$tmp/check/bin/python"
 "$py" -IB -m pip install --require-hashes --only-binary=:all: -r python/requirements-ci.txt
