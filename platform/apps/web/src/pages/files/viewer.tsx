@@ -280,6 +280,7 @@ function Versions({
   const [confirm, setConfirm] = useState<{ one: DriveFileDetail["versions"][number]; op: "release" | "delete" }>();
   const [restoring, setRestoring] = useState<string>();
   const [conflict, setConflict] = useState<File>();
+  const [checkIn,reviewLocal]=useState<{local:File;token:string;base:string;number:number;at:string}>();
   const [compare, showCompare] = useState(false);
   const [note, annotate] = useState<DriveFileDetail["versions"][number]>();
   const [usage, showUsage] = useState<DriveFileDetail["versions"][number]>();
@@ -311,10 +312,10 @@ function Versions({
       setBusy(false);
     }
   };
-  const save = async (source: File, replacing: boolean) => {
+  const save = async (source: File, replacing: boolean, checkedOut?:{token:string;base:string}) => {
     // An extracted copy goes only to the viewer's own space, including for shared ZIPs.
     const target: UploadTarget = replacing
-      ? { folder: item.folder ?? null, replace: item.id, baseVersionId: file.item.versionId }
+      ? { folder: item.folder ?? null, replace: item.id, baseVersionId: checkedOut?.base??file.item.versionId }
       : { folder: null, space: personal ? "workspace" : "private" };
     let checked;
     try {
@@ -330,6 +331,13 @@ function Versions({
       "Saving",
       async () => {
         try {
+          if(checkedOut){
+            const latest=await client.files({op:"approvals",id:item.id});
+            if(latest.version!==checkedOut.base||latest.lock?.token!==checkedOut.token||!latest.lock.mine||!latest.writable){
+              setConflict(source);
+              throw new Error("Check-out changed");
+            }
+          }
           await uploadFile(client, upload.file, upload.target, {
             onHandle: (h) => {
               handle = h;
@@ -356,9 +364,9 @@ function Versions({
           {conflict && (
             <>
               <span> The file changed or is locked. Your local file is still available.</span>{" "}
-              <Button size="sm" onClick={() => void save(conflict, false)}>
+              {canCopy&&<Button size="sm" onClick={() => void save(conflict, false)}>
                 Save a separate copy
-              </Button>
+              </Button>}
             </>
           )}
         </div>
@@ -464,6 +472,7 @@ function Versions({
                 version={file.versions.find((x) => x.current)?.version ?? 1}
                 personal={personal}
                 modified={file.item.updatedAt}
+                canDownload={canOpen}
                 refresh={onChange}
                 open={(id) => {
                   if (file.versions.some((one) => one.id === id)) setVersion(id);
@@ -489,7 +498,8 @@ function Versions({
                 onChange={(e) => {
                   const f = e.currentTarget.files?.[0];
                   e.currentTarget.value = "";
-                  if (f) void save(f, true);
+                  if (f && checkout && controls.lock && v) reviewLocal({local:f,token:controls.lock.token,base:v.id,number:v.version,at:v.at});
+                  else if (f) void save(f, true);
                 }}
               />
               <p className="files-version-note">
@@ -626,6 +636,21 @@ function Versions({
       </FileReview.Provider>
       {compare && v && file.versions.length > 1 && <CompareVersions file={file} active={v} close={() => showCompare(false)} />}
       {note && <ChangeNote file={file.item.id} version={note} close={() => annotate(undefined)} refresh={onChange} />}
+      {checkIn&&<Modal open title="Review check-in" onClose={()=>reviewLocal(undefined)} footer={<div className="files-approval-actions">
+        <Button onClick={()=>reviewLocal(undefined)}>Cancel</Button>
+        {canCopy&&<Button onClick={()=>{reviewLocal(undefined);void save(checkIn.local,false)}}>Save a separate copy</Button>}
+        <Button variant="primary" disabled={!checkout||controls.lock?.token!==checkIn.token||file.item.versionId!==checkIn.base||controls.stale||!editable} onClick={()=>{reviewLocal(undefined);void save(checkIn.local,true,checkIn)}}>Check in changes</Button>
+      </div>}>
+        <div className="files-intake">
+          <strong>{item.name} · v{checkIn.number}</strong>
+          <p>Version saved {new Date(checkIn.at).toLocaleString()}. A new version keeps the same audience and ends your check-out.</p>
+          <strong>{checkIn.local.name} · {displayBytes(checkIn.local.size)}</strong>
+          <p>Local file modified {new Date(checkIn.local.lastModified).toLocaleString()}.</p>
+          {checkIn.local.lastModified<Date.parse(checkIn.at)&&<p role="alert">The local file is older than your checked-out version. Check that it includes the latest changes.</p>}
+          {(!checkout||controls.lock?.token!==checkIn.token||file.item.versionId!==checkIn.base||controls.stale||!editable)&&<p role="alert">The check-out or file changed. Close and refresh before checking in.</p>}
+          {canCopy&&<p>Save a separate copy to {personal?"My files":"Only me"} to keep both files and leave check-out unchanged.</p>}
+        </div>
+      </Modal>}
       {usage && <StorageAndRetention id={file.item.id} version={usage} close={() => showUsage(undefined)} refresh={onChange} />}
       <Modal
         open={!!extract}

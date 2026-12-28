@@ -150,11 +150,12 @@ type Props = {
   version: number;
   personal: boolean;
   modified: string;
+  canDownload: boolean;
   controls: ReturnType<typeof useRevisionControls>;
   refresh: () => void;
   open: (id: string) => void;
 };
-export function RevisionPanel({ id, active, version, personal, modified, controls, refresh, open }: Props) {
+export function RevisionPanel({ id, active, version, personal, modified, controls, refresh, open, canDownload }: Props) {
   const client = useClient(),
     { viewer } = useShell();
   const { data, error, stale, lock, reload } = controls;
@@ -270,7 +271,7 @@ export function RevisionPanel({ id, active, version, personal, modified, control
             </strong>
             <p>{lock.reason}</p>
             {lock.expires && <small>Until {formatTime(lock.expires)}</small>}
-            {lock.mode === "checkout" && lock.mine && current && (
+            {lock.mode === "checkout" && lock.mine && current && canDownload && (
               <>
                 <p>
                   Download v{version}. Checking in a new version ends your check-out. Last modified {formatTime(modified)}.
@@ -307,7 +308,7 @@ export function RevisionPanel({ id, active, version, personal, modified, control
                 Request approval
               </Button>
             )}
-            {!lock && (
+            {!lock && canDownload && (
               <Button size="sm" onClick={() => begin("checkout")}>
                 Check out
               </Button>

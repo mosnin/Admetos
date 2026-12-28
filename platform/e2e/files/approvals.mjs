@@ -71,9 +71,22 @@ try {
   const download = reviewer.waitForEvent("download");
   await reviewer.getByRole("link", { name: "Download checked-out version" }).click();
   assert.equal((await download).suggestedFilename(), label);
+  await reviewer.getByLabel("Choose a new version").evaluate((input, name) => {
+    const data = new DataTransfer();
+    data.items.add(new File(["Older edit"], name, { type: "text/plain", lastModified: 1 }));
+    input.files = data.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }, label);
+  const check = reviewer.getByRole("dialog", { name: "Review check-in" });
+  await check.getByText(/local file is older/i).waitFor();
+  await check.getByRole("button", { name: "Save a separate copy" }).waitFor();
+  await snap(reviewer, "older-check-in");
+  await check.getByRole("button", { name: "Cancel" }).click();
+  assert.equal((await state()).version, pending.version);
   await reviewer
     .getByLabel("Choose a new version")
     .setInputFiles({ name: label, mimeType: "text/plain", buffer: Buffer.from("Project next term") });
+  await click(reviewer, "Check in changes");
   await reviewer.getByText(/Version 2 · Current/).waitFor();
   const after = await state();
   assert.equal(after.lock, undefined);
