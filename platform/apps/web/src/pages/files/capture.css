@@ -161,7 +161,7 @@
 @media (max-width: 540px) {
   .files-panel .t-modal:has(.files-camera) > div > .mt-6:last-child {
     position: sticky;
-    bottom: -24px;
+    bottom: 0;
     background: var(--file-paper);
     padding: 12px 0 14px;
     margin: 12px 0 -12px;
