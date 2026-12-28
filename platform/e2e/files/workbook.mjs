@@ -104,7 +104,20 @@ try {
   await click("Cancel");
   await click("Keep draft");
   await page.locator(".files-window[data-editor=true]").waitFor({ state: "hidden" });
-  await page.reload();
+  // Hold the account response long enough for a warm chunk to load.
+  // No provisional menu or modal should disappear when the viewer arrives.
+  const delayed = Promise.withResolvers(),
+    arrived = Promise.withResolvers();
+  await page.route("**/api/session", async (route) => {
+    arrived.resolve();
+    await delayed.promise;
+    await route.continue();
+  });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await arrived.promise;
+  await page.getByText("Checking your Admetos account…", { exact: true }).waitFor();
+  assert.equal(await btn("Files settings").count(), 0);
+  delayed.resolve();
   await click("Files settings");
   await page.getByRole("menuitem", { name: "Private drafts", exact: true }).click();
   await page.locator(".files-working-list section").filter({ hasText: name }).getByRole("button", { name: "Resume editing" }).click();

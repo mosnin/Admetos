@@ -103,7 +103,10 @@ export function DrivePage() {
   const { viewer } = useShell();
   const [query]=useSearchParams();
   const requested=query.get("workspace");
-  if(viewer&&requested&&requested!==viewer.workspace.id&&/^[a-zA-Z0-9_-]{1,128}$/.test(requested)){
+  // Keep the browser, menus and draft dialogs mounted for one identity.
+  // A click during session startup must never land in a temporary account.
+  if(!viewer)return <div className="panel-scroll files-panel"><PageHead title="Files" crumb="Files" sub="Opening your workspace…"/><div className="files-access-blocked" role="status"><div className="files-form-stack"><p>Checking your Admetos account…</p><a className="files-link" href={"/files?"+query.toString()}>Reload Files</a></div></div></div>;
+  if(requested&&requested!==viewer.workspace.id&&/^[a-zA-Z0-9_-]{1,128}$/.test(requested)){
     const target=viewer.workspaces.find(w=>w.id===requested);
     const resume="/files?"+query.toString();
     return <div className="panel-scroll files-panel">
