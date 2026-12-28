@@ -54,6 +54,8 @@ async def main():
         check(req.headers["accept-encoding"] == "identity" and "cookie" not in req.headers, "transport")
         body = (await req.aread()).decode()
         counts["request"] += 1
+        # Both key reads must finish for this credential before its POST.
+        check(counts["keys"] == 2 * counts["request"], "active signer")
         send({"body": body, "protocol": req.headers.get("mcp-protocol-version")})
         answer = await asyncio.to_thread(receive)
         if answer.get("drop"):
@@ -124,7 +126,7 @@ async def main():
                     and final.evidence.receipt.expected.version == 2,
                     "second receipt",
                 )
-    check(counts["keys"] == counts["token"] == counts["request"], "renewal")
+    check(counts["keys"] == 2 * counts["token"] and counts["token"] == counts["request"], "renewal")
     send({"done": mode, "posts": counts["request"]})
 
 
