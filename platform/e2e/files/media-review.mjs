@@ -123,9 +123,51 @@ try {
     await page.locator(".files-scenes canvas[data-ready=true]").first().waitFor();
   }
   await snap("video-transcript");
+  await click("Close transcript");
+  const plays = { op: "playInfo", id: video.id, version: video.versionId };
+  const viewer = as("member");
+  assert.equal(await viewer.post("/actions", plays), null);
+  await click("Play counts");
+  await page.getByText("Off for this version.").waitFor();
+  await page.getByLabel("Keep play counts").selectOption("7");
+  await click("Enable optional counts");
+  await page.getByText(/No days have reached/).waitFor();
+  await snap("play-settings");
+  const phone = await browser.newPage({
+    viewport: { width: 390, height: 840 },
+    extraHTTPHeaders: { "x-fixture-person": "member" },
+    reducedMotion: "reduce",
+  });
+  phone.on("pageerror", (e) => errors.push(e.message));
+  phone.setDefaultTimeout(15000);
+  const action = (name) => phone.getByRole("button", { name, exact: true });
+  await phone.goto(origin + "/files?item=" + encodeURIComponent(video.urn));
+  await action("Count my play?").click();
+  assert.ok(await action("Include my play today").isDisabled());
+  assert.equal(await phone.getByLabel("Keep play counts").count(), 0);
+  await action("Done").click();
+  await phone.locator(".files-stage video").evaluate(async (el) => {
+    el.muted = true;
+    await el.play();
+  });
+  await action("Count my play?").click();
+  assert.equal((await viewer.post("/actions", plays)).included, false);
+  await action("Include my play today").click();
+  await action("Withdraw today’s play").waitFor();
+  assert.equal((await viewer.post("/actions", plays)).included, true);
+  assert.deepEqual((await owner.post("/actions", plays)).report, []);
+  if (process.env.FILES_CAPTURE_DIR) await phone.screenshot({ path: process.env.FILES_CAPTURE_DIR + "/play-choice.png" });
+  await action("Withdraw today’s play").click();
+  await action("Include my play today").waitFor();
+  assert.equal((await viewer.post("/actions", plays)).included, false);
+  await phone.close();
+  await page.getByLabel("Keep play counts").selectOption("0");
+  await click("Turn off and clear");
+  await page.getByText("Off for this version.").waitFor();
+  assert.equal(await viewer.post("/actions", plays), null);
   assert.deepEqual(errors, []);
   console.log(
-    "Audio and video caption import, correction, VTT export, keyboard seek, private resume, linked comments, transcript search and deletion passed",
+    "Audio and video caption import, correction, VTT export, keyboard seek, private resume, linked comments, transcript search, deletion and opt-in play counts passed",
   );
 } catch (e) {
   console.error((await page.locator("body").innerText()).slice(-1100), errors);

@@ -11,6 +11,7 @@ import { useUnsupported } from "./guide";
 import { usePosition } from "./position";
 import { duration } from "./review";
 import "./player.css";
+import {PlayCounts} from "./play-counts";
 import { useRendition } from "./rendition";
 
 /** Sample at most eight frames on demand, through the regular checked range
@@ -136,6 +137,7 @@ export default function Player({
   const [el, bind] = useState<HTMLMediaElement | null>(null);
   const [total, length] = useState(0),
     [now, clock] = useState(0);
+  const [played,markPlayed]=useState(false);
   const [rate, speed] = useState(1);
   const [failed, fail] = useState(false),
     [scenes, sample] = useState(false);
@@ -274,6 +276,7 @@ export default function Player({
         if (last.playing) void current.play().catch(() => {});
       }
     },
+    onPlaying:()=>markPlayed(true),
     onPlay: () => {
       moved.current = true;
     },
@@ -312,7 +315,8 @@ export default function Player({
           e.ctrlKey ||
           e.shiftKey ||
           e.defaultPrevented ||
-          (e.target as Element).closest("input,textarea,select,.files-transcript")
+          !e.currentTarget.contains(e.target as Node) ||
+          (e.target as Element).closest("input,textarea,select,.files-transcript,.files-plays")
         )
           return;
         const key = e.key.toLowerCase();
@@ -372,6 +376,7 @@ export default function Player({
             Retry captions
           </Button>
         )}
+        {video&&personal&&version&&<PlayCounts key={version} id={id} version={version} played={played}/>}
         {personal && tracks && (editable || captioned) && (
           <Button size="sm" variant={show ? "primary" : "secondary"} aria-pressed={show} onClick={() => transcript(!show)}>
             {captioned ? "Transcript" : "Captions"}
