@@ -1,6 +1,6 @@
 {
   "profileVersion": 1,
-  "packageVersion": "0.9.0",
+  "packageVersion": "0.10.0rc1",
   "issuer": "https://accounts.admetos.org",
   "origin": "https://mcp.admetos.org",
   "authority": "govern",

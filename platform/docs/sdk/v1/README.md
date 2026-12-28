@@ -1,6 +1,6 @@
 # Admetos application SDK
 
-**Architecture v1.24 · SDK preview 0.9.0 · 27 December 2026**
+**Architecture v1.25 · SDK preview 0.10.0-rc.1 · 28 December 2026**
 
 **Live-v6 review.** This source line starts at `4f5607e`. It retains its Poggle scopes, workspace audit type and Accounts migration history. Build and review its own package set. The research and retained measurements describe the primary development line. In particular, [the product catalog comparison](verification.md) includes Candor on that line. The launch workspace has four of those products. Its local tests run against the products here.
 

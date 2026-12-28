@@ -1,6 +1,6 @@
 # @admetos/sdk
 
-**0.9.0 preview.** Build an installed product, serve typed tools and let people and authorized agents use them through the workspace gateway. The ESM package runs on Fetch and Web Crypto. Pair it with the same versions of `@admetos/contracts` and `@admetos/conformance`.
+**0.10.0-rc.1 preview.** Build an installed product, serve typed tools and let people and authorized agents use them through the workspace gateway. The ESM package runs on Fetch and Web Crypto. Pair it with the same versions of `@admetos/contracts` and `@admetos/conformance`.
 
 To add one tool to an existing product, start with [one read](../../docs/sdk/v1/first-read.md) in the repository or `architecture/first-read.md` in the kit. `admetos-create --template read` generates a status lookup, signed access updates, a typed caller and a test for a person and an admitted agent.
 

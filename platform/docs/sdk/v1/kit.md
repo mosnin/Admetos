@@ -1,6 +1,6 @@
 # Admetos application developer kit
 
-Preview 0.9.0 · Architecture v1.24 · 27 December 2026
+Preview 0.10.0-rc.1 · Architecture v1.25 · 28 December 2026
 
 Use Node 22.24 or Node 24 and npm. Follow the [security and migration guide](assurance.md) to authenticate the archive before extraction. In the fresh directory run `node verify.mjs --clean` before installing anything. Both projects work offline. After an install, `node verify.mjs` still checks the sources and excludes generated build and dependency directories.
 

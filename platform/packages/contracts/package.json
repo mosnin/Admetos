@@ -1,6 +1,6 @@
 {
   "name": "@admetos/contracts",
-  "version": "0.9.0",
+  "version": "0.10.0-rc.1",
   "description": "Contracts for Admetos: ids, scopes, tokens, events, manifests and the shared model, as zod schemas and types.",
   "license": "Apache-2.0",
   "repository": {

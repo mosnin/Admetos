@@ -20,7 +20,7 @@ To [create a portable app](../../docs/sdk/v1/project.md) without installing a sa
 
 To add just one status tool, use the kit's `job-desk/` project. After installation, `npx --no-install admetos-create ../reports --template read --packs ../packs` generates a sibling with one read, product permission checks and signed access updates. See [the first read](../../docs/sdk/v1/first-read.md) or `architecture/first-read.md` in the kit. The demo commands below belong to the default `notes` project.
 
-Preview 0.9.0 includes `admetos-create` alongside the existing `admetos-conformance` command. From an installed developer kit's `field-notes/` directory, generate a private sibling project. Use Node 22 or 24 and keep the matching local packages together.
+Preview 0.10.0-rc.1 includes `admetos-create` alongside the existing `admetos-conformance` command. From an installed developer kit's `field-notes/` directory, generate a private sibling project. Use Node 22 or 24 and keep the matching local packages together.
 
 ```sh
 npx --no-install admetos-create ../team-log --id team-log --origin https://log.example.org --packs ../packs
@@ -293,6 +293,10 @@ It needs no adapter and no network, so it runs offline in any product's tests. `
 
 
 ## Changes
+
+0.10.0-rc.1 preview
+
+- Use the new /assurance import for the stateful application profile and reviewCatalogViews from /review to compare role-specific listings. See the [security and migration guide](../../docs/sdk/v1/assurance.md) before rollout.
 
 0.9.0 preview
 
