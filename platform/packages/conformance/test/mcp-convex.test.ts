@@ -3,11 +3,32 @@ import { defineTestApp } from "convex-test";
 import { mcpDigest } from "@admetos/contracts";
 import * as mcpCommands from "../templates/convex/mcpCommands.js";
 import schema from "../templates/convex/schema.js";
-import { convexMcpCommands } from "../templates/convex/mcpAdapter.js";
+import { convexMcpCommands, convexMcpReadRedemptions } from "../templates/convex/mcpAdapter.js";
+import { verifyMcpReadRedemptions } from "../src/mcp-redemptions.js";
 import { verifyMcpCommandOrder } from "../src/mcp-command-order.js";
 import { verifyMcpCommands } from "../src/mcp-commands.js";
 
 const { internal, createTest } = defineTestApp({ schema }).defineModules({ mcpCommands });
+
+it("admits single-use reads through the internal Convex mutation and bounds cleanup by bucket", async () => {
+  const t = createTest({ transactionLimits: true });
+  const claims = await t.action(ctx => verifyMcpReadRedemptions({ open: () => convexMcpReadRedemptions(ctx, internal.mcpCommands) }));
+  expect(claims).toMatchObject({ ok: true, contenders: 32, unique: 34, repeats: 65 });
+  const now = Math.floor(Date.now() / 1000);
+  const key = (bucket: string, i: number) => "sha256:" + bucket + String(i).padStart(63, "0");
+  await t.run(async ctx => {
+    for (const bucket of ["a", "f"]) for (let i = 0; i <= 9; i++) {
+      await ctx.db.insert("mcpReadRedemptions", { ticket: key(bucket, i), expiresAt: i === 0 ? now - 500 : 1, bucket });
+    }
+  });
+  const redeem = (ticket: string) => t.mutation(internal.mcpCommands.redeem, { ticket, expiresAt: now + 30 });
+  expect(await redeem(key("a", 10))).toBe(true);
+  expect(await redeem(key("a", 10))).toBe(false);
+  const old = (await t.run(ctx => ctx.db.query("mcpReadRedemptions").collect())).filter(row => row.expiresAt < now);
+  expect(old.filter(row => row.bucket === "a")).toHaveLength(2);
+  expect(old.filter(row => row.bucket === "f")).toHaveLength(10);
+  expect(old.map(row => row.ticket)).toContain(key("a", 0));
+});
 
 it("runs the actual internal Convex template and preserves unresolved operations through cleanup", async () => {
   const t = createTest({ transactionLimits: true });

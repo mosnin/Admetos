@@ -347,7 +347,8 @@ export const McpPermit = z.discriminatedUnion("purpose", [
   ListPermit,
   z.object({ ...audience, purpose: z.literal("status"), tool: ToolName, effect: PolicyEffect.exclude(["read"]), request: Hash }).strict(),
   z.object({ ...audience, purpose: z.literal("call"), tool: ToolName, effect: PolicyEffect, request: Hash,
-    fixedInput: McpFixedReadProof.optional() }).strict().refine(p => !p.fixedInput || p.effect === "read"),
+    fixedInput: McpFixedReadProof.optional(), singleUse: z.literal(true).optional() }).strict()
+    .refine(p => !(p.fixedInput || p.singleUse) || p.effect === "read"),
 ]);
 export type McpPermit = z.infer<typeof McpPermit>;
 
@@ -362,7 +363,9 @@ export const MCP_DISCOVERY_TYPE = "urn:admetos:params:oauth:token-type:mcp-disco
 const orderedReads = z.array(ToolName).min(1).max(MCP_DISCOVERY_WIDTH)
   .refine(names => names.every((s, i) => i === 0 || names[i - 1]! < s));
 const NarrowList = ListPermit.extend({ onlyReads: orderedReads });
-export const McpExchangePermit = z.union([McpPermit, NarrowList]);
+// A product redemption is attached by the issuer only after a committed
+// debit. The private gateway cannot supply this marker in a request.
+export const McpExchangePermit = z.union([McpPermit, NarrowList]).refine(p => !("singleUse" in p));
 export type McpExchangePermit = z.infer<typeof McpExchangePermit>;
 export const McpDiscoveryRequest = z.array(z.strictObject({ app: Slug, permit: z.union([ListPermit, NarrowList]) }))
   .min(2).max(MCP_DISCOVERY_WIDTH).refine(items => distinct(items.map(i => i.app)))
@@ -421,7 +424,12 @@ export async function mcpListRequest(app: McpDestinationGrant, reads?: readonly 
   return onlyReads ? { ...base, onlyReads } : base;
 }
 
-export function mcpIssuedPermit(request: McpExchangePermit): McpPermit {
+export function mcpIssuedPermit(request: McpExchangePermit, metered = false): McpPermit {
+  if ("singleUse" in request) throw Error("Expected an exchange request");
+  if (metered && request.purpose !== "list") {
+    if (request.purpose !== "call" || request.effect !== "read") throw Error("Expected a metered read");
+    return { ...request, singleUse: true };
+  }
   if (!("onlyReads" in request)) return request;
   const { onlyReads: _, ...permit } = request;
   return permit;

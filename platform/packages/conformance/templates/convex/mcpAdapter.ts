@@ -1,11 +1,19 @@
 import type { DataModelFromSchemaDefinition, FunctionReference, GenericActionCtx } from "convex/server";
 import type { Admission, McpCommands } from "@admetos/sdk/mcp-commands";
+import type { McpReadRedemptions } from "@admetos/sdk/mcp";
 import type { McpCommandEvidence } from "@admetos/contracts";
 import type schema from "./schema.js";
 
 type Read = { orgId: string; operation: string };
 type Write = Read & { digest: string };
 type Action = Pick<GenericActionCtx<DataModelFromSchemaDefinition<typeof schema>>, "runMutation" | "runQuery">;
+type Ticket = { ticket: string; expiresAt: number };
+
+export function convexMcpReadRedemptions(ctx: Pick<Action, "runMutation">, refs: {
+  redeem: FunctionReference<"mutation", "internal", Ticket, boolean>;
+}): McpReadRedemptions {
+  return { redeem: (ticket, expiresAt) => ctx.runMutation(refs.redeem, { ticket, expiresAt }) };
+}
 type Internal = {
   reserve: FunctionReference<"mutation", "internal", Write, Admission>;
   complete: FunctionReference<"mutation", "internal", Write, null>;

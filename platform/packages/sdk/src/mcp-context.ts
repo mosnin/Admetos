@@ -5,6 +5,7 @@ import {
   mcpListCatalog, type McpListSelection, type McpPermit, type ToolPolicyDeclaration,
 } from "@admetos/contracts";
 import { d1McpCommands, type McpCommands } from "./mcp-commands.js";
+import { d1McpReadRedemptions, type McpReadRedemptions } from "./mcp-redemptions.js";
 
 interface Authority {
   app: string;
@@ -13,6 +14,7 @@ interface Authority {
   role: string;
   scopes: string[];
   expires: number;
+  ticket?: string;
   permit: McpPermit;
   selection?: McpListSelection;
 }
@@ -23,6 +25,18 @@ interface Authority {
 const verified = new WeakMap<Request, Authority>();
 export function rememberPermit(request: Request, authority: Authority) {
   verified.set(request, authority);
+}
+
+/** Only the product verifier can derive a ticket. A lost acknowledgment
+ * consumes the opportunity to dispatch. Never release or repeat it. */
+export async function redeemRead(request: Request, store: McpReadRedemptions | undefined) {
+  const authority = verified.get(request);
+  if (!authority || !authority.ticket || authority.permit.purpose !== "call" ||
+      !authority.permit.singleUse || authority.permit.effect !== "read" || !store) return false;
+  const active = () => !request.signal.aborted && Date.now() < authority.expires * 1000;
+  try {
+    return active() && await store.redeem(authority.ticket, authority.expires) === true && active();
+  } catch { return false; }
 }
 
 /** The signed list extension is authoritative only in the context of
@@ -119,7 +133,12 @@ export function productAdapter(app: string, tools: readonly ToolPolicyDeclaratio
           !admitsTool(tool, scopes, actor.kind, authority.role) || permit.effect !== tool.effect || expires * 1000 <= Date.now()) {
         return refuse("The product does not accept this delegation. Nothing ran.");
       }
-      if (tool.effect === "read") return handle();
+      if (tool.effect === "read") {
+        if (permit.singleUse && !await redeemRead(request, d1McpReadRedemptions(database))) {
+          return refuse("Read grant unavailable. Do not repeat this request.");
+        }
+        return handle();
+      }
       const args = object(params.arguments) ? params.arguments : {};
       const meta = object(params._meta) ? params._meta : {};
       const key = meta[IDEMPOTENCY_META];

@@ -28,6 +28,12 @@ export async function checkMcpPermit(claim: unknown, request?: Request): Promise
   const body = cap.purpose === "call" && cap.fixedInput
     ? await fixedCall(request.clone()) : await readJson(request.clone(), MAX_REQUEST_BYTES, request.signal);
   if (!record(body) || body.jsonrpc !== "2.0") throw denied();
+  if (cap.purpose === "call" && cap.singleUse &&
+      (body.method !== "tools/call" || request.headers.get("mcp-protocol-version") !== MCP_STATELESS_VERSION ||
+        request.headers.get("mcp-method") !== body.method || request.headers.get("mcp-name") !== cap.tool ||
+        !Number.isSafeInteger(body.id) || (body.id as number) < 1 ||
+        !ReceiptId.safeParse(request.headers.get(RECEIPT_ID_HEADER)).success ||
+        !record(body.params) || !record(body.params.arguments))) throw denied();
   if (cap.purpose === "call" && cap.fixedInput) {
     const params = body.params;
     const receipt = request.headers.get(RECEIPT_ID_HEADER);
@@ -76,10 +82,10 @@ export async function authorizeMcpRequest(
   const now = Math.floor(Date.now() / 1000);
   const prefix = "urn:admetos:app:";
   const app = typeof claims.aud === "string" && claims.aud.startsWith(prefix) ? claims.aud.slice(prefix.length) : "";
-  if (permit?.purpose === "call" && permit.fixedInput &&
-      (permit.fixedInput.app !== app || claims.client_id !== MCP_ACCESS_KEY_CLIENT || "agent" in claims ||
+  if (permit?.purpose === "call" && (permit.fixedInput || permit.singleUse) &&
+      ((permit.fixedInput && permit.fixedInput.app !== app) || claims.client_id !== MCP_ACCESS_KEY_CLIENT || "agent" in claims ||
         claims.org.role === "agent" || claims.sub.startsWith("agent:"))) {
-    throw new Error("Invalid MCP input approval");
+    throw new Error("Invalid MCP read approval");
   }
   if (!request || !permit || !Slug.safeParse(app).success || claims.act || claims.org.role === APP_ROLE ||
       claims.exp <= now || claims.iat > now + 5 || claims.exp <= claims.iat ||
@@ -88,8 +94,13 @@ export async function authorizeMcpRequest(
   }
   const selection = list === undefined ? undefined : McpListSelection.parse(list);
   if (selection && permit.purpose !== "list") throw Error("Unexpected product list selection");
+  let ticket: string | undefined;
+  if (permit.purpose === "call" && permit.singleUse) {
+    if (!/^[A-Za-z0-9]{32}$/.test(claims.jti) || !claims.iss) throw Error("Invalid MCP ticket identity");
+    ticket = await mcpDigest(["admetos.mcp-read-ticket/v1", claims.iss, app, claims.jti]);
+  }
   rememberPermit(request, {
-    permit, selection, app, org: claims.org.id, role: claims.org.role, expires: claims.exp,
+    permit, selection, app, org: claims.org.id, role: claims.org.role, expires: claims.exp, ticket,
     actor: "agent" in claims ? { kind: "agent", id: claims.agent.id } : { kind: "person", id: claims.sub },
     scopes: claims.scope.split(/\s+/).filter(Boolean),
   });

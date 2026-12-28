@@ -525,3 +525,11 @@ import { installLogSink, memorySink } from "@admetos/sdk/logs";
 const sink = memorySink();
 installLogSink(sink); // tests read sink.records
 ```
+
+### Single-use product reads
+
+A key with a lifetime grant limit produces signed read credentials with `singleUse: true`. Set `redemptions` on `createMcpProduct` or `createMcpReadAdapter(...).open` before accepting these credentials. The six platform adapters using `productAdapter` use their private D1 database automatically after migration. No store is touched on ordinary reads or listings.
+
+Import `d1McpReadRedemptions`, `sqliteMcpReadRedemptions` or `postgresMcpReadRedemptions` from `@admetos/sdk/mcp`. Use `MCP_READ_REDEMPTIONS_SQL` for SQLite or D1 and `MCP_POSTGRES_READ_REDEMPTIONS_SQL` for PostgreSQL. Apply the latter after any command migration. The CLI store starter also includes an internal Convex mutation. Node SQLite needs transaction state on a dedicated writable connection. Keep all business queries and ACLs independent.
+
+A custom `McpReadRedemptions.redeem(ticket, expiresAt)` must return exactly `true` only after one unique insert commits to a shared primary, using its own clock to reject expired credentials and lifetimes over 65 seconds including clock skew. Expiry uses Unix seconds. Keep successful tickets until at least ten minutes after expiry. An interrupted claim remains consumed. Run `verifyMcpReadRedemptions` from `@admetos/conformance` in a disposable environment. See the [product contract](../../docs/specs/mcp-product-guide.md#single-use-reads).

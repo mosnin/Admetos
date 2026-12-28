@@ -74,3 +74,24 @@ export const prune = internalMutation({
     return rows.length;
   },
 });
+
+// Only authenticated product actions call this internal mutation. Each
+// mutation observes the whole ticket index range before insert. Never run
+// the product read inside the retriable mutation. Spread cleanup over
+// sixteen disjoint ranges selected by the first fingerprint digit.
+export const redeem = internalMutation({
+  args: { ticket: v.string(), expiresAt: v.number() },
+  handler: async ({ db }, { ticket, expiresAt }): Promise<boolean> => {
+    const now = Math.floor(Date.now() / 1000);
+    if (!/^sha256:[a-f0-9]{64}$/.test(ticket) || !Number.isSafeInteger(expiresAt) ||
+        expiresAt <= now || expiresAt > now + 65) return false;
+    const known = await db.query("mcpReadRedemptions").withIndex("by_ticket", q => q.eq("ticket", ticket)).unique();
+    if (known) return false;
+    const bucket = ticket.charAt(7);
+    const old = await db.query("mcpReadRedemptions")
+      .withIndex("by_expiry", q => q.eq("bucket", bucket).lte("expiresAt", now - 600)).take(8);
+    for (const row of old) await db.delete("mcpReadRedemptions", row._id);
+    await db.insert("mcpReadRedemptions", { ticket, expiresAt, bucket });
+    return true;
+  },
+});

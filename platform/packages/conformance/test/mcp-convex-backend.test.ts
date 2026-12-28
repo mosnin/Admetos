@@ -15,6 +15,7 @@ import type { McpCommandEvidence } from "@admetos/contracts";
 import { scaffoldMcpStore } from "../src/mcp-store.js";
 import { verifyMcpCommandOrder } from "../src/mcp-command-order.js";
 import { verifyMcpCommands } from "../src/mcp-commands.js";
+import { verifyMcpReadRedemptions } from "../src/mcp-redemptions.js";
 
 // Opt-in, on a dedicated test host. No cloud project, ambient credentials,
 // downloaded executable or existing Convex data. A new local CLI identity
@@ -88,11 +89,21 @@ it.skipIf(!engine)("runs the generated Convex adapter in a disposable interactiv
         "--target", "ES2022", "--lib", "ES2022,DOM", "--module", "ESNext", "--moduleResolution", "bundler",
         "convex/commandFixture.ts", "convex/mcpCommands.ts"], "generated type check");
       const ref = makeFunctionReference<"action">("commandFixture:exercise");
-      const open = (): Required<McpCommands> => {
+      const client = () => {
         const c = new ConvexHttpClient(url, { logger: false });
         // The SDK deliberately omits this administrative test method
         // from application types. Never pass it to the product bundle.
         (c as ConvexHttpClient & { setAdminAuth(key: string): void }).setAdminAuth(admin);
+        return c;
+      };
+      const redeem = makeFunctionReference<"action">("commandFixture:ticket");
+      const tickets = await verifyMcpReadRedemptions({ open: () => {
+        const c = client();
+        return { redeem: (ticket, expiresAt) => c.action(redeem, { ticket, expiresAt }) as Promise<boolean> };
+      } });
+      expect(tickets).toMatchObject({ ok: true, contenders: 32, unique: 34, repeats: 65 });
+      const open = (): Required<McpCommands> => {
+        const c = client();
         return {
           reserve: (operation, digest, orgId) =>
             c.action(ref, { step: "reserve", operation, digest, orgId }) as Promise<Admission>,

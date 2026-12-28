@@ -2,8 +2,12 @@
 
 import asyncio
 import json
+import sqlite3
 import time
 import unittest
+from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -13,6 +17,7 @@ from pydantic import Field
 
 from admetos_mcp import (
     PROTOCOL,
+    READ_REDEMPTIONS_SQL,
     Access,
     Catalog,
     IssuerKeys,
@@ -21,6 +26,7 @@ from admetos_mcp import (
     PublicKeys,
     Read,
     Record,
+    sqlite_read_redemptions,
 )
 from admetos_mcp._codec import PREFIX, REQUEST, digest, dumps, loads, safe_output
 
@@ -206,6 +212,84 @@ class ProductTest(unittest.IsolatedAsyncioTestCase):
         _, data = await request(self.app, msg, **opts)
         self.assertTrue(data["result"]["isError"])
         self.assertEqual((len(self.lookups), len(self.calls), self.key_reads), (2, 1, 1))
+
+    async def test_single_use_only_for_the_signed_person_and_exact_call(self):
+        msg = message()
+        receipt = "review-1"
+        delivery = {"admetos-receipt-id": receipt}
+        claims = {"client_id": "admetos-access-key", "jti": "fixture".ljust(32, "0")}
+        token = sign(msg, receipt=receipt, claims=claims, permit={"singleUse": True})
+        _, data = await request(self.app, msg, signed=token, extra=delivery)
+        self.assertTrue(data["result"]["isError"])
+        visits = []
+
+        async def claim(ticket, expires):
+            visits.append(ticket)
+            raise OSError("Unknown commit")
+
+        app = self.serve(self.catalog, redeem=claim)
+        for marker, changed in [
+            (False, {}),
+            (1, {}),
+            (True, {"client_id": "oauth"}),
+            (True, {"jti": "bad"}),
+        ]:
+            bad = sign(
+                msg,
+                receipt=receipt,
+                claims={**claims, **changed},
+                permit={"singleUse": marker},
+            )
+            self.assertEqual((await request(app, msg, signed=bad, extra=delivery))[0], 401)
+        for payload in [
+            message(seq="1"),
+            message(args={"record": "other"}),
+            message("server/discover"),
+        ]:
+            self.assertEqual((await request(app, payload, signed=token, extra=delivery))[0], 401)
+        self.acl = False
+        await request(app, msg, signed=token, extra=delivery)
+        self.assertEqual(visits, [])
+        self.acl = True
+        _, data = await request(app, msg, signed=token, extra=delivery)
+        self.assertTrue(data["result"]["isError"])
+        self.assertEqual(
+            visits,
+            ["sha256:1d8b0f840fb654c5089cc6efa1e7f026cf31cd79dcd03a7caa839d8e3c6452ef"],
+        )
+        self.assertEqual(self.calls, [])
+        await request(app, msg)
+        self.assertEqual((len(self.calls), len(visits)), (1, 1))
+
+    async def test_concurrent_single_use_primary_and_restart(self):
+        msg = message()
+        claims = {"client_id": "admetos-access-key", "jti": "fixture".ljust(32, "0")}
+        token = sign(msg, receipt="review-2", claims=claims, permit={"singleUse": True})
+        delivery = {"admetos-receipt-id": "review-2"}
+        with TemporaryDirectory() as root:
+            path = Path(root) / "redemption #1.sqlite"
+            with closing(sqlite3.connect(path)) as primary:
+                primary.executescript(READ_REDEMPTIONS_SQL)
+
+            async def attempt():
+                app = self.serve(self.catalog, redeem=sqlite_read_redemptions(path))
+                _, response = await request(app, msg, signed=token, extra=delivery)
+                return response["result"]
+
+            results = await asyncio.gather(*(attempt() for _ in range(32)))
+            self.assertEqual(sum("structuredContent" in r for r in results), 1)
+            self.assertTrue((await attempt())["isError"])
+            self.assertEqual(len(self.calls), 1)
+            with closing(sqlite3.connect(path)) as primary:
+                tickets = primary.execute("select ticket from admetos_mcp_read_redemptions").fetchall()
+                self.assertEqual(
+                    tickets,
+                    [("sha256:1d8b0f840fb654c5089cc6efa1e7f026cf31cd79dcd03a7caa839d8e3c6452ef",)],
+                )
+            path.unlink()
+            self.assertFalse(path.exists())
+            with self.assertRaises(FileNotFoundError):
+                sqlite_read_redemptions(path)
 
     async def test_fixed_input_and_current_call_are_both_required(self):
         meta = {

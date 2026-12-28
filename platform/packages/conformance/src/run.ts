@@ -56,7 +56,7 @@ Replace --out <new-file> with --check <file> --expect <review-id> to
 reproduce the exact bytes and compare an independent review id.
 
 --init-mcp-local writes a read-only adapter with disposable SQLite tests.
---init-mcp-store writes a command store starter for an existing product.
+--init-mcp-store writes command and single-use read stores for an existing product.
 Review the schema and permissions. No deployment or connection is made.
 
 --plan-mcp prints a source-bound JSON worksheet. Review each null access

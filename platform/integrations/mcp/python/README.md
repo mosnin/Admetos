@@ -7,7 +7,7 @@ Expose a reviewed set of reads on a product's HTTPS route. The global gateway au
 Use Python 3.11 or newer. Install the wheel from a controlled release together with your application's reviewed dependency lock. This source tree does not imply publication to a package index.
 
 ```sh
-python -m pip install --no-index --find-links ./approved-wheels ./admetos_mcp-0.9.0rc2-py3-none-any.whl
+python -m pip install --no-index --find-links ./approved-wheels ./admetos_mcp-0.9.0rc3-py3-none-any.whl
 ```
 
 For development, start from the platform checkout with the frozen Node workspace installed. This builds the wheel in a temporary environment and runs both Python and actual Accounts-to-gateway integration tests before copying the artifact to a **new** directory.
@@ -36,6 +36,27 @@ Start from `examples/notes.py` in the source kit. It exports `build(notes, load_
 5. Export `product.catalog.mcp` as the manifest MCP section, merge `product.catalog.auth` with your application's actual OAuth settings, and use `product.catalog.listing` as the deduplicated tools listing. Review the three artifacts together with the matching `admetos-conformance --mcp` and `--stage-mcp` commands. A product cannot approve its own installation.
 
 An existing FastMCP deployment can share its internal read functions with this route. Refactor functions to take the verified principal explicitly. Never relay requests to an existing desktop stdio server under a common API key. Never infer read safety from the function name or a description. A handler that consumes messages, calls a paid provider or changes records needs a different reviewed implementation.
+
+## Budgeted fixed keys
+
+If a key owner limits the lifetime number of reads, the signed product credential requires one durable redemption before the read handler can run. Without a store, that read is refused. The issuer has already used one grant. Avoid retries on a refusal or lost reply. Other credential classes and listings do not touch this store.
+
+For processes sharing one trusted local SQLite primary (3.38 or newer), run the migration once under the database owner. Then configure the adapter with the same primary. All replicas must share the same committed state.
+
+```python
+from contextlib import closing
+from pathlib import Path
+import sqlite3
+from admetos_mcp import READ_REDEMPTIONS_SQL, sqlite_read_redemptions
+from notes import build
+
+path = Path("/var/lib/notes/tickets.sqlite")
+with closing(sqlite3.connect(path)) as db:
+    db.executescript(READ_REDEMPTIONS_SQL)
+app = build(notes, load_public_keys, redeem=sqlite_read_redemptions(path))
+```
+
+An application using a different primary supplies an async `redeem(ticket, expires)` callback. Return exactly `True` only after one atomic, durable insert of a previously absent ticket. The arguments are a fingerprint and an expiry in Unix seconds. Check expiry at the primary and retain rows for at least ten minutes past expiry. The SQLite adapter reclaims up to eight expired rows on each insertion. Use synchronized clocks, durable commits and a primary that cannot lose acknowledged writes during failover. An independent database per process would allow multiple admissions. A crash can consume the grant without producing any data.
 
 ## Issuer configuration
 

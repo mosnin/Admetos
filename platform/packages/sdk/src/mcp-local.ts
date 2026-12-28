@@ -188,10 +188,10 @@ export function createMcpReadAdapter(options: { appId: string; url: string; read
     return Object.freeze({ catalog, loadAuthorization, includeReadContext: true });
   }
 
-  function open(options: McpReadAdapterOptions & Pick<McpRequestOptions, "issuer" | "version" | "jwks">) {
-    const { issuer, version, jwks } = options;
+  function open(options: McpReadAdapterOptions & Pick<McpRequestOptions, "issuer" | "version" | "jwks" | "redemptions">) {
+    const { issuer, version, jwks, redemptions } = options;
     const connected = connect(options);
-    const product = createMcpProduct({ ...connected, issuer, version, jwks });
+    const product = createMcpProduct({ ...connected, issuer, version, jwks, redemptions });
     return Object.freeze({ catalog: connected.catalog, ...product });
   }
   return Object.freeze({ bindings: bind(), connect, open });

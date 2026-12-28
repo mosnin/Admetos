@@ -3,13 +3,27 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  TEST_AGENT, TEST_MCP_OTHER_ORG_ID, TEST_ORG, verifyMcpDiscovery, verifyMcpPilotIsolation,
+  TEST_AGENT, TEST_MCP_OTHER_ORG_ID, TEST_ORG, verifyMcpDiscovery, verifyMcpPilotIsolation, verifyMcpReadRedemptions,
 } from "@admetos/conformance";
+import { MCP_READ_REDEMPTIONS_SQL, sqliteMcpReadRedemptions } from "@admetos/sdk/mcp";
 import { definitions, localStore, service, subject } from "./product.mjs";
 
 const { manifest, listing } = definitions();
 const issuer = "https://accounts.example.invalid";
 const orgs = [TEST_ORG.id, TEST_MCP_OTHER_ORG_ID];
+test("an independent ticket primary permits one metered read per credential", async t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  if (typeof db.isTransaction !== "boolean") return t.skip("Metered reads require node:sqlite transaction state");
+  db.exec(MCP_READ_REDEMPTIONS_SQL);
+  const port = sqliteMcpReadRedemptions(db);
+  db.exec("begin");
+  assert.equal(await port.redeem("sha256:" + "f".repeat(64), Math.floor(Date.now() / 1000) + 30), false);
+  db.exec("rollback");
+  const report = await verifyMcpReadRedemptions({ open: () => sqliteMcpReadRedemptions(db) });
+  assert.equal(report.ok, true, JSON.stringify(report));
+  assert.equal(report.unique, 34);
+});
 const callers = [
   { kind: "person", subject: "usr_test0001", clientId: "local-conformance", role: "owner" },
   { kind: "agent", subject: TEST_AGENT.id, clientId: "govern", role: "agent" },

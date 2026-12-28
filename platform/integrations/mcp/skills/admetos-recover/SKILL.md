@@ -32,6 +32,8 @@ For a mutation, call `admetos_describe` with `{"name":"<app>_<tool>","idempotenc
 
 If the comparison returns `operation.assessment`, inspect it before relying on the gateway state. `product_acknowledged` or `acknowledged` means the product has a completion for matching input. Verify the business outcome separately. `gateway_acknowledged` means product completion is still unresolved. Stop and escalate a `conflict`. Treat `one_record`, `no_record`, `unresolved` or `unavailable` as insufficient evidence. No combination permits automatic resubmission.
 
+If a budgeted read returns “Read grant unavailable” or a reply is missing, stop. Have the owner check **Access keys**. An admission can consume a grant without returning data. Do not resend the ticket or split a failed group into retries. Never ask for the key.
+
 If a key requires reviewed arguments, stop on a mismatch. Do not guess values, try alternate file IDs, split a refused group or switch credentials. Ask the user to compare the private receipt and original inputs in the offline toolkit. A new approval requires a new key. Check the remaining grant count before any permitted retry.
 
 Find the operation by its product receipt, idempotency key or record identity. Check target state, time and actor. Preserve `traceId` and `argumentsHash` for support. If ambiguity remains, surface it and stop. A missing graph update is insufficient evidence of failure.

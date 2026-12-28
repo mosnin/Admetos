@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { createMcpReadAdapter, defineMcpLocalRead } from "@admetos/sdk/mcp-local";
-import { bindMcpReadCatalog } from "@admetos/sdk/mcp";
+import { bindMcpReadCatalog, sqliteMcpReadRedemptions } from "@admetos/sdk/mcp";
 import manifest from "./admetos.app.json" with { type: "json" };
 
 // No dynamic SQL identifiers. These queries take the same immutable
@@ -92,7 +92,8 @@ export function subject(store) {
 
 // Pin the issuer in product configuration. Only the local test passes
 // synthetic verification keys. Never accept keys or issuer from a caller.
-export function service({ db, issuer, jwks }) {
+export function service({ db, issuer, jwks, ticketDb }) {
   const store = localStore(db);
-  return adapterFor(store).open({ manifest, lookup: store.lookup, issuer, jwks, version: "1.0.0" });
+  const redemptions = ticketDb ? sqliteMcpReadRedemptions(ticketDb) : undefined;
+  return adapterFor(store).open({ manifest, lookup: store.lookup, issuer, jwks, version: "1.0.0", redemptions });
 }

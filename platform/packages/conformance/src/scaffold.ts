@@ -86,9 +86,9 @@ export function definitions(read) {
 
 // Supply your own identity and tenant-scoped database ports. Perform the
 // object ACL check in read() using principal.org.id and principal.id.
-export function service({ issuer, jwks, authorize, read }) {
+export function service({ issuer, jwks, authorize, read, redemptions }) {
   if (!issuer || typeof read !== "function" || typeof authorize !== "function") throw Error("Supply issuer, authorize and read");
-  return createMcpProduct({ catalog: definitions(read).catalog, issuer, jwks, version: "1", authorize });
+  return createMcpProduct({ catalog: definitions(read).catalog, issuer, jwks, version: "1", authorize, redemptions });
 }`,
     "export.mjs": `import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -203,6 +203,8 @@ This private module supplies a read-only declaration and a fetch handler. It has
 2. Replace the example domain and publisher details, scopes and OAuth routes. Implement service({ issuer, authorize, read }) using the current workspace, actor and record ACL. Mount the returned fetch on ${origin}/mcp with request limits. A read must perform no writes, implicit marking, spend or external side effects.
 3. Run npm run mcp:export -- review-1. Compare the exported manifest and combined listing with the live fixture under test identities. Run admetos-conformance --mcp review-1/admetos.app.json --listing review-1/tools-list.json.
 4. Pass the tenant, revocation, product ACL and transport tests. Review the Worker route and register the reviewed manifest through Accounts. Test an installation with a restricted connection.
+
+Before allowing lifetime-limited read keys, supply redemptions to service. Generate a store with admetos-conformance --init-mcp-store d1 --out ./store-review (or postgres or convex) and run verifyMcpReadRedemptions with independent clients on one isolated primary.
 
 For a write, add durable command storage, the product transaction or provider outbox, an explicit policy and reconciliation tests. Consult platform/docs/specs/mcp-product-guide.md in the Admetos repository before enabling writes or agents.`,
   };

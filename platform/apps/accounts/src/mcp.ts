@@ -171,7 +171,9 @@ export async function resolveAuthority(
     const { subject, access } = client
       ? await resolveOAuthLimits(actor, limits, client)
       : { subject: actor, access: resolveLimits(actor, limits) };
-    if (access.readGrantLimit !== limit) throw new Refused("invalid_grant", "the key and its read limit differ");
+    if (access.readGrantLimit !== limit || payload.admetos_metered_read !== (limit === undefined ? undefined : true)) {
+      throw new Refused("invalid_grant", "the key and its read limit differ");
+    }
     if ((access.fixedInputs !== undefined || payload.admetos_read_inputs !== undefined) &&
         (!access.fixedInputs || !payload.admetos_read_inputs || subject.kind !== "person" || !subject.keyId ||
          canonicalJson(access.fixedInputs) !== canonicalJson(payload.admetos_read_inputs))) {
@@ -509,6 +511,7 @@ export function tokenExchangeGrant(
         await auditExchange(audit, claims, appId, "failure", { reason: "read_grant_unavailable" });
         throw grantError("invalid_grant", "the fixed key cannot grant another read");
       }
+      reach.permit = mcpIssuedPermit(permit, true);
     } else {
       await auditExchange(audit, claims, appId, "success", {
         scopes: scopes.join(" "), ...(permit ? { purpose: permit.purpose } : {}),

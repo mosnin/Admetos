@@ -117,6 +117,7 @@ class Product:
         issuer: str,
         keys: Callable[[], Awaitable[PublicKeys]],
         authorize: Callable[[Principal, Access], Awaitable[frozenset[str]]],
+        redeem: Callable[[str, int], Awaitable[bool]] | None = None,
         timeout: float = 5,
     ):
         endpoint(issuer)
@@ -128,6 +129,7 @@ class Product:
         self._issuer = issuer
         self._keys = keys
         self._authorize = authorize
+        self._redeem = redeem
         self._info = {"name": catalog.app, "version": version}
         self._timeout = timeout
 
@@ -161,7 +163,7 @@ class Product:
         if not isinstance(raw, dict) or raw.get("jsonrpc") != "2.0":
             return _rpc_error(-32600, "Invalid request")
         params, method, seq = raw.get("params"), raw.get("method"), raw.get("id")
-        if "fixedInput" in auth.permit and (
+        if (auth.ticket is not None or "fixedInput" in auth.permit) and (
             set(raw) != {"jsonrpc", "params", "method", "id"} or type(seq) is not int or seq < 1
         ):
             return 401, b""
@@ -226,7 +228,11 @@ class Product:
 
         def refuse() -> Reply:
             return self._reply(
-                seq, {"isError": True, "content": [{"type": "text", "text": "Read unavailable."}]}
+                seq,
+                {
+                    "isError": True,
+                    "content": [{"type": "text", "text": "Read unavailable."}],
+                },
             )
 
         data = params.get("arguments", {})
@@ -240,6 +246,12 @@ class Product:
         if read.name not in await self._allowed(auth, access) or not auth.live():
             return refuse()
         try:
+            if auth.ticket is not None and (
+                self._redeem is None
+                or await self._redeem(auth.ticket, auth.expires) is not True
+                or not auth.live()
+            ):
+                return refuse()
             value = await read.execute(auth.principal, arguments)
             if isinstance(value, Record):
                 value = value.model_dump(mode="python", by_alias=True)
@@ -254,7 +266,11 @@ class Product:
             ):
                 return refuse()
             return self._reply(
-                seq, {"content": [{"type": "text", "text": encoded.decode()}], "structuredContent": output}
+                seq,
+                {
+                    "content": [{"type": "text", "text": encoded.decode()}],
+                    "structuredContent": output,
+                },
             )
         except Exception:  # noqa: BLE001 - product exceptions must never cross the wire
             return refuse()

@@ -3,6 +3,7 @@
 import asyncio
 import json
 import sys
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from pydantic import Field
@@ -17,6 +18,7 @@ from admetos_mcp import (
     PublicKeys,
     Read,
     Record,
+    sqlite_read_redemptions,
 )
 from admetos_mcp._codec import CREDENTIAL_PREFIXES, digest
 
@@ -90,7 +92,10 @@ async def run(data):
     async def keys():
         return snapshot
 
-    app = Product(catalog, version="1.0.0", issuer=data["issuer"], keys=keys, authorize=authorize)
+    app = Product(
+        catalog, version="1.0.0", issuer=data["issuer"], keys=keys, authorize=authorize,
+        redeem=sqlite_read_redemptions(Path(data["primary"])) if data.get("primary") else None,
+    )
     request = data["request"]
     url = urlsplit(request["url"])
     scope = {

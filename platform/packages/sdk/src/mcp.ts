@@ -18,10 +18,12 @@ import {
   MAX_PRODUCT_LIST_BYTES, MAX_PRODUCT_TOOL_BYTES, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, TooLarge, discover, modernResult, parseJson, portableSchema, protocol, readJson, record,
 } from "./mcp-wire.js";
 import { checkManifest } from "./manifest.js";
-import { commandObservation, listSelection } from "./mcp-context.js";
+import { commandObservation, listSelection, redeemRead } from "./mcp-context.js";
+import type { McpReadRedemptions } from "./mcp-redemptions.js";
 import type { McpCommands } from "./mcp-commands.js";
 
 export * from "./mcp-commands.js";
+export * from "./mcp-redemptions.js";
 
 type Json = Record<string, unknown>;
 export interface McpPrincipal {
@@ -243,6 +245,9 @@ export interface McpProductOptions extends Pick<AdmetosAuthOptions, "issuer" | "
   catalog: McpCatalog;
   version: string;
   commands?: McpCommands;
+  /** Required to dispatch a signed single-use read. A missing store
+   * fails closed for that credential class. */
+  redemptions?: McpReadRedemptions;
   /** Return true only for current workspace membership/agent status and
    * domain grants. Check object ACLs by org and subject again at the write. */
   authorize(principal: McpPrincipal, action: McpAuthorization): Promise<boolean> | boolean;
@@ -430,6 +435,9 @@ export function createMcpProduct(options: McpProductOptions | McpRequestOptions)
         }
         if (!await allowed({ purpose: "call", tool: t.declaration, args: freeze(args), signal })) return refuse("Access denied. Nothing ran.");
         live();
+        if (permit.singleUse && !await redeemRead(req, options.redemptions)) {
+          return refuse("Read grant unavailable. Do not repeat this request.");
+        }
         let operation: string | undefined;
         let input: string | undefined;
         if (write) {

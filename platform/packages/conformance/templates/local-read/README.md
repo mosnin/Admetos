@@ -10,3 +10,7 @@ This starter shows how to bind one existing product read to an Admetos identity.
 6. Use `service({db, issuer})` with a read-only database connection. Enable foreign keys and recursive triggers on every connection, including the writer. Mount its `fetch` at the exact reviewed URL behind request limits. Never pass client headers, a browser session or external access tokens to the product functions. Check that startup fails for an incompatible schema.
 
 For existing apps, keep the old entry point isolated until the new read has passed signed discovery, isolation, deployment and revocation checks. Independent review and an explicit enrollment decision are still required. See `platform/docs/specs/mcp-local.md` in the Admetos repository.
+
+## Single-use reads
+
+Keep business data read-only. For keys with a lifetime read allowance, pass `ticketDb` to `service`. This is a separate writable connection to a shared, durable local database on Node 22.16+ or later with `DatabaseSync.isTransaction`. Run `ticketDb.exec(MCP_READ_REDEMPTIONS_SQL)` once as the database owner using the constant from `@admetos/sdk/mcp`. All instances of this local product must share one primary file. Run the generated redemption check before rollout. A missing store, an outer transaction or any uncertain commit prevents the read. A lost result can still consume the grant.

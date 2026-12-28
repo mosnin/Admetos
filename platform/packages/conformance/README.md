@@ -550,3 +550,19 @@ admetos-conformance --compare-mcp-receipts earlier.json --from "$EARLIER_AUDIT_D
 - The inputs must be the original canonical UTF-8 bytes, at most 544 KiB each. The comparison checks the order and target without disclosing names, IDs, times, fingerprints or nonces. The API equivalent is `compareMcpReceipts({ bytes, expected }, { bytes, expected })`.
 - Without `--no-expansion` any verified pair passes, even if there is a gap or one rule is broader. With the option only adjacent pairs with no possible increase pass. Review both `mayExpand` and `mayReduce`. A mixed change adds some possibilities and removes others.
 - The CLI prints `verified` for a valid pair and `ok` for the requested check. Exit 0 passes, 1 rejects and 2 indicates invalid arguments or unreadable files. The command never applies a change or tests live authorization. Only compare files from the same trusted Accounts deployment. A supplied hash is not a signature.
+
+### Test a single-use read store
+
+Generate a review directory with `admetos-conformance --init-mcp-store <d1|postgres|convex> --out ./new-store`. For a read-only product using a SQL primary, `redemptions.sql` can be applied alone. The Convex kit includes the internal `redeem` mutation and adapter. Configure the same primary across the deployment.
+
+```ts
+import { verifyMcpReadRedemptions } from "@admetos/conformance";
+import { d1McpReadRedemptions } from "@admetos/sdk/mcp";
+
+const report = await verifyMcpReadRedemptions({
+  open: () => d1McpReadRedemptions(disposableProductDatabase),
+});
+if (!report.ok) throw Error("Redemption check failed at " + report.stage);
+```
+
+Run only against migrated, disposable databases. The check races 32 callers, rejects expired and overlong lifetimes, verifies 34 unique commitments and denies 65 repeated attempts including a fresh handle. A successful result keeps `approved: false`. Review durable transactions, clocks, operator privileges, failover and the actual product's handling of an uncertain commit independently.

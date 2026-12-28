@@ -266,6 +266,7 @@ const areas = new Map([
   ["0172", "OAuth approval checks"],
   ["0173", "Reversible safety limits"],
   ["0174", "Product bindings"],
+  ["0175", "Single-use reads"],
 ]);
 options("area", areas);
 function decisions() {

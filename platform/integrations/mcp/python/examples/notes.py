@@ -30,7 +30,12 @@ class Notes(Protocol):
         ...
 
 
-def build(notes: Notes, load_public_keys: Callable[[], Awaitable[dict[str, Any]]]) -> Product:
+def build(
+    notes: Notes,
+    load_public_keys: Callable[[], Awaitable[dict[str, Any]]],
+    *,
+    redeem: Callable[[str, int], Awaitable[bool]] | None = None,
+) -> Product:
     async def lookup(actor: Principal, args: GetNote) -> Title:
         value = await notes.visible_title(actor.workspace, actor.id, args.note_id)
         if value is None:
@@ -63,4 +68,5 @@ def build(notes: Notes, load_public_keys: Callable[[], Awaitable[dict[str, Any]]
         issuer="https://accounts.example.org",
         keys=IssuerKeys(load_public_keys),
         authorize=authorize,
+        redeem=redeem,
     )

@@ -207,6 +207,8 @@ The issuer reads the installations with identity and limits in one bounded snaps
 
 ## Token exchange
 
+The gateway subject for a lifetime-limited key carries `admetos_metered_read: true`. Accounts verifies that limit against live state. The caller cannot request `singleUse`. After a successful debit, Accounts adds `singleUse: true` inside that product's signed read permit. The gateway checks the exact expected permit, including presence or absence of that field. The [product claims it once](mcp-product-guide.md#single-use-reads) before dispatch. Leave listings and status calls unmarked.
+
 ```
 POST /oauth2/token            (HTTP Basic: the gateway's web client id and secret)
 grant_type=urn:ietf:params:oauth:grant-type:token-exchange

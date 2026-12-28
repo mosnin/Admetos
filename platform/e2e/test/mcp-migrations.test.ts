@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { MCP_COMMANDS_SQL } from "@admetos/sdk/mcp";
+import { MCP_COMMANDS_SQL, MCP_READ_REDEMPTIONS_SQL } from "@admetos/sdk/mcp";
 
 // A migration exercises an existing installation as well as a clean
 // database. D1 records filenames and runs a file once. In particular,
@@ -48,6 +48,32 @@ const commands = [
 ] as const;
 
 describe("global MCP schema rollout", () => {
+  it.each([
+    ["billing", "0004"], ["candor", "0009"], ["cards", "0003"], ["collab", "0003"],
+    ["connections", "0005"], ["drive", "0010"], ["messaging", "0009"], ["research", "0003"],
+  ] as const)("%s retains a single read claim and prunes only past the grace period", (app, prefix) => {
+    fixture(app, prefix + "_mcp_read_redemptions.sql", "", (db, [migration]) => {
+      expect(migration!.trim()).toBe(MCP_READ_REDEMPTIONS_SQL);
+      const names = db.prepare("pragma table_info(admetos_mcp_read_redemptions)").all().map(row => row.name);
+      expect(names).toEqual(["ticket", "expires_at"]);
+      const key = (n: number) => "sha256:" + n.toString().padStart(64, "0");
+      const insert = db.prepare("insert into admetos_mcp_read_redemptions values (?,unixepoch()+?)");
+      insert.run(key(0), -500);
+      insert.run(key(1), 30);
+      expect(() => insert.run(key(1), 31)).toThrow();
+      expect(() => insert.run("broken", 1)).toThrow();
+      for (let i = 2; i <= 18; i++) insert.run(key(i), 30);
+      db.prepare("update admetos_mcp_read_redemptions set expires_at=1 where ticket>?").run(key(1));
+      db.exec(migration!);
+      for (const remaining of [9, 1, 0]) {
+        insert.run(key(100 + remaining), 30);
+        expect(db.prepare("select count(*) n from admetos_mcp_read_redemptions where expires_at=1").get()).toEqual({ n: remaining });
+      }
+      expect(db.prepare("select ticket from admetos_mcp_read_redemptions order by ticket limit 2").all())
+        .toEqual([{ ticket: key(0) }, { ticket: key(1) }]);
+    });
+  });
+
   it.each(commands)("%s keeps business rows and tenant-qualified reservations", (app, prefix, table, seed) => {
     fixture(app, prefix + "_mcp_commands.sql", seed, (db, [migration]) => {
       const normalized = (s: string) => s.replace(/^--.*$/gm, "").replace(/\s+/g, " ").trim();

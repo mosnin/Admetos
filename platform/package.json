@@ -43,6 +43,7 @@
     "mcp:verify:groups": "MCP_GROUP_AUDIT=1 pnpm --filter @admetos/mcp exec vitest run test/read-group.test.ts --silent=false --reporter=verbose",
     "mcp:verify:safety": "MCP_SAFETY_AUDIT=1 pnpm --filter @admetos/contracts exec vitest run test/mcp-safety.test.ts --silent=false --reporter=verbose",
     "mcp:verify:quota": "MCP_QUOTA_AUDIT=1 pnpm --filter @admetos/mcp exec vitest run test/rate-counter.test.ts --silent=false --reporter=verbose",
+    "mcp:verify:redemptions": "MCP_REDEMPTION_AUDIT=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-redemptions.test.ts --silent=false --reporter=verbose",
     "mcp:verify:read-grants": "MCP_GRANT_AUDIT=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-read-grants.test.ts --silent=false --reporter=verbose",
     "mcp:verify:group-plans": "MCP_GROUP_PLAN_AUDIT=1 pnpm --filter @admetos/contracts exec vitest run test/mcp-read-group-plan.exhaustive.test.ts --silent=false --reporter=verbose",
     "mcp:verify:plans": "MCP_PLAN_AUDIT=1 pnpm --filter @admetos/contracts exec vitest run test/mcp-read-plan.exhaustive.test.ts --silent=false --reporter=verbose",

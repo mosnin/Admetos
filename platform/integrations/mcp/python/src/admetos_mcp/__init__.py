@@ -4,9 +4,11 @@ from ._codec import PROTOCOL
 from .catalog import READ_SCOPES, Catalog, Read, Record
 from .identity import IssuerKeys, Principal, PublicKeys
 from .product import Access, Product
+from .redemptions import READ_REDEMPTIONS_SQL, sqlite_read_redemptions
 
 __all__ = [
     "PROTOCOL",
+    "READ_REDEMPTIONS_SQL",
     "READ_SCOPES",
     "Access",
     "Catalog",
@@ -16,4 +18,5 @@ __all__ = [
     "PublicKeys",
     "Read",
     "Record",
+    "sqlite_read_redemptions",
 ]

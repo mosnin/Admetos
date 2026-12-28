@@ -1,7 +1,12 @@
 import { internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
-import { convexMcpCommands } from "./mcpAdapter.js";
+import { convexMcpCommands, convexMcpReadRedemptions } from "./mcpAdapter.js";
+export const ticket = internalAction({
+  args: { ticket: v.string(), expiresAt: v.number() },
+  handler: async (ctx, args): Promise<boolean> =>
+    convexMcpReadRedemptions(ctx, internal.mcpCommands).redeem(args.ticket, args.expiresAt),
+});
 import type { Admission } from "@admetos/sdk/mcp-commands";
 import type { McpCommandEvidence } from "@admetos/contracts";
 export const exercise = internalAction({

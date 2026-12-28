@@ -483,3 +483,21 @@ git diff --no-index -- apps/mcp/definitions.json apps/mcp/definitions.candidate.
 Each `--no-index` comparison exits 1 for a diff. The candidates are ignored by Git and creation refuses existing files. The discovery record covers the fixtures and optional guide pins. The definition policy controls the live metadata check. Guide-only changes leave the definition policy alone. Review each changed digest against the **actual before and after** tool JSON, manifest and owner's documentation. Compare every affected actor's scope and role cases. Confirm that installed destinations, approval requirements, edits to pinned permissions, output labels, pagination and client compatibility are accounted for. A schema-only change can affect callers even when a permission binding stays identical. Treat unexpected changes as a failed release.
 
 After the change is authorized, promote only the reviewed candidates that differ to `integrations/mcp/discovery.lock.json` and `apps/mcp/definitions.json` respectively. Run `pnpm mcp:guides` to update the Worker, inspect the generated JSON, then run `pnpm mcp:clients:test` and `pnpm mcp:check:browser`. Check both surfaces and all selected profiles. Run `pnpm --filter @admetos/e2e exec vitest run test/mcp-discovery.test.ts test/mcp-products.test.ts` and the full release checks. Include the reviewed record with the product change. CI reads the tracked file. It cannot generate or approve the replacement. For a rejected change, set aside the candidate before generating a fresh one. See [the decision](../adr/0096-mcp-listing-record.md) for limits.
+
+### Single-use reads
+
+A fixed key with **Lifetime read grants** requires durable replay protection for its signed read actions. Install a product-side store before enrolling that class of key. Listings, ordinary read credentials and command status keep their existing paths. If a product has no store, the SDK refuses the marked read and the consumed grant is lost.
+
+Use `admetos-conformance --init-mcp-store d1 --out ./stores` with the desired backend. Only the read schema is needed to expose reads. Run `verifyMcpReadRedemptions({ open })` from `@admetos/conformance` with fresh handles to a disposable primary. Retest with production-equivalent privileges and process boundaries. Keep automatic approvals disabled.
+
+| Runtime | Storage setup | Adapter for `createMcpProduct({ …, redemptions })` |
+| --- | --- | --- |
+| D1 | `redemptions.sql` | `d1McpReadRedemptions(env.DB)` |
+| Node SQLite | `MCP_READ_REDEMPTIONS_SQL` on a separate writable primary | `sqliteMcpReadRedemptions(ticketDb)` with transaction state available |
+| PostgreSQL | `redemptions.sql` after the optional command schema | `postgresMcpReadRedemptions(query)` on the primary in autocommit |
+| Convex | Merge private tables, indexes and internal mutations | `convexMcpReadRedemptions(ctx, internal.mcpCommands)` from the generated adapter |
+| Python | `READ_REDEMPTIONS_SQL` on one primary file or a product-owned atomic backend | `Product(..., redeem=sqlite_read_redemptions(path))` or a compatible async callback |
+
+The [SDK implementations](../../packages/sdk/src/mcp-redemptions.ts) and [Python guide](../../integrations/mcp/python/README.md#budgeted-fixed-keys) specify the storage contract. All service instances must share the same authoritative ledger. A transaction that can roll back after the handler runs is unsafe. Keep the application and writer clocks synchronized.
+
+If implementing the protocol separately, require the exact signed `singleUse: true` on the read permit when present. Reject any other value. Bind only to a verified current product request and an access-key person. Derive `ticket = sha256(canonicalJson(["admetos.mcp-read-ticket/v1", iss, appId, jti]))` with the `sha256:` lowercase hex reference form. Use signed `exp` in seconds. Check ticket uniqueness and time atomically at one primary. Acknowledge only the first committed claim. Recheck local expiry and cancellation immediately before entering the read handler. Deny an uncertain outcome. Preserve the ticket even on handler failure. The [invariant](../adr/0175-mcp-redemptions.md#invariant) states the assumptions and the [runbook](../runbooks/mcp.md#single-use-read-rollout) covers mixed versions and primary loss.

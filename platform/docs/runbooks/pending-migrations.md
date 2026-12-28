@@ -57,7 +57,7 @@ The original production evidence was at `0013`. Check the current ledger in `pla
 
 After applying, verify `oauthConsent.mcpRevision`, `oauthConsent.mcpBound`, `mcpOAuthGrant`, `mcpBoundary.receipt`, `auditLog_mcp_settings`, `mcpAccessKey_last_use`, `mcpAccessKey.requiresSelection`, `mcpAccessKey_selection`, `mcpAccessKey_fixed_selection`, `mcpBoundary_key_inheritance`, `mcpBoundary`, its four audit triggers, `oauthClient.mcpRevision` and its update trigger, the `mcpGrant` column and both indexes (`oauthClient_softwareId_applicationType_idx` and `appInstallation_org_status_app_idx`). Existing installations have no approved MCP destination until an administrator reviews them in Accounts. Keep these grants and denials during rollback. Do not delete `mcpAccessKey` or edit the migration ledger by hand.
 
-## 2. Messaging (D1) through `0008`
+## 2. Messaging (D1) through `0009`
 
 Use `platform/apps/messaging`. If the database is new, apply the initial file and all later files.
 
@@ -73,12 +73,13 @@ Use `platform/apps/messaging`. If the database is new, apply the initial file an
 - `0006_questions` stores questions addressed to an individual.
 - `0007_home_replies` adds home conversation reply metadata.
 - `0008_mcp_commands` preserves mutation reservations across Worker deployments.
+- `0009_mcp_read_redemptions` installs single-use read claims.
 
 Set `MESSAGING_SEAL_KEY` before deploying code that reads `installs`. Verify the installation, prompt and command tables. Recheck Slack and home replies in staging. Preserve saved installations, delivery history and all outstanding command records when reverting code.
 
-## 3. Collab (D1) through `0002`
+## 3. Collab (D1) through `0003`
 
-The migration directory is `packages/collab/migrations`, configured in `apps/collab/wrangler.toml` for both production and preview. Use a different database and Durable Object namespace for each. `0001_collab` creates the room store. `0002_mcp_discussions` adds three indexes for page and inbox reads. Check for `collab_mcp_threads`, `collab_mcp_comments` and `collab_mcp_activity`. Worker migration `v2` adds the MCP rate limiter. Keep the existing room Durable Objects, D1 records and Drive binding when disabling the new service.
+The migration directory is `packages/collab/migrations`, configured in `apps/collab/wrangler.toml` for both production and preview. Use a different database and Durable Object namespace for each. `0001_collab` creates the room store. `0002_mcp_discussions` adds three indexes for page and inbox reads. Check for `collab_mcp_threads`, `collab_mcp_comments` and `collab_mcp_activity`. `0003_mcp_read_redemptions` installs single-use read claims. Worker migration `v2` adds the MCP rate limiter. Keep the existing room Durable Objects, D1 records and Drive binding when disabling the new service.
 
 ## 4. Other platform databases
 
@@ -86,14 +87,14 @@ Placeholder ids in source are not sufficient evidence of a live deployment. Veri
 
 | Database | Run from | Migrations |
 |---|---|---|
-| `admetos-billing` | `apps/billing` | `0001` to `0003` |
-| `admetos-candor` | `apps/candor` | `0001` to `0008` |
-| `admetos-cards` | `apps/cards` | `0001` to `0002` |
-| `admetos-connections` | `apps/connections` | `0001` to `0004` |
-| `admetos-drive`, `admetos-drive-preview` (`--env preview`) | `apps/drive` | `0001` to `0009` |
+| `admetos-billing` | `apps/billing` | `0001` to `0004` |
+| `admetos-candor` | `apps/candor` | `0001` to `0009` |
+| `admetos-cards` | `apps/cards` | `0001` to `0003` |
+| `admetos-connections` | `apps/connections` | `0001` to `0005` |
+| `admetos-drive`, `admetos-drive-preview` (`--env preview`) | `apps/drive` | `0001` to `0010` |
 | `admetos-events` | `apps/events` | `0001` to `0013` |
 | `admetos-mcp` (binding `METERS`) | `apps/mcp` | `0001`, `0002` |
-| `admetos-research` | `apps/research` | `0001` to `0002` |
+| `admetos-research` | `apps/research` | `0001` to `0003` |
 
 Events `0012` adds object audience support and `0013` supports forgetting. Two earlier migrations add indexes, `0010_graph_reads` (the
 Graph's search, ADR 0067) and `0011_fitness_evidence` (a partial index on
@@ -121,7 +122,9 @@ rebuilds `share` (an editor link on a file, with its maker's role and an upload 
 (four rows). Undo: `drop table memory_file`, `drop index audit_target` and `drop index folder_child`; the
 widened checks and the new columns can stay, since nothing older writes them.
 
-The latest files for Candor, Cards, Connections, Drive and Research add `admetos_mcp_commands`. Check those and Messaging with [the schema test](../../e2e/test/mcp-migrations.test.ts). Gateway D1 still has two migrations. Apply the gateway's Durable Object migrations `v5` for `OperationStore` and `v6` for `McpProofStore` with the Worker. Preserve its namespace and command rows even after disabling writes. Resolve service binding dependencies in a private stage before public cutover. See [deployment order](mcp.md#dependency-order).
+The earlier command migrations for Candor, Cards, Connections, Drive and Research add `admetos_mcp_commands`. Check those and Messaging with [the schema test](../../e2e/test/mcp-migrations.test.ts). Gateway D1 still has two migrations. Apply the gateway's Durable Object migrations `v5` for `OperationStore` and `v6` for `McpProofStore` with the Worker. Preserve its namespace and command rows even after disabling writes. Resolve service binding dependencies in a private stage before public cutover. See [deployment order](mcp.md#dependency-order).
+
+Each of the eight product databases now ends with an additive `mcp_read_redemptions` migration. It creates only the private ticket table, expiry index and cleanup trigger. [Check these eight ledgers](mcp.md#migration-ledger) before [switching on single-use read delegation](mcp.md#single-use-read-rollout). Preserve ticket data across upgrades and failover.
 
 ## 5. Govern (Postgres on Neon): `20261225`, `20261226`, `20261227`
 

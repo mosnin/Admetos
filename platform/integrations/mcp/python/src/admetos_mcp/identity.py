@@ -220,12 +220,17 @@ class Delegation:
     expires: int
     permit: Mapping[str, Any]
     selected: frozenset[str] | None
+    ticket: str | None = None
 
     def live(self) -> bool:
         return time.time() < self.expires
 
     def covers(self, method: str, params: dict[str, Any], receipt: str | None) -> bool:
         permit = self.permit
+        if self.ticket and (
+            method != "tools/call" or receipt is None or type(params.get("arguments")) is not dict
+        ):
+            return False
         if "fixedInput" in permit:
             proof = permit["fixedInput"]
             args = params.get("arguments")
@@ -348,16 +353,26 @@ def verify(
         or not _HASH.fullmatch(permit["authority"])
     ):
         raise ValueError("Invalid permit")
+    ticket = None
     if permit["purpose"] == "list" and set(permit) == base:
         lifetime = 300
     elif (
         permit["purpose"] == "call"
-        and set(permit) - {"fixedInput"} == base | {"request", "tool", "effect"}
+        and set(permit) - {"fixedInput", "singleUse"} == base | {"request", "tool", "effect"}
         and permit["effect"] == "read"
         and TOOL.fullmatch(permit["tool"])
         and _HASH.fullmatch(permit["request"])
     ):
         lifetime = 60
+        if "singleUse" in permit:
+            if (
+                permit["singleUse"] is not True
+                or kind != "person"
+                or claims["client_id"] != "admetos-access-key"
+                or not re.fullmatch(r"[a-zA-Z0-9]{32}", claims["jti"])
+            ):
+                raise ValueError("Invalid read grant")
+            ticket = digest(["admetos.mcp-read-ticket/v1", issuer, app, claims["jti"]])
         if "fixedInput" in permit:
             proof = permit["fixedInput"]
             if (
@@ -402,4 +417,4 @@ def verify(
         selected = selected_names(claims.get("admetos_mcp_selection"), names, namespace)
     elif "admetos_mcp_selection" in claims:
         raise ValueError("Unexpected selection")
-    return Delegation(principal, expires, MappingProxyType(permit), selected)
+    return Delegation(principal, expires, MappingProxyType(permit), selected, ticket)

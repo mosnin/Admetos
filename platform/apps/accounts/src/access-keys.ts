@@ -277,6 +277,7 @@ function checkedUse(row: KeyState, at: number) {
     catch { return "invalid fixed read inputs"; }
   }
   return { userId: row.userId, keyId: row.id, org: state.org, scopes: state.scopes, iat, exp,
+    ...(state.readGrantLimit === undefined ? {} : { metered: true as const }),
     ...(inputs ? { inputs } : {}) };
 }
 
@@ -337,7 +338,7 @@ export function accessKeyGrant(
     }
     const body = (ctx.body ?? {}) as Record<string, unknown>;
     const key = typeof body.access_key === "string" ? body.access_key : "";
-    const { userId, keyId, org, scopes, iat, exp, inputs } = await use(key, ctx.request?.headers.get("cf-connecting-ip") ?? null);
+    const { userId, keyId, org, scopes, iat, exp, inputs, metered } = await use(key, ctx.request?.headers.get("cf-connecting-ip") ?? null);
     const issuer = jwtOptions.jwt?.issuer ?? "";
     const payload = {
       iss: issuer,
@@ -345,6 +346,7 @@ export function accessKeyGrant(
       sub: userId,
       client_id: MCP_ACCESS_KEY_CLIENT,
       key: keyId,
+      ...(metered ? { admetos_metered_read: true } : {}),
       ...(inputs ? { admetos_read_inputs: inputs } : {}),
       org,
       scope: scopes.join(" "),

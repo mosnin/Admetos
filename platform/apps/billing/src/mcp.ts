@@ -1,5 +1,5 @@
 import { BILLING_APP, BudgetWindow, Wallet, canonicalJson } from "@admetos/contracts";
-import { createMcpProduct, defineMcpCatalog, defineMcpTool, type McpProductOptions } from "@admetos/sdk/mcp";
+import { createMcpProduct, d1McpReadRedemptions, defineMcpCatalog, defineMcpTool, type McpProductOptions } from "@admetos/sdk/mcp";
 import { tierFor, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { z } from "zod";
 import manifest from "../admetos.app.json";
@@ -60,7 +60,7 @@ export function billingProduct({ issuer, jwks, db, limiter, limits, now = Date.n
   ]);
   if (canonicalJson(catalog.mcp) !== canonicalJson(manifest.mcp)) throw new Error("Billing MCP declarations changed");
   const server = createMcpProduct({
-    catalog, version: "1", issuer, jwks,
+    catalog, version: "1", issuer, jwks, redemptions: d1McpReadRedemptions(db),
     async authorize(principal, action) {
       const { id, role } = principal.org;
       if (principal.kind !== "person" || (role !== "owner" && role !== "admin")) return false;

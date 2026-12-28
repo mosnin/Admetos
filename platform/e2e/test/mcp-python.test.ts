@@ -1,14 +1,18 @@
 import { spawnSync } from "node:child_process";
-import { isAbsolute } from "node:path";
+import { isAbsolute, join } from "node:path";
+import { tmpdir } from "node:os";
+import { mkdtempSync, rmSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { createLocalJWKSet, decodeJwt, type JSONWebKeySet } from "jose";
 import { expect, it } from "vitest";
 import {
   CREDENTIAL_PREFIXES, MCP_AUDIENCE, MCP_ORIGIN, MCP_PILOT_READ_SCOPES, MCP_REVIEWED_ROUTES,
-  MCP_STATELESS_VERSION, mcpCallDigest, nativeMcpName,
+  MCP_STATELESS_VERSION, mcpCallDigest, mcpDigest, nativeMcpName,
 } from "@admetos/contracts";
 import { stageMcpProduct } from "@admetos/conformance";
 import { mintAgentToken } from "@admetos/sdk/auth";
+import { MCP_READ_REDEMPTIONS_SQL } from "@admetos/sdk/mcp";
 import { ISSUER, manifest, org, register, setup } from "@admetos/accounts/test/helpers.js";
 import { installFirstPartyApp } from "@admetos/accounts/src/clients.js";
 import { httpAccounts } from "@admetos/mcp/src/accounts.js";
@@ -57,7 +61,11 @@ it.skipIf(!python)("stages a Python ASGI product and executes signed person and 
   if (!staged.ok) throw Error(JSON.stringify(staged.problems));
   expect(staged.report.approved).toBe(false);
   const env = await setup();
+  const temp = mkdtempSync(join(tmpdir(), "admetos-py-redemption-"));
+  const primary = join(temp, "product.sqlite");
+  const db = new DatabaseSync(primary);
   try {
+    db.exec(MCP_READ_REDEMPTIONS_SQL);
     const acme = await org(env, "acme");
     const jwks = await (await env.app.request(ISSUER + "/.well-known/jwks.json")).json() as JSONWebKeySet;
     const client = await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
@@ -69,7 +77,7 @@ it.skipIf(!python)("stages a Python ASGI product and executes signed person and 
     }
     const local: typeof fetch = (url, init) => Promise.resolve(env.app.request(String(url), init));
     const subjects = { person: acme.owner.id, agent: agent.id };
-    const fixture = { issuer: ISSUER, jwks, subjects, current: true, workspace: acme.id };
+    const fixture = { issuer: ISSUER, jwks, subjects, current: true, workspace: acme.id, primary };
     let reads = 0, lookups = 0, denials = 0, fixedCalls = 0;
     const exposed: { bits: string; names: string[] }[] = [];
     const service = { async fetch(request: Request) {
@@ -82,6 +90,16 @@ it.skipIf(!python)("stages a Python ASGI product and executes signed person and 
       const jwt = decodeJwt(data.headers.authorization!.slice(7));
       if ((jwt.admetos_mcp as Json).fixedInput) {
         expect(jwt.client_id).toBe("admetos-access-key");
+        expect((jwt.admetos_mcp as Json).singleUse).toBe(true);
+        const ticket = await mcpDigest(["admetos.mcp-read-ticket/v1", ISSUER, "notes", jwt.jti]);
+        expect(db.prepare("select ticket, expires_at from admetos_mcp_read_redemptions").all())
+          .toEqual([{ ticket, expires_at: jwt.exp }]);
+        // New processes, both with the original primary and without a store.
+        for (const shared of [primary, undefined]) {
+          const repeat = asgi({ ...fixture, request: data, primary: shared });
+          expect(repeat.reads).toBe(0);
+          expect(JSON.parse(repeat.body).result.isError).toBe(true);
+        }
         expect((jwt.admetos_mcp as Json).fixedInput).toMatchObject({ app: "notes", v: 1 });
         fixedCalls++;
       }
@@ -191,6 +209,8 @@ it.skipIf(!python)("stages a Python ASGI product and executes signed person and 
       reads, fixedCalls, lookups, signedLists: exposed.length, vectors: vectors.length, bindingDenials: denials, recordDenials: 2, revocations: 1, protocol, approved: false,
     }));
   } finally {
+    db.close();
+    rmSync(temp, { recursive: true, force: true });
     env.sqlite.close();
   }
 }, 60_000);

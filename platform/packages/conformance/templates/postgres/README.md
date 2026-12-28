@@ -46,3 +46,11 @@ Supply `openTestStore` in the test project. The check makes real writes for synt
 Authenticate the caller, recheck product permissions, validate input and use the verified tenant, operation id and digest from the SDK. Only a confirmed `start` may enter the handler. A duplicate, conflict, exception, timeout or missing receipt never permits another attempt. Keep the same operation id as the downstream idempotency key. Where possible, commit the domain update and an outbox entry atomically and use an idempotent consumer. Record completion after durable acceptance.
 
 A submitted operation may or may not have reached the business system. Reconcile it against product records before any intervention. No expiry resets pending work. Keep completed rows beyond the gateway's 30-day recovery window. The example maintenance function removes up to 1,000 completions older than 35 days per call. Extend retention when a provider, restore procedure or regulation needs longer. A restore or failover that can discard committed guards must stop writes until reconciliation. Never expose this table as a public tool or put arguments, tokens or results in it.
+
+## Single-use reads
+
+Apply `redemptions.sql` after the optional command migration, under the migration owner. Grant the non-owner runtime role only `USAGE` on schema `admetos_mcp` and `SELECT, INSERT, DELETE` on `admetos_mcp.read_redemptions`. Require row security. Pass `redemptions: postgresMcpReadRedemptions(query)`. Use a parameterized autocommit driver to the primary.
+
+Configure `createMcpProduct` from `@admetos/sdk/mcp` before accepting keys with lifetime read grants. Run `verifyMcpReadRedemptions({ open })` from `@admetos/conformance` on an isolated primary first. Each call to `open` should return an independent adapter on that same store. No business data is needed.
+
+A positive reply must mean a committed first use. Missing storage, unknown outcomes, duplicates and expiry stop dispatch. Keep accepted tickets for at least ten minutes past expiry. A grant is spent even if delivery fails. Never retry an uncertain claim or reinitialize the table during failover.

@@ -1,6 +1,6 @@
 import type { FileRoomAuthority } from "@admetos/collab";
 import { COLLAB_APP, canonicalJson } from "@admetos/contracts";
-import { createMcpProduct, defineMcpCatalog, defineMcpTool, type McpProductOptions } from "@admetos/sdk/mcp";
+import { createMcpProduct, d1McpReadRedemptions, defineMcpCatalog, defineMcpTool, type McpProductOptions } from "@admetos/sdk/mcp";
 import type { RateLimiter } from "@admetos/sdk/ratelimit";
 import { z } from "zod";
 import source from "../admetos.app.json";
@@ -51,7 +51,7 @@ export function collabProduct({ base = source.homepage, db, files, issuer, jwks,
   };
   if (canonicalJson(catalog.mcp) !== canonicalJson(manifest.mcp)) throw new Error("Collab MCP declarations changed");
   const server = createMcpProduct({
-    catalog, issuer, jwks, version: "1",
+    catalog, issuer, jwks, version: "1", redemptions: d1McpReadRedemptions(db),
     async authorize(p, action) {
       if (p.kind === "person" && !["member", "admin", "owner"].includes(p.org.role)) return false;
       if (action.purpose === "list") return true;

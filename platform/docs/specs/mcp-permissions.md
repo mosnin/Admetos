@@ -165,6 +165,7 @@ On **Choose fixed reads**, enter a whole number from 1 to 10,000 in **Lifetime r
 
 For example, set three grants for a file review. Checking available tools and their required scopes uses none. A call to `drive_list_files` uses one. A group with `drive_search_files` and `drive_get_file` can use the last two. If there is only one left, a group may return one result and refuse the other. Which read wins can vary. Send the important read first on its own.
 
+- On an upgraded product, one budgeted grant can start at most one read handler. A second delivery of that same grant is refused. An unavailable or older product can consume a grant and return no data. Check [product readiness](mcp-product-guide.md#single-use-reads) before issuing a limited key.
 - A grant counts at authorization, before delivery. Service failures, product refusals and lost responses can still consume it. Stop on missing results and refresh **Access keys** before considering another request. Avoid retries on partial groups.
 - The key row shows usage and **Exhausted** at the limit. Earlier sessions also stop getting new grants. An already authorized action can finish. One grant can return many rows. Use product permissions to control which records are visible.
 - Choose **Permissions** to download the original receipt before expiry, revocation or deletion. It includes the approved limit. The changing usage total is on the key page and in the account export. Copying the read list leaves out the count, lifetime and credential. Enter a new count explicitly at the next review.

@@ -407,6 +407,10 @@ export function gatewayTokenVerifier(opts: { issuer: string; jwks?: JWTVerifyGet
       proved.add(caller);
     }
     if (connection.client === MCP_ACCESS_KEY_CLIENT && connection.keyId) redeemedKeys.set(caller, payload);
+    if ("admetos_metered_read" in payload &&
+        (!redeemedKeys.has(caller) || c.act || "app" in payload || payload.admetos_metered_read !== true)) {
+      throw Error("Unexpected read grant marker");
+    }
     if ("admetos_read_inputs" in payload) {
       if (!redeemedKeys.has(caller) || c.act || "app" in payload) throw Error("Unexpected input approval");
       fixedInputs.set(caller, McpFixedReadInputs.parse(payload.admetos_read_inputs));

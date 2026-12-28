@@ -4,7 +4,8 @@ import { oauthHost } from "../workerd/oauth.js";
 import { expect, it } from "vitest";
 import { durableObjectLimiter } from "@admetos/sdk/ratelimit";
 import { d1McpCommands } from "@admetos/sdk/mcp-commands";
-import { compareMcpReceipts, verifyMcpCommandOrder, verifyMcpCommands } from "@admetos/conformance";
+import { compareMcpReceipts, verifyMcpCommandOrder, verifyMcpCommands, verifyMcpReadRedemptions } from "@admetos/conformance";
+import { d1McpReadRedemptions } from "@admetos/sdk/mcp";
 import { createGatewayClient, createGatewayProofs } from "@admetos/sdk/mcp-client";
 import { mintAgentToken } from "@admetos/sdk/auth";
 import { deleteGrantStatement, getConnection, insertConnection, putGrantStatement, setStatusStatement } from "../../apps/connections/src/store.js";
@@ -367,6 +368,8 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     expect(report.operations[0]!.clientErrors).toBeGreaterThan(0);
     // A lifetime limit belongs to a key, even when two isolates each
     // admit a complete group. This member has no blocked team.
+    const spent = () => db.prepare("select count(*) n from admetos_mcp_read_redemptions").first("n");
+    expect(await spent()).toBe(0);
     const capped = await stack.fixedRead(acme.member.browser, "acme", [
       "admetos.read-list/v1 person", "drive_list_files drive:read", "drive_search_files drive:read", "",
     ].join("\n"), 3);
@@ -381,6 +384,7 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     expect(deliveries.filter(r => r.complete)).toHaveLength(1);
     const usage = await accounts.prepare("select readGrantsUsed from mcpAccessKey where readGrantLimit=3").first("readGrantsUsed");
     expect(usage).toBe(3);
+    expect(await spent()).toBe(3);
     const numbers = await accounts.prepare(`select action,json_extract(detail,'$.readGrantNumber') n from auditLog
       where json_extract(detail,'$.readGrantRef')=(select readGrantRef from mcpAccessKey where readGrantLimit=3)
       order by seq`).all();
@@ -443,6 +447,10 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
       params: { name: "drive_get_file", arguments: { file } } });
     expect(directAllowed.result?.structuredContent).toMatchObject({ urn: file });
     expect(await exactUsage()).toBe(4);
+    expect(await spent()).toBe(7);
+    const redemptions = await verifyMcpReadRedemptions({ open: () => d1McpReadRedemptions(db) });
+    expect(redemptions).toMatchObject({ ok: true, contenders: 32, unique: 34, repeats: 65 });
+    expect(await spent()).toBe(41);
     expect((await primary.request({ ...exactCred(), method: "tools/list", id: 302 })).status).toBe(401);
     const savedInputs = await accounts.prepare("select boundary from mcpBoundary where json_type(boundary,'$.fixedReadInputs')='object'").all();
     expect(savedInputs.results).toHaveLength(1);

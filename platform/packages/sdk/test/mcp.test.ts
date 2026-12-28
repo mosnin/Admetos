@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { z } from "zod";
-import { MCP_COMMAND_STATUS, mcpOperationReference, mcpStatusPermit, IDEMPOTENCY_META, IF_MATCH_META, MCP_STATELESS_VERSION, RECEIPT_ID_HEADER, mcpListCatalog, mcpPermit, type McpPermit } from "@admetos/contracts";
+import { MCP_ACCESS_KEY_CLIENT, mcpDigest, mcpIssuedPermit, MCP_COMMAND_STATUS, mcpOperationReference, mcpStatusPermit, IDEMPOTENCY_META, IF_MATCH_META, MCP_STATELESS_VERSION, RECEIPT_ID_HEADER, mcpListCatalog, mcpPermit, type McpPermit } from "@admetos/contracts";
 import { productAdapter, statelessParams } from "../src/mcp-wire.js";
 import { admetosVerifier, appAudience } from "../src/auth.js";
-import { bindMcpReadCatalog, defineMcpRead, createMcpProduct, defineMcpCatalog, defineMcpTool, mcpInputSchema } from "../src/mcp.js";
+import { type McpReadRedemptions, bindMcpReadCatalog, defineMcpRead, createMcpProduct, defineMcpCatalog, defineMcpTool, mcpInputSchema } from "../src/mcp.js";
 
 const pair = await generateKeyPair("ES256");
 const jwks = createLocalJWKSet({ keys: [{ ...await exportJWK(pair.publicKey), alg: "ES256", kid: "local" }] });
@@ -521,4 +521,85 @@ it("requires signed names before ACL evaluation and narrows a live legacy provid
     const unrelated = await sign(permit, undefined, 60, org.role, selection);
     await expect(api.verifyAccessToken(unrelated, [], rpc(unrelated, "tools/call", params))).rejects.toThrow();
   }
+});
+
+describe("single-use read dispatch in both SDK paths", () => {
+  const issuer = "https://accounts.example.org";
+  const api = admetosVerifier({ issuer, jwks, audience: app.id });
+  const call = statelessParams({ name: def.policy.name, arguments: { text: "input" } });
+  const wire = { ...app, protocolVersion: MCP_STATELESS_VERSION as typeof MCP_STATELESS_VERSION, tools: [def.policy] };
+  const headers = { "mcp-method": "tools/call", "mcp-name": def.policy.name, "mcp-protocol-version": MCP_STATELESS_VERSION };
+  const jti = "fixture".padEnd(32, "0");
+  async function signed(id = jti, client = MCP_ACCESS_KEY_CLIENT, once = true) {
+    const bound = mcpIssuedPermit(await mcpPermit(wire, { params: call, receipt }), once);
+    return new SignJWT({ org, client_id: client, scope: "context:read", admetos_mcp: bound })
+      .setProtectedHeader({ alg: "ES256", kid: "local", typ: "at+jwt" })
+      .setSubject("usr_example1").setAudience(appAudience(app.id)).setIssuer(issuer).setJti(id)
+      .setIssuedAt().setExpirationTime("60s").sign(pair.privateKey);
+  }
+  const request = (token: string) => rpc(token, "tools/call", call, headers);
+  function server(execute: () => void, redemptions?: McpReadRedemptions, allow = true) {
+    const one = defineMcpTool({ ...def, execute: async () => { execute(); return { text: "visible" }; } });
+    return createMcpProduct({
+      catalog: defineMcpCatalog(app.id, app.mcp, [one]), issuer, jwks, version: "1",
+      authorize: () => allow, redemptions,
+    });
+  }
+  it("shares the exact same ticket across products on different adapter versions", async () => {
+    const token = await signed();
+    const start = vi.fn();
+    const tickets = new Set<string>();
+    function claim(ticket: string) {
+      if (tickets.has(ticket)) return false;
+      tickets.add(ticket);
+      return true;
+    }
+    const one = server(start, { redeem: async ticket => claim(ticket) });
+    const two = productAdapter(app.id, [def.policy]);
+    const db = { prepare: () => ({ bind: (ticket: string | number) => ({
+      first: async <T>() => claim(String(ticket)) ? { ticket } as T : null,
+    }) }) };
+    const attempt = async (i: number) => {
+      const req = request(token);
+      if (i % 2) return (await one.fetch(req)).json();
+      await api.verifyAccessToken(token, [], req);
+      return two.dispatch(req, await req.json() as Record<string, unknown>, db, async () => {
+        start();
+        return { result: { content: [{ type: "text", text: "visible" }] } };
+      });
+    };
+    const replies = await Promise.all(Array.from({ length: 32 }, (_, i) => attempt(i)));
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(replies.filter(r => JSON.stringify(r).includes("visible"))).toHaveLength(1);
+    expect(tickets).toEqual(new Set([await mcpDigest(["admetos.mcp-read-ticket/v1", issuer, app.id, jti])]));
+    expect([...tickets]).toEqual(["sha256:1d8b0f840fb654c5089cc6efa1e7f026cf31cd79dcd03a7caa839d8e3c6452ef"]);
+  });
+  it("fails closed on a missing store, malformed grant, cancellation or an uncertain commit", async () => {
+    const token = await signed();
+    const start = vi.fn();
+    const deny = async (store?: McpReadRedemptions, req = request(token), allowed = true) => {
+      const answer = await server(start, store, allowed).fetch(req);
+      expect(await answer.text()).not.toContain("visible");
+      expect(start).not.toHaveBeenCalled();
+    };
+    const redeem = vi.fn(async () => true);
+    await deny();
+    await deny({ redeem }, request(await signed("short")));
+    await deny({ redeem }, request(await signed(jti, "oauth")));
+    await deny({ redeem }, request(token), false);
+    await deny({ redeem }, rpc(token, "ping", {}, headers));
+    await deny({ redeem }, rpc(token, "tools/call", call, { ...headers, [RECEIPT_ID_HEADER]: "elsewhere" }));
+    expect(redeem).not.toHaveBeenCalled();
+    await deny({ redeem: async () => false });
+    await deny({ redeem: async () => 1 as unknown as boolean });
+    const lost = vi.fn(async () => { throw Error("unknown"); });
+    await deny({ redeem: lost });
+    expect(lost).toHaveBeenCalledTimes(1);
+    const signal = new AbortController();
+    await deny({ redeem: async () => { signal.abort(); return true; } }, new Request(request(token), { signal: signal.signal }));
+    const ordinary = await signed(jti, MCP_ACCESS_KEY_CLIENT, false);
+    await server(start, { redeem }).fetch(request(ordinary));
+    expect(redeem).not.toHaveBeenCalled();
+    expect(start).toHaveBeenCalledTimes(1);
+  });
 });

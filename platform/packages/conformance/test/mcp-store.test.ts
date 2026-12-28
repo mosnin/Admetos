@@ -3,6 +3,7 @@ import { mkdtemp, readFile, readdir, rm, stat, symlink } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MCP_COMMANDS_SQL, MCP_POSTGRES_COMMANDS_SQL, type McpCommands } from "@admetos/sdk/mcp-commands";
+import { MCP_READ_REDEMPTIONS_SQL, MCP_POSTGRES_READ_REDEMPTIONS_SQL } from "@admetos/sdk/mcp";
 import { runCli } from "../src/run.js";
 import { verifyMcpCommands } from "../src/index.js";
 import { scaffoldMcpStore } from "../src/mcp-store.js";
@@ -32,11 +33,13 @@ describe("the local command store starter", () => {
       expect((await stat(target)).mode & 0o777).toBe(0o700);
       const names = (await readdir(target)).sort();
       expect(names).toEqual(engine === "convex" ? ["README.md", "mcpAdapter.ts", "mcpCommands.ts", "schema.ts"] :
-        ["README.md", "commands.sql"]);
+        ["README.md", "commands.sql", "redemptions.sql"]);
       for (const name of names) expect((await stat(join(target, name))).mode & 0o777).toBe(0o600);
       expect(await readFile(join(target, "README.md"), "utf8")).toContain("verifyMcpCommands");
       if (engine !== "convex") expect(await readFile(join(target, "commands.sql"), "utf8")).toEqual(
         (engine === "d1" ? MCP_COMMANDS_SQL : MCP_POSTGRES_COMMANDS_SQL) + "\n");
+      if (engine !== "convex") expect(await readFile(join(target, "redemptions.sql"), "utf8")).toEqual(
+        (engine === "d1" ? MCP_READ_REDEMPTIONS_SQL : MCP_POSTGRES_READ_REDEMPTIONS_SQL) + "\n");
       expect(connections).toBe(0);
       expect(messages.join("\n")).not.toContain(dir);
     } finally { await rm(dir, { recursive: true, force: true }); }
