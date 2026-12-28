@@ -20,6 +20,7 @@ import {
   type PolicyRequest,
 } from "@admetos/contracts";
 import { appAudience } from "@admetos/sdk/auth";
+import { connectGateway } from "@admetos/sdk/gateway";
 import { httpAccounts } from "../src/accounts.js";
 import { createGateway, gatewayTokenVerifier, type CatalogApp } from "../src/gateway.js";
 import { memoryPolicy } from "../src/policy.js";
@@ -56,12 +57,12 @@ function world(opts: { noObserve?: boolean; conditional?: boolean; metadata?: bo
   const declared = connectionsToolDeclarations()
     .filter((d) => GITHUB_TOOLS.includes(d.name))
     .map((d) => (opts.noObserve ? { ...d, observe: undefined } : opts.conditional && d.observe ? { ...d, observe: { ...d.observe, precondition: "etag" as const } } : d));
-  const catalog: CatalogApp[] = [{ id: "connections", name: "Connections", mcp: "https://connections.test/mcp", scopes: ["connections:use"], tools: declared }];
+  const catalog: CatalogApp[] = [{ catalogBinding: "sha256:" + "a".repeat(64), installationBinding: "sha256:" + "b".repeat(64), id: "connections", name: "Connections", mcp: "https://connections.test/mcp", scopes: ["connections:use"], tools: declared }];
   // GitHub, behind the connections service: its MCP answers in the service's shape, `{data, receipt}`.
   const pulls = new Map<number, { state: "open" | "closed"; title: string; head: string; base: string; comments: number; version?: number }>();
   const calls: { name: string; args: Record<string, unknown>; sub: string; idempotencyKey?: unknown; ifMatch?: unknown }[] = [];
   let receipts = 0;
-  const served = { close: true, closeFails: false, createOmitsState: false };
+  const served = { missingTag: false, close: true, closeFails: false, createOmitsState: false };
   async function connections(req: Request): Promise<Response> {
     const bearer = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1] ?? "";
     const claims = await jwtVerify(bearer, jwks, { issuer: ISSUER, audience: appAudience("connections") }).then((r) => r.payload, () => undefined);
@@ -92,7 +93,7 @@ function world(opts: { noObserve?: boolean; conditional?: boolean; metadata?: bo
     }
     if (name === "github_get_pull_request") {
       if (!pulls.has(Number(args.pull_number))) return answer(false, { error: { code: "provider_error", message: "the tool failed" } });
-      return answer(true, { data: shown(Number(args.pull_number)) }, { [ETAG_META]: tag(Number(args.pull_number)) });
+      return answer(true, { data: shown(Number(args.pull_number)) }, served.missingTag ? {} : { [ETAG_META]: tag(Number(args.pull_number)) });
     }
     if (name === "github_close_pull_request") {
       const pr = pulls.get(Number(args.pull_number));
@@ -124,7 +125,7 @@ function world(opts: { noObserve?: boolean; conditional?: boolean; metadata?: bo
       if (!subject) return Response.json({ error: "invalid_grant" }, { status: 400 });
       const { aud: _a, iat: _i, exp: _e, jti: _j, iss: _s, ...rest } = subject;
       const token = await sign({ ...rest, scope: "connections:use" }, appAudience("connections"), String(subject.sub));
-      return Response.json({ access_token: token, issued_token_type: ACCESS_TOKEN_TYPE, token_type: "Bearer", expires_in: 300, scope: "connections:use" });
+      return Response.json({ access_token: token, issued_token_type: ACCESS_TOKEN_TYPE, token_type: "Bearer", expires_in: 300, scope: "connections:use", admetos_catalog_binding: catalog[0]!.catalogBinding });
     }
     return new Response("not found", { status: 404 });
   }
@@ -186,7 +187,7 @@ function world(opts: { noObserve?: boolean; conditional?: boolean; metadata?: bo
     return ((await res.json()) as { result: { isError?: boolean; content: { text: string }[]; structuredContent?: Record<string, unknown>; _meta?: Record<string, unknown> } }).result;
   }
 
-  return { tool, pulls, calls, journal, events, owners, approvals, policy, rule, served, logs, advance: (ms: number) => (clock += ms) };
+  return { gateway, waitpoints, tool, pulls, calls, catalog, journal, events, owners, approvals, policy, rule, served, logs, advance: (ms: number) => (clock += ms) };
 }
 
 let w: ReturnType<typeof world>;
@@ -402,6 +403,96 @@ describe("reading the record back first (ADR 0032 decision 5)", () => {
     expect(w.calls.find((c) => c.name === "github_close_pull_request")).not.toHaveProperty("ifMatch");
   });
 
+  it("does not turn a required but missing version into an unconditional undo", async () => {
+    w = world({ conditional: true });
+    const token = await agentToken();
+    const { journal } = await openPullRequest(token);
+    w.served.missingTag = true;
+    const result = await w.tool(token, "admetos_undo", { call: journal });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toContain("record version");
+    expect(w.calls.filter(c => c.name === "github_close_pull_request")).toHaveLength(0);
+    expect(w.journal.entries.get(journal)?.status).toBe("recorded");
+  });
+
+  it.each([false, true])("uses the journal and conditional write on an SDK resume after approval (metadata %s)", async metadata => {
+    w = world({ conditional: true, metadata });
+    const token = await agentToken();
+    const { journal } = await openPullRequest(token);
+    w.rule.inverse = "require_approval";
+    const client = await connectGateway({
+      slug: "acme", baseUrl: ORIGIN, token, fetch: (url, init) => w.gateway.fetch(new Request(url, init)),
+    });
+    const request = await client.invoke("admetos_undo", { call: journal });
+    expect(request.kind).toBe("pending_approval");
+    if (request.kind !== "pending_approval") throw new Error("expected approval");
+    const id = request.pending.approval!.id;
+    w.approvals.vote(id, { principal: { kind: "person", id: "usr_admin0001", role: "admin" }, decision: "approve", at: new Date(1_800_000_000_000).toISOString() });
+    w.served.missingTag = true;
+    expect((await client.resume(id)).kind).toBe("tool_error");
+    const writes = () => w.calls.filter(c => c.name === "github_close_pull_request");
+    expect(writes()).toHaveLength(0);
+    w.served.missingTag = false;
+    w.rule.beforeInverse = () => { w.pulls.get(17)!.version = 1; w.rule.beforeInverse = undefined; };
+    expect((await client.resume(id)).kind).toBe("tool_error");
+    expect(writes()).toEqual([expect.objectContaining({ ifMatch: '"v0"', idempotencyKey: journal })]);
+    expect(w.journal.entries.get(journal)?.status).toBe("held");
+    expect(w.waitpoints.calls.get(id)?.status).toBe("held");
+    expect(w.pulls.get(17)?.state).toBe("open");
+    const results = await Promise.all([client.resume(id), client.invoke("admetos_undo", { call: journal })]);
+    expect(results.some(x => x.kind === "result")).toBe(true);
+    expect(writes()).toHaveLength(2);
+    expect(writes()[1]).toMatchObject({ ifMatch: '"v1"', idempotencyKey: journal });
+    expect(w.approvals.reports).toHaveLength(1);
+    expect(w.events.published).toHaveLength(1);
+    expect(w.pulls.get(17)?.state).toBe("closed");
+    expect(w.journal.entries.get(journal)?.status).toBe("compensated");
+    await client.resume(id);
+    expect(writes()).toHaveLength(2);
+  });
+
+  it("never runs an orphan approval even if two undo requests both asked for a vote", async () => {
+    const token = await agentToken();
+    const { journal } = await openPullRequest(token);
+    w.rule.inverse = "require_approval";
+    const open = w.approvals.open.bind(w.approvals);
+    let go!: () => void;
+    const both = new Promise<void>(resolve => { go = resolve; });
+    w.approvals.open = async input => {
+      const decision = await open(input);
+      if (w.approvals.opened.length === 2) go();
+      await both;
+      return decision;
+    };
+    await Promise.all([1, 2].map(() => w.tool(token, "admetos_undo", { call: journal })));
+    expect(w.approvals.opened).toHaveLength(2);
+    const current = w.journal.entries.get(journal)!.approval!;
+    const other = w.approvals.opened.find(x => x.handle !== current)!.handle;
+    for (const id of [other, current]) {
+      w.approvals.vote(id, { principal: { kind: "person", id: "usr_admin0001", role: "admin" }, decision: "approve", at: new Date(1_800_000_000_000).toISOString() });
+    }
+    expect((await w.tool(token, "admetos_approval", { id: other })).isError).toBe(true);
+    expect(w.pulls.get(17)?.state).toBe("open");
+    await w.tool(token, "admetos_approval", { id: current });
+    expect(w.pulls.get(17)?.state).toBe("closed");
+    expect(w.calls.filter(c => c.name === "github_close_pull_request")).toHaveLength(1);
+  });
+
+  it("never observes or compensates an earlier installation, even for an authorized admin", async () => {
+    const { journal } = await openPullRequest();
+    const admin = await personToken("admin", "usr_admin0001");
+    const before = w.calls.length;
+    const app = w.catalog[0]!;
+    app.installationBinding = "sha256:" + "c".repeat(64);
+    app.catalogBinding = "sha256:" + "e".repeat(64);
+    const first = await w.tool(admin, "admetos_undo", { call: journal });
+    expect(first.content[0]!.text).toContain("installation");
+    delete w.journal.entries.get(journal)!.installationBinding;
+    await w.tool(admin, "admetos_undo", { call: journal });
+    expect(w.journal.entries.get(journal)!.status).toBe("recorded");
+    expect(w.calls).toHaveLength(before);
+  });
+
   it("checks again before following a held inverse", async () => {
     const agent = await agentToken();
     const { journal } = await openPullRequest(agent);
@@ -485,6 +576,24 @@ describe("the journal's storage", () => {
     expiresAt: "2027-02-14T08:00:00.000Z",
     compensation: { call: { tool: "github_close_pull_request", arguments: { pull_number: 17 } } },
     status,
+  });
+
+  it("fences a released and reclaimed inverse, stale approvals and expired entries", async () => {
+    const journal = memoryJournal();
+    const start = Date.parse(entry().at);
+    const id = entry().id;
+    expect(await journal.put(entry())).toBe(true);
+    expect(await journal.claim(id, Date.parse(entry().expiresAt))).toBeUndefined();
+    expect(await journal.hold(id, "current")).toBeDefined();
+    expect(await journal.claim(id, start)).toBeUndefined();
+    expect(await journal.claim(id, start, "old")).toBeUndefined();
+    const run = (await journal.claim(id, start, "current"))!;
+    await journal.release(id, run.compensatingSince!);
+    const later = (await journal.claim(id, start, "current"))!;
+    expect(later.compensatingSince).toBeGreaterThan(start);
+    await journal.release(id, start);
+    expect((await journal.finish(id, start, { status: "failed" })).finished).toBe(false);
+    expect((await journal.finish(id, later.compensatingSince!, { status: "compensated" })).finished).toBe(true);
   });
 
   it("is claimed once, ends only the run that claimed it, and deletes itself 30 days on", async () => {

@@ -124,10 +124,10 @@ import { openersFor, resolveUrn } from "./resolve.js";
 import { readSetup, saveSetup, setupCaller, SetupRefused } from "./setup.js";
 import { memberRoleCaller, readMemberRole } from "./member-role.js";
 import { EXPORTS_MAX, EXPORTS_WINDOW_SECONDS, eraseBlockers, eraseCodeIdentifier, exportAccount, type EraseBlocker } from "./rights.js";
-import { guessLimits, type GuessKind } from "./security.js";
+import { currentMembershipVersion, guessLimits, type GuessKind } from "./security.js";
 import { AccessKeyRefused, deleteAccessKey, listAccessKeys, mintAccessKey, revokeAccessKey, scopesForPreset } from "./access-keys.js";
 import { ACCESS_KEYS_SCRIPT, accessKeysPage } from "./access-keys-page.js";
-import { addTeamMember, createTeam, deleteTeam, listTeams, removeTeamMember, renameTeam } from "./teams.js";
+import { addTeamMember, createTeam, deleteTeam, listTeams, removeTeamMember, renameTeam, teamsOfMember } from "./teams.js";
 import { driveRetirements, listSigningKeys, retireSigningKey, retirementProgress, rotateSigningKey } from "./keys.js";
 import type { AuditInput } from "./audit.js";
 import { drainToolReleases, registrationRevision, type RegisteredWebClient } from "./tool-release.js";
@@ -1221,7 +1221,11 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const db = (await auth.$context).adapter;
     try {
       const jwks = createLocalJWKSet((await auth.api.getJwks()) as unknown as JSONWebKeySet);
-      const subject = await resolveSubject(db, await verifyGatewayToken(bearer, jwks, issuer), auth.accessKeyCheck);
+      const subject = await resolveSubject(db, await verifyGatewayToken(bearer, jwks, issuer), auth.accessKeyCheck, async (orgId, userId) => {
+        const membershipVersion = await currentMembershipVersion(auth.security.db, orgId, userId);
+        const teams = await teamsOfMember(auth.security.db, orgId, userId);
+        return { membershipVersion, teams };
+      });
       const { id, slug, name } = subject.org;
       const ids = c.req.queries("app") ?? [];
       if (ids.length > 1 || (ids.length === 1 && !AppId.safeParse(ids[0]).success)) {

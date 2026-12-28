@@ -178,7 +178,12 @@ async function outcome(
     if (!result.isError || (pending !== undefined && uncertain !== undefined)) invalid();
     if (pending === true) {
       const data = read(PendingApproval, value);
-      if (data.tool !== name || data.argumentsHash !== await argumentsHash(args)) invalid();
+      if (name === "admetos_undo") {
+        // Only the gateway knows the inverse arguments. Its journal marker
+        // must bind this pending decision to the requested journal entry.
+        if (read(JournalId, meta[JOURNAL_META]) !== args.call || labels.untrusted) invalid();
+        read(QualifiedToolName, data.tool);
+      } else if (data.tool !== name || data.argumentsHash !== await argumentsHash(args)) invalid();
       if (data.obligations.some((o) => o.argumentsHash !== data.argumentsHash)) invalid();
       if (data.approval) read(ApprovalHandle, data.approval.id);
       return { kind: "pending_approval", pending: data, ...labels };

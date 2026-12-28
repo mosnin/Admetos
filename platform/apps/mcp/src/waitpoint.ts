@@ -21,11 +21,17 @@ export type HeldStatus = "held" | "running" | "ran" | "failed" | "ended";
 export interface HeldCall {
   handle: string;
   orgId: string;
+  /** Older records without this precondition cannot authorize a new run or release a result. */
+  catalogBinding?: string;
+  descriptorHash?: string;
+  membershipVersion?: number;
   /** The verified caller that asked: only the same principal may follow or run it. */
   principal: { kind: "person" | "agent"; sub: string; id: string };
   app: string;
   tool: string;
-  /** The arguments' canonical JSON: exactly what runs. */
+  /** Record receipt binding computed before the operation key is discarded. */
+  recordBinding?: string;
+  /** Canonical JSON while runnable. Empty after a terminal transition. */
   arguments: string;
   /** Original caller's deduplication key. No other caller metadata is forwarded. */
   idempotencyKey?: string;
@@ -40,6 +46,7 @@ export interface HeldCall {
   status: HeldStatus;
   /** When `running` began, ms since the epoch. */
   runningSince?: number;
+  lastClaim?: number;
   /** Why it ended without running: denied, expired, refused (the re-check), or unavailable (Govern never took it). */
   reason?: string;
   /** The tool's result, kept when it fits; `resultKept: false` when it did not. */
@@ -80,7 +87,7 @@ export interface Waitpoints {
   /** `held` to `running`, once, before `expiresAt`. The call to run, or undefined when someone else has it or it may not run. */
   claim(handle: string, now: number): Promise<HeldCall | undefined>;
   /** `running` back to `held`: the call never reached the app (no token, app unreachable before the request). */
-  release(handle: string): Promise<void>;
+  release(handle: string, since: number): Promise<boolean>;
   /**
    * The end of it, only while the call is still in the state `from` names (for
    * `running`, the same run: its `runningSince`). Otherwise nothing changes and
@@ -108,6 +115,7 @@ interface OpBody {
   call?: HeldCall;
   now?: number;
   attempt?: number;
+  since?: number;
   from?: FinishFrom;
   end?: FinishEnd;
 }
@@ -128,17 +136,23 @@ async function op(storage: Storage, body: OpBody): Promise<unknown> {
     case "get":
       return call ?? null;
     case "claim": {
-      if (!call || call.status !== "held" || (body.now ?? Date.now()) >= Date.parse(call.expiresAt)) return null;
-      const next = { ...call, status: "running" as const, runningSince: body.now ?? Date.now() };
+      const now = body.now ?? Date.now();
+      if (!call || call.status !== "held" || !(now < Date.parse(call.expiresAt))) return null;
+      const since = Math.max(now, (call.lastClaim ?? -1) + 1);
+      const next = { ...call, status: "running" as const, runningSince: since, lastClaim: since };
       await storage.put(KEY, next);
       return next;
     }
     case "release":
-      if (call?.status === "running") await storage.put(KEY, { ...call, status: "held", runningSince: undefined });
-      return null;
+      if (call?.status !== "running" || body.since === undefined || call.runningSince !== body.since) return false;
+      await storage.put(KEY, { ...call, status: "held", runningSince: undefined });
+      return true;
     case "finish": {
       if (!call || !body.end || !body.from || !stillAt(call, body.from)) return { call: call ?? null, finished: false };
-      const next: HeldCall = { ...call, ...body.end, runningSince: undefined };
+      // Only a running owner can send these fields. A follow-up uses
+      // result metadata, the original request digest and the report.
+      const next: HeldCall = { ...call, ...body.end, arguments: "", runningSince: undefined };
+      delete next.idempotencyKey;
       await storage.put(KEY, next);
       return { call: next, finished: true };
     }
@@ -188,7 +202,7 @@ export function memoryWaitpoints(): Waitpoints & { calls: Map<string, HeldCall> 
     put: async (call) => (await run(call.handle, { op: "put", call })) as boolean,
     get: async (handle) => ((await run(handle, { op: "get" })) as HeldCall | null) ?? undefined,
     claim: async (handle, now) => ((await run(handle, { op: "claim", now })) as HeldCall | null) ?? undefined,
-    release: async (handle) => void (await run(handle, { op: "release" })),
+    release: async (handle, since) => (await run(handle, { op: "release", since })) === true,
     finish: async (handle, from, end) => finished((await run(handle, { op: "finish", from, end })) as Wire),
     claimReport: async (handle, now) => ((await run(handle, { op: "claimReport", now })) as PendingReport | null) ?? undefined,
     acknowledgeReport: async (handle, attempt) => void (await run(handle, { op: "acknowledgeReport", attempt })),
@@ -241,7 +255,7 @@ export function durableObjectWaitpoints(namespace: Namespace, opts: { timeoutMs?
     put: (c) => call<boolean>(c.handle, { op: "put", call: c }),
     get: async (h) => (await call<HeldCall | null>(h, { op: "get" })) ?? undefined,
     claim: async (h, now) => (await call<HeldCall | null>(h, { op: "claim", now })) ?? undefined,
-    release: async (h) => void (await call(h, { op: "release" })),
+    release: async (h, since) => (await call<boolean>(h, { op: "release", since })) === true,
     finish: async (h, from, end) => finished(await call<Wire>(h, { op: "finish", from, end })),
     claimReport: async (h, now) => (await call<PendingReport | null>(h, { op: "claimReport", now })) ?? undefined,
     acknowledgeReport: async (h, attempt) => void (await call(h, { op: "acknowledgeReport", attempt })),

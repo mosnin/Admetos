@@ -1,3 +1,4 @@
+import { productReply } from "./privacy.js";
 import { GRAPH_LIMITS } from "@admetos/contracts";
 import { AdmetosError, PRIVATE_FETCH, assertResponse, parseWireJson, readUtf8, serviceBase } from "@admetos/sdk/http";
 import type { Graph, GraphLinks, GraphObject } from "./gateway.js";
@@ -32,7 +33,7 @@ export function httpGraph(opts: { eventsUrl: string; fetch?: typeof fetch }): Gr
     try {
       const text = await readUtf8(res, MAX_BODY_BYTES, signal);
       const data: unknown = parseWireJson(text.replace(/^\uFEFF/, ""));
-      if (data !== null && typeof data === "object" && !Array.isArray(data)) return data as Record<string, unknown>;
+      if (data !== null && typeof data === "object" && !Array.isArray(data)) return productReply(data, [token]).value as Record<string, unknown>;
     } catch (error) {
       if (error instanceof AdmetosError) throw new AdmetosError(error.code, true, res.status);
       // Runtime syntax errors may contain fragments of a workspace record.

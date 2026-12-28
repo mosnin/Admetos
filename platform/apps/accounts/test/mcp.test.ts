@@ -10,6 +10,8 @@ import {
   TOKEN_EXCHANGE_GRANT,
 } from "@admetos/contracts";
 import { admetosVerifier, mintAgentToken, pkcePair, verifyAgentToken } from "@admetos/sdk";
+import { exchangeToken } from "@admetos/sdk/auth";
+import { bumpMembershipVersion } from "../src/security.js";
 import { setAgentStatus } from "../src/agents.js";
 import { installFirstPartyApp, type RegisteredApp } from "../src/clients.js";
 import { uninstall } from "../src/installations.js";
@@ -114,7 +116,7 @@ function exchange(env: Env, client: RegisteredApp, subject: string, appId: strin
 
 async function catalog(env: Env, token: string, query = "") {
   const res = await env.app.request(`${ISSUER}/mcp/apps${query}`, { headers: { authorization: `Bearer ${token}` } });
-  return { status: res.status, json: (await res.json()) as { apps?: { id: string; mcp: string; scopes: string[]; tools?: unknown[] }[]; org?: { slug: string } } };
+  return { status: res.status, json: (await res.json()) as { apps?: { id: string; mcp: string; scopes: string[]; tools?: unknown[]; catalogBinding: string; installationBinding: string }[]; org?: { slug: string } } };
 }
 
 async function jwks(env: Env) {
@@ -294,6 +296,50 @@ describe("a person through the gateway", () => {
     expect(json.apps?.[0]?.tools).toEqual(OPERATE_TOOLS);
     expect(json.apps?.[1]?.tools).toEqual([]);
     expect((await catalog(w.env, "not-a-token")).status).toBe(401);
+  });
+
+  it("refuses stale membership at catalog, app and graph exchanges even when the role still looks identical", async () => {
+    const w = await world();
+    const { token } = await personToken(w);
+    const digest = (await catalog(w.env, token, "?app=operate")).json.apps![0]!.catalogBinding;
+    await bumpMembershipVersion(w.env.auth.security.db, w.acme.id, w.acme.owner.id);
+    expect((await catalog(w.env, token)).status).toBe(401);
+    expect((await exchange(w.env, w.gateway, token, "operate")).json.error).toBe("invalid_grant");
+    expect((await exchange(w.env, w.gateway, token, "operate", { resource: EVENTS_AUDIENCE })).json.error).toBe("invalid_grant");
+    const fresh = await personToken(w);
+    expect((await catalog(w.env, fresh.token, "?app=operate")).json.apps![0]!.catalogBinding).not.toBe(digest);
+    expect((await exchange(w.env, w.gateway, fresh.token, "operate")).status).toBe(200);
+  });
+
+  it("conditions the SDK exchange on the listed principal and installation lifetime", async () => {
+    const w = await world();
+    const { token } = await personToken(w);
+    const agent = await agentGatewayToken(w);
+    const binding = async (subject: string) => (await catalog(w.env, subject, "?app=operate")).json.apps![0]!.catalogBinding;
+    const lifetime = async (subject: string) => (await catalog(w.env, subject, "?app=operate")).json.apps![0]!.installationBinding;
+    const original = await lifetime(agent);
+    expect(original).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(original).toBe(await lifetime(token));
+    const first = await binding(token), delegated = await binding(agent);
+    expect(first).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(delegated).not.toBe(first);
+    const trade = (subjectToken: string, catalogBinding: string) => exchangeToken({
+      issuer: ISSUER, clientId: w.gateway.clientId, clientSecret: w.gateway.clientSecret!, appId: "operate",
+      subjectToken, catalogBinding, fetch: (input, init) => Promise.resolve(w.env.app.request(String(input), init)),
+    });
+    expect((await trade(token, first)).issued_token_type).toBe(ACCESS_TOKEN_TYPE);
+    expect((await trade(agent, delegated)).issued_token_type).toBe(ACCESS_TOKEN_TYPE);
+    await expect(trade(agent, first)).rejects.toMatchObject({ code: "invalid_target" });
+    await uninstall((await w.env.auth.$context).adapter, { orgId: w.acme.id, appId: "operate", by: w.acme.owner.id });
+    await w.seed("operate");
+    const second = await binding(token), again = await binding(agent);
+    expect(second).not.toBe(first);
+    expect(await lifetime(agent)).not.toBe(original);
+    expect(again).not.toBe(delegated);
+    await expect(trade(token, first)).rejects.toMatchObject({ code: "invalid_target" });
+    await expect(trade(agent, delegated)).rejects.toMatchObject({ code: "invalid_target" });
+    expect((await trade(token, second)).issued_token_type).toBe(ACCESS_TOKEN_TYPE);
+    expect((await trade(agent, again)).issued_token_type).toBe(ACCESS_TOKEN_TYPE);
   });
 
   it("exchanges the gateway token for a person token at one app, never wider", async () => {

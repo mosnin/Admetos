@@ -1,4 +1,4 @@
-import { ACCESS_TOKEN_TYPE, EVENTS_AUDIENCE, MCP_ACCESS_KEY_GRANT, TOKEN_EXCHANGE_GRANT, ToolPolicyDeclaration } from "@admetos/contracts";
+import { ACCESS_TOKEN_TYPE, AppId, Sha256Ref, EVENTS_AUDIENCE, MCP_ACCESS_KEY_GRANT, TOKEN_EXCHANGE_GRANT, ToolPolicyDeclaration } from "@admetos/contracts";
 import { exchangeToken, TokenRequestError } from "@admetos/sdk/auth";
 import { requestServiceJson } from "@admetos/sdk/http";
 import { gatewayGrant } from "./service-token.js";
@@ -29,14 +29,22 @@ export function httpAccounts(opts: { issuer: string; clientId: string; clientSec
       if ("error" in data || !Array.isArray(data.apps) || org?.id !== expected.id || org?.slug !== expected.slug) {
         throw new TokenRequestError("invalid_response");
       }
-      const apps = data.apps.filter(isCatalogApp).filter(a => only === undefined || a.id === only);
-      if (new Set(apps.map(a => a.id)).size !== apps.length) throw new TokenRequestError("invalid_response");
+      if (!data.apps.every(isCatalogApp) || new Set(data.apps.map(a => a.id)).size !== data.apps.length) {
+        throw new TokenRequestError("invalid_response");
+      }
+      const apps = data.apps.filter(a => only === undefined || a.id === only);
       return apps.map(a => ({
-        id: a.id, name: a.name, mcp: a.mcp, scopes: a.scopes, tools: toolDeclarations((a as { tools?: unknown }).tools),
+        id: a.id, name: a.name, mcp: a.mcp, scopes: a.scopes,
+        catalogBinding: a.catalogBinding, installationBinding: a.installationBinding, tools: toolDeclarations((a as { tools?: unknown }).tools),
       }));
     },
-    exchange(callerToken, appId, signal) {
-      return exchangeToken({ issuer: opts.issuer, clientId: opts.clientId, clientSecret: opts.clientSecret, subjectToken: callerToken, appId, fetch: doFetch, signal });
+    async exchange(callerToken, appId, signal, entry) {
+      if (!entry || entry.id !== appId || !Sha256Ref.safeParse(entry.catalogBinding).success) throw new TokenRequestError("invalid_request");
+      const tokens = await exchangeToken({ issuer: opts.issuer, clientId: opts.clientId, clientSecret: opts.clientSecret,
+        subjectToken: callerToken, appId, catalogBinding: entry.catalogBinding, fetch: doFetch, signal });
+      const granted = new Set(tokens.scope.split(" "));
+      if (granted.size !== new Set(entry.scopes).size || !entry.scopes.every(s => granted.has(s))) throw new TokenRequestError("invalid_response");
+      return tokens;
     },
     async graphToken(callerToken, signal) {
       const form = new URLSearchParams({
@@ -53,12 +61,14 @@ function isCatalogApp(v: unknown): v is CatalogApp {
   if (!v || typeof v !== "object") return false;
   const a = v as Record<string, unknown>;
   return (
-    typeof a.id === "string" &&
+    AppId.safeParse(a.id).success &&
+    Sha256Ref.safeParse(a.catalogBinding).success &&
+    Sha256Ref.safeParse(a.installationBinding).success &&
     typeof a.name === "string" &&
     typeof a.mcp === "string" &&
     a.mcp.startsWith("https://") &&
-    Array.isArray(a.scopes) &&
-    a.scopes.every((s) => typeof s === "string")
+    Array.isArray(a.scopes) && a.scopes.length > 0 &&
+    a.scopes.every((s) => typeof s === "string" && /^[\x21\x23-\x5b\x5d-\x7e]+$/.test(s))
   );
 }
 

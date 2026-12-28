@@ -28,6 +28,8 @@ export interface JournalEntry {
   /** `jrn_` and 26 base32 characters. */
   id: string;
   orgId: string;
+  /** Forbid compensation across installations. Old records require manual reconciliation. */
+  installationBinding?: string;
   /**
    * The verified caller that made the call. It may undo it; so may an org
    * owner or admin, or the agent's owner, for an agent's call (the floor's
@@ -52,6 +54,8 @@ export interface JournalEntry {
   status: JournalStatus;
   /** When `compensating` began, ms since the epoch. */
   compensatingSince?: number;
+  /** Keep claim identities distinct even when retries share a clock tick. */
+  lastClaim?: number;
   /** The held approval the inverse waits behind, when policy asked for one. */
   approval?: string;
   /** How the compensation ended: the app's error, `indeterminate`, `interrupted`. */
@@ -81,7 +85,7 @@ export interface Journal {
   /** `recorded` to `held`, naming the approval the inverse waits behind. Undefined when it is not `recorded`. */
   hold(id: string, approval: string): Promise<JournalEntry | undefined>;
   /** `recorded` (or `held`) to `compensating`, once. The entry to run, or undefined when someone else has it or there is nothing to run. */
-  claim(id: string, now: number): Promise<JournalEntry | undefined>;
+  claim(id: string, now: number, approval?: string): Promise<JournalEntry | undefined>;
   /** `compensating` back to `recorded`: the inverse never reached the app. */
   release(id: string, since: number): Promise<void>;
   /** End the run its caller claimed (the same `compensatingSince`). Otherwise nothing changes and `finished` is false. */
@@ -122,8 +126,11 @@ async function op(storage: Storage, body: OpBody): Promise<unknown> {
       return next;
     }
     case "claim": {
-      if (!entry || !("call" in entry.compensation) || (entry.status !== "recorded" && entry.status !== "held")) return null;
-      const next: JournalEntry = { ...entry, status: "compensating", compensatingSince: body.now ?? Date.now() };
+      const now = body.now ?? Date.now();
+      if (!entry || !("call" in entry.compensation) || !(now < Date.parse(entry.expiresAt)) ||
+          entry.status !== (body.approval === undefined ? "recorded" : "held") || entry.approval !== body.approval) return null;
+      const since = Math.max(now, (entry.lastClaim ?? -1) + 1);
+      const next: JournalEntry = { ...entry, status: "compensating", compensatingSince: since, lastClaim: since };
       await storage.put(KEY, next);
       return next;
     }
@@ -180,7 +187,7 @@ export function memoryJournal(): Journal & { entries: Map<string, JournalEntry> 
     put: async (entry) => (await run(entry.id, { op: "put", entry })) as boolean,
     get: async (id) => ((await run(id, { op: "get" })) as JournalEntry | null) ?? undefined,
     hold: async (id, approval) => ((await run(id, { op: "hold", approval })) as JournalEntry | null) ?? undefined,
-    claim: async (id, now) => ((await run(id, { op: "claim", now })) as JournalEntry | null) ?? undefined,
+    claim: async (id, now, approval) => ((await run(id, { op: "claim", now, approval })) as JournalEntry | null) ?? undefined,
     release: async (id, since) => void (await run(id, { op: "release", since })),
     finish: async (id, since, end) => finished((await run(id, { op: "finish", since, end })) as Wire),
     published: async (id) => void (await run(id, { op: "published" })),
@@ -311,7 +318,7 @@ export function durableObjectJournal(namespace: Namespace, opts: { timeoutMs?: n
     put: (e) => call<boolean>(e.id, { op: "put", entry: e }),
     get: async (id) => (await call<JournalEntry | null>(id, { op: "get" })) ?? undefined,
     hold: async (id, approval) => (await call<JournalEntry | null>(id, { op: "hold", approval })) ?? undefined,
-    claim: async (id, now) => (await call<JournalEntry | null>(id, { op: "claim", now })) ?? undefined,
+    claim: async (id, now, approval) => (await call<JournalEntry | null>(id, { op: "claim", now, approval })) ?? undefined,
     release: async (id, since) => void (await call(id, { op: "release", since })),
     finish: async (id, since, end) => finished(await call<Wire>(id, { op: "finish", since, end })),
     published: async (id) => void (await call(id, { op: "published" })),

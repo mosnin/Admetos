@@ -305,9 +305,10 @@ export function loggedWaitpoints(inner: Waitpoints, decisions: DecisionLog): Wai
       if (c) decisions.moved(handle, "running");
       return c;
     },
-    async release(handle) {
-      await inner.release(handle);
-      decisions.moved(handle, "held");
+    async release(handle, since) {
+      const released = await inner.release(handle, since);
+      if (released) decisions.moved(handle, "held");
+      return released;
     },
     async finish(handle, from, end) {
       const r = await inner.finish(handle, from, end);
