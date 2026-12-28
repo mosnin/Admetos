@@ -76,12 +76,14 @@ const adrs = [
   "docs/adr/0151-mcp-scope-preview.md",
   "docs/adr/0152-mcp-fixed-reads.md",
   "docs/adr/0153-mcp-read-checks.md",
+  "docs/adr/0154-mcp-workflows.md",
 ];
 const pages = [
   "integrations/mcp/practice/README.md", "integrations/mcp/practice/SKILL.md",
   "docs/mcp.md", "docs/runbooks/mcp.md", "docs/runbooks/mcp-health.md", "docs/runbooks/mcp-targets.md", "docs/testing/mcp.md", "docs/testing/mcp-evidence.md",
   "docs/specs/mcp-gateway.md", "docs/specs/mcp-products.md", "docs/specs/mcp-ecosystem.md", "docs/specs/mcp-product-guide.md",
-  "docs/specs/mcp-permissions.md", "integrations/mcp/README.md", "integrations/mcp/stdio/README.md", "packages/sdk/README.md", "apps/mcp/README.md", ...adrs,
+  "docs/specs/mcp-permissions.md", "docs/specs/mcp-workflows.md", "integrations/mcp/README.md", "integrations/mcp/stdio/README.md",
+  "packages/sdk/README.md", "apps/mcp/README.md", ...adrs,
 ];
 
 test("the operator, product and client guides point at actual repository files and sections", () => {
@@ -108,7 +110,7 @@ test("the operator, product and client guides point at actual repository files a
 test("the decision map covers each numbered decision once and the overview matches generated tool counts", () => {
   const overview = read("docs/mcp.md");
   const decisions = adrs.flatMap(adr => [...read(adr).matchAll(/^\| D(\d+) \|/gm)].map(([, n]) => Number(n)));
-  assert.ok(decisions.length >= 423);
+  assert.ok(decisions.length >= 433);
   assert.deepEqual(decisions, decisions.map((_, index) => index + 1));
   const ranges = Array.from(overview.matchAll(/\[D(\d+)–D(\d+)\]\(adr\/([^)]+)\)/g));
   const mapped = ranges.flatMap(([, start, end, filename]) => {
@@ -156,14 +158,14 @@ test("standalone agent, product and engineering skills stay in sync without over
   assert.equal(run("products", "--product", "billing", "--check").status, 0);
   assert.equal(run("products", "--product", "research", "--check").status, 1);
   assert.equal(run("all").status, 0);
-  assert.equal(run("all", "--check").stdout.trim(), "Verified " + (7 + registry.products.length) + " skills. Added 0.");
+  assert.equal(run("all", "--check").stdout.trim(), "Verified " + (8 + registry.products.length) + " skills. Added 0.");
   assert.equal(run("products", "--check").stdout.trim(), "Verified " + registry.products.length + " skills. Added 0.");
   for (const id of registry.products) {
     const path = "admetos-app-" + id + "/SKILL.md";
     assert.equal(read(join(directory, path)), read("integrations/mcp/products/" + path));
   }
-  assert.match(run("agents").stdout, /Verified 5 skills. Added 0/);
-  for (const name of ["setup", "discover", "context", "operate", "recover"]) {
+  assert.match(run("agents").stdout, /Verified 6 skills. Added 0/);
+  for (const name of ["setup", "discover", "context", "operate", "recover", "workflows"]) {
     const path = "admetos-" + name + "/SKILL.md";
     assert.equal(read(join(directory, path)), read("integrations/mcp/skills/" + path));
   }

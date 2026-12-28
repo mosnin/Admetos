@@ -10,7 +10,7 @@ import { CORE_TOOLS, createGateway } from "../src/gateway.js";
 const origin = "https://mcp.example.org";
 const address = origin + "/demo";
 const issuer = "https://accounts.example.org";
-const names = ["admetos-setup", "admetos-discover", "admetos-context", "admetos-operate", "admetos-recover"];
+const names = ["admetos-setup", "admetos-discover", "admetos-context", "admetos-operate", "admetos-recover", "admetos-workflows"];
 const expected = (name: string) => guides.find(g => g.name === name)!.text;
 const uri = "admetos://skills/admetos-setup/SKILL.md";
 
@@ -66,7 +66,7 @@ describe("authenticated static skills and prompts", () => {
     const menu = (await modern.request({ ...common, method: "prompts/list" })).result!;
     expect(menu).toMatchObject({ cacheScope: "private", ttlMs: 0 });
     const prompts = menu.prompts as { name: string; arguments: unknown[] }[];
-    expect(prompts.map(p => p.name)).toEqual(["admetos-inventory", "admetos-plan", "admetos-reconcile"]);
+    expect(prompts.map(p => p.name)).toEqual(["admetos-inventory", "admetos-plan", "admetos-reconcile", "admetos-crosscheck"]);
     for (const { name, arguments: args } of prompts) {
       expect(args).toEqual([]);
       const value = await modern.request({ ...common, method: "prompts/get", params: { name, arguments: {} } });

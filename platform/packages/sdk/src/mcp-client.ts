@@ -9,6 +9,8 @@ import { approvedGuide, guideUri, type GatewayGuide } from "./mcp-guide.js";
 export type { GatewayGuide } from "./mcp-guide.js";
 import type { GatewayProofs } from "./mcp-proof.js";
 export { createGatewayProofs, generateGatewayProofKey, type GatewayProofs } from "./mcp-proof.js";
+import { verifyWorkflow, type GatewayWorkflow, type GatewayWorkflowCheck } from "./mcp-workflows.js";
+export type { GatewayWorkflow, GatewayWorkflowCheck } from "./mcp-workflows.js";
 import { runReads, MCP_READ_REPLY_BYTES, type GatewayReadBatch } from "./mcp-reads.js";
 export type { GatewayRead, GatewayReadBatch, GatewayReadOutcome, GatewayReadReport } from "./mcp-reads.js";
 export type { McpReadCheck } from "@admetos/contracts";
@@ -176,6 +178,11 @@ export function createGatewayClient(options: GatewayClientOptions) {
     return parsed.data;
   }
 
+  async function checkWorkflow(input: GatewayWorkflow): Promise<GatewayWorkflowCheck> {
+    const { token, signal } = input;
+    return verifyWorkflow(url, input, names => checkReads({ token, signal, names }));
+  }
+
   /** Bounded independent product reads. No fallback to admetos_call or a
    * direct name, including when the server predates admetos_read. */
   async function readMany(input: GatewayReadBatch) {
@@ -341,5 +348,5 @@ export function createGatewayClient(options: GatewayClientOptions) {
     return selected.check(result, signal);
   }
 
-  return { request, pages, search, checkReads, readMany, inspectOperation, readGuide };
+  return { request, pages, search, checkReads, checkWorkflow, readMany, inspectOperation, readGuide };
 }

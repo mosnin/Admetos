@@ -42,7 +42,7 @@ async function run(transport: StdioClientTransport | StreamableHTTPClientTranspo
     expect(client.getServerCapabilities()).toMatchObject({ tools: {}, prompts: {}, resources: {} });
     const { resources } = await client.listResources();
     expect(resources.map(r => r.name)).toEqual([
-      "admetos-setup", "admetos-discover", "admetos-context", "admetos-operate", "admetos-recover",
+      "admetos-setup", "admetos-discover", "admetos-context", "admetos-operate", "admetos-recover", "admetos-workflows",
     ]);
     expect((await client.listResourceTemplates()).resourceTemplates).toMatchObject([
       { name: "admetos-product-guide", uriTemplate: "admetos://products/admetos-app-{app}/SKILL.md" },
@@ -57,7 +57,7 @@ async function run(transport: StdioClientTransport | StreamableHTTPClientTranspo
       expect(size).toBe(Buffer.byteLength(text));
     }
     const { prompts } = await client.listPrompts();
-    expect(prompts.map(p => p.name)).toEqual(["admetos-inventory", "admetos-plan", "admetos-reconcile"]);
+    expect(prompts.map(p => p.name)).toEqual(["admetos-inventory", "admetos-plan", "admetos-reconcile", "admetos-crosscheck"]);
     const plan = await client.getPrompt({ name: "admetos-plan", arguments: {} });
     expect(plan.messages).toMatchObject([{ role: "user", content: { type: "text", text: expect.stringContaining("Stop at the plan") } }]);
     const tools = await client.listTools();
@@ -96,7 +96,7 @@ async function modern(transport: Process | Http, approved?: Parameters<SkillsCli
     const listing = await skills.list();
     expect(listing).toMatchObject({ invalid: [], cacheScope: "private", ttlMs: 0 });
     expect(listing.skills.map(s => s.frontmatter.name)).toEqual([
-      "admetos-setup", "admetos-discover", "admetos-context", "admetos-operate", "admetos-recover",
+      "admetos-setup", "admetos-discover", "admetos-context", "admetos-operate", "admetos-recover", "admetos-workflows",
     ]);
     for (const entry of listing.skills) {
       const item = await skills.get(entry.uri);
@@ -118,7 +118,7 @@ async function modern(transport: Process | Http, approved?: Parameters<SkillsCli
     await expect(skills.read({ ...held, frontmatter: { ...held.frontmatter, description: "Previous description" } }))
       .rejects.toMatchObject({ reason: "frontmatter" });
     await expect(skills.read(held, "previous.md")).rejects.toMatchObject({ reason: "unlisted" });
-    expect((await client.listPrompts()).prompts).toHaveLength(3);
+    expect((await client.listPrompts()).prompts).toHaveLength(4);
     expect((await client.getPrompt({ name: "admetos-plan" })).messages[0]?.role).toBe("user");
     const tools = await client.listTools();
     expect(tools.tools.map(t => t.name)).toEqual(CORE_TOOLS.map(t => t.name));
@@ -164,7 +164,11 @@ describe("official TypeScript MCP clients", () => {
         "--product", "drive", "--out", out]);
       const index = JSON.parse(await readFile(join(out, "http/guides.json"), "utf8"));
       expect(index.server).toBe(url);
-      expect(index.skills).toHaveLength(6);
+      expect(index.skills).toHaveLength(7);
+      const workflows = JSON.parse(await readFile(join(out, "http/workflows.json"), "utf8"));
+      expect(workflows.server).toBe(index.server);
+      expect(workflows.workflows).toEqual(JSON.parse(await readFile(
+        new URL("../../integrations/mcp/workflows.lock.json", import.meta.url), "utf8")));
       const api = createGatewayClient({ url, client: { name: "approved-kit", version: "1" },
         fetch: async (input, init) => w.gateway.fetch(new Request(input, init)) });
       for (const skill of index.skills) {

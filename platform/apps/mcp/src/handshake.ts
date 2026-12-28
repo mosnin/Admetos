@@ -3,7 +3,7 @@ import { discover } from "@admetos/sdk/mcp-wire";
 // Part of the protocol, independent of any principal, workspace,
 // permission, directory, product or credential. A local stdio process
 // can answer a disposable server/discover probe using this declaration.
-export const SERVER_INFO = { name: "admetos", title: "Admetos", version: "0.2.0" };
+export const SERVER_INFO = { name: "admetos", title: "Admetos", version: "0.3.0" };
 export const guideCapabilities = { resources: {}, prompts: {} };
 const skillCapabilities = { extensions: { "io.modelcontextprotocol/skills": {} } };
 

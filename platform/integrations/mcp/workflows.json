@@ -1,0 +1,72 @@
+{
+  "format": "admetos.read-workflows/v1",
+  "workflows": [
+    {
+      "id": "evidence-review",
+      "title": "Review security evidence",
+      "question": "Which evidence might be stale or missing a matching file?",
+      "steps": [
+        { "name": "candor_evidence_list", "use": "Check titles, disclosure tiers, status and validity dates for the requested filter." },
+        { "name": "drive_search_files", "use": "Search with the agreed query. Minimize snippets and keep file text private." }
+      ],
+      "compare": "Compare candidate names and dates. Flag ambiguous matches, expired claims and incomplete pages separately.",
+      "caution": "A matching name cannot prove identity or current certification. Keep the original disclosure tier. Never share a link."
+    },
+    {
+      "id": "file-discussion",
+      "title": "Check a file discussion",
+      "question": "Does the selected file still have an active discussion?",
+      "steps": [
+        { "name": "drive_get_file", "use": "Use the supplied file URN for its metadata and trash state. Leave content closed." },
+        { "name": "collab_list_threads", "use": "Check the independently confirmed file room and a small page of threads." }
+      ],
+      "compare": "Match the room to the requested file. Report visible thread activity, the observation time and any page limit.",
+      "caution": "A missing discussion can reflect room permissions. Never create a room, subscribe or quote private comments."
+    },
+    {
+      "id": "project-status",
+      "title": "Compare Linear and team updates",
+      "question": "Which issue updates could change the project summary?",
+      "steps": [
+        { "name": "connections_linear_list_linear_issues", "use": "Verify the linked Linear account, live input schema, agreed project filter, external disclosure and budget before querying." },
+        { "name": "collab_list_threads", "use": "Check a small page from the agreed project room. Keep discussion text inside the workspace." }
+      ],
+      "compare": "Use explicit issue references and dates to separate observed issue status from discussion. Mark conflicts and missing context.",
+      "caution": "A provider read can spend credits. Stop if the schema, recipient or price is unclear. Never copy room content into a query."
+    },
+    {
+      "id": "agent-inbox",
+      "title": "Triage unread activity",
+      "question": "Which incoming items need a response from the selected agent?",
+      "steps": [
+        { "name": "messaging_peek", "use": "Preview a few of the oldest unread messages for the registered agent." },
+        { "name": "collab_recent_notifications", "use": "Check the latest thread notifications for that same agent." }
+      ],
+      "compare": "Summarize priorities by source and date. Separate possible duplicates and explain the different time windows.",
+      "caution": "Leave unread status intact. Omit private bodies and codes. Never consume messages, send a reply or change identity."
+    },
+    {
+      "id": "payment-review",
+      "title": "Check a payment against budgets",
+      "question": "Where does an existing payment stand alongside the current workspace budget?",
+      "steps": [
+        { "name": "cards_get_payment", "use": "Check the exact payment ID and state. Keep payment details private." },
+        { "name": "billing_wallet_summary", "use": "Distinguish available balance from held funds and credits." },
+        { "name": "billing_org_budgets", "use": "Check workspace usage, holds and limits by period. Treat a null cap as unset." }
+      ],
+      "compare": "Report status and budget context separately. Keep currency minor units distinct from micro-USD. One USD cent equals 10000 micro-USD.",
+      "caution": "Totals cannot establish which hold belongs to a payment or prove settlement. Never infer approval, pay or cancel."
+    },
+    {
+      "id": "research-handoff",
+      "title": "Check a research handoff",
+      "question": "Is an existing research task ready to review alongside its proposed destination?",
+      "steps": [
+        { "name": "research_get_task", "use": "Check the supplied task ID once. If complete, assess citation coverage and uncertainty without following links." },
+        { "name": "drive_get_file", "use": "Check the agreed destination by URN and its trash state without opening the file." }
+      ],
+      "compare": "Report task readiness, citation gaps and destination visibility as separate facts. Identify any missing evidence.",
+      "caution": "Visibility cannot establish write permission or prove a transfer. Never start another job, fetch URLs or save results."
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import { registry } from "../guide-registry.mjs";
+import { workflows } from "../workflows.mjs";
 import release from "../discovery.lock.json" with { type: "json" };
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -125,7 +126,7 @@ test("operator page embeds the real inventory and decisions with a locked-down c
   assert.deepEqual(paths, [...paths].sort(), "The embedded release must have a stable byte order");
   assert.equal(digest(await consoleHtml(config)), digest(html));
   assert.equal(new Set(data.tools.map(t => t.name)).size, data.tools.length);
-  assert.ok(data.tools.length >= 125 && data.decisions.length >= 423);
+  assert.ok(data.tools.length >= 125 && data.decisions.length >= 433);
   const choices = data.tools.filter(t => t.readList);
   assert.ok(choices.length && choices.every(t => t.effect === "read" && !t.extra.includes("credential")));
   assert.ok(choices.some(t => t.name === "drive_list_files"));
@@ -188,6 +189,43 @@ async function readList(page, view) {
   assert.ok(!(await apps()).includes("Billing"));
   assert.ok(!(await apps()).includes("Research"));
   assert.ok(!(await apps()).includes("Messaging"));
+  await page.click("#comparison-plan > summary");
+  assert.deepEqual(await page.locator("#workflow-picker option").allTextContents(), workflows.map(w => w.title));
+  await page.click("#comparison-plan details > summary");
+  for (const role of ["member", "admin", "agent", "owner"]) {
+    await page.selectOption("#read-person", role);
+    for (const w of workflows) {
+      await page.selectOption("#workflow-picker", w.id);
+      assert.equal(await page.textContent("#workflow-question"), w.question);
+      assert.equal(await page.textContent("#workflow-id"), w.reviewId);
+      assert.deepEqual(await page.locator("#workflow-steps code").allTextContents(), w.steps.map(t => t.name));
+      assert.deepEqual(JSON.parse(await page.inputValue("#workflow-check")), { reads: w.steps.map(t => t.name) });
+      assert.equal(await page.isEnabled("#workflow-use"), w.readList && w.audiences.includes(role));
+      if (!w.audiences.includes(role)) assert.match(await page.textContent("#workflow-status"), /cannot use every read/);
+      else if (!w.readList) assert.match(await page.textContent("#workflow-status"), /Manual review/);
+      assert.equal(await page.inputValue("#read-output"), "");
+    }
+  }
+  await page.selectOption("#read-person", "member");
+  await page.selectOption("#workflow-picker", "project-status");
+  await page.click("#workflow-select");
+  const args = await page.locator("#workflow-check").evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd));
+  assert.equal(args, '{"reads":["connections_linear_list_linear_issues","collab_list_threads"]}');
+  await page.locator("#workflow-picker").evaluate(el => el.scrollIntoView({ block: "start" }));
+  await view("workflows");
+  await page.click("#workflow-use");
+  assert.equal(await page.inputValue("#read-output"),
+    "admetos.read-list/v1 person\ncollab_list_threads collab:read\nconnections_linear_list_linear_issues connections:use\n");
+  assert.ok(await page.locator("#read-output").evaluate(el => el === document.activeElement));
+  assert.match(await page.textContent("#read-mixed"), /connections:use/);
+  await page.click("#comparison-plan > summary");
+  await page.selectOption("#workflow-picker", "file-discussion");
+  assert.ok(await page.isDisabled("#workflow-use"));
+  assert.match(await page.textContent("#workflow-status"), /Clear the current/);
+  assert.match(await page.inputValue("#read-output"), /connections_linear/);
+  await page.click("#read-reset");
+  assert.ok(await page.isEnabled("#workflow-use"));
+  await page.click("#comparison-plan > summary");
   await page.selectOption("#read-app", "Drive");
   const check = name => page.locator('#read-options input[value="' + name + '"]');
   assert.equal(await check("drive_create_folder").count(), 0);

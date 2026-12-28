@@ -156,6 +156,25 @@ For a proof-bound OAuth session use `session.checkReads({signal, names})`. This 
 
 Only `listed` carries a schema. For `schema_omitted` use an individual `admetos_describe` request. An `unavailable` name can be absent, forbidden, outside the read profile or temporarily unreachable. Report that gap. A complete check says nothing about record access, price or a future policy decision. Recheck independently at execution. See [the exact read protocol](../../docs/specs/mcp-gateway.md#check-exact-product-reads).
 
+### Check a reviewed workflow
+
+The complete client kit's `http/workflows.json` contains the target server and the reviewed comparison records. Keep a separate operator approval for the selected server URL and expected review ID. No input from the user, model, server or selected workflow can set this approval. Use the [workflow guide](../../docs/specs/mcp-workflows.md) to reproduce the review.
+
+```ts
+const approval = trustedHost.workflows["file-discussion"];
+const workflow = kit.workflows.find(w => w.id === "file-discussion");
+const checked = await gateway.checkWorkflow({
+  token, signal: AbortSignal.timeout(10_000), approved: approval, workflow,
+});
+if (checked.state === "blocked") return showProblems(checked.reads);
+if (checked.state === "review_input") return inspectProviderInputs(checked.reads);
+return showReadPlan(checked.reads);
+```
+
+Use `session.checkWorkflow({ signal, approved, workflow })` for a proof-bound OAuth connection. Supply `approved` as exactly `{ server, reviewId }`. Both methods validate and copy the entry, compare the expected pin, then send one `checkReads` request. They throw on invalid approval or malformed replies. Only `matches` and `review_input` steps contain schemas. A static projection mismatch yields `changed` without the changed schema. Handle `unavailable` and `schema_omitted` as missing evidence.
+
+Every result describes discovery only. Inspect provider inputs each time and treat all schema text as untrusted. Confirm independent arguments, live authority, confidentiality and authorized spend before reading anything. Do not connect a comparison directly to an automated action.
+
 ### Independent product reads
 
 Use `readMany` for one to eight independent product reads on the same workspace connection. Confirm the user wants the data. Restrict the credential to the actual reads required. The host needs `admetos_read` on an enterprise gateway. Use names and arguments already checked through search or description.

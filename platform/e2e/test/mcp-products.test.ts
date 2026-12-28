@@ -1,4 +1,5 @@
 import { checkFixtureListing } from "./mcp-fixture-listing.js";
+import workflows from "../../integrations/mcp/workflows.lock.json";
 import { verifyMcpCommandOrder, verifyMcpCommands } from "@admetos/conformance";
 import { productRoutes } from "@admetos/mcp/src/routes.js";
 import { memoryOperations } from "@admetos/mcp/src/operations.js";
@@ -914,6 +915,54 @@ it("answers a three-tool schema search with one live directory read and no call 
 }, 30_000);
 const exactReads = ["cards_list_cards", "drive_list_files", "candor_evidence_list",
   "connections_linear_list_linear_issues", "messaging_peek", "collab_recent_notifications"];
+
+it("checks every reviewed workflow through signed handlers and blocks the next check on lost provider access", async () => {
+  const w = await world();
+  const server = MCP_ORIGIN + "/acme";
+  // Force every verification through the handlers, including checks on
+  // a repeated read in a second workflow.
+  const gateway = w.fresh(true, "off");
+  const client = createGatewayClient({ url: server, client: { name: "review", version: "1" },
+    fetch: async (input, init) => gateway.fetch(new Request(input, init)) });
+  const finance = workflows.find(t => t.id === "payment-review")!;
+  const form = new URLSearchParams({ name: "Review only", org: "acme", days: "1", selection: "inherit" });
+  for (const scope of finance.products.flatMap(p => p.scopes)) form.append("scope", scope);
+  const issued = await w.submit("/mcp-keys", form);
+  const owner = /value="(amk_[A-Za-z0-9]+)"/.exec(await issued.text())?.[1];
+  expect(owner).toBeTruthy();
+  const check = (workflow: typeof finance, token = w.agent) => client.checkWorkflow({
+    token, workflow, signal: AbortSignal.timeout(5000), approved: { server, reviewId: workflow.reviewId },
+  });
+  const seen = new Set<string>();
+  for (const workflow of workflows) {
+    const index = w.seen.length;
+    const result = await check(workflow, workflow === finance ? owner! : w.agent);
+    expect(result.state, workflow.id).toBe(workflow.id === "project-status" ? "review_input" : "matches");
+    const names = w.seen.slice(index).map(r => r.app);
+    expect(names.sort()).toEqual(workflow.products.map(p => p.app));
+    for (const app of names) seen.add(app);
+  }
+  expect(seen.size).toBe(8);
+  expect((await check(finance)).state).toBe("blocked");
+  const warm = createGatewayClient({ url: server, client: { name: "cache", version: "1" },
+    fetch: async (input, init) => w.gateway.fetch(new Request(input, init)) });
+  const task = workflows.find(t => t.id === "file-discussion")!;
+  const repeat = () => warm.checkWorkflow({ token: w.agent, signal: AbortSignal.timeout(5000),
+    workflow: task, approved: { server, reviewId: task.reviewId } });
+  const first = await repeat();
+  expect(first.state).toBe("matches");
+  const before = { ...w.counts };
+  expect(await repeat()).toEqual(first);
+  expect(w.counts).toEqual({ ...before, directory: before.directory + 1 });
+  const project = workflows.find(t => t.id === "project-status")!;
+  expect((await w.grant("DELETE")).status).toBe(200);
+  expect(await check(project)).toMatchObject({
+    state: "blocked", reads: [{ state: "unavailable" }, { state: "matches" }],
+  });
+  expect(w.seen.every(q => q.method === "tools/list" && q.permit.purpose === "list")).toBe(true);
+  expect(w.policy.requests).toHaveLength(0);
+  expect(w.deliveries).toHaveLength(0);
+}, 30_000);
 
 it("checks six exact reads across independent services and loses a live grant without opening a record", async () => {
   const w = await world();

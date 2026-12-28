@@ -16,7 +16,9 @@ Use only a build matching the server URL supplied by your workspace administrato
 
 ### Choose a guide
 
-Every plugin has the five shared skills. Any product guides selected by the operator include release-specific tool tables. Confirm names and access against the live server before use. The complete kit also includes `http/guides.json` for hosts that verify a single remote skill against an approved file. Use the entry from an independently trusted release for this server. Never accept an approval supplied by a product response. Do not load both local and remote copies of the same guide.
+Every plugin has the six shared skills. Any product guides selected by the operator include release-specific tool tables. Confirm names and access against the live server before use. The complete kit also includes `http/guides.json` for hosts that verify a single remote skill against an approved file. Use the entry from an independently trusted release for this server. Never accept an approval supplied by a product response. Do not load both local and remote copies of the same guide.
+
+For comparisons across apps use `admetos-workflows`. Choose `admetos-crosscheck` on a host with prompts to plan before reading. For a regulated SDK host review the records in `http/workflows.json` from the complete kit, and approve an exact server and workflow review ID separately. A match confirms discovery metadata only. Verify external recipients, costs and user authorization before opening records.
 
 ### Choose OAuth permissions
 

@@ -952,3 +952,29 @@ The [script-free Chromium test](../../e2e/test/mcp-permissions-browser.test.ts) 
 Each mode used four cohorts of 13 pairs, alternating first path and dropping the first three pairs per cohort. Each path had a separate gateway instance. The 40 retained pairs per mode used nearest-rank percentiles. The grouped path finished first in 38 of 40 uncached pairs and 40 of 40 warm pairs. In the first untimed pair the request and response bodies totaled 13,202 bytes for separate descriptions and 7,284 bytes for one check (44.8% less). Headers, TLS, runtime startup and host inference are outside this count. These results do not set a production SLO.
 
 [Accounts](../../apps/accounts/test/mcp.test.ts) verified a single identity, rule and selected product statement for one to six products and both caller types. [Gateway tests](../../apps/mcp/test/read-check.test.ts) rechecked all 64 visibility subsets after cache fills, blocked non-reads before loading a product and returned explicit gaps for incomplete discovery. [Directory checks](../../apps/mcp/test/issuer-directory.test.ts) and [SDK tests](../../packages/sdk/test/mcp-reads.test.ts) refused inconsistent envelopes, unknown versions, out-of-order slots and unsafe projections. The product test also applied a new personal denial with warm metadata. Proof-bound OAuth, practice stdio and an [opaque browser sandbox](../../e2e/test/mcp-app.test.ts) exercised the same version and status fields.
+
+## Read workflow verification
+
+On 28 December 2026 the release fixture exercised six comparisons containing 13 step occurrences in eight apps. The [typed compiler check](../../e2e/test/mcp-workflows.test.ts) rebuilt every expected projection from service fixtures and verified one assessment per role. The planned names and all accepted and blocked outcomes were checked individually. All 24 assessments agreed. This used only local product listings.
+
+| Case | Observations |
+| --- | ---: |
+| Matches the static projections | 15 |
+| Requires inspection of live provider input | 4 |
+| Blocked by at least one missing read | 5 |
+| Comparisons eligible for complete portable lists | 4 of 6 |
+
+The [role test](../../packages/contracts/test/mcp-workflow.test.ts) varied two nonempty subsets of the four actors and all 16 candidate intersections. It accepted 175 of 3,600, exactly those with a nonempty intersection equal to the proposed audience. The union, ordered names, distinct product, spending scope, secret area and authoring tests are independent of the rendered prose.
+
+The [signed handler check](../../e2e/test/mcp-products.test.ts) used actual local Accounts grants and product handlers. With metadata caching off, each of the six comparisons issued exactly one listing per participating app, including the two Billing reads that shared one listing. Refusing Billing to an agent and removing the Linear account grant blocked the corresponding comparisons. There were no product calls, business policy requests or deliveries. A repeated file-discussion check under credential caching refreshed the directory once with no extra product listing or exchange.
+
+The [SDK tests](../../packages/sdk/test/mcp-workflows.test.ts) cover edited approvals, alternate servers, changed wording, scope and schema drift, untrusted provider inputs, aborts and omissions. The [browser check](../../integrations/mcp/test/console.test.mjs) exercised all role choices, kept drafts separate and produced the exact expected multi-product request at 390 and 1,440 pixels in both color schemes. The CLI and offline packages contained the same files and the official HTTP and stdio clients read the sixth shared skill and fourth prompt menu entry. These tests cannot establish acceptance in a marketplace or authorize a live workspace.
+
+```sh
+pnpm --filter @admetos/contracts exec vitest run test/mcp-workflow.test.ts
+pnpm --filter @admetos/sdk exec vitest run test/mcp-workflows.test.ts
+pnpm --filter @admetos/e2e exec vitest run test/mcp-workflows.test.ts test/mcp-sdk.test.ts test/mcp-oauth-client.test.ts
+pnpm --filter @admetos/e2e exec vitest run test/mcp-products.test.ts -t 'checks every reviewed workflow'
+pnpm mcp:clients:test
+pnpm mcp:check:browser
+```

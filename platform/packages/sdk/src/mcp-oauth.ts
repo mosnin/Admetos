@@ -6,6 +6,7 @@ import {
 } from "@admetos/contracts";
 import { issuerKeys } from "./jwks.js";
 import { createGatewayClient } from "./mcp-client.js";
+import { verifyWorkflow } from "./mcp-workflows.js";
 import { createGatewayProofs, generateGatewayProofKey } from "./mcp-proof.js";
 import { MAX_REQUEST_BYTES, parseJson, readJson, record, utf8Chunks } from "./mcp-wire.js";
 
@@ -405,6 +406,10 @@ function session(o: Settings, clientId: string, manager: ReturnType<typeof issue
     async request(input: Input<"request">) { return api.request(await bind(input)); },
     async search(input: Input<"search">) { return api.search(await bind(input)); },
     async checkReads(input: Input<"checkReads">) { return api.checkReads(await bind(input)); },
+    async checkWorkflow(input: Input<"checkWorkflow">) {
+      const { signal } = input;
+      return verifyWorkflow(o.url, input, async names => api.checkReads(await bind({ signal, names })));
+    },
     async readMany(input: Input<"readMany">) { return api.readMany(await bind(input)); },
     async readGuide(input: Input<"readGuide">) { return api.readGuide(await bind(input)); },
     async inspectOperation(input: Input<"inspectOperation">) { return api.inspectOperation(await bind(input)); },

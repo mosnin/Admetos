@@ -3,6 +3,7 @@ import {
 } from "../../../packages/contracts/src/index.ts";
 import { readCoverage } from "./coverage.mjs";
 import { download } from "./files.mjs";
+import { workflows } from "../workflows.mjs";
 
 // Keep the caller checklists in this page's memory. No client, workspace,
 // binding, authority or tool arguments belong in the resulting text.
@@ -13,6 +14,68 @@ export function startReadBuilder({ byId, element, fill, toolName, tools }) {
   const selections = new Map(Array.from(actor.options, o => [o.value, new Map()]));
   const principal = () => actor.value === "agent" ? "agent" : "person";
   const permitted = () => tools.filter(t => t.readList && t.audiences.includes(actor.value));
+  const workflow = byId("workflow-picker");
+  const selected = () => workflows.find(w => w.id === workflow.value);
+  const use = byId("workflow-use");
+  workflow.replaceChildren(...workflows.map(w => new Option(w.title, w.id)));
+
+  // Never merge a partial template with an existing list. Recheck every
+  // step against the exact inventory and caller before enabling a draft.
+  function draft() {
+    const w = selected();
+    if (!w.audiences.includes(actor.value)) return { reason: "This caller cannot use every read." };
+    if (!w.readList) return { reason: "Manual review required. A scope can also authorize spending." };
+    if (selections.get(actor.value).size) return { reason: "Clear the current list before using a task." };
+    const current = new Map(permitted().map(t => [t.name, t]));
+    const rows = w.steps.map(({ name, scopes }) => ({ name, scopes }));
+    for (const { name, scopes } of rows) {
+      const match = current.get(name);
+      if (!match || match.effect !== "read" || [...match.scopes].sort().join() !== scopes.join()) {
+        return { reason: "Check the workflow against the current release." };
+      }
+    }
+    formatMcpReadList({ principal: principal(), rows });
+    return { rows, reason: "Start with these exact reads. Review before saving in Accounts." };
+  }
+
+  function updateDraft() {
+    const { reason, rows } = draft();
+    use.disabled = !rows;
+    fill("workflow-status", reason);
+  }
+
+  function showWorkflow() {
+    const w = selected();
+    fill("workflow-question", w.question);
+    fill("workflow-audiences", "Eligible callers at release — " + w.audiences.join(", ") + ".");
+    byId("workflow-steps").replaceChildren(...w.steps.map(t => {
+      const row = element("li");
+      row.append(toolName("code", t.name), element("span", t.use),
+        element("span", [t.scopes.join(" + "), t.output + " output", ...t.areas,
+          ...(t.providerInput ? ["review provider input"] : [])].join(" · "), "small"));
+      return row;
+    }));
+    fill("workflow-compare", w.compare);
+    fill("workflow-caution", w.caution);
+    fill("workflow-id", w.reviewId);
+    byId("workflow-check").value = JSON.stringify({ reads: w.steps.map(t => t.name) });
+    updateDraft();
+  }
+
+  workflow.addEventListener("change", showWorkflow);
+  byId("workflow-select").addEventListener("click", () => {
+    byId("workflow-check").focus();
+    byId("workflow-check").select();
+  });
+  use.addEventListener("click", () => {
+    const { rows } = draft();
+    if (!rows) return updateDraft();
+    selections.set(actor.value, new Map(rows.map(t => [t.name, t])));
+    app.value = tools.find(t => t.name === rows[0].name).app;
+    renderOptions();
+    byId("comparison-plan").open = false;
+    output.focus();
+  });
 
   function renderCoverage(rows) {
     const { others, actions } = readCoverage(tools, actor.value, rows);
@@ -48,6 +111,7 @@ export function startReadBuilder({ byId, element, fill, toolName, tools }) {
     fill("read-mixed", mixed.length ? "These scopes also cover actions. Keep the exact tool selection for " + mixed.join(", ") + "." : "");
     renderCoverage(rows);
     output.value = text;
+    updateDraft();
   }
 
   function renderOptions() {
@@ -101,5 +165,6 @@ export function startReadBuilder({ byId, element, fill, toolName, tools }) {
     if (output.value) download("admetos-reads-" + principal() + ".txt",
       new Blob([output.value], { type: "text/plain;charset=UTF-8" }));
   });
+  showWorkflow();
   renderApps();
 }

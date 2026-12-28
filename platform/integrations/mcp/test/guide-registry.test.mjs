@@ -4,12 +4,38 @@ import { readFile } from "node:fs/promises";
 import release from "../discovery.lock.json" with { type: "json" };
 import { guideRegistry, registry } from "../guide-registry.mjs";
 import { renderClients } from "../render.mjs";
+import { workflows, checkWorkflows, workflowGuide } from "../workflows.mjs";
 
 const source = path => readFile(new URL("../" + path, import.meta.url));
 const first = release.products.find(p => p.guide);
 const guide = "products/admetos-app-" + first.app + "/SKILL.md";
 const invalid = /Review product guides/;
 const changed = "sha256:" + "c".repeat(64);
+
+test("workflow text, release pins and packaged checks stay together", async () => {
+  await checkWorkflows();
+  assert.throws(() => workflows[0].steps.reverse());
+  assert.throws(() => { workflows[0].products[0].guide = changed; });
+  for (const edit of [
+    w => { w.compare = "Changed wording."; }, w => w.steps.reverse(), w => { w.steps[0].scopes = ["other"]; },
+    w => { w.products[0].guide = changed; }, w => { w.steps[0].projection = changed; },
+  ]) {
+    const copy = structuredClone(workflows);
+    edit(copy[0]);
+    await assert.rejects(checkWorkflows(copy), /workflow release/);
+  }
+  const guide = "./skills/admetos-workflows/SKILL.md";
+  assert.equal((await source(guide)).toString(), workflowGuide());
+  const load = async path => path.endsWith(".png") ? source(path) : (await source(path)).toString();
+  const files = await renderClients({ workspace: "demo" }, load);
+  assert.deepEqual(JSON.parse(files.get("http/workflows.json")), { server: "https://mcp.admetos.org/demo", version: 1, workflows });
+  for (const w of workflows) {
+    assert.ok(workflowGuide().includes(JSON.stringify({ reads: w.steps.map(t => t.name) })));
+    for (const p of w.products) assert.ok(registry.matches(p.app, p.guide));
+  }
+  await assert.rejects(renderClients({ workspace: "demo" }, path => path === guide ? workflowGuide() + "Edit" : load(path)),
+    /generated workflow skill/);
+});
 
 test("the reviewed guide set is an immutable snapshot, independent of installation or profile", async () => {
   const record = structuredClone(release);

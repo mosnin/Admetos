@@ -101,7 +101,7 @@
     "serverVersion": {
       "name": "admetos",
       "title": "Admetos",
-      "version": "0.2.0"
+      "version": "0.3.0"
     },
     "transport": "streamable-http"
   },
@@ -111,6 +111,11 @@
   },
   "kind": "server-snapshot",
   "prompts": [
+    {
+      "arguments": [],
+      "description": "Check the read permissions and evidence needed for a comparison before opening any records.",
+      "name": "admetos-crosscheck"
+    },
     {
       "arguments": [],
       "description": "Show the products visible to this connection without opening any records.",
@@ -166,6 +171,12 @@
       "mimeType": "text/markdown",
       "name": "admetos-setup",
       "uri": "admetos://skills/admetos-setup/SKILL.md"
+    },
+    {
+      "description": "Compare evidence, discussions, projects, messages, payments or research across Admetos apps with the smallest reviewed set of independent reads.",
+      "mimeType": "text/markdown",
+      "name": "admetos-workflows",
+      "uri": "admetos://skills/admetos-workflows/SKILL.md"
     }
   ],
   "schemaVersion": 1,

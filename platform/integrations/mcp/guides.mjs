@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { registry } from "./guide-registry.mjs";
+import { checkWorkflows, workflowGuide, workflowSkill } from "./workflows.mjs";
 import { products, productSkills, skills } from "./render.mjs";
 
 async function source(group, name) {
@@ -19,6 +20,11 @@ async function source(group, name) {
   return { name, title: meta[3], description: meta[2], size: bytes.length, digest, text };
 }
 
+await checkWorkflows();
+const plan = new URL("./skills/" + workflowSkill + "/SKILL.md", import.meta.url);
+if (process.argv.length === 3 && process.argv[2] === "--write") await writeFile(plan, workflowGuide());
+else if (await readFile(plan, "utf8") !== workflowGuide()) throw Error("Review the generated workflow skill");
+
 const docs = await Promise.all(skills.map(name => source("skills", name)));
 const optional = await Promise.all(productSkills(products).map(async (name, i) => {
   const guide = await source("products", name);
@@ -32,7 +38,7 @@ const optional = await Promise.all(productSkills(products).map(async (name, i) =
   return { app, ...guide };
 }));
 const all = [...docs, ...optional];
-if (docs.length !== 5 || new Set(all.map(d => d.name)).size !== all.length) throw Error("Unexpected agent skill set");
+if (docs.length !== 6 || new Set(all.map(d => d.name)).size !== all.length) throw Error("Unexpected agent skill set");
 for (const [file, set] of [["guides.json", docs], ["product-guides.json", optional]]) {
   const path = new URL("../../apps/mcp/src/" + file, import.meta.url);
   const json = JSON.stringify(set, null, 2) + "\n";

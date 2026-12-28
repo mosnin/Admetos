@@ -245,6 +245,7 @@ const areas = new Map([
   ["0151", "Minimum scopes"],
   ["0152", "Fixed read keys"],
   ["0153", "Exact read checks"],
+  ["0154", "Read workflows"],
 ]);
 options("area", areas);
 function decisions() {

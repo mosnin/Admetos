@@ -17,6 +17,7 @@ One workspace address connects an AI host to the products installed there. Accou
 | Find out what can be used today | [Generated product inventory](specs/mcp-products.md) and [ten built-in tools](specs/mcp-gateway.md#tools) |
 | Inspect search results in a supported chat host | [Optional search view](specs/mcp-gateway.md#optional-search-view) |
 | Select product-specific instructions and verify the files | [Eight product guides](../integrations/mcp/README.md#product-guides) and [host approval](specs/mcp-gateway.md#approved-product-guides) |
+| Compare evidence across two applications | [Six workflows](specs/mcp-workflows.md), [agent instructions](../integrations/mcp/skills/admetos-workflows/SKILL.md) and [SDK checks](../packages/sdk/README.md#check-a-reviewed-workflow) |
 | Load a verified skill on a compatible host | [Skills over MCP](specs/mcp-gateway.md#skills-over-mcp) |
 | Read a guide from a host without a plugin | [MCP resources and prompts](specs/mcp-gateway.md#agent-guides-and-prompts) |
 | Operate the system as an agent | [Setup](../integrations/mcp/skills/admetos-setup/SKILL.md), [discover](../integrations/mcp/skills/admetos-discover/SKILL.md), [context](../integrations/mcp/skills/admetos-context/SKILL.md), [operate](../integrations/mcp/skills/admetos-operate/SKILL.md), [recover](../integrations/mcp/skills/admetos-recover/SKILL.md) |
@@ -179,6 +180,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D395–D401](adr/0151-mcp-scope-preview.md) | How can someone check the smallest scope set for their selected tools? | [Preview](specs/mcp-permissions.md#use-just-the-required-scopes) and [scope checks](testing/mcp-evidence.md#scope-preview-verification) |
 | [D402–D413](adr/0152-mcp-fixed-reads.md) | Can a key-only host start with a few immutable reads and a short lifetime? | [Key review](specs/mcp-permissions.md#create-a-fixed-read-key), [rollout](runbooks/mcp.md#fixed-read-key-rollout) and [evidence](testing/mcp-evidence.md#fixed-read-key-verification) |
 | [D414–D423](adr/0153-mcp-read-checks.md) | Can a host inspect several exact reads in one request without opening records? | [Wire format](specs/mcp-gateway.md#check-exact-product-reads), [SDK](../packages/sdk/README.md#check-exact-read-schemas) and [paired results](testing/mcp-evidence.md#exact-read-checks) |
+| [D424–D433](adr/0154-mcp-workflows.md) | How can a host compare across apps with the fewest permissions? | [Workflows](specs/mcp-workflows.md) and [verification](testing/mcp-evidence.md#read-workflow-verification) |
 
 ## Limits that affect a rollout
 

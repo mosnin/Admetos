@@ -46,7 +46,7 @@
         </fieldset>
         <details id="product-guides">
           <summary>Product guides <span class="meta" role="status" id="guide-total"></span></summary>
-          <p class="meta" id="guide-hint">The five shared skills are included. Add instructions and tool references for selected apps. Guides grant no access.</p>
+          <p class="meta" id="guide-hint">The six shared skills are included. Add instructions and tool references for selected apps. Guides grant no access.</p>
           <div id="guide-choices" role="group" aria-label="Optional product guides" aria-describedby="guide-hint"></div>
           <button type="button" class="plain-button" id="guide-reset">Clear selected guides</button>
         </details>
@@ -90,6 +90,30 @@
           <label>Who will use it<select class="rounded-control" id="read-person"><option value="member">Member</option><option value="admin">Admin</option><option value="owner">Owner</option><option value="agent">Agent</option></select></label>
           <label>Application<select class="rounded-control" id="read-app"></select></label>
         </div>
+        <details id="comparison-plan">
+          <summary>Compare across apps</summary>
+          <label>Task<select class="rounded-control" id="workflow-picker"></select></label>
+          <h2 id="workflow-question"></h2>
+          <p id="workflow-audiences"></p>
+          <ol id="workflow-steps"></ol>
+          <p id="workflow-compare"></p>
+          <p id="workflow-caution" class="warning"></p>
+          <div class="actions">
+            <button type="button" class="secondary rounded-control" id="workflow-use" aria-describedby="workflow-status">Use as read list</button>
+            <span id="workflow-status" class="small" role="status"></span>
+          </div>
+          <details>
+            <summary>Check live availability</summary>
+            <p>Confirm the workspace and identity. If the gateway advertises <code>reads</code>, use these arguments with <code>admetos_search</code> to check current metadata. Stop if any step is missing or changed.</p>
+            <label>Arguments to copy<textarea id="workflow-check" class="rounded-control" rows="3" readonly spellcheck="false"></textarea></label>
+            <div class="actions">
+              <button type="button" class="secondary rounded-control" id="workflow-select">Select arguments</button>
+            </div>
+            <p>Keep inputs independent. Never copy data from one app into another query. Confirm recipients, cost and permission before opening records.</p>
+            <p class="meta">Match this workflow review ID against your independently approved release before configuring an SDK host.</p>
+            <code id="workflow-id" class="small"></code>
+          </details>
+        </details>
         <fieldset class="read-options"><legend>Available reads</legend><div id="read-options"></div></fieldset>
         <div class="result-bar"><p role="status" id="read-count"></p><button type="button" class="plain-button" id="read-reset">Clear list</button></div>
         <div id="read-plan" hidden>

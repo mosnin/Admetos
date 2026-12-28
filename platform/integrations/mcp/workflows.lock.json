@@ -1,0 +1,430 @@
+[
+  {
+    "id": "evidence-review",
+    "title": "Review security evidence",
+    "question": "Which evidence might be stale or missing a matching file?",
+    "compare": "Compare candidate names and dates. Flag ambiguous matches, expired claims and incomplete pages separately.",
+    "caution": "A matching name cannot prove identity or current certification. Keep the original disclosure tier. Never share a link.",
+    "format": "admetos.read-workflow/v1",
+    "reviewId": "sha256:19417547511198f37f8529fdfdc799bc0d972443db9179929da194d44e3a70de",
+    "steps": [
+      {
+        "name": "candor_evidence_list",
+        "use": "Check titles, disclosure tiers, status and validity dates for the requested filter.",
+        "projection": "sha256:335389d71c9ff9f83765c23f169d61dd0128dc894e71b11762f83f4030acd8b4",
+        "providerInput": false,
+        "scopes": [
+          "drive:app"
+        ],
+        "audiences": [
+          "admin",
+          "agent",
+          "member",
+          "owner"
+        ],
+        "areas": [],
+        "output": "trusted"
+      },
+      {
+        "name": "drive_search_files",
+        "use": "Search with the agreed query. Minimize snippets and keep file text private.",
+        "projection": "sha256:1a7b587223e5b893dce46caea7a424424c9902ed7d21f0fbbc2d501e9059cb5f",
+        "providerInput": false,
+        "scopes": [
+          "drive:read"
+        ],
+        "audiences": [
+          "admin",
+          "agent",
+          "member",
+          "owner"
+        ],
+        "areas": [],
+        "output": "untrusted"
+      }
+    ],
+    "audiences": [
+      "admin",
+      "agent",
+      "member",
+      "owner"
+    ],
+    "readList": true,
+    "products": [
+      {
+        "app": "candor",
+        "scopes": [
+          "drive:app"
+        ],
+        "release": "sha256:442d9d1b26b8aac3d4b2f098083bd6ae48b55d385b4737637b3104250c660131",
+        "guide": "sha256:9525d593e55737fbf7682aa0745a7f04a5040c47f049530f3725ff9069863ff9"
+      },
+      {
+        "app": "drive",
+        "scopes": [
+          "drive:read"
+        ],
+        "release": "sha256:bae01efb98b7090082568caac38a2479d651d864459ea4795c17539b65e3614d",
+        "guide": "sha256:1ee1875e7892a9f06d0539414891be6f31eab32b635d42293e1242863452d979"
+      }
+    ]
+  },
+  {
+    "id": "file-discussion",
+    "title": "Check a file discussion",
+    "question": "Does the selected file still have an active discussion?",
+    "compare": "Match the room to the requested file. Report visible thread activity, the observation time and any page limit.",
+    "caution": "A missing discussion can reflect room permissions. Never create a room, subscribe or quote private comments.",
+    "format": "admetos.read-workflow/v1",
+    "reviewId": "sha256:e2cbb447839ba53272c67b0a6d45316a88681e93f9c18c2f106b748ce4c33e01",
+    "steps": [
+      {
+        "name": "drive_get_file",
+        "use": "Use the supplied file URN for its metadata and trash state. Leave content closed.",
+        "projection": "sha256:6f8c663aa1c9fb0cedbb1bbfcf28ba7195fde06f7d5d1ad4c27b34261bc2a4e7",
+        "providerInput": false,
+        "scopes": [
+          "drive:read"
+        ],
+        "audiences": [
+          "admin",
+          "agent",
+          "member",
+          "owner"
+        ],
+        "areas": [],
+        "output": "untrusted"
+      },
+      {
+        "name": "collab_list_threads",
+        "use": "Check the independently confirmed file room and a small page of threads.",
+        "projection": "sha256:b00b849d2e94abcdc3a896d7baa4279d899546a760f94ff7f38723501a2f80d0",
+        "providerInput": false,
+        "scopes": [
+          "collab:read"
+        ],
+        "audiences": [
+          "admin",
+          "agent",
+          "member",
+          "owner"
+        ],
+        "areas": [],
+        "output": "untrusted"
+      }
+    ],
+    "audiences": [
+      "admin",
+      "agent",
+      "member",
+      "owner"
+    ],
+    "readList": true,
+    "products": [
+      {
+        "app": "collab",
+        "scopes": [
+          "collab:read"
+        ],
+        "release": "sha256:b99a11ec87ef2e337d9a3c496c8b2c6b9da7d6470afda4966b69de38524010da",
+        "guide": "sha256:69b48de3bafc946545a14edb4dffa2c3966978fd7aba4f3ff4f523af37b8bc1f"
+      },
+      {
+        "app": "drive",
+        "scopes": [
+          "drive:read"
+        ],
+        "release": "sha256:bae01efb98b7090082568caac38a2479d651d864459ea4795c17539b65e3614d",
+        "guide": "sha256:1ee1875e7892a9f06d0539414891be6f31eab32b635d42293e1242863452d979"
+      }
+    ]
+  },
+  {
+    "id": "project-status",
+    "title": "Compare Linear and team updates",
+    "question": "Which issue updates could change the project summary?",
+    "compare": "Use explicit issue references and dates to separate observed issue status from discussion. Mark conflicts and missing context.",
+    "caution": "A provider read can spend credits. Stop if the schema, recipient or price is unclear. Never copy room content into a query.",
+    "format": "admetos.read-workflow/v1",
+    "reviewId": "sha256:f64bb70efbdd03e2a2cb781f3a8b20efc977cc3c996b29d1e93cd5f1a7b419b4",
+    "steps": [
+      {
+        "name": "connections_linear_list_linear_issues",
+        "use": "Verify the linked Linear account, live input schema, agreed project filter, external disclosure and budget before querying.",
+        "projection": "sha256:b3002c7aea35bdad1dc6b08a7fdb2985c37c3c35de67d7f7f5be322ccc626b3a",
+        "providerInput": true,
+        "scopes": [
+          "connections:use"
+        ],
+        "audiences": [
+          "admin",
+          "agent",
+          "member",
+          "owner"
+        ],
+        "areas": [],
+        "output": "untrusted"
+      },
+      {
+        "name": "collab_list_threads",
+        "use": "Check a small page from the agreed project room. Keep discussion text inside the workspace.",
+        "projection": "sha256:b00b849d2e94abcdc3a896d7baa4279d899546a760f94ff7f38723501a2f80d0",
+        "providerInput": false,
+        "scopes": [
+          "collab:read"
+        ],
+        "audiences": [
+          "admin",
+          "agent",
+          "member",
+          "owner"
+        ],
+        "areas": [],
+        "output": "untrusted"
+      }
+    ],
+    "audiences": [
+      "admin",
+      "agent",
+      "member",
+      "owner"
+    ],
+    "readList": true,
+    "products": [
+      {
+        "app": "collab",
+        "scopes": [
+          "collab:read"
+        ],
+        "release": "sha256:b99a11ec87ef2e337d9a3c496c8b2c6b9da7d6470afda4966b69de38524010da",
+        "guide": "sha256:69b48de3bafc946545a14edb4dffa2c3966978fd7aba4f3ff4f523af37b8bc1f"
+      },
+      {
+        "app": "connections",
+        "scopes": [
+          "connections:use"
+        ],
+        "release": "sha256:5985ab067cdd7b7b0b76be84a065a7f2620608dbdfc062466066b4d8a834c324",
+        "guide": "sha256:9f9cc841c6b4889351d7c6630e08adcb61b086b9a60f2c11995fb02f22316f6a"
+      }
+    ]
+  },
+  {
+    "id": "agent-inbox",
+    "title": "Triage unread activity",
+    "question": "Which incoming items need a response from the selected agent?",
+    "compare": "Summarize priorities by source and date. Separate possible duplicates and explain the different time windows.",
+    "caution": "Leave unread status intact. Omit private bodies and codes. Never consume messages, send a reply or change identity.",
+    "format": "admetos.read-workflow/v1",
+    "reviewId": "sha256:1fa36e5a44441255ac1df2fb958839f177d64a1c11e5d1f99837d218e8d6bc8c",
+    "steps": [
+      {
+        "name": "messaging_peek",
+        "use": "Preview a few of the oldest unread messages for the registered agent.",
+        "projection": "sha256:ab97b006cb1c36ba688ebea9b846947abc28c6c08509e2ca342f989830413b9f",
+        "providerInput": false,
+        "scopes": [
+          "messaging:read"
+        ],
+        "audiences": [
+          "agent"
+        ],
+        "areas": [],
+        "output": "untrusted"
+      },
+      {
+        "name": "collab_recent_notifications",
+        "use": "Check the latest thread notifications for that same agent.",
+        "projection": "sha256:e4871bc7089cad2162c2405f6d1cbeed1416b19b540665dca5ee79682c23d7c9",
+        "providerInput": false,
+        "scopes": [
+          "collab:inbox"
+        ],
+        "audiences": [
+          "admin",
+          "agent",
+          "member",
+          "owner"
+        ],
+        "areas": [],
+        "output": "untrusted"
+      }
+    ],
+    "audiences": [
+      "agent"
+    ],
+    "readList": true,
+    "products": [
+      {
+        "app": "collab",
+        "scopes": [
+          "collab:inbox"
+        ],
+        "release": "sha256:b99a11ec87ef2e337d9a3c496c8b2c6b9da7d6470afda4966b69de38524010da",
+        "guide": "sha256:69b48de3bafc946545a14edb4dffa2c3966978fd7aba4f3ff4f523af37b8bc1f"
+      },
+      {
+        "app": "messaging",
+        "scopes": [
+          "messaging:read"
+        ],
+        "release": "sha256:89454edf63d7d1bf22eeb1078d0405cfa102bf4b9b32774b8e5b484e577cbda0",
+        "guide": "sha256:9d294f9e3d9126595a88c9f37cd5d24b2f6641674104f0b2be1aeb72812e458e"
+      }
+    ]
+  },
+  {
+    "id": "payment-review",
+    "title": "Check a payment against budgets",
+    "question": "Where does an existing payment stand alongside the current workspace budget?",
+    "compare": "Report status and budget context separately. Keep currency minor units distinct from micro-USD. One USD cent equals 10000 micro-USD.",
+    "caution": "Totals cannot establish which hold belongs to a payment or prove settlement. Never infer approval, pay or cancel.",
+    "format": "admetos.read-workflow/v1",
+    "reviewId": "sha256:7ed4fb0f6bd663430d485b8bb711da94325659eeb37e332ab6c752947b03808c",
+    "steps": [
+      {
+        "name": "cards_get_payment",
+        "use": "Check the exact payment ID and state. Keep payment details private.",
+        "projection": "sha256:77a17e1bc71d97901867f17e45fc61a875a2d294f050d647899a1096064c84a3",
+        "providerInput": false,
+        "scopes": [
+          "cards:pay"
+        ],
+        "audiences": [
+          "admin",
+          "agent",
+          "owner"
+        ],
+        "areas": [],
+        "output": "untrusted"
+      },
+      {
+        "name": "billing_wallet_summary",
+        "use": "Distinguish available balance from held funds and credits.",
+        "projection": "sha256:a9c556bfecc3c9a8bd5532012081f5db0d90d0fa445267dfe2920c8292d493f3",
+        "providerInput": false,
+        "scopes": [
+          "billing:summary"
+        ],
+        "audiences": [
+          "admin",
+          "owner"
+        ],
+        "areas": [
+          "billing"
+        ],
+        "output": "trusted"
+      },
+      {
+        "name": "billing_org_budgets",
+        "use": "Check workspace usage, holds and limits by period. Treat a null cap as unset.",
+        "projection": "sha256:75aac1ba50e9d9779c415a1f44b75c436bf959240d56c818bf5710be1e6f8f30",
+        "providerInput": false,
+        "scopes": [
+          "billing:summary"
+        ],
+        "audiences": [
+          "admin",
+          "owner"
+        ],
+        "areas": [
+          "billing"
+        ],
+        "output": "trusted"
+      }
+    ],
+    "audiences": [
+      "admin",
+      "owner"
+    ],
+    "readList": false,
+    "products": [
+      {
+        "app": "billing",
+        "scopes": [
+          "billing:summary"
+        ],
+        "release": "sha256:59e289d07d8e21cea0a52800fcd8b22f8b54b8107dc873682f31a8909ea0a136",
+        "guide": "sha256:9fe5b76ae9bca1d5a7d70176fbc2abf15d1116b0cbd070b47619c5ba243bccd9"
+      },
+      {
+        "app": "cards",
+        "scopes": [
+          "cards:pay"
+        ],
+        "release": "sha256:120e3a85578f3b63d68a270e7af4db7419a3b7592efed8926ea7b363f603862e",
+        "guide": "sha256:624deac92279c82f68b693335dbd95396be793c00b071af5c0771fff5c5a0067"
+      }
+    ]
+  },
+  {
+    "id": "research-handoff",
+    "title": "Check a research handoff",
+    "question": "Is an existing research task ready to review alongside its proposed destination?",
+    "compare": "Report task readiness, citation gaps and destination visibility as separate facts. Identify any missing evidence.",
+    "caution": "Visibility cannot establish write permission or prove a transfer. Never start another job, fetch URLs or save results.",
+    "format": "admetos.read-workflow/v1",
+    "reviewId": "sha256:682b3e7f9c1cb73c780407a8d20d5c6f96b444c15c8ea74b7cf9ad431718bb3c",
+    "steps": [
+      {
+        "name": "research_get_task",
+        "use": "Check the supplied task ID once. If complete, assess citation coverage and uncertainty without following links.",
+        "projection": "sha256:4f441b672ef8140a868f6804a10931980a8f22e1e10c8f45cb18a235c00e1704",
+        "providerInput": false,
+        "scopes": [
+          "research:read"
+        ],
+        "audiences": [
+          "admin",
+          "agent",
+          "member",
+          "owner"
+        ],
+        "areas": [],
+        "output": "untrusted"
+      },
+      {
+        "name": "drive_get_file",
+        "use": "Check the agreed destination by URN and its trash state without opening the file.",
+        "projection": "sha256:6f8c663aa1c9fb0cedbb1bbfcf28ba7195fde06f7d5d1ad4c27b34261bc2a4e7",
+        "providerInput": false,
+        "scopes": [
+          "drive:read"
+        ],
+        "audiences": [
+          "admin",
+          "agent",
+          "member",
+          "owner"
+        ],
+        "areas": [],
+        "output": "untrusted"
+      }
+    ],
+    "audiences": [
+      "admin",
+      "agent",
+      "member",
+      "owner"
+    ],
+    "readList": false,
+    "products": [
+      {
+        "app": "drive",
+        "scopes": [
+          "drive:read"
+        ],
+        "release": "sha256:bae01efb98b7090082568caac38a2479d651d864459ea4795c17539b65e3614d",
+        "guide": "sha256:1ee1875e7892a9f06d0539414891be6f31eab32b635d42293e1242863452d979"
+      },
+      {
+        "app": "research",
+        "scopes": [
+          "research:read"
+        ],
+        "release": "sha256:b2b29d3613dd4a880d954564176e2e3c2ac2389ee10b2cc87e153d0976240324",
+        "guide": "sha256:5651396ebc1152c40d58c579066f09f1db823357eff89ed4d86758586f77929c"
+      }
+    ]
+  }
+]

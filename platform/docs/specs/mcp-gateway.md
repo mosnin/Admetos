@@ -65,14 +65,14 @@ Example body for a read-only modern request with `Mcp-Method: tools/call` and `M
 
 ## Agent guides and prompts
 
-Both workspace addresses advertise tools, resources and prompts. These extra methods contain only [reviewed static guidance](../adr/0124-mcp-agent-resources.md). The five shared guides, eight optional product guides and three prompts are available to authenticated callers regardless of product visibility. Reading them does not grant access. A host can continue using the ten core tools alone.
+Both workspace addresses advertise tools, resources and prompts. These extra methods contain only [reviewed static guidance](../adr/0124-mcp-agent-resources.md). The six shared guides, eight optional product guides and four prompts are available to authenticated callers regardless of product visibility. Reading them does not grant access. A host can continue using the ten core tools alone.
 
 | Method | Caller supplies | Response |
 | --- | --- | --- |
-| `resources/list` | No cursor | Five names, titles, MIME types, descriptions, UTF-8 sizes and exact URIs |
+| `resources/list` | No cursor | Six names, titles, MIME types, descriptions, UTF-8 sizes and exact URIs |
 | `resources/read` | One listed `uri` or an exact reviewed product-guide URI | One `text/markdown` document with the corresponding agent skill |
 | `resources/templates/list` | No cursor | One template for approved product instructions, `admetos://products/admetos-app-{app}/SKILL.md` |
-| `prompts/list` | No cursor | `admetos-inventory`, `admetos-plan` and `admetos-reconcile` |
+| `prompts/list` | No cursor | `admetos-inventory`, `admetos-plan`, `admetos-reconcile` and `admetos-crosscheck` |
 | `prompts/get` | One listed `name`, no arguments or an empty object | One fixed user-role text message for the host to present |
 
 A modern request uses the same version and capability metadata as a tool request. Set `Mcp-Method` to the method and `Mcp-Name` to the exact URI for `resources/read` or the prompt name for `prompts/get`. An example URI is `admetos://skills/admetos-discover/SKILL.md`. No URI is dereferenced. Current clients receive `-32602` for unknown resources or invalid parameters, while initialize-era clients receive `-32002` for an absent resource. Mismatched routing fields receive `-32020`. Resource reads and list responses carry `cacheScope: "private"` and `ttlMs: 0` on the modern protocol.
@@ -85,7 +85,7 @@ Both stateless addresses advertise `capabilities.extensions["io.modelcontextprot
 
 | Method | Parameters in addition to `_meta` | What the host receives |
 | --- | --- | --- |
-| `skills/list` | None | One page with five entries. Each has `uri`, `frontmatter` (name and description), and one file in `resources`. |
+| `skills/list` | None | One page with six entries. Each has `uri`, `frontmatter` (name and description), and one file in `resources`. |
 | `skills/get` | An exact shared skill `uri` from the listing | The same entry in `skill`. No file content. |
 | `resources/read` | The entry's exact `uri` | The UTF-8 text, including its front matter. |
 

@@ -33,6 +33,7 @@ export function guideRegistry(record) {
   }
   return Object.freeze({
     products: Object.freeze([...pins.keys()]),
+    matches(app, reviewId) { return !!reviewId && pins.get(app)?.reviewId === reviewId; },
     async check(app, bytes) {
       const pin = pins.get(app);
       if (!pin || !(bytes instanceof Uint8Array) || bytes.byteLength !== pin.size) throw invalid();

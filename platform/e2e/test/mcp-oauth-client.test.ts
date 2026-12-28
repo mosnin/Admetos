@@ -1,3 +1,4 @@
+import workflows from "../../integrations/mcp/workflows.lock.json";
 import { Client as Modern, StreamableHTTPClientTransport as Http } from "@modelcontextprotocol/client";
 import { StdioClientTransport as Process } from "@modelcontextprotocol/client/stdio";
 import { StdioClientTransport as LegacyProcess } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -93,6 +94,14 @@ describe("a proof-bound Admetos OAuth client", () => {
     expect(await client.checkReads({ signal: signal(), names: ["notes_get.note"] })).toEqual({
       readCheck: 1, complete: false, reads: [{ name: "notes_get.note", state: "unavailable" }],
     });
+    const workflow = workflows[0]!;
+    const approved = { server: client.url, reviewId: workflow.reviewId };
+    await expect(client.checkWorkflow({ signal: signal(), approved, workflow: { ...workflow, title: "Edited" } }))
+      .rejects.toThrow("Invalid Admetos workflow approval");
+    expect(w.store.size).toBe(3);
+    const preview = await client.checkWorkflow({ signal: signal(), approved, workflow });
+    expect(preview.state).toBe("blocked");
+    expect(preview.reads).toEqual(workflow.steps.map(t => ({ name: t.name, state: "unavailable" })));
     const pages = [];
     for await (const page of client.pages(signal())) pages.push(page);
     expect(pages.map(p => p.tools.length)).toEqual([10]);
@@ -100,7 +109,7 @@ describe("a proof-bound Admetos OAuth client", () => {
     expect(group.every(g => g.refreshable)).toBe(true);
     expect(w.paths.filter(path => path === "/oauth2/token")).toHaveLength(2);
     expect((await list()).status).toBe(200);
-    expect(w.store.size).toBe(5);
+    expect(w.store.size).toBe(6);
     await client.disconnect(signal());
     expect(w.paths.at(-1)).toBe("/oauth2/revoke");
     await expect(list()).rejects.toMatchObject({ stage: "closed" });
@@ -153,7 +162,7 @@ describe("a proof-bound Admetos OAuth client", () => {
       await modern.connect(new Http(new URL(session.url), transport));
       expect(modern.getNegotiatedProtocolVersion()).toBe("2026-07-28");
       const skills = new SkillsClient(modern);
-      expect((await skills.list()).skills).toHaveLength(5);
+      expect((await skills.list()).skills).toHaveLength(6);
       expect((await modern.listTools()).tools).toHaveLength(10);
       expect(w.store.size).toBeGreaterThanOrEqual(6);
     } finally {
@@ -457,7 +466,7 @@ describe("distributed OAuth stdio host", () => {
       try {
         await modern.connect(new Process(cmd));
         expect(modern.getNegotiatedProtocolVersion()).toBe("2026-07-28");
-        expect((await new SkillsClient(modern).list()).skills).toHaveLength(5);
+        expect((await new SkillsClient(modern).list()).skills).toHaveLength(6);
         expect((await modern.listTools()).tools).toHaveLength(10);
       } finally { await modern.close(); }
       allow = false;

@@ -391,7 +391,7 @@ An authorized operator registers the manifest. A workspace owner or admin review
 - [ ] There is a production owner, backup and recovery plan, alert coverage, resource budget and [rollback drill](../runbooks/mcp.md). There are no credentials in manifests, fixtures, client archives or reports.
 ## Optional product instructions
 
-Every product can use the five shared agent skills. Add a [product guide](../../integrations/mcp/README.md#product-guides) only for a concrete workflow that benefits from product-specific knowledge. Verify its effect, cost, audience, approval path, idempotency, failure handling and recovery guidance with the owner. Do not import instructions from descriptions, provider responses, records or example results. Product guides are public release material. Never include credentials, customer data, internal hostnames or private business rules.
+Every product can use the six shared agent skills. Add a [product guide](../../integrations/mcp/README.md#product-guides) only for a concrete workflow that benefits from product-specific knowledge. Verify its effect, cost, audience, approval path, idempotency, failure handling and recovery guidance with the owner. Do not import instructions from descriptions, provider responses, records or example results. Product guides are public release material. Never include credentials, customer data, internal hostnames or private business rules.
 
 ### Prepare a candidate
 
