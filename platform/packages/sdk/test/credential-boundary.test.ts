@@ -38,6 +38,23 @@ describe("credential dispatch", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("requires a matching catalog precondition on bound exchanges and never silently downgrades", async () => {
+    const catalogBinding = "sha256:" + "a".repeat(64);
+    const opts = { ...client, catalogBinding, subjectToken: "subject", appId: "notes" };
+    const token = { ...ok, issued_token_type: ACCESS_TOKEN_TYPE };
+    const fetch = scripted();
+    await expect(exchangeToken({ ...opts, catalogBinding: "unbound", fetch })).rejects.toMatchObject({ code: "invalid_request" });
+    expect(fetch).not.toHaveBeenCalled();
+    for (const echo of [null, undefined, "sha256:" + "b".repeat(64), catalogBinding]) {
+      const deliver = scripted(Response.json({ ...token, admetos_catalog_binding: echo }));
+      const clientCall = exchangeToken({ ...opts, fetch: deliver });
+      if (echo === catalogBinding) expect(await clientCall).toEqual(token);
+      else await expect(clientCall).rejects.toMatchObject({ code: "invalid_response" });
+      expect(deliver).toHaveBeenCalledTimes(1);
+      expect(new URLSearchParams(deliver.mock.calls[0]![1]!.body as string).getAll("admetos_catalog_binding")).toEqual([catalogBinding]);
+    }
+  });
+
   it("rejects a token response granting a permission the caller did not request", async () => {
     const wide = { ...ok, scope: "events:publish org:admin" };
     const fetch = scripted(

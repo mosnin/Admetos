@@ -158,9 +158,10 @@ describe("property: the decision cache", () => {
         const answer = { ...decided, maxAgeSeconds: maxAge };
         let now = 1_000_000;
         const cache = decisionCache({ now: () => now });
-        cache.set(req, answer);
+        cache.set(req, answer, "issuer-context");
+        expect(cache.get(req, "other-installation")).toBeUndefined();
         now += later;
-        const hit = cache.get(req);
+        const hit = cache.get(req, "issuer-context");
         const ceiling = Math.min(maxAge, POLICY_CACHE_CEILING_SECONDS[answer.decision]) * 1000;
         if (answer.decision === "require_approval") expect(hit).toBeUndefined();
         if (later >= ceiling) expect(hit).toBeUndefined();

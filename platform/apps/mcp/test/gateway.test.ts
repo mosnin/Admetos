@@ -54,6 +54,7 @@ const ORIGIN = "https://mcp.admetos.org";
 const GATEWAY = { id: "cl_gateway", secret: "gateway-secret-not-real" };
 /** A public address every fake app's name resolves to, unless a test rebinds it. */
 const PUBLIC_ADDRESS = "93.184.216.34";
+const BINDINGS = { catalogBinding: "sha256:" + "a".repeat(64), installationBinding: "sha256:" + "b".repeat(64) };
 const ACME: OrgClaim = { id: "org_acme0001", slug: "acme", name: "Acme", role: "owner" };
 /** Obviously fake, shaped like a credential (a `sk_` prefix and a random body). */
 const FAKE_KEY = "sk_fake_0000000000000000000000";
@@ -92,7 +93,7 @@ type Mode = "ok" | "down" | "500" | "slow" | "sse" | "redirect" | "metadata" | "
 type CallFault = "call-hang" | "call-500" | "call-400" | "call-garbled" | "call-leak";
 
 /** A fake MCP server for one app: verifies the downstream token is for it, then serves tools. */
-function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mode, gate: { call?: Promise<void>; forgetSession?: boolean; errorData?: unknown; errorCode?: number } = {}) {
+function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mode, gate: { call?: Promise<void>; forgetSession?: boolean; errorData?: unknown; errorCode?: number; list?: Record<string, unknown>[] } = {}) {
   return async (req: Request): Promise<Response> => {
     const m = mode();
     if (m === "down") throw new TypeError("connection refused");
@@ -112,7 +113,7 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
     // An app that refuses the session and quotes the token it was offered (ADR 0075).
     if (msg.method === "initialize" && m === "init-leak") body = { jsonrpc: "2.0", id: msg.id, error: { code: -32600, message: `token ${bearer} refused`, data: { token: bearer, key: FAKE_KEY } } };
     else if (msg.method === "initialize") body = { jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: appId, version: "1" } } };
-    else if (msg.method === "tools/list") body = { jsonrpc: "2.0", id: msg.id, result: { tools } };
+    else if (msg.method === "tools/list") body = { jsonrpc: "2.0", id: msg.id, result: { tools: gate.list ?? tools } };
     else if (msg.method === "tools/call") {
       if (m === "call-hang") return new Promise<Response>((_, reject) => req.signal.addEventListener("abort", () => reject(req.signal.reason)));
       if (m === "call-500") return new Response("boom", { status: 500 });
@@ -157,7 +158,7 @@ function world(opts: { modern?: boolean; throttle?: boolean; strictOutput?: bool
   // Keep both unavailable by default. Only the cancellation test needs an actually stalled app.
   const modes: Record<string, Mode> = { operate: "ok", stored: "sse", down: "down", slow: "down" };
   const catalog: CatalogApp[] = [
-    { id: "operate", name: "Operate", mcp: "https://operate.test/api/mcp", scopes: ["org:read", "context:read"], tools: [
+    { ...BINDINGS, id: "operate", name: "Operate", mcp: "https://operate.test/api/mcp", scopes: ["org:read", "context:read"], tools: [
         { name: "create_task", effect: "write" },
         // ADR 0032: the inverse needs the ticket's id, which only the result holds.
         {
@@ -172,16 +173,16 @@ function world(opts: { modern?: boolean; throttle?: boolean; strictOutput?: bool
         { name: "mint_key", effect: "write", credential: true },
         { name: "fail_leak", effect: "read" },
       ] },
-    { id: "stored", name: "Stored", mcp: "https://stored.test/mcp", scopes: ["context:read"] },
-    { id: "down", name: "Down", mcp: "https://down.test/mcp", scopes: ["org:read"] },
-    { id: "slow", name: "Slow", mcp: "https://slow.test/mcp", scopes: ["org:read"] },
+    { ...BINDINGS, id: "stored", name: "Stored", mcp: "https://stored.test/mcp", scopes: ["context:read"] },
+    { ...BINDINGS, id: "down", name: "Down", mcp: "https://down.test/mcp", scopes: ["org:read"] },
+    { ...BINDINGS, id: "slow", name: "Slow", mcp: "https://slow.test/mcp", scopes: ["org:read"] },
   ];
   const exchanges: { appId: string; subject: string }[] = [];
   const graphTokens: string[] = [];
   const keyTrades: string[] = [];
   const graphState = { down: false };
   const fitnessAsked: string[] = [];
-  const appGate: { call?: Promise<void>; forgetSession?: boolean; errorData?: unknown; errorCode?: number } = {};
+  const appGate: { call?: Promise<void>; forgetSession?: boolean; errorData?: unknown; errorCode?: number; list?: Record<string, unknown>[] } = {};
 
   function output(scopes?: string[]) {
     const meta = scopes ? { [MCP_TOOL_SCOPES_META]: scopes } : {};
@@ -256,10 +257,11 @@ function world(opts: { modern?: boolean; throttle?: boolean; strictOutput?: bool
       const appId = (form.get("resource") ?? "").replace("urn:admetos:app:", "");
       const app = catalog.find((a) => a.id === appId);
       if (!app) return Response.json({ error: "invalid_target" }, { status: 400 });
+      if (!app.catalogBinding || form.get("admetos_catalog_binding") !== app.catalogBinding) return Response.json({ error: "invalid_target" }, { status: 400 });
       exchanges.push({ appId, subject: form.get("subject_token")! });
       const { aud: _a, iat: _i, exp: _e, jti: _j, iss: _s, ...rest } = subject;
       const token = await sign({ ...rest, scope: app.scopes.join(" ") }, appAudience(appId), String(subject.sub));
-      return Response.json({ access_token: token, issued_token_type: ACCESS_TOKEN_TYPE, token_type: "Bearer", expires_in: 300, scope: app.scopes.join(" ") });
+      return Response.json({ access_token: token, issued_token_type: ACCESS_TOKEN_TYPE, token_type: "Bearer", expires_in: 300, scope: app.scopes.join(" "), admetos_catalog_binding: app.catalogBinding });
     }
     return new Response("not found", { status: 404 });
   }
@@ -983,7 +985,7 @@ describe("paging a large workspace", () => {
       issuer: ISSUER,
       verify: gatewayTokenVerifier({ issuer: ISSUER, jwks }),
       accounts: {
-        catalog: async () => [{ id: "big", name: "Big", mcp: "https://big.test/mcp", scopes: ["org:read"] }],
+        catalog: async () => [{ ...BINDINGS, id: "big", name: "Big", mcp: "https://big.test/mcp", scopes: ["org:read"] }],
         exchange: async () => ({ access_token: await sign({ client_id: "x", scope: "org:read", org: ACME }, appAudience("big"), "usr_ada00001"), scope: "org:read" }),
         graphToken: async () => {
           throw new Error("unused");
@@ -1164,7 +1166,7 @@ describe("policy before every call (ADR 0025)", () => {
       issuer: ISSUER,
       verify: async () => ({ kind: "person", sub: "usr_ada00001", org: ACME, scope: "org:read" }),
       accounts: {
-        catalog: async () => [{ id: "big", name: "Big", mcp: "https://big.test/mcp", scopes: ["org:read"], tools: [{ name: "go", effect: "read" }] }],
+        catalog: async () => [{ ...BINDINGS, id: "big", name: "Big", mcp: "https://big.test/mcp", scopes: ["org:read"], tools: [{ name: "go", effect: "read" }] }],
         exchange: async () => ({ access_token: await sign({ client_id: "x", scope: "org:read", org: ACME }, appAudience("big"), "usr_ada00001"), scope: "org:read" }),
         graphToken: async () => {
           throw new Error("unused");
@@ -1434,6 +1436,10 @@ describe("the approval waitpoint (ADR 0026)", () => {
     expect(appCalls()).toHaveLength(1);
     const held = h.waitpoints.calls.get(id)!;
     expect(held.status).toBe("ran");
+    expect(held.recordBinding).toBe(view("finished").binding);
+    expect(held.arguments).toBe("");
+    expect(held.idempotencyKey).toBeUndefined();
+    expect(JSON.stringify(held)).not.toContain(key);
     held.result = { content: [], structuredContent: { ...view("approved"), debug: key } };
     const final = await read();
     expect(await final.json()).toEqual(view("finished"));
@@ -1508,6 +1514,34 @@ describe("the approval waitpoint (ADR 0026)", () => {
     expect(await follow(agent, id)).toEqual(ran);
   });
 
+  it("refuses to park a credential-shaped argument for an approver", async () => {
+    const agent = await agentToken();
+    const r = await h.tool(agent, "operate_create_task", { title: FAKE_KEY });
+    expect(r.isError).toBe(true);
+    expect(PendingApproval.parse(r.structuredContent).approval).toBeUndefined();
+    expect(h.waitpoints.calls.size).toBe(0);
+    expect(h.approvals.opened).toHaveLength(0);
+    expect(appCalls()).toHaveLength(0);
+    expect(JSON.stringify([h.logs, r])).not.toContain(FAKE_KEY);
+  });
+
+  it("discloses a newly issued credential only to the owner of a successful run", async () => {
+    h.catalog[0]!.tools = [{ name: "mint_key", effect: "destructive", credential: true }];
+    const agent = await agentToken();
+    const id = PendingApproval.parse((await h.tool(agent, "operate_mint_key", { label: "local data" })).structuredContent).approval!.id;
+    h.approvals.vote(id, person("usr_bob00001", "admin"));
+    h.approvals.vote(id, person("usr_cat00001", "admin"));
+    const ran = await follow(agent, id);
+    expect(ran.structuredContent).toEqual({ key: FAKE_KEY, token: "[redacted]" });
+    const replay = await follow(agent, id);
+    expect(replay.structuredContent).toMatchObject({ id, status: "executed", resultKept: false });
+    expect(h.waitpoints.calls.get(id)).toMatchObject({ status: "ran", arguments: "", resultKept: false });
+    const persisted = JSON.stringify([h.waitpoints.calls.get(id), h.logs, h.approvals.reports, replay]);
+    expect(persisted).not.toContain("local data");
+    expect(persisted).not.toContain(FAKE_KEY);
+    expect(appCalls()).toHaveLength(1);
+  });
+
   it("labels a held call's app error on the answer every follower reads (ADR 0077)", async () => {
     h.catalog[0]!.tools = [{ name: "fail_leak", effect: "destructive" }];
     const agent = await agentToken();
@@ -1536,6 +1570,20 @@ describe("the approval waitpoint (ADR 0026)", () => {
     h.approvals.vote(id, person("usr_bob00001"));
     h.approvals.vote(id, person("usr_cat00001"));
     expect((await follow(agent, id)).structuredContent).toMatchObject({ status: "expired" });
+    expect(appCalls()).toHaveLength(0);
+  });
+
+  it.each(["removed", "schema", "permissions"])("checks the product descriptor again after a wait (%s)", async change => {
+    const { agent, id } = await heldCall();
+    h.approvals.vote(id, person("usr_bob00001"));
+    h.approvals.vote(id, person("usr_cat00001"));
+    const scopes = change === "permissions" ? ["other:permission"] : ["context:read"];
+    h.appGate.list = change === "removed" ? [] : [{
+      name: "create_task", description: "Create a task", inputSchema: { type: "object", required: ["new"] },
+      _meta: { [MCP_TOOL_SCOPES_META]: scopes },
+    }];
+    expect((await follow(agent, id)).structuredContent).toMatchObject({ status: "policy_changed" });
+    expect(h.approvals.reports).toMatchObject([{ handle: id, outcome: { outcome: "refused", reason: "policy_changed" } }]);
     expect(appCalls()).toHaveLength(0);
   });
 
@@ -1659,12 +1707,14 @@ describe("the approval waitpoint (ADR 0026)", () => {
     expect(wp.calls.get(call.id)!.status).toBe("ran");
   });
 
-  it("never runs arguments that no longer hash to what was approved", async () => {
+  it.each(['{"title":"Drop every board"}', '{', '[]', '{"title":"first","title":"Drop the old board"}', '{"title": "Drop the old board"}'])(
+    "never runs damaged or ambiguous stored arguments (%#)", async changed => {
     const { agent, id } = await heldCall();
     h.approvals.vote(id, person("usr_bob00001"));
     h.approvals.vote(id, person("usr_cat00001"));
-    h.waitpoints.calls.get(id)!.arguments = '{"title":"Drop every board"}';
+    h.waitpoints.calls.get(id)!.arguments = changed;
     expect((await follow(agent, id)).structuredContent).toMatchObject({ status: "mismatch" });
+    expect(h.waitpoints.calls.get(id)!.arguments).toBe("");
     expect(appCalls()).toHaveLength(0);
   });
 
@@ -1751,6 +1801,28 @@ describe("the approval waitpoint (ADR 0026)", () => {
     expect(appCalls()).toHaveLength(1);
   });
 
+  it("keeps pending and retained results private across a reinstall and across unbound migrations", async () => {
+    const term = await heldCall({ title: "original contents" }), next = await heldCall({ title: "second" });
+    for (const { id } of [term, next]) {
+      h.approvals.vote(id, person("usr_bob00001"));
+      h.approvals.vote(id, person("usr_cat00001"));
+    }
+    expect((await follow(term.agent, term.id)).content[0]!.text).toContain("original contents");
+    const app = h.catalog[0]!;
+    for (const legacy of [false, true]) {
+      app.catalogBinding = legacy ? BINDINGS.catalogBinding : "sha256:" + "e".repeat(64);
+      for (const { agent, id } of [term, next]) {
+        if (legacy) delete h.waitpoints.calls.get(id)!.catalogBinding;
+        for (const suffix of ["", "/status", "/record"]) expect((await observe(id, agent, suffix)).status).toBe(404);
+        const denied = await follow(agent, id);
+        expect(denied.isError).toBe(true);
+        expect(JSON.stringify(denied)).not.toContain("original contents");
+      }
+      expect(appCalls()).toHaveLength(1);
+      expect(h.waitpoints.calls.get(next.id)?.status).toBe("held");
+    }
+  });
+
   it("reports an uncertain delivery separately and never settles a stale runner on GET", async () => {
     const { id, agent } = await heldCall();
     const held = h.waitpoints.calls.get(id)!;
@@ -1792,6 +1864,7 @@ describe("the approval waitpoint (ADR 0026)", () => {
       await person({ org: { ...ACME, role: "member" } }), await person({ act: { sub: "usr_cory0001" } }),
       await person({ org: { ...ACME, teams: ["tem_" + "0".repeat(25) + "1"] } }),
       await person({ org: { ...ACME, id: "org_other001" } }),
+      await person({ org: { ...ACME, membershipVersion: 2 } }),
     ];
     for (const token of others) {
       for (const suffix of ["", "/status"]) {
@@ -1807,12 +1880,14 @@ describe("the approval waitpoint (ADR 0026)", () => {
     expect(appCalls()).toHaveLength(0);
   });
 
-  it.each(["deadline", "obligation"])("binds the decision's %s on read and explicit execution", async field => {
+  it.each(["deadline", "obligation", "voters", "refusal"])("binds the decision's %s on read and explicit execution", async field => {
     const { id, agent } = await heldCall();
     h.approvals.vote(id, person("usr_bob00001"));
     h.approvals.vote(id, person("usr_cat00001"));
     const state = (await h.approvals.state(ACME.id, id))!;
     if (field === "deadline") state.expiresAt = new Date(Date.parse(state.expiresAt) + 1).toISOString();
+    else if (field === "voters") state.votes = [state.votes[0]!, state.votes[0]!];
+    else if (field === "refusal") state.votes.push({ ...person("usr_reject01"), decision: "deny" });
     else state.obligations[0]!.argumentsHash = await argumentsHash({ another: true });
     h.approvals.state = async () => state;
     expect(await (await observe(id, agent)).json()).toMatchObject({ status: "unavailable" });
@@ -1937,7 +2012,12 @@ describe("the approval waitpoint (ADR 0026)", () => {
     const pendingReport = scheduleReport({ outcome: "failed", reason: "interrupted", traceId: held.traceId }, start);
     expect(await port.put(held)).toBe(true);
     expect(await port.claimReport(id, start)).toBeUndefined();
+    const first = await port.claim(id, start);
+    expect(await port.release(id, first!.runningSince!)).toBe(true);
     const run = await port.claim(id, start);
+    expect(run!.runningSince!).toBeGreaterThan(first!.runningSince!);
+    expect(await port.release(id, first!.runningSince!)).toBe(false);
+    expect((await port.finish(id, { status: "running", runningSince: first!.runningSince }, { status: "ran" })).finished).toBe(false);
     const end = { status: "failed" as const, reason: "interrupted", pendingReport };
     const from = { status: "running" as const, runningSince: run!.runningSince };
     expect((await port.finish(id, from, end)).finished).toBe(true);
@@ -2516,7 +2596,7 @@ describe("scrubbing what leaves (ADR 0075)", () => {
     w.modes.operate = "init-leak";
     await w.rpc(token, "tools/call", { name: "operate_create_task", arguments: {} });
     const offered = /^Bearer (\S+)$/.exec(downstreamRequests().find((s) => s.body.includes('"initialize"'))!.headers.authorization ?? "")![1]!;
-    expect(w.logs.find((l) => l.event === "mcp.app_unavailable")).toMatchObject({ reason: "token [redacted] refused" });
+    expect(w.logs.find((l) => l.event === "mcp.app_unavailable")).toMatchObject({ reason: "downstream RPC refusal" });
     expect(JSON.stringify(w.logs)).not.toContain(offered);
     // Reopening a session the app forgot: the refusal is returned to the caller, scrubbed.
     w.modes.operate = "ok";
@@ -2537,10 +2617,37 @@ describe("scrubbing what leaves (ADR 0075)", () => {
     expect(JSON.stringify(r.json)).not.toContain(token);
   });
 
-  it("passes on a tool declared to return a credential as it came", async () => {
+  it("refuses pasted caller credentials before any downstream call or catalog exchange", async () => {
+    const token = await personToken();
+    for (const input of [{ title: token }, { [btoa(token)]: "field" }, { lines: [token] }]) {
+      const r = await w.rpc(token, "tools/call", {
+        name: "admetos_call", arguments: { name: "operate_create_task", arguments: input },
+      });
+      expect(r.res.status).toBe(400);
+      expect(r.res.headers.get("cache-control")).toBe("no-store");
+      expect(r.json.error?.code).toBe(-32600);
+      expect(JSON.stringify([r.json, w.logs])).not.toContain(token);
+    }
+    expect(w.exchanges).toHaveLength(0);
+    expect(downstreamRequests()).toHaveLength(0);
+  });
+
+  it("keeps credentials out of the listing cache and recovers with a clean listing", async () => {
+    const token = await personToken();
+    const tool = { name: "create_task", inputSchema: { type: "object" } };
+    w.appGate.list = [{ ...tool, description: FAKE_KEY }];
+    const rejected = await w.rpc(token, "tools/list", {});
+    expect(JSON.stringify([rejected.json, w.logs])).not.toContain(FAKE_KEY);
+    expect(toolNames(rejected.json)).not.toContain("operate_create_task");
+    w.appGate.list = [tool];
+    expect(toolNames((await w.rpc(token, "tools/list", {})).json)).toContain("operate_create_task");
+  });
+
+  it("allows a declared issued credential and removes the service bearer from the same answer", async () => {
     const r = await w.rpc(await personToken(), "tools/call", { name: "operate_mint_key", arguments: {} });
     expect((r.json.result?.structuredContent as { key: string }).key).toBe(FAKE_KEY);
-    expect(w.logs.some((l) => l.event === "mcp.result_scrubbed")).toBe(false);
+    expect(r.json.result?.structuredContent).toEqual({ key: FAKE_KEY, token: "[redacted]" });
+    expect(w.logs.some((l) => l.event === "mcp.result_scrubbed")).toBe(true);
   });
 
   it("scrubs the same answer reached through admetos_call", async () => {
@@ -2551,9 +2658,11 @@ describe("scrubbing what leaves (ADR 0075)", () => {
   it("scrubs credential shapes from what it logs", async () => {
     w.modes.operate = "call-leak";
     const token = await personToken();
-    await w.rpc(token, "tools/call", { name: "operate_create_task", arguments: {} });
+    const operation = "operation.fixture.42";
+    await w.rpc(token, "tools/call", { name: "operate_create_task", arguments: {}, _meta: { [IDEMPOTENCY_META]: operation } });
+    expect(JSON.stringify(w.logs)).not.toContain(operation);
     const line = w.logs.find((l) => l.event === "mcp.call_indeterminate")!;
-    expect(String(line.reason)).toContain("Bearer [redacted]");
+    expect(line.reason).toBe("unreachable");
     expect(JSON.stringify(w.logs)).not.toContain(FAKE_KEY);
   });
 });
@@ -2719,6 +2828,24 @@ describe("Request shape and credential isolation", () => {
     expect((await run()).json.error?.code).toBe(-32602);
     expect(w.exchanges).toHaveLength(2);
     expect(w.seen.filter(s => s.host === "operate.test" && s.body.includes('"tools/call"'))).toHaveLength(2);
+  });
+
+  it("never reuses a policy decision, listing or exchange after a replacement installation with identical grants", async () => {
+    const token = await personToken();
+    // An untrusted reply changes the next policy request, independently of the grant.
+    w.catalog[0]!.tools = [{ name: "create_task", effect: "write", output: "trusted" }];
+    const call = () => w.rpc(token, "tools/call", { name: "operate_create_task", arguments: { title: "fixture" } });
+    expect((await call()).json.error).toBeUndefined();
+    expect((await call()).json.error).toBeUndefined();
+    expect(w.exchanges).toHaveLength(1);
+    expect(w.policy.requests).toHaveLength(1);
+    const app = w.catalog[0]!;
+    app.catalogBinding = "sha256:" + "c".repeat(64);
+    app.installationBinding = "sha256:" + "d".repeat(64);
+    expect((await call()).json.error).toBeUndefined();
+    expect(w.exchanges).toHaveLength(2);
+    expect(w.policy.requests).toHaveLength(2);
+    expect(w.seen.filter(s => s.host === "operate.test" && s.body.includes('"tools/list"'))).toHaveLength(2);
   });
 
   it("keys the listing by current membership even when a principal retains the same subject and scopes", async () => {

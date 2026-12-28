@@ -19,6 +19,7 @@ import type { AuditLog } from "./audit.js";
 import { findOrgClaim, type Db } from "./org.js";
 import type { Sql } from "./limits.js";
 import { currentMembershipVersion } from "./security.js";
+import { teamsOfMember } from "./teams.js";
 
 /**
  * MCP access keys (ADR 0059). Some MCP clients cannot sign in: Grok's remote
@@ -260,7 +261,11 @@ export function accessKeyGrant(jwtOptions: JwtOptions, db: Sql, audit: AuditLog,
       await audit.record({ action: "mcp_key.refused", actorType: "user", actorId: row.userId, organizationId: row.organizationId, userId: row.userId, target: row.id, outcome: "failure", ip, detail: { reason: why } });
       throw grantError("invalid_grant", why);
     }
-    const org = (await findOrgClaim(adapter, row.organizationId, row.userId))!;
+    const member = await findOrgClaim(adapter, row.organizationId, row.userId);
+    if (!member) throw grantError("invalid_grant", "not a current member");
+    const teams = await teamsOfMember(db, member.id, row.userId);
+    const org = { ...member, ...(row.membershipVersion === null ? {} : { membershipVersion: Number(row.membershipVersion) }),
+      ...(teams.length ? { teams } : {}) };
     const scopes = JSON.parse(row.scopes) as string[];
     await sql`update "mcpAccessKey" set "lastUsedAt" = ${t} where "id" = ${row.id}`.execute(db);
     await audit.record({ action: "mcp_key.used", actorType: "user", actorId: row.userId, organizationId: row.organizationId, userId: row.userId, target: row.id, ip, detail: { via: MCP_GATEWAY_APP } });

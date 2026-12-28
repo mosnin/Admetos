@@ -5,7 +5,7 @@ import { accountsServiceToken, ApprovalsUnavailable, httpApprovals, sharedSecret
 
 const service = { issuer: "https://accounts.test", clientId: "fixture", clientSecret: "synthetic" };
 const caller = { id: "org_acme0001", slug: "acme" };
-const item = { id: "operate", name: "Operate", mcp: "https://operate.test/mcp", scopes: ["org:read"] };
+const item = { catalogBinding: "sha256:" + "a".repeat(64), installationBinding: "sha256:" + "b".repeat(64), id: "operate", name: "Operate", mcp: "https://operate.test/mcp", scopes: ["org:read"] };
 const grant = { access_token: "fixture", token_type: "Bearer", expires_in: 300 };
 const signal = () => new AbortController().signal;
 const accounts = (value: unknown) => httpAccounts({ ...service, fetch: async () => Response.json(value) });
@@ -17,8 +17,18 @@ describe("Accounts service boundary", () => {
     expect(await read(catalog)).toEqual([{ ...item, tools: [] }]);
     for (const change of [
       { org: { ...caller, slug: "other" } }, { org: { ...caller, id: "org_other001" } }, { org: null },
+      { apps: [{ ...item, catalogBinding: undefined }] }, { apps: [{ ...item, installationBinding: null }] },
       { error: "invalid_grant" }, { apps: [item, { ...item, mcp: "https://different.test/mcp" }] },
     ]) await expect(read({ ...catalog, ...change })).rejects.toMatchObject({ code: "invalid_response" });
+  });
+
+  it("never opens a session on a broader, narrower or unbound grant", async () => {
+    const grantForApp = { ...grant, issued_token_type: ACCESS_TOKEN_TYPE, scope: "org:read", admetos_catalog_binding: item.catalogBinding };
+    const trade = (value: unknown) => accounts(value).exchange("caller", "operate", signal(), item);
+    expect((await trade(grantForApp)).scope).toBe("org:read");
+    for (const change of [{ scope: "org:read context:read" }, { scope: "other" }, { admetos_catalog_binding: undefined }]) {
+      await expect(trade({ ...grantForApp, ...change })).rejects.toMatchObject({ code: "invalid_response" });
+    }
   });
 
   it("validates the grant kind, scope and lifetime before caching or forwarding a service credential", async () => {

@@ -117,10 +117,10 @@ export { argumentsHash, toolAction } from "@admetos/contracts";
 export function decisionCache(opts: { now: () => number; max?: number }) {
   const max = opts.max ?? 1000;
   const entries = new Map<string, { expires: number; decision: PolicyDecision }>();
-  const keyOf = (r: PolicyRequest) => canonicalJson([r.principal, r.action, r.context.mandate ?? null, Boolean(r.context.taint), r.context.compensates ?? null]);
+  const keyOf = (r: PolicyRequest, binding: string) => canonicalJson([binding, r.principal, r.action, r.context.mandate ?? null, Boolean(r.context.taint), r.context.compensates ?? null]);
   return {
-    get(r: PolicyRequest): PolicyDecision | undefined {
-      const key = keyOf(r);
+    get(r: PolicyRequest, binding: string): PolicyDecision | undefined {
+      const key = keyOf(r, binding);
       const hit = entries.get(key);
       if (!hit) return undefined;
       if (hit.expires <= opts.now()) {
@@ -129,11 +129,11 @@ export function decisionCache(opts: { now: () => number; max?: number }) {
       }
       return hit.decision;
     },
-    set(r: PolicyRequest, d: PolicyDecision): void {
+    set(r: PolicyRequest, d: PolicyDecision, binding: string): void {
       const seconds = Math.min(d.maxAgeSeconds, POLICY_CACHE_CEILING_SECONDS[d.decision]);
       if (seconds <= 0) return;
       if (entries.size >= max) entries.delete(entries.keys().next().value!);
-      entries.set(keyOf(r), { expires: opts.now() + seconds * 1000, decision: d });
+      entries.set(keyOf(r, binding), { expires: opts.now() + seconds * 1000, decision: d });
     },
   };
 }

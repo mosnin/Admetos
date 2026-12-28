@@ -124,6 +124,23 @@ describe("gateway discovery paths", () => {
     expect(w.take()).toMatchObject({ requests: 3, lists: 1, calls: 0 });
   });
 
+  it("rejects a workspace traversal over budget before contact and keeps one-product discovery available", async () => {
+    const many = Array.from({ length: 513 }, (_, n) => catalogApp("sample-" + (n + 1)));
+    const target = many.at(-1)!.id;
+    const w = await workspace(many, () => [{ name: "find", inputSchema: { type: "object" } }], "all");
+    await expect(w.client.list()).rejects.toMatchObject({ code: "invalid_response" });
+    expect(w.take()).toMatchObject({ catalogs: 1, exchanges: 0, lists: 0, calls: 0 });
+    expect((await installedApps(w.client))).toHaveLength(513);
+    expect(await searchAppTools(w.client, { appId: target })).toMatchObject({ kind: "ready", matches: 1 });
+    expect(w.take()).toMatchObject({ catalogs: 2, exchanges: 1, lists: 1, calls: 0, contacted: [target] });
+  });
+
+  it("keeps 256 products and 2,048 tools reachable with bounded fan-out", async () => {
+    const { first, repeat } = await trial(256, "all");
+    expect(first).toMatchObject({ exchanges: 256, products: 256, lists: 256, calls: 0 });
+    expect(repeat).toMatchObject({ exchanges: 0, products: 0, lists: 0, calls: 0 });
+  }, 30_000);
+
   it("limits first contact and repeats to the required products with a warm cache", async () => {
     for (const route of routes) {
       const { first, repeat } = await trial(32, route);

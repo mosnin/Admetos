@@ -5,7 +5,7 @@ import { CORE_TOOLS, TOOLS_PAGE_SIZE, createGateway, type CatalogApp } from "@ad
 import { memoryPolicy } from "@admetos/mcp/src/policy.js";
 
 export function catalogApp(id: string, scope = "context:read"): CatalogApp {
-  return { id, name: "Example " + id, mcp: "https://" + id + ".example.com/mcp", scopes: [scope] };
+  return { catalogBinding: "sha256:" + "a".repeat(64), installationBinding: "sha256:" + "b".repeat(64), id, name: "Example " + id, mcp: "https://" + id + ".example.com/mcp", scopes: [scope] };
 }
 
 export function product(id: string, count = 8) {

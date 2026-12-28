@@ -6,7 +6,6 @@
  * response from an SSE stream.
  */
 
-import { knownSecrets, scrubText } from "@admetos/contracts";
 import { AdmetosError, PRIVATE_FETCH, assertResponse, parseWireJson, readUtf8 } from "@admetos/sdk/http";
 
 export const DOWNSTREAM_PROTOCOL_VERSION = "2025-06-18";
@@ -64,12 +63,9 @@ export async function openSession(doFetch: (url: string, init: RequestInit) => P
     let res: Response;
     try {
       res = await doFetch(url, { method: "POST", headers: { ...extra, ...headers }, body: JSON.stringify(message), ...PRIVATE_FETCH, signal: deadline });
-    } catch (error) {
-      if (deadline.aborted) throw new DownstreamError("timed out", true);
-      // Preserve the transport diagnostic (ADR 0075), scrubbed here while
-      // the session still has the exact downstream token. Never quote a body.
-      const reason = error instanceof Error ? scrubText(error.message, knownSecrets([token])).value : "";
-      throw new DownstreamError(reason ? `unreachable: ${reason}` : "unreachable", true);
+    } catch {
+      // A fetch diagnostic may include paths, input or opaque credentials.
+      throw new DownstreamError(deadline.aborted ? "timed out" : "unreachable", true);
     }
     if (!res.ok) void res.body?.cancel().catch(() => {});
     if (res.status >= 300 && res.status < 400) throw new DownstreamError(`redirected (${res.status}); not followed`);
@@ -97,6 +93,13 @@ export async function openSession(doFetch: (url: string, init: RequestInit) => P
       throw new DownstreamError("unreadable reply", true);
     }
     if (reply.error) throw new RpcError(reply.error.code, reply.error.message, reply.error.data);
+    if (method === "tools/call") {
+      const result = reply.result as { isError?: unknown; _meta?: unknown };
+      if ((result.isError !== undefined && typeof result.isError !== "boolean") ||
+          (result._meta !== undefined && (!result._meta || typeof result._meta !== "object" || Array.isArray(result._meta)))) {
+        throw new DownstreamError("invalid call result", true);
+      }
+    }
     return reply.result;
   }
 

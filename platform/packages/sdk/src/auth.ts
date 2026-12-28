@@ -13,6 +13,7 @@ import {
   AgentTokenClaims,
   EVENTS_AUDIENCE,
   LogoutTokenClaims,
+  Sha256Ref,
   TOKEN_EXCHANGE_GRANT,
   hasScope,
   isAgentToken,
@@ -554,6 +555,8 @@ export async function exchangeToken(opts: {
   subjectToken: string;
   /** The app, by manifest id. */
   appId: string;
+  /** Require Accounts to confirm the current catalog entry. No retry without this precondition. */
+  catalogBinding?: string;
   scopes?: Scope[];
   fetch?: typeof fetch;
   signal?: AbortSignal;
@@ -564,6 +567,11 @@ export async function exchangeToken(opts: {
     subject_token_type: ACCESS_TOKEN_TYPE,
     resource: appAudience(opts.appId),
   });
+  if (opts.catalogBinding !== undefined) {
+    const binding = Sha256Ref.safeParse(opts.catalogBinding);
+    if (!binding.success) throw new TokenRequestError("invalid_request");
+    body.set("admetos_catalog_binding", binding.data);
+  }
   if (opts.scopes !== undefined) body.set("scope", requestedScopes(opts.scopes, TokenRequestError));
   const headers: Record<string, string> = {
     "content-type": "application/x-www-form-urlencoded",
@@ -585,6 +593,10 @@ async function tokenEndpoint<T>(
   // RFC 6749 section 5.1 allows an unchanged, explicitly requested scope to be omitted.
   const scope = body.get("scope");
   const result = data.scope === undefined && scope ? { ...data, scope } : data;
+  const binding = body.get("admetos_catalog_binding");
+  if (status === 200 && binding && data.admetos_catalog_binding !== binding) {
+    throw new TokenRequestError("invalid_response");
+  }
   const tokens = status === 200 && tokenResult(result, body.get("grant_type")!);
   if (!tokens || !withinRequest(tokens.scope, scope)) throw new TokenRequestError(oauthError(status, data));
   return tokens as T;

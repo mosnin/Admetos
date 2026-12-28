@@ -60,6 +60,12 @@ describe("Graph and application response budgets", () => {
     expect(cancelled).toBe(true);
   });
 
+  it("removes the service credential from both object fields and their names", async () => {
+    const token = "fixture-graph-bearer-9436";
+    const client = graph(async () => Response.json({ urn, title: token, [btoa(token)]: "field" }));
+    expect(await client.object(token, urn, signal())).toEqual({ urn, title: "[redacted]" });
+  });
+
   it("supports JSON and SSE through the same bounded reader", async () => {
     const reply = JSON.stringify({ jsonrpc: "2.0", id: 2, result: { answer: "é" } });
     for (const [type, data] of [
@@ -87,10 +93,17 @@ describe("Graph and application response budgets", () => {
     expect(stopped).toBe(true);
   });
 
-  it("scrubs a fetch diagnostic at the point holding the opaque downstream credential", async () => {
+  it("never interprets a malformed error flag or metadata as a confirmed success", async () => {
+    for (const result of [{ isError: 0 }, { isError: "true" }, { _meta: [] }, { _meta: null }]) {
+      const client = await session(() => Response.json({ id: 2, result }));
+      await expect(client.request("tools/call", {})).rejects.toMatchObject({ maybeDelivered: true, message: "invalid call result" });
+    }
+  });
+
+  it("discards a fetch diagnostic at the point holding the opaque downstream credential", async () => {
     const token = "synthetic-opaque-value";
     await expect(openSession(async () => { throw new Error("Rejected " + token); }, eventsUrl, token, signal()))
-      .rejects.toMatchObject({ message: "unreachable: Rejected [redacted]", maybeDelivered: true });
+      .rejects.toMatchObject({ message: "unreachable", maybeDelivered: true });
   });
 
   it("does not dispatch when the call has already expired", async () => {

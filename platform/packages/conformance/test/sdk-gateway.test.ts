@@ -145,6 +145,16 @@ describe("typed gateway", () => {
     expect(await gateway.resume(id)).toMatchObject({ kind: "indeterminate", reason: "gateway", call: fields });
     expect(await gateway.approval(id)).toEqual({ kind: "result_withheld" });
     expect(seen.every((req) => new URL(req.url).host === "gateway.example")).toBe(true);
+    const undo = async (marker?: string) => {
+      const { gateway } = await open(msg => {
+        const result = failure(pending, PENDING_APPROVAL_META);
+        return reply(msg, { ...result, _meta: { ...result._meta, [JOURNAL_META]: marker } });
+      });
+      return gateway.invoke("admetos_undo", { call: journal });
+    };
+    expect(await undo(journal)).toMatchObject({ kind: "pending_approval", pending });
+    expect((await undo()).kind).toBe("indeterminate");
+    expect((await undo("jrn_" + "z".repeat(26))).kind).toBe("indeterminate");
     pending.argumentsHash = await argumentsHash({});
     expect((await gateway.call(app, "remove", change, { idempotencyKey: "two" })).kind).toBe("indeterminate");
   });
