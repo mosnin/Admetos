@@ -112,7 +112,7 @@ export async function openModelTurn<T extends ToolDefinitions, const K extends A
 type HostOptions<K extends string> = Omit<AgentTurnOptions<K>, "maxCalls" | "permit" | "untrusted" | "mandate">;
 
 async function startHost<T extends ToolDefinitions, K extends AgentTool<T>>(
-  app: Application<T>, options: HostOptions<K>, needsGraph: boolean,
+  app: Application<T>, options: HostOptions<K>, needsGraph: boolean, mode: "turn" | "recovery" = "turn",
 ) {
   const { orgId, agentId, slug, issuer, jwks, store, token, signal: parent, traceparent, catalogCheck: check } = options;
   const duration = boundedInteger(options.durationMs, 120_000);
@@ -127,6 +127,11 @@ async function startHost<T extends ToolDefinitions, K extends AgentTool<T>>(
   for (const item of catalog) {
     const tool = app.tools[item.name]!;
     const { effect, irreversible, credential, target } = tool.policy;
+    // Recovery can still read an earlier receipt after deployment policy
+    // changes. Its independent continuation check below must refuse a write.
+    if (mode === "turn" && effect !== "read" && tool.policy.environment === "production") {
+      throw new AdmetosError("forbidden");
+    }
     if (tool.agents !== true || credential || irreversible || (effect !== "read" && effect !== "write") ||
         (effect === "write" && (!target || canonicalJson(item.outputSchema) !== canonicalJson(z.toJSONSchema(RecordReceipt))))) {
       throw new AdmetosError("forbidden");
@@ -200,12 +205,13 @@ export async function resumeAgentChange<
   const untrusted = options.untrusted === undefined ? undefined : freezeJson(TaintLabel.parse(options.untrusted));
   const { log, signal, ensureLive, close } = await startHost<T, K | R>(app, {
     ...options, allow: [tool, receipt.tool], catalogCheck: options.catalogCheck ?? "individual",
-  }, false);
+  }, false, "recovery");
   try {
     return await log.resume<K, R>(tool, input as InputOf<T[K]>, {
       signal, durationMs, traceparent, receipt, untrusted, expectedVersion, idempotencyKey,
       permit(request) {
         ensureLive();
+        if (request.action.environment === "production") return false;
         const decision = permit(request);
         ensureLive();
         return decision;
@@ -257,6 +263,9 @@ async function startTurn<T extends ToolDefinitions, K extends AgentTool<T>>(
     }
     const declared = app.manifest.mcp.tools.find((item) => item.name === name)!;
     const action = await toolAction(app.manifest.id, name, declared, args);
+    // toolAction also maps an invalid or absent declared environment
+    // argument to production. A mandate cannot override this rule.
+    if (action.effect !== "read" && action.environment === "production") throw new AdmetosError("forbidden");
     const target = action.target && parseUrn(action.target);
     if (declared.target && (!target || !app.manifest.objects.some((o) => o.kind === target.kind))) {
       throw new AdmetosError("invalid_argument");
