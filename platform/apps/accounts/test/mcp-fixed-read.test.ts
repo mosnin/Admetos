@@ -102,7 +102,12 @@ it("issues one receipt-bound key, blocks changes and applies current parent rule
   expect(receipt.status).toBe(200);
   const body = await receipt.text();
   expect("sha256:" + createHash("sha256").update(body).digest("hex")).toEqual(stored.fixedReadDigest);
-  expect(JSON.parse(body)).toMatchObject({ revision: 1, boundary: { mode: "custom", graph: false, apps: [
+  const commitment = "sha256:" + createHash("sha256").update(JSON.stringify([
+    "admetos.fixed-read-list/v1", acme.id, acme.member.id, stored.id, list,
+  ])).digest("hex");
+  expect(JSON.stringify(logs())).not.toContain(commitment);
+  expect(JSON.parse(body)).toMatchObject({ revision: 1, boundary: { mode: "custom", graph: false,
+    fixedReadListDigest: commitment, expiresAt: Math.floor(Number(stored.expiresAt) / 1000), apps: [
     { app: "agenda", tools: ["list_items"] }, { app: "notes", tools: ["get_item"] },
   ] } });
   expect(body).not.toContain(key);
@@ -112,6 +117,8 @@ it("issues one receipt-bound key, blocks changes and applies current parent rule
   expect(await (await browser.fetch("/mcp-keys")).text()).not.toContain(key);
   expect(browser.urls.join("\n")).not.toContain(key);
   expect((await browser.post("/mcp-permissions", { org: "acme", target, revision: "1", preset: "off" })).status).toBe(409);
+  expect(await saveBoundary(env.auth.security.db, acme.id, acme.member.id,
+    { kind: "person", userId: acme.member.id }, 0, JSON.parse(body).boundary)).toBe(false);
   expect(await saveBoundary(env.auth.security.db, acme.id, acme.member.id, {
     kind: "key", userId: acme.member.id, keyId: stored.id!,
   }, 1, { version: 1, mode: "off" })).toBe(false);

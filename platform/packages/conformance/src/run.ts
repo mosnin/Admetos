@@ -3,7 +3,7 @@ import { open, readFile, realpath, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createMcpEvidencePlan, verifyMcpEvidence } from "./mcp-evidence.js";
 import { parseJson } from "@admetos/sdk/mcp-wire";
-import { compareMcpReceipts, MCP_RECEIPT_BYTES } from "./mcp-receipts.js";
+import { compareMcpReceipts, verifyMcpReceipt, MCP_RECEIPT_BYTES, type McpReceiptExpectation } from "./mcp-receipts.js";
 import { MCP_GUIDE_BYTES, prepareMcpGuide, verifyMcpGuide } from "./mcp-guide.js";
 import { scaffoldMcpStore } from "./mcp-store.js";
 import { scaffoldMcp } from "./scaffold.js";
@@ -12,7 +12,7 @@ import { verifyMcpProposal } from "./mcp-proposal.js";
 import { stageMcpProduct } from "./mcp-stage.js";
 import { MCP_REGISTRY_BYTES, recordMcpRelease, upgradeMcpProduct } from "./mcp-release.js";
 import { reviewMcpProduct } from "./mcp-review.js";
-import { MANIFEST_WELL_KNOWN_PATH } from "@admetos/contracts";
+import { MANIFEST_WELL_KNOWN_PATH, MCP_READ_GRANT_MAX, MCP_READ_LIST_BYTES } from "@admetos/contracts";
 import { checkManifest, fetchManifest, type ManifestResult } from "@admetos/sdk";
 
 export const USAGE = `usage: admetos-conformance [<manifest>]
@@ -26,6 +26,7 @@ export const USAGE = `usage: admetos-conformance [<manifest>]
        admetos-conformance --upgrade-mcp <file> --listing <file> --registry <file> --previous <file> --previous-listing <file> --from <release-id> --out <new-file>
        admetos-conformance --plan-mcp-evidence <subject> --policy <reviewers>
        admetos-conformance --check-mcp-evidence <plan> --expect <plan-id> --journal <file> --head <checkpoint-id> [--anchor <earlier-id>]
+       admetos-conformance --check-mcp-receipt <file> --expect <audit-digest> [--read-list <file> --target <key|client|agent> [--grants <integer|none> [--allow-grouped]]]
        admetos-conformance --compare-mcp-receipts <earlier> --from <audit-digest> --later <file> --to <audit-digest> [--no-expansion]
        admetos-conformance --plan-mcp <file>
        admetos-conformance --prepare-mcp <file> --plan <file> --listing <file> --out <new-file>
@@ -35,6 +36,12 @@ export const USAGE = `usage: admetos-conformance [<manifest>]
 --check-mcp-evidence requires an independently trusted plan and current
 journal head. A zero exit means the supplied evidence is current at this
 instant. Deployment and operator approval are separate decisions.
+
+--check-mcp-receipt verifies a receipt against the independent fingerprint.
+With --read-list it checks the kind, graph off, exact names and scope union
+per app. Only key lists require --grants. Use none to require no ceiling.
+Key lists require an exact read commitment unless --allow-grouped permits
+an older or editable key. A present commitment is always checked.
 
 --compare-mcp-receipts checks two private files against independent sha256:
 values from Audit log · MCP settings. It compares one saved rule offline
@@ -158,6 +165,39 @@ async function evidence(args: string[], io: CliIo) {
   }
 }
 
+async function singleReceipt(args: string[], io: CliIo) {
+  const target = args[7];
+  const grouped = args.length === 11 && args[10] === "--allow-grouped";
+  const match = args.length === 8 || args.length === 10 || grouped;
+  const limit = args[9] === "none" ? null : Number(args[9]);
+  if ((!match && args.length !== 4) || args[2] !== "--expect" ||
+      args.some((s, i) => i % 2 === 1 && (!s || s.startsWith("-"))) ||
+      (match && (args[4] !== "--read-list" || args[6] !== "--target" ||
+        (target === "key"
+          ? args[8] !== "--grants" || (limit !== null && (!/^[1-9][0-9]{0,4}$/.test(args[9]!) || limit > MCP_READ_GRANT_MAX))
+          : args.length !== 8 || (target !== "agent" && target !== "client"))))) {
+    io.err(USAGE);
+    return 2;
+  }
+  try {
+    const input = { bytes: await localBytes(args[1]!, MCP_RECEIPT_BYTES, true), expected: args[3]! };
+    let selection: McpReceiptExpectation | undefined;
+    if (target === "key" || target === "agent" || target === "client") {
+      const readList = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
+        .decode(await localBytes(args[5]!, MCP_READ_LIST_BYTES, true));
+      selection = target === "key"
+        ? { target, readList, readGrantLimit: limit, ...(grouped ? { allowGrouped: true } : {}) }
+        : { target, readList };
+    }
+    const result = await verifyMcpReceipt(input, selection);
+    io.out(JSON.stringify(result, null, 2));
+    return result.ok ? 0 : 1;
+  } catch {
+    io.err("Use regular local files with no links. Limit receipts to 544 KiB and read lists to 24 KiB.");
+    return 2;
+  }
+}
+
 async function receipts(args: string[], io: CliIo) {
   const gate = args.length === 9 && args[8] === "--no-expansion";
   if ((args.length !== 8 && !gate) || args[2] !== "--from" || args[4] !== "--later" || args[6] !== "--to" ||
@@ -167,14 +207,14 @@ async function receipts(args: string[], io: CliIo) {
   }
   try {
     const result = await compareMcpReceipts(
-      { bytes: await localBytes(args[1]!, MCP_RECEIPT_BYTES), expected: args[3]! },
-      { bytes: await localBytes(args[5]!, MCP_RECEIPT_BYTES), expected: args[7]! },
+      { bytes: await localBytes(args[1]!, MCP_RECEIPT_BYTES, true), expected: args[3]! },
+      { bytes: await localBytes(args[5]!, MCP_RECEIPT_BYTES, true), expected: args[7]! },
     );
     const ok = result.ok && (!gate || (result.mayExpand.length === 0 && result.skippedRevisions === 0));
     io.out(JSON.stringify({ ...result, ok, verified: result.ok, noExpansionRequired: gate }, null, 2));
     return ok ? 0 : 1;
   } catch {
-    io.err("Could not read both local MCP receipts. Use regular files up to 544 KiB each.");
+    io.err("Could not read both local MCP receipts. Use regular files without links up to 544 KiB each.");
     return 2;
   }
 }
@@ -327,6 +367,7 @@ export async function runCli(args: string[], io: CliIo): Promise<number> {
     io.out(USAGE);
     return 0;
   }
+  if (args[0] === "--check-mcp-receipt") return singleReceipt(args, io);
   if (args[0] === "--compare-mcp-receipts") return receipts(args, io);
   if (args[0] === "--init-mcp-store") {
     if (args.length !== 4 || args[2] !== "--out" || args[3]!.startsWith("-")) { io.err(USAGE); return 2; }

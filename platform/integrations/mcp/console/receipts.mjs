@@ -1,10 +1,18 @@
 import { MCP_SELECTION_REASONS } from "../../../packages/contracts/src/index.ts";
-import { compareMcpReceipts, MCP_RECEIPT_BYTES } from "../../../packages/conformance/src/mcp-receipts.ts";
+import { compareMcpReceipts, verifyMcpReceipt, MCP_RECEIPT_BYTES } from "../../../packages/conformance/src/mcp-receipts.ts";
 
 const messages = {
   invalid_earlier: "Check the earlier file and its audit fingerprint. Use the unmodified receipt from Accounts.",
   invalid_later: "Check the later file and its audit fingerprint. Use the unmodified receipt from Accounts.",
   different_target: "Choose two revisions for the same setting in the same workspace.",
+  immutable_key: "A fixed key has only one revision. Use Verify a saved receipt.",
+  missing_commitment: "This file lacks the per-tool scope fingerprint. Only use the older or editable key option if a grouped comparison is sufficient.",
+  different_assignment: "The exact list differs. Check the scope assignment for each tool, workspace and key.",
+  invalid_receipt: "Could not verify this receipt. Check the original file and its independent audit fingerprint.",
+  invalid_expectation: "Check the read list, the intended caller and any grant count. Use none for a key with no grant limit.",
+  different_kind: "The receipt covers another kind of connection.",
+  different_limit: "The saved grant limit differs from the expected limit.",
+  different_selection: "The saved selection differs. Check graph access, every app, tool name and scope.",
   revision_order: "Choose two distinct revisions. Put the lower revision number first.",
 };
 const headings = {
@@ -12,7 +20,120 @@ const headings = {
   broader: "The later limits are broader.", mixed: "Some limits change in each direction.",
 };
 
+async function readReceipt({ file, digest }) {
+  const f = file.files[0];
+  if (f.size < 2 || f.size > MCP_RECEIPT_BYTES) throw Error();
+  const expected = digest.value.trim();
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  if (bytes.length !== f.size) throw Error();
+  return { bytes, expected };
+}
+
+function startSingle({ byId, element, fill }) {
+  const panel = byId("receipt-check");
+  const check = byId("check-saved");
+  const file = byId("saved-receipt");
+  const digest = byId("saved-digest");
+  const kind = byId("check-kind");
+  const grants = byId("check-grants");
+  const list = byId("check-read-list");
+  const status = byId("check-saved-status");
+  const details = byId("check-saved-details");
+  let request = 0;
+
+  function reset() {
+    request++;
+    const audit = kind.value === "audit";
+    const key = kind.value === "key" || kind.value === "grouped-key";
+    byId("check-grants-field").hidden = !key;
+    byId("check-list-field").hidden = audit;
+    fill("check-list-help", kind.value === "key" ?
+      "Check every tool and its own scopes against the fixed key’s original list. Enter none for a key with no grant limit." :
+      "Check all apps, tools and each app’s combined scopes with graph access off. Grouped checks cannot detect a scope swap within one app.");
+    check.disabled = !file.files.length || !digest.value.trim() || (!audit && !list.value) || (key && !grants.value);
+    fill("check-saved-status", "");
+    status.removeAttribute("data-result");
+    details.replaceChildren();
+    details.hidden = true;
+  }
+  function clear() {
+    file.value = digest.value = list.value = grants.value = "";
+    kind.value = "audit";
+    reset();
+  }
+  for (const field of [file, digest, list, grants]) field.addEventListener(field === file ? "change" : "input", reset);
+  kind.addEventListener("change", () => {
+    list.value = grants.value = "";
+    reset();
+  });
+  byId("clear-saved").addEventListener("click", clear);
+  panel.addEventListener("toggle", () => { if (!panel.open) clear(); });
+  window.addEventListener("pagehide", clear);
+  window.addEventListener("hashchange", clear);
+
+  function show(result) {
+    status.dataset.result = result.ok ? "verified" : "failed";
+    if (!result.ok) return fill("check-saved-status", messages[result.problem]);
+    fill("check-saved-status", result.checked === "audit" ? "Receipt matches the supplied fingerprint." :
+      result.checked === "audit_and_exact_reads" ? "Fingerprint, exact reads and grant limit match." :
+        "Fingerprint and grouped read selection match.");
+    const rows = element("dl");
+    const add = (label, value) => {
+      const row = element("div");
+      row.append(element("dt", label), element("dd", String(value)));
+      rows.append(row);
+    };
+    add("Setting", result.kind === "client" ? "OAuth" : result.kind);
+    add("Revision", result.revision);
+    add("Rule", result.mode);
+    if (result.kind === "key") add("Lifetime read grants", result.readGrantLimit ?? "Unset");
+    if (result.mode === "custom") {
+      add("Selected apps", result.selectedApps);
+      add("Selected tools", result.selectedTools);
+      add("Scopes across apps", result.selectedScopes);
+      add("Graph reads", result.graphReads);
+    }
+    if (result.hasClientRules) add("Saved client reviews", result.savedReviews);
+    if (result.requiresSelection) add("Individual selection", "Required");
+    if (result.hasSelectionDeadline) add("Selection deadline", "Set");
+    details.append(rows);
+    if (result.mode === "inherit") details.append(element("p", "An inherited setting can allow access without explicit tool choices."));
+    if (result.readGrantLimit) details.append(element("p", "Check Access keys for the remaining allowance. The receipt records the original limit."));
+    details.hidden = false;
+  }
+
+  check.addEventListener("click", async () => {
+    reset();
+    if (check.disabled) return;
+    const id = request;
+    check.disabled = true;
+    fill("check-saved-status", "Checking receipt…");
+    try {
+      const grouped = kind.value === "grouped-key";
+      const target = grouped ? "key" : kind.value;
+      const intent = target === "audit" ? undefined : { target, readList: list.value };
+      if (target === "key") {
+        if (grouped) intent.allowGrouped = true;
+        intent.readGrantLimit = grants.value === "none" ? null
+          : /^[1-9][0-9]{0,4}$/.test(grants.value) ? Number(grants.value) : NaN;
+      }
+      const input = await readReceipt({ file, digest });
+      if (id !== request) return;
+      const result = await verifyMcpReceipt(input, intent);
+      if (id === request) show(result);
+    } catch {
+      if (id !== request) return;
+      status.dataset.result = "failed";
+      fill("check-saved-status", "Use a local JSON receipt up to 544 KiB.");
+    } finally {
+      if (id === request) check.disabled = false;
+    }
+  });
+  clear();
+}
+
 export function startReceiptReview({ byId, element, fill }) {
+  startSingle({ byId, element, fill });
   const panel = byId("receipts");
   const compare = byId("compare-files");
   const status = byId("comparison-status");
@@ -42,6 +163,7 @@ export function startReceiptReview({ byId, element, fill }) {
   byId("clear-files").addEventListener("click", clear);
   panel.addEventListener("toggle", () => { if (!panel.open) clear(); });
   window.addEventListener("pagehide", clear);
+  window.addEventListener("hashchange", clear);
 
   function show({ before, after, relation, skippedRevisions, mayExpand, mayReduce }) {
     status.dataset.result = "verified";
@@ -53,12 +175,6 @@ export function startReceiptReview({ byId, element, fill }) {
     ]) {
       const row = element("div");
       row.append(element("dt", label), element("dd", before[key] + " → " + after[key]));
-      rows.append(row);
-    }
-    if (before.readGrantLimit !== undefined || after.readGrantLimit !== undefined) {
-      const row = element("div");
-      row.append(element("dt", "Lifetime read grants"),
-        element("dd", (before.readGrantLimit ?? "Unset") + " → " + (after.readGrantLimit ?? "Unset")));
       rows.append(row);
     }
     if (skippedRevisions) details.append(element("p", "Intermediate revisions omitted · " + skippedRevisions, "warning"));
@@ -77,14 +193,7 @@ export function startReceiptReview({ byId, element, fill }) {
     compare.disabled = true;
     fill("comparison-status", "Checking both receipts…");
     try {
-      const [earlier, later] = await Promise.all(sides.map(async ({ file, digest }) => {
-        const f = file.files[0];
-        if (f.size < 2 || f.size > MCP_RECEIPT_BYTES) throw Error();
-        const expected = digest.value.trim();
-        const bytes = new Uint8Array(await f.arrayBuffer());
-        if (bytes.length !== f.size) throw Error();
-        return { bytes, expected };
-      }));
+      const [earlier, later] = await Promise.all(sides.map(readReceipt));
       if (id !== request) return;
       const result = await compareMcpReceipts(earlier, later);
       if (id !== request) return;

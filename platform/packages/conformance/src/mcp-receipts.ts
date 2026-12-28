@@ -1,7 +1,8 @@
 import { z } from "zod";
 import {
   MCP_SELECTION_FORMAT, McpBoundary, Sha256Ref, canonicalJson, compareMcpBoundaries, mcpGraphSelection,
-  mcpBoundaryApplies, mcpBoundaryBytes,
+  mcpBoundaryApplies, mcpBoundaryBytes, MCP_READ_GRANT_MAX, MCP_READ_LIST_BYTES,
+  mcpFixedReadBoundary, mcpFixedReadListDigest, mcpReadGroups, parseMcpReadList,
 } from "@admetos/contracts";
 import { parseJson } from "@admetos/sdk/mcp-wire";
 
@@ -28,7 +29,8 @@ export interface McpReceiptFile {
 }
 
 async function verify({ bytes, expected }: McpReceiptFile) {
-  if (bytes.byteLength < 2 || bytes.byteLength > MCP_RECEIPT_BYTES || !Sha256Ref.safeParse(expected).success) return;
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength < 2 || bytes.byteLength > MCP_RECEIPT_BYTES ||
+      !Sha256Ref.safeParse(expected).success) return;
   const copy = new Uint8Array(bytes);
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", copy));
   if ("sha256:" + Array.from(digest, b => b.toString(16).padStart(2, "0")).join("") !== expected) return;
@@ -38,7 +40,12 @@ async function verify({ bytes, expected }: McpReceiptFile) {
   const file = Receipt.parse(parseJson(text));
   const kind = file.target[0];
   if (canonicalJson(file) !== text || !mcpBoundaryApplies(kind, file.boundary) ||
+      (mcpFixedReadBoundary(file.boundary) && file.revision !== 1) ||
       new TextEncoder().encode(JSON.stringify(file.boundary)).length > mcpBoundaryBytes(kind)) return;
+  if (file.boundary.mode === "custom" && file.boundary.fixedReadListDigest !== undefined) {
+    const lifetime = file.boundary.expiresAt! * 1000 - file.updatedAt;
+    if (lifetime <= 0 || lifetime > 30 * 86400_000) return;
+  }
   return file;
 }
 
@@ -55,18 +62,86 @@ function counts(b: McpBoundary) {
   };
 }
 
+const readList = z.string().min(1).max(MCP_READ_LIST_BYTES);
+const Expectation = z.discriminatedUnion("target", [
+  z.strictObject({ target: z.literal("key"), readList, readGrantLimit: z.int().positive().max(MCP_READ_GRANT_MAX).nullable(),
+    allowGrouped: z.literal(true).optional() }),
+  z.strictObject({ target: z.literal("client"), readList }),
+  z.strictObject({ target: z.literal("agent"), readList }),
+]);
+
+/** For a key, null explicitly requires the absence of a lifetime ceiling.
+ * Expect the complete fixed list unless the caller consciously allows
+ * an older or editable key with only per-app evidence. */
+export type McpReceiptExpectation = z.infer<typeof Expectation>;
+
+async function matchExpectation(file: z.output<typeof Receipt>, expected: McpReceiptExpectation) {
+  const list = parseMcpReadList(expected.readList);
+  if (!list || list.principal !== (expected.target === "agent" ? "agent" : "person")) return "invalid_expectation";
+  if (file.target[0] !== expected.target) return "different_kind";
+  const b = file.boundary;
+  if (b.mode !== "custom" || b.graph) return "different_selection";
+  if (expected.target === "key" && (b.readGrantLimit ?? null) !== expected.readGrantLimit) return "different_limit";
+  const grouped = mcpReadGroups(list);
+  if (grouped.length !== b.apps.length) return "different_selection";
+  const saved = new Map(b.apps.map(a => [a.app, a]));
+  const same = (actual: string[], ordered: string[]) => actual.length === ordered.length &&
+    actual.slice().sort().every((value, i) => value === ordered[i]);
+  for (const group of grouped) {
+    const savedApp = saved.get(group.app);
+    if (!savedApp || !same(savedApp.tools, group.tools) || !same(savedApp.scopes, group.scopes)) return "different_selection";
+  }
+  if (expected.target === "key" && file.target[0] === "key") {
+    if (b.fixedReadListDigest === undefined) {
+      if (!expected.allowGrouped) return "missing_commitment";
+    } else if (await mcpFixedReadListDigest(file.organizationId, file.target[1], file.target[2], list) !== b.fixedReadListDigest) {
+      return "different_assignment";
+    }
+  }
+}
+
+/** Verify a canonical receipt against a separately trusted audit digest.
+ * All lists can check the product-level scope unions. A fixed read list
+ * commitment also checks each assignment. Neither file proves current
+ * authority, current tool scopes or the actual effect of code. */
+export async function verifyMcpReceipt(input: McpReceiptFile, expected?: McpReceiptExpectation) {
+  // Snapshot the caller's expectation before yielding to digest the file.
+  let selection: McpReceiptExpectation | undefined;
+  if (expected !== undefined) {
+    try { selection = Expectation.parse(expected); }
+    catch { return { ok: false, problem: "invalid_expectation" } as const; }
+  }
+  const file = await verify(input).catch(() => undefined);
+  if (!file) return { ok: false, problem: "invalid_receipt" } as const;
+  if (selection) {
+    const problem = await matchExpectation(file, selection).catch(() => "invalid_expectation" as const);
+    if (problem) return { ok: false, problem } as const;
+  }
+  const b = file.boundary;
+  const committed = b.mode === "custom" && b.fixedReadListDigest !== undefined;
+  return {
+    ok: true, format: "admetos.mcp.receipt-check/v1", kind: file.target[0], revision: file.revision,
+    ...counts(b), requiresSelection: b.requireSelection === true, hasClientRules: !!b.clients,
+    hasSelectionDeadline: b.mode !== "off" && b.expiresAt !== undefined,
+    hasListCommitment: committed,
+    checked: !selection ? "audit" : committed ? "audit_and_exact_reads" : "audit_and_grouped_reads",
+  } as const;
+}
+
 /** Offline comparison. Keep identifiers, timestamps, fingerprints, nonces,
  * names and file contents out of BOTH successful and failed results. */
 export async function compareMcpReceipts(earlier: McpReceiptFile, later: McpReceiptFile) {
-  const before = await verify(earlier).catch(() => undefined);
+  const [before, after] = await Promise.all([verify(earlier).catch(() => undefined), verify(later).catch(() => undefined)]);
   if (!before) return { ok: false, problem: "invalid_earlier" } as const;
-  const after = await verify(later).catch(() => undefined);
   if (!after) return { ok: false, problem: "invalid_later" } as const;
   if (before.organizationId !== after.organizationId || !before.target.every((v, i) => v === after.target[i])) {
     return { ok: false, problem: "different_target" } as const;
   }
   if (before.revision >= after.revision || before.nonce === after.nonce) {
     return { ok: false, problem: "revision_order" } as const;
+  }
+  if (mcpFixedReadBoundary(before.boundary)) {
+    return { ok: false, problem: "immutable_key" } as const;
   }
   const kind = after.target[0];
   return {

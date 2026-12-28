@@ -1,6 +1,6 @@
 import type { SigningKeyCheck } from "./mcp-public-key.js";
 import { sql, type RawBuilder } from "kysely";
-import { MAX_TEAMS_PER_MEMBER, MCP_AUDIENCE, MCP_INHERIT, MCP_SELECTION_FORMAT, McpBoundary, mcpBoundaryApplies, mcpBoundaryBytes, canonicalJson, mcpAccess, mcpDigest, type McpAccess, type McpConnection } from "@admetos/contracts";
+import { MAX_TEAMS_PER_MEMBER, MCP_AUDIENCE, MCP_INHERIT, MCP_SELECTION_FORMAT, McpBoundary, mcpBoundaryApplies, mcpBoundaryBytes, canonicalJson, mcpAccess, mcpDigest, mcpFixedReadBoundary, type McpAccess, type McpConnection } from "@admetos/contracts";
 import { currentTrace } from "@admetos/sdk/trace";
 import { AGENT_STATUS } from "./agents.js";
 import type { Sql } from "./limits.js";
@@ -91,7 +91,7 @@ function decodeSelections(targets: BoundaryTarget[], ids: string[], rows: Row[])
   return ids.map((id, index) => {
     const row = found.get(id) ?? { revision: 0, boundary: MCP_INHERIT };
     if (row.boundary.clients && targets[index]!.kind !== "workspace") throw new Error("Misplaced MCP client rules");
-    if (row.boundary.mode === "custom" && row.boundary.readGrantLimit !== undefined && targets[index]!.kind !== "key") {
+    if (mcpFixedReadBoundary(row.boundary) && targets[index]!.kind !== "key") {
       throw new Error("Misplaced MCP read limit");
     }
     return row;
@@ -289,8 +289,8 @@ export async function saveBoundary(
   const admin = isShared(target);
   const owner = "userId" in target ? target.userId : null;
   if ((!admin && actor !== owner) || !Number.isSafeInteger(revision) || revision < 0) return false;
-  // A lifetime quota can only be created with the fixed credential.
-  if (!mcpBoundaryApplies(target.kind, boundary) || (boundary.mode === "custom" && boundary.readGrantLimit !== undefined)) return false;
+  // Only fixed issuance may add a list commitment or a lifetime quota.
+  if (!mcpBoundaryApplies(target.kind, boundary) || mcpFixedReadBoundary(boundary)) return false;
   const parsed = McpBoundary.parse(boundary);
   const value = JSON.stringify(parsed);
   if (!fitsBoundary(target, value)) return false;

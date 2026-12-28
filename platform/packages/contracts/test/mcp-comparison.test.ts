@@ -185,4 +185,19 @@ it("compares the lifetime grant ceiling independently of tools and time and conf
   expect(candidate.readGrantLimit).toBe(1);
   expect(await candidate.apply(product, scopes, "agent")).toBeNull();
   expect((await candidate.apply(product, scopes, "person", "owner"))?.tools.map(t => t.name)).toEqual(["list", "find"]);
+  const proof = { ...base, fixedReadListDigest: a, expiresAt: Math.floor(Date.now() / 1000) + 90 };
+  for (const invalid of [
+    { ...proof, expiresAt: undefined }, { ...proof, graph: true }, { ...proof, requireSelection: true },
+    { ...proof, fixedReadListDigest: "forged" }, { ...proof, fixedReadListDigest: null },
+    { ...proof, apps: [{ ...grant, binding, scopes: ["drive:write"] }] },
+  ]) expect(McpBoundary.safeParse(invalid).success).toBe(false);
+  const selection = McpBoundary.parse({ ...proof, apps: [{ ...grant, binding, tools: [...tools, "update"] }] });
+  for (const wrong of [mcpAccess([selection]), mcpAccess([], selection), mcpAccess([], selection, { kind: "oauth" })]) {
+    expect(wrong.candidates).toEqual([]);
+    expect(await wrong.apply(product, scopes, "person", "owner")).toBeNull();
+  }
+  const fixed = mcpAccess([], selection, via);
+  expect(fixed.readGrantLimit).toBeUndefined();
+  expect(await fixed.apply(product, scopes, "agent")).toBeNull();
+  expect((await fixed.apply(product, scopes, "person", "owner"))?.tools.map(t => t.name)).toEqual(["list", "find"]);
 });

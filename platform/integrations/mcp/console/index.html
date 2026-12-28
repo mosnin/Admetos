@@ -164,7 +164,38 @@
         </div>
         <p class="meta">Each caller has a separate list in this tab. A person’s role only filters these choices. Accounts checks the actual role. Only declared reads without a spending scope, secret or credential are eligible. Treat the names as internal information.</p>
       </details>
-      <details id="receipts" class="sheet rounded-surface">
+      <details id="receipt-check" class="sheet rounded-surface receipt-panel">
+        <summary>Verify a saved receipt</summary>
+        <p>Choose one private receipt from Accounts. Copy the matching fingerprint separately from <strong>Audit log · MCP settings</strong>. A fixed key has just one revision.</p>
+        <div class="pair">
+          <div>
+            <label>Saved receipt<input id="saved-receipt" class="rounded-control" type="file" accept=".json,application/json" autocomplete="off"></label>
+            <label>Check against<select id="check-kind" class="rounded-control" autocomplete="off">
+              <option value="audit">Audit fingerprint only</option>
+              <option value="key">Fingerprint and exact fixed reads</option>
+              <option value="grouped-key">Older or editable key · allow grouped scopes</option>
+              <option value="client">Fingerprint and OAuth read list</option>
+              <option value="agent">Fingerprint and agent read list</option>
+            </select></label>
+          </div>
+          <div>
+            <label>Audit fingerprint<textarea id="saved-digest" class="rounded-control" rows="2" maxlength="80" placeholder="sha256:…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
+            <label id="check-grants-field" hidden>Expected lifetime read grants<input id="check-grants" class="rounded-control" maxlength="5" placeholder="1 to 10000 or none" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+          </div>
+        </div>
+        <div id="check-list-field" hidden>
+          <label>Original read list<textarea id="check-read-list" class="rounded-control" rows="4" maxlength="24576" placeholder="admetos.read-list/v1 …" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
+          <p id="check-list-help" class="meta"></p>
+        </div>
+        <div class="actions">
+          <button type="button" id="check-saved" class="secondary rounded-control" disabled>Verify receipt</button>
+          <button type="button" id="clear-saved" class="plain-button">Clear receipt</button>
+        </div>
+        <p id="check-saved-status" role="status"></p>
+        <div id="check-saved-details" hidden></div>
+        <p class="meta">This checks a saved rule on your device. Confirm the workspace, connection and current access in Accounts. Closing this section clears the inputs.</p>
+      </details>
+      <details id="receipts" class="sheet rounded-surface receipt-panel">
         <summary>Compare two saved revisions</summary>
         <p>Use two private receipt files for the same setting. For each revision, copy the fingerprint separately from <strong>Audit log · MCP settings</strong> in Accounts. Ask a workspace admin for help if needed.</p>
         <div class="pair">

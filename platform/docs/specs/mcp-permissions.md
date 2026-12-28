@@ -271,6 +271,18 @@ Use this when a reviewer needs to compare a request with exactly what was saved.
 
 Only the current revision saved by a receipt-aware editor can be downloaded. Earlier versions, initial key blocks and unsaved defaults have no receipt. A stale request fails. A matching receipt documents a saved configuration. It carries no permission grant or digital signature. See [decision 0117](../adr/0117-mcp-revision-receipts.md) for the trust assumptions.
 
+## Check one receipt
+
+A fixed key has just one revision. Use the [offline toolkit](../../integrations/mcp/README.md) to check that file on a trusted device.
+
+1. Follow [Verify a saved revision](#verify-a-saved-revision) to get the original file and the correct fingerprint from separate sources. Check the intended organization, actor, connection, time and revision privately. A receipt contains sensitive data.
+2. In **Product tools → Verify a saved receipt**, choose the file and enter the audit fingerprint. **Audit fingerprint only** checks the saved rule and reports counts without listing names.
+3. For a new fixed read key choose **Fingerprint and exact fixed reads**. Paste the original person list. Enter the approved count or `none` for no count limit. Choose **Verify receipt**. Require **Fingerprint, exact reads and grant limit match**. This checks each tool’s scopes, including when another tool needs the same scope. Reordering complete lines is harmless.
+4. For OAuth or agent lists, choose that connection type. For older or editable keys, use **Older or editable key** only if a grouped check is acceptable. A grouped check covers every app and tool, the combined scopes for each app, graph off and any expected grant limit. Two tools can exchange scopes within an app and still match that grouping. A per-tool fingerprint in the file always has to match.
+5. Investigate any difference before proceeding. Confirm product versions and [check live access](#check-a-read-list-after-setup) separately. Close the section to clear its fields. Keep downloaded files under your retention rules.
+
+The audit fingerprint binds an approval to file contents. It cannot establish authenticity without an independently trusted audit record. A copied receipt can be stale. The original grant limit is independent of today’s usage, and an early revocation can end access before the recorded deadline. [Library and CLI instructions](../../packages/conformance/README.md#verify-one-private-receipt) support the same checks.
+
 ## Compare two saved revisions
 
 The **All saved pages** section in **Preview changes** and **Workspace clients** compares the whole draft with the saved rule. Read the potential increases first, then review the specific tools on the visible page. The summary includes other pages, access deadlines, bindings, client rules and enrollment. A section marked **Same limits** can still have different inactive choices. A change can both add and remove access.

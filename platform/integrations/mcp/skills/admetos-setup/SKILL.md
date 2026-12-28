@@ -21,6 +21,8 @@ For a few specific reads, the user can use **Product tools → Prepare a read li
 
 For a temporary fixed key, the user may set **Lifetime read grants** in Accounts. Count one per product read in a group. Discovery uses none. A committed grant can be spent even if delivery fails. If a result is missing or the key stops working, have the user check **Access keys** before any retry. A copied list carries no count limit. Never rotate or switch credentials to bypass a limit.
 
+For one revision, use **Product tools → Verify a saved receipt** locally with the independent Accounts audit fingerprint. A new fixed key can match each tool’s original scopes and the expected lifetime grant limit. A grouped comparison checks the combined scopes per app. Never downgrade an exact check to make a mismatch disappear. Keep the file, fingerprint and read list on the user’s trusted device. Verify live access separately.
+
 Use **All saved pages** to explain possible changes, even with the same number of tools. For a review after saving, direct the user to **Product tools → Compare two saved revisions** on a trusted local toolkit. Have them obtain the two fingerprints independently from Accounts. Never request private receipts or paste them into chat. A matched file cannot prove live access.
 
 Do not change permissions for the user as part of a normal product task. Explain the minimum change and the effect it would have.

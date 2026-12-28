@@ -1,10 +1,10 @@
 import { expect, it } from "vitest";
 import { createHash } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { link, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { canonicalJson, MCP_SELECTION_FORMAT } from "@admetos/contracts";
-import { compareMcpReceipts, MCP_RECEIPT_BYTES } from "../src/mcp-receipts.js";
+import { compareMcpReceipts, verifyMcpReceipt, MCP_RECEIPT_BYTES, type McpReceiptExpectation } from "../src/mcp-receipts.js";
 import { runCli } from "../src/run.js";
 
 const privateId = "personal-identifier";
@@ -39,16 +39,17 @@ it("checks both audit markers, compares a shifted pin and returns aggregates alo
   expect(await compareMcpReceipts(before, { ...after, expected: before.expected })).toEqual({ ok: false, problem: "invalid_later" });
 });
 
-it("reports the approved grant ceiling and refuses a ceiling on other target kinds", async () => {
+it("reports the approved grant ceiling and rejects edits to a capped key", async () => {
   const target = ["key", privateId, "private-key"];
   const ceiling = { ...boundary, readGrantLimit: 20 };
   const one = file(receipt(1, { target, boundary: ceiling }));
   const two = file(receipt(2, { target, boundary: { ...ceiling, readGrantLimit: 2 } }));
-  const diff = await compareMcpReceipts(one, two);
-  expect(diff).toMatchObject({
-    ok: true, relation: "narrower", mayReduce: ["readGrants"], before: { readGrantLimit: 20 }, after: { readGrantLimit: 2 },
-  });
-  expect(JSON.stringify(diff)).not.toContain("private-key");
+  const result = await verifyMcpReceipt(one);
+  expect(result).toMatchObject({ ok: true, readGrantLimit: 20, checked: "audit" });
+  expect(JSON.stringify(result)).not.toContain("private-key");
+  expect(await verifyMcpReceipt(two)).toEqual({ ok: false, problem: "invalid_receipt" });
+  expect(await compareMcpReceipts(one, file(receipt(2, { target }))))
+    .toEqual({ ok: false, problem: "immutable_key" });
   expect(await compareMcpReceipts(file(receipt(1, { boundary: ceiling })), two))
     .toEqual({ ok: false, problem: "invalid_earlier" });
 });
@@ -85,6 +86,7 @@ it("rejects noncanonical or invalid rules even with matching byte hashes", async
     file({ ...next, boundary: { ...boundary, clients: { approved: [], agents: true, specialists: true, keys: true, oauth: "all" } } }),
   ]) {
     expect(await compareMcpReceipts(before, invalid)).toEqual({ ok: false, problem: "invalid_later" });
+    expect(await verifyMcpReceipt(invalid)).toEqual({ ok: false, problem: "invalid_receipt" });
   }
   // The workspace and personal rule size limit is higher than a team's.
   expect(await compareMcpReceipts(before, file({ ...next, boundary: large }))).toMatchObject({
@@ -135,4 +137,194 @@ it("flags graph swaps without revealing the saved operations or any identifiers"
   });
   expect(JSON.stringify(result)).not.toMatch(/admetos_object|admetos_brief|personal-identifier/);
   expect(await compareMcpReceipts(first, grant(2, "admetos_call"))).toEqual({ ok: false, problem: "invalid_later" });
+});
+
+const saved = {
+  ...boundary, readGrantLimit: 3,
+  apps: [
+    { ...app, tools: ["hidden_tool", "another"], scopes: ["drive:read", "context:read"] },
+    { ...app, app: "agenda", tools: ["today"] },
+  ],
+};
+const keyReceipt = (rule: unknown = saved) => file(receipt(1, { target: ["key", privateId, "private-key"], boundary: rule }));
+const intended = [
+  "admetos.read-list/v1 person", "agenda_today drive:read", "private-app_another context:read", "private-app_hidden_tool drive:read",
+].join("\n");
+const request: McpReceiptExpectation = { target: "key", readList: intended, readGrantLimit: 3, allowGrouped: true };
+
+// Independent encoding of the domain-separated issuer fingerprint.
+function listDigest(list = intended) {
+  const fields = ["admetos.fixed-read-list/v1", "private-workspace", privateId, "private-key", list + "\n"];
+  return "sha256:" + createHash("sha256").update(JSON.stringify(fields)).digest("hex");
+}
+const committed = { ...saved, expiresAt: 1800000900, fixedReadListDigest: listDigest() };
+
+it("requires the issued per-tool assignment by default and never ignores a present commitment", async () => {
+  const exact = { target: "key", readList: intended, readGrantLimit: 3 } as const;
+  const input = keyReceipt(committed);
+  const swapped = intended.replace("another context:read", "another drive:read").replace("tool drive:read", "tool context:read");
+  const [header, ...rows] = intended.split("\n");
+  for (const readList of [intended, [header, ...rows.reverse(), ""].join("\r\n")]) {
+    expect(await verifyMcpReceipt(input, { ...exact, readList })).toMatchObject({
+      ok: true, hasListCommitment: true, hasSelectionDeadline: true, checked: "audit_and_exact_reads",
+    });
+  }
+  for (const intent of [exact, request]) {
+    expect(await verifyMcpReceipt(input, { ...intent, readList: swapped })).toEqual({ ok: false, problem: "different_assignment" });
+  }
+  expect(await verifyMcpReceipt(keyReceipt(), exact)).toEqual({ ok: false, problem: "missing_commitment" });
+  const change = (extra: object) => file(receipt(1, { target: ["key", privateId, "private-key"], boundary: committed, ...extra }));
+  for (const extra of [{ organizationId: "workspace-two" }, { target: ["key", "other", "private-key"] },
+    { target: ["key", privateId, "another-key"] }]) {
+    expect(await verifyMcpReceipt(change(extra), exact)).toEqual({ ok: false, problem: "different_assignment" });
+  }
+  for (const extra of [{ revision: 2 }, { target: ["client", privateId, "client"] },
+    { updatedAt: 1800000900000 }, { updatedAt: 1800000900000 - 30 * 86400_000 - 1 }]) {
+    expect(await verifyMcpReceipt(change(extra))).toEqual({ ok: false, problem: "invalid_receipt" });
+  }
+});
+
+it("matches every product, exact tool set and per-product scope union without releasing any identifiers", async () => {
+  const input = keyReceipt();
+  const match = await verifyMcpReceipt(input, request);
+  expect(match).toEqual({
+    ok: true, format: "admetos.mcp.receipt-check/v1", checked: "audit_and_grouped_reads", revision: 1, kind: "key",
+    mode: "custom", selectedScopes: 3, selectedApps: 2, selectedTools: 3, savedReviews: 0, graphReads: 0,
+    readGrantLimit: 3, hasClientRules: false, requiresSelection: false, hasSelectionDeadline: false, hasListCommitment: false,
+  });
+  // The receipt groups scopes by app, so neither this file nor this
+  // check distinguishes two assignments with the same scope union.
+  const swapped = intended.replace("another context:read", "another drive:read").replace("tool drive:read", "tool context:read");
+  expect(await verifyMcpReceipt(input, { ...request, readList: swapped })).toEqual(match);
+  const draft = { ...request };
+  const copy = verifyMcpReceipt(input, draft);
+  draft.readList = "cleared";
+  input.bytes.fill(0);
+  expect(await copy).toEqual(match);
+  expect(await verifyMcpReceipt(input, request)).toEqual({ ok: false, problem: "invalid_receipt" });
+
+  const uncounted = { ...saved, readGrantLimit: undefined };
+  const noLimit = { ...request, readGrantLimit: null };
+  const ordinary = keyReceipt(JSON.parse(JSON.stringify(uncounted)));
+  expect(await verifyMcpReceipt(ordinary, noLimit)).toMatchObject({ ok: true });
+  for (const [candidate, goal] of [[keyReceipt(), noLimit], [keyReceipt(), { ...request, readGrantLimit: 4 }], [ordinary, request]] as const) {
+    expect(await verifyMcpReceipt(candidate, goal)).toEqual({ ok: false, problem: "different_limit" });
+  }
+  for (const text of [
+    intended.replace("agenda", "other"), intended.replace("today", "tomorrow"), intended.replace("agenda_today drive:read", "agenda_today context:read"),
+    intended.split("\n").slice(0, 3).join("\n"), intended + "\nextra_hidden drive:read", intended + "\nagenda_extra drive:read",
+    intended.replace("another context:read", "another context:read org:read"),
+  ]) expect(await verifyMcpReceipt(keyReceipt(), { ...request, readList: text })).toEqual({ ok: false, problem: "different_selection" });
+  for (const bad of [null, {}, { ...request, readGrantLimit: undefined }, { ...request, unexpected: true },
+    { ...request, readGrantLimit: 0 }, { ...request, readList: intended + "\nagenda_today drive:read" },
+    { ...request, readList: intended.replace("person", "agent") }, { ...request, readList: "\uFEFF" + intended }]) {
+    expect(await verifyMcpReceipt(keyReceipt(), bad as McpReceiptExpectation)).toEqual({ ok: false, problem: "invalid_expectation" });
+  }
+  const other = { target: "client", readList: intended } as const;
+  expect(await verifyMcpReceipt(keyReceipt(), other)).toEqual({ ok: false, problem: "different_kind" });
+  for (const rule of [{ ...boundary, graph: true }, { version: 1, mode: "inherit" }, { version: 1, mode: "off" }]) {
+    expect(await verifyMcpReceipt(keyReceipt(rule), noLimit)).toEqual({ ok: false, problem: "different_selection" });
+  }
+});
+
+it("requires the intended caller kind and keeps application pins separate from the portable list", async () => {
+  const { readGrantLimit: _, ...uncounted } = saved;
+  for (const target of ["agent", "client"] as const) {
+    const readList = target === "agent" ? intended.replace("person", "agent") : intended;
+    const addresses = target === "agent" ? ["agent", privateId] : ["client", privateId, "private-client"];
+    const read = (change: boolean) => file(receipt(1, {
+      target: addresses,
+      boundary: { ...uncounted, apps: uncounted.apps.map(a => change ? { ...a, binding: "sha256:" + "e".repeat(64) } : a) },
+    }));
+    const input = read(false);
+    const changed = read(true);
+    expect(await verifyMcpReceipt(input, { target, readList })).toMatchObject({ ok: true, kind: target });
+    expect(await verifyMcpReceipt({ ...changed, expected: input.expected }, { target, readList }))
+      .toEqual({ ok: false, problem: "invalid_receipt" });
+    expect(await verifyMcpReceipt(changed, { target, readList })).toMatchObject({ ok: true, kind: target });
+  }
+});
+
+it("checks one regular local receipt with optional explicit list intent and no network or path output", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mcp-audit-"));
+  try {
+    const path = join(dir, "private-receipt");
+    const list = join(dir, "private-list");
+    const linked = join(dir, "private-link");
+    const input = keyReceipt();
+    await writeFile(path, input.bytes);
+    await writeFile(list, intended);
+    const run = async (extra: string[] = [], file = path, expected = input.expected) => {
+      const out: string[] = [];
+      let requests = 0;
+      const args = ["--check-mcp-receipt", file, "--expect", expected, ...extra];
+      const exit = await runCli(args, { out: s => out.push(s), err: s => out.push(s), fetch: () => { requests++; throw Error(); } });
+      expect(requests).toBe(0);
+      const text = out.join("\n");
+      for (const value of [privateId, dir, pin, input.expected, "private-app", "hidden_tool", "private-key"]) expect(text).not.toContain(value);
+      return { exit, text };
+    };
+    const extra = ["--read-list", list, "--target", "key", "--grants"];
+    expect(await run()).toMatchObject({ exit: 0, text: expect.stringContaining('"checked": "audit"') });
+    expect(await run([...extra, "3"])).toMatchObject({ exit: 1, text: expect.stringContaining("missing_commitment") });
+    expect(await run([...extra, "3", "--allow-grouped"])).toMatchObject({ exit: 0, text: expect.stringContaining("audit_and_grouped_reads") });
+    const exact = keyReceipt(committed);
+    await writeFile(path, exact.bytes);
+    expect(await run([...extra, "3"], path, exact.expected)).toMatchObject({ exit: 0, text: expect.stringContaining("audit_and_exact_reads") });
+    await writeFile(path, input.bytes);
+    expect(await run([...extra, "none"])).toMatchObject({ exit: 1 });
+    expect(await run([], path, before.expected)).toMatchObject({ exit: 1 });
+    for (const bad of [extra, extra.slice(0, 4), [...extra, "03"], [...extra, "1e3"], [...extra, "10001"], [...extra, "3", "--grants", "3"],
+      ["--read-list", list, "--target", "agent", "--grants", "none"], ["--unexpected", "private-key"]]) {
+      expect((await run(bad)).exit).toBe(2);
+    }
+    await symlink(path, linked);
+    expect((await run([], linked)).exit).toBe(2);
+    expect((await run([], dir)).exit).toBe(2);
+    await writeFile(list, "x".repeat(24 * 1024 + 1));
+    expect((await run([...extra, "3"])).exit).toBe(2);
+    await link(path, join(dir, "linked-again"));
+    expect((await run()).exit).toBe(2);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+it("distinguishes every assignment of three nonempty read scope sets, including equal unions", async () => {
+  const scopes = ["context:read", "drive:read", "org:read"];
+  const tools = ["first", "second", "third"];
+  const lines = (a: number, b: number, c: number) => [
+    "admetos.read-list/v1 person",
+    ...[a, b, c].map((bits, i) => "drive_" + tools[i] + " " + scopes.filter((_, j) => bits & (1 << j)).join(" ")),
+  ].join("\n");
+  const grouped = { ...boundary, apps: [{ app: "drive", binding: pin, tools, scopes }] };
+  const old = keyReceipt(grouped);
+  const exact = keyReceipt({ ...grouped, expiresAt: 1800000900, fixedReadListDigest: listDigest(lines(7, 7, 7)) });
+  let observations = "";
+  for (let a = 1; a < 8; a++) for (let b = 1; b < 8; b++) for (let c = 1; c < 8; c++) {
+    const goal = { target: "key", readList: lines(a, b, c), readGrantLimit: null, allowGrouped: true } as const;
+    const legacy = await verifyMcpReceipt(old, goal);
+    const actual = await verifyMcpReceipt(exact, goal);
+    if (legacy.ok !== ((a | b | c) === 7) || actual.ok !== ((a & b & c) === 7)) throw Error("Wrong assignment decision");
+    observations += actual.ok ? "E" : legacy.ok ? "G" : "D";
+  }
+  expect(observations).toHaveLength(343);
+  expect(observations.match(/E/g)).toHaveLength(1);
+  expect(observations.match(/G/g)).toHaveLength(264);
+  if (process.env.MCP_EVIDENCE === "1") console.log("MCP_RECEIPT_GRID", JSON.stringify({ observations }));
+});
+
+it("checks a complete 64-read, 12-app receipt without assuming a single displayed page", async () => {
+  const apps = Array.from({ length: 12 }, (_, i) => ({
+    app: "app" + String(i).padStart(2, "0"), tools: Array.from({ length: i < 4 ? 6 : 5 }, (_, j) => "read" + j),
+    scopes: ["drive:read"], binding: pin,
+  }));
+  const readList = [
+    "admetos.read-list/v1 person", ...apps.flatMap(p => p.tools.map(t => p.app + "_" + t + " drive:read")),
+  ].join("\n");
+  const rule = { ...boundary, apps, expiresAt: 1800000900, fixedReadListDigest: listDigest(readList) };
+  const goal = { target: "key", readList, readGrantLimit: null } as const;
+  expect(await verifyMcpReceipt(keyReceipt(rule), goal)).toMatchObject({
+    ok: true, checked: "audit_and_exact_reads", selectedApps: 12, selectedTools: 64,
+  });
+  expect(await verifyMcpReceipt(keyReceipt(rule), { ...goal, readList: readList + "\napp00_extra drive:read" }))
+    .toEqual({ ok: false, problem: "invalid_expectation" });
 });

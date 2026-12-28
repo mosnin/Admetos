@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { MCP_ACCESS_KEY_GRANT, MCP_CLIENT_SCOPES, MCP_ORIGIN } from "@admetos/contracts";
 import { pkcePair } from "@admetos/sdk";
+import { verifyMcpReceipt } from "@admetos/conformance";
 import { ISSUER, follow, manifest, org, register, setup, tokenRequest } from "@admetos/accounts/test/helpers.js";
 import { installFirstPartyApp } from "@admetos/accounts/src/clients.js";
 import { launch, type PW } from "../../packages/benchmark/src/browser/playwright.js";
@@ -244,6 +245,15 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scri
     expect(JSON.parse(receiptBytes)).toMatchObject({
       revision: 1, boundary: { graph: false, readGrantLimit: 3, mode: "custom", apps: [{ app: "drive", tools: ["list_files"], scopes: ["drive:read"] }] },
     });
+    const keyAudit = await context.newPage();
+    expect((await keyAudit.goto(ISSUER + "/orgs/acme/audit?kind=mcp")).status()).toBe(200);
+    const fingerprint = await keyAudit.locator("code.ui-fingerprint").first().innerText();
+    const check = (readGrantLimit: number | null, readList = listText) => verifyMcpReceipt(
+      { bytes: new TextEncoder().encode(receiptBytes), expected: fingerprint }, { target: "key", readList, readGrantLimit });
+    expect(await check(3)).toMatchObject({ ok: true, kind: "key", readGrantLimit: 3, checked: "audit_and_exact_reads" });
+    expect(await check(null)).toEqual({ ok: false, problem: "different_limit" });
+    expect(await check(3, listText.replace("list_files", "get_file"))).toEqual({ ok: false, problem: "different_selection" });
+    await keyAudit.close();
     await fixed.setViewportSize({ width: 375, height: 840 });
     await fits(fixed);
     await Promise.all([fixed.waitForNavigation(), fixed.getByRole("link", { name: "View current access" }).click()]);

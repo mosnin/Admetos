@@ -497,6 +497,38 @@ Nothing else changes for an existing adapter: with a string `webhookSecret`, no 
 - The erasure check seeds distinctive names, searches each part of the name as well as the whole, and fails unless the snapshot shows the name before. `SeededMember` gains `givenName` and `familyName`.
 - `recordingBus` answers the token endpoint and the subscriptions API. `FakePlatform` gains `issuer`.
 - `publish` and the rule `trace.self-initiated-traceparent` cover calls an app makes on its own.
+## Verify one private receipt
+
+Use an approved local install. Obtain the full `sha256:…` fingerprint for the correct actor, target and revision from **Audit log → MCP settings** in Accounts through a separate trusted channel. Keep receipts, workspace IDs, file paths, selected tools and fingerprints out of shared logs and shell history. The CLI receives the fingerprint as a process argument. Use the local library or offline toolkit if that would expose it.
+
+```sh
+admetos-conformance --check-mcp-receipt approval.json --expect "$AUDIT_DIGEST"
+
+admetos-conformance --check-mcp-receipt approval.json --expect "$AUDIT_DIGEST" \
+  --read-list requested.txt --target key --grants 3
+
+admetos-conformance --check-mcp-receipt client.json --expect "$CLIENT_AUDIT_DIGEST" \
+  --read-list person.txt --target client
+```
+
+The first command checks integrity, canonical encoding and selection structure. The second requires the original per-tool approvals, graph off and exactly three lifetime grants. Use `--grants none` to require no ceiling. For an older or editable key, add `--allow-grouped` **only** if a per-app scope comparison suffices. A present commitment must still match. OAuth `client` and `agent` lists use per-app comparison. Omit the grants flags for those. Supply a person list for keys and OAuth and an agent list for agents.
+
+The CLI reads regular local files without links. Maximums are 544 KiB per receipt and 24 KiB per list. Keep original receipt bytes intact. Order and CRLF differences in a valid read list are normalized. Exit 0 means the requested check passed. Exit 1 reports a failed check. Exit 2 indicates invalid command syntax or inaccessible input. Treat every other result as an error.
+
+```ts
+import { verifyMcpReceipt } from "@admetos/conformance";
+
+const check = await verifyMcpReceipt(
+  { bytes, expected: independentAuditDigest },
+  { target: "key", readList: approvedText, readGrantLimit: 3 },
+);
+if (!check.ok || check.checked !== "audit_and_exact_reads") throw Error("Review required");
+```
+
+Omit the second argument for a fingerprint-only check. An uncapped key requires `readGrantLimit: null` for a list check. Only add `allowGrouped: true` to a key expectation when explicitly accepting the weaker proof. The three successful checks are `audit`, `audit_and_grouped_reads` and `audit_and_exact_reads`. Grouping verifies the same product IDs, names and union of scopes for each product. It cannot distinguish two tools exchanging scopes. Exact checks compare the normalization of every row through a key-specific approval fingerprint as well.
+
+Results are aggregates. Check account, workspace, target, reported deadline and product versions privately in the receipt and Accounts. Neither the fingerprint nor a matching list proves authorization today, current key usage or the behavior of the product. Use [live checks](../../docs/specs/mcp-permissions.md#check-a-read-list-after-setup) separately.
+
 ## Compare private permission receipts
 
 Use a trusted local machine and [independently verified audit records](../../docs/specs/mcp-permissions.md#verify-a-saved-revision). Supply both fingerprints in the form `sha256:` followed by 64 lowercase hexadecimal digits. Keep filenames, files, command history and audit records private.

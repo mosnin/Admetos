@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { MCP_READ_LIST_APPS, MCP_READ_LIST_LIMIT, isMcpReadScope, mcpReadRow } from "./mcp-read-list.js";
+import { MCP_READ_LIST_APPS, MCP_READ_LIST_LIMIT, formatMcpReadList, isMcpReadScope, mcpReadRow, type McpReadList } from "./mcp-read-list.js";
 import { Slug } from "./ids.js";
 import { MCP_GRAPH_TOOLS, McpGraphTool, MCP_SCOPES, MCP_STATELESS_VERSION } from "./mcp.js";
-import { admitsTool, canonicalJson, isMcpRead, PolicyEffect, ToolName, type ToolPolicyDeclaration } from "./policy.js";
+import { admitsTool, canonicalJson, isMcpRead, PolicyEffect, Sha256Ref, ToolName, type ToolPolicyDeclaration } from "./policy.js";
 import { Scope, type Scope as ScopeName } from "./scopes.js";
 
 /**
@@ -72,6 +72,9 @@ export const McpBoundary = z.discriminatedUnion("mode", [
     ...timed,
     mode: z.literal("custom"),
     readGrantLimit: z.number().int().min(1).max(MCP_READ_GRANT_MAX).optional(),
+    // Private evidence of the original per-tool scope assignment.
+    // Only the immutable key writer sets this, never a generic editor.
+    fixedReadListDigest: Sha256Ref.optional(),
     graph: z.boolean(),
     // Missing means the legacy all/none choice. A partial list is always
     // explicit, so a previous strict decoder cannot ignore a restriction.
@@ -79,12 +82,15 @@ export const McpBoundary = z.discriminatedUnion("mode", [
       .refine(values => values.every((tool, i) => !i || MCP_GRAPH_TOOLS.indexOf(values[i - 1]!) < MCP_GRAPH_TOOLS.indexOf(tool))).optional(),
     apps: z.array(ApprovedApp).max(256).refine((apps) => distinct(apps.map((a) => a.app))),
   }).strict().refine(b => b.graph || b.graphTools === undefined)
-    .refine(b => b.readGrantLimit === undefined || (!b.graph && !b.clients && !b.requireSelection &&
+    .refine(b => b.fixedReadListDigest === undefined || b.expiresAt !== undefined)
+    .refine(b => (b.readGrantLimit === undefined && b.fixedReadListDigest === undefined) || (!b.graph && !b.clients && !b.requireSelection &&
       b.apps.length > 0 && b.apps.length <= MCP_READ_LIST_APPS &&
       b.apps.reduce((count, app) => count + app.tools.length, 0) <= MCP_READ_LIST_LIMIT &&
       b.apps.every(app => app.scopes.every(isMcpReadScope)))),
 ]);
 export type McpBoundary = z.infer<typeof McpBoundary>;
+export const mcpFixedReadBoundary = (b: McpBoundary) => b.mode === "custom" &&
+  (b.readGrantLimit !== undefined || b.fixedReadListDigest !== undefined);
 export const MCP_INHERIT: McpBoundary = Object.freeze({ version: 1, mode: "inherit" });
 
 const NO_GRAPH: readonly McpGraphTool[] = Object.freeze([]);
@@ -209,8 +215,8 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
   const required = (via?.kind === "key" && via.requiresSelection === true) || parents.some(b => b.requireSelection);
   const managed = parents.some(b => b.clients);
   const readGrantLimit = connection?.mode === "custom" ? connection.readGrantLimit : undefined;
-  const invalidLimit = parents.some(b => b.mode === "custom" && b.readGrantLimit !== undefined) ||
-    (readGrantLimit !== undefined && (via?.kind !== "key" || !via.requiresSelection));
+  const fixedReads = connection !== undefined && mcpFixedReadBoundary(connection);
+  const invalidLimit = parents.some(mcpFixedReadBoundary) || (fixedReads && (via?.kind !== "key" || !via.requiresSelection));
   const off = invalidLimit || boundaries.some(b => b.mode === "off") || connection?.requireSelection === true || !!connection?.clients ||
     (managed && parents.some(b => b.clients && !mcpClientAllowed(b.clients, via))) ||
     (required && connection?.mode !== "custom");
@@ -241,7 +247,7 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
         ceiling.has(s) && MCP_SCOPES.includes(s as ScopeName) && (!grant || grant.scopes.has(s)));
       if (!scopes.length) return null;
       const eligible = product.tools.filter(t => admitsTool(t, scopes, principal, role) &&
-        (readGrantLimit === undefined || (principal !== "agent" && !!mcpReadRow(product.id, t, "person"))));
+        (!fixedReads || (principal !== "agent" && !!mcpReadRow(product.id, t, "person"))));
       if (!grant) {
         if (!managed && expiresAt === undefined && eligible.length === product.tools.length) return { scopes, tools: eligible };
         return eligible.length ? { scopes, tools: eligible, restricted: true as const } : null;
@@ -296,6 +302,15 @@ export const McpDiscoveryEnvelope = z.strictObject({
 export async function mcpDigest(value: unknown) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalJson(value)));
   return "sha256:" + Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** The audit binds the canonical receipt with its own random nonce.
+ * This inner commitment is specific to one workspace, owner and key.
+ * It covers the assignment of scopes to individual tools, without adding
+ * a copy of the portable list to every hot-path authorization snapshot. */
+export async function mcpFixedReadListDigest(org: string, userId: string, keyId: string, list: McpReadList) {
+  if (!org || !userId || !keyId || list.principal !== "person") throw new TypeError("Invalid fixed read review");
+  return mcpDigest(["admetos.fixed-read-list/v1", org, userId, keyId, formatMcpReadList(list)]);
 }
 
 /** Covers the whole parameter object, including conditionals and caller

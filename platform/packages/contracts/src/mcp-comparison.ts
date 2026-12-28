@@ -1,4 +1,4 @@
-import { mcpGraphSelection, type McpBoundary, type McpClientRules } from "./mcp-access.js";
+import { mcpFixedReadBoundary, mcpGraphSelection, type McpBoundary, type McpClientRules } from "./mcp-access.js";
 
 export const MCP_SELECTION_FORMAT = "admetos.mcp.selection/v1";
 export type McpSelectionKind = "workspace" | "team" | "person" | "client" | "key" | "agent";
@@ -12,7 +12,7 @@ export function mcpParentSelection(kind: McpSelectionKind) {
 }
 
 export function mcpBoundaryApplies(kind: McpSelectionKind, boundary: McpBoundary) {
-  return (boundary.mode !== "custom" || boundary.readGrantLimit === undefined || kind === "key") &&
+  return (!mcpFixedReadBoundary(boundary) || kind === "key") &&
     (!boundary.clients || kind === "workspace") &&
     (!boundary.requireSelection || mcpParentSelection(kind));
 }

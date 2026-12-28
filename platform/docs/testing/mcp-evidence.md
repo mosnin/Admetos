@@ -1374,3 +1374,17 @@ pnpm mcp:workerd
 - [Migration regression](../../e2e/test/mcp-migrations.test.ts). Twelve cases passed with existing installations, clean installs and rollback. The earlier uncapped view still worked. The local D1 rehearsal covered all 11 databases, 82 migrations and 444 objects through Accounts 0029. Contract `sha256:c1fb38785df6757dc3d8e0da93a29368aa56858d764036f02b5ebfa27309cf6f`. Recompute for any later source.
 
 These checks leave production failover, real D1 contention, credential handling by each client and operator restore procedures to the [target exercise](../runbooks/mcp.md#read-grant-rollout).
+
+## One receipt
+
+28 December 2026. [Scope and assumptions](../adr/0168-mcp-exact-receipts.md). All tested material is synthetic.
+
+```sh
+MCP_EVIDENCE=1 pnpm --filter @admetos/conformance exec vitest run test/mcp-receipts.test.ts --silent=false
+pnpm --filter @admetos/accounts exec vitest run test/mcp-fixed-read.test.ts
+pnpm mcp:check:browser
+```
+
+- The [receipt tests](../../packages/conformance/test/mcp-receipts.test.ts) verify canonical byte equality, target, revision, nonce, freshness of the original deadline at issue, graph state, expected count, all apps, names, scope unions and the fixed per-tool assignment. The tests include editing caller inputs during verification, a swapped scope assignment, a changed pin under an earlier fingerprint, files with links, oversize data, duplicate fields, byte-order marks, altered targets and 64 reads across 12 apps. The CLI tests block network access and check that output omits private contents and paths.
+- The grid enumerates all 343 assignments of nonempty subsets of three scopes to three tools. One matches both checks, 264 more match only grouped scope evidence and 78 fail both. The recorded [inclusion-exclusion calculation](../adr/0168-mcp-exact-receipts.md#reproduction) matches the observed counts. When all nine memberships are expected, removing any one membership leaves a second valid assignment with the same union. All nine are necessary to distinguish that approval in this finite model.
+- [Accounts in Chromium](../../e2e/test/mcp-permissions-browser.test.ts) downloads a new fixed receipt with scripts off and verifies it with the separately displayed audit fingerprint. A grant mismatch or substituted tool fails. The [toolkit](../../integrations/mcp/test/console.test.mjs) exercises exact, grouped and audit-only checks including failures and a deliberately delayed file read. It clears the form on close and navigation and makes no external requests. The tested viewports were 390 and 1,440 pixels in light and dark modes. Client-specific file pickers and native host verification remain separate rollout checks.

@@ -126,7 +126,7 @@ test("operator page embeds the real inventory and decisions with a locked-down c
   assert.deepEqual(paths, [...paths].sort(), "The embedded release must have a stable byte order");
   assert.equal(digest(await consoleHtml(config)), digest(html));
   assert.equal(new Set(data.tools.map(t => t.name)).size, data.tools.length);
-  assert.ok(data.tools.length >= 125 && data.decisions.length >= 589);
+  assert.ok(data.tools.length >= 125 && data.decisions.length >= 603);
   const choices = data.tools.filter(t => t.readList);
   assert.ok(choices.length && choices.every(t => t.effect === "read" && !t.extra.includes("credential")));
   assert.ok(choices.some(t => t.name === "drive_list_files"));
@@ -741,9 +741,7 @@ async function review(page, view, full) {
   assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
 }
 
-test("an offline operator can build a ZIP, inspect the catalog and review rollout on a phone and desktop", {
-  skip: process.env.MCP_BROWSER_TEST !== "1", timeout: 90_000,
-}, async t => {
+async function visitToolkit(t, act) {
   const { launch } = await import("../../../packages/benchmark/src/browser/playwright.ts");
   const fixture = "https://fixture.example.org/toolkit.html";
   const html = await consoleHtml(config);
@@ -777,6 +775,117 @@ test("an offline operator can build a ZIP, inspect the catalog and review rollou
       if (evidence) await page.screenshot({ path: join(evidence, name + "-" + width + "-" + colorScheme + ".png") });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
     };
+    await act({ page, view, colorScheme });
+    assert.deepEqual(failures, []);
+    await context.close();
+  }
+}
+
+test("a single private receipt can be checked against the audit and a separate grouped selection", {
+  skip: process.env.MCP_BROWSER_TEST !== "1", timeout: 45_000,
+}, async t => {
+  const buffer = Buffer.from(JSON.stringify({
+    boundary: { apps: [{ app: "drive", binding: "sha256:" + "e".repeat(64), scopes: ["drive:read"], tools: ["list_files"] }],
+      graph: false, mode: "custom", readGrantLimit: 3, version: 1 },
+    format: "admetos.mcp.selection/v1", nonce: "00000000-0000-4000-8000-000000000001",
+    organizationId: "private-org", revision: 1, target: ["key", "private-id", "private-key"], updatedAt: 1800000000000,
+  }));
+  const input = { buffer, name: "review.json", mimeType: "application/json" };
+  const fingerprint = "sha256:" + digest(buffer);
+  const list = "admetos.read-list/v1 person\ndrive_list_files drive:read\n";
+  const fixedReadListDigest = "sha256:" + digest(JSON.stringify([
+    "admetos.fixed-read-list/v1", "private-org", "private-id", "private-key", list,
+  ]));
+  const exact = { ...input, buffer: Buffer.from(buffer.toString().replace('"graph":false',
+    '"expiresAt":1800000900,"fixedReadListDigest":"' + fixedReadListDigest + '","graph":false')) };
+  await visitToolkit(t, async ({ page, view }) => {
+    const submit = async state => {
+      await page.click("#check-saved");
+      await page.waitForFunction(want => document.querySelector("#check-saved-status").dataset.result === want, state);
+    };
+    const cleared = async () => {
+      await page.waitForFunction(() => !document.querySelector("#saved-receipt").files.length);
+      for (const id of ["saved-digest", "check-grants", "check-read-list"]) assert.equal(await page.inputValue("#" + id), "");
+      assert.equal(await page.textContent("#check-saved-details"), "");
+      assert.equal(await page.textContent("#check-saved-status"), "");
+      assert.ok(await page.isDisabled("#check-saved"));
+    };
+    await page.click("a[href='#tools']");
+    await page.click("#receipt-check summary");
+    await cleared();
+    await page.setInputFiles("#saved-receipt", input);
+    await page.fill("#saved-digest", "sha256:" + "a".repeat(64));
+    await submit("failed");
+    assert.ok(await page.isHidden("#check-saved-details"));
+    await page.fill("#saved-digest", fingerprint);
+    await submit("verified");
+    assert.match(await page.textContent("#check-saved-status"), /supplied fingerprint/);
+    await page.selectOption("#check-kind", "key");
+    assert.ok(await page.isDisabled("#check-saved"));
+    assert.ok(await page.isHidden("#check-saved-details"));
+    await page.fill("#check-read-list", list);
+    await page.fill("#check-grants", "none");
+    await submit("failed");
+    assert.match(await page.textContent("#check-saved-status"), /limit differs/);
+    await page.fill("#check-grants", "03");
+    await submit("failed");
+    await page.fill("#check-grants", "3");
+    await submit("failed");
+    assert.match(await page.textContent("#check-saved-status"), /lacks the per-tool/);
+    await page.selectOption("#check-kind", "grouped-key");
+    await page.fill("#check-read-list", list);
+    await page.fill("#check-grants", "3");
+    await submit("verified");
+    assert.match(await page.textContent("#check-saved-status"), /grouped read selection/);
+    await page.selectOption("#check-kind", "key");
+    await page.setInputFiles("#saved-receipt", exact);
+    await page.fill("#saved-digest", "sha256:" + digest(exact.buffer));
+    await page.fill("#check-read-list", list);
+    await page.fill("#check-grants", "3");
+    await submit("verified");
+    assert.match(await page.textContent("#check-saved-status"), /exact reads/);
+    const result = await page.textContent("#check-saved-details");
+    assert.match(result, /Lifetime read grants3/);
+    assert.doesNotMatch(result, /private-|list_files|sha256:|drive:read|review\.json/);
+    await page.locator("#check-saved-status").scrollIntoViewIfNeeded();
+    await view("receipt-check");
+    await page.fill("#check-read-list", list.replace("files", "trash"));
+    assert.equal(await page.textContent("#check-saved-details"), "");
+    await submit("failed");
+    assert.match(await page.textContent("#check-saved-status"), /selection differs/);
+    await page.selectOption("#check-kind", "client");
+    assert.ok(await page.isHidden("#check-grants"));
+    await page.fill("#check-read-list", list);
+    await submit("failed");
+    assert.match(await page.textContent("#check-saved-status"), /another kind/);
+    await page.click("#receipt-check summary");
+    await cleared();
+    await page.click("#receipt-check summary");
+    await page.setInputFiles("#saved-receipt", input);
+    await page.fill("#saved-digest", fingerprint);
+    // Discard late reads, even if a user clears the file mid-check.
+    await page.evaluate(async () => {
+      const blob = document.querySelector("#saved-receipt").files[0];
+      const bytes = await blob.arrayBuffer();
+      let finish;
+      blob.arrayBuffer = () => new Promise(resolve => { finish = resolve; });
+      document.querySelector("#check-saved").click();
+      document.querySelector("#clear-saved").click();
+      finish(bytes);
+    });
+    await cleared();
+    await page.setInputFiles("#saved-receipt", input);
+    await page.fill("#saved-digest", fingerprint);
+    await page.click("nav a:first-child");
+    await cleared();
+    assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
+  });
+});
+
+test("an offline operator can build a ZIP, inspect the catalog and review rollout on a phone and desktop", {
+  skip: process.env.MCP_BROWSER_TEST !== "1", timeout: 90_000,
+}, async t => {
+  await visitToolkit(t, async ({ page, view, colorScheme }) => {
     assert.ok(await page.isDisabled("#download"));
     await page.fill("#workspace", "acme/other");
     assert.ok(await page.isDisabled("#download"));
@@ -858,7 +967,5 @@ test("an offline operator can build a ZIP, inspect the catalog and review rollou
     await health(page, view, colorScheme === "light");
     await page.reload();
     assert.match(await page.textContent("#progress"), /^0 of /);
-    assert.deepEqual(failures, []);
-    await context.close();
-  }
+  });
 });

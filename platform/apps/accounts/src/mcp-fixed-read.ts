@@ -3,7 +3,7 @@ import { sql } from "kysely";
 import {
   MCP_ACCESS_KEY_CLIENT, MCP_ACCESS_KEY_SCOPES, MCP_READ_GRANT_MAX, MCP_READ_LIST, MCP_READ_LIST_APPS, MCP_READ_LIST_LIMIT, MCP_SPEND_SCOPES,
   McpBoundary, Slug, canonicalJson, currentMcpProduct, formatMcpReadList, hasCredentialPrefix, mcpAccess, mcpBinding,
-  mcpReadGroups, mcpReadRow, parseMcpReadList,
+  mcpFixedReadListDigest, mcpReadGroups, mcpReadRow, parseMcpReadList,
 } from "@admetos/contracts";
 import { currentTrace } from "@admetos/sdk/trace";
 import { ACCESS_KEYS_PER_PERSON, ACCESS_KEY_NAME_MAX, newAccessKeySecret } from "./access-keys.js";
@@ -103,8 +103,7 @@ async function prepare(
     ...(readGrantLimit !== undefined ? { readGrantLimit } : {}),
   });
   if (!parsed.success) return;
-  const boundary = parsed.data;
-  const access = mcpAccess(parents, boundary, via);
+  const access = mcpAccess(parents, parsed.data, via);
   const current = await permitted(products, { kind: "person", scopes, org }, access);
   if (current.length !== apps.length || access.expired || access.graph) return;
   for (const app of apps) {
@@ -117,6 +116,10 @@ async function prepare(
   // that parent later cannot move this key's absolute expiry.
   const expiresAt = Math.min(start + minutes * 60_000, (access.expiresAt ?? Infinity) * 1000);
   if (expiresAt <= now + 1000) return;
+  const boundary = McpBoundary.parse({
+    ...parsed.data, expiresAt: Math.floor(expiresAt / 1000),
+    fixedReadListDigest: await mcpFixedReadListDigest(org.id, userId, id, list),
+  });
   const revisions = state.limits.selections.map(r => [r.target!, r.ruleRevision ?? 0] as const)
     .sort(([a], [b]) => lexical(a, b));
   const readList = formatMcpReadList(list);
