@@ -242,6 +242,21 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("runs the exact search view in a
     await tab.keyboard.press("Enter");
     await frame.getByText("drive:read", { exact: true }).first().waitFor();
     await fits();
+    await send("result", { content: [], structuredContent: {
+      ranking: "across_windows", coverage: { windows: 2, more: true, complete: false, fromStart: true },
+      nextCursor: "omitted", tools: [], matches: 0,
+    } });
+    await frame.getByText("These matches cover part of the directory.", { exact: false }).waitFor();
+    await frame.getByText("Ask to continue the ranked search", { exact: false }).waitFor();
+    expect(await list.locator("li").count()).toBe(0);
+    await fits();
+    await send("result", { content: [], structuredContent: {
+      ranking: "across_windows", coverage: { windows: 3, more: false, complete: true, fromStart: true },
+      tools: [{ name: "notes_search", app: "notes", effect: "read", score: 3, arguments: ["q"] }], matches: 122,
+    } });
+    await frame.getByText("Top matches only.", { exact: false }).waitFor();
+    expect(await frame.locator("body").innerText()).not.toContain("part of the directory");
+    await fits();
     await send("cancel");
     await frame.getByText("Search cancelled.").waitFor();
     expect(await list.locator("li").count()).toBe(0);

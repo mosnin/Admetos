@@ -94,6 +94,23 @@ export const MCP_TOOL_SCOPES_META = "com.admetos/scopes";
 /** Opt in with 1 on admetos_search for scores and the next distinct
  * directory window. This is metadata for a host, never a product grant. */
 export const MCP_SEARCH_WINDOWS_META = "com.admetos/search-windows";
+/** At most 72 directory positions in one ranked request. A position can
+ * require ten product pages and one discovery exchange. */
+export const MCP_SEARCH_RANK_WINDOWS = 3;
+
+/** The inputs are ordered by decreasing score and cover successive
+ * windows. Earlier windows win ties. Preserve the local order without
+ * depending on the host's collation implementation. */
+export function mergeMcpLeaders<T extends { score: number }>(left: readonly T[], right: readonly T[], k: number): T[] {
+  const result: T[] = [];
+  let i = 0, j = 0;
+  while (result.length < k && (i < left.length || j < right.length)) {
+    if (j === right.length || (i < left.length && left[i]!.score >= right[j]!.score)) result.push(left[i++]!);
+    else result.push(right[j++]!);
+  }
+  return result;
+}
+
 /** Optional schema projection on an authorized search. A small per-hit
  * bound also holds after merging the best hits from several windows. */
 export const MCP_SEARCH_DETAIL_LIMIT = 3;

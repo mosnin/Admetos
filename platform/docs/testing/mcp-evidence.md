@@ -227,6 +227,23 @@ The [cold search fixture](../../apps/mcp/test/directory.test.ts) visits all thre
 
 [Decoder tests](../../apps/mcp/test/issuer-directory.test.ts) compare 1,280 projected and full pages. The [search tests](../../apps/mcp/test/directory.test.ts) cover a skipped middle window, a missing anchor, changes to grants, mixed tools, relevant outages and cache reuse. The savings depend on effect distribution. [0121](../adr/0121-mcp-directory-views.md) leaves live authorization and the issuer's full page scan in place.
 
+### Ranked directory requests
+
+On 28 December 2026, `pnpm mcp:bench:windows` compared the [ordinary SDK traversal](../../packages/sdk/src/mcp-client.ts) with `windowsPerRequest: 3` using [55 synthetic products](../../apps/mcp/test/directory.test.ts) and 40 declared tools per product. The cold listing cache was disabled. The test measures uncompressed UTF-8 JSON body bytes in both directions between the SDK and gateway. Headers, transport framing, product responses and network latency are excluded. Each pair had identical leaders, scores, match counts, unavailable lists and window counts. Queries and credentials are synthetic.
+
+| Matches | Projection | Three calls, bytes | One call, bytes | Reduction |
+| ---: | --- | ---: | ---: | ---: |
+| 2,200 | Eight summaries | 10,324 | 3,033 | 70.6% |
+| 2,200 | Three schemas | 8,650 | 2,365 | 72.7% |
+| 40 | Eight summaries | 6,305 | 3,024 | 52.0% |
+| 40 | Three schemas | 5,791 | 2,356 | 59.3% |
+| 0 | Eight summaries | 4,023 | 867 | 78.4% |
+| 0 | Three schemas | 4,089 | 889 | 78.3% |
+
+Each run visited three windows, made 55 product listings and ten grouped exchanges and consumed three `call` allowances. In a single-window directory the extra coverage data can increase body size. The grouping reduces host round trips when several groups are needed. It cannot guarantee lower service time.
+
+[Generated checks](../../apps/mcp/test/search.test.ts) compared both groupings of three lists against a single stable sort of all hits on 1,000 generated cases. The 15,360-tool [boundary case](../../apps/mcp/test/directory.test.ts) cut a page before the twentieth product at 12 MiB, retained the speculative listings in the cache and counted the matches exactly once. Other cases cover empty groups, metadata reuse after revocation, paid work on a refusal, unavailable products, incompatible cursors and timeout. The [compiled Worker rehearsal](../../e2e/test/mcp-workers.test.ts) exercised proof-bound OAuth and a restricted key. [Browser checks](../../e2e/test/mcp-app.test.ts) exercised incomplete and complete reports in the embedded view.
+
 ### Native tool pages
 
 Run `pnpm mcp:bench:native`. The [HTTP fixture](../../apps/mcp/test/directory.test.ts) counts each product listing and each exchange through an entire `/all` traversal starting cold. It compares the same names in order against an independent full list. These measurements use synthetic products and an in-process issuer. The earlier gateway enumerated a full directory window on each page. The [current scheduler](../adr/0118-mcp-native-pages.md) stops when the response fills. An exchange can cover up to six listings.

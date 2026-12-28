@@ -15,7 +15,7 @@ const identify = serverInfo => ({ ...serverInfo, name: "admetos-practice", title
 const describe = "admetos_practice_describe";
 const names = new Map([[search, "admetos_search"], [describe, "admetos_describe"]]);
 const methods = new Set(["initialize", "server/discover", "notifications/initialized", "ping", "tools/list", "tools/call"]);
-const searchKeys = new Set(["query", "app", "effect", "cursor", "limit", "includeSchemas"]);
+const searchKeys = new Set(["query", "app", "effect", "cursor", "limit", "includeSchemas", "rankWindows"]);
 const record = v => v !== null && typeof v === "object" && !Array.isArray(v);
 const error = (id, code, message) => Response.json({ jsonrpc: "2.0", id, error: { code, message } });
 

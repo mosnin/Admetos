@@ -140,10 +140,15 @@
     list.replaceChildren(...rows.map(r => r.li));
     effect.hidden = apps;
     controls.hidden = rows.length < 2;
+    const ranked = !apps && data.ranking === "across_windows";
     if (Array.isArray(data.unavailable) && data.unavailable.length) {
       status(notice, "Some apps were unavailable. These results are incomplete.");
+    } else if (ranked && (!record(data.coverage) || data.coverage.complete !== true || data.nextCursor)) {
+      status(notice, "These matches cover part of the directory. Check the other groups before choosing the best match.");
     }
-    const hint = data.nextCursor ? "Ask for more results to continue beyond this set."
+    const hint = ranked && data.nextCursor ? "Ask to continue the ranked search, even if this group has no hits."
+      : ranked ? "Top matches only. Use ordinary search to list every match."
+      : data.nextCursor ? "Ask for more results to continue beyond this set."
       : apps ? "Ask for tools by app ID. Access is checked again on use."
       : "Open a tool for details. Inputs marked “?” are optional. Access is checked again on use.";
     status(note, rows.length || data.nextCursor ? hint : "");

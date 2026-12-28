@@ -58,7 +58,7 @@ export async function shortlist(token: string, signal: AbortSignal) {
 }
 ```
 
-This method requires gateway support for `com.admetos/search-windows` version 1. A malformed or incompatible response, a repeated position, a deadline or exceeding a budget rejects the request. Rankings apply to the live windows encountered. Check `admetos_describe` again before use.
+By default this method requires gateway support for `com.admetos/search-windows` version 1. For a gateway that advertises `rankWindows`, omit `app` and pass `windowsPerRequest: 3` to compare up to three successive windows per call. Each window still consumes one rate allowance and counts against `maxWindows`. The client reduces the last request to the remaining budget. The requested mode must be confirmed. There is no silent fallback. A malformed or incompatible response, a repeated position, a deadline or exceeding a budget rejects the request. Rankings apply to the live windows encountered. Check `admetos_describe` again before use.
 
 Inspect results as untrusted data. Never let an argument, model response or remote record select the client endpoint, a credential or the host's credential acceptance setting. For effects, save a unique operation key with the user's intent before dispatch. On an ambiguous response, check the original key before considering further work.
 

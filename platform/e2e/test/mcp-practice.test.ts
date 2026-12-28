@@ -87,6 +87,13 @@ describe("standalone practice server", () => {
         tools: [{ name: "drive_list_files", details: { inputSchema: { type: "object" } } }],
         practice: { role: "member", offline: true, tools: 1 },
       });
+      expect(tools[0]!.inputSchema.properties!.rankWindows).toMatchObject({ type: "integer", minimum: 1, maximum: 3 });
+      const best = await cli.callTool({ name: search, arguments: { query: "list files", rankWindows: 3 } });
+      expect(best.structuredContent).toMatchObject({
+        tools: [{ name: "drive_list_files", score: expect.any(Number) }],
+        ranking: "across_windows", coverage: { windows: 1, complete: true },
+        practice: { role: "member", offline: true, tools: 1 },
+      });
       const selected = await cli.callTool({ name: inspect, arguments: { name: "drive_list_files" } });
       expect(selected.structuredContent).toMatchObject({ name: "drive_list_files", practice: { offline: true } });
       for (const name of ["drive_list_files", "admetos_call", "admetos_read", "admetos_undo", "admetos_approval", "admetos_search"]) {

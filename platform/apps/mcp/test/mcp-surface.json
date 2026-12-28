@@ -415,7 +415,7 @@
       "name": "admetos_related"
     },
     {
-      "description": "Search the tools of every product installed in this workspace by what you want to do, for example \"create a task\", \"find a contact by email\" or \"send a message\". Returns the best matches with their arguments (? marks optional). Pass app to look inside one product; with no filters, lists installed products. Ranking is per group of apps. Continue with nextCursor even on an empty page. Missing products may be unavailable or outside your permissions.",
+      "description": "Find tools by intent, e.g. \"create a task\" or \"find a contact by email\". Returns matches with arguments (? marks optional). Use app for one product or no filters to list products. Ranking is per group of apps by default. Use rankWindows for the best hits across groups. Follow nextCursor even on empty pages. Missing products may be unavailable or outside your permissions.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -424,7 +424,7 @@
             "type": "string"
           },
           "cursor": {
-            "description": "Continue from nextCursor with the same query, app and effect.",
+            "description": "Continue from nextCursor using the same search options.",
             "maxLength": 512,
             "type": "string"
           },
@@ -452,6 +452,12 @@
             "description": "What you want to do, in up to 32 distinct words.",
             "maxLength": 500,
             "type": "string"
+          },
+          "rankWindows": {
+            "description": "With a query and no app, return only the top hits across up to this many groups. Costs one search per group. Check coverage.complete before claiming full coverage.",
+            "maximum": 3,
+            "minimum": 1,
+            "type": "integer"
           }
         },
         "type": "object"
@@ -535,7 +541,7 @@
     },
     "admetos_search": {
       "ui": {
-        "resourceUri": "ui://admetos/search-ddc8e1c3923a316cddff7ef6642c058b.html",
+        "resourceUri": "ui://admetos/search-abc7f025ae38de2cf1583d699b875570.html",
         "visibility": [
           "model"
         ]

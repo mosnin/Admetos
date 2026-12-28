@@ -1,5 +1,5 @@
 import {
-  McpSearchDetails, MCP_SEARCH_DETAIL_LIMIT, MCP_SEARCH_DETAIL_BYTES,
+  McpSearchDetails, MCP_SEARCH_DETAIL_LIMIT, MCP_SEARCH_DETAIL_BYTES, MCP_SEARCH_RANK_WINDOWS, mergeMcpLeaders,
   McpOperationReport, MCP_IDEMPOTENCY_KEY, resolveMcpName, federatedToolName,
   ACCEPT_CREDENTIAL_META, CLIENT_TOOL_NAME, MCP_SEARCH_WINDOWS_META, MCP_STATELESS_VERSION, RECEIPT_ID_HEADER,
   PolicyEffect, ReceiptId, Slug, ToolName, mcpMount, nativeMcpName, splitFederatedToolName,
@@ -53,6 +53,9 @@ export interface GatewaySearch {
   includeSchemas?: boolean;
   /** Between 1 and 64. Defaults to 32. Each window costs one search. */
   maxWindows?: number;
+  /** Opt in to 1–3 ranked windows per request for cross-product queries.
+   * Omit for compatibility with gateways supporting only window metadata. */
+  windowsPerRequest?: number;
 }
 
 export interface GatewaySearchHit {
@@ -77,19 +80,6 @@ export interface GatewaySearchResult {
   /** All windows were visited and no product was reported unavailable.
    * Membership and metadata can still change between reads. */
   complete: boolean;
-}
-
-// Both inputs already use descending scores. Earlier windows win ties,
-// preserving the gateway's order within each one across ICU versions.
-function merge(left: GatewaySearchHit[], right: GatewaySearchHit[], limit: number) {
-  const result: GatewaySearchHit[] = [];
-  let i = 0;
-  let j = 0;
-  while (result.length < limit && (i < left.length || j < right.length)) {
-    if (j === right.length || (i < left.length && left[i]!.score >= right[j]!.score)) result.push(left[i++]!);
-    else result.push(right[j++]!);
-  }
-  return result;
 }
 
 export function createGatewayClient(options: GatewayClientOptions) {
@@ -187,14 +177,17 @@ export function createGatewayClient(options: GatewayClientOptions) {
     }
     throw new Error("Too many pages. Narrow the connection or use admetos_search.");
   }
-  /** Take top k across the live directory with one admetos_search per
-   * window. A result below position k in any window already has at least
-   * k predecessors overall. Never follow the ordinary within-window tail. */
+  /** Take top k across the live directory. A result below position k in
+   * any window already has at least k predecessors overall. Never follow
+   * the ordinary within-window tail. */
   async function search(input: GatewaySearch): Promise<GatewaySearchResult> {
-    const { token, signal, query, app, effect, includeSchemas, limit = includeSchemas ? MCP_SEARCH_DETAIL_LIMIT : 8, maxWindows = 32 } = input;
+    const { token, signal, query, app, effect, includeSchemas, limit = includeSchemas ? MCP_SEARCH_DETAIL_LIMIT : 8,
+      maxWindows = 32, windowsPerRequest } = input;
     if (typeof query !== "string" || !query.trim() || query.length > 500 ||
         (app !== undefined && !Slug.safeParse(app).success) || (effect !== undefined && !PolicyEffect.safeParse(effect).success) ||
         (includeSchemas !== undefined && typeof includeSchemas !== "boolean") ||
+        (windowsPerRequest !== undefined && (app !== undefined || !Number.isInteger(windowsPerRequest) ||
+          windowsPerRequest < 1 || windowsPerRequest > MCP_SEARCH_RANK_WINDOWS)) ||
         !Number.isInteger(limit) || limit < 1 || limit > (includeSchemas ? MCP_SEARCH_DETAIL_LIMIT : 25) ||
         !Number.isInteger(maxWindows) || maxWindows < 1 || maxWindows > 64) throw new TypeError("Invalid search options");
     const bad = () => new Error("Unconfirmed search window. Check the gateway and restart discovery.");
@@ -205,32 +198,52 @@ export function createGatewayClient(options: GatewayClientOptions) {
     let cursor: string | undefined;
     let remaining = 8 * 1024 * 1024;
     let matches = 0;
-    for (let id = 1; id <= maxWindows; id++) {
+    let windows = 0;
+    for (let id = 1; windows < maxWindows; id++) {
+      const rankWindows = windowsPerRequest === undefined ? undefined : Math.min(windowsPerRequest, maxWindows - windows);
       const { result, status } = await request({
         token, signal, id, method: "tools/call",
         params: {
-          name: "admetos_search", arguments: { query, app, effect, limit, cursor, ...(includeSchemas ? { includeSchemas } : {}) },
-          _meta: { [MCP_SEARCH_WINDOWS_META]: 1 },
+          name: "admetos_search", arguments: { query, app, effect, limit, cursor, rankWindows, ...(includeSchemas ? { includeSchemas } : {}) },
+          ...(rankWindows === undefined ? { _meta: { [MCP_SEARCH_WINDOWS_META]: 1 } } : {}),
         },
       });
       if (!result || result.isError) throw new Error(`Discovery failed (HTTP ${status})`);
       remaining -= new TextEncoder().encode(JSON.stringify(result)).byteLength;
       if (remaining < 0) throw new Error("Search exceeds the client budget. Narrow by app or effect.");
-      const window = record(result._meta) ? result._meta[MCP_SEARCH_WINDOWS_META] : undefined;
       const data = result.structuredContent;
-      if (!record(window) || window.version !== 1 || !Array.isArray(window.scores) ||
-          !record(data) || !Array.isArray(data.tools) || typeof data.matches !== "number" ||
-          !Number.isSafeInteger(data.matches) || data.matches < 0 || data.tools.length !== Math.min(limit, data.matches) ||
-          window.scores.length !== data.tools.length) throw bad();
+      if (!record(data) || !Array.isArray(data.tools) || typeof data.matches !== "number" ||
+          !Number.isSafeInteger(data.matches) || data.matches < 0 || data.tools.length !== Math.min(limit, data.matches)) throw bad();
       matches += data.matches;
       if (!Number.isSafeInteger(matches)) throw bad();
       if (data.unavailable !== undefined) {
         if (!Array.isArray(data.unavailable) || !data.unavailable.every(v => typeof v === "string")) throw bad();
         for (const label of data.unavailable) unavailable.push(label);
       }
+      let scores: unknown[], next: unknown;
+      if (rankWindows === undefined) {
+        const window = record(result._meta) ? result._meta[MCP_SEARCH_WINDOWS_META] : undefined;
+        if (!record(window) || window.version !== 1 || !Array.isArray(window.scores) ||
+            window.scores.length !== data.tools.length || data.coverage !== undefined) throw bad();
+        scores = window.scores;
+        next = window.next;
+        if (next !== null && (data.ranking !== "per_window" || (data.matches <= limit && data.nextCursor !== next))) throw bad();
+        if (next === null && data.matches <= limit && data.nextCursor !== undefined) throw bad();
+        windows++;
+      } else {
+        const c = data.coverage;
+        if (data.ranking !== "across_windows" || !record(c) || typeof c.windows !== "number" ||
+            !Number.isInteger(c.windows) || c.windows < 1 || c.windows > rankWindows ||
+            c.fromStart !== (windows === 0) || c.more !== (data.nextCursor !== undefined) ||
+            c.complete !== (!windows && !c.more && !unavailable.length)) throw bad();
+        scores = data.tools.map(t => record(t) ? t.score : undefined);
+        next = c.more ? data.nextCursor : null;
+        if (c.more && typeof next !== "string") throw bad();
+        windows += c.windows;
+      }
       const leaders: GatewaySearchHit[] = [];
       for (const [index, tool] of data.tools.entries()) {
-        const score: unknown = window.scores[index];
+        const score = scores[index];
         if (typeof score !== "number" || !Number.isFinite(score) || score <= 0 ||
             (index && score > leaders[index - 1]!.score) || !record(tool) || typeof tool.name !== "string" ||
             names.has(tool.name) || typeof tool.app !== "string" || (app && tool.app !== app) ||
@@ -262,14 +275,9 @@ export function createGatewayClient(options: GatewayClientOptions) {
           ...(typeof tool.nativeName === "string" ? { nativeName: tool.nativeName } : {}),
         });
       }
-      hits = merge(hits, leaders, limit);
-      const next = window.next;
-      if (next === null) {
-        if (data.matches <= limit && data.nextCursor !== undefined) throw bad();
-        return { hits, matches, windows: id, unavailable, complete: !unavailable.length };
-      }
-      if (app || typeof next !== "string" || !next || next.length > 512 || positions.has(next) ||
-          data.ranking !== "per_window" || (data.matches <= limit && data.nextCursor !== next)) throw bad();
+      hits = mergeMcpLeaders(hits, leaders, limit);
+      if (next === null) return { hits, matches, windows, unavailable, complete: !unavailable.length };
+      if (app || typeof next !== "string" || !next || next.length > 512 || positions.has(next)) throw bad();
       positions.add(next);
       cursor = next;
     }

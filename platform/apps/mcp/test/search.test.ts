@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
+import { mergeMcpLeaders } from "@admetos/contracts";
 import { expectedScore, families } from "./search-reference.js";
 import { rank, searchPage, summary, words, type IndexedTool } from "../src/search.js";
 
@@ -39,6 +40,25 @@ describe("tool search", () => {
   });
 });
 describe("bounded search against exhaustive ranking", () => {
+  it("retains the same top k under every grouping of three consecutive windows", () => {
+    // Oracle uses every hit from each full sort and one stable sort of
+    // the concatenation. No heap, truncation or merge on that path.
+    const fields = fc.constantFrom("find", "read", "email", "credit", "absent", "people", "list", "meeting");
+    const window = fc.array(fc.tuple(fields, fields), { maxLength: 48 });
+    fc.assert(fc.property(window, window, window, fc.integer({ min: 1, max: 25 }),
+      fc.array(fields, { minLength: 1, maxLength: 4 }), (first, second, third, k, terms) => {
+        const query = terms.join(" ");
+        const groups = [first, second, third].map((window, g) =>
+          window.map(([word, text], i) => t("app" + g, word + "_" + i, text)));
+        const exhaustive = groups.flatMap(tools => rank(tools, query)).sort((a, b) => b.score - a.score);
+        const [a, b, c] = groups.map(tools => searchPage(tools, query, k));
+        const expected = exhaustive.slice(0, k);
+        expect(a!.matches + b!.matches + c!.matches).toBe(exhaustive.length);
+        expect(mergeMcpLeaders(mergeMcpLeaders(a!.hits, b!.hits, k), c!.hits, k)).toEqual(expected);
+        expect(mergeMcpLeaders(a!.hits, mergeMcpLeaders(b!.hits, c!.hits, k), k)).toEqual(expected);
+      }), { seed: 20261228, numRuns: 1000 });
+  });
+
   it("every page equals the matching slice, even with ties and many pages", () => {
     const word = fc.constantFrom("Find", "read", "add", "write", "messages", "team", "query", "a", "go", "test", "Alpine");
     fc.assert(fc.property(

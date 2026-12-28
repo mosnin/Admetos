@@ -144,6 +144,12 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
       query: "list files", app: "drive", effect: "read", token: bound.current, signal: AbortSignal.timeout(10_000),
     });
     expect(directoryWithProof.hits.map(row => row.name)).toContain("drive_list_files");
+    const rankedInput = {
+      query: "list files", effect: "read" as const, token: bound.current, includeSchemas: true, signal: AbortSignal.timeout(20_000),
+    };
+    const grouped = await signed.search({ ...rankedInput, windowsPerRequest: 3 });
+    expect(grouped.hits.map(row => row.name)).toContain("drive_list_files");
+    expect(grouped).toEqual(await signed.search(rankedInput));
     const callWithProof = await signed.request({
       token: bound.current, signal: AbortSignal.timeout(10_000), id: 1, method: "tools/call",
       params: { name: "admetos_call", arguments: { name: "drive_list_files", arguments: {} } },
@@ -197,6 +203,11 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const directory = await find();
     expect(directory.complete).toBe(true);
     expect(directory.hits.map(h => h.name)).toContain("drive_list_files");
+    const keySearch = await replica.search({
+      query: "list files", effect: "read", windowsPerRequest: 3, token: key, signal: AbortSignal.timeout(10_000),
+    });
+    expect(keySearch.hits.map(h => h.name)).toContain("drive_list_files");
+    expect(keySearch.complete).toBe(true);
     const readGroup = () => replica.readMany({
       token: key, signal: AbortSignal.timeout(15_000),
       reads: [{ name: "drive_list_files" }, { name: "drive_create_folder", arguments: { name: "Never via read" } }],

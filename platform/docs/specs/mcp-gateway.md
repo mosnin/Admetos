@@ -258,7 +258,7 @@ The default listing returns ten core tools without contacting any product. The v
 
 | tool | what |
 |---|---|
-| `admetos_search` `{query?, app?, effect?, cursor?, limit?, includeSchemas?}` | With no filters, list eligible apps without product RPCs. Otherwise return matching names, summaries and argument names. Limit 1 to 25, default 8. With schemas the limit is 1 to 3, default 3. Queries allow 500 UTF-16 code units and 32 distinct terms. Use `nextCursor` with the same filters until absent, even after empty pages. Ranking is exact per window. Inspect `unavailable` before claiming completeness. |
+| `admetos_search` `{query?, app?, effect?, cursor?, limit?, includeSchemas?, rankWindows?}` | With no filters, list eligible apps without product RPCs. Otherwise return matching names, summaries and argument names. Limit 1 to 25, default 8. With schemas the limit is 1 to 3, default 3. Queries allow 500 UTF-16 code units and 32 distinct terms. Use `nextCursor` with the same filters until absent, even after empty pages. Default ranking covers one window. [Ranked mode](#compare-the-best-hits-in-one-call) combines up to three and returns only the leaders. Inspect `unavailable` before claiming completeness. |
 | `admetos_describe` `{name, idempotencyKey?, checkProduct?}` | Return the live schema and installed effect, areas, output, credential flag, required scopes and principals when available. For mutations include the original key to look up `operation.state` without running anything. Request `checkProduct: true` to compare the product record as well. |
 | `admetos_read` `{name, arguments?, untrustedInput?}` | Run one declared [product read](../adr/0104-mcp-reads.md) on a current, scoped enterprise connection. Never enter a core wrapper, send an operation key, create a hold or issue a credential. Read results may be sensitive or untrusted. |
 | `admetos_call` `{name, arguments?, idempotencyKey?, mandate?, untrustedInput?}` | Run one eligible tool with the same controls as a direct call. Enterprise requires a stable operation key for each non-read. Product refusals and RPC errors may arrive as `isError`. This tool can cause irreversible effects. |
@@ -296,6 +296,27 @@ Accounts checks live authority and signs a separate, short-lived `status` permit
 
 A typed client can call `await client.inspectOperation({token, signal, name, idempotencyKey})`. An unavailable product check is explicit. Loss of visibility or an invalid reply rejects the lookup. Never infer that the original action failed from an exception or an absent record.
 
+### Compare the best hits in one call
+
+If the live listing advertises `rankWindows`, an ordinary MCP host can request a ranked comparison. Use one to three groups. Start without a cursor, provide a query with at least one searchable term and omit `app`. The optional effect, result limit and schema projection work as usual. For example, to compare the three best visible read tools and their argument schemas, pass the following arguments to `admetos_search`.
+
+```json
+{"query":"list files","effect":"read","limit":3,"includeSchemas":true,"rankWindows":3}
+```
+
+Check `structuredContent.ranking` for `"across_windows"`. A ranked result includes a numeric `score` per hit. `matches` is the total match count in this response's visited groups. Only the strongest `limit` hits are shown. To enumerate every match, start over without `rankWindows`. A score measures relevance only. It carries no information about safety or authority.
+
+| Coverage key | Interpretation |
+| --- | --- |
+| `windows` | Groups visited in this request. A group spans up to 24 directory positions. It can end earlier at a byte limit or have zero eligible tools. |
+| `fromStart` | This call started without a cursor. |
+| `more` | Another group remains. Supply `nextCursor` as `cursor`, even if the current response is empty. Keep the query, effect, limit and schema choice fixed. The next call can choose a smaller window budget. |
+| `complete` | This one response started at the beginning, reached the end and reported no unavailable app. Coverage concerns live, eligible products on reviewed routes. It does not establish a single point-in-time snapshot. |
+
+To compare results across calls, start at the beginning, check every response, retain the highest scores and preserve earlier order on ties. Stop when `more` is false. Verify all cursors advanced, the sequence started at the beginning and no group reported `unavailable`. If a lookup fails or the budget runs out, report that coverage is incomplete. A targeted search for one app can be cheaper.
+
+Each visited window consumes one `call` allowance. A quota refusal, failed workspace check or failed directory read withholds earlier hits from that request. A product outage produces explicit partial results. [The ordering proof and resource limits](../adr/0149-mcp-ranked-windows.md) cover both server and host grouping. Never combine this mode with the version 1 metadata extension or reuse a cursor from ordinary search.
+
 ### Ranked search across windows
 
 `admetos_search` keeps its ordinary `nextCursor`. Use that cursor to see every matching result in a window before proceeding. A host seeking the best `k` across a large directory may instead opt into a separate continuation in MCP metadata. Set `params._meta["com.admetos/search-windows"]` to the number `1` on a search with a query. Start without a cursor. The first slice of every window returns the following fields in `result._meta["com.admetos/search-windows"]`.
@@ -312,7 +333,7 @@ This extension changes neither authority nor the ordinary tool schema. Clients w
 
 ## Federation
 
-For expanded lists and broad searches, request one directory window, then discover up to six eligible products at once within an 8 second deadline. For a description, app-filtered search or invocation, look up only the named app. Limit a product traversal to 4 MiB of actual response body bytes. The [shared loader](../adr/0094-mcp-discovery-memory.md) caps active listing charges at 16 MiB per gateway cache and 64 loads. Pressure can produce a partial search result. Reuse authorization-specific discovery metadata for up to 30 seconds. Reapply current Accounts eligibility on every hit. A dynamic product grant can change during that interval. The product enforces its own permissions at invocation. See [the resource budgets and ordering rules](../adr/0079-global-mcp.md).
+Expanded lists and ordinary broad searches request one directory window, then discover up to six eligible products at once within an 8 second deadline. Ranked comparisons share one 8 second budget across up to three windows, including issuer reads and extra rate checks. For a description, app-filtered search or invocation, look up only the named app. Limit a product traversal to 4 MiB of actual response body bytes. The [shared loader](../adr/0094-mcp-discovery-memory.md) caps active listing charges at 16 MiB per gateway cache and 64 loads. Pressure can produce a partial search result. Reuse authorization-specific discovery metadata for up to 30 seconds. Reapply current Accounts eligibility on every hit. A dynamic product grant can change during that interval. The product enforces its own permissions at invocation. See [the resource budgets and ordering rules](../adr/0079-global-mcp.md).
 
 Deployed enterprise routes require `2026-07-28` and explicit per-tool access. The Worker skips a registration with missing declarations before any exchange. The product receives one stateless POST per RPC or page. Development integrations can exercise initialize-era product endpoints. Older clients still negotiate independently with the gateway. Only discovery may reuse a list permit. Every typed declaration must match the scope set in `_meta["com.admetos/scopes"]`.
 
@@ -332,7 +353,7 @@ Decision and reasons: ADR 0023. Each limit is a token bucket: the number below a
 
 | class | what counts | per principal | per org |
 |---|---|---|---|
-| `call` | `tools/call`, the core tools included | 120 / min | 600 / min |
+| `call` | `tools/call`, including core tools, plus one charge for each additional ranked search window | 120 / min | 600 / min |
 | `list` | `initialize`, `tools/list`, `ping`, notifications, any other method, a malformed body, a valid token at another org's address | 60 / min | 300 / min |
 | unauthenticated | any request without a valid token: no token, one that fails verification, the protected resource metadata, a wrong method, an unknown path | 30 / min per address (IPv4, or IPv6 /64) | |
 

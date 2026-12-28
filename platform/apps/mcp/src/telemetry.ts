@@ -50,7 +50,7 @@ const eventLabels = {
 };
 export const requestCounts = [
   "admetos.catalog.hits", "admetos.catalog.joined", "admetos.catalog.loads", "admetos.catalog.busy",
-  "admetos.catalog.bytes", "admetos.catalog.pressure", "admetos.catalog.waves", "admetos.catalog.apps",
+  "admetos.catalog.bytes", "admetos.catalog.pressure", "admetos.catalog.waves", "admetos.catalog.apps", "admetos.catalog.windows",
   "admetos.catalog.tools", "admetos.catalog.unavailable", "admetos.search.matches", "admetos.search.returned",
   "admetos.scrubbed",
 ] as const;

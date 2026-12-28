@@ -51,6 +51,40 @@ describe("ranked search across an authorized directory", () => {
     }
   }, 30_000);
 
+  it("checks ranked coverage and scores, bounds grouped reads and never downgrades", async () => {
+    const coverage = { fromStart: true, more: false, complete: true, windows: 3 };
+    const base = { tools: [{ ...tool(1), score: 9 }], matches: 1, ranking: "across_windows", coverage };
+    const query = { ...input(), windowsPerRequest: 3 };
+    for (const change of [
+      { coverage: null }, { ranking: "per_window" }, { tools: [tool(1)] }, { tools: [{ ...tool(1), score: -1 }] },
+      { nextCursor: null }, { nextCursor: "unexpected" }, { unavailable: ["Sales"] },
+      ...[{ windows: 0 }, { windows: 1.2 }, { windows: 4 }, { complete: false }, { more: true }, { fromStart: false }]
+        .map(delta => ({ coverage: { ...coverage, ...delta } })),
+    ]) {
+      const api = createGatewayClient({ url, client, fetch: async () => reply({ structuredContent: { ...base, ...change } }) });
+      await expect(api.search(query)).rejects.toThrow("Unconfirmed");
+    }
+    let calls = 0;
+    const old = createGatewayClient({ url, client, fetch: async () => { calls++; return reply(example()); } });
+    for (const change of [{ app: "sales" }, { windowsPerRequest: 0 }, { windowsPerRequest: 4 }, { windowsPerRequest: 1.2 }]) {
+      await expect(old.search({ ...query, ...change })).rejects.toThrow("Invalid search options");
+    }
+    expect(calls).toBe(0);
+    await expect(old.search(query)).rejects.toThrow("Unconfirmed");
+    expect(calls).toBe(1);
+
+    const widths: number[] = [];
+    const api = createGatewayClient({ url, client, fetch: async (_, init) => {
+      const { id, params } = JSON.parse(String(init?.body));
+      expect(params._meta?.[MCP_SEARCH_WINDOWS_META]).toBeUndefined();
+      widths.push(params.arguments.rankWindows);
+      return reply({ structuredContent: { ...base, tools: [{ ...tool(id), score: 2 }],
+        nextCursor: "group-" + id, coverage: { fromStart: id === 1, more: true, windows: id === 1 ? 2 : 1, complete: false } } }, id);
+    } });
+    await expect(api.search({ ...query, maxWindows: 4 })).rejects.toThrow("Too many search windows");
+    expect(widths).toEqual([3, 2, 1]);
+  });
+
   it("refuses partial, inconsistent, unranked or repeated replies", async () => {
     const content = example().structuredContent;
     const meta = example()._meta[MCP_SEARCH_WINDOWS_META];

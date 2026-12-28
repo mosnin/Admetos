@@ -50,6 +50,8 @@ When comparing a few tools, use `{"query":"file","app":"drive","includeSchemas":
 
 For hosts that manage their own signing key, Accounts and the gateway also support [DPoP](specs/mcp-gateway.md#oauth-sender-proofs). Check client compatibility before [requiring proof on every public OAuth connection](specs/mcp-permissions.md#require-oauth-sender-proofs). Use the [interactive SDK](../packages/sdk/README.md#interactive-oauth) for a custom OAuth host or build the [standalone desktop adapter](../integrations/mcp/README.md#desktop-oauth-over-stdio) for a trusted agent with stdio. Both keep tokens in process memory and require a new authorization after restart. The [signer example](../packages/sdk/README.md#proof-bound-oauth) covers hosts with existing OAuth handling.
 
+When the best match may be in another group of apps, send `{"query":"list files","effect":"read","rankWindows":3}`. [Ranked search](specs/mcp-gateway.md#compare-the-best-hits-in-one-call) returns only the leading tools and says how much of the catalog it covered.
+
 ## Request path
 
 ```mermaid
@@ -70,7 +72,7 @@ flowchart LR
 ```
 
 1. **Authenticate.** The gateway verifies the exact issuer, type, audience, expiry and workspace. A host without OAuth can exchange an individually revocable MCP access key through Accounts. Browser access requires an explicitly admitted origin in enterprise mode.
-2. **Find the tool.** A core list fetches no product data. A directory lookup sees current installations and subject limits. A broad search visits one bounded window. An app filter or a direct name selects one app. The gateway checks the exact route and intersects live listings with the reviewed declarations. It never forwards the original gateway credential.
+2. **Find the tool.** A core list fetches no product data. A directory lookup sees current installations and subject limits. By default a broad search visits one bounded window. A ranked comparison can visit up to three. An app filter or a direct name selects one app. The gateway checks the exact route and intersects live listings with the reviewed declarations. It never forwards the original gateway credential.
 3. **Decide.** Use the effective effect, sensitive areas, cost, principal, source labels and target to consult Govern. A held action waits for a separate decision. Status checks cannot cast votes. In enterprise mode, execution is explicit.
 4. **Delegate.** Accounts rechecks the live subject and installation. A list grant pins [the selected names](specs/mcp-gateway.md#signed-product-list-selection) and cannot call a tool. An action grant covers one product, destination, tool, effect, parameter digest and receipt. Every action uses a new exchange. List misses in the same wave can share one exchange while retaining separate signed product tokens.
 5. **Execute.** Record an intent key for each mutation. The gateway reserves it before dispatch. The product checks the request binding, actual data permissions and its independent claim for that operation. Business writes remain inside the owning service.
@@ -172,12 +174,13 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D354–D360](adr/0146-mcp-practice.md) | How can an agent try discovery before a workspace is provisioned? | [Standalone server](../integrations/mcp/practice/README.md) and [client checks](testing/mcp-evidence.md#offline-discovery-practice) |
 | [D361–D368](adr/0147-mcp-build-materials.md) | How can we identify the exact Worker bundles and reproduce the Python wheel? | [Release checks](runbooks/mcp.md#build-materials) and [measurements](testing/mcp-evidence.md#build-reproduction) |
 | [D369–D376](adr/0148-mcp-fixed-sample.md) | When is an error-rate sample large enough for a release check? | [Fixed trials](runbooks/mcp-health.md#plan-a-fixed-trial) and [independent checks](testing/mcp-evidence.md#fixed-sample-verification) |
+| [D377–D384](adr/0149-mcp-ranked-windows.md) | How can ordinary hosts compare the strongest matches across more apps in one call? | [Ranked search](specs/mcp-gateway.md#compare-the-best-hits-in-one-call) and [measurements](testing/mcp-evidence.md#ranked-directory-requests) |
 
 ## Limits that affect a rollout
 
 - A globally reachable Worker still depends on the location and availability of the issuer, Durable Objects, D1, Govern and the product. The measurements in this repository are local. Establish production objectives on a controlled deployment.
 - The platform rechecks access before signing an operation. A signed in-flight action can finish after revocation. Cancel or contain it at the product or provider when required.
 - Preventing a second dispatch under a key does not prove that a provider committed the first. User-visible reconciliation is part of the protocol.
-- Dynamic metadata can be temporarily stale. A live product check is required at execution. Ordinary search ranks one directory window at a time. [SDK search](specs/mcp-gateway.md#ranked-search-across-windows) merges the observed windows under a request budget. Both can encounter a changing catalog.
+- Dynamic metadata can be temporarily stale. A live product check is required at execution. Ordinary search ranks one directory window at a time. Ranked mode combines up to three per request. [SDK search](specs/mcp-gateway.md#ranked-search-across-windows) merges the observed windows under a total budget. A changing catalog can affect all three.
 - The graph has its own workspace-wide visibility. Disable it when a connection must see only selected product records.
 - Public DNS validation and network connection are separate. Prefer service bindings. Enforce external destination policy at the network boundary before admitting public routes.

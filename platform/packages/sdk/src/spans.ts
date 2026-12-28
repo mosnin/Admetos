@@ -45,6 +45,7 @@ export const SPAN_ATTRIBUTES = [
   "admetos.catalog.bytes",
   "admetos.catalog.pressure",
   "admetos.catalog.waves",
+  "admetos.catalog.windows",
   "admetos.catalog.more",
   "admetos.search.matches",
   "admetos.search.returned",

@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { activeRecorder, installRecorder, type FinishedSpan } from "@admetos/sdk/spans";
 import { createGatewayClient } from "@admetos/sdk/mcp-client";
 import { inTrace } from "@admetos/sdk/trace";
-import { MCP_CATALOG_PAGE_SIZE, MCP_STATELESS_VERSION, type ToolPolicyDeclaration } from "@admetos/contracts";
+import { MCP_CATALOG_PAGE_SIZE, MCP_SEARCH_WINDOWS_META, MCP_STATELESS_VERSION, type ToolPolicyDeclaration } from "@admetos/contracts";
+import type { RateLimiter } from "@admetos/sdk/ratelimit";
+import { TokenRequestError } from "@admetos/sdk/auth";
 import { encodePosition } from "../src/native-page.js";
 import { createGateway, CORE_TOOLS, type CatalogApp } from "../src/gateway.js";
 
@@ -13,8 +15,9 @@ const ids = Array.from({ length: 55 }, (_, i) => "app" + String(i).padStart(3, "
 const names = Array.from({ length: 7 }, (_, i) => "read_" + i);
 
 function workspace(entries = names, options: {
-  products?: number; listed?: number; cold?: boolean;
-  effects?: Set<string>;
+  products?: number; listed?: number; cold?: boolean; measure?: boolean;
+  effects?: Set<string>; limiter?: RateLimiter; listMs?: number;
+  directory?: (page: number, signal: AbortSignal) => void | Promise<void>;
 } = {}) {
   const active = ids.slice(0, options.products);
   const listed = entries.slice(0, options.listed);
@@ -22,15 +25,19 @@ function workspace(entries = names, options: {
   const denied = new Set<string>();
   const down = new Set<string>();
   const requests: string[] = [];
+  let reads = 0;
   const declarations: ToolPolicyDeclaration[] = entries.map(name => ({ name, effect: "read" }));
   const mixed: ToolPolicyDeclaration[] = entries.map((name, i) => ({ name, effect: i ? "read" : "external" }));
   const gateway = createGateway({
     origin, issuer: "https://accounts.example.org", verify: async () => actor, enterprise: true,
-    metadataCache: options.cold ? "off" : "token",
+    metadataCache: options.cold ? "off" : "token", limiter: options.limiter,
     accounts: {
-      catalog: async (_, _signal, only) => active.filter(id => (!only || id === only) && !denied.has(id)).reverse()
-        .map((id): CatalogApp => ({ id, mcp: "https://" + id + ".example.org/mcp", name: id, scopes: ["context:read"],
-          tools: options.effects?.has(id) ? mixed : declarations, protocolVersion: MCP_STATELESS_VERSION })),
+      catalog: async (_, signal, only) => {
+        await options.directory?.(++reads, signal);
+        return active.filter(id => (!only || id === only) && !denied.has(id)).reverse()
+          .map((id): CatalogApp => ({ id, mcp: "https://" + id + ".example.org/mcp", name: id, scopes: ["context:read"],
+            tools: options.effects?.has(id) ? mixed : declarations, protocolVersion: MCP_STATELESS_VERSION }));
+      },
       exchange: async (_token, appId, _signal, permit) => {
         if (permit?.purpose !== "list" || denied.has(appId)) throw Error("Wrong authority");
         batches.push([appId]);
@@ -53,13 +60,16 @@ function workspace(entries = names, options: {
       const tools = listed.map(name => ({ name, inputSchema: { type: "object" }, description: app === "app054" ? "special" : "ordinary" }));
       return Response.json({ jsonrpc: "2.0", id: rpc.id, result: { resultType: "complete", tools } });
     },
-    timeouts: { list: 10_000 }, log: () => undefined,
+    timeouts: { list: options.listMs ?? 10_000 }, log: () => undefined,
   });
-  async function rpc(method: string, params: Json) {
-    const response = await gateway.fetch(new Request(origin + "/test/all", {
+  function raw(method: string, params: Json) {
+    return gateway.fetch(new Request(origin + "/test/all", {
       method: "POST", headers: { authorization: "Bearer directory", "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
     }));
+  }
+  async function rpc(method: string, params: Json) {
+    const response = await raw(method, params);
     expect(response.status).toBe(200);
     const data = await response.json() as { error?: unknown; result: { tools: { name: string }[]; nextCursor?: string; structuredContent: Json; isError?: boolean } };
     expect(data.error).toBeUndefined();
@@ -67,15 +77,19 @@ function workspace(entries = names, options: {
   }
   const search = (args: Json) => rpc("tools/call", { name: "admetos_search", arguments: args });
   const visits: string[] = [];
+  const wire = { up: 0, down: 0 };
   const client = createGatewayClient({
     url: origin + "/test", client: { name: "cross-window-test", version: "1" },
     fetch: async (input, init) => {
       const req = new Request(input, init);
       visits.push(req.headers.get("mcp-name")!);
-      return gateway.fetch(req);
+      if (options.measure) wire.up += (await req.clone().arrayBuffer()).byteLength;
+      const response = await gateway.fetch(req);
+      if (options.measure) wire.down += (await response.clone().arrayBuffer()).byteLength;
+      return response;
     },
   });
-  return { denied, down, requests, batches, search, client, visits, list: (cursor?: string) => rpc("tools/list", { cursor }) };
+  return { denied, down, requests, batches, search, client, visits, wire, raw, rpc, list: (cursor?: string) => rpc("tools/list", { cursor }) };
 }
 
 describe("bounded directory discovery", () => {
@@ -105,6 +119,14 @@ describe("bounded directory discovery", () => {
         "admetos.search.matches": 168, "admetos.search.returned": 4,
       });
       expect(JSON.stringify(observed)).not.toMatch(/customer-confidential|ordinary|list-permit|Bearer|app054/);
+      await inTrace("mcp", () => search({ query: "read special", limit: 4, rankWindows: 3 }), undefined, { name: "ranked" });
+      const ranked = spans.find(s => s.name === "ranked")!.attributes;
+      expect(ranked).toMatchObject({
+        "admetos.catalog.windows": 3, "admetos.catalog.apps": 55, "admetos.catalog.loads": 31,
+        "admetos.catalog.hits": 24, "admetos.catalog.waves": 10, "admetos.catalog.more": false,
+        "admetos.catalog.tools": 385, "admetos.search.matches": 385, "admetos.search.returned": 4,
+      });
+      expect(JSON.stringify(ranked)).not.toMatch(/special|ordinary|list-permit|Bearer|app054/);
     } finally {
       installRecorder(previous);
     }
@@ -182,6 +204,159 @@ describe("bounded directory discovery", () => {
     expect(visits).toHaveLength(7);
     await expect(client.search({ ...options, query: "special", maxWindows: 2 })).rejects.toThrow("Too many search windows");
     expect(visits).toHaveLength(9);
+  });
+
+  it("gives ordinary hosts the exact leaders including a late win and a stable cross-window tie", async () => {
+    const { search, client, visits, requests, batches } = workspace();
+    const args = { query: "read special", limit: 9, effect: "read" as const };
+    const one = (await search({ ...args, rankWindows: 3 })).structuredContent;
+    expect(one).toMatchObject({
+      coverage: { windows: 3, fromStart: true, more: false, complete: true },
+      ranking: "across_windows", matches: ids.length * names.length,
+    });
+    expect(one.nextCursor).toBeUndefined();
+    expect(requests).toHaveLength(ids.length);
+    expect(batches.every(batch => batch.length <= 6)).toBe(true);
+    const input = { ...args, token: "directory", signal: AbortSignal.timeout(20_000) };
+    const separate = await client.search(input);
+    expect(one.tools).toMatchObject(separate.hits);
+    expect(visits).toHaveLength(3);
+    expect(await client.search({ ...input, windowsPerRequest: 3 })).toEqual(separate);
+    expect(visits).toHaveLength(4);
+    expect(requests).toHaveLength(ids.length);
+    const detail = { ...input, includeSchemas: true, limit: 3 };
+    const old = await client.search(detail);
+    expect(old.hits.every(h => h.app === "app054" && h.details?.inputSchema.type === "object")).toBe(true);
+    expect(await client.search({ ...detail, windowsPerRequest: 2, maxWindows: 3 })).toEqual(old);
+    expect(visits).toHaveLength(9);
+    await expect(client.search({ ...input, windowsPerRequest: 3, maxWindows: 2 })).rejects.toThrow("Too many search windows");
+    expect(visits).toHaveLength(10);
+  });
+
+  it("resumes at the exact memory boundary and counts a speculative listing once", async () => {
+    const entries = Array.from({ length: 640 }, (_, i) => "read_" + i);
+    const { search, requests } = workspace(entries, { products: 24 });
+    // 19 × 640 × 1 KiB fits under 12 MiB. The twentieth app starts
+    // in the next window, even if its listing has already arrived.
+    const found = await search({ query: "read app023", rankWindows: 2, limit: 3 });
+    expect(found.structuredContent).toMatchObject({
+      coverage: { windows: 2, complete: true }, matches: 24 * 640,
+      tools: [{ app: "app023" }, { app: "app023" }, { app: "app023" }],
+    });
+    expect(requests).toHaveLength(24);
+  }, 15_000);
+
+  it("resumes after empty groups with distinct cursors bound to the filters, projection and limit", async () => {
+    const { search, requests, denied, down } = workspace();
+    const args = { query: "special", limit: 2, rankWindows: 2, effect: "read" };
+    const first = (await search(args)).structuredContent;
+    expect(first).toMatchObject({
+      coverage: { windows: 2, fromStart: true, more: true, complete: false },
+      tools: [], matches: 0, nextCursor: expect.any(String),
+    });
+    expect(requests).toHaveLength(48);
+    const cursor = first.nextCursor;
+    for (const change of [{ query: "read" }, { limit: 3 }, { effect: "external" }, { includeSchemas: true }, { rankWindows: undefined }]) {
+      expect((await search({ ...args, cursor, ...change })).isError).toBe(true);
+    }
+    denied.add("app049");
+    down.add("app050");
+    const last = (await search({ ...args, cursor, rankWindows: 1 })).structuredContent;
+    expect(last).toMatchObject({
+      coverage: { windows: 1, fromStart: false, more: false, complete: false },
+      matches: names.length, tools: [{ name: "app054_read_0" }, { name: "app054_read_1" }], unavailable: ["app050"],
+    });
+    expect(last.nextCursor).toBeUndefined();
+    expect(requests).toHaveLength(54);
+    expect(requests).not.toContain("app049");
+    const ordinary = (await search({ ...args, rankWindows: undefined })).structuredContent;
+    expect((await search({ ...args, cursor: ordinary.nextCursor })).isError).toBe(true);
+  });
+
+  it("takes fresh grants on every window and includes no results for a revoked final app", async () => {
+    const scope = workspace(names, { directory: page => { if (page === 3) scope.denied.add("app054"); } });
+    const found = await scope.search({ query: "special", rankWindows: 3 });
+    expect(found.structuredContent).toMatchObject({ coverage: { complete: true, windows: 3 }, tools: [], matches: 0 });
+    expect(scope.requests).toHaveLength(54);
+    expect(scope.requests).not.toContain("app054");
+    const target = workspace(names, { effects: new Set(["app054", "app012"]) });
+    target.down.add("app012");
+    for (const windowsPerRequest of [1, 2, 3]) {
+      const result = await target.client.search({
+        query: "read", effect: "external", token: "directory", windowsPerRequest, signal: AbortSignal.timeout(20_000),
+      });
+      expect(result).toMatchObject({ complete: false, windows: 3, matches: 1, hits: [{ name: "app054_read_0" }], unavailable: ["app012"] });
+    }
+    expect(new Set(target.requests)).toEqual(new Set(["app054", "app012"]));
+  });
+
+  it("refuses malformed ranked searches before discovery and never mixes host protocols", async () => {
+    const { search, requests, rpc } = workspace();
+    const args = { rankWindows: 3, query: "read" };
+    for (const change of [{ query: "" }, { query: "the to please" }, { query: "!!!" }, { app: "app001" }, { app: "" },
+      { rankWindows: null }, { rankWindows: 1.5 }, { rankWindows: 0 }, { rankWindows: 4 }, { rankWindows: "3" },
+      { limit: 0 }, { limit: 1.5 }, { limit: 26 }, { limit: 4, includeSchemas: true }]) {
+      expect((await search({ ...args, ...change })).isError).toBe(true);
+    }
+    expect((await rpc("tools/call", { name: "admetos_search", arguments: args, _meta: { [MCP_SEARCH_WINDOWS_META]: 1 } })).isError).toBe(true);
+    expect(requests).toEqual([]);
+  });
+
+  it("charges every actual group including nested searches and discards all earlier hits on a refusal", async () => {
+    const payload = { name: "admetos_search", arguments: { query: "read", rankWindows: 3 } };
+    for (const nested of [false, true]) {
+      for (const status of [429, 503]) {
+        const charges: string[][] = [];
+        const { raw, requests } = workspace(names, { limiter: {
+          async take(_, limits) {
+            charges.push(limits.map(l => l.key));
+            if (charges.length === 1) return { ok: true };
+            if (status === 503) throw new Error("limiter down");
+            return { ok: false, key: limits[0]!.key, retryAfterSeconds: 9 };
+          },
+        } });
+        const reply = await raw("tools/call", nested ? { name: "admetos_call", arguments: payload } : payload);
+        expect(reply.status).toBe(status);
+        expect(reply.headers.get("retry-after")).toBeTruthy();
+        const out = await reply.json() as Json;
+        expect(out).toMatchObject({ id: 1, error: { code: expect.any(Number) } });
+        expect(out.result).toBeUndefined();
+        expect(requests).toHaveLength(24);
+        expect(charges).toEqual(Array(2).fill([
+          "mcp:call:org:org_test0001:principal:usr_paige0001", "mcp:call:org:org_test0001",
+        ]));
+      }
+    }
+    let count = 0;
+    const small = workspace(names, { products: 5, limiter: { async take() { count++; return { ok: true }; } } });
+    expect((await small.search(payload.arguments)).structuredContent.coverage).toMatchObject({ complete: true, windows: 1 });
+    expect(count).toBe(1);
+  });
+
+  it("discards all hits on a later directory denial or failure", async () => {
+    for (const [code, status] of [["invalid_token", 401], ["http_403", 403], ["invalid_catalog", 503]] as const) {
+      const { raw, requests } = workspace(names, { directory: n => {
+        if (n === 2) throw new TokenRequestError(code, "directory refused");
+      } });
+      const reply = await raw("tools/call", { name: "admetos_search", arguments: { query: "read", rankWindows: 3 } });
+      expect(reply.status).toBe(status);
+      expect(await reply.text()).not.toContain("app000_read");
+      expect(requests).toHaveLength(24);
+    }
+  });
+
+  it("shares the outer deadline across directory reads even if an adapter ignores cancellation", async () => {
+    const signals: AbortSignal[] = [];
+    const { raw } = workspace(names, { listMs: 500, directory: (n, signal) => {
+      signals.push(signal);
+      if (n === 2) return new Promise(() => {});
+    } });
+    const result = await raw("tools/call", { name: "admetos_search", arguments: { query: "read", rankWindows: 3 } });
+    expect(result.status).toBe(503);
+    expect(signals).toHaveLength(2);
+    expect(signals[0]).toBe(signals[1]);
+    expect(signals[0]!.aborted).toBe(true);
+    expect(await result.text()).not.toContain("app000_read");
   });
 
   it("lists only relevant products, crosses an entirely skipped window and still reports a relevant outage", async () => {
@@ -347,5 +522,32 @@ it.skipIf(process.env.MCP_EFFECT_BENCH !== "1")("counts effect-filtered searches
       products: ids.length, tools: entries.length, potential: effects.size, windows: visits.length,
       listings: requests.length, exchanges: batches.length, ms: +(performance.now() - started).toFixed(2),
     }));
+  }
+}, 90_000);
+it.skipIf(process.env.MCP_WINDOWS_BENCH !== "1")("compares ranked windows against single-window SDK search", async () => {
+  const entries = Array.from({ length: 40 }, (_, i) => "read_" + i);
+  for (const query of ["read special", "special", "absent"]) {
+    for (const includeSchemas of [false, true]) {
+      const run = async (windowsPerRequest?: number) => {
+        const { client, requests, batches, visits, wire } = workspace(entries, { measure: true, cold: true });
+        const result = await client.search({
+          token: "directory", query, effect: "read", includeSchemas, windowsPerRequest, signal: AbortSignal.timeout(30_000),
+        });
+        const work = { listings: requests.length, exchanges: batches.length, groups: result.windows };
+        return { result, work, wire: { ...wire, calls: visits.length } };
+      };
+      const separate = await run();
+      const ranked = await run(3);
+      expect(ranked.result).toEqual(separate.result);
+      expect(ranked.work).toEqual({ listings: 55, exchanges: 10, groups: 3 });
+      expect(ranked.work).toEqual(separate.work);
+      expect(separate.wire.calls).toBe(3);
+      expect(ranked.wire.calls).toBe(1);
+      expect(ranked.wire.up + ranked.wire.down).toBeLessThan(separate.wire.up + separate.wire.down);
+      console.log("MCP_WINDOWS", JSON.stringify({
+        query, includeSchemas, products: ids.length, tools: entries.length, matches: ranked.result.matches,
+        ...ranked.work, separate: separate.wire, ranked: ranked.wire,
+      }));
+    }
   }
 }, 90_000);

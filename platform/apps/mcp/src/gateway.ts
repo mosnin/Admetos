@@ -20,7 +20,7 @@ import {
   mcpDigest,
   mcpScopesMatch,
   MCP_TOOL_SCOPES_META,
-  MCP_SEARCH_WINDOWS_META, MCP_SEARCH_DETAIL_LIMIT,
+  MCP_SEARCH_WINDOWS_META, MCP_SEARCH_DETAIL_LIMIT, MCP_SEARCH_RANK_WINDOWS, mergeMcpLeaders,
   MCP_RECEIPT_META,
   ACCEPT_CREDENTIAL_META,
   RETURNS_CREDENTIAL_META,
@@ -105,7 +105,7 @@ import { protocol, statelessParams, modernResult, type RpcMessage } from "@admet
 import { MAX_REQUEST_BYTES, argumentNamesMatch, readJson, record, TooLarge, TooDeep } from "@admetos/sdk/mcp-wire";
 import { DownstreamError, RpcError, openSession, type DownstreamSession } from "./downstream.js";
 import { decodePosition, nativePage, type ListPosition } from "./native-page.js";
-import { searchPage, summary, words, type Anchor, type IndexedTool } from "./search.js";
+import { searchPage, summary, words, type Anchor, type Hit, type IndexedTool } from "./search.js";
 import { DEFAULT_GATEWAY_LIMITS, addressBucket, type GatewayLimitClass, type GatewayLimits } from "./limits.js";
 import { PolicyUnavailable, argumentsHash, decisionCache, toolAction, type PolicyDecisionPoint } from "./policy.js";
 import type { ApprovalAuthority } from "./govern.js";
@@ -421,6 +421,16 @@ function discoveryWave(accounts: Accounts, token: string, signal: AbortSignal): 
   };
 }
 
+// Local accounting only. The ranked path shares a single wall-clock
+// budget across the directory, extra rate checks and all product waves.
+function discoveryRun(ms: number) {
+  const counts: ListingCounts = { hits: 0, joined: 0, loads: 0, busy: 0 };
+  return {
+    end: Date.now() + ms, deadline: AbortSignal.timeout(ms), counts,
+    windows: 0, waves: 0, apps: 0, tools: 0, unavailable: 0,
+  };
+}
+
 export function createGateway(deps: GatewayDeps) {
   if (deps.enterprise && deps.routes && !deps.routes.checkDefinition) throw Error("Missing MCP definition review");
   const mount = mcpMount(deps.origin);
@@ -593,7 +603,7 @@ export function createGateway(deps: GatewayDeps) {
   }
 
   async function directory(caller: Caller, token: string, only?: string, after?: string,
-    view?: "browse" | PolicyEffect): Promise<{ apps: CatalogApp[]; next?: string }> {
+    view?: "browse" | PolicyEffect, run?: ReturnType<typeof discoveryRun>): Promise<{ apps: CatalogApp[]; next?: string }> {
     if (only !== undefined && !Slug.safeParse(only).success) return { apps: [] };
     const read = async (signal: AbortSignal) => {
       if (only === undefined && deps.accounts.catalogPage) {
@@ -608,13 +618,28 @@ export function createGateway(deps: GatewayDeps) {
       return { apps: visible.slice(0, MCP_CATALOG_PAGE_SIZE), next: visible.length > MCP_CATALOG_PAGE_SIZE ? visible[MCP_CATALOG_PAGE_SIZE - 1]!.id : undefined };
     };
     try {
-      const signal = AbortSignal.timeout(t.accounts);
+      const remaining = run ? run.end - Date.now() : t.accounts;
+      if (run && (remaining <= 0 || run.deadline.aborted)) throw new Error("Discovery deadline");
+      const signal = run && remaining <= t.accounts ? run.deadline : AbortSignal.timeout(t.accounts);
       const verified = view !== "browse" && perCredential ? redeemedKeys.get(caller) : undefined;
       const identity = verified && credentialMetadata(verified);
       const [{ apps: entries, next }, digest] = await Promise.all([
         withDeadline(read(signal), signal),
         view === "browse" ? "" : identity ?? (reuse ? tokenDigest(token) : crypto.randomUUID()),
       ]);
+      if (run) {
+        // The issuer decoder already validates production responses.
+        // Keep the same bound for injected adapters and sparse projections.
+        let last = after ?? "";
+        if (entries.length > MCP_CATALOG_PAGE_SIZE) throw new Error("Unbounded directory");
+        for (const app of entries) {
+          if (app.id <= last) throw new Error("Unordered directory");
+          last = app.id;
+        }
+        if (next !== undefined && (!Slug.safeParse(next).success || next <= (after ?? "") || next < last)) {
+          throw new Error("Invalid directory continuation");
+        }
+      }
       const ids = new Set<string>();
       const apps: CatalogApp[] = [];
       for (const app of entries) {
@@ -740,21 +765,20 @@ export function createGateway(deps: GatewayDeps) {
   /** Six workers share one absolute deadline. Each result retains its
    * catalog position, including partial outages and out-of-order replies. */
   async function federated(caller: Caller, token: string, only?: string, after?: string,
-    view?: ReturnType<typeof nativePage> | PolicyEffect) {
+    view?: ReturnType<typeof nativePage> | PolicyEffect, run?: ReturnType<typeof discoveryRun>) {
     const page = typeof view === "object" ? view : undefined;
     const effect = typeof view === "string" ? view : undefined;
-    const directoryPage = await directory(caller, token, only, after, effect);
+    const directoryPage = await directory(caller, token, only, after, effect, run);
     const anchor = page?.anchor;
     const apps = anchor ? directoryPage.apps.filter(a => a.id >= anchor) : directoryPage.apps;
     let next = directoryPage.next;
-    const end = Date.now() + t.list;
-    const deadline = AbortSignal.timeout(t.list);
+    const totals = run ?? discoveryRun(t.list);
+    const { end, deadline, counts } = totals;
     const tools: IndexedTool[] = [];
     const unavailable: string[] = [];
     let remaining = DISCOVERY_BUDGET;
-    const counts: ListingCounts = { hits: 0, joined: 0, loads: 0, busy: 0 };
-    let started = 0;
-    let visited = 0;
+    totals.windows++;
+    totals.apps += apps.length;
     // Admit complete apps in catalog order, independent of network order.
     // Never retain an unbounded array of already evicted app listings.
     waves: for (let start = 0; start < apps.length;) {
@@ -767,7 +791,7 @@ export function createGateway(deps: GatewayDeps) {
         unavailable.push(...apps.slice(start).map((a) => a.name));
         break;
       }
-      started++;
+      totals.waves++;
       const width = page?.width(apps, start, FANOUT) ?? FANOUT;
       const batch = apps.slice(start, start + width);
       const waves = 1 + Math.ceil((apps.length - start - batch.length) / FANOUT);
@@ -798,7 +822,7 @@ export function createGateway(deps: GatewayDeps) {
           continue;
         }
         remaining -= cost;
-        visited += row.length;
+        totals.tools += row.length;
         if (page) {
           const index = start + i;
           if (page.add(app, row, apps[index - 1]?.id ?? after, index + 1 < apps.length)) break waves;
@@ -817,13 +841,14 @@ export function createGateway(deps: GatewayDeps) {
       start += batch.length;
     }
     const cursor = page?.next(next);
+    totals.unavailable += unavailable.length;
     setSpanAttributes({
-      "admetos.catalog.apps": apps.length, "admetos.catalog.tools": visited,
-      "admetos.catalog.unavailable": unavailable.length, "admetos.catalog.more": !!next || !!cursor,
+      "admetos.catalog.apps": totals.apps, "admetos.catalog.tools": totals.tools,
+      "admetos.catalog.unavailable": totals.unavailable, "admetos.catalog.more": !!next || !!cursor,
       "admetos.catalog.hits": counts.hits, "admetos.catalog.joined": counts.joined,
       "admetos.catalog.loads": counts.loads, "admetos.catalog.busy": counts.busy,
       "admetos.catalog.bytes": counts.received ?? 0, "admetos.catalog.pressure": counts.pressure ?? 0,
-      "admetos.catalog.waves": started,
+      "admetos.catalog.waves": totals.waves, "admetos.catalog.windows": totals.windows,
     });
     return { tools, unavailable, next, cursor };
   }
@@ -1999,7 +2024,14 @@ export function createGateway(deps: GatewayDeps) {
 
   const openUrl = (urn: string) => `${issuer}/l/${urn}`;
 
-  async function search(caller: Caller, token: string, args: Record<string, unknown>, leaders: boolean): Promise<ToolResult> {
+  function searchHit(t: IndexedTool, details: boolean) {
+    return {
+      ...summary(t), ...aliasFor(t.app.id, t.tool.name),
+      ...(details ? searchDetails(t, !!deps.enterprise) : {}),
+    };
+  }
+
+  async function search(caller: Caller, token: string, args: Record<string, unknown>, leaders: boolean, id: unknown): Promise<CoreResult> {
     const query = args.query ?? "";
     if (typeof query !== "string" || query.length > 500 || new Set(words(query)).size > 32) return fail("Use a query of at most 500 characters and 32 distinct words.");
     if (args.app !== undefined && typeof args.app !== "string") return fail("Use an app id from admetos_search.");
@@ -2012,10 +2044,20 @@ export function createGateway(deps: GatewayDeps) {
     const effect = PolicyEffect.optional().safeParse(args.effect);
     if (!effect.success) return fail("Choose read, write, destructive or external.");
     if (app !== undefined && !Slug.safeParse(app).success) return fail("Use an app id from admetos_search.");
+    const width = args.rankWindows;
+    if (width !== undefined) {
+      if (typeof width !== "number" || !Number.isInteger(width) || width < 1 || width > MCP_SEARCH_RANK_WINDOWS ||
+          args.app !== undefined || leaders || !words(query).length) {
+        return fail("Use rankWindows from 1 to 3 with a meaningful query, without an app or window metadata.");
+      }
+      if (args.limit !== undefined && args.limit !== limit) return fail("Use a whole result limit from 1 to 25.");
+    }
     const browse = !query.trim() && !app && !effect.data;
     // A cursor carries a position, never a result set or authorization.
     // Reject a different query or a missing anchor. New permissions win.
-    const identity = () => tokenDigest(canonicalJson([caller.org.id, query, app ?? null, effect.data ?? null]));
+    const identity = () => tokenDigest(canonicalJson(width === undefined
+      ? [caller.org.id, query, app ?? null, effect.data ?? null]
+      : ["ranked/v1", caller.org.id, query, effect.data ?? null, limit, details]));
     const bad = () => fail("The search cursor is invalid or no longer visible. Search again without a cursor.");
     const cursor = async (start?: string, anchor?: Anchor) => btoa(JSON.stringify([
       await identity(), start ?? null, anchor?.name ?? null, anchor?.score ?? null,
@@ -2032,12 +2074,45 @@ export function createGateway(deps: GatewayDeps) {
           start = tuple[1];
         }
         if (tuple[2] !== null) {
-          if (browse || typeof tuple[2] !== "string" || !Number.isFinite(tuple[3])) return bad();
+          if (width !== undefined || browse || typeof tuple[2] !== "string" || !Number.isFinite(tuple[3])) return bad();
           after = { name: tuple[2], score: tuple[3] };
         } else if (!start || tuple[3] !== null) return bad();
       } catch {
         return bad();
       }
+    }
+    if (width !== undefined) {
+      const run = discoveryRun(t.list);
+      const unavailable: string[] = [];
+      let hits: Hit[] = [];
+      let matches = 0;
+      let next = start;
+      // Each extra directory read has the same rate cost as a separate
+      // search. Discard earlier results if Accounts or admission refuses.
+      do {
+        if (run.windows) {
+          if (run.deadline.aborted || Date.now() >= run.end) break;
+          const refused = await withDeadline(limited(caller, "call", id), run.deadline);
+          if (refused) return refused;
+          if (run.deadline.aborted || Date.now() >= run.end) break;
+        }
+        const window = await federated(caller, token, undefined, next, effect.data, run);
+        const page = searchPage(window.tools, query, limit);
+        hits = mergeMcpLeaders(hits, page.hits, limit);
+        matches += page.matches;
+        unavailable.push(...window.unavailable);
+        next = window.next;
+      } while (next && run.windows < width);
+      const complete = !start && !next && !unavailable.length;
+      setSpanAttributes({ "admetos.search.matches": matches, "admetos.search.returned": hits.length });
+      return ok({
+        tools: hits.map(({ tool, score }) => ({ ...searchHit(tool, details), score })),
+        matches, ranking: "across_windows",
+        coverage: { windows: run.windows, fromStart: !start, more: !!next, complete },
+        ...(next ? { nextCursor: await cursor(next) } : {}),
+        ...(unavailable.length ? { unavailable } : {}),
+        ...(!complete ? { hint: "Best matches in the visited apps only. Follow nextCursor with the same filters and limit, even after zero matches. Merge by descending score, earlier pages first on ties. Unavailable apps are missing." } : {}),
+      });
     }
     if (browse) {
       if (details) return fail("Choose a query, app or effect to include tool schemas.");
@@ -2057,10 +2132,7 @@ export function createGateway(deps: GatewayDeps) {
     const nextWindow = next && (firstSlice || !page.more) ? await cursor(next) : undefined;
     const nextCursor = last && page.more ? await cursor(start, { name: last.tool.name, score: last.score }) : nextWindow;
     const result = ok({
-      tools: page.hits.map(({ tool: t }) => ({
-        ...summary(t), ...aliasFor(t.app.id, t.tool.name),
-        ...(details ? searchDetails(t, !!deps.enterprise) : {}),
-      })),
+      tools: page.hits.map(({ tool }) => searchHit(tool, details)),
       matches: page.matches,
       ...(nextCursor ? { nextCursor } : {}),
       ...(next || start ? { ranking: "per_window", hint: "Matches and ranking cover this group of apps. Follow nextCursor even if this page has no hits." } : {}),
@@ -2150,7 +2222,7 @@ export function createGateway(deps: GatewayDeps) {
     return meta[ACCEPT_CREDENTIAL_META] === true || (!deps.enterprise && meta[ACCEPT_CREDENTIAL_META] === undefined);
   }
 
-  async function call(caller: Caller, token: string, args: Record<string, unknown>, meta: Record<string, unknown>, intent: "read" | "any"): Promise<ToolResult> {
+  async function call(caller: Caller, token: string, args: Record<string, unknown>, meta: Record<string, unknown>, intent: "read" | "any", id: unknown): Promise<CoreResult> {
     const name = typeof args.name === "string" ? args.name : "";
     if (name.length > 192 || (args.arguments !== undefined && !record(args.arguments))) return fail("Supply a tool name and an arguments object.");
     const inner = record(args.arguments) ? args.arguments : {};
@@ -2160,7 +2232,7 @@ export function createGateway(deps: GatewayDeps) {
       return fail("Supply one product read without operation keys, mandates or other core tools.");
     }
     if (name === "admetos_call") return fail("admetos_call cannot call itself.");
-    if (CORE_NAMES.has(name)) return core(caller, token, name, inner, meta);
+    if (CORE_NAMES.has(name)) return core(caller, token, name, inner, meta, id);
     // Accept the portable explicit arguments and native MCP metadata.
     // Reject conflicting copies. Unrelated client metadata stops here.
     const forwarded: Record<string, unknown> = {};
@@ -2319,7 +2391,7 @@ export function createGateway(deps: GatewayDeps) {
     return withLabel(result as unknown as Record<string, unknown>, label) as unknown as ToolResult;
   }
 
-  function core(caller: Caller, token: string, name: string, args: Record<string, unknown>, meta: Record<string, unknown> = {}): Promise<ToolResult> {
+  function core(caller: Caller, token: string, name: string, args: Record<string, unknown>, meta: Record<string, unknown>, id: unknown): Promise<CoreResult> {
     // In particular, a misspelled control field can never become an
     // implicit instruction to dispatch. Keep the schema and allowlist paired.
     if (deps.enterprise && Object.keys(args).some(key => !CORE_INPUT_KEYS.get(name)?.has(key))) {
@@ -2327,13 +2399,13 @@ export function createGateway(deps: GatewayDeps) {
     }
     switch (name) {
       case "admetos_search":
-        return search(caller, token, args, meta[MCP_SEARCH_WINDOWS_META] === 1);
+        return search(caller, token, args, meta[MCP_SEARCH_WINDOWS_META] === 1, id);
       case "admetos_describe":
         return describe(caller, token, args);
       case "admetos_read":
-        return call(caller, token, args, meta, "read");
+        return call(caller, token, args, meta, "read", id);
       case "admetos_call":
-        return call(caller, token, args, meta, "any");
+        return call(caller, token, args, meta, "any", id);
       case "admetos_object":
         return graphRead(caller, name, object(caller, token, args));
       case "admetos_brief":
@@ -2402,7 +2474,8 @@ export function createGateway(deps: GatewayDeps) {
         if (CORE_NAMES.has(name)) {
           if (params.arguments !== undefined && !record(params.arguments)) return reply({ error: { code: -32602, message: "Expected object arguments" } });
           const args = record(params.arguments) ? params.arguments : {};
-          return reply({ result: await core(caller, token, name, args, record(params._meta) ? params._meta : {}) });
+          const result = await core(caller, token, name, args, record(params._meta) ? params._meta : {}, id);
+          return result instanceof Response ? result : reply({ result });
         }
         return reply(await callTool(caller, token, params));
       }
@@ -2615,6 +2688,8 @@ function labelIn(data: unknown): unknown {
   return meta && typeof meta === "object" && !Array.isArray(meta) ? (meta as Record<string, unknown>)[UNTRUSTED_OUTPUT_META] : undefined;
 }
 type ToolResult = { content: { type: "text"; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean; _meta?: Record<string, unknown> };
+/** Only gateway admission may return an HTTP refusal instead of a tool result. */
+type CoreResult = ToolResult | Response;
 
 /** The second path segment of the address that lists every federated tool. */
 export const ALL_SEGMENT = "all";
@@ -2629,14 +2704,15 @@ export const CORE_TOOLS = [
     name: "admetos_search",
     title: "Find a tool",
     description:
-      "Search the tools of every product installed in this workspace by what you want to do, for example \"create a task\", \"find a contact by email\" or \"send a message\". Returns the best matches with their arguments (? marks optional). Pass app to look inside one product; with no filters, lists installed products. Ranking is per group of apps. Continue with nextCursor even on an empty page. Missing products may be unavailable or outside your permissions.",
+      "Find tools by intent, e.g. \"create a task\" or \"find a contact by email\". Returns matches with arguments (? marks optional). Use app for one product or no filters to list products. Ranking is per group of apps by default. Use rankWindows for the best hits across groups. Follow nextCursor even on empty pages. Missing products may be unavailable or outside your permissions.",
     inputSchema: {
       type: "object",
       properties: {
         query: { type: "string", maxLength: 500, description: "What you want to do, in up to 32 distinct words." },
         app: { type: "string", description: "Only this product's tools, by id (the part of a tool name before the first _)." },
         effect: { type: "string", enum: [...PolicyEffect.options], description: "Filter by installed effect. Undeclared tools count as destructive." },
-        cursor: { type: "string", maxLength: 512, description: "Continue from nextCursor with the same query, app and effect." },
+        cursor: { type: "string", maxLength: 512, description: "Continue from nextCursor using the same search options." },
+        rankWindows: { type: "integer", minimum: 1, maximum: MCP_SEARCH_RANK_WINDOWS, description: "With a query and no app, return only the top hits across up to this many groups. Costs one search per group. Check coverage.complete before claiming full coverage." },
         limit: { type: "integer", minimum: 1, maximum: 25, description: "Most results to return. Default 8, or 3 with includeSchemas." },
         includeSchemas: { type: "boolean", description: "For a query, app or effect, include argument schemas and access details for up to 3 hits. Use admetos_describe for larger schemas." },
       },
