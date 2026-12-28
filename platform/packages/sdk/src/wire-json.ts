@@ -1,4 +1,6 @@
-import { AdmetosError } from "./http.js";
+import { AdmetosError } from "./http-core.js";
+
+const invalidUnicode = /[\uD800-\uDFFF]/u;
 
 /** Bound recursive validators and reject values whose JSON representation changes their meaning. */
 function inspectJson(parsed: unknown, outgoing: boolean): number {
@@ -6,6 +8,7 @@ function inspectJson(parsed: unknown, outgoing: boolean): number {
   function check(v: unknown, depth: number): void {
     const code = outgoing ? "invalid_argument" : "invalid_response";
     if (++nodes > 100_000 || depth > 48) throw new AdmetosError(code);
+    if (typeof v === "string" && invalidUnicode.test(v)) throw new AdmetosError(code);
     if (v === null || typeof v === "string" || typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v))) return;
     if (typeof v !== "object") throw new AdmetosError(code);
     if (outgoing) {
@@ -20,7 +23,10 @@ function inspectJson(parsed: unknown, outgoing: boolean): number {
       }
     }
     const values = Object.values(v);
-    if (!Array.isArray(v)) members += values.length;
+    if (!Array.isArray(v)) {
+      if (Object.keys(v).some(k => invalidUnicode.test(k))) throw new AdmetosError(code);
+      members += values.length;
+    }
     for (const child of values) check(child, depth + 1);
   }
   check(parsed, 0);

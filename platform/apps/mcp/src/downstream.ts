@@ -7,7 +7,7 @@
  */
 
 import { knownSecrets, scrubText } from "@admetos/contracts";
-import { AdmetosError, PRIVATE_FETCH, readUtf8 } from "@admetos/sdk/http";
+import { AdmetosError, PRIVATE_FETCH, assertResponse, parseWireJson, readUtf8 } from "@admetos/sdk/http";
 
 export const DOWNSTREAM_PROTOCOL_VERSION = "2025-06-18";
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
@@ -73,6 +73,11 @@ export async function openSession(doFetch: (url: string, init: RequestInit) => P
     }
     if (!res.ok) void res.body?.cancel().catch(() => {});
     if (res.status >= 300 && res.status < 400) throw new DownstreamError(`redirected (${res.status}); not followed`);
+    try {
+      assertResponse(res, url, deadline);
+    } catch {
+      throw new DownstreamError(deadline.aborted ? "timed out" : "unexpected endpoint response", true);
+    }
     return res;
   }
 
@@ -117,19 +122,27 @@ async function readReply(res: Response, msgId: number, signal: AbortSignal): Pro
     throw new DownstreamError(signal.aborted ? "timed out" : "unreadable response");
   }
   const type = res.headers.get("content-type") ?? "";
-  const messages = type.includes("text/event-stream") ? sseMessages(text) : [parse(text)];
-  const reply = messages.find((m) => m !== null && typeof m === "object" && (m as { id?: unknown }).id === msgId) as { result?: unknown; error?: unknown } | undefined;
-  if (!reply) throw new DownstreamError("no response to the request");
-  if (reply.error !== undefined) {
-    const e = (reply.error ?? {}) as { code?: unknown; message?: unknown; data?: unknown };
-    return { error: { code: typeof e.code === "number" ? e.code : -32603, message: typeof e.message === "string" ? e.message : "error", data: e.data } };
+  const messages = type.split(";", 1)[0]!.trim().toLowerCase() === "text/event-stream" ? sseMessages(text) : [parse(text)];
+  const matching = messages.filter(m => m !== null && typeof m === "object" && (m as { id?: unknown }).id === msgId);
+  if (matching.length !== 1) throw new DownstreamError("expected one response to the request");
+  const reply = matching[0] as Record<string, unknown>;
+  if ("method" in reply || (reply.jsonrpc !== undefined && reply.jsonrpc !== "2.0") || ("error" in reply) === ("result" in reply)) {
+    throw new DownstreamError("invalid response");
   }
+  if ("error" in reply) {
+    const e = reply.error as { code?: unknown; message?: unknown; data?: unknown } | null;
+    if (!e || typeof e.code !== "number" || !Number.isSafeInteger(e.code) || typeof e.message !== "string") {
+      throw new DownstreamError("invalid error response");
+    }
+    return { error: { code: e.code, message: e.message, data: e.data } };
+  }
+  if (!reply.result || typeof reply.result !== "object" || Array.isArray(reply.result)) throw new DownstreamError("invalid result");
   return { result: reply.result };
 }
 
 function parse(text: string): unknown {
   try {
-    return JSON.parse(text);
+    return parseWireJson(text);
   } catch {
     throw new DownstreamError("not JSON");
   }
@@ -138,18 +151,21 @@ function parse(text: string): unknown {
 /** The JSON messages of an SSE body: each event's `data:` lines joined. */
 export function sseMessages(text: string): unknown[] {
   const out: unknown[] = [];
-  for (const block of text.split(/\r?\n\r?\n/)) {
-    const data = block
-      .split(/\r?\n/)
+  const blocks = text.split(/\r?\n\r?\n/, 4097);
+  if (blocks.length > 4096) throw new DownstreamError("too many events");
+  let linesLeft = 16_384;
+  for (const block of blocks) {
+    const lines = block.split(/\r?\n/, linesLeft + 1);
+    linesLeft -= lines.length;
+    if (linesLeft < 0) throw new DownstreamError("too many event lines");
+    const data = lines
       .filter((l) => l.startsWith("data:"))
       .map((l) => l.slice(5).replace(/^ /, ""))
       .join("\n");
-    if (!data) continue;
-    try {
-      out.push(JSON.parse(data));
-    } catch {
-      // A keep-alive or a non-JSON event: not a message.
-    }
+    if (!data.trim() || data.trim() === "[DONE]") continue;
+    // Keep-alive comments have no data. A malformed data event can hide
+    // another reply to this id, even when a valid reply follows it.
+    out.push(parse(data));
   }
   return out;
 }

@@ -104,3 +104,29 @@ describe("Graph and application response budgets", () => {
     expect(sent).toBe(false);
   });
 });
+
+describe("Unambiguous product replies", () => {
+  it("keeps uncertainty after one dispatch on malformed responses, conflicting frames and event overflows", async () => {
+    const valid = '{"jsonrpc":"2.0","id":2,"result":{"content":[]}}';
+    const duplicate = valid.replace('"result":', '"result":{},"result":');
+    for (const body of [
+      duplicate, valid.replace("2.0", "1.0"), valid.replace('"id":', '"method":"unused","id":'),
+      valid.replace('"id":', '"error":{"code":1,"message":"no"},"id":'),
+      '{"id":2,"error":{"message":"no"}}', '{"id":2,"result":[]}', '{"id":2,"result":null}',
+      "data: " + valid + "\n\ndata: " + valid, "data: " + duplicate + "\n\ndata: " + valid,
+      ":ping\n\n".repeat(4096) + "data: " + valid, ":ping\n".repeat(16384) + "data: " + valid,
+    ]) {
+      let calls = 0;
+      const client = await session(() => {
+        calls++;
+        return new Response(body, { headers: { "content-type": body.startsWith("{") ? "application/json" : "text/event-stream" } });
+      });
+      await expect(client.request("tools/call", {})).rejects.toMatchObject({ maybeDelivered: true });
+      expect(calls).toBe(1);
+    }
+    const client = await session(() => new Response(":ping\r\n\r\ndata: " + valid + "\n\ndata: [DONE]", {
+      headers: { "content-type": "Text/Event-Stream; charset=UTF-8" },
+    }));
+    expect(await client.request("tools/call", {})).toEqual({ content: [] });
+  });
+});
