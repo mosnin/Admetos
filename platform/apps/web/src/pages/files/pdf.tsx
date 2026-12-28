@@ -7,6 +7,7 @@ import { useFileReview } from "../../lib/file-review";
 import { RegionAction, RegionOverlay } from "./review";
 import { SymbolIcon } from "./symbol";
 import { Zoom } from "./zoom";
+import { readFields } from "./pdf-fields";
 import { usePosition } from "./position";
 import "./pdf.css";
 
@@ -241,7 +242,17 @@ function FindPages({ doc, go, query, edit }: { doc: Doc; go: (n: number) => void
 
 /** PDF.js runs locally with no forms, embedded JS or navigation actions.
  * Only a document's own internal destinations become navigation controls. */
-export default function Pdf({ bytes, item, slides = false }: { bytes: ArrayBuffer; item?: DriveItem; slides?: boolean }) {
+export default function Pdf({
+  bytes,
+  item,
+  slides = false,
+  fill,
+}: {
+  bytes: ArrayBuffer;
+  item?: DriveItem;
+  slides?: boolean;
+  fill?: () => void;
+}) {
   const root = useRef<HTMLDivElement>(null);
   const [fit, measure] = useState(0);
   const [present, show] = useState(false);
@@ -249,6 +260,8 @@ export default function Pdf({ bytes, item, slides = false }: { bytes: ArrayBuffe
     canvas = useRef<HTMLCanvasElement>(null),
     layer = useRef<HTMLDivElement>(null),
     paper = useRef<HTMLDivElement>(null);
+  const [form, fields] = useState(false);
+  const protectedDoc = useRef(false);
   const [doc, setDoc] = useState<Doc>(),
     [page, setPage] = useState(1),
     [mode, panel] = useState<Mode>();
@@ -303,6 +316,7 @@ export default function Pdf({ bytes, item, slides = false }: { bytes: ArrayBuffe
       useSystemFonts: true,
     });
     task.onPassword = (unlock: (value: string) => void, reason: number) => {
+      protectedDoc.current = true;
       if (alive) lock({ unlock, again: reason === 2 });
     };
     task.promise.then(
@@ -310,6 +324,13 @@ export default function Pdf({ bytes, item, slides = false }: { bytes: ArrayBuffe
         if (alive) {
           lock(undefined);
           setDoc(pdf);
+          if (fill && !protectedDoc.current)
+            void readFields(pdf).then(
+              (found) => {
+                if (alive) fields(found.length > 0);
+              },
+              () => undefined,
+            );
         }
       },
       () => {
@@ -555,6 +576,11 @@ export default function Pdf({ bytes, item, slides = false }: { bytes: ArrayBuffe
           <Button size="sm" onClick={() => showText(!plain)}>
             {plain ? "Page" : "Text"}
           </Button>
+          {form && fill && (
+            <Button size="sm" variant="primary" onClick={fill}>
+              Fill form
+            </Button>
+          )}
           {!plain && <Zoom value={zoom} onChange={setZoom} />}
           {!plain && (
             <Button size="sm" variant="ghost" onClick={fullscreen}>

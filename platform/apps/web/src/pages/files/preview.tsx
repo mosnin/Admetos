@@ -203,6 +203,7 @@ interface Props {
   item: DriveItem;
   folderToken?: string;
   personal?: boolean;
+  onFill?: () => void;
   refresh?: () => void;
   onEdit?: (draft: Draft) => void;
   onExtract?: (file: File) => void;
@@ -211,7 +212,7 @@ interface Props {
 
 /** Only buffer bounded documents. Images, audio and video stream directly.
  * The outer viewer keys this component by version, cancelling stale reads. */
-function PreviewBody({ item, onEdit, onExtract, destination, folderToken, refresh, personal = false }: Props) {
+function PreviewBody({ item, onEdit, onFill, onExtract, destination, folderToken, refresh, personal = false }: Props) {
   const client = useClient();
   const { reader } = format(item);
   const ext = extension(item.name);
@@ -298,7 +299,7 @@ function PreviewBody({ item, onEdit, onExtract, destination, folderToken, refres
         </Button>
       </div>
     );
-  if (opened.kind === "pdf") return <Pdf bytes={opened.bytes} item={personal ? item : undefined} />;
+  if (opened.kind === "pdf") return <Pdf bytes={opened.bytes} fill={ext === "pdf" ? onFill : undefined} item={personal ? item : undefined} />;
   if (opened.kind === "office") return <DocumentView doc={opened.doc} name={item.name} onEdit={onEdit} />;
   if (opened.kind === "zip") return <ArchiveView archive={opened.archive} save={onExtract} name={item.name} destination={destination} />;
   const editable = onEdit && !(opened.kind === "table" && (opened.table.truncated || opened.table.malformed));

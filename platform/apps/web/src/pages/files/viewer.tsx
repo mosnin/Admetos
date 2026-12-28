@@ -9,7 +9,7 @@ import { appName, stamp } from "../../lib/format";
 import { type UploadTarget, uploadFile } from "../../lib/upload";
 import { Author, failed, fileSubject, History, Shares } from "./actions";
 import type { Draft } from "./draft";
-import { displayBytes, fileLink, format } from "./formats";
+import { displayBytes, extension, fileLink, format } from "./formats";
 import type { ArchiveDestination } from "./unpack";
 import { Preview } from "./preview";
 import { AskForAccess, GuestNotes } from "./inbox";
@@ -36,6 +36,7 @@ interface Props {
   onStep: (item: DriveItem) => void;
   onShare: (item: DriveItem) => void;
   onEdit: (draft: Draft) => void;
+  onStructured: (item: DriveItem) => void;
   onChange: () => void;
 }
 
@@ -69,6 +70,7 @@ export function Viewer(props: Props) {
   const [details, setDetails] = useState(props.details);
   const [pending, setPending] = useState(false);
   const [version, setVersion] = useState<string | undefined>(props.initialVersion);
+  useEffect(() => setVersion(props.initialVersion), [props.initialVersion]);
   const missing = version && resource.data && !resource.data.versions.some((v) => v.id === version);
   const historical = resource.data?.versions.find((v) => v.id === version && !v.current);
   const index = gallery.findIndex((item) => item.id === id);
@@ -119,6 +121,22 @@ export function Viewer(props: Props) {
                     Choose file
                   </Button>
                 )}
+                {!resource.data.external &&
+                  !historical &&
+                  !pending &&
+                  !resource.data.item.readOnly &&
+                  resource.data.item.app === "drive" &&
+                  !!resource.data.item.versionId &&
+                  (resource.data.item.sizeBytes ?? 0) <= 24 * 1024 * 1024 &&
+                  /^(xlsx|docx|pptx)$/.test(extension(resource.data.item.name)) && (
+                    <Button size="sm" onClick={() => props.onStructured(resource.data!.item)}>
+                      {extension(resource.data.item.name) === "xlsx"
+                        ? "Edit cells"
+                        : extension(resource.data.item.name) === "pptx"
+                          ? "Edit slide text"
+                          : "Edit document text"}
+                    </Button>
+                  )}
                 {!resource.data.external && !historical && <OpenWith id={id} />}
                 {viewer && !resource.data.external && (
                   <a
@@ -205,6 +223,7 @@ function Versions({
   personal,
   onChange,
   onEdit,
+  onStructured,
   busy,
   setBusy,
   version,
@@ -316,6 +335,9 @@ function Versions({
               item={item}
               personal={!file.external}
               refresh={onChange}
+              onFill={
+                !file.external && writable && current && item.versionId && !busy && item.app === "drive" ? () => onStructured(item) : undefined
+              }
               onEdit={writable && current && item.versionId && !busy ? onEdit : undefined}
               onExtract={busy ? undefined : setExtract}
               destination={busy ? undefined : destination}

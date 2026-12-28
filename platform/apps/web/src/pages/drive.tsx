@@ -46,6 +46,7 @@ export {
   withRecent,
 } from "./files/actions";
 
+const StructuredEditor=lazy(()=>import("./files/structured-editor"));
 const Editor = lazy(() => import("./files/editor").then((m) => ({ default: m.Editor })));
 const tabs = [
   ["home", "My files"],
@@ -257,6 +258,7 @@ function Files() {
   const [connected, manageApps] = useState(false);
   const [activity, setActivity] = useState(false);
   const [endLinks, setEndLinks] = useState(false);
+  const [structured,editStructured]=useState<DriveItem>();
   const [editor, setEditor] = useState<{ draft: Draft; target: { folder: string | null; space: DriveSpaceChoice } }>();
   const drafts=useDrafts(setEditor,tick);
   const panel = useRef<HTMLDivElement>(null);
@@ -464,9 +466,20 @@ function Files() {
             onClose={() => preview(undefined, false, true)}
             onChange={refresh}
             onShare={commands.setSharing}
+            onStructured={editStructured}
             onEdit={(draft) => setEditor({ draft, target: { folder: null, space: personal ? "workspace" : "private" } })}
           />
         )}
+        {structured&&<Suspense fallback={null}>
+          <StructuredEditor item={structured} personal={personal} review={review}
+           close={()=>editStructured(undefined)}
+           saved={item=>{
+             editStructured(undefined);
+             refresh();
+             if(item.id!==structured.id)setGallery([]);
+             preview(item,false,!!id);
+           }} />
+        </Suspense>}
         {editor && (
           <Suspense
             fallback={
