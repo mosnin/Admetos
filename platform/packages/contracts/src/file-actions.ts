@@ -1,4 +1,5 @@
 import {ArchiveActions,type ArchiveReplies} from "./files-archive.js";
+import {AdminActions,type AdminReplies} from "./files-admin.js";
 import {SourceActions,type SourceReplies} from "./files-sources.js";
 import {RecoveryActions,type RecoveryReplies} from "./files-recovery.js";
 import {ChangeActions,type ChangeReplies} from "./files-changes.js";
@@ -54,6 +55,7 @@ export interface ItemMetadata {
 }
 export const FilesCommand = z.discriminatedUnion("op", [
   ...ArchiveActions,
+  ...AdminActions,
   ...SourceActions,
   ...RecoveryActions,
   ...ChangeActions,
@@ -127,7 +129,7 @@ export interface FileCollision {
   matches: number;
 }
 export type HeldSubmission = { id: string; name: string; bytes: number; state: "blocked" | "waiting"; attempts: number; at: string };
-export interface FilesReplies extends SourceReplies, ArchiveReplies, RecoveryReplies, ChangeReplies, ApprovalReplies, InboxReplies, DraftReplies, ReaderReplies {
+export interface FilesReplies extends AdminReplies, SourceReplies, ArchiveReplies, RecoveryReplies, ChangeReplies, ApprovalReplies, InboxReplies, DraftReplies, ReaderReplies {
   agentAccess: { role:DriveRole|"none"; versionId:string; canShare:boolean; canPin:boolean; canCopy:boolean };
   profile: FilesProfile;
   dismiss: null;

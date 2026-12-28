@@ -16,6 +16,7 @@ import { useCommands, CommandDialogs } from "./files/commands";
 import type { Draft } from "./files/draft";
 import { Directory } from "./files/directory";
 import { ConnectedApps, useFilePicker } from "./files/picker";
+import {SecurityReview} from "./files/security";
 import { Inbox, SharingPolicy } from "./files/inbox";
 import { Navigation, NavigationToggle } from "./files/navigation";
 import { Organizer, useOrganization, OrganizationDialogs } from "./files/organization";
@@ -341,6 +342,7 @@ function Files() {
           { label: "Workspace labels", onSelect: () => org.show("manageLabels") },
         ]
       : []),
+    { label: "Access review", onSelect: () => org.show("accessReview") },
     { label: "Connected apps", onSelect: () => manageApps(true) },
     { label: "Storage", onSelect: () => go({ view: "storage" }) },
     { label: "Refresh files", onSelect: refresh },
@@ -446,6 +448,7 @@ function Files() {
           )}
         </div>
         {connected && <ConnectedApps close={() => manageApps(false)} />}
+        {org.panel==="accessReview"&&<SecurityReview close={()=>org.show(undefined)} changed={refresh}/>}
         {org.panel === "policy" && <SharingPolicy close={() => org.show(undefined)} />}
         <OrganizationDialogs current={at.collection} />
         <CommandDialogs commands={commands} />

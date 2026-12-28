@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import {Exposure,useExposures} from "./security";
 import {useOfflinePanel} from "./offline";
 import { useOrganizer, Place, forGroups } from "./organization";
 import { canUseFileKeys } from "./transfer-actions";
@@ -207,6 +208,7 @@ export function Browser(props: Props) {
   const org = useOrganizer();
   const offline=useOfflinePanel();
   const trash = view === "trash";
+  const exposures=useExposures(items,org.tick,trash || !!props.choose || !!props.chooseFolder);
   const locations = view !== "home" && view !== "apps";
   const removeRefs = async (items: DriveItem[]) => {
     if (!props.collection) return;
@@ -318,6 +320,7 @@ export function Browser(props: Props) {
     if(folder) list.push(action("Download as ZIP","download"));
     else list.push({label:"Download",href:client.driveContentUrl(d.id,{version:d.versionId,download:true})});
     if(!folder && !props.choose && offline && d.versionId && d.app==="drive" && !d.limited)list.push({label:offline.has(d.id)?"Manage offline copy":"Make available offline",onSelect:()=>offline.open(offline.has(d.id)?undefined:d)});
+    if (exposures[d.id]?.length && !d.readOnly) list.push(action("Manage external access","share"));
     if (!d.readOnly) list.push(action("Share", "share", { separator: true }));
     list.push(action("Copy link", "link"), action(d.starred ? "Remove from starred" : "Add to starred", d.starred ? "unstar" : "star"));
     list.push({ label: "Add to collection", onSelect: () => org.select({ action: "collect", items: [d] }) });
@@ -462,6 +465,7 @@ export function Browser(props: Props) {
             tabIndex={d.id === (shown.some((r) => r.id === focus) ? focus : shown[0]?.id) ? 0 : -1}
             title={d.name}
             aria-label={d.name}
+            aria-describedby={exposures[d.id]?"access-"+d.id:undefined}
             onClick={(e) => choose(e, d)}
             onKeyDown={(e) => {
               if (e.key === " " && !e.ctrlKey && !e.metaKey) {
@@ -500,6 +504,7 @@ export function Browser(props: Props) {
                 {d.readOnly ? " · View only" : ""}
               </small>
             </span>
+            <Exposure rows={exposures[d.id]} id={d.id}/>
             {offline?.has(d.id)&&<span className="files-saved-icon" title="Available offline in this tab"><SymbolIcon name="offline" size={15}/></span>}
             {d.readOnly && <span className="files-view-only">View only</span>}
           </button>

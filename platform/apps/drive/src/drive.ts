@@ -2429,7 +2429,7 @@ type ActivityRow = { id: string; at: number; action: string; actor_type: DriveAc
  * no target, the workspace's for an owner or admin, without another living member's private space (a private
  * record, or a deleted one the log says was private, stays its owner's) or an app's.
  */
-export async function listActivity(d: Drive, p: Principal, at: { target?: { kind: "file" | "folder"; id: string } | undefined; cursor?: string | undefined; limit?: number | undefined }): Promise<DriveActivityPage> {
+export async function listActivity(d: Drive, p: Principal, at: { filter?:import("@admetos/contracts").AuditFilter; target?: { kind: "file" | "folder"; id: string } | undefined; cursor?: string | undefined; limit?: number | undefined }): Promise<DriveActivityPage> {
   const limit = Math.min(Math.max(at.limit ?? DRIVE_ACTIVITY_PAGE, 1), DRIVE_ACTIVITY_PAGE);
   let after = "";
   const afterArgs: unknown[] = [];
@@ -2473,6 +2473,19 @@ export async function listActivity(d: Drive, p: Principal, at: { target?: { kind
           OR EXISTS (SELECT 1 FROM audit_log x WHERE x.org_id = ?1 AND x.target = a.target AND x.action IN ('file.deleted', 'folder.deleted')
             AND json_extract(x.detail, '$.space') IN ('workspace', 'team', 'private') AND NOT ${hidden("json_extract(x.detail, '$.space')", "json_extract(x.detail, '$.ref')")}))))`;
     args.push(p.userId);
+    // Admin filters only narrow the normal visibility predicate. Values are
+    // bound, including a literal action substring (no LIKE wildcards).
+    const filter = at.filter;
+    if (filter) {
+      const narrow = (sql:string,...values:unknown[])=>{where+=" AND "+sql;args.push(...values)};
+      if(filter.kind)narrow("a.actor_type=?",filter.kind);
+      if(filter.actor)narrow("a.actor_id=?",filter.actor);
+      if(filter.target)narrow("a.target=?",filter.target);
+      if(filter.action)narrow("instr(lower(a.action), lower(?))>0",filter.action);
+      if(filter.from)narrow("a.at>=?",Date.parse(filter.from));
+      if(filter.before)narrow("a.at<?",Date.parse(filter.before));
+      if(filter.product)narrow("((a.actor_type='app' AND a.actor_id=?) OR json_extract(a.detail,'$.app')=?)",filter.product,filter.product);
+    }
   }
   const bound = [...args, ...afterArgs, limit + 1];
   const rows = await runActivity(d, at.target === undefined, where, after, bound);
