@@ -7,6 +7,7 @@ import {
 import { issuerKeys } from "./jwks.js";
 import { createGatewayClient } from "./mcp-client.js";
 import { snapshotReadNames, snapshotReads } from "./mcp-reads.js";
+import { inspectReadList } from "./mcp-read-list.js";
 import { verifyWorkflow } from "./mcp-workflows.js";
 import { createGatewayProofs, generateGatewayProofKey } from "./mcp-proof.js";
 import { MAX_REQUEST_BYTES, parseJson, readJson, record, utf8Chunks } from "./mcp-wire.js";
@@ -411,6 +412,11 @@ function session(o: Settings, clientId: string, manager: ReturnType<typeof issue
     },
     async prepareReads(input: Input<"prepareReads">) {
       return api.prepareReads(await bind({ signal: input.signal, names: snapshotReadNames(input.names) }));
+    },
+    async prepareReadList(input: Input<"prepareReadList"> & { principal: "person" }) {
+      const { signal, principal, list } = input;
+      if (principal !== "person") throw new TypeError("Use a personal read list for OAuth");
+      return inspectReadList({ signal, principal, list }, async names => api.prepareReads(await bind({ signal, names })));
     },
     async checkWorkflow(input: Input<"checkWorkflow">) {
       const { signal } = input;

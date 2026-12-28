@@ -248,6 +248,7 @@ const areas = new Map([
   ["0154", "Read workflows"],
   ["0155", "Selected discovery"],
   ["0156", "Conditional reads"],
+  ["0157", "Read plans"],
 ]);
 options("area", areas);
 function decisions() {

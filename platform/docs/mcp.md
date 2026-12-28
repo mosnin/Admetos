@@ -183,6 +183,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D424–D433](adr/0154-mcp-workflows.md) | How can a host compare across apps with the fewest permissions? | [Workflows](specs/mcp-workflows.md) and [verification](testing/mcp-evidence.md#read-workflow-verification) |
 | [D434–D445](adr/0155-mcp-selected-discovery.md) | How little listing authority can each discovery request use? | [Private exchange](specs/mcp-gateway.md#limit-a-product-listing-to-selected-reads) and [measurements](testing/mcp-evidence.md#selected-discovery) |
 | [D446–D457](adr/0156-mcp-conditional-reads.md) | How can a host stop a read if its inspected contract changes? | [Version 2 checks](specs/mcp-gateway.md#condition-a-read-on-an-earlier-check), [SDK](../packages/sdk/README.md#condition-a-read-on-a-previous-check) and [evidence](testing/mcp-evidence.md#conditional-read-verification) |
+| [D458–D468](adr/0157-mcp-read-plans.md) | How can a host inspect a whole read list with the fewest requests and product listings? | [Read list checks](specs/mcp-permissions.md#check-a-read-list-after-setup), [SDK](../packages/sdk/README.md#inspect-a-complete-read-list) and [verification](testing/mcp-evidence.md#read-plan-verification) |
 
 ## Limits that affect a rollout
 

@@ -123,12 +123,20 @@ describe("a proof-bound Admetos OAuth client", () => {
     const again = await other.prepareReads({ signal: signal(), names: [name] });
     expect(again.complete).toBe(true);
     expect(again.reads).not.toEqual(prepared.reads);
+    const list = "admetos.read-list/v1 person\ndrive_list_files drive:read\n";
+    const planned = await other.prepareReadList({ signal: signal(), principal: "person", list });
+    expect(planned.complete).toBe(true);
+    expect(planned.prepared).toEqual([again]);
     const workflow = workflows.find(t => t.id === "file-discussion")!;
     const approved = { server: other.url, reviewId: workflow.reviewId };
     const report = await other.prepareWorkflow({ signal: signal(), approved, workflow });
     expect(report.state).toBe("blocked");
     expect(report.prepared).toBeUndefined();
     const requests = w.paths.length;
+    await expect(other.prepareReadList({ signal: signal(), principal: "person", list: list.replace("person", "agent") }))
+      .rejects.toThrow(TypeError);
+    await expect(other.prepareReadList({ signal: signal(), principal: "agent" as "person", list: list.replace("person", "agent") }))
+      .rejects.toThrow(TypeError);
     await expect(other.readPrepared({ signal: signal(), prepared, reads: [{ name: "drive_get_file" }] })).rejects.toThrow(TypeError);
     await expect(other.prepareWorkflow({ signal: signal(), approved, workflow: { ...workflow, title: "changed" } }))
       .rejects.toThrow(TypeError);

@@ -126,7 +126,7 @@ test("operator page embeds the real inventory and decisions with a locked-down c
   assert.deepEqual(paths, [...paths].sort(), "The embedded release must have a stable byte order");
   assert.equal(digest(await consoleHtml(config)), digest(html));
   assert.equal(new Set(data.tools.map(t => t.name)).size, data.tools.length);
-  assert.ok(data.tools.length >= 125 && data.decisions.length >= 457);
+  assert.ok(data.tools.length >= 125 && data.decisions.length >= 468);
   const choices = data.tools.filter(t => t.readList);
   assert.ok(choices.length && choices.every(t => t.effect === "read" && !t.extra.includes("credential")));
   assert.ok(choices.some(t => t.name === "drive_list_files"));
@@ -255,9 +255,18 @@ async function readList(page, view) {
   const [file] = await Promise.all([page.waitForEvent("download"), page.click("#read-save")]);
   assert.equal(file.suggestedFilename(), "admetos-reads-person.txt");
   assert.equal(await readFile(await file.path(), "utf8"), expected);
+  await page.click("#read-checks > summary");
+  assert.ok(await page.isHidden("#read-check-picker"));
+  assert.ok(await page.isHidden("#read-check-next"));
+  assert.deepEqual(JSON.parse(await page.inputValue("#read-check-args")), {
+    reads: ["collab_list_comments", "collab_list_threads", "collab_recent_notifications", "drive_list_files"],
+    includeReadGuards: true,
+  });
   for (const role of ["admin", "owner"]) {
     await page.selectOption("#read-person", role);
     assert.ok(await page.isHidden("#read-plan"));
+    assert.equal(await page.inputValue("#read-check-args"), "");
+    assert.ok(!(await page.locator("#read-checks").evaluate(el => el.open)));
     assert.ok((await apps()).includes("Billing"));
     await page.selectOption("#read-app", "Billing");
     await check("billing_org_budgets").check();
@@ -298,8 +307,30 @@ async function readList(page, view) {
   assert.equal(await page.textContent("#read-count"), "3 reads · 1 app");
   await page.click("#clear");
   assert.equal(await page.textContent("#read-count"), "3 reads · 1 app");
+  const drive = ["drive_get_bulk_plan", "drive_get_file", "drive_list_activity", "drive_list_files",
+    "drive_read_file", "drive_search_files"];
+  for (const name of drive) await check(name).check();
+  await page.click("#read-checks > summary");
+  assert.equal(await page.textContent("#read-check-summary"), "2 requests · 2 app listings with all reads available and an empty cache.");
+  assert.equal(await page.textContent("#read-check-apps"), "Collab");
+  assert.deepEqual(JSON.parse(await page.inputValue("#read-check-args")), {
+    reads: ["collab_list_comments", "collab_list_threads", "collab_recent_notifications"], includeReadGuards: true,
+  });
+  await page.click("#read-check-next");
+  assert.equal(await page.textContent("#read-check-apps"), "Drive");
+  assert.ok(await page.isDisabled("#read-check-next"));
+  await page.click("#read-check-select");
+  const copied = await page.locator("#read-check-args").evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd));
+  assert.deepEqual(JSON.parse(copied), { reads: drive, includeReadGuards: true });
+  assert.ok(await page.locator("#read-check-args").evaluate(el => el.scrollTop === 0 && el.scrollHeight <= el.clientHeight + 1));
+  await page.locator("#read-checks").evaluate(el => el.scrollIntoView({ block: "start" }));
+  await view("read-checks");
+  await page.selectOption("#read-check-group", "0");
+  assert.equal(await page.textContent("#read-check-apps"), "Collab");
+  assert.ok(await page.isEnabled("#read-check-next"));
   await page.click("#read-reset");
   assert.equal(await page.textContent("#read-count"), "0 reads · 0 apps");
+  assert.equal(await page.inputValue("#read-check-args"), "");
   await page.click("#read-builder > summary");
 }
 

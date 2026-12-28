@@ -1051,3 +1051,45 @@ The browser lane needs Chromium and Playwright as in the [test guide](mcp.md). T
 | Rendered deployment, Drive installed and then suspended | With either target, a fixed Billing read prepared through the replica worked through the primary. A wider key and a subsequent personal disable both prevented reuse. |
 
 `MCP_GUARDED_READ` encodes a dash before a policy query, zero after policy refusal and one for dispatch, indexed by the bit mask of the field order, least significant first. This finite decision table checks those ten predicates on one dynamic fixture. Different workspace contents, hidden provider state, cancellation and later state changes remain separate concerns. These local exercises cannot establish a data snapshot, production uptime or host certification.
+
+## Read plan verification
+
+Read the [proof and assumptions](../adr/0157-mcp-read-plans.md#objective-and-proof) before using the figures. A listing here means one app in one check request. For an empty cache, all names available and one signed response per app that is the actual listing count. Rejected or missing apps, overlapping requests, faults, caching and live changes alter physical work.
+
+```sh
+MCP_EVIDENCE=1 pnpm --filter @admetos/contracts exec vitest run test/mcp-read-plan.test.ts
+pnpm --filter @admetos/sdk exec vitest run test/mcp-read-list.test.ts
+pnpm --filter @admetos/e2e exec vitest run test/mcp-products.test.ts test/mcp-oauth-client.test.ts -t 'five-app list|prepared read through refresh'
+pnpm mcp:inventory:plans
+pnpm mcp:bench:plans
+pnpm mcp:verify:plans
+```
+
+### Correctness
+
+The [independent solver](../../packages/contracts/test/read-plan-oracle.ts) assigns individual reads to a request. It explores all first requests consistent with the minimum host count, modulo permutations of equal-size apps and the choice to start with a request containing the largest app. Both preserve feasibility and cost. It recurses on the remaining counts with memoization. It prunes a branch only when the current appearances plus the individual minimum future appearances cannot improve the best answer. It makes no connected-component or modular grouping assumption.
+
+The normal contract tests matched minimum costs for all 6,187 nonempty multisets of up to 12 sizes in 1 through 5, plus explicit full-width and 64-name cases. The opt-in `mcp:verify:plans` release check runs that solver on all permitted app-count distributions without reducing the sizes modulo six. Allow extra CPU time and memory. It checks the exact name multiset, group widths, conditional arguments, listing count and request count. Its digest uses UTF-8 decimal sizes in non-increasing order separated by commas, followed by `=`, the exact listing count and LF. The [test](../../packages/contracts/test/mcp-read-plan.exhaustive.test.ts) emits each prefix before its children and visits children in ascending order.
+
+The independent assignment run matched **4,636,058** capacity distributions, including 539,672 at 64 names. Its cost digest was `3c465b8aa4f445c5987f6675b14c7694e25f13f9caaa3e6bc3ed634153ea95ae`. Exactly 1,503 distributions required 20 app appearances. The [budget](../adr/0157-mcp-read-plans.md#a-tight-budget-from-the-two-counts) has an attaining example for each of the 702 valid pairs of selected name and product counts.
+
+The signed five-app fixture checked 15 names from Candor, Collab, Connections, Drive and Messaging. Alphabetical chunks of six and the planned grouping each made three directory requests. The planned grouping used five signed product listings and alphabetical chunks used seven. Every listing contained just the expected tools, with zero policy or business requests. Removing the Connections grant prevented a subsequent complete preparation. OAuth and client tests also cover the wrong principal, scope drift in both directions, guard reuse, interrupted checks, cancellation and missing schemas. On an incomplete list, all comparison values were withheld.
+
+### Catalog calculations
+
+For each caller and set, enumerate the possible selected counts per product, including zero. Ignore the all-zero vector. With `m` eligible names in an app and `n` selected, there are exactly `choose(m,n)` choices. Multiply those counts across products with integer arithmetic. Membership in an app is the only fact about an individual name that affects either count, since alphabetic sorting keeps each product contiguous. Sum the costs using the resulting multiplicities. The baseline sorts canonical names and fills each six-name request in order.
+
+| Caller | Set | Names | Count vectors | Lists saving a listing | Fewer listings in total | Most saved in a list |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Owner or admin, each | Accounts read list | 49 | 23,435 | 70.33% | 12.71% | 3 |
+| Member | Accounts read list | 47 | 7,811 | 64.88% | 12.43% | 3 |
+| Agent | Accounts read list | 48 | 15,623 | 67.06% | 11.90% | 3 |
+| Owner or admin, each | All declared reads | 54 | 281,231 | 76.60% | 12.04% | 4 |
+| Member | All declared reads | 51 | 62,495 | 71.49% | 11.69% | 3 |
+| Agent | All declared reads | 51 | 93,743 | 69.35% | 10.60% | 3 |
+
+These are exact finite counts reported as rounded percentages. For example, the owner read-list calculation covers `562,949,953,421,311` nonempty subsets. The first percentage uses the number of subsets as denominator. The second uses the sum of baseline listings over those subsets. Every subset counts equally. The all-reads set includes Cards and Research reads that require separate spending-scope review. A count never expands eligibility for a permission list. A real installation can be missing an app, a grant or even most provider registrations. None of these numbers forecasts workload frequencies or latency.
+
+### Timing method
+
+`mcp:bench:plans` runs the built contract offline. It includes validation, grouping, ordering and result allocation for already decoded names. The five cases rotate through the timing order, with 500 warmups and 5,000 timed calls each. Percentiles use the nearest rank. Retained bytes are the median of five heap differences after forced collection, each divided by 1,024 simultaneously held plans sharing the original input strings. The metric can move with GC and excludes the original input and temporary allocations. No network, token verification, product service, tool execution or user confirmation is timed.

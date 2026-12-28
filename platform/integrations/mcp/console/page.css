@@ -264,8 +264,10 @@ th:first-child,td:first-child {text-align:left; padding-left:0}
 #read-builder[open],#receipts[open] {padding-bottom:1.25rem}
 :is(#read-builder,#receipts) :is(p,dl) {margin:0 0 1rem}
 #read-builder .read-controls,#receipts .pair {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem}
-#comparison-plan {margin:1rem 0; border-block:1px solid var(--line); overflow-wrap:anywhere}
-#comparison-plan summary {padding:.875rem 0; font-size:.9375rem; font-weight:550}
+:is(#comparison-plan,#read-checks) {margin:1rem 0; border-block:1px solid var(--line); overflow-wrap:anywhere}
+:is(#comparison-plan,#read-checks) summary {padding:.875rem 0; font-size:.9375rem; font-weight:550}
+#read-check-summary {font-weight:550}
+#read-checks #read-check-apps {margin:.875rem 0; color:var(--second)}
 #comparison-plan h2 {font-size:1.125rem; line-height:1.35; margin:1.25rem 0 .5rem}
 #comparison-plan>details {border-top:1px solid var(--line)}
 #comparison-plan>details[open] {padding-bottom:1rem}
@@ -274,7 +276,8 @@ th:first-child,td:first-child {text-align:left; padding-left:0}
 #workflow-steps code {font-size:.9375rem}
 #workflow-steps span {display:block; margin-top:.25rem}
 #workflow-steps .small {color:var(--second)}
-#workflow-check {overflow-wrap:anywhere}
+#workflow-check,#read-check-args {overflow-wrap:anywhere}
+#read-check-args {field-sizing:content; min-height:6rem; max-height:18rem}
 #workflow-id {display:block; margin-top:.5rem}
 #workflow-status {flex:1 1 14rem}
 #read-builder .read-options {padding:0; margin-top:1.25rem; min-width:0}

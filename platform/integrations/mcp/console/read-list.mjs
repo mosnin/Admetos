@@ -1,5 +1,5 @@
 import {
-  formatMcpReadList, mcpReadGroups, MCP_MIXED_READ_SCOPES, MCP_READ_LIST_APPS, MCP_READ_LIST_LIMIT,
+  formatMcpReadList, mcpReadGroups, planMcpReadChecks, MCP_MIXED_READ_SCOPES, MCP_READ_LIST_APPS, MCP_READ_LIST_LIMIT,
 } from "../../../packages/contracts/src/index.ts";
 import { readCoverage } from "./coverage.mjs";
 import { download } from "./files.mjs";
@@ -101,6 +101,42 @@ export function startReadBuilder({ byId, element, fill, toolName, tools }) {
     }));
   }
 
+  const picker = byId("read-check-group");
+  const args = byId("read-check-args");
+  const next = byId("read-check-next");
+  const labels = new Map(tools.map(t => [t.name, t.app]));
+  let requests = [];
+  const count = (n, label) => n + " " + label + (n === 1 ? "" : "s");
+  function showGroup() {
+    const group = requests[picker.selectedIndex];
+    args.value = group ? JSON.stringify(group) : "";
+    fill("read-check-apps", group ? [...new Set(group.reads.map(name => labels.get(name)))].join(" · ") : "");
+    next.disabled = !group || picker.selectedIndex === requests.length - 1;
+  }
+  picker.addEventListener("change", showGroup);
+  next.addEventListener("click", () => {
+    if (next.disabled) return;
+    picker.selectedIndex++;
+    showGroup();
+    args.focus();
+  });
+  byId("read-check-select").addEventListener("click", () => {
+    args.focus();
+    args.select();
+    args.scrollTop = 0;
+  });
+  function renderChecks(rows) {
+    const plan = rows.length ? planMcpReadChecks(rows.map(row => row.name)) : undefined;
+    requests = plan?.groups ?? [];
+    byId("read-checks").open = false;
+    fill("read-check-summary", plan ? count(requests.length, "request") + " · " +
+      count(plan.productListings, "app listing") + " with all reads available and an empty cache." : "");
+    picker.replaceChildren(...requests.map((group, i) =>
+      new Option((i + 1) + " of " + requests.length + " · " + count(group.reads.length, "read"), String(i))));
+    byId("read-check-picker").hidden = next.hidden = requests.length < 2;
+    showGroup();
+  }
+
   function renderPlan() {
     const rows = [...selections.get(actor.value).values()].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
     const list = { principal: principal(), rows };
@@ -119,6 +155,7 @@ export function startReadBuilder({ byId, element, fill, toolName, tools }) {
     byId("read-mixed").hidden = !mixed.length;
     fill("read-mixed", mixed.length ? "These scopes also cover actions. Keep the exact tool selection for " + mixed.join(", ") + "." : "");
     renderCoverage(rows);
+    renderChecks(rows);
     output.value = text;
     updateDraft();
   }

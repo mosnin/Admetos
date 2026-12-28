@@ -137,6 +137,19 @@
             <button type="button" class="secondary rounded-control" id="read-save">Download text file</button>
           </div>
           <p>In Accounts, open MCP permissions, select the connection and choose <strong>Use a read list</strong>. Paste the text and preview the result. Saving replaces the whole selection and turns graph access off. A list grants no access by itself.</p>
+          <details id="read-checks">
+            <summary>Check this list after setup</summary>
+            <p id="read-check-summary"></p>
+            <p>Confirm the workspace and caller. In a client that supports conditional reads, use each group with <code>admetos_search</code> to inspect current access. This page stays offline.</p>
+            <label id="read-check-picker">Request group<select class="rounded-control" id="read-check-group"></select></label>
+            <p class="small" id="read-check-apps" role="status"></p>
+            <label>Arguments to copy<textarea id="read-check-args" class="rounded-control" rows="4" readonly spellcheck="false"></textarea></label>
+            <div class="actions">
+              <button type="button" class="secondary rounded-control" id="read-check-select">Select arguments</button>
+              <button type="button" class="secondary rounded-control" id="read-check-next">Next group</button>
+            </div>
+            <p>Require a complete version 2 check for every group. Compare the names, scopes and inputs. Stop at the first gap or change. Keep comparison values private. Review each actual read separately.</p>
+          </details>
         </div>
         <p class="meta">Each caller has a separate list in this tab. A person’s role only filters these choices. Accounts checks the actual role. Only declared reads without a spending scope, secret or credential are eligible. Treat the names as internal information.</p>
       </details>

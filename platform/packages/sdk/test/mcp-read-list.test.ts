@@ -1,0 +1,112 @@
+import { expect, it } from "vitest";
+import { ACCEPT_CREDENTIAL_META } from "@admetos/contracts";
+import { createGatewayClient, planMcpReadChecks, type GatewayReadList } from "../src/mcp-client.js";
+
+const names = Array.from({ length: 64 }, (_, i) => "product-" + i % 12 + "_report." + i);
+const list = ["admetos.read-list/v1 person", ...names.map(name => name + " drive:read context:read")].join("\r\n");
+const group = (i: number) => "sha256:" + i.toString(16).padStart(64, "0");
+const input = (): GatewayReadList => ({ token: "original", principal: "person", list, signal: AbortSignal.timeout(5000) });
+const row = (name: string) => ({
+  name, state: "listed", effect: "read", ifReadMatches: group(names.indexOf(name)),
+  details: { areas: [], output: "untrusted", inputSchema: { type: "object", additionalProperties: false },
+    requiredScopes: ["drive:read", "context:read"], principals: ["person"], returnsCredential: false },
+});
+
+function fixture(script?: (reads: ReturnType<typeof row>[], index: number) => unknown) {
+  const calls: string[][] = [];
+  let pending = false;
+  const api = createGatewayClient({
+    url: "https://mcp.example.org/team", client: { name: "reader", version: "1" },
+    acceptCredentials: true,
+    fetch: async (url, init) => {
+      expect(pending).toBe(false);
+      pending = true;
+      expect(url).toBe("https://mcp.example.org/team");
+      expect(new Headers(init?.headers).get("authorization")).toBe("Bearer original");
+      const { id, method, params } = JSON.parse(String(init?.body));
+      expect(method).toBe("tools/call");
+      expect(params.name).toBe("admetos_search");
+      expect(params._meta[ACCEPT_CREDENTIAL_META]).toBe(false);
+      const checked = params.arguments.reads as string[];
+      expect(params.arguments).toEqual({ reads: checked, includeReadGuards: true });
+      calls.push(checked);
+      const reads = checked.map(row);
+      const structuredContent = script?.(reads, calls.length - 1) ?? { readCheck: 2, complete: true, reads };
+      await Promise.resolve();
+      pending = false;
+      return Response.json({ jsonrpc: "2.0", id, result: { content: [], resultType: "complete", structuredContent } });
+    },
+  });
+  return { api, calls };
+}
+
+it("plans all 64 canonical names before sending only their individual check groups", async () => {
+  const { api, calls } = fixture();
+  const request = input();
+  const planned = planMcpReadChecks(names);
+  const reviewing = api.prepareReadList(request);
+  request.principal = "agent";
+  request.list = "";
+  request.token = "changed";
+  request.signal = AbortSignal.abort();
+  const result = await reviewing;
+  expect(result.complete).toBe(true);
+  expect(result.plan).toEqual(planned);
+  expect(result.checkedGroups).toBe(11);
+  expect(calls).toEqual(planned.groups.map(g => g.reads));
+  expect(result.reads).toEqual([...names].sort().map(name =>
+    ({ name, state: "matches", group: calls.findIndex(group => group.includes(name)) })));
+  expect(result.prepared?.map(r => r.reads)).toEqual(calls.map(group => group.map(row)));
+});
+
+it("withholds the entire plan's comparison values at the first changed or missing group", async () => {
+  for (const reason of ["scope", "extra", "principal", "unavailable", "schema_omitted"]) {
+    const { api, calls } = fixture((reads, index) => {
+      if (index !== 1) return;
+      const first = reads[0]!;
+      if (reason === "scope") first.details.requiredScopes.reverse().pop();
+      else if (reason === "extra") first.details.requiredScopes.push("messaging:read");
+      else if (reason === "principal") first.details.principals = ["agent"];
+      else return { readCheck: 2, complete: false, reads: [
+        { name: first.name, state: reason, ...(reason === "schema_omitted" ? { effect: "read" } : {}) }, ...reads.slice(1),
+      ] };
+    });
+    const result = await api.prepareReadList(input());
+    expect(result).toMatchObject({ complete: false, checkedGroups: 2 });
+    expect(calls).toHaveLength(2);
+    expect(result).not.toHaveProperty("prepared");
+    expect(JSON.stringify(result)).not.toContain("sha256:");
+    const changed = calls[1]![0];
+    for (const { name, group, state } of result.reads) {
+      const error = ["scope", "extra", "principal"].includes(reason) ? "changed" : reason;
+      expect(state).toBe(name === changed ? error : group > 1 ? "not_checked" : "matches");
+    }
+  }
+});
+
+it("does not attempt a prefix of an invalid, overbroad or wrong-caller list", async () => {
+  const { api, calls } = fixture();
+  for (const file of [
+    "", list.replace("person", "agent"), list.replace("drive:read", "cards:pay"),
+    list.replace(names[63]!, names[0]!), list.replace(names[63]!, "newapp_other"),
+    list.replace(names[63]!, "adm_value"), list.replace(names[63]!, "ok_adm_value"), list + "\nextra_read drive:read",
+    list + "\noption {\"name\":\"product-1\"}", list.slice(0, -3),
+  ]) await expect(api.prepareReadList({ ...input(), list: file })).rejects.toThrow(TypeError);
+  await expect(api.prepareReadList({ ...input(), signal: AbortSignal.abort() })).rejects.toThrow();
+  expect(calls).toHaveLength(0);
+});
+
+it("rejects a repeated guard across groups, an uncertain reply or cancellation without retry or fallback", async () => {
+  for (const reason of ["duplicate", "downgrade", "uncertain", "stop"]) {
+    const controller = new AbortController();
+    const { api, calls } = fixture((reads, index) => {
+      if (index !== 1) return;
+      if (reason === "duplicate") reads[0]!.ifReadMatches = row(calls[0]![0]!).ifReadMatches;
+      if (reason === "uncertain") throw new Error("Interrupted");
+      if (reason === "stop") controller.abort();
+      if (reason === "downgrade") return { readCheck: 1, complete: true, reads };
+    });
+    await expect(api.prepareReadList({ ...input(), signal: controller.signal })).rejects.toThrow();
+    expect(calls).toHaveLength(2);
+  }
+});

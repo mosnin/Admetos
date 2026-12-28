@@ -1,5 +1,6 @@
 import { checkFixtureListing } from "./mcp-fixture-listing.js";
 import workflows from "../../integrations/mcp/workflows.lock.json";
+import inventory from "../../integrations/mcp/inventory.json";
 import { mcpListCatalog } from "@admetos/contracts";
 import { verifyMcpCommandOrder, verifyMcpCommands } from "@admetos/conformance";
 import { productRoutes } from "@admetos/mcp/src/routes.js";
@@ -922,6 +923,52 @@ it("answers a three-tool schema search with one live directory read and no call 
 }, 30_000);
 const exactReads = ["cards_list_cards", "drive_list_files", "candor_evidence_list",
   "connections_linear_list_linear_issues", "messaging_peek", "collab_recent_notifications"];
+
+it("prepares a five-app list with minimum signed listing count and no policy or business calls", async () => {
+  const w = await world();
+  const selected = ([["candor", 4], ["collab", 3], ["connections", 1], ["drive", 6], ["messaging", 1]] as const)
+    .flatMap(([app, limit]) => inventory.tools.filter(t => t.id === app && t.readList && t.audiences.includes("agent") &&
+      (app !== "connections" || t.name === "connections_linear_list_linear_issues")).slice(0, limit));
+  const names = selected.map(t => t.name);
+  expect(names).toHaveLength(15);
+  const list = ["admetos.read-list/v1 agent", ...selected.map(t => [t.name, ...t.scopes].join(" "))].join("\n");
+  const client = () => {
+    const gateway = w.fresh(true, "off");
+    return createGatewayClient({ url: MCP_ORIGIN + "/acme", client: { name: "list", version: "1" },
+      fetch: async (input, init) => gateway.fetch(new Request(input, init)) });
+  };
+  const auth = () => ({ token: w.agent, signal: AbortSignal.timeout(15_000) });
+  const baseline = client();
+  const start = { ...w.counts };
+  for (let i = 0; i < names.length; i += 6) {
+    expect((await baseline.prepareReads({ ...auth(), names: names.slice(i, i + 6) })).complete).toBe(true);
+  }
+  expect(w.counts.directory - start.directory).toBe(3);
+  expect(w.listings).toHaveLength(7);
+  const mid = { ...w.counts };
+  const planned = await client().prepareReadList({ ...auth(), principal: "agent", list });
+  expect(planned.complete).toBe(true);
+  expect(planned.plan.productListings).toBe(5);
+  expect(planned.checkedGroups).toBe(3);
+  expect(planned.reads.every(r => r.state === "matches")).toBe(true);
+  expect(planned.reads.map(t => t.name)).toEqual(names);
+  expect(w.counts.directory - mid.directory).toBe(3);
+  const narrow = w.listings.slice(7);
+  expect(narrow).toHaveLength(5);
+  for (const t of narrow) {
+    const tools = selected.filter(s => s.id === t.app).map(s => s.name.slice(t.app.length + 1));
+    expect(t.selected).toEqual(tools);
+    expect([...t.names].sort()).toEqual(tools);
+  }
+  expect(w.seen.every(x => x.method === "tools/list" && x.permit.purpose === "list")).toBe(true);
+  expect(w.policy.requests).toHaveLength(0);
+  await w.grant("DELETE");
+  const loss = await client().prepareReadList({ ...auth(), principal: "agent", list });
+  expect(loss.complete).toBe(false);
+  expect(loss.prepared).toBeUndefined();
+  expect(loss.reads.find(t => t.name === "connections_linear_list_linear_issues")?.state).toBe("unavailable");
+  expect(w.policy.requests).toHaveLength(0);
+}, 40_000);
 
 it("transfers only selected read metadata and cannot reuse a partial list as a complete catalog", async () => {
   const w = await world();

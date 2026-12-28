@@ -11,6 +11,9 @@ import type { GatewayProofs } from "./mcp-proof.js";
 export { createGatewayProofs, generateGatewayProofKey, type GatewayProofs } from "./mcp-proof.js";
 import { verifyWorkflow, type GatewayWorkflow, type GatewayWorkflowCheck } from "./mcp-workflows.js";
 export type { GatewayWorkflow, GatewayWorkflowCheck } from "./mcp-workflows.js";
+import { inspectReadList, type GatewayReadList, type GatewayReadListReport } from "./mcp-read-list.js";
+export type { GatewayReadList, GatewayReadListReport } from "./mcp-read-list.js";
+export { mcpReadPlanBudget, planMcpReadChecks, type McpReadPlan } from "@admetos/contracts";
 import { runReads, snapshotReadNames, MCP_READ_REPLY_BYTES, type GatewayReadBatch, type GatewayPreparedBatch } from "./mcp-reads.js";
 export type { GatewayRead, GatewayReadBatch, GatewayPreparedBatch, GatewayReadOutcome, GatewayReadReport } from "./mcp-reads.js";
 export type { McpReadCheck, McpPreparedReads } from "@admetos/contracts";
@@ -192,6 +195,11 @@ export function createGatewayClient(options: GatewayClientOptions) {
     return result;
   }
 
+  async function prepareReadList(input: GatewayReadList): Promise<GatewayReadListReport> {
+    const { token, signal, principal, list } = input;
+    return inspectReadList({ signal, principal, list }, names => prepareReads({ token, signal, names }));
+  }
+
   async function checkWorkflow(input: GatewayWorkflow): Promise<GatewayWorkflowCheck> {
     const { token, signal } = input;
     return verifyWorkflow(url, input, names => checkReads({ token, signal, names }));
@@ -370,6 +378,6 @@ export function createGatewayClient(options: GatewayClientOptions) {
     return selected.check(result, signal);
   }
 
-  return { request, pages, search, checkReads, prepareReads, checkWorkflow, prepareWorkflow,
+  return { request, pages, search, checkReads, prepareReads, prepareReadList, checkWorkflow, prepareWorkflow,
     readMany, readPrepared, inspectOperation, readGuide };
 }

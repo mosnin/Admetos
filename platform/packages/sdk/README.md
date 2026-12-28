@@ -204,6 +204,35 @@ For an approved workflow, call `gateway.prepareWorkflow` with the same inputs as
 
 The group stops admitting new items on the first observed failure. Peers already sent can finish. Set concurrency to one if a failure should prevent any further reads. Do not retry with an unguarded method. The condition covers the observed interface. It does not fix the data version, arguments or a provider's hidden state. Results remain independent. Follow the [outcome rules](#independent-product-reads).
 
+### Inspect a complete read list
+
+For an [Accounts read list](../../docs/specs/mcp-permissions.md#prepare-a-read-list) on a verified connection, `prepareReadList` inspects metadata in groups of at most six. Start with the user's reviewed file and caller kind from trusted host configuration. Confirm the gateway advertises both conditional fields. The SDK cannot decide whether an external proposal is appropriate to send.
+
+```ts
+const review = await gateway.prepareReadList({
+  token, principal: "person", list: approvedText, signal: AbortSignal.timeout(30_000),
+});
+if (!review.complete) return host.showGaps(review.reads);
+// Review the current input and output schemas before considering any data access.
+// Keep comparison values in the trusted host only.
+for (const prepared of review.prepared) {
+  for (const row of prepared.reads) {
+    if (row.state === "listed") host.reviewMetadata(row.name, row.details);
+  }
+}
+```
+
+The raw client expects `principal: "person"` or `"agent"` independently of the file. `session.prepareReadList` accepts only `"person"` and takes no token. Confirm the connection independently. A tool that lists both kinds of caller cannot tell the host who signed in.
+
+- The client snapshots and validates the entire text before I/O, including before any OAuth refresh. Each request sends just the planned `reads` and `includeReadGuards: true` as tool arguments. Inspections are sequential under one deadline with no retries.
+- `reads` in the report follows canonical list order. Each row gives a name, a zero-based `group` index and a state. `matches` checks advertised principal eligibility and exact required scopes. A difference yields `changed`. A gap yields `schema_omitted` or `unavailable`. Later groups are `not_checked`. `checkedGroups` counts completed inspection requests including a group with a gap.
+- A blocked review has no `prepared` field. Invalid input, unconfirmed replies, repeated comparison values across groups and cancellation throw. Discard the review. Do not downgrade to an ordinary read. The host only receives prepared groups after all checks succeed.
+- A list carries no schema pin. Review every live schema, disclosure, cost and input with the user. Each `prepared` entry can be used with [`readPrepared`](#condition-a-read-on-a-previous-check) for that exact group in its returned order after independent approval. Never execute all groups just because the review succeeded. The review creates neither a shared snapshot nor a new grant.
+
+For an offline plan, import `planMcpReadChecks` from `@admetos/sdk/mcp-client` or `@admetos/contracts` and pass 1–64 unique canonical names from up to 12 apps. It returns `{ groups, productListings, components }`. Each group is an argument object for `admetos_search`. Names alone say nothing about eligibility or authority. The [objective](../../docs/adr/0157-mcp-read-plans.md) minimizes group count and then total app appearances. It can reorder names for inspection only.
+
+Before receiving individual names, `mcpReadPlanBudget(reads, apps)` from the same import returns `{ requests, maxProductListings }`. The [sharp upper bound](../../docs/adr/0157-mcp-read-plans.md#a-tight-budget-from-the-two-counts) reaches 11 requests and 20 logical product listings at 64 names across 12 apps. A product listing can require multiple pages. Budget authentication, confirmation reads, execution and timeouts separately.
+
 ### Independent product reads
 
 Use `readMany` for one to eight independent product reads on the same workspace connection. Confirm the user wants the data. Restrict the credential to the actual reads required. The host needs `admetos_read` on an enterprise gateway. Use names and arguments already checked through search or description.

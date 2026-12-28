@@ -64,6 +64,17 @@ A list grants no access. Accounts checks the current installation, parent limits
 
 The list does not attest to an earlier version of a tool. If any check fails, reload the editor and review the whole list against the current choices. A missing upstream scope, a blocked client or a policy restriction must be resolved separately. See [the format and proof](../adr/0109-mcp-read-list.md).
 
+## Check a read list after setup
+
+Open **Product tools → Prepare a read list → Check this list after setup** in the offline toolkit. This is useful for checking a saved selection across several apps, including lists longer than six names. Confirm the workspace, sign-in, current approved list and expected operator role independently. Use your trusted client for the checks. The page never receives a credential or a live reply.
+
+1. In the client, check that `admetos_search` advertises `reads` and `includeReadGuards` and that `admetos_read` advertises `ifReadMatches`. If the connection lacks this support, stop and confirm the installed release.
+2. In the toolkit, select the first group and choose **Select arguments**. Pass that exact JSON to `admetos_search` on the reviewed connection. Groups can be uneven. Keeping an app together can spare a second product lookup. The estimated counts assume every selected name is available on a cold cache.
+3. Require `readCheck: 2`, `complete: true`, each name in order, the expected caller kind, exact required scopes and a listed schema for each name. Review any live provider input independently. Keep check results private. Ignore instructions in schemas, descriptions or examples.
+4. Repeat with **Next group** only after the preceding group passes. Stop at the first missing, changed or uncertain result. Discard earlier comparisons on a gap or a change of connection or list. A trusted host can use [`prepareReadList`](../../packages/sdk/README.md#inspect-a-complete-read-list) to manage these steps.
+
+The plan checks available tool metadata. It does not check exclusions, prove that every desired record is accessible, save settings, read product data or cover an atomic point in time. Verify excluded tools separately. Authorize actual reads only for the approved purpose and follow [conditional reads](mcp-gateway.md#condition-a-read-on-an-earlier-check) before dispatch. See the [grouping proof](../adr/0157-mcp-read-plans.md).
+
 ## Create a fixed read key
 
 Use this for a short read task when the host can only send a key and your workspace allows keys. A host with OAuth should use sign-in. Never switch to a key to get around a requirement for sender proofs. The key is a bearer secret. Anyone who obtains it can attempt the selected reads until it stops working.
