@@ -1,4 +1,4 @@
-import { JOURNAL_ID_PATTERN, type BuiltToolCall } from "@admetos/contracts";
+import { JOURNAL_ID_PATTERN, type BuiltToolCall, type PolicyAction } from "@admetos/contracts";
 import { createLogger } from "@admetos/sdk/trace";
 import { compensatedEvent, httpCallEvents, type CallEvents } from "./bus.js";
 
@@ -30,6 +30,10 @@ export interface JournalEntry {
   orgId: string;
   /** Forbid compensation across installations. Old records require manual reconciliation. */
   installationBinding?: string;
+  /** Same originating grant and delegation when the original principal follows this entry. */
+  authorityBinding?: string;
+  /** Policy facts for authorizing a person acting on an agent's entry, including a closed entry. */
+  readAction?: PolicyAction;
   /**
    * The verified caller that made the call. It may undo it; so may an org
    * owner or admin, or the agent's owner, for an agent's call (the floor's
@@ -145,6 +149,12 @@ async function op(storage: Storage, body: OpBody): Promise<unknown> {
       if (!entry || !body.end || entry.status !== "compensating" || entry.compensatingSince !== body.since) return { entry: entry ?? null, finished: false };
       const next: JournalEntry = { ...entry, ...body.end };
       delete next.compensatingSince;
+      // A terminal journal record retains the inverse name for its event
+      // and status. It can never be claimed again. Erase both call inputs.
+      delete next.observe;
+      if ("call" in next.compensation) {
+        next.compensation = { call: { tool: next.compensation.call.tool, arguments: {} } };
+      }
       await storage.put(KEY, next);
       return { entry: next, finished: true };
     }
