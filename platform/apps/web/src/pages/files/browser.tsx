@@ -321,6 +321,7 @@ export function Browser(props: Props) {
     else list.push({label:"Download",href:client.driveContentUrl(d.id,{version:d.versionId,download:true})});
     if(!folder && !props.choose && offline && d.versionId && d.app==="drive" && !d.limited)list.push({label:offline.has(d.id)?"Manage offline copy":"Make available offline",onSelect:()=>offline.open(offline.has(d.id)?undefined:d)});
     if (exposures[d.id]?.length && !d.readOnly) list.push(action("Manage external access","share"));
+    if(!d.readOnly&&d.space==="private"&&!d.limited&&!d.sharedSpace&&!props.personal&&!props.choose&&!props.chooseFolder)list.push({label:"Hand over management",onSelect:()=>org.offer(d.id)});
     if (!d.readOnly) list.push(action("Share", "share", { separator: true }));
     list.push(action("Copy link", "link"), action(d.starred ? "Remove from starred" : "Add to starred", d.starred ? "unstar" : "star"));
     list.push({ label: "Add to collection", onSelect: () => org.select({ action: "collect", items: [d] }) });

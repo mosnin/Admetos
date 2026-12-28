@@ -317,7 +317,7 @@ export async function driveApi(
     if (!parsed.success) return json({error:"invalid"},400);
     const action=parsed.data;
     if(action.op==="saveDraft")return json({error:"invalid"},400);
-    const user=action.op==="access"?action.user:undefined;
+    const user=action.op==="access"?action.user:action.op==="offerHandoff"?action.recipient:action.op==="answerHandoff"?action.sender:undefined;
     const memberRole=user ? user===c.userId ? c.role : (await people())?.roles?.get(user) :undefined;
     const members=action.op==="requestApproval"?await people():undefined;
     return answer(await drive.command(c,action,{...(members&&action.op==="requestApproval"?{members:action.reviewers.flatMap(userId=>{

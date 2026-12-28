@@ -1,0 +1,65 @@
+.files-handoff,
+.files-handoff label,
+.handoff-scope,
+.handoff-scope > div {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.files-handoff p,
+.handoff-scope span {
+  color: hsl(var(--muted-foreground));
+  font-size: 12.5px;
+}
+.files-handoff p[role="alert"] {
+  color: hsl(var(--destructive));
+}
+.files-handoff label,
+.handoff-scope > div {
+  gap: 4px;
+}
+.handoff-scope {
+  border-radius: 13px;
+  padding: 14px 16px;
+  background: hsl(var(--muted) / 0.6);
+  gap: 7px;
+}
+.files-handoff label.handoff-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+.handoff-check input {
+  margin-top: 4px;
+  accent-color: hsl(var(--primary));
+  flex-shrink: 0;
+}
+.handoff-list article {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid hsl(var(--border));
+  padding: 7px 0 12px;
+  flex-wrap: wrap;
+}
+.files-handoff a {
+  color: hsl(var(--primary));
+  font-weight: 530;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.files-handoff a:hover {
+  text-decoration: underline;
+}
+.handoff-list .files-review-tools {
+  justify-content: flex-start;
+}
+.files-inbox-tabs button {
+  white-space: nowrap;
+}

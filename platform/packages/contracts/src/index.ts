@@ -36,6 +36,7 @@ export * from "./files-changes.js";
 export * from "./files-recovery.js";
 export * from "./files-sources.js";
 export * from "./files-admin.js";
+export * from "./files-handoff.js";
 export * from "./files-archive.js";
 export * from "./files-inbox.js";
 export * from "./cloud.js";

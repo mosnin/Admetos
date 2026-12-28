@@ -146,6 +146,7 @@ export function canWrite(p: Principal): boolean {
 type SpaceKind = DriveSpace["kind"];
 
 interface FileRow {
+  delivery_epoch?:string|null;
   id: string;
   org_id: string;
   space_kind: SpaceKind;
@@ -1535,14 +1536,14 @@ export async function signedUrl(d: Drive, p: Principal, id: string, opts: { down
   if(await isLimited(d,id))throw new DriveError("forbidden","Use the signed-in viewer for limited files");
   const exp = Math.floor(d.now() / 1000) + DRIVE_SIGNED_URL_SECONDS;
   const disp = opts.download ? "a" : "i";
-  const sig = await hmacSha256Hex(d.urlSecret, `${file.id}.${file.version_id}.${exp}.${disp}`);
+  const sig = await hmacSha256Hex(d.urlSecret, `${file.id}.${file.version_id}.${exp}.${disp}`+(file.delivery_epoch?"."+file.delivery_epoch:""));
   return { url: `${d.publicUrl}/c/${file.id}/${file.version_id}?exp=${exp}&d=${disp}&sig=${sig}`, expiresAt: iso(exp * 1000) };
 }
 
 export async function readSigned(d: Drive, fileId: string, versionId: string, exp: number, disp: string, sig: string, range?: { offset: number; length: number }) {
-  const want = await hmacSha256Hex(d.urlSecret, `${fileId}.${versionId}.${exp}.${disp}`);
+  const file = await fileRow(d,fileId);
+  const want = await hmacSha256Hex(d.urlSecret, `${fileId}.${versionId}.${exp}.${disp}`+(file?.delivery_epoch?"."+file.delivery_epoch:""));
   if (!constantTimeEqual(want, sig) || exp * 1000 < d.now()) throw new DriveError("not_found", "This link has expired");
-  const file = await fileRow(d, fileId);
   if (!file || file.scan === "blocked" || await isLimited(d,fileId)) throw new DriveError("not_found", "No such file");
   return { ...(await contentOf(d, file, { versionId, range })), download: disp === "a" };
 }
@@ -3859,14 +3860,14 @@ export async function zipUrl(d: Drive, p: Principal, folderId: string): Promise<
   // The note is named first, so a file of the same name at the top is the one renamed.
   const taken = new Set<string>([ZIP_NOTE.toLowerCase()]);
   for (const { row } of tree.folders.slice(1)) dirs.set(row.id, `${uniquePath(taken, dirs.get(row.parent_id!)!, row.name)}/`);
-  const items: { file: string; version: string; path: string }[] = [];
+  const items: { file: string; version: string; path: string; epoch?:string }[] = [];
   const left: string[] = [];
   for (const f of tree.files) {
     const path = uniquePath(taken, dirs.get(f.folder_id!)!, f.name);
     try {
       servable(p, f);
       if (f.scan !== "clean") throw new DriveError("blocked", "pending");
-      items.push({ file: f.id, version: f.version_id, path });
+      items.push({ file: f.id, version: f.version_id, path,...(f.delivery_epoch?{epoch:f.delivery_epoch}:{}) });
     } catch (err) {
       if (!(err instanceof DriveError)) throw err;
       left.push(path);
@@ -3892,11 +3893,11 @@ export async function readZip(d: Drive, id: string, exp: number, sig: string): P
   const t = await d.db.prepare("SELECT * FROM zip_ticket WHERE id = ?").bind(id).first<{ name: string; items: string; left_out: string }>();
   if (!t) throw new DriveError("not_found", "This link has expired");
   const left = JSON.parse(t.left_out) as string[];
-  const entries = (JSON.parse(t.items) as { file: string; version: string; path: string }[]).map((it) => ({
+  const entries = (JSON.parse(t.items) as { file: string; version: string; path: string; epoch?:string }[]).map((it) => ({
     path: it.path,
     open: async () => {
       const f = await fileRow(d, it.file);
-      if (!f || f.trashed_at !== null || f.scan !== "clean" || f.version_id !== it.version) return null;
+      if (!f || f.trashed_at !== null || f.scan !== "clean" || f.version_id !== it.version || (f.delivery_epoch??undefined)!==it.epoch) return null;
       const v = await d.db.prepare("SELECT object_key, scan FROM file_version WHERE id = ? AND file_id = ?").bind(it.version, it.file).first<{ object_key: string; scan: string }>();
       if (!v || v.scan !== "clean") return null;
       return (await d.blobs.get(v.object_key))?.body ?? null;

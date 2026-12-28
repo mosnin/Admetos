@@ -16,6 +16,7 @@ import {
 
 import { apps, connect, disconnect } from "./connections.js";
 import { planArchive } from "./archive-parts.js";
+import { handleHandoff } from "./handoff.js";
 import { handleAdmin } from "./admin.js";
 import { handleSources } from "./sources.js";
 import { handleRecovery } from "./recovery.js";
@@ -34,6 +35,13 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
   const request = parsed.data;
   switch (request.op) {
     case "archivePlan":return planArchive(d,p,request.ids,request.mib);
+    case "handoffPreview":
+    case "offerHandoff":
+    case "handoffs":
+    case "answerHandoff":
+    case "exitReview":
+    case "exitItems":
+    case "exitSignoff":return handleHandoff(d,p,request,context);
     case "audit":
     case "register":
     case "closeExposure":

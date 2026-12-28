@@ -15,7 +15,7 @@ const defaultProfile: FilesProfile = {
   collections: [],
   labels: [],
 };
-type Panel = "accessReview" | "policy" | "options" | "keys" | "addGroup" | "manageLabels";
+type Panel = "exits" | "accessReview" | "policy" | "options" | "keys" | "addGroup" | "manageLabels";
 type Selection = { action: "collect" | "label"; items: DriveItem[] };
 export function useOrganization(go: (to: Destination) => void, commands: Commands, tick: number) {
   const client = useClient(),
@@ -30,12 +30,14 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
   const source = useResource("files:profile", (c) => c.files({ op: "profile" }));
   const inbox = useResource("files:inbox", (c) => c.files({ op: "inbox" }));
   const policy = useResource("files:policy", (c) => c.files({ op: "policy" }));
+  const [handoff,offer]=useState<string>();
+  const handoffs=useResource("files:handoffs",c=>personal?Promise.resolve(null):c.files({op:"handoffs"}));
   const approvals = useResource("files:approval-count", (c) =>
     personal ? Promise.resolve(null) : c.files({ op: "approvalQueue", view: "mine" }),
   );
   const awaiting = approvals.error ? 0 : (approvals.data?.items.length ?? 0);
   const pending =
-    awaiting +
+    (handoffs.data?.incoming??0)+awaiting +
     (inbox.data?.incoming.filter((a) => a.state === "pending").length ?? 0) +
     (inbox.data?.requests.length ?? 0) +
     (inbox.data?.notices.length ?? 0) +
@@ -45,15 +47,16 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
       if (!document.hidden) {
         inbox.reload();
         approvals.reload();
+        handoffs.reload();
         policy.reload();
       }
     };
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
-  }, [inbox.reload, policy.reload, approvals.reload]);
+  }, [inbox.reload, policy.reload, approvals.reload,handoffs.reload]);
   useEffect(() => {
-    if (tick) approvals.reload();
-  }, [tick, approvals.reload]);
+    if (tick){ approvals.reload();handoffs.reload() }
+  }, [tick, approvals.reload,handoffs.reload]);
   const profile = source.data ?? defaultProfile;
   const [panel, show] = useState<Panel>();
   const [selection, select] = useState<Selection>();
@@ -136,7 +139,7 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
     return () => window.removeEventListener("keydown", shortcut);
   }, [details?.id]);
   return {
-    inbox,
+    inbox,handoffs,handoff,offer,
     awaiting,
     policy,
     pending,
