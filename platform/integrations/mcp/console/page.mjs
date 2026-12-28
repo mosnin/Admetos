@@ -256,6 +256,7 @@ const areas = new Map([
   ["0162", "Guarded read groups"],
   ["0163", "Product account and record checks"],
   ["0164", "Select reviewed reads"],
+  ["0165", "Compare read group costs"],
 ]);
 options("area", areas);
 function decisions() {

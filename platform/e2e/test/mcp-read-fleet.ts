@@ -2,6 +2,7 @@ import { expect } from "vitest";
 import { z } from "zod";
 import { federatedToolName, type Scope } from "@admetos/contracts";
 import { createMcpProduct, defineMcpCatalog, defineMcpTool } from "@admetos/sdk/mcp";
+import { planMcpReadGroups, selectPreparedReads, type McpReadGroupLimits } from "@admetos/sdk/mcp-client";
 import { createReadNetwork } from "./mcp-read-network.js";
 
 export interface ReadFixture {
@@ -13,7 +14,7 @@ export interface ReadFixture {
 // Exercise the real issuer, fixed grant, signed directory, product SDK and
 // client. Only names and supported scopes enter this synthetic fleet. No
 // product code, routing choices, grants or network access come from inputs.
-export async function readFleet(fixtures: ReadFixture[]) {
+export async function readFleet(fixtures: ReadFixture[], limits?: McpReadGroupLimits) {
   const network = await createReadNetwork();
   try {
     const { identity, listings, calls } = network;
@@ -67,7 +68,35 @@ export async function readFleet(fixtures: ReadFixture[]) {
     expect(policy.requests).toHaveLength(0);
     const listingCount = listings.length;
     const receipts = new Set<string>();
-    for (const prepared of report.prepared) {
+    const schedule = limits && planMcpReadGroups(rows.map(row => row.name), limits)[0];
+    if (limits && !schedule) throw Error("No plan fits the supplied limits");
+    const groupInput = (names: string[]) => ({
+      ...auth(), prepared: selectPreparedReads(report, names),
+      reads: names.map(name => ({ name, arguments: { record: "example-" + name } })),
+    });
+    if (schedule) {
+      for (const { names } of schedule.groups) {
+        const start = listings.length;
+        const result = await second.readGroup(groupInput(names));
+        if (result.status !== "returned" || !result.complete) throw Error("Group did not complete");
+        expect(result.outcomes.map(x => x.name)).toEqual(names);
+        const apps = [...new Set(names.map(n => n.split("_")[0]!))].sort();
+        expect(directories.at(-1)).toEqual(apps);
+        const wave = listings.slice(start);
+        expect(wave.map(v => v.app).sort()).toEqual(apps);
+        for (const app of apps) {
+          const selected = names.filter(n => n.startsWith(app + "_")).map(n => n.slice(app.length + 1)).sort();
+          expect(wave.find(v => v.app === app)).toEqual({
+            app, selected, names: selected, scopes: [fixtures.find(f => f.app === app)!.scope],
+          });
+        }
+        for (const item of result.outcomes) {
+          if (item.state !== "success") throw Error("Read failed");
+          receipts.add(item.receipt);
+          expect(item.structuredContent).toEqual({ record: "example-" + item.name, tool: item.name, workspace: identity.orgId });
+        }
+      }
+    } else for (const prepared of report.prepared) {
       const reads = prepared.reads.map(({ name }) => ({ name, arguments: { record: "example-" + name } }));
       const batch = await second.readPrepared({ ...auth(), prepared, reads, concurrency: 3 });
       expect(batch.outcomes.map(o => o.state)).toEqual(reads.map(() => "success"));
@@ -78,16 +107,17 @@ export async function readFleet(fixtures: ReadFixture[]) {
       }
     }
     expect(receipts.size).toBe(rows.length);
-    expect(session.redemptions).toBe(expected.length + rows.length);
-    expect(directories).toHaveLength(expected.length + rows.length);
-    expect(session.exchanges).toBe(expected.length + 2 * rows.length);
+    const requests = schedule?.requests ?? rows.length;
+    expect(session.redemptions).toBe(expected.length + requests);
+    expect(directories).toHaveLength(expected.length + requests);
+    expect(session.exchanges).toBe(expected.length + requests + rows.length);
     expect(calls).toHaveLength(rows.length);
     expect(entries.sort()).toEqual(rows.map(r => r.name).sort());
     expect(policy.requests).toHaveLength(rows.length);
     const rechecked = listings.slice(listingCount);
-    expect(rechecked).toHaveLength(rows.length);
-    expect(rechecked.every(v => v.selected.length === 1 && v.names.length === 1 && v.names[0] === v.selected[0])).toBe(true);
-    expect(rechecked.map(v => federatedToolName(v.app, v.names[0]!)).sort()).toEqual(entries);
+    expect(rechecked).toHaveLength(schedule?.productListings ?? rows.length);
+    expect(rechecked.every(v => v.selected.length && v.names.join(",") === v.selected.join(","))).toBe(true);
+    expect(rechecked.flatMap(v => v.names.map(name => federatedToolName(v.app, name))).sort()).toEqual(entries);
     const excluded = fixtures.map(f => federatedToolName(f.app, "held_back"));
     for (let i = 0; i < excluded.length; i += 6) {
       const check = await second.prepareReads({ ...auth(), names: excluded.slice(i, i + 6) });
@@ -95,21 +125,26 @@ export async function readFleet(fixtures: ReadFixture[]) {
     }
     const before = { redemptions: session.redemptions, exchanges: session.exchanges, directory: directories.length };
     await session.revoke();
-    const prepared = report.prepared[0]!;
-    const denied = await first.readPrepared({ ...auth(), prepared, reads: prepared.reads.map(r => ({
-      name: r.name, arguments: { record: "after-revocation" },
-    })), concurrency: 1 });
-    expect(denied.complete).toBe(false);
-    expect(denied.outcomes[0]).toMatchObject({ state: "http_error", status: 401 });
+    if (schedule) {
+      await expect(first.readGroup(groupInput(schedule.groups[0]!.names))).rejects.toThrow("HTTP 401");
+    } else {
+      const prepared = report.prepared[0]!;
+      const denied = await first.readPrepared({ ...auth(), prepared, reads: prepared.reads.map(r => ({
+        name: r.name, arguments: { record: "after-revocation" },
+      })), concurrency: 1 });
+      expect(denied.complete).toBe(false);
+      expect(denied.outcomes[0]).toMatchObject({ state: "http_error", status: 401 });
+      expect(denied.outcomes.slice(1).every(o => o.state === "not_sent")).toBe(true);
+    }
     expect(session.redemptions).toBe(before.redemptions + 1);
     expect(session.exchanges).toBe(before.exchanges);
     expect(directories).toHaveLength(before.directory);
-    expect(denied.outcomes.slice(1).every(o => o.state === "not_sent")).toBe(true);
-    expect(listings).toHaveLength(listingCount + rows.length);
+    expect(listings).toHaveLength(listingCount + rechecked.length);
     expect(policy.requests).toHaveLength(rows.length);
     expect(calls).toHaveLength(rows.length);
     expect(entries).toHaveLength(rows.length);
     return { apps: fixtures.length, reads: rows.length, requests: report.checkedGroups, listings: listingCount,
-      rechecked: rechecked.length, receipts: receipts.size, excluded: excluded.length, revoked: true };
+      rechecked: rechecked.length, receipts: receipts.size, excluded: excluded.length, revoked: true,
+      ...(schedule ? { groups: schedule.requests, mixed: schedule.mixedGroups } : {}) };
   } finally { network.close(); }
 }

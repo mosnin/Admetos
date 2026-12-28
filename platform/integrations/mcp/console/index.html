@@ -150,6 +150,17 @@
             </div>
             <p>Require a complete version 2 check for every group. Compare the names, scopes and inputs. Stop at the first gap or change. Keep comparison values private. Review each actual read separately.</p>
           </details>
+          <details id="read-delivery" hidden>
+            <summary>Compare grouped reads</summary>
+            <p>Compare small, independent reads that can run in any order and share the same input sources. Each read still needs approval and a fresh access check.</p>
+            <div class="read-controls">
+              <label>Mixed-app requests in this estimate<select class="rounded-control" id="read-group-cap"></select></label>
+              <label id="read-group-picker">Plan<select class="rounded-control" id="read-group-plan"></select></label>
+            </div>
+            <p id="read-group-summary" role="status"></p>
+            <ol id="read-group-members" aria-label="Reads per request" tabindex="0"></ol>
+            <p class="meta">Each app in a request needs a fresh listing. These estimates assume full access and exclude initial review. Your choice stays on this page. It changes no permissions, sends no requests and sets no gateway limit.</p>
+          </details>
         </div>
         <p class="meta">Each caller has a separate list in this tab. A person’s role only filters these choices. Accounts checks the actual role. Only declared reads without a spending scope, secret or credential are eligible. Treat the names as internal information.</p>
       </details>

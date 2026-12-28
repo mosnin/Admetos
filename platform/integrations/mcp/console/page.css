@@ -264,8 +264,15 @@ th:first-child,td:first-child {text-align:left; padding-left:0}
 #read-builder[open],#receipts[open] {padding-bottom:1.25rem}
 :is(#read-builder,#receipts) :is(p,dl) {margin:0 0 1rem}
 #read-builder .read-controls,#receipts .pair {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem}
-:is(#comparison-plan,#read-checks) {margin:1rem 0; border-block:1px solid var(--line); overflow-wrap:anywhere}
-:is(#comparison-plan,#read-checks) summary {padding:.875rem 0; font-size:.9375rem; font-weight:550}
+:is(#comparison-plan,#read-checks,#read-delivery) {margin:1rem 0; border-block:1px solid var(--line); overflow-wrap:anywhere}
+:is(#comparison-plan,#read-checks,#read-delivery) summary {padding:.875rem 0; font-size:.9375rem; font-weight:550}
+#read-delivery .read-controls label {min-width:0}
+#read-delivery .read-controls select {width:100%; max-width:100%}
+#read-delivery[open] {padding-bottom:1rem}
+#read-delivery #read-group-summary {font-weight:550; margin:1rem 0}
+#read-group-members {max-height:18rem; overflow:auto; overscroll-behavior:contain; padding-left:2rem; margin:0 0 1rem}
+#read-group-members li {padding:.625rem .25rem; border-top:1px solid var(--line)}
+#read-group-members code {display:block; margin-top:.25rem; line-height:1.5}
 #read-check-summary {font-weight:550}
 #read-checks #read-check-apps {margin:.875rem 0; color:var(--second)}
 #comparison-plan h2 {font-size:1.125rem; line-height:1.35; margin:1.25rem 0 .5rem}

@@ -2,40 +2,16 @@
 // product of binomial coefficients. Changing the identities inside an
 // app has no effect on either schedule's cost. No record data or keys.
 import assert from "node:assert/strict";
-import inventory from "../../../integrations/mcp/inventory.json" with { type: "json" };
 import { planMcpReadChecks } from "../dist/mcp-read-plan.js";
+import { actors, eligible, forEachSelection, out } from "./mcp-plan-inventory.mjs";
 
-const out = (tag, data) => console.log(tag + " " + JSON.stringify(data, (_, v) => typeof v === "bigint" ? v.toString() : v));
-const actors = ["owner", "admin", "member", "agent"];
-const eligible = (actor, lists) => inventory.tools.filter(t =>
-  t.effect === "read" && t.audiences.includes(actor) && (!lists || t.readList));
 const pairs = group => new Set(group.map(name => name.split("_")[0])).size;
 
 function inventoryCounts(actor, lists) {
   const tools = eligible(actor, lists);
-  const index = Map.groupBy(tools, t => t.id);
-  const apps = [...index.keys()].sort();
-  const choices = apps.map(app => {
-    const names = index.get(app).map(t => t.name).sort();
-    let weight = 1n;
-    return Array.from({ length: names.length + 1 }, (_, k) => {
-      if (k) weight = weight * BigInt(names.length + 1 - k) / BigInt(k);
-      return { reads: names.slice(0, k), weight };
-    });
-  });
-  const names = [];
   const saved = Array.from({ length: Math.ceil(tools.length / 6) }, () => 0n);
   let classes = 0, subsets = 0n, singles = 0n, requests = 0n, canonical = 0n, planned = 0n;
-  function visit(i, weight) {
-    if (i !== apps.length) {
-      const size = names.length;
-      for (const choice of choices[i]) {
-        names.push(...choice.reads);
-        visit(i + 1, weight * choice.weight);
-        names.length = size;
-      }
-      return;
-    }
+  const { apps, sizes } = forEachSelection(actor, lists, (names, weight) => {
     if (!names.length) return;
     let before = 0;
     const sorted = [...names].sort();
@@ -53,12 +29,11 @@ function inventoryCounts(actor, lists) {
     canonical += weight * BigInt(before);
     planned += weight * BigInt(after);
     saved[diff] += weight;
-  }
-  visit(0, 1n);
+  });
   assert.equal(subsets, 2n ** BigInt(tools.length) - 1n);
   assert.equal(singles, BigInt(tools.length) * 2n ** BigInt(tools.length - 1));
   assert.equal(saved.reduce((total, n, i) => total + n * BigInt(i), 0n), canonical - planned);
-  out("MCP_READ_PLAN_INVENTORY", { actor, set: lists ? "read-list" : "read", apps, sizes: apps.map(a => index.get(a).length),
+  out("MCP_READ_PLAN_INVENTORY", { actor, set: lists ? "read-list" : "read", apps, sizes,
     classes, subsets, singles, requests, canonical, planned, saved });
 }
 

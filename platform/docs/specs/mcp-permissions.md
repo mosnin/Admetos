@@ -75,6 +75,14 @@ Open **Product tools → Prepare a read list → Check this list after setup** i
 
 The plan checks available tool metadata. It does not check exclusions, prove that every desired record is accessible, save settings, read product data or cover an atomic point in time. Verify excluded tools separately. Authorize actual reads only for the approved purpose and follow [conditional reads](mcp-gateway.md#condition-a-read-on-an-earlier-check) before dispatch. See the [grouping proof](../adr/0157-mcp-read-plans.md).
 
+## Compare grouped reads
+
+In the offline toolkit, select at least two reads and open **Compare grouped reads**. The estimate starts with **Keep apps separate**. Each app needs two or more reads to form its own groups. If that is impossible the toolkit stops at an explanation. To compare other options, use **Mixed-app requests in this estimate**. A mixed request contains names from more than one app.
+
+For two reads each in three apps, keeping the apps separate takes three requests and three fresh listings. Allowing up to two mixed requests gives a second choice with two requests and four listings. Both still require six policy decisions and current access at every product. An initial metadata review is additional work.
+
+The [planner](../../packages/sdk/README.md#compare-group-plans) assumes all reads are small, compatible, independently approved and safe to reorder with identical input provenance. Keep different authorization contexts and sensitive data boundaries separate. The estimate changes no permissions. It resets on a change of selection and never enters the downloaded list. Each call still needs its own user-approved arguments and a successful conditional check.
+
 ## Create a fixed read key
 
 Use this for a short read task when the host can only send a key and your workspace allows keys. A host with OAuth should use sign-in. Never switch to a key to get around a requirement for sender proofs. The key is a bearer secret. Anyone who obtains it can attempt the selected reads until it stops working.

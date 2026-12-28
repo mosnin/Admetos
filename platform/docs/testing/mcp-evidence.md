@@ -1237,3 +1237,74 @@ The second agent run had a slower grouped p95 (172,976 vs 158,258 µs). The wors
 For N products, initial review and group execution use 2N listings. For each of N−1 pairs, withdraw one local link inside the query, retain only the unaffected result and test the stale group once. Both requests list both products. The stale one stops before policy, even for its healthy peer. A final conditional read of the survivor uses one listing. After issuer revocation a request stops before directory lookup. Total listings equal 6N−3. The comparison run prepared names again before each new group, each new pair and the survivor. Its additional N + 2(N−1) + 1 listings bring the total to 9N−4. Both paths retained 3N−1 policy decisions. This counts signed product listings, with no implied latency savings.
 
 The SDK tests reject a copied report, a different review's name, duplicate or excess names and an apparently successful prefix of a blocked review. Changes to a selected copy cannot affect later selections. The [OAuth test](../../e2e/test/mcp-oauth-client.test.ts) accepts a selection under its reviewed consent and refuses it under another grant of the same client. Use withdrawn groups only as negative tests. Operators should stop after any change or gap.
+
+## Group plan verification
+
+28 December 2026. See [the proof, constraints and exact budget](../adr/0165-mcp-group-plans.md). Run from `platform`.
+
+```sh
+pnpm --filter @admetos/contracts exec vitest run test/mcp-read-group-plan.test.ts
+pnpm mcp:verify:group-fleet
+pnpm mcp:inventory:group-plans
+pnpm mcp:bench:group-plans
+pnpm mcp:verify:group-plans
+```
+
+### Independent assignment
+
+The [test solver](../../packages/contracts/test/read-group-oracle.ts) enumerates every first pair or triple containing a name of the largest remaining app. Any partition can put such a group first. Apps of the same remaining size are interchangeable within each role. Subtract the chosen counts, recurse on the sorted remainder and add one request plus the actual listings and mixing to every surviving suffix. Dominated suffixes cannot help under additive costs. The empty remainder has one zero-cost solution. One name has none. No bound or reduction from the production solver enters the recurrence.
+
+The memo key ranks the complete descending tuple. For each possible first size, the block of following keys has exactly as many elements as the number of suffixes with that maximum, remaining sum budget and app count budget. Include the empty suffix first. Compute these block sizes bottom up and sum the lengths of preceding blocks to rank a tuple. Equal result arrays share storage.
+
+The ordinary suite compares complete frontiers for all **6,186** multisets with 1–5 names per app, at most 12 apps and at least two reads. These yielded **16,726** different choices counted across multisets. It checks the size-only API against every realized plan, 490 combinations of hard limits for twelve apps with two reads each and sharpness at all 701 valid pairs of total size and number of apps. The release-only [full test](../../packages/contracts/test/mcp-read-group-plan.exhaustive.test.ts) enumerates every permitted multiset through 64 reads. Allow additional CPU time. It verifies each name once, cardinality, pair and triple sizes, measured costs, every nondominated choice and the exact condition for zero mixed groups.
+
+The direct planner and an earlier independent construction matched **4,636,057 distributions** and **11,365,216 cost choices**. Of these distributions, 539,672 used 64 names. Exactly 1,364,640 could avoid mixing altogether. The number with one through five choices respectively was 597,496, 1,911,616, 1,610,078, 470,081 and 46,786. The first choice used at most 29 listings and eight mixed requests. The worst-case bound was attained at all 701 size and app-count pairs.
+
+The digest is `8c99129373dce7670e4584ee85dc26cfe188697c89d72c4dca2ecdc83dce73be`. Enumerate descending positive tuples in prefix order, visiting each child in order of increasing next size. Skip the empty tuple and the single read. Hash UTF-8 lines formed by the comma-separated sizes, `=`, comma-separated decimal scores in ascending order and LF. Each score is `10000 × requests + 100 × listings + mixed`. All counts are below 100.
+
+### Signed delivery
+
+The [fleet fixture](../../e2e/test/mcp-read-fleet.ts) uses the same Accounts form, signed checks and synthetic services as the [maximum discovery plan](#maximum-signed-plan). It confirms every request’s exact app set, names and scopes in the product listing. Review runs on one gateway. Delivery runs on a second replica with the original conditions. Counts below cover successful delivery after review. Each row uses a separate key. Revocation stops the next attempted group with HTTP 401 before directory lookup.
+
+| Reads | Mixed groups | Requests and directory lookups | Exchanges | Product listings | Product calls and unique receipts |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 64 | 4 | 22 | 86 | 29 | 64 |
+| 24 | 0 | 12 | 36 | 12 | 24 |
+| 24 | 2 | 11 | 35 | 13 | 24 |
+| 24 | 4 | 10 | 34 | 14 | 24 |
+| 24 | 6 | 9 | 33 | 15 | 24 |
+| 24 | 8 | 8 | 32 | 16 | 24 |
+
+The first row attains both sharp worst-case listing budgets in the same run. Initial inspection of 53 reads from one app and one each from eleven others used 11 requests and 20 listings. The 24-read case uses two reads each from twelve apps. Initial inspection used four requests and twelve listings. Each app also had a read outside the fixed grant which stayed unavailable.
+
+### Inventory calculation
+
+The [catalog calculation](../../packages/contracts/bench/mcp-read-group-plan.mjs) counts every subset of two or more eligible names in the checked-in inventory. It uses the product of the per-app binomial coefficients as an exact integer weight for each size vector. A separate count verifies the number of subsets that can avoid mixing. For an app with `n` eligible names there are `2ⁿ − n` ways to select zero or at least two names. Multiply over apps and subtract one for the empty selection.
+
+**Comparison.** The first option minimizes requests. Compare the total requests to separate single reads. For listings and mixed requests compare to canonical name order, taking triples except when four names remain, which uses two pairs. Both grouped strategies send the same number of gateway requests for each subset. Percent improvements are differences of totals divided by the comparison total. The last two columns are fractions of all subsets. Owners and admins have identical inputs and counts here.
+
+| Caller and selection | Names | Size vectors | Fewer requests | Fewer listings | Fewer mixed groups | Multiple choices | Can avoid mixing |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Owner or admin · read list | 49 | 23,430 | 65.31% | 9.66% | 48.85% | 42.77% | 27.44% |
+| Member · read list | 47 | 7,807 | 65.25% | 7.39% | 42.34% | 45.33% | 54.87% |
+| Agent · read list | 48 | 15,618 | 65.28% | 8.83% | 48.28% | 37.09% | 27.44% |
+| Owner or admin · all declared reads | 54 | 281,224 | 65.43% | 10.58% | 45.14% | 63.91% | 8.57% |
+| Member · all declared reads | 51 | 62,489 | 65.36% | 8.56% | 42.65% | 48.31% | 17.15% |
+| Agent · all declared reads | 51 | 93,736 | 65.36% | 8.81% | 43.99% | 48.09% | 6.86% |
+
+For example, the owner read list represents 562,949,953,421,262 subsets. Canonical grouping uses 6,252,510,308,317,796 listings in aggregate. The first planned option uses 5,648,440,339,923,993. Choosing minimum listings first instead takes 5,609,020,414,264,890 listings with 39,419,925,659,103 additional gateway requests.
+
+This is a calculation on name counts. The broader set includes declared reads that are ineligible for list-based grants or guarded execution. Even among eligible names a particular group may be unsafe, too large, disallowed or inappropriate to run. Never derive authorization or combine unrelated inputs from these totals. No traffic, latency or availability distribution was assumed.
+
+### Local planner timing
+
+One run each on Node 22.24.0 and 24.22.3, in that order in the table. Each case had 500 warmups and 5,000 samples in rotating order. Times include validation, planning and constructing every alternative. Quantiles use nearest rank. Heap estimates use the median of five changes in post-GC heap size while retaining 1,024 full sets of options over the same input strings. Timings and memory depend on the machine, runtime and garbage collection. No network, approval, schema investigation, token exchange or data read is included.
+
+| Input | Options | Median µs | p95 µs | p99 µs | Retained bytes per set |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| One pair | 1 | 2.01 / 1.83 | 3.32 / 3.10 | 6.36 / 7.40 | 432 / 432 |
+| Twelve apps with two reads each | 5 | 18.04 / 16.19 | 47.47 / 38.65 | 210.95 / 187.12 | 9,153 / 9,143 |
+| 53 plus eleven singles | 1 | 37.62 / 32.91 | 117.93 / 100.58 | 305.80 / 284.26 | 2,822 / 2,813 |
+| Four apps with six and eight with five | 3 | 38.22 / 33.75 | 115.28 / 102.18 | 316.81 / 308.70 | 9,392 / 9,383 |
+| Owner read list · 49 | 1 | 34.76 / 29.79 | 102.10 / 90.88 | 271.67 / 243.70 | 2,095 / 2,086 |
+| Agent read list · 48 | 1 | 33.61 / 28.70 | 95.91 / 81.32 | 236.93 / 264.26 | 2,143 / 2,134 |

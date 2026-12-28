@@ -263,9 +263,34 @@ return host.reviewLabeledData(result.outcomes);
 
 Select one through six distinct canonical names in the intended order. This makes a detached copy of just those rows with no I/O. An incomplete, reconstructed or copied report, unknown name, alias or repeated name throws. Use `readGroup` instead of `readPrepared` only under the [group conditions](#guarded-read-groups). Supply `untrustedInput` whenever required. Keep each selection within the same approved connection, purpose and review. A change of consent, metadata, list, identity or request warrants a new review. Discard all comparisons on a gap, stale guard, failure or uncertainty. A selection grants no access and the gateway checks each observation again before any action.
 
-For an offline plan, import `planMcpReadChecks` from `@admetos/sdk/mcp-client` or `@admetos/contracts` and pass 1–64 unique canonical names from up to 12 apps. It returns `{ groups, productListings, components }`. Each group is an argument object for `admetos_search`. Names alone say nothing about eligibility or authority. The [objective](../../docs/adr/0157-mcp-read-plans.md) minimizes group count and then total app appearances. It can reorder names for inspection only.
+For an offline **inspection** plan, import `planMcpReadChecks` from `@admetos/sdk/mcp-client` or `@admetos/contracts` and pass 1–64 unique canonical names from up to 12 apps. It returns `{ groups, productListings, components }`. Each group is an argument object for `admetos_search`. Names alone say nothing about eligibility or authority. The [objective](../../docs/adr/0157-mcp-read-plans.md) minimizes group count and then total app appearances. It can reorder names for inspection only.
 
 Before receiving individual names, `mcpReadPlanBudget(reads, apps)` from the same import returns `{ requests, maxProductListings }`. The [sharp upper bound](../../docs/adr/0157-mcp-read-plans.md#a-tight-budget-from-the-two-counts) reaches 11 requests and 20 logical product listings at 64 names across 12 apps. A product listing can require multiple pages. Budget authentication, confirmation reads, execution and timeouts separately.
+
+### Compare group plans
+
+Use only when all selected reads are approved for the same connection and purpose, eligible for [guarded groups](#guarded-read-groups), small, independent and freely reorderable. Every input must be approved before the first dispatch. Confirm the exact shared provenance. If a restriction distinguishes which names can be grouped, keep restricted sets separate and resolve any broader budget independently. The planner sees only names and counts.
+
+```ts
+import { mcpReadGroupBudget, mcpReadGroupCosts, planMcpReadGroups } from "@admetos/sdk/mcp-client";
+
+mcpReadGroupBudget(6, 3);       // At most four listings in two requests, allowing mixing.
+mcpReadGroupCosts([2, 2, 2]);   // Two choices for this distribution.
+
+const choices = planMcpReadGroups(approvedNames, {
+  maxRequests: 3, maxProductListings: 3, maxMixedGroups: 0,
+});
+if (!choices.length) return host.stopForReview();
+return host.showPlans(choices);  // No calls or authority.
+```
+
+All three functions are also available from `@admetos/contracts`. The budget gives `{ requests, maxProductListings }` for the fewest requests over distributions of that many names and apps, assuming unrestricted mixing. `mcpReadGroupCosts(sizes, limits?)` returns the exact efficient options from just the number of approved names per app. Each option gives `requests`, `productListings` and `mixedGroups`. With two names in each of three apps, the options are `(2,4,2)` and `(3,3,0)`.
+
+`planMcpReadGroups(names, limits?)` returns the same options with `groups`, each containing an array `names`. Supply 2–64 distinct canonical names from 1–12 apps. Costs assume full availability. Each grouped request contains two or three reads, makes a fresh directory lookup and needs one listing per distinct app. Each option uses every name once. Every omitted cost combination has an available alternative at least as good in all three counts. The [proof and limits](../../docs/adr/0165-mcp-group-plans.md) concern these counts only.
+
+The optional limits are inclusive nonnegative safe integers. Omitted fields are unrestricted. Malformed inputs throw. No possible grouping under the requested limits returns an empty array. Treat that as a stop. The planner orders options by request count, then listings, then mixing. Choosing a plan defines neither an approval nor a saved server rule.
+
+Review each proposed group separately. Use [`selectPreparedReads(review, group.names)`](#select-reviewed-reads) after a successful complete review, and supply the corresponding independently approved arguments in that order to `readGroup`. Check actual encoded size, scopes, provenance and availability. Stop on any uncertainty, stale observation or incomplete group. Never iterate over all plans, dispatch alternatives or infer approval to execute from membership in a list.
 
 ### Independent product reads
 

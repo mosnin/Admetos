@@ -126,7 +126,7 @@ test("operator page embeds the real inventory and decisions with a locked-down c
   assert.deepEqual(paths, [...paths].sort(), "The embedded release must have a stable byte order");
   assert.equal(digest(await consoleHtml(config)), digest(html));
   assert.equal(new Set(data.tools.map(t => t.name)).size, data.tools.length);
-  assert.ok(data.tools.length >= 125 && data.decisions.length >= 550);
+  assert.ok(data.tools.length >= 125 && data.decisions.length >= 562);
   const choices = data.tools.filter(t => t.readList);
   assert.ok(choices.length && choices.every(t => t.effect === "read" && !t.extra.includes("credential")));
   assert.ok(choices.some(t => t.name === "drive_list_files"));
@@ -227,6 +227,15 @@ async function readList(page, view) {
     "admetos.read-list/v1 person\ncollab_list_threads collab:read\nconnections_linear_list_linear_issues connections:use\n");
   assert.ok(await page.locator("#read-output").evaluate(el => el === document.activeElement));
   assert.match(await page.textContent("#read-mixed"), /connections:use/);
+  await page.click("#read-delivery > summary");
+  assert.equal(await page.inputValue("#read-group-cap"), "0");
+  assert.match(await page.textContent("#read-group-summary"), /No plan fits/);
+  assert.ok(await page.isHidden("#read-group-members"));
+  await page.selectOption("#read-group-cap", "1");
+  assert.equal(await page.textContent("#read-group-summary"), "1 request · 2 app listings · 1 mixed");
+  assert.deepEqual((await page.locator("#read-group-members code").allTextContents()).sort(),
+    ["collab_list_threads", "connections_linear_list_linear_issues"]);
+  await page.click("#read-delivery > summary");
   await page.click("#comparison-plan > summary");
   await page.selectOption("#workflow-picker", "file-discussion");
   assert.ok(await page.isDisabled("#workflow-use"));
@@ -331,6 +340,34 @@ async function readList(page, view) {
   await page.click("#read-reset");
   assert.equal(await page.textContent("#read-count"), "0 reads · 0 apps");
   assert.equal(await page.inputValue("#read-check-args"), "");
+  assert.ok(await page.isHidden("#read-delivery"));
+  assert.equal(await page.locator("#read-group-members code").count(), 0);
+  for (const app of ["Collab", "Drive", "Candor"]) {
+    await page.selectOption("#read-app", app);
+    const inputs = page.locator("#read-options input");
+    await inputs.nth(0).check();
+    await inputs.nth(1).check();
+  }
+  const approved = await page.inputValue("#read-output");
+  await page.click("#read-delivery > summary");
+  assert.equal(await page.inputValue("#read-group-cap"), "0");
+  assert.equal(await page.textContent("#read-group-summary"), "3 requests · 3 app listings · 0 mixed");
+  assert.ok(await page.isHidden("#read-group-picker"));
+  await page.selectOption("#read-group-cap", "2");
+  assert.equal(await page.textContent("#read-group-summary"), "4 fewer requests and 2 fewer app listings than 6 separate reads.");
+  assert.equal(await page.locator("#read-group-members li").count(), 2);
+  assert.deepEqual((await page.locator("#read-group-members code").allTextContents()).sort(),
+    approved.trim().split("\n").slice(1).map(s => s.split(" ")[0]));
+  await page.locator("#read-delivery").evaluate(el => el.scrollIntoView({ block: "start" }));
+  await view("read-delivery");
+  await page.selectOption("#read-group-plan", "1");
+  assert.equal(await page.textContent("#read-group-summary"), "3 fewer requests and 3 fewer app listings than 6 separate reads.");
+  assert.equal(await page.inputValue("#read-output"), approved);
+  await page.locator("#read-options input").nth(0).uncheck();
+  assert.equal(await page.inputValue("#read-group-cap"), "0");
+  assert.ok(!(await page.locator("#read-delivery").evaluate(el => el.open)));
+  assert.equal(await page.locator("#read-group-members code").count(), 0);
+  await page.click("#read-reset");
   await page.click("#read-builder > summary");
 }
 

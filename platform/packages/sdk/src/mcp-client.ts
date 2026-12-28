@@ -13,7 +13,10 @@ import { verifyWorkflow, type GatewayWorkflow, type GatewayWorkflowCheck } from 
 export type { GatewayWorkflow, GatewayWorkflowCheck } from "./mcp-workflows.js";
 import { inspectReadList, type GatewayReadList, type GatewayReadListReport } from "./mcp-read-list.js";
 export { selectPreparedReads, type GatewayReadList, type GatewayReadListReport } from "./mcp-read-list.js";
-export { mcpReadPlanBudget, planMcpReadChecks, type McpReadPlan } from "@admetos/contracts";
+export {
+  mcpReadPlanBudget, planMcpReadChecks, type McpReadPlan,
+  mcpReadGroupBudget, mcpReadGroupCosts, planMcpReadGroups, type McpReadGroupCost, type McpReadGroupLimits, type McpReadGroupPlan,
+} from "@admetos/contracts";
 import { sendGroup, type GatewayReadGroup } from "./mcp-read-group.js";
 export type { GatewayReadGroup } from "./mcp-read-group.js";
 import { runReads, snapshotReadNames, MCP_READ_REPLY_BYTES, type GatewayReadBatch, type GatewayPreparedBatch } from "./mcp-reads.js";
