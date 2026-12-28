@@ -349,7 +349,8 @@ describe("Files picker", () => {
   it("requires an exact web origin, a current workspace installation and the requested grant", async () => {
     const w = await world();
     const run=[{id:"format",label:"Format text",types:["text/plain"],purpose:"Format this note",access:"edit",url:"https://papers.example.com/tools/format"}];
-    const actions = {run, create: [{ id:"note",label:"Save a note",type:"text/plain",extensions:[".txt"],maxBytes:50000 }],share:true };
+    const start={kind:"form",url:"https://papers.example.com/form",purpose:"Collect feedback",responses:"https://papers.example.com/answers"};
+    const actions = {run, create: [{ id:"note",label:"Save a note",type:"text/plain",extensions:[".txt"],maxBytes:50000,start }],share:true };
     const addon = await register(w.env, { ...manifest({ id: "papers", scopes: ["openid", "org:read", "drive:app", "drive:read"] }) as object, fileActions:actions, objects:[{kind:"paper",is:"document",url:"https://papers.example.com/paper/{id}"}] });
     const db = (await w.env.auth.$context).adapter;
     const token = await accountsToken(w, w.acme.owner, "acme", w.acme.id);
@@ -360,7 +361,9 @@ describe("Files picker", () => {
     await install(db, { orgId: w.acme.id, appId: addon.appId, declared: ["org:read", "drive:app"], by: w.acme.owner.id });
     expect(await (await call(w.env, path(site), token)).json()).toMatchObject({ app: "papers", origin: site, mode: "reference", workspace: w.acme.id });
     expect((await call(w.env, path(site, "copy"), token)).status).toBe(200);
-    const {fileInstallation,fileTarget}=await import("../src/files.js");
+    const {fileInstallation,fileTarget,fileTemplates}=await import("../src/files.js");
+    expect(await fileTemplates(db,w.acme.id)).toMatchObject([{app:"papers",action:"note",label:"Save a note",start}]);
+    expect(await fileTemplates(db,w.globex.id)).toEqual([]);
     const openers=await call(w.env,"/v1/orgs/"+w.acme.id+"/openers?urn="+encodeURIComponent("urn:admetos:drive:file:fil_abcdefghijklmnop")+"&type=text/plain",token);
     expect(await openers.json()).toEqual({openers:[{app:"papers",action:"format",label:"Format text",url:site+"/tools/format"}]});
     const ref="urn:admetos:papers:paper:123";
@@ -379,5 +382,6 @@ describe("Files picker", () => {
     expect((await call(w.env, path(site, "copy"), token)).status).toBe(404);
     expect(await fileInstallation(db,w.acme.id,"papers",site)).toBeNull();
     expect(await fileTarget(db,w.acme.id,ref)).toBeNull();
+    expect(await fileTemplates(db,w.acme.id)).toEqual([]);
   });
 });

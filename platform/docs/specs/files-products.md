@@ -117,3 +117,54 @@ await client.upload({
 ```
 
 The backend needs its own current workspace machine credential. A selection ID alone provides no access. Save-back rejects a changed base version and a replacement with a different detected type. Removal, expiry and changing the reviewed tool declaration stop access. Files records the action ID in the connection audit row. Traditional `opens` declarations remain supported for products that use their existing permissions.
+
+## Start a template or form from Files
+
+In `fileActions.create`, add `start` to an action to offer it under **New → Templates and forms**. Register exact HTTPS pages on the app's own approved origin. A plain template uses `"kind": "template"` and omits `responses`. A form declares both pages.
+
+```json
+{
+  "id": "survey",
+  "label": "Team survey",
+  "type": "text/plain",
+  "extensions": [".txt"],
+  "maxBytes": 50000,
+  "start": {
+    "kind": "form",
+    "purpose": "Create a survey and keep a copy of the questions in Files",
+    "url": "https://notes.example.org/surveys/new",
+    "responses": "https://notes.example.org/surveys/answers"
+  }
+}
+```
+
+The signed-in person chooses an action and reviews its origin. The new tab receives an opaque two-hour ticket in its fragment. Consume the fragment immediately. The folder, workspace and account stay in Files. Sign in through the product's usual authentication, then call the SDK from an explicit save action.
+
+```ts
+const template = takeFileTemplate()
+if (template) {
+  saveButton.onclick = async () => {
+    const saved = await createInFiles({
+      app: "notes", workspace, person, action: template.action,
+      file: new File([questions], "Team survey.txt", {type: "text/plain"}),
+      material: {kind: "template", ticket: template.ticket, responseId: surveyId},
+    })
+    if (saved) showResult(saved)
+  }
+}
+```
+
+Omit `responseId` for a plain template. For a form, supply a non-secret identifier of 1 to 96 ASCII letters, digits, underscores or hyphens. Files appends it as one segment to the declared response page. The product must authenticate and authorize every visit independently. An identifier cannot be a bearer secret. No completed responses enter Files through this mechanism. Only the creator sees the shortcut in **Details** while the installation and declaration still match. The user can change the suggested folder before approving. Publication consumes the ticket and records the origin in one transaction.
+
+## Return an edited derivative
+
+For a tool with `"access": "read"`, add `"creates": "clip"` to its `run` declaration and a matching ordinary `create` action. For example, a clip editor can request a pinned video, edit it in its own authorized environment and return an MP4 as a new file. Select the export type that matches the actual container. A product cannot use the reader to overwrite the original.
+
+```ts
+const saved = await createInFiles({
+  app, workspace, person, action: "clip", file: exportedVideo,
+  material: {kind: "derivative", grant: selection.grant.id, version: selection.file.versionId},
+})
+```
+
+Use the selection returned by the product server after resolving `takeFileAction()` with its installed credential. Files verifies the app, action, person, source permission and pinned revision again before publication. A writable folder with a visible path can be suggested inside the consent screen. Readers of the derivative see the product attribution. They can follow the reference to the original version only while they independently qualify for it. Removing that version removes the reference.

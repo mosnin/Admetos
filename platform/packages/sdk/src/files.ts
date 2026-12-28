@@ -424,6 +424,9 @@ export interface CreateInFilesOptions extends FilesActionOptions{
  /** A registered fileActions.create id. */
  action:string;
  file:File;
+ /** Set only for a template opened by Files or a derivative of a pinned tool selection.
+  * Response IDs are non-secret resource identifiers, never access tokens. */
+ material?:import("@admetos/contracts").FileProductInput;
 }
 export interface ShareInFilesOptions extends FilesActionOptions{
  fileId:string;
@@ -434,7 +437,11 @@ export type FilesShareResult="granted"|"unchanged"|"canceled";
 export async function createInFiles(options:CreateInFilesOptions):Promise<FileReference|null>{
  if(!/^[a-z][a-z0-9-]{1,39}$/.test(options.action)||!(options.file instanceof File)||options.file.size>5*1024**3)
   throw new TypeError("Supply a supported file and declared creation action");
- return productWindow(options,{product:"create",action:options.action},{file:options.file}) as Promise<FileReference|null>;
+ const m=options.material;
+ if(m&&!(m.kind==="template"?/^tpl_[a-zA-Z0-9]{24}$/.test(m.ticket)&&(m.responseId===undefined||/^[a-zA-Z0-9_-]{1,96}$/.test(m.responseId)):
+   m.kind==="derivative"&&/^fga_[a-z0-9]{32}$/.test(m.grant)&&/^ver_[a-zA-Z0-9]{16,40}$/.test(m.version)))
+   throw new TypeError("Invalid Files template or derivative");
+ return productWindow(options,{product:"create",action:options.action},{file:options.file,...(m?{material:m}:{})}) as Promise<FileReference|null>;
 }
 export async function shareInFiles(options:ShareInFilesOptions):Promise<FilesShareResult>{
  const recipients=options.recipients??[];
@@ -521,4 +528,16 @@ export function takeFileAction():string|null{
  url.hash="";
  window.history.replaceState(window.history.state,"",url.href);
  return match[1]!;
+}
+
+/** Read a two-hour, single-use suggestion for a template or form. Strip it
+ * before loading analytics or navigating. The app receives no file access or
+ * identifying information about the destination. */
+export function takeFileTemplate():{action:string;ticket:string}|null{
+ const url=new URL(window.location.href);
+ const match=/^#admetosTemplate=([a-z][a-z0-9-]{1,39})\.(tpl_[A-Za-z0-9]{24})$/.exec(url.hash);
+ if(!match)return null;
+ url.hash="";
+ window.history.replaceState(window.history.state,"",url.href);
+ return {action:match[1]!,ticket:match[2]!};
 }

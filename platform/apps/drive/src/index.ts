@@ -61,7 +61,7 @@ export interface Env extends TracingEnv {
   FILES_SCANNER?: Fetcher;
   FILES_SCAN_LIMIT_MIB?: string;
   FILES_REQUIRE_SCANNER?: string;
-  FILES_ACCOUNTS?: {fileTarget(org:string,urn:string):Promise<import("@admetos/contracts").FileLinkTarget|null>;fileInstallation(org:string,app:string,origin:string):Promise<import("@admetos/contracts").InstalledFileProduct|null>};
+  FILES_ACCOUNTS?: {fileTemplates(org:string):Promise<import("@admetos/contracts").FileTemplateOption[]>;fileTarget(org:string,urn:string):Promise<import("@admetos/contracts").FileLinkTarget|null>;fileInstallation(org:string,app:string,origin:string):Promise<import("@admetos/contracts").InstalledFileProduct|null>};
   RATE_LIMITER?: DurableObjectNamespace;
 }
 
@@ -85,6 +85,7 @@ function driveFor(env: Env, ctx?: { waitUntil(p: Promise<unknown>): void }): Dri
   return {
     db: env.DB,
     live: env.LIVE_TEXT ? key=>env.LIVE_TEXT!.get(env.LIVE_TEXT!.idFromName(key)):undefined,
+    fileTemplates:env.FILES_ACCOUNTS ? org=>env.FILES_ACCOUNTS!.fileTemplates(org):undefined,
     fileTarget:env.FILES_ACCOUNTS ? (org,urn)=>env.FILES_ACCOUNTS!.fileTarget(org,urn):undefined,
     fileInstallation:env.FILES_ACCOUNTS ? (org,app,origin)=>env.FILES_ACCOUNTS!.fileInstallation(org,app,origin):undefined,
     blobs,

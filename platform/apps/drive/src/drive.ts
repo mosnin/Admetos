@@ -87,6 +87,7 @@ import { canonicalJson, constantTimeEqual, hmacSha256Hex, newId, randomText, sha
  */
 export interface Drive {
   live?:import("./live-session.js").LiveSpace|undefined;
+  fileTemplates?:((orgId:string)=>Promise<import("@admetos/contracts").FileTemplateOption[]>)|undefined;
   fileTarget?:((orgId:string,urn:string)=>Promise<import("@admetos/contracts").FileLinkTarget|null>)|undefined;
   fileInstallation?:((orgId:string,appId:string,origin:string)=>Promise<import("@admetos/contracts").InstalledFileProduct|null>)|undefined;
   db: D1Database;
@@ -4208,6 +4209,7 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     await pruneVersions(d,v.file_id,v.created_by_type==="link");
   }
   await endTrashedEditLinks(d, null, { type: "system", id: DRIVE_APP });
+  await d.db.prepare("DELETE FROM files_template_start WHERE id IN(SELECT id FROM files_template_start WHERE expires_at<=? LIMIT 500)").bind(d.now()).run();
   await d.db.prepare("UPDATE files_app_grant SET revoked_at=? WHERE id IN (SELECT id FROM files_app_grant WHERE revoked_at IS NULL AND expires_at<=? LIMIT 250)").bind(now,now).run();
   const { results: expired } = await d.db.prepare("SELECT * FROM upload WHERE status = 'open' AND expires_at <= ? LIMIT 100").bind(now).all<UploadRow>();
   for (const u of expired) {

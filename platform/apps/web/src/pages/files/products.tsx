@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import type { FileProductSource, ProductRecipient, ProductReplies, FileReference } from "@admetos/contracts";
+import type { FileProductInput, FileProductSource, ProductRecipient, ProductReplies, FileReference } from "@admetos/contracts";
 import { Button, Modal, Select, Input } from "../../components/ui";
 import { PageHead } from "../../components/data";
 import { useShell } from "../../shell";
@@ -15,7 +15,7 @@ import { SymbolIcon } from "./symbol";
 import "./products.css";
 
 type Info = ProductReplies["productInfo"];
-type Offer = { file: File } | { id: string; recipients: ProductRecipient[] };
+type Offer = { file: File; material?: FileProductInput } | { id: string; recipients: ProductRecipient[] };
 type WindowTask = {
   info: Info;
   source: FileProductSource;
@@ -76,7 +76,27 @@ export function readOffer(source: FileProductSource, info: Info, data: Record<st
       f.type.split(";")[0] !== c.type
     )
       return null;
-    return { file: f };
+    const m = data.material as Partial<FileProductInput> | undefined;
+    if (m === undefined) return c.start ? null : { file: f };
+    if (!m || typeof m !== "object") return null;
+    if (
+      m.kind === "template" &&
+      c.start &&
+      typeof m.ticket === "string" &&
+      /^tpl_[a-zA-Z0-9]{24}$/.test(m.ticket) &&
+      (c.start.kind === "form" ? typeof m.responseId === "string" && /^[a-zA-Z0-9_-]{1,96}$/.test(m.responseId) : m.responseId === undefined)
+    )
+      return { file: f, material: { kind: "template", ticket: m.ticket, ...(m.responseId ? { responseId: m.responseId } : {}) } };
+    if (
+      m.kind === "derivative" &&
+      !c.start &&
+      typeof m.grant === "string" &&
+      /^fga_[a-z0-9]{32}$/.test(m.grant) &&
+      typeof m.version === "string" &&
+      /^ver_[a-zA-Z0-9]{16,40}$/.test(m.version)
+    )
+      return { file: f, material: { kind: "derivative", grant: m.grant, version: m.version } };
+    return null;
   }
   if (typeof data.id !== "string" || !/^fil_[A-Za-z0-9]{16,40}$/.test(data.id) || !Array.isArray(data.recipients) || data.recipients.length > 8)
     return null;
@@ -208,7 +228,7 @@ export default function ProductRequest() {
         !error &&
         !done &&
         ("file" in verified.offer ? (
-          <CreateRequest source={source} info={verified.info} file={verified.offer.file} complete={complete} />
+          <Creation source={source} info={verified.info} file={verified.offer.file} material={verified.offer.material} complete={complete} />
         ) : (
           <ShareRequest source={source} info={verified.info} offer={verified.offer} complete={complete} />
         ))}
@@ -231,9 +251,39 @@ function Origin({ info }: { info: Info }) {
     </div>
   );
 }
-function CreateRequest({ source, info, file, complete }: WindowTask & { file: File }) {
+type CreationProps = WindowTask & { file: File; material: FileProductInput | undefined };
+function Creation(props: CreationProps) {
+  const { material, info, source } = props;
+  const preset = useResource(
+    "product:preset:" + source.request,
+    (c) => (material ? c.files({ op: "productPreset", material, source, installation: info.installation }) : Promise.resolve(null)),
+    "fresh",
+  );
+  if (material && !preset.data)
+    return (
+      <Modal
+        title="Check file source"
+        open
+        onClose={() => props.complete("canceled")}
+        footer={<Button onClick={() => props.complete("canceled")}>Cancel</Button>}
+      >
+        {preset.error ? (
+          <p role="alert">This template or editor no longer has permission. Start again from Files.</p>
+        ) : (
+          <p role="status">Checking the connection and source…</p>
+        )}
+      </Modal>
+    );
+  const hint = preset.data?.suggested;
+  const to: DrivePlace | undefined =
+    hint && (hint.space === "private" || hint.space === "workspace" || /^team:tem_[a-zA-Z0-9]{16,40}$/.test(hint.space))
+      ? { ...hint, space: hint.space as DrivePlace["space"] }
+      : undefined;
+  return <CreateRequest {...props} initial={to} />;
+}
+function CreateRequest({ source, info, file, complete, initial, material }: CreationProps & { initial: DrivePlace | undefined }) {
   const client = useClient();
-  const [input, choose] = useState<{ name: string; to: DrivePlace }>();
+  const [input, choose] = useState<{ name: string; to: DrivePlace } | undefined>(() => (initial ? { name: file.name, to: initial } : undefined));
   const [review, show] = useState<{ result: ProductReplies["productDestination"]; usage: DriveUsageView }>();
   const [error, fail] = useState(""),
     [saving, wait] = useState(false),
@@ -256,6 +306,7 @@ function CreateRequest({ source, info, file, complete }: WindowTask & { file: Fi
         op: "productDestination",
         source,
         installation: info.installation,
+        ...(material ? { material } : {}),
         destination: { ...input.to, name: input.name, bytes: file.size, mediaType: creator.type, sha256: storage },
       });
       if (!scan.signal.aborted) show({ result, usage });
@@ -273,7 +324,7 @@ function CreateRequest({ source, info, file, complete }: WindowTask & { file: Fi
       scan.abort();
       job.current?.abort();
     };
-  }, [input, client, source, file, creator, info.installation]);
+  }, [input, client, source, file, creator, info.installation, material]);
   const close = () => {
     if (!saving) complete("canceled");
   };
@@ -347,6 +398,24 @@ function CreateRequest({ source, info, file, complete }: WindowTask & { file: Fi
     >
       <div className="product-review">
         <Origin info={info} />
+        {review?.result.origin?.original && (
+          <div>
+            <h3>Save as a separate file</h3>
+            <p>
+              Made from <bdi>{review.result.origin.original.name}</bdi> · version {review.result.origin.original.version}. The original and its
+              permissions stay unchanged.
+            </p>
+          </div>
+        )}
+        {review?.result.origin?.responses && (
+          <div>
+            <h3>Form responses</h3>
+            <p>
+              Only you will see the link to responses in File details. Responses stay with {info.name} at {info.origin}. People with access to
+              this folder will see the saved file.
+            </p>
+          </div>
+        )}
         <section className="product-object">
           <SymbolIcon name="file" />
           <div>

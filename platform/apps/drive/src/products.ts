@@ -27,7 +27,8 @@ import {
   visiblePage,
   type Drive,
 } from "./drive.js";
-import {fileState} from "./access-state.js";
+import { materialPlan, productOrigin, publishOrigin, templates } from "./origins.js";
+import { fileState } from "./access-state.js";
 import { enforce } from "./delivery.js";
 import { reviewedWhen, reviewMove, type MoveSeal } from "./move-review.js";
 import type { Person } from "./guest.js";
@@ -40,7 +41,7 @@ const seal = (d: Drive, context: string, data: unknown) =>
   hmacSha256Hex(d.urlSecret, "files.product." + context + ".v1\n" + canonicalJson(data));
 type Input<T extends ProductCommand["op"]> = Extract<ProductCommand, { op: T }>;
 type Place = { kind: DriveSpace["kind"]; ref: string; folderId: string | null };
-async function product(d: Drive, p: Person, source: FileProductSource, expected?: string): Promise<ProductReplies["productInfo"]> {
+async function product(d: Drive, p: Person, source: FileProductSource, expected?: string) {
   const { app, origin, actor, intent } = source;
   if (p.guest || !canWrite(p) || !canRead(p) || actor.person !== p.userId || actor.workspace !== p.orgId) throw denied();
   if (!d.fileInstallation) throw new DriveError("unavailable", "Installation directory unavailable");
@@ -53,7 +54,13 @@ async function product(d: Drive, p: Person, source: FileProductSource, expected?
   if (intent.kind === "share" ? !parsed.data.share : !creator) throw unavailable();
   const installation = await seal(d, "installation", { source, epoch: current.epoch, name: current.name, actions: parsed.data });
   if (expected && !constantTimeEqual(installation, expected)) throw stale();
-  return { app, name: current.name, origin, installation, ...(creator ? { creator } : {}) };
+  return {
+    info: { app, name: current.name, origin, installation, ...(creator ? { creator } : {}) },
+    creator,
+    epoch: current.epoch,
+    actions: parsed.data,
+    provider: current.name,
+  };
 }
 function guarded(d: Drive, condition: string, args: unknown[]) {
   return d.db.prepare(`INSERT INTO files_product_guard(valid) SELECT (${condition})`).bind(...args);
@@ -65,7 +72,8 @@ function folderGuard(d: Drive, value: MoveSeal | undefined) {
 }
 async function destination(d: Drive, p: Person, a: Omit<FileCreationApproval, "expires" | "proof">, prior?: FileCreationApproval) {
   const { source, installation, destination: input } = a;
-  const { creator } = await product(d, p, source, installation);
+  const verified = await product(d, p, source, installation);
+  const { creator } = verified;
   if (
     !creator ||
     creator.type !== input.mediaType ||
@@ -73,6 +81,7 @@ async function destination(d: Drive, p: Person, a: Omit<FileCreationApproval, "e
     !creator.extensions.some((t) => input.name.toLowerCase().endsWith(t) && input.name.length > t.length)
   )
     throw new DriveError("invalid", "Check the file type and size for this action");
+  const plan = await materialPlan(d, p, source, { ...verified, creator }, a.material);
   const space: DriveSpace =
     input.space === "private"
       ? { kind: "private", userId: p.userId }
@@ -101,15 +110,25 @@ async function destination(d: Drive, p: Person, a: Omit<FileCreationApproval, "e
   const place =
     path?.to ?? (target.kind === "private" ? "Only me" : p.personal ? "My files" : target.kind === "workspace" ? "Workspace" : "Team files");
   const expires = prior?.expires ?? d.now() + 30 * 60000;
-  const proof = await seal(d, "create", { source, installation, destination: input, expires, target, path: path?.seal.value ?? null, audience });
+  const proof = await seal(d, "create", {
+    source,
+    installation,
+    destination: input,
+    ...(a.material ? { material: a.material, origin: plan.origin } : {}),
+    expires,
+    target,
+    path: path?.seal.value ?? null,
+    audience,
+  });
   if (prior && (expires <= d.now() || !constantTimeEqual(proof, prior.proof))) throw stale();
   const result: ProductReplies["productDestination"] = {
     place,
     audience,
     access: path?.add ?? [],
-    approval: { source, installation, destination: input, expires, proof },
+    ...(a.material ? { origin: plan.origin } : {}),
+    approval: { source, installation, destination: input, ...(a.material ? { material: a.material } : {}), expires, proof },
   };
-  return { result, target, path: path?.seal };
+  return { result, target, plan, path: path?.seal };
 }
 
 export async function beginProduct(
@@ -154,15 +173,8 @@ export async function publishProduct(
     scopes: [DRIVE_WRITE_SCOPE],
     role: u.by_role ?? "member",
   };
-  const { path } = await destination(d, p, a, a);
-  return [
-    ...folderGuard(d, path),
-    auditStmt(d, u.org_id, actorOf(p), "product.created", u.file_id, {
-      version: u.version_id,
-      app: a.source.app,
-      action: a.source.intent.kind === "create" ? a.source.intent.action : null,
-    }),
-  ];
+  const { path, plan } = await destination(d, p, a, a);
+  return [...folderGuard(d, path), ...publishOrigin(d, p, plan, a.source, a.material, u.file_id, u.version_id)];
 }
 
 async function receipt(d: Drive, p: Person, a: Input<"productCreated">): Promise<ProductReplies["productCreated"]> {
@@ -316,8 +328,20 @@ export async function handleProducts(
   context: FilesContext,
 ): Promise<ProductReplies[keyof ProductReplies]> {
   switch (a.op) {
+    case "templateCatalog":
+    case "startTemplate":
+      return templates(d, p, a);
+    case "productOrigin":
+      return productOrigin(d, p, a);
+    case "productPreset": {
+      const verified = await product(d, p, a.source, a.installation);
+      const { creator } = verified;
+      if (!creator) throw unavailable();
+      const { origin, suggested } = await materialPlan(d, p, a.source, { ...verified, creator }, a.material);
+      return { origin, ...(suggested ? { suggested } : {}) };
+    }
     case "productInfo":
-      return product(d, p, a.source);
+      return (await product(d, p, a.source)).info;
     case "productDestination":
       return (await destination(d, p, a)).result;
     case "productCreated":

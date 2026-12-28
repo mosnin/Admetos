@@ -132,6 +132,7 @@ function Confirm({ item, opener, close, changed }: Request) {
                   No other files or folders are included.
                 </p>
               </div>
+              {plan.action.creates&&<p>The app can offer a separate edited file. You’ll review the folder and audience before saving it.</p>}
               <label>
                 Allow access for
                 <Select value={days} onChange={(e) => duration(e.target.value === "7" ? 7 : 1)} disabled={busy}>

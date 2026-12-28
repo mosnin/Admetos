@@ -159,6 +159,7 @@ try {
   await run(process.execPath, "e2e/files/product-actions.mjs");
   await run(process.execPath, "e2e/files/linked.mjs");
   await run(process.execPath, "e2e/files/viewer-actions.mjs");
+  await run(process.execPath, "e2e/files/templates.mjs");
   await run(process.execPath, "e2e/files/readers.mjs");
   await run(process.execPath, "e2e/files/format-guide.mjs");
   await run(process.execPath, "e2e/files/offline.mjs");

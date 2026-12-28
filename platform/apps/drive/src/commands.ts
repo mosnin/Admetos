@@ -66,6 +66,10 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
       return handleLinked(d,p,request,context);
     case "appDetails":
       return ownerDetails(d,p,request);
+    case "templateCatalog":
+    case "startTemplate":
+    case "productOrigin":
+    case "productPreset":
     case "productInfo":
     case "productDestination":
     case "productCreated":

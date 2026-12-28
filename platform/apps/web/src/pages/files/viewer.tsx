@@ -23,6 +23,7 @@ import { FilesWindow } from "./window";
 import { useReview } from "./review";
 import { FileReview } from "../../lib/file-review";
 import { useShell } from "../../shell";
+import { ProductOrigin } from "./file-origin";
 import { linkPath } from "./attachments";
 import { SymbolIcon } from "./symbol";
 import { DocumentRecords } from "./records";
@@ -441,6 +442,7 @@ function Versions({
               </dd>
               <dt>{current ? "Modified" : "Version saved"}</dt>
               <dd>{stamp(current ? file.item.updatedAt : v!.at)}</dd>
+              {details&&!file.external&&item.app==="drive"&&item.versionId&&<ProductOrigin id={item.id} version={item.versionId}/>}
               {!file.external && current && details && <IndexDetails item={item} />}
               <dt>Access</dt>
               <dd>

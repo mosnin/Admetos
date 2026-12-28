@@ -17,6 +17,8 @@ export const FileViewerTool = z.strictObject({
   purpose: text.max(180),
   types: z.array(media).min(1).max(20),
   access: z.enum(["read", "edit"]),
+  /** Optional creation action for a separate, reviewed derivative of this pinned selection. */
+  creates: id.optional(),
   url: z
     .string()
     .max(300)

@@ -217,6 +217,9 @@ export function manifestProblems(m: AppManifest): string[] {
   if (claims.length && !m.objects.some((o) => o.kind === "claim")) problems.push(`publishes ${claims.map((p) => p.type).join(", ")} without declaring the object kind claim`);
   // An object URL opens under this app's name, so it must be on a host the app already answers on.
   const hosts = new Set([m.homepage, ...m.auth.redirectUris].map((u) => new URL(u).host));
+  for (const creator of m.fileActions?.create??[]) {
+    if(creator.start&&!hosts.has(new URL(creator.start.url).host)) problems.push("A Files template must use the homepage or a redirect host");
+  }
   for (const tool of m.fileActions?.run??[]) {
     if (!hosts.has(new URL(tool.url).host)) problems.push("A Files action must use the homepage or a redirect host");
   }
