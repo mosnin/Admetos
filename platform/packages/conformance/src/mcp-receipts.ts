@@ -53,6 +53,7 @@ function counts(b: McpBoundary) {
   const apps = b.mode === "custom" ? b.apps : [];
   return {
     mode: b.mode,
+    ...(b.safety ? { safety: b.safety, savedGraphReads: mcpGraphSelection({ ...b, safety: undefined }).length } : {}),
     selectedApps: apps.length,
     graphReads: mcpGraphSelection(b).length,
     selectedTools: apps.reduce((n, a) => n + a.tools.length, 0),

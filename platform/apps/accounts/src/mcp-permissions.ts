@@ -39,7 +39,7 @@ export async function permissionEditor(db: Db, store: Sql, userId: string, slug?
   // For a member the first parent is the workspace, followed by their teams.
   const teamLimits = teams.filter((_, index) => {
     const { boundary } = rows[index + 1]!;
-    return boundary.mode !== "inherit" || boundary.requireSelection || boundary.expiresAt !== undefined;
+    return boundary.mode !== "inherit" || boundary.safety || boundary.requireSelection || boundary.expiresAt !== undefined;
   });
   const clientRules = (target.kind === "workspace" ? selected : rows[0])?.boundary.clients;
   const deniedClient = !!clientRules && !!option.via && !mcpClientAllowed(clientRules, option.via);
@@ -65,7 +65,7 @@ export async function permissionEditor(db: Db, store: Sql, userId: string, slug?
   }, { maxTools: 1000, reach: { scopes: scopeCeiling, agent: target.kind === "agent" } });
   return {
     workspaces, org, admin, deniedClient, clientRules, ...directory, selected, apps, after, next, only, inherited: parent.restricted,
-    teamLimits, managesEnrollment, keyRequiresSelection, parentRequiresSelection, parentExpiresAt: parent.expiresAt,
+    teamLimits, parentSafety: parent.safety, managesEnrollment, keyRequiresSelection, parentRequiresSelection, parentExpiresAt: parent.expiresAt,
     graphTools: scopeCeiling.includes("events:read") ? parent.graphTools : [],
   };
 }
@@ -106,6 +106,7 @@ export function parseSelection(editor: PermissionEditor, data: URLSearchParams):
   const timed = mode.mode === "off" || expiresAt === undefined ? mode : { ...mode, expiresAt };
   return {
     ...timed, ...(required ? { requireSelection: true } : {}),
+    ...(prior.safety ? { safety: prior.safety } : {}),
     ...(prior.clients ? { clients: prior.clients } : {}),
   };
 }

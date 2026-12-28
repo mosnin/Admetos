@@ -11,6 +11,28 @@ Use **Accounts → MCP permissions** in a verified browser session. The address 
 5. Choose **Preview changes**. Check the additions, removals and scopes on this page, any selections to be forgotten elsewhere, and the graph transition. Choose **Save permissions**. Verify the saved revision.
 6. Run `admetos_search` with `{"app":"drive","effect":"read"}` and `admetos_describe` with `{"name":"drive_list_files"}`. Confirm the offered tools and any limitations. No data read or write is needed just to test setup.
 
+## Pause or limit access
+
+1. In **Accounts → MCP permissions**, check the workspace. Select the person, team, agent, client, key or workspace in **Edit permissions for** and choose **Review access**.
+2. Choose **Pause or limit access**. Confirm the displayed workspace, target and revision. Review the saved permissions separately if they might have changed.
+3. Choose a limit, then **Review limit**. Confirm within five minutes. If this may restore access, check the saved choices on every page before checking the acknowledgment. Select **Apply limit**.
+4. Check the saved revision. For an individual connection open **View current access**. Check higher levels, expiration and current grants. For incident containment, follow the [operator procedure](../runbooks/mcp.md#incident-playbook).
+
+| Choice | What it permits within existing access |
+| --- | --- |
+| **Paused** | No new product or graph access. Already signed requests can finish. |
+| **Basic reads only** | Eligible product reads with read-specific scopes, such as `drive_list_files`. |
+| **Product reads only** | Eligible product reads including those using `drive:app` or `connections:use`. For example, `candor_evidence_list` needs the first of these. |
+| **Use saved permissions** | Lifts this extra limit. The underlying permission settings, including later edits, still apply. |
+
+All three limits turn off the workspace graph. Both read levels require current declarations with explicit read eligibility and exclude paid scopes, credentials and secret areas. A read can still reveal sensitive information. The [implementation rules](../adr/0173-mcp-safety.md) apply to the effective grant. An inherited selection can include future installations. Use a custom selection to keep the exact product and tool list.
+
+The strictest active limit wins. A team pause still blocks a person who just restored their own settings. Applying and lifting the limit preserves all underlying choices, including deadlines, earlier OAuth reviews, application versions, graph choices and off-page selections. A regular save can change those choices while the limit is active. **Turn off** replaces the selection. Use **Paused** when you need a reversible stop.
+
+This control does not revoke credentials. A fixed key can be stopped by a parent setting or revoked. A compromised credential needs revocation. A pre-upgrade rule already using the last 18 bytes of its size allowance may require a smaller saved selection. For immediate containment, choose a suitable parent restriction or revoke the affected grant.
+
+For offline verification, [compare the receipts](#compare-two-saved-revisions). Check both the current restriction and the underlying choices. A change to the underlying permissions can remain hidden until a pause is lifted. The [CLI](../../packages/conformance/README.md#compare-private-permission-receipts) `--no-expansion` check requires adjacent revisions, no weaker safety level, and no expansion either with or without this extra limit.
+
 ## Workspace roles
 
 A product can limit a tool to specific workspace roles. An owner or admin can set a workspace ceiling that includes those tools. A team's choices cover people across eligible roles. Your own connections can select only tools allowed for your current role. A separate agent grant never receives a person's role. For example, a member can list their own cards. A workspace payment lookup requires an owner or admin, or an eligible agent checking its own payment.

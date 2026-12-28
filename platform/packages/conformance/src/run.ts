@@ -47,7 +47,8 @@ when verifying a key restricted to exact arguments.
 --compare-mcp-receipts checks two private files against independent sha256:
 values from Audit log · MCP settings. It compares one saved rule offline
 and prints counts and possible changes. --no-expansion returns 1 for
-any possible expansion or skipped revision. Neither mode tests live access.
+any possible expansion, a weaker safety limit, broader choices beneath
+the limit or a skipped revision. Neither mode tests live access.
 
 --guide-mcp generates a bounded product SKILL.md from a human workflow
 and a complete local release. It prints a review record, never the guide.
@@ -214,7 +215,8 @@ async function receipts(args: string[], io: CliIo) {
       { bytes: await localBytes(args[1]!, MCP_RECEIPT_BYTES, true), expected: args[3]! },
       { bytes: await localBytes(args[5]!, MCP_RECEIPT_BYTES, true), expected: args[7]! },
     );
-    const ok = result.ok && (!gate || (result.mayExpand.length === 0 && result.skippedRevisions === 0));
+    const ok = result.ok && (!gate || (result.mayExpand.length === 0 && result.skippedRevisions === 0 &&
+      !result.underlying?.mayExpand.length && !result.underlying?.relaxesSafety));
     io.out(JSON.stringify({ ...result, ok, verified: result.ok, noExpansionRequired: gate }, null, 2));
     return ok ? 0 : 1;
   } catch {

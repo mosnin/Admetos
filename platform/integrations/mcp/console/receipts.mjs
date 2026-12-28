@@ -91,6 +91,10 @@ function startSingle({ byId, element, fill }) {
     add("Setting", result.kind === "client" ? "OAuth" : result.kind);
     add("Revision", result.revision);
     add("Rule", result.mode);
+    if (result.safety) {
+      add("Safety limit", result.safety);
+      add("Graph reads without this limit", result.savedGraphReads);
+    }
     if (result.kind === "key") add("Lifetime read grants", result.readGrantLimit ?? "Unset");
     if (result.kind === "key") add("Argument restrictions", result.hasFixedInputs ? "Set" : "Unset");
     if (result.mode === "custom") {
@@ -103,6 +107,9 @@ function startSingle({ byId, element, fill }) {
     if (result.requiresSelection) add("Individual selection", "Required");
     if (result.hasSelectionDeadline) add("Selection deadline", "Set");
     details.append(rows);
+    if (result.safety) details.append(element("p", result.safety === "paused" ?
+      "A pause blocks new product and graph access. The counts describe saved choices." :
+      "Only qualifying product reads can pass this setting. Saved choices can include other actions.", "warning"));
     if (result.mode === "inherit") details.append(element("p", "An inherited setting can allow access without explicit tool choices."));
     if (result.readGrantLimit) details.append(element("p", "Check Access keys for the remaining allowance. The receipt records the original limit."));
     details.hidden = false;
@@ -172,7 +179,7 @@ export function startReceiptReview({ byId, element, fill }) {
   window.addEventListener("pagehide", clear);
   window.addEventListener("hashchange", clear);
 
-  function show({ before, after, relation, skippedRevisions, mayExpand, mayReduce }) {
+  function show({ before, after, relation, skippedRevisions, mayExpand, mayReduce, underlying }) {
     status.dataset.result = "verified";
     fill("comparison-status", "Both files match the supplied fingerprints. " + headings[relation]);
     const rows = element("dl");
@@ -186,6 +193,15 @@ export function startReceiptReview({ byId, element, fill }) {
     }
     if (skippedRevisions) details.append(element("p", "Intermediate revisions omitted · " + skippedRevisions, "warning"));
     const reasons = keys => keys.map(k => MCP_SELECTION_REASONS[k]).join(", ");
+    if (underlying) {
+      details.append(element("p", "Safety limit · " + (before.safety ?? "none") + " → " + (after.safety ?? "none")));
+      if (underlying.relaxesSafety) details.append(element("p", "The later revision relaxes the safety limit.", "warning"));
+      details.append(element("p", underlying.identical ? "Saved choices beneath the safety limit are identical." :
+        "Saved choices beneath the safety limit differ. Without that limit, " + headings[underlying.relation].toLowerCase(),
+        underlying.identical ? "" : "warning"));
+      if (underlying.mayExpand.length) details.append(element("p",
+        "Without the safety limit, may allow more · " + reasons(underlying.mayExpand), "warning"));
+    }
     if (mayExpand.length) details.append(element("p", "May allow more · " + reasons(mayExpand), "warning"));
     if (mayReduce.length) details.append(element("p", "May allow less · " + reasons(mayReduce)));
     details.append(rows);

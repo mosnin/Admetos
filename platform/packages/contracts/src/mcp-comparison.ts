@@ -1,4 +1,5 @@
-import { mcpFixedReadBoundary, mcpGraphSelection, type McpBoundary, type McpClientRules } from "./mcp-access.js";
+import { mcpFixedReadBoundary, mcpGraphSelection, mcpSafetyRank, type McpBoundary, type McpClientRules } from "./mcp-access.js";
+import { canonicalJson } from "./policy.js";
 import { mcpReadInputNames } from "./mcp-read-inputs.js";
 
 export const MCP_SELECTION_FORMAT = "admetos.mcp.selection/v1";
@@ -22,6 +23,7 @@ export function mcpBoundaryApplies(kind: McpSelectionKind, boundary: McpBoundary
  * record could reveal something no longer visible to the editor. */
 export const MCP_SELECTION_REASONS = {
   access: "product or graph access",
+  safety: "read and action restrictions",
   enrollment: "connections without a selection",
   selected: "connections that require a selection",
   time: "time allowed",
@@ -41,7 +43,7 @@ export const MCP_SELECTION_REASONS = {
 } as const;
 export type McpSelectionReason = keyof typeof MCP_SELECTION_REASONS;
 
-const empty = (b: McpBoundary) => b.mode === "off" ||
+const empty = (b: McpBoundary) => b.mode === "off" || b.safety === "paused" ||
   (b.mode === "custom" && !b.graph && !b.apps.length) ||
   (!!b.clients && b.clients.oauth === "approved" && !b.clients.approved.length &&
     !b.clients.keys && !b.clients.agents && !b.clients.specialists);
@@ -73,6 +75,7 @@ function additions(parent: boolean, a: McpBoundary, b: McpBoundary): McpSelectio
   if (b.mode === "off" || empty(b)) return [];
   if (a.mode === "off" || empty(a)) return ["access"];
   const more = new Set<McpSelectionReason>();
+  if (mcpSafetyRank(a.safety) < mcpSafetyRank(b.safety)) more.add("safety");
   if (parent && a.requireSelection && !b.requireSelection) more.add("enrollment");
   if (!parent && a.mode === "inherit" && b.mode === "custom") more.add("selected");
   if ((b.expiresAt ?? Infinity) > (a.expiresAt ?? Infinity)) more.add("time");
@@ -116,6 +119,20 @@ export function compareMcpBoundaries(kind: McpSelectionKind, before: McpBoundary
     throw new TypeError("Invalid selection for this target");
   }
   const parent = mcpParentSelection(kind);
+  const limits = relationOf(parent, before, after);
+  // A pause can hide unrelated edits. Compare the stored choices too.
+  const { safety: previous, ...a } = before;
+  const { safety: next, ...b } = after;
+  return {
+    ...limits,
+    ...(previous || next ? { underlying: {
+      identical: canonicalJson(a) === canonicalJson(b), ...relationOf(parent, a, b),
+      relaxesSafety: mcpSafetyRank(next) > mcpSafetyRank(previous),
+    } } : {}),
+  };
+}
+
+function relationOf(parent: boolean, before: McpBoundary, after: McpBoundary) {
   const mayExpand = additions(parent, before, after);
   const mayReduce = additions(parent, after, before);
   const relation = mayExpand.length ? mayReduce.length ? "mixed" : "broader" :

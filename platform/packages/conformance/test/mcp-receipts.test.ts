@@ -117,6 +117,15 @@ it("runs without network, rejects gaps under the optional no-expansion gate and 
     expect(JSON.parse(widened.text)).toMatchObject({ ok: false, verified: true, relation: "mixed", noExpansionRequired: true });
     expect(await run(file(receipt(2)))).toMatchObject({ exit: 0 });
     expect(await run(file(receipt(2, { boundary: { version: 1, mode: "off" } })))).toMatchObject({ exit: 0 });
+    expect(await run(file(receipt(2, { boundary: { ...boundary, safety: "paused" } })))).toMatchObject({ exit: 0 });
+    const paused = file(receipt(2, { boundary: { ...boundary, safety: "paused", graph: true } }));
+    const hidden = await run(paused);
+    expect(hidden.exit).toBe(1);
+    expect(JSON.parse(hidden.text)).toMatchObject({
+      verified: true, ok: false, relation: "narrower", mayExpand: [],
+      underlying: { identical: false, mayExpand: ["graph"], relaxesSafety: false },
+    });
+    expect((await run(paused, false)).exit).toBe(0);
     expect(await run(file(receipt(4)))).toMatchObject({ exit: 1, text: expect.stringContaining('"skippedRevisions": 2') });
     expect(await run(pack("[]"), false)).toMatchObject({ exit: 1 });
     expect(await run(after, false, dir)).toMatchObject({ exit: 2 });
@@ -366,4 +375,49 @@ it("checks a complete 64-read, 12-app receipt without assuming a single displaye
   });
   expect(await verifyMcpReceipt(keyReceipt(rule), { ...goal, readList: readList + "\napp00_extra drive:read" }))
     .toEqual({ ok: false, problem: "invalid_expectation" });
+});
+
+it("distinguishes a pause from hidden edits to the choices it preserves", async () => {
+  const blocked = { ...boundary, safety: "paused", graph: true };
+  const a = file(receipt(1, { boundary: { ...boundary, graph: true } }));
+  const b = file(receipt(2, { boundary: blocked }));
+  const c = file(receipt(3, { boundary: { ...blocked, apps: [{ ...app, tools: ["hidden_tool", "hidden_other"] }] } }));
+  expect(await verifyMcpReceipt(b)).toMatchObject({ ok: true, safety: "paused", graphReads: 0, savedGraphReads: 4 });
+  const pause = await compareMcpReceipts(a, b);
+  expect(pause).toMatchObject({
+    ok: true, relation: "narrower", underlying: { identical: true, relation: "equivalent" },
+    after: { safety: "paused", graphReads: 0, savedGraphReads: 4 },
+  });
+  const edit = await compareMcpReceipts(b, c);
+  expect(edit).toMatchObject({
+    ok: true, relation: "equivalent", underlying: { identical: false, relation: "broader", mayExpand: ["tools"] },
+  });
+  const lift = await compareMcpReceipts(c, file(receipt(4, { boundary: { ...boundary, graph: true } })));
+  expect(lift).toMatchObject({ ok: true, relation: "broader", underlying: { identical: false, relation: "narrower" } });
+  expect(JSON.stringify([pause, edit, lift])).not.toMatch(/hidden_|private-|personal-identifier/);
+});
+
+it("fails the release gate on hidden expansion or a weaker safety limit even for zero active tools", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mcp-safety-"));
+  const left = join(dir, "left"), right = join(dir, "right");
+  try {
+    const empty = { version: 1, mode: "off" };
+    const current = { ...boundary, safety: "paused" };
+    for (const [earlier, later, relaxed] of [
+      [current, { ...current, graph: true }, false],
+      [{ ...empty, safety: "paused" }, { ...empty, safety: "reads" }, true],
+      [{ ...empty, safety: "basic" }, empty, true],
+    ] as const) {
+      const a = file(receipt(1, { boundary: earlier })), b = file(receipt(2, { boundary: later }));
+      await writeFile(left, a.bytes);
+      await writeFile(right, b.bytes);
+      const out: string[] = [];
+      const exit = await runCli(["--compare-mcp-receipts", left, "--from", a.expected, "--later", right,
+        "--to", b.expected, "--no-expansion"], { out: t => out.push(t), err: t => out.push(t), fetch: () => { throw Error(); } });
+      expect(exit).toBe(1);
+      expect(JSON.parse(out[0]!)).toMatchObject({
+        ok: false, verified: true, relation: "equivalent", mayExpand: [], underlying: { relaxesSafety: relaxed },
+      });
+    }
+  } finally { await rm(dir, { force: true, recursive: true }); }
 });

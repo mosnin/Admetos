@@ -23,10 +23,13 @@ export function receiptForm(org: string, target: string, saved: SavedBoundary, m
 }
 /** Describe directions across the whole saved rule without exposing stale
  * app names or clients outside this page or the current parent limits. */
-export function comparisonNote({ relation, mayExpand, mayReduce }: McpSelectionComparison) {
+export function comparisonNote({ relation, mayExpand, mayReduce, underlying }: McpSelectionComparison) {
   const labels = { equivalent: "Same limits", narrower: "Narrower limits", broader: "Broader limits", mixed: "Some limits change in each direction" };
   const reasons = (keys: typeof mayExpand) => keys.map(k => MCP_SELECTION_REASONS[k]).join(", ");
   return `<p><strong>All saved pages · ${labels[relation]}</strong></p>
+    ${underlying?.identical ? "<p>All choices beneath the safety limit stay the same.</p>" :
+      underlying ? callout("Saved choices beneath the safety limit will change. Without that limit · " +
+        labels[underlying.relation] + (underlying.mayExpand.length ? " · May allow more · " + reasons(underlying.mayExpand) : ""), "warn") : ""}
     ${mayExpand.length ? callout("May allow more · " + reasons(mayExpand), "warn") : ""}
     ${mayReduce.length ? `<p>May allow less · ${reasons(mayReduce)}</p>` : ""}
     <p>This compares the saved rule with your draft across all times and possible parent settings. Live access also depends on other rules and grants.</p>`;

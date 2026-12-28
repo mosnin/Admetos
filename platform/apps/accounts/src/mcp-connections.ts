@@ -185,6 +185,7 @@ async function enrollmentCoverage(store: Sql, org: string, actor: string, parent
       modes as (
         select case
           when b.selector is null then 'inherit'
+          when json_extract(b.boundary,'$.safety') = 'paused' then 'off'
           when json_extract(b.boundary,'$.expiresAt') <= ${Math.floor(now / 1000)} then 'off'
           else json_extract(b.boundary,'$.mode') end as mode
         from sample s left join "mcpBoundary" b indexed by "mcpBoundary_mcp_coverage"

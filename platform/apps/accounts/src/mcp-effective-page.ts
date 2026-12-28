@@ -2,6 +2,7 @@ import {
   MCP_GRAPH_TOOLS, MCP_MIXED_READ_SCOPES, MCP_SPEND_SCOPES, federatedToolName, nativeMcpName, returnsCredential,
 } from "@admetos/contracts";
 import { graphNames, graphStatus } from "./mcp-graph-labels.js";
+import { safetyName } from "./mcp-safety-page.js";
 import type { ConnectionLimits } from "./mcp-effective.js";
 import { esc, page } from "./pages.js";
 import { callout, emptyState, kpis, panel, primaryLink, row, rows, stateWord, view } from "./ui.js";
@@ -18,6 +19,7 @@ export function limitsUrl(org: string, target: string, after?: string) {
 function gates(state: ConnectionLimits) {
   const { clientBlocked, summaries, missingSelection, expired, needsGovern, keySelection, keyEnd, end } = state;
   const warnings = [
+    state.safety && "Active safety limit · " + safetyName(state.safety) + ". Workspace graph access is blocked.",
     clientBlocked && "Workspace client rules block this connection. A workspace administrator can review the client policy.",
     needsGovern && "This agent needs an active Govern installation with agents:act in this workspace.",
     expired && "A saved limit has expired. It continues to block access until the affected setting changes.",
@@ -39,6 +41,7 @@ function limits(state: ConnectionLimits) {
       const expired = s.end !== undefined && s.end <= state.now;
       const detail = [s.revision ? "Revision " + s.revision : "No saved restriction"];
       if (s.individual) detail.push("Requires individual selection");
+      if (s.safety) detail.push("Safety limit · " + safetyName(s.safety));
       if (!s.graphTools.length) detail.push("Graph off");
       else if (s.graphTools.length < MCP_GRAPH_TOOLS.length) detail.push("Graph · " + graphNames(s.graphTools));
       if (s.end) detail.push((expired ? "Ended " : "Ends ") + utc(s.end));

@@ -1,6 +1,6 @@
 import type { SigningKeyCheck } from "./mcp-public-key.js";
 import { sql, type RawBuilder } from "kysely";
-import { MAX_TEAMS_PER_MEMBER, MCP_AUDIENCE, MCP_INHERIT, MCP_SELECTION_FORMAT, McpBoundary, mcpBoundaryApplies, mcpBoundaryBytes, canonicalJson, mcpAccess, mcpDigest, mcpFixedReadBoundary, type McpAccess, type McpConnection } from "@admetos/contracts";
+import { AGENT_LAYER_APP, MAX_TEAMS_PER_MEMBER, MCP_AUDIENCE, MCP_INHERIT, MCP_SELECTION_FORMAT, McpBoundary, mcpBoundaryApplies, mcpBoundaryBytes, canonicalJson, mcpAccess, mcpDigest, mcpFixedReadBoundary, type McpAccess, type McpConnection } from "@admetos/contracts";
 import { currentTrace } from "@admetos/sdk/trace";
 import { AGENT_STATUS } from "./agents.js";
 import type { Sql } from "./limits.js";
@@ -61,6 +61,51 @@ export function targetsFor(subject: LimitIdentity): BoundaryTarget[] {
 
 type Row = { selector: string; revision: number; boundary: string; digest?: string | null };
 export interface SavedBoundary { revision: number; boundary: McpBoundary; digest?: string }
+
+interface SafetyViewer { choice: string; sessionId: string }
+interface SafetyChange extends SafetyViewer { until: number; witness: string; source: string | null }
+
+// Compare the actor's live session, membership epoch and role again in
+// the actual write, including after removal and rejoining. For OAuth
+// include both the consent and registration instance and revision.
+function safetyWitness(org: string, actor: string, target: BoundaryTarget, view: SafetyViewer) {
+  const client = target.kind === "client";
+  const specialist = client && view.choice === "specialists:" + target.clientId;
+  const registration = client ? sql`join "oauthClient" c on c."clientId" = ${target.clientId} and coalesce(c.disabled,0)=0
+    ${specialist ? sql`and c."softwareId" = ${AGENT_LAYER_APP}` : sql`
+      join "oauthConsent" a on a.id = ${view.choice.slice("client:".length)} and a."userId" = m."userId"
+        and a."clientId" = c."clientId" and a."referenceId" = m."organizationId"
+      join "oauthClientResource" r on r."clientId" = c."clientId" and r."resourceId" = ${MCP_AUDIENCE}`}` : sql``;
+  const extra = !client ? sql`` : specialist ? sql`,c.id,c."mcpRevision"` :
+    sql`,c.id,c."mcpRevision",a.id,a."mcpRevision"`;
+  return sql`(select json_array(m.id,m.role,v.version,o.slug ${extra})
+    from "mcpSafetySession" s join "member" m on m."userId" = s."userId"
+    join "organization" o on o.id = m."organizationId"
+    left join "membershipVersion" v on v."userId" = m."userId" and v."organizationId" = m."organizationId"
+    ${registration}
+    where s.id = ${view.sessionId} and s."userId" = ${actor} and m."organizationId" = ${org}
+    group by m."organizationId" having count(*) = 1)`;
+}
+
+/** Keep the private original bytes only for one compare-and-swap write.
+ * They never appear in a form, URL, log or agent response. */
+export async function safetyBoundary(db: Sql, orgId: string, actor: string, target: BoundaryTarget, view: SafetyViewer) {
+  if ("userId" in target && actor !== target.userId) return;
+  const id = selector(target);
+  type Current = { witness: string | null; selector: string | null; revision: number | null; boundary: string | null };
+  const { rows } = await sql<Current>`select w.witness,b.selector,b.revision,b.boundary
+    from (select ${safetyWitness(orgId, actor, target, view)} as witness) w
+    left join "mcpBoundary" b on b."organizationId" = ${orgId} and b.selector = ${id}
+    where ${canManage(orgId, actor, isShared(target))} and ${liveTarget(orgId, target, "custom", true)}`.execute(db);
+  const row = rows[0];
+  if (rows.length !== 1 || !row?.witness) return;
+  const { witness, revision, boundary: source } = row;
+  if (source === null && row.selector === null && revision === null) return { revision: 0, boundary: MCP_INHERIT, witness, source };
+  if (row.selector !== id || !source || !revision || !Number.isSafeInteger(revision) || revision < 1) return;
+  const boundary = McpBoundary.parse(JSON.parse(source));
+  if (!mcpBoundaryApplies(target.kind, boundary) || mcpFixedReadBoundary(boundary)) return;
+  return { revision, boundary, witness, source };
+}
 
 /** A failed read, unknown version or malformed entry aborts authorization.
  * Only the absence of a row has the compatibility default. */
@@ -252,6 +297,13 @@ export function fitsBoundary(target: BoundaryTarget, value: string) {
   return new TextEncoder().encode(value).length <= mcpBoundaryBytes(target.kind);
 }
 
+export function fitsEditableBoundary(target: BoundaryTarget, boundary: McpBoundary) {
+  // Editable documents retain space for even the longest restriction.
+  // An off-page app must never be removed silently to make a pause fit.
+  const withRoom = JSON.stringify({ ...boundary, safety: "paused" });
+  return fitsBoundary(target, withRoom);
+}
+
 /** Recheck the workspace, owner and immutable key rule at the instant
  * of the edit. A new restriction or expired key cannot race a stale form. */
 function liveTarget(org: string, target: BoundaryTarget, mode: McpBoundary["mode"], editing = false) {
@@ -345,6 +397,7 @@ export async function saveBoundary(
   target: BoundaryTarget,
   revision: number,
   boundary: McpBoundary,
+  change?: SafetyChange,
 ): Promise<boolean> {
   const admin = isShared(target);
   const owner = "userId" in target ? target.userId : null;
@@ -353,7 +406,19 @@ export async function saveBoundary(
   if (!mcpBoundaryApplies(target.kind, boundary) || mcpFixedReadBoundary(boundary)) return false;
   const parsed = McpBoundary.parse(boundary);
   const value = JSON.stringify(parsed);
-  if (!fitsBoundary(target, value)) return false;
+  if (!fitsEditableBoundary(target, parsed)) return false;
+  // Ordinary editors cannot create, clear or change a restriction.
+  // A safety editor cannot change any other field, even off page.
+  if (change) {
+    if ((change.source === null) !== (revision === 0)) return false;
+    const before = change.source === null ? MCP_INHERIT : McpBoundary.parse(JSON.parse(change.source));
+    if (before.safety === parsed.safety ||
+        canonicalJson({ ...before, safety: parsed.safety }) !== canonicalJson(parsed)) return false;
+  } else if (!revision && parsed.safety) return false;
+  const verified = change ? sql`${safetyWitness(orgId, actor, target, change)} = ${change.witness}
+    and unixepoch() < ${change.until}` : sql`1`;
+  const guard = change ? sql`"mcpBoundary".boundary = ${change.source}` :
+    sql`json_extract("mcpBoundary".boundary,'$.safety') is ${parsed.safety ?? null}`;
   const team = target.kind === "team" ? target.teamId : null;
   const key = target.kind === "key" ? target.keyId : null;
   const id = selector(target);
@@ -362,13 +427,14 @@ export async function saveBoundary(
   const { rows } = await sql<{ revision: number }>`
     insert into "mcpBoundary" ("organizationId","selector","kind","userId","keyId","teamId","revision","boundary","updatedAt","updatedBy","traceId","receipt")
     select ${orgId}, ${id}, ${target.kind}, ${owner}, ${key}, ${team}, ${revision + 1}, ${value}, ${at}, ${actor}, ${currentTrace()?.traceId ?? null}, ${marker}
-    where ${canManage(orgId, actor, admin)} and ${liveTarget(orgId, target, boundary.mode, true)} and (${revision} = 0 or exists (
+    where ${canManage(orgId, actor, admin)} and ${liveTarget(orgId, target, change ? "custom" : boundary.mode, true)}
+      and ${verified} and (${revision} = 0 or exists (
       select 1 from "mcpBoundary" where "organizationId" = ${orgId} and "selector" = ${id} and "revision" = ${revision}
     ))
     on conflict ("organizationId","selector") do update set
       "revision" = excluded."revision", "boundary" = excluded."boundary", "updatedAt" = excluded."updatedAt",
       "updatedBy" = excluded."updatedBy", "traceId" = excluded."traceId", "receipt" = excluded."receipt"
-    where "mcpBoundary"."revision" = ${revision}
+    where "mcpBoundary"."revision" = ${revision} and ${guard}
     returning "revision"`.execute(db);
   return rows.length === 1;
 }

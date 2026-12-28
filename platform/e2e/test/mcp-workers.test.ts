@@ -188,6 +188,29 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     });
     expect(await useSelection()).toMatchObject({ status: "returned", complete: true,
       outcomes: chosen.map(name => ({ state: "success", name })) });
+    // All decisions below use the same sender-bound OAuth token and
+    // grant. A safety change must reach even an already-prepared group.
+    let revision = 2;
+    const safetyChecks = [
+      ["basic", "listed", "unavailable"], ["paused", "unavailable", "unavailable"],
+      ["reads", "listed", "listed"], ["normal", "listed", "listed"],
+    ] as const;
+    for (const [level, drive, candor] of safetyChecks) {
+      const before = stack.policy.requests.length;
+      const proposed = await stack.submit(acme.owner.browser, "/mcp-safety", new URLSearchParams({
+        org: "acme", target: "client:" + consentId, revision: String(revision++), step: "review", safety: level,
+      }));
+      const form = new URLSearchParams([...proposed.matchAll(/type="hidden" name="([^"]+)" value="([^"]+)"/g)]
+        .map(m => [m[1]!, m[2]!]));
+      if (level === "reads" || level === "normal") form.set("resume", "yes");
+      expect(await stack.submit(acme.owner.browser, "/mcp-safety", form)).toContain("Safety limit saved");
+      const visible = await signed.checkReads({
+        token: readHost.current, signal: AbortSignal.timeout(15_000), names: [...chosen, "drive_search_files"],
+      });
+      expect(visible.reads.map(row => row.state)).toEqual([drive, candor, "unavailable"]);
+      if (candor === "unavailable") expect((await useSelection()).status).toBe("refused");
+      expect(stack.policy.requests.length).toBe(before);
+    }
     const limited = await issue(["drive:read"]);
     const preview = await stack.submit(acme.owner.browser, "/mcp-permissions", new URLSearchParams({
       org: "acme", target: "workspace", preset: "inherit", enrollment: "require", revision: "0", intent: "preview",
@@ -338,8 +361,8 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
       person: expect.any(Number), agent: expect.any(Number),
     } });
     expect(report.operations.find(o => o.operation === "admetos_read")).toMatchObject({ requests: 6, toolErrors: 4 });
-    // Both the DPoP client and the key tried one group before and after the team block.
-    expect(report.operations.find(o => o.operation === "admetos_read_group")).toMatchObject({ requests: 4, toolErrors: 2 });
+    // Two additional prepared groups stopped under basic and paused.
+    expect(report.operations.find(o => o.operation === "admetos_read_group")).toMatchObject({ requests: 6, toolErrors: 4 });
     expect(report.operations[0]!.toolErrors).toBeGreaterThan(0);
     expect(report.operations[0]!.clientErrors).toBeGreaterThan(0);
     // A lifetime limit belongs to a key, even when two isolates each

@@ -96,7 +96,7 @@ export async function connectionLimits(
     const label = level.kind === "workspace" ? "Workspace" : level.kind === "person" ? "Personal limits"
       : level.kind === "team" ? "Team · " + (teamNames.get(level.teamId) ?? "Membership changed") : "This connection";
     return {
-      label, mode: boundary.mode, revision,
+      label, mode: boundary.mode, revision, safety: boundary.safety,
       end: boundary.mode !== "off" ? boundary.expiresAt : undefined,
       individual: !!boundary.requireSelection,
       graphTools: mcpGraphSelection(boundary),
@@ -118,7 +118,7 @@ export async function connectionLimits(
     fixedRead: context.directory.option.fixedRead === true,
     grantUsage: context.directory.option.grantUsage,
     firstReads: limits.firstReads?.mode === "custom" ? limits.firstReads.expiresAt : undefined,
-    keyEnd, keySelection, missingSelection, clientBlocked, needsGovern, expired, now,
+    keyEnd, keySelection, missingSelection, clientBlocked, needsGovern, expired, now, safety: access.safety,
     graphScope, graph: graphTools.length > 0, graphTools,
     end: access.expiresAt, after,
     next: expired ? undefined : productWindow.next,

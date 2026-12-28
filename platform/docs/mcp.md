@@ -11,6 +11,7 @@ One workspace address connects an AI host to the products installed there. Accou
 | Pick the permissions a host receives at sign-in | [Choose OAuth permissions](specs/mcp-permissions.md#choose-oauth-permissions) |
 | Let a team, person, client, key or agent use only selected tools | [Set permission limits in Accounts](specs/mcp-permissions.md) |
 | Check which tools a saved connection can reach | [Check current access](specs/mcp-permissions.md#check-current-access) |
+| Stop new access without losing saved choices | [Pause or limit access](specs/mcp-permissions.md#pause-or-limit-access) |
 | Compare two full settings or require that a change only reduces access | [Review a change across all pages](specs/mcp-permissions.md#compare-two-saved-revisions) |
 | Verify exactly which settings were saved | [Download and check a private revision receipt](specs/mcp-permissions.md#verify-a-saved-revision) |
 | Restrict a key to a file, query or other fixed selector | [Review exact arguments](specs/mcp-permissions.md#restrict-the-read-arguments) and [verify privately](specs/mcp-permissions.md#check-one-receipt) |
@@ -200,6 +201,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D620–D648](adr/0170-mcp-consent-reads.md) | How can a person review specific tools before a new OAuth client gets its first token? | [First connection](specs/mcp-permissions.md#choose-specific-reads-at-sign-in) and [verification](testing/mcp-evidence.md#first-oauth-read-selection) |
 | [D649–D655](adr/0171-mcp-schema-v2.md) | How can a growing schema still be compared in one bounded statement? | [Comparison](runbooks/mcp.md#database-comparison) and [local results](testing/mcp-evidence.md#schema-query-version-2) |
 | [D656–D663](adr/0172-mcp-approval-work.md) | When can two OAuth limits share a single verified document? | [First sign-in](specs/mcp-permissions.md#choose-specific-reads-at-sign-in) and [measurements](testing/mcp-evidence.md#oauth-approval-work) |
+| [D664–D683](adr/0173-mcp-safety.md) | How can a user or manager stop new access and keep every saved setting? | [Review](specs/mcp-permissions.md#pause-or-limit-access), [rollout](runbooks/mcp.md#safety-limit-rollout) and [checks](testing/mcp-evidence.md#safety-limits) |
 
 ## Limits that affect a rollout
 

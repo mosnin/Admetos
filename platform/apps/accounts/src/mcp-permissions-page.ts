@@ -1,6 +1,7 @@
 import { graphLabels, graphNames, graphStatus } from "./mcp-graph-labels.js";
 import { limitsUrl } from "./mcp-effective-page.js";
 import { comparisonNote, receiptForm } from "./mcp-receipt-page.js";
+import { safetyName, safetyUrl } from "./mcp-safety-page.js";
 import { readListPrincipal, savedReadList } from "./mcp-read-list.js";
 import { MCP_MIXED_READ_SCOPES, MCP_READ_LIST, MCP_READ_LIST_BYTES, MCP_READ_LIST_LIMIT, mcpAddress, mcpGraphSelection, SCOPES } from "@admetos/contracts";
 import { ACCESS_KEY_SPEND_SCOPES } from "./access-keys.js";
@@ -202,6 +203,10 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
     <div class="ui-pad"><span class="ui-label">Server URL</span> <code>${esc(mcpAddress(e.org.slug, base))}</code>
       ${e.option.grantUsage && e.option.grantUsage.used >= e.option.grantUsage.limit ? callout("This key has used all its read grants.", "warn") : e.option.via ? `<p><a class="ui-btn rounded-control" href="${esc(limitsUrl(e.org.slug, e.option.value))}">View current access</a></p>` : ""}
       ${profile}${registry}${identity}
+      ${e.parentSafety ? callout("A higher level has a safety limit · " + safetyName(e.parentSafety), "warn") : ""}
+      ${e.option.fixedRead ? "" : `<p>Safety limit · <strong>${safetyName(e.selected.boundary.safety)}</strong></p>
+        <a class="ui-btn rounded-control" href="${esc(safetyUrl(e.org.slug, e.option.value))}">Pause or limit access</a>
+        <p>Keep the selection on every page. Only the separate safety review can lift a limit.</p>`}
       ${e.option.firstReads === "retained" ? callout("The first read limit also applies to this connection. You can reduce access here. More tools or a later deadline require a new sign-in review. Check View current access after saving.") :
         e.option.firstReads === "earlier" ? callout("Grants from the first read review keep the original list and deadline. New sign-ins follow your current choices.") : ""}
       ${e.deniedClient ? callout("Workspace client rules block this connection. You can prepare selections and preview what they would allow if the connection is admitted. Product and graph access stay off until then.", "warn") : ""}
@@ -270,7 +275,9 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
   const warning = who === "workspace" ? callout("This change applies to every person, agent and key in this workspace.", "warn") :
     who === "team" ? callout("These limits apply to current and future team members, including their keys and specialist sessions. All team limits apply together. Leaving or deleting a team can restore access. Keep this selection under 64 KiB.", "warn") :
     who === "agent" ? callout("This change applies to the selected agent across its MCP connections.", "warn") : "";
-  const checked = custom ? mcpGraphSelection(custom) : [];
+  // The safety limit hides graph access at runtime. Still show the saved
+  // choices in this editor so an ordinary save does not discard them.
+  const checked = custom ? mcpGraphSelection({ ...custom, safety: undefined }) : [];
   const graph = (checked.some(tool => !e.graphTools.includes(tool))
     ? callout("Some saved graph reads are no longer available. Saving custom access removes those choices.", "warn") : "") +
     (e.graphTools.length ? callout("Graph reads can include data from apps left unchecked. Each tool works independently. Leave all graph tools off to limit access to selected apps. Requires events:read.", "warn") +
@@ -280,6 +287,7 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
   const edit = panel({
     id: "permissions", label: e.option.label, note: "Revision " + revision,
     bodyHtml: `${warning}${e.inherited ? callout("Some choices are limited by a higher level. Your settings can only narrow access.") : ""}
+      ${boundary.safety ? callout("Safety limit · " + safetyName(boundary.safety) + ". Saving edits changes what may become available when the limit is lifted.", "warn") : ""}
       ${e.teamLimits.length ? callout("Your team limits also apply · " + e.teamLimits.map(t => esc(t.name)).join(", ")) : ""}
       ${e.option.value.startsWith("specialists:") ? callout("These limits apply to specialists you summon from your Admetos dock in this workspace. They can only read context while your dock session and grant are active.") : ""}
       ${changed.length ? callout("A saved app changed or is unavailable. Its old selection is inactive. Review it before saving again.", "warn") : ""}

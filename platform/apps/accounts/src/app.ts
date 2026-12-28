@@ -57,13 +57,15 @@ import { appForClient, ManifestRejected, registerAppFromManifest } from "./clien
 import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./device.js";
 import { approveTools, canManageApps, findApp, findInstallation, findOrg, install, installedAppNames, installationEntries, installedTools, reviewDigest, listInstallations, machineScopes, uninstall } from "./installations.js";
 import { CODE_ATTEMPTS, CODE_TTL_SECONDS, codeMail, invitationMail, type CodePurpose, type Mailer } from "./mailer.js";
-import { fitsBoundary, saveBoundary, selectionReceipt } from "./mcp-boundaries.js";
+import { fitsEditableBoundary, saveBoundary, selectionReceipt } from "./mcp-boundaries.js";
 import { readListPreview } from "./mcp-read-list.js";
 import { scopeDraft } from "./mcp-scope-plan.js";
 import { parseSelection, permissionContext, permissionEditor, previewSelection } from "./mcp-permissions.js";
 import { clientEditor, commitClientChange, one as clientField, proposeClientChange } from "./mcp-clients.js";
 import { clientRulesPage } from "./mcp-clients-page.js";
 import { permissionsPage } from "./mcp-permissions-page.js";
+import { applySafety, reviewSafety, safetyEditor } from "./mcp-safety.js";
+import { safetyPage } from "./mcp-safety-page.js";
 import { connectionLimits } from "./mcp-effective.js";
 import { currentAccessPage } from "./mcp-effective-page.js";
 import { mcpCatalog, mcpCatalogPage } from "./mcp-directory.js";
@@ -1865,6 +1867,47 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return currentAccessPage(current);
   });
 
+  app.get("/mcp-safety", async (c) => {
+    const session = await verifiedSession(c, "/mcp-permissions");
+    if (session instanceof Response) return session;
+    const params = new URL(c.req.url).searchParams;
+    if (params.size !== 2 || !params.get("org") || !params.get("target")) return c.text("Invalid selection", 400);
+    const e = await safetyEditor((await auth.$context).adapter, auth.security.db, session.user.id,
+      session.session.id, params.get("org")!, params.get("target")!);
+    return e ? safetyPage(e) : c.text("No editable setting", 404);
+  });
+
+  app.post("/mcp-safety", bodyLimit({ maxSize: 8192 }), async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const session = await verifiedSession(c, "/mcp-permissions");
+    if (session instanceof Response) return session;
+    if (!(await allow("mcp-safety:" + session.user.id, 30, 60))) return tooManyPage();
+    if (c.req.header("content-type")?.split(";")[0]?.trim() !== "application/x-www-form-urlencoded") return c.text("Invalid form", 415);
+    const form = new URLSearchParams(await c.req.text());
+    if (form.getAll("org").length !== 1 || form.getAll("target").length !== 1 || new URL(c.req.url).search) {
+      return c.text("Invalid selection", 400);
+    }
+    const { adapter, secret } = await auth.$context;
+    const load = () => safetyEditor(adapter, auth.security.db, session.user.id, session.session.id, form.get("org")!, form.get("target")!);
+    const e = await load();
+    if (!e) return c.text("No editable setting", 404);
+    const review = await reviewSafety(e, form, secret);
+    if (!review) return safetyPage(e, { status: 409, error: "Nothing was saved. Review the latest settings and choose a different limit." });
+    if (review.step === "review") return safetyPage(e, { review });
+    let saved: boolean;
+    try { saved = await applySafety(auth.security.db, e, review); }
+    catch {
+      return c.text("Unable to confirm the change. Check the current limit before trying again.", 503);
+    }
+    const current = await load();
+    if (!current) return c.text("No editable setting", 404);
+    if (!saved || current.selected.revision !== e.selected.revision + 1 ||
+        current.selected.boundary.safety !== review.boundary.safety) {
+      return safetyPage(current, { status: 409, error: "The setting changed. Check the current limit before trying again." });
+    }
+    return safetyPage(current, { saved: true });
+  });
+
   app.get("/mcp-permissions", async (c) => {
     const user = await verifiedUser(c, "/mcp-permissions");
     if (user instanceof Response) return user;
@@ -1886,6 +1929,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (form.getAll("after").length > 1 || form.getAll("app").length > 1) return c.text("Invalid filter", 400);
     const intent = get("intent");
     if (form.has("intent") && !["preview", "save", "read-list", "minimum"].includes(intent)) return c.text("Invalid form action", 400);
+    if (form.has("safety")) return c.text("Use the safety limit review to change this setting.", 400);
     const plan = intent === "read-list";
     if (plan !== form.has("readList")) return c.text("Invalid review request", 400);
     const load = async () => permissionEditor((await auth.$context).adapter, auth.security.db, user.id, get("org"), get("target"),
@@ -1901,7 +1945,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       "Nothing was saved. Check the list format, principal and current page. Every tool must be an eligible read with exactly the required scopes. Reload after an app changes.", 400);
     if (!boundary) return permissionsPage(editor, mcpOrigin, false,
       "Nothing was saved. Select both tools and their required scopes for each app, up to 256 apps. Choose only available graph reads. Check that a new end time is in the next 30 days. Review any changed selections.", 400);
-    if (!fitsBoundary(editor.option.target, JSON.stringify(boundary))) return permissionsPage(editor, mcpOrigin, false,
+    if (!fitsEditableBoundary(editor.option.target, boundary)) return permissionsPage(editor, mcpOrigin, false,
       "Nothing was saved. Choose fewer tools or apps. Team selections allow up to 64 KiB, other selections up to 512 KiB.", 400);
     if (plan || draft || intent === "preview") {
       if (editor.selected.revision !== Number(get("revision"))) {

@@ -538,6 +538,8 @@ Results are aggregates. Check account, workspace, target, reported deadline and 
 
 ## Compare private permission receipts
 
+With a [safety limit](../../docs/specs/mcp-permissions.md#pause-or-limit-access), inspect `safety`, `graphReads` and `savedGraphReads`. The first graph count includes the restriction. The saved count describes the selection underneath it. The `underlying` comparison removes only this extra restriction. Its `identical` field compares the full canonical settings, including hidden choices. The `--no-expansion` gate also rejects a weaker safety level or any possible expansion of those underlying choices, even while both revisions block access.
+
 Use a trusted local machine and [independently verified audit records](../../docs/specs/mcp-permissions.md#verify-a-saved-revision). Supply both fingerprints in the form `sha256:` followed by 64 lowercase hexadecimal digits. Keep filenames, files, command history and audit records private.
 
 ```sh

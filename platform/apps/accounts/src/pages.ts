@@ -46,6 +46,9 @@ function checkedPage(title: string, body: string, status: number, check: HumanCh
  */
 export const CONSOLE_ASSET_SOURCES = "style-src 'self'; font-src 'self'; img-src 'self' data:";
 const CONSOLE_CSP = `default-src 'none'; ${CONSOLE_ASSET_SOURCES}; script-src 'self'; base-uri 'none'; frame-ancestors 'none'`;
+// Dedicated reviews with only same-origin form destinations. Omit even
+// the optional rounded-corner enhancement on these sensitive responses.
+const REVIEW_CSP = `default-src 'none'; ${CONSOLE_ASSET_SOURCES}; script-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`;
 const SQUIRCLES = `<script src="/assets/squircles.js" referrerpolicy="no-referrer" defer></script>`;
 /** Loaded only on pages that draw a tab row (ui.ts `tabs`). */
 const TABS_SCRIPT = `<script src="/assets/tabs.js" referrerpolicy="no-referrer" defer></script>`;
@@ -122,7 +125,7 @@ function securityHeaders(csp = CSP, posts = false) {
   };
 }
 
-export function page(title: string, body: string, status = 200, opts: { csp?: string; head?: string; layout?: Layout } & AuthFrame = {}): Response {
+export function page(title: string, body: string, status = 200, opts: { csp?: string; head?: string; layout?: Layout; localReview?: true } & AuthFrame = {}): Response {
   const layout = opts.layout ?? "auth";
   const posts = body.includes('method="post"');
   const meta = `<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>`;
@@ -132,9 +135,9 @@ export function page(title: string, body: string, status = 200, opts: { csp?: st
     const html = `<!doctype html><html lang="en"><head>${meta}<meta name="color-scheme" content="light dark">${AUTH_STYLES}${AUTH_SCRIPTS}${opts.head ?? ""}</head><body class="ac" data-layout="auth"${at}><div class="ac-shell">${art(opts.app)}<div class="ac-main rounded-sheet"><div class="ac-col"><header class="ac-top">${BRAND}${back}</header>${stepBar(opts.step)}<main>${body}</main></div></div></div></body></html>`;
     return new Response(html, { status, headers: securityHeaders(opts.csp ?? AUTH_CSP, posts) });
   }
-  const head = `${SQUIRCLES}${body.includes('class="ui-tabs"') ? TABS_SCRIPT : ""}${opts.head ?? ""}`;
+  const head = opts.localReview ? "" : `${SQUIRCLES}${body.includes('class="ui-tabs"') ? TABS_SCRIPT : ""}${opts.head ?? ""}`;
   const html = `<!doctype html><html lang="en"><head>${meta}${STYLES}${head}</head><body class="ac" data-layout="${layout}"><div class="ac-shell"><div class="ac-main"><header class="ac-top">${BRAND}</header><main>${body}</main></div></div></body></html>`;
-  return new Response(html, { status, headers: securityHeaders(opts.csp ?? CONSOLE_CSP, posts) });
+  return new Response(html, { status, headers: securityHeaders(opts.localReview ? REVIEW_CSP : opts.csp ?? CONSOLE_CSP, posts) });
 }
 
 export function hidden(name: string, value: string | undefined): string {
@@ -1354,6 +1357,11 @@ function mcpSettingsMeta(e: AuditEntry, showFiles: boolean): string[] {
   }
   const mode = (s: unknown) => s === "inherit" ? "Inherit" : s === "off" ? "Off" : s === "custom" ? "Selected tools" : "";
   if (mode(d.mode)) parts.push((mode(d.previous) ? mode(d.previous) + " → " : "") + mode(d.mode));
+  if (d.safety || d.previousSafety) {
+    const safety = (s: unknown) => s === "paused" ? "Paused" : s === "reads" ? "Product reads only"
+      : s === "basic" ? "Basic reads only" : s === undefined ? "Saved permissions" : "Unknown limit";
+    parts.push("Safety limit · " + safety(d.previousSafety) + " → " + safety(d.safety));
+  }
   if (d.requireSelection === 1) parts.push("Individual selections required");
   if (typeof d.expiresAt === "number" && Number.isSafeInteger(d.expiresAt) && d.expiresAt > 0 && d.expiresAt <= 253402300799)
     parts.push("Ends " + new Date(d.expiresAt * 1000).toISOString().slice(0, 19).replace("T", " ") + " UTC");

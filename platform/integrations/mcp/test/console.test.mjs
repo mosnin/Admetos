@@ -126,7 +126,7 @@ test("operator page embeds the real inventory and decisions with a locked-down c
   assert.deepEqual(paths, [...paths].sort(), "The embedded release must have a stable byte order");
   assert.equal(digest(await consoleHtml(config)), digest(html));
   assert.equal(new Set(data.tools.map(t => t.name)).size, data.tools.length);
-  assert.ok(data.tools.length >= 125 && data.decisions.length >= 663);
+  assert.ok(data.tools.length >= 125 && data.decisions.length >= 683);
   const choices = data.tools.filter(t => t.readList);
   assert.ok(choices.length && choices.every(t => t.effect === "read" && !t.extra.includes("credential")));
   assert.ok(choices.some(t => t.name === "drive_list_files"));
@@ -173,6 +173,19 @@ async function compareReceipts(page, view) {
   assert.doesNotMatch(result, /private-|private_tool|sha256:/);
   await page.locator("#comparison-status").scrollIntoViewIfNeeded();
   await view("receipts");
+  const pause = file => ({ ...file, buffer: Buffer.from(file.buffer.toString().replace(
+    '"mode":"custom"', '"mode":"custom","safety":"paused"')) });
+  const held = [pause(earlier), pause(later)];
+  for (const [i, id] of ["before", "after"].entries()) {
+    await page.setInputFiles("#receipt-" + id, held[i]);
+    await page.fill("#digest-" + id, "sha256:" + digest(held[i].buffer));
+  }
+  await check("verified");
+  const limited = await page.textContent("#comparison-details");
+  assert.match(limited, /Safety limit · paused → paused/);
+  assert.match(limited, /Saved choices beneath the safety limit differ/);
+  assert.match(limited, /Without the safety limit, may allow more · app versions/);
+  assert.doesNotMatch(limited, /private-|private_tool|sha256:/);
   await page.fill("#digest-after", "");
   assert.ok(await page.isHidden("#comparison-details"));
   assert.equal(await page.textContent("#comparison-details"), "");
@@ -864,6 +877,14 @@ test("a single private receipt can be checked against the audit and a separate g
     await page.fill("#saved-digest", fingerprint);
     await submit("verified");
     assert.match(await page.textContent("#check-saved-status"), /supplied fingerprint/);
+    const paused = { ...input, buffer: Buffer.from(buffer.toString().replace(
+      '"readGrantLimit":3', '"safety":"paused"')) };
+    await page.setInputFiles("#saved-receipt", paused);
+    await page.fill("#saved-digest", "sha256:" + digest(paused.buffer));
+    await submit("verified");
+    assert.match(await page.textContent("#check-saved-details"), /A pause blocks new product and graph access/);
+    await page.setInputFiles("#saved-receipt", input);
+    await page.fill("#saved-digest", fingerprint);
     await page.selectOption("#check-kind", "key");
     assert.ok(await page.isDisabled("#check-saved"));
     assert.ok(await page.isHidden("#check-saved-details"));

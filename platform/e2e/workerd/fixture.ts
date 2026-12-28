@@ -22,7 +22,7 @@ export async function fixture(bundles: string, env: Env, client: RegisteredApp, 
       return available ? policy.decide(request, AbortSignal.timeout(1000)) : undefined;
     },
   });
-  async function submit(browser: Browser, path: "/mcp-keys" | "/mcp-keys/reads" | "/mcp-clients" | "/mcp-permissions" | "/mcp-permissions/receipt", form: URLSearchParams) {
+  async function submit(browser: Browser, path: "/mcp-keys" | "/mcp-keys/reads" | "/mcp-clients" | "/mcp-permissions" | "/mcp-permissions/receipt" | "/mcp-safety", form: URLSearchParams) {
     const response = await stack.send("accounts", ISSUER + path, {
       method: "POST", headers: { origin: ISSUER, cookie: browser.cookieHeader(), "content-type": "application/x-www-form-urlencoded" },
       body: form.toString(),

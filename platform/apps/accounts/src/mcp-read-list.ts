@@ -57,7 +57,7 @@ export function readListPreview(editor: PermissionEditor, form: URLSearchParams)
   }
   const prior = editor.selected.boundary;
   const expiresAt = prior.mode === "off" ? undefined : prior.expiresAt;
-  const next = McpBoundary.safeParse({ version: 1, mode: "custom", graph: false, apps, ...(expiresAt === undefined ? {} : { expiresAt }) });
+  const next = McpBoundary.safeParse({ version: 1, mode: "custom", graph: false, apps, ...(prior.safety && { safety: prior.safety }), ...(expiresAt === undefined ? {} : { expiresAt }) });
   return next.success ? next.data : undefined;
 }
 

@@ -5,6 +5,8 @@ description: Handle an Admetos approval, policy refusal, uncertain result, parti
 
 # Recover a call safely
 
+If an Accounts safety limit applies, stop the blocked work. Do not switch credentials, ask to lift the limit or try to regain access through the graph. A pause can leave completed or already signed work in progress. Preserve the operation reference for the authorized reviewer. For a compromised credential, recommend issuer revocation as well.
+
 | Evidence | Action |
 | --- | --- |
 | `pending_approval` with `approval.id` | Record the id, tool, workspace and expiry. Show the user what is waiting. Use the original connection. |

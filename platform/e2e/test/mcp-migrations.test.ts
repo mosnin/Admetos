@@ -22,7 +22,7 @@ function fixture(app: string, before: string, seed: string, check: (db: Database
     // Replay the actual suffix, including every later trigger replacement.
     // A growing migration list must never silently drop the latest file.
     const release = all.slice(end).map(sql);
-    expect(release.length).toBeGreaterThanOrEqual(before === "0018_mcp_boundaries.sql" ? 13 : 1);
+    expect(release.length).toBeGreaterThanOrEqual(before === "0018_mcp_boundaries.sql" ? 14 : 1);
     // A pre-commit abort restores the prior schema. A deployed rollback
     // keeps the new tables and data, including pending command records.
     db.exec("begin immediate");
@@ -183,6 +183,36 @@ describe("global MCP schema rollout", () => {
       db.exec(`delete from "user"`);
       expect(state.all()).toEqual([]);
       expect(db.prepare("select * from mcpBoundary").all()).toEqual([]);
+    });
+  });
+
+  it("retains old selections and audit events, bounds the safety session and requires an atomic transition audit", () => {
+    fixture("accounts", "0031_mcp_safety.sql", `
+      insert into "user" (id,name,email,emailVerified,createdAt,updatedAt) values ('u','Member','m@example.invalid',1,1,1);
+      insert into organization (id,name,slug,createdAt) values ('o','Workspace','workspace',1);
+      insert into "session" (id,userId,expiresAt,token,createdAt,updatedAt) values ('s','u','2100-01-01T00:00:00Z','private',1,1);
+      insert into mcpBoundary (organizationId,selector,kind,revision,boundary,updatedAt,updatedBy)
+        values ('o','["workspace"]','workspace',1,'{"version":1,"mode":"inherit"}',1,'u');`, db => {
+      const sessions = () => db.prepare("select * from mcpSafetySession").all();
+      expect(sessions()).toEqual([{ id: "s", userId: "u" }]);
+      db.exec("update user set emailVerified=0");
+      expect(sessions()).toEqual([]);
+      db.exec("update user set emailVerified=1; update session set expiresAt='2010-01-01T00:00:00Z'");
+      expect(sessions()).toEqual([]);
+      const history = () => db.prepare(`select json_extract(detail,'$.revision') as revision,
+        json_extract(detail,'$.previousSafety') as prior, json_extract(detail,'$.safety') as current
+        from auditLog where action='mcp_permissions.changed' order by seq`).all();
+      expect(history()).toEqual([{ revision: 1, prior: null, current: null }]);
+      db.exec(`update mcpBoundary set revision=2,boundary=json_set(boundary,'$.safety','paused')`);
+      const restore = () => db.exec(`update mcpBoundary set revision=3,boundary=json_remove(boundary,'$.safety')`);
+      db.exec(`create trigger stop before insert on auditLog begin select raise(ignore); end`);
+      expect(restore).toThrow("missing safety audit");
+      expect(db.prepare("select revision from mcpBoundary").get()).toEqual({ revision: 2 });
+      db.exec("drop trigger stop");
+      restore();
+      expect(history().slice(1)).toEqual([
+        { revision: 2, prior: null, current: "paused" }, { revision: 3, prior: "paused", current: null },
+      ]);
     });
   });
 

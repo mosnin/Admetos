@@ -3,7 +3,7 @@ import { MCP_AUDIENCE, McpClientRules, Slug, mcpDigest, type McpBoundary } from 
 import { findOrg } from "./installations.js";
 import type { Sql } from "./limits.js";
 import { findOrgClaim, type Db } from "./org.js";
-import { canManage, readBoundaries, saveBoundary, fitsBoundary } from "./mcp-boundaries.js";
+import { canManage, readBoundaries, saveBoundary, fitsEditableBoundary } from "./mcp-boundaries.js";
 import { clientFields, publicRegistration, registration, recordId, type ClientRecord, type ClientPin } from "./mcp-registration.js";
 
 const PAGE = 12;
@@ -188,7 +188,7 @@ export function clientSelection(editor: ClientEditor, change: ClientChange): Mcp
 
 export async function commitClientChange(store: Sql, editor: ClientEditor, change: ClientChange) {
   const next = clientSelection(editor, change);
-  if (!fitsBoundary({ kind: "workspace" }, JSON.stringify(next))) return "size";
+  if (!fitsEditableBoundary({ kind: "workspace" }, next)) return "size";
   const ok = await saveBoundary(store, editor.org.id, editor.actor, { kind: "workspace" }, editor.saved.revision, next);
   return ok ? "saved" : "conflict";
 }

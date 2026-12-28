@@ -37,7 +37,7 @@ async function routeAccounts(engine: PW, browser: Browser) {
       const css = readFileSync(new URL("../../apps/accounts/public" + url.pathname, import.meta.url), "utf8");
       return route.fulfill({ contentType: "text/css", body: css });
     }
-    if (!["/mcp-permissions", "/mcp-permissions/current", "/mcp-permissions/receipt", "/orgs/acme/audit", "/mcp-clients", "/mcp-keys", "/mcp-keys/reads", "/consent", "/consent/reads"].includes(url.pathname)) return route.fulfill({ status: 404 });
+    if (!["/mcp-safety", "/mcp-permissions", "/mcp-permissions/current", "/mcp-permissions/receipt", "/orgs/acme/audit", "/mcp-clients", "/mcp-keys", "/mcp-keys/reads", "/consent", "/consent/reads"].includes(url.pathname)) return route.fulfill({ status: 404 });
     const source = await req.allHeaders();
     if (req.method() === "POST") origins.push(source.origin);
     const response = await browser.fetch(url.toString(), {
@@ -531,4 +531,55 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scri
   } finally {
     await engine.close();
   }
+});
+
+it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("applies and lifts MCP safety limits in a script-free browser", { timeout: 60_000 }, async () => {
+  const w = await world(true);
+  const auth = await w.open("openid context:read context:write");
+  const { access } = await (await auth.accept(auth.fields(["context:read", "context:write"])))();
+  const engine = await launch();
+  if (!engine) throw new Error("The review test requires Playwright and Chromium.");
+  try {
+    const { context, external, origins, assetReferrers } = await routeAccounts(engine, w.browser);
+    const tab = await context.newPage();
+    tab.setDefaultTimeout(6_500);
+    const full = ["private_note", "read_note", "write_note"];
+    expect(await w.tools(access!)).toEqual(full);
+    const other = await context.newPage();
+    for (const page of [tab, other]) {
+      await page.setViewportSize({ width: page === tab ? 375 : 1280, height: 844 });
+      expect((await page.goto(ISSUER + "/mcp-permissions?org=acme&target=me")).status()).toBe(200);
+      await page.getByRole("link", { name: "Pause or limit access" }).click();
+      expect(new URL(page.url()).pathname).toBe("/mcp-safety");
+      await fits(page);
+      expect(await page.locator("script").count()).toBe(0);
+      await page.locator('input[value="paused"]').check();
+      await submit(page, "Review limit", 200);
+      expect(await page.locator('input[name="resume"]').count()).toBe(0);
+    }
+    await submit(tab, "Apply limit", 200);
+    expect(await w.tools(access!)).toEqual([]);
+    await submit(other, "Apply limit", 409);
+    expect(await other.locator("body").innerText()).toContain("Nothing was saved");
+    for (const [width, level] of [[1280, "basic"], [375, "reads"], [1280, "normal"]] as const) {
+      await tab.setViewportSize({ width, height: 844 });
+      await tab.locator('input[value="' + level + '"]').check();
+      await submit(tab, "Review limit", 200);
+      const consent = tab.locator('input[name="resume"]');
+      expect(await consent.isChecked()).toBe(false);
+      expect(await consent.getAttribute("required")).not.toBeNull();
+      await consent.check();
+      await submit(tab, "Apply limit", 200);
+      expect(await tab.locator("body").innerText()).toContain("Safety limit saved");
+      expect(await w.tools(access!)).toEqual(level === "normal" ? full : full.slice(0, 2));
+    }
+    expect((await tab.goto(ISSUER + "/orgs/acme/audit?kind=mcp")).status()).toBe(200);
+    await fits(tab);
+    const audit = await tab.locator("body").innerText();
+    expect(audit).toContain("Safety limit · Paused → Basic reads only");
+    expect(audit).toContain("Safety limit · Product reads only → Saved permissions");
+    expect(external).toEqual([]);
+    expect(origins).toEqual(Array(10).fill(ISSUER));
+    expect(assetReferrers).toEqual([]);
+  } finally { await engine.close(); }
 });
