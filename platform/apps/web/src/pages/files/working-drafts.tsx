@@ -37,12 +37,16 @@ export function useWorkingDraft(draft: Draft, target: UploadTarget, name: string
         }
         show("writing");
         try {
-          const source = draft.recovery?.source ?? (draft.item?.versionId ? { file: draft.item.id, version: draft.item.versionId } : undefined);
+          const source =
+            draft.recovery?.source ??
+            draft.derived ??
+            (draft.item?.versionId ? { file: draft.item.id, version: draft.item.versionId } : undefined);
           const metadata: FilesDraft = {
             id: active.current,
             revision: revision.current,
             name,
             mode: draft.mode,
+            ...(draft.book ? { editor: "workbook" as const } : {}),
             space: target.space ?? "workspace",
             folder: target.folder,
             source,
@@ -157,19 +161,25 @@ export function useDrafts(resume: (state: Recovered) => void, tick: number) {
       const file = meta.source ? await client.driveFile(meta.source.file) : undefined;
       if (file && (file.item.trashedAt || file.item.readOnly || file.external)) throw new Error();
       const changed = !!file && file.item.versionId !== meta.source?.version;
+      const original = !!file && !meta.imported;
       const info = { ...meta, changed };
       resume({
         draft: {
-          name: file?.item.name ?? meta.name,
+          name: original ? file.item.name : meta.name,
           mode: meta.mode,
+          ...(meta.editor === "workbook" ? { book: { kind: "blank" as const } } : {}),
           text,
           imported: meta.imported,
-          ...(file ? { item: { ...file.item, versionId: meta.source!.version }, contentType: file.mediaType } : {}),
+          ...(original
+            ? { item: { ...file.item, versionId: meta.source!.version }, contentType: file.mediaType }
+            : meta.source
+              ? { derived: meta.source }
+              : {}),
           recovery: info,
         },
         target: {
-          space: (file ? (viewer?.workspace.personal ? "workspace" : "private") : meta.space) as DrivePlace["space"],
-          folder: file ? null : meta.folder,
+          space: (original ? (viewer?.workspace.personal ? "workspace" : "private") : meta.space) as DrivePlace["space"],
+          folder: original ? null : meta.folder,
         },
       });
       display(false);

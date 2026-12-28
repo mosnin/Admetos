@@ -327,6 +327,7 @@ function CreateButtons({ commands, here, uploads, onCreate, usage, limitedAllowe
           { label: "Upload folder", onSelect: () => directory.current?.click() },
           { label: "Scan document", onSelect:()=>scan(true) },
           { label: "Document · Markdown", onSelect: () => onCreate(newDraft("markdown"), here), separator: true },
+          { label: "Workbook · Excel", onSelect: () => onCreate({...newDraft("table"),name:"Untitled.xlsx",book:{kind:"blank"}}, here) },
           { label: "Spreadsheet · CSV", onSelect: () => onCreate(newDraft("table"), here) },
           { label: "Code snippet", onSelect: () => onCreate(newDraft("code"), here) },
           { label: "Text file", onSelect: () => onCreate(newDraft("text"), here) },

@@ -10,6 +10,7 @@ export const FilesDraft = z.strictObject({
   id,
   revision,
   mode: z.enum(["text", "markdown", "code", "table"]),
+  editor: z.enum(["workbook", "writer"]).optional(),
   name: z.string().max(255),
   source: target.optional(),
   imported: z.enum(["text", "sheet"]).optional(),

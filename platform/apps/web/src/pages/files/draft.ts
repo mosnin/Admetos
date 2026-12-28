@@ -3,9 +3,11 @@ export type EditMode = "text" | "code" | "markdown" | "table";
 export type Draft = {
   recovery?: import("@admetos/contracts").DraftSummary;
   mode: EditMode;
+  book?: import("./workbook/model").BookSource;
   name: string;
   text: string;
   item?: DriveItem;
+  derived?: { file: string; version: string };
   contentType?: string;
   imported?: "text" | "sheet";
   rows?: string[][];

@@ -1,5 +1,6 @@
 import { DRIVE_FREE_BYTES, type FilesDraft, type FilesCommand, type DraftSummary } from "@admetos/contracts";
 import { DriveError, canWrite, ensureOrg, placeFor, visibleItem, type Drive, type Principal } from "./drive.js";
+import { enforce } from "./delivery.js";
 import { throttle } from "./inbox.js";
 
 type Person = Extract<Principal, { kind: "person" }>;
@@ -28,6 +29,7 @@ async function authorize(d: Drive, p: Person, meta: FilesDraft) {
   if (meta.source) {
     const live = await visibleItem(d, p, meta.source.file);
     if (!live?.file || !live.writable || live.file.space.kind === "app") throw missing();
+    await enforce(d, p, p.orgId, meta.source.file, meta.imported ? ["copy", "download"] : ["download"]);
     return live.file.versionId !== meta.source.version;
   }
   if (p.personal && meta.space !== "workspace") throw missing();
@@ -69,6 +71,8 @@ async function save(d: Drive, p: Person, { actor, draft: meta, text }: Extract<A
       prev.source?.file !== meta.source?.file ||
       prev.source?.version !== meta.source?.version ||
       prev.mode !== meta.mode ||
+      prev.imported !== meta.imported ||
+      prev.editor !== meta.editor ||
       prev.space !== meta.space ||
       prev.folder !== meta.folder
     )

@@ -422,7 +422,17 @@ function Versions({
                 onFill={
                   !file.external && editable && current && item.versionId && !busy && item.app === "drive" ? () => onStructured(item) : undefined
                 }
-                onEdit={editable && current && item.versionId && !busy && (canCopy || format(item).reader !== "office") ? onEdit : undefined}
+                allowCopy={canCopy}
+                onEdit={
+                  editable && current && item.versionId && !busy && (canCopy || format(item).reader !== "office")
+                    ? (draft) => {
+                        if (draft.imported) {
+                          if (!canCopy || !item.versionId) return;
+                          onEdit({ ...draft, derived: { file: item.id, version: item.versionId } });
+                        } else onEdit(draft);
+                      }
+                    : undefined
+                }
                 onExtract={busy || !canCopy ? undefined : setExtract}
                 destination={busy || !canCopy ? undefined : destination}
               />

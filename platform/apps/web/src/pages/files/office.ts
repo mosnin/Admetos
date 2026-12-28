@@ -7,7 +7,8 @@ import { cellLimit, columnLimit, rowLimit, type Worksheet } from "./table";
 
 type Paragraph = { kind: "paragraph"; level: number; runs: { text: string; bold?: boolean; italic?: boolean }[] };
 export type Block = Paragraph | { kind: "table"; rows: string[][] } | { kind: "break" };
-export type OfficeDocument = { kind: "document"; blocks: Block[] } | { kind: "workbook"; sheets: Worksheet[] };
+export type OfficeDocument =
+  { kind: "document"; blocks: Block[] } | { kind: "workbook"; sheets: Worksheet[]; nativeBook?: import("./workbook/model").Book };
 
 type Tree = Document | Element;
 const descendants = (e: Tree, name: string) => Array.from(e.getElementsByTagNameNS("*", name));
@@ -196,7 +197,20 @@ export async function readOffice(data: ArrayBuffer, signal: AbortSignal, compare
     return parsed;
   };
   try {
-    if (archive.entries.has("xl/workbook.xml")) return await workbook(xml, compare);
+    if (archive.entries.has("xl/workbook.xml")) {
+      const result = await workbook(xml, compare);
+      if (!compare && result.kind === "workbook" && archive.entries.has("customXml/admetos-source.xml")) {
+        const { reopen } = await import("./native-package");
+        const data = await reopen(archive, "workbook");
+        if (data)
+          try {
+            result.nativeBook = (await import("./workbook/model")).parseBook(data);
+          } catch {
+            /* fall back to standard preview */
+          }
+      }
+      return result;
+    }
     const word = await xml("word/document.xml");
     if (word) return wordDocument(word);
     const odf = await xml("content.xml");

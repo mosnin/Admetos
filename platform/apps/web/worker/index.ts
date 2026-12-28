@@ -55,6 +55,7 @@ const PENDING: [RegExp, string][] = [
 const client = (env: Env): Client => ({ issuer: env.ISSUER, clientId: env.CLIENT_ID, clientSecret: env.CLIENT_SECRET });
 const json = (body: unknown, status = 200, headers: HeadersInit = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...headers } });
 
+import { filesCalculation } from "./files-calculation";
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
@@ -69,6 +70,7 @@ export default {
         if (req.method !== "GET" && req.headers.get("origin") !== env.APP_ORIGIN) return json({ error: "forbidden" }, 403);
         return (await requestApi(req, env.DRIVE, url, env.SESSION_KEY, req.headers.get("cf-connecting-ip") ?? "")) ?? json({ error: "not_found" }, 404);
       }
+      if (p.startsWith("/api/drive/calculation/")) return await filesCalculation(req,env.ASSETS);
       if (p.startsWith("/api/")) return await api(req, env, url);
       // The page a file request's link opens: its token is in the path, so nothing it loads may carry it on.
       if (p.startsWith("/r/")) {

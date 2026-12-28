@@ -56,8 +56,8 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
       "XLSX, XLSM, XLTX, ODS",
       "Worksheets and cached values · 24 MiB" + pages,
       office,
-      "Simple XLSX values or a CSV copy",
-      "Original · CSV per sheet" + pdf,
+      "Edit simple values or analyze a copy. Files workbooks support formulas, rules, charts and summary tables.",
+      "Original · XLSX · CSV per sheet" + pdf,
     ),
     slides: legend(
       "Presentations",

@@ -112,7 +112,8 @@ type Opened =
   | { kind: "zip"; archive: Archive }
   | { kind: "error"; message: string };
 
-function DocumentView({ doc, name, onEdit }: { doc: OfficeDocument; name: string; onEdit?: Props["onEdit"] }) {
+function DocumentView({ doc, item, onEdit }: { doc: OfficeDocument; item: DriveItem; onEdit?: Props["onEdit"] }) {
+  const name = item.name;
   const base = name.replace(/\.[^.]*$/, "").slice(0, 160);
   if (doc.kind === "workbook")
     return (
@@ -121,15 +122,40 @@ function DocumentView({ doc, name, onEdit }: { doc: OfficeDocument; name: string
         action={(sheet) =>
           onEdit &&
           !sheet.truncated && (
-            <Button
-              size="sm"
-              onClick={() => {
-                const tab = sheet.name.replace(/[\\/:*?"<>|\x00-\x1f]/g, "-").slice(0, 70);
-                onEdit({ mode: "table", text: "", name: base + " - " + tab + ".csv", rows: sheet.rows, imported: "sheet" });
-              }}
-            >
-              Edit a CSV copy
-            </Button>
+            <>
+              {doc.nativeBook ? (
+                <Button
+                  size="sm"
+                  onClick={() => onEdit({ mode: "table", text: "", name, item, book: { kind: "native", book: doc.nativeBook! } })}
+                >
+                  Edit workbook
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    onEdit({
+                      mode: "table",
+                      text: "",
+                      name: base + " analysis.xlsx",
+                      imported: "sheet",
+                      book: { kind: "values", name, sheets: [sheet] },
+                    })
+                  }
+                >
+                  Analyze a copy
+                </Button>
+              )}
+              <Button
+                size="sm"
+                onClick={() => {
+                  const tab = sheet.name.replace(/[\\/:*?"<>|\x00-\x1f]/g, "-").slice(0, 70);
+                  onEdit({ mode: "table", text: "", name: base + " - " + tab + ".csv", rows: sheet.rows, imported: "sheet" });
+                }}
+              >
+                Edit a CSV copy
+              </Button>
+            </>
           )
         }
       />
@@ -210,13 +236,14 @@ interface Props {
   onFill?: () => void;
   refresh?: () => void;
   onEdit?: (draft: Draft) => void;
+  allowCopy?: boolean;
   onExtract?: (file: File) => void;
   destination?: ArchiveDestination;
 }
 
 /** Only buffer bounded documents. Images, audio and video stream directly.
  * The outer viewer keys this component by version, cancelling stale reads. */
-function PreviewBody({ item, local, onEdit, onFill, onExtract, destination, folderToken, refresh, personal = false }: Props) {
+function PreviewBody({ item, local, onEdit, allowCopy = true, onFill, onExtract, destination, folderToken, refresh, personal = false }: Props) {
   const client = useClient();
   const { reader } = format(item);
   const ext = extension(item.name);
@@ -309,7 +336,7 @@ function PreviewBody({ item, local, onEdit, onFill, onExtract, destination, fold
     );
   if (opened.kind === "pdf")
     return <Pdf bytes={opened.bytes} offline={local?.manager} fill={ext === "pdf" ? onFill : undefined} item={personal ? item : undefined} />;
-  if (opened.kind === "office") return <DocumentView doc={opened.doc} name={item.name} onEdit={onEdit} />;
+  if (opened.kind === "office") return <DocumentView doc={opened.doc} item={item} onEdit={onEdit} />;
   if (opened.kind === "zip") return <ArchiveView archive={opened.archive} save={onExtract} name={item.name} destination={destination} />;
   const editable = onEdit && !(opened.kind === "table" && (opened.table.truncated || opened.table.malformed));
   const action = editable ? (
@@ -322,7 +349,30 @@ function PreviewBody({ item, local, onEdit, onFill, onExtract, destination, fold
       {opened.kind === "table" ? (
         <>
           {opened.table.malformed && <p className="files-warning">Some quotes could not be parsed. This preview is read-only.</p>}
-          <SheetGrid action={action} sheets={[{ name: item.name, rows: opened.table.rows, truncated: opened.table.truncated }]} />
+          <SheetGrid
+            action={
+              <>
+                {action}
+                {editable && onEdit && allowCopy && (
+                  <Button
+                    size="sm"
+                    onClick={() =>
+                      onEdit({
+                        mode: "table",
+                        text: "",
+                        name: item.name.replace(/\.[^.]*$/, "") + " analysis.xlsx",
+                        imported: "sheet",
+                        book: { kind: "values", name: item.name, sheets: [{ name: "Data", rows: opened.table.rows }] },
+                      })
+                    }
+                  >
+                    Analyze a copy
+                  </Button>
+                )}
+              </>
+            }
+            sheets={[{ name: item.name, rows: opened.table.rows, truncated: opened.table.truncated }]}
+          />
         </>
       ) : (
         <TextView action={action} text={opened.text} code={opened.kind === "code"} markdown={opened.kind === "markdown"} ext={ext} />

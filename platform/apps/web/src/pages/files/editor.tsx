@@ -17,7 +17,17 @@ import { DraftStatus, useWorkingDraft } from "./working-drafts";
 import { useShell } from "../../shell";
 
 const LiveEditor = lazy(() => import("./live"));
-export function Editor({
+const WorkbookEditor = lazy(() => import("./workbook/editor"));
+export function Editor(props: import("./native-editor").EditorProps) {
+  if (props.draft.book)
+    return (
+      <Suspense fallback={<p role="status">Opening workbook…</p>}>
+        <WorkbookEditor {...props} />
+      </Suspense>
+    );
+  return <PlainEditor {...props} />;
+}
+function PlainEditor({
   review,
   draft,
   target,
@@ -25,7 +35,7 @@ export function Editor({
   onSaved,
 }: {
   draft: Draft;
-  review?: import("./intake").Review;
+  review?: import("./intake").Review | undefined;
   target: UploadTarget;
   onClose: () => void;
   onSaved: (item: DriveItem, cleanupFailed?: boolean) => void;
@@ -128,6 +138,17 @@ export function Editor({
     setError("");
     let handle: string | undefined;
     try {
+      const source = draft.derived?.file ?? draft.item?.id;
+      if (source) {
+        const current = await client.driveFile(source);
+        if (
+          current.item.trashedAt ||
+          current.item.readOnly ||
+          current.delivery?.denied.includes("download") ||
+          (!replacing && current.delivery?.denied.includes("copy"))
+        )
+          throw new ClientError("forbidden");
+      }
       const version = replacing ? { replace: draft.item!.id, baseVersionId: draft.item!.versionId } : {};
       const destination = { ...target, ...version, actor: { workspace: viewer.workspace.id, person: viewer.person.id } };
       const checked = review ? await review(file, destination) : { file, target: destination };
