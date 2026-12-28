@@ -31,6 +31,7 @@ For a new binding omit `--check` and change `--output`. A different contract dig
 
 - Read `architecture/python.md` and `architecture/operations.md` in the kit, or `platform/docs/sdk/v1/` in the checkout. Run `python/examples/notes.py` from the kit as `python/notes.py` with the generated module and fixture beside it.
 - Bind the host to one agent, tenant, approved release and issuer. Keep tokens, keys, review objects, journal, descriptors, operation ids and receipts away from a model. A model can supply a proposal. The host selects the action and decides whether to send it.
+- The HTTPS adapter reads the host's current public keys twice per verification under a five-second deadline. Supply a bounded, local snapshot. Refresh it independently from a pinned issuer, remove retired keys immediately and stop serving it when stale. Never select a key source from a token. Each typed call requires all its declared permissions on the current token.
 - Retain one private SQLite journal for all restarts and every Python and TypeScript process that can submit for this caller. Use one local machine, file path and volume. Stop on lost or uncertain storage. Never create a replacement as an automatic recovery step.
 - A missing receipt, hold, refusal, deadline or exception never permits an automatic second write. Reconcile by reading with current authority. The Python caller cannot approve or continue a held change.
 
