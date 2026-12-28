@@ -600,8 +600,8 @@ export async function requestApi(req: Request, drive: DriveService | undefined, 
   }
   const edit = at.token.startsWith("dle_");
   // An edit link (decision 24) answers its file's name and takes new versions of it, through the same routes.
-  if (req.method === "GET" && seg.length === 1 && edit) return out(answer(await drive.editLink(at), (v) => ({ folder: v.name, note: null, expiresAt: v.expiresAt, edit: true })));
-  if (req.method === "GET" && seg.length === 1) return out(answer(await drive.fileRequest(at), (v) => ({ folder: v.folderName, note: v.note, expiresAt: v.expiresAt })));
+  if (req.method === "GET" && seg.length === 1 && edit) return out(answer(await drive.editLink(at), (v) => ({ folder: v.name, note: null, expiresAt: v.expiresAt, maxFileBytes:v.maxFileBytes, edit: true })));
+  if (req.method === "GET" && seg.length === 1) return out(answer(await drive.fileRequest(at), (v) => ({ folder: v.folderName, note: v.note, expiresAt: v.expiresAt, maxFileBytes:v.maxFileBytes })));
   if (req.method === "GET" && seg[1] === "uploads" && seg.length === 3) {
     const u = await openRequestHandle(sessionKey, token, seg[2]!);
     if (!u) return gone();

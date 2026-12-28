@@ -8,7 +8,7 @@ compatibility_flags = ["nodejs_compat", "fetch_redirect_error"]
 [vars]
 ISSUER = "https://accounts.admetos.org"
 PUBLIC_URL = "https://drive.admetos.org"
-# Production upload links wait for the private full-object scanner binding.
+# Production uploads require full-object inspection. Bundled engine limit 512 MiB.
 FILES_REQUIRE_SCANNER = "1"
 # Bind FILES_SCANNER and optionally FILES_OCR as private service bindings. See the Files runbook.
 

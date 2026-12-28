@@ -56,6 +56,12 @@ function UploadPage({ token }: { token: string }) {
   const patch = (key: string, p: Partial<Row>) =>
     setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...p } : r)));
   const run = (row: Row) => {
+    if (request.status !== "ready") return;
+    const limit = request.data.maxFileBytes;
+    if (limit && row.file.size > limit) {
+      patch(row.key, { state: "failed", error: `Choose a file up to ${bytes(limit)}.` });
+      return;
+    }
     patch(row.key, { state: "sending", error: undefined });
     uploadToRequest(client, token, row.file, {
       handle: row.handle,
@@ -138,6 +144,7 @@ function UploadPage({ token }: { token: string }) {
                 <span className="t-meta text-faint">
                   {dragging ? "Drop to send" : "or drop them here"}
                 </span>
+                {r.maxFileBytes ? <span className="t-meta text-muted-foreground">Up to {bytes(r.maxFileBytes)} per file · checked before delivery</span> : null}
                 <input
                   ref={picker}
                   type="file"
@@ -185,7 +192,7 @@ function UploadPage({ token }: { token: string }) {
                             />
                           </span>
                         ) : null}
-                        {row.state === "failed" ? (
+                        {row.state === "failed" && (!r.maxFileBytes || row.file.size <= r.maxFileBytes) ? (
                           <Button size="sm" onClick={() => run(row)}>
                             Retry
                           </Button>

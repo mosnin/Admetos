@@ -517,6 +517,14 @@ function releaseStmt(d: Drive, orgId: string, bytes: number): D1PreparedStatemen
   return d.db.prepare("UPDATE org_usage SET reserved_bytes = max(0, reserved_bytes - ?) WHERE org_id = ?").bind(bytes, orgId);
 }
 
+function uploadLimit(d:Drive){
+  return Math.min(DRIVE_MAX_FILE_BYTES,d.scanner?.maxFileBytes??DRIVE_MAX_FILE_BYTES);
+}
+function checkSize(d:Drive,size:number){
+  const max=uploadLimit(d);
+  if(size>max)throw new DriveError("too_large",max===DRIVE_MAX_FILE_BYTES?"A file may be at most 5 GiB":"File inspection allows up to "+(max/1024**2)+" MiB per file");
+}
+
 export async function startUpload(
   d: Drive,
   p: Principal,
@@ -525,7 +533,7 @@ export async function startUpload(
   const name = DriveName.safeParse(input.name);
   if (!name.success) throw new DriveError("invalid", "A file needs a name without slashes");
   if (!Number.isSafeInteger(input.bytes) || input.bytes < 0) throw new DriveError("invalid", "bytes must be a whole number");
-  if (input.bytes > DRIVE_MAX_FILE_BYTES) throw new DriveError("too_large", "A file may be at most 5 GiB");
+  checkSize(d,input.bytes);
   await ensureOrg(d, p.orgId, p.kind !== "agent" && p.personal);
   if(p.kind==="app"&&p.selection&&(!input.baseVersionId||input.replaceFileId!==p.selection.file))throw new DriveError("forbidden","Select a current file to replace");
   if(p.kind==="person"&&p.guest&&(!input.replaceFileId||!input.baseVersionId||input.replaceFileId!==p.guest.item))throw new DriveError("forbidden","An invited editor may replace only the selected revision");
@@ -934,7 +942,7 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
   const mediaType = sniff(head, u.declared_type);
   const text = await readText(d, u.object_key, mediaType, u.bytes);
   const external=u.by_type==="link"||!!u.guest_invite||!!u.app_grant;
-  const required=u.requires_engine===1 || !!d.scanner?.managed || (external && d.requireScanner);
+  const required=u.requires_engine===1 || !!d.scanner?.managed || !!d.requireScanner;
   let verdict:"clean"|"blocked";
   try {
     if(required && !d.scanner?.managed)throw new Error("Scanner required");
@@ -2228,9 +2236,9 @@ async function uploadStands(d: Drive, u: UploadRow): Promise<boolean> {
 }
 
 /** What a request's holder may know before uploading: the folder's name and the request's note, nothing else. */
-export async function fileRequest(d: Drive, token: string): Promise<{ folderName: string; note: string | null; expiresAt: string }> {
+export async function fileRequest(d: Drive, token: string): Promise<{ folderName: string; note: string | null; expiresAt: string; maxFileBytes?:number }> {
   const { request, folder } = await liveRequest(d, token);
-  return { folderName: folder.name, note: request.note, expiresAt: iso(request.expires_at) };
+  return { folderName: folder.name, note: request.note, expiresAt: iso(request.expires_at),...(d.scanner?.maxFileBytes?{maxFileBytes:uploadLimit(d)}:{}) };
 }
 
 function releaseRequestStmt(d: Drive, shareId: string, bytes: number): D1PreparedStatement {
@@ -2250,7 +2258,7 @@ export async function startRequestUpload(d: Drive, token: string, input: { name:
   const name = DriveName.safeParse(input.name);
   if (!name.success) throw new DriveError("invalid", "A file needs a name without slashes");
   if (!Number.isSafeInteger(input.bytes) || input.bytes < 0) throw new DriveError("invalid", "bytes must be a whole number");
-  if (input.bytes > DRIVE_MAX_FILE_BYTES) throw new DriveError("too_large", "A file may be at most 5 GiB");
+  checkSize(d,input.bytes);
   const held = await d.db
     .prepare("UPDATE share SET used_files = used_files + 1, used_bytes = used_bytes + ?1 WHERE id = ?2 AND role = 'upload' AND expires_at > ?3 AND used_files + 1 <= max_files AND used_bytes + ?1 <= max_bytes")
     .bind(input.bytes, request.id, d.now())
@@ -2328,7 +2336,7 @@ export async function usage(d: Drive, p: Principal): Promise<DriveUsage> {
   const u = (await d.db.prepare("SELECT used_bytes, reserved_bytes, quota_bytes, writes_held, edit_links,(SELECT peak_bytes FROM storage_day WHERE org_id=?1 AND day=?2) peak_today FROM org_usage WHERE org_id = ?1").bind(p.orgId,utcDay(d.now())).first<{ peak_today:number|null;used_bytes: number; reserved_bytes: number; quota_bytes: number; writes_held: number; edit_links: number }>())!;
   // How many edit links turning them off would end: every one still in the table, as `setEditLinks` deletes them.
   const n = await d.db.prepare("SELECT count(*) AS n FROM share WHERE org_id = ? AND grantee_kind = 'link' AND role = 'editor' AND expires_at > ?").bind(p.orgId, d.now()).first<{ n: number }>();
-  return { bytes: u.used_bytes,...(u.peak_today!==null||u.used_bytes?{peakToday:Math.max(u.peak_today??0,u.used_bytes)}:{}), reservedBytes: u.reserved_bytes, quota: u.quota_bytes, freeBytes: DRIVE_FREE_BYTES, maxFileBytes: DRIVE_MAX_FILE_BYTES, writesHeld: u.writes_held === 1, microsPerGiBMonth: DRIVE_MICROS_PER_GIB_MONTH, editLinks: u.edit_links === 1, editLinkCount: n?.n ?? 0 };
+  return { bytes: u.used_bytes,...(u.peak_today!==null||u.used_bytes?{peakToday:Math.max(u.peak_today??0,u.used_bytes)}:{}), reservedBytes: u.reserved_bytes, quota: u.quota_bytes, freeBytes: DRIVE_FREE_BYTES, maxFileBytes: uploadLimit(d), writesHeld: u.writes_held === 1, microsPerGiBMonth: DRIVE_MICROS_PER_GIB_MONTH, editLinks: u.edit_links === 1, editLinkCount: n?.n ?? 0 };
 }
 
 /** Count shared objects once, in the live category that will retain them longest.
@@ -2498,7 +2506,7 @@ async function liveEditLink(d: Drive, token: string): Promise<{ share: RequestRo
 /** All an edit link's holder learns before replacing the file. */
 export async function editLink(d: Drive, token: string): Promise<DriveEditLink> {
   const { share, file } = await liveEditLink(d, token);
-  return { name: file.name, bytes: file.bytes, mediaType: file.media_type, expiresAt: iso(share.expires_at) };
+  return { name: file.name, bytes: file.bytes, mediaType: file.media_type, expiresAt: iso(share.expires_at),...(d.scanner?.maxFileBytes?{maxFileBytes:uploadLimit(d)}:{}) };
 }
 
 /**
@@ -2508,7 +2516,7 @@ export async function editLink(d: Drive, token: string): Promise<DriveEditLink> 
 export async function startEditUpload(d: Drive, token: string, input: { bytes: number; mediaType?: string | undefined }): Promise<DriveUploadTicket> {
   const { share, file } = await liveEditLink(d, token);
   if (!Number.isSafeInteger(input.bytes) || input.bytes < 0) throw new DriveError("invalid", "bytes must be a whole number");
-  if (input.bytes > DRIVE_MAX_FILE_BYTES) throw new DriveError("too_large", "A file may be at most 5 GiB");
+  checkSize(d,input.bytes);
   // One upload taken from the link's cap in one compare-and-set; given back if it never finishes.
   const held = await d.db.prepare("UPDATE share SET used_files = used_files + 1 WHERE id = ? AND role = 'editor' AND used_files + 1 <= max_files").bind(share.id).run();
   if (!held.meta.changes) throw new DriveError("link_exhausted", `This link takes at most ${DRIVE_EDIT_LINK_UPLOADS} uploads`);

@@ -52,3 +52,42 @@ describe("content extraction", () => {
     await expect(managedScanner(binding(5)).scan(input)).resolves.toBe("clean");
   });
 });
+
+describe("production upload limits", () => {
+  it("holds authenticated uploads to full-object inspection and releases failed reservations", async () => {
+    const w = world(),
+      a = person(ADA);
+    const original = await writeFile(w.drive, a, { name: "Receipt.txt", bytes: text("first") });
+    w.drive.requireScanner = true;
+    await expect(writeFile(w.drive, a, { name: "Receipt.txt", bytes: text("second"), replaceFileId: original.id })).rejects.toMatchObject({
+      code: "unavailable",
+    });
+    const { usage, getFile } = await import("../src/drive.js");
+    expect(await usage(w.drive, a)).toMatchObject({ reservedBytes: 0, bytes: 5 });
+    expect((await getFile(w.drive, a, original.id)).file.versionId).toBe(original.versionId);
+  });
+  it("checks the configured ceiling before reserving quota or consuming a request", async () => {
+    const w = world(),
+      a = person(ADA);
+    const { usage, createFolder, requestFiles, fileRequest, startRequestUpload, startUpload } = await import("../src/drive.js");
+    const dir = await createFolder(w.drive, a, { parentId: null, name: "Uploads" });
+    const link = await requestFiles(w.drive, a, dir.id, {});
+    const reject = {
+      fetch: async () => {
+        throw new Error("unexpected scan");
+      },
+    } as unknown as Fetcher;
+    for (const n of ["0", "bad", "1.2", "5121"]) expect(() => managedScanner(reject, n)).toThrow();
+    w.drive.scanner = managedScanner(reject);
+    const bytes = 512 * 1024 ** 2;
+    expect((await usage(w.drive, a)).maxFileBytes).toBe(bytes);
+    expect((await fileRequest(w.drive, link.token)).maxFileBytes).toBe(bytes);
+    const input = { name: "long.mp4", bytes: bytes + 1 };
+    await expect(startUpload(w.drive, a, input)).rejects.toMatchObject({ code: "too_large" });
+    await expect(startRequestUpload(w.drive, link.token, input)).rejects.toMatchObject({ code: "too_large" });
+    expect((await usage(w.drive, a)).reservedBytes).toBe(0);
+    expect(w.raw.prepare("SELECT used_files FROM share WHERE id=?").get(link.shareId)).toEqual({ used_files: 0 });
+    w.drive.scanner = managedScanner(reject, "5120");
+    expect((await usage(w.drive, a)).maxFileBytes).toBe(5 * 1024 ** 3);
+  });
+});

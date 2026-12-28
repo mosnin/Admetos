@@ -9,6 +9,7 @@ export type ScanVerdict = "clean" | "blocked";
 
 export interface Scanner {
   readonly managed?: boolean;
+  readonly maxFileBytes?: number;
   scan(input: {
     head: Uint8Array;
     mediaType: string;
@@ -52,13 +53,27 @@ export const builtinScanner: Scanner = {
 /** Internal service binding only. Its contract requires the engine to report
  * the exact number of bytes consumed. A partial scan is never a clean result.
  * Only immutable uploaded bytes are sent, with no tenant or object identifier. */
-export function managedScanner(binding: Pick<Fetcher, "fetch">): Scanner {
+export function managedScanner(binding: Pick<Fetcher, "fetch">, limit = "512"): Scanner {
+  const mib = Number(limit);
+  if (!Number.isInteger(mib) || mib < 1 || mib > 5120) throw new Error("Invalid FILES_SCAN_LIMIT_MIB");
+  const maxFileBytes = mib * 1024 ** 2;
   return {
+    maxFileBytes,
     managed: true,
     async scan(input) {
+      if (input.bytes > maxFileBytes) throw new Error("File exceeds inspection limit");
       if ((await builtinScanner.scan({ head: input.head, text: input.text, mediaType: input.mediaType, bytes: input.bytes })) === "blocked")
         return "blocked";
       if (!input.open) throw new Error("Inspection stream unavailable");
+      if (input.bytes === 0) {
+        const reader = (await input.open()).getReader();
+        try {
+          if (!(await reader.read()).done) throw new Error("Invalid empty file");
+        } finally {
+          await reader.cancel();
+        }
+        return "clean";
+      }
       const response = await binding.fetch("https://files-scanner.internal/scan", {
         method: "POST",
         redirect: "manual",

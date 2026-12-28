@@ -91,7 +91,25 @@ function inspectors() {
   }
   return bindings;
 }
+function inspectionLimit(bindings) {
+  const key = preview ? "FILES_PREVIEW_SCAN_LIMIT_MIB" : "FILES_SCAN_LIMIT_MIB";
+  const limit = Number(process.env[key] || "512");
+  const scanner = one(bindings, "FILES_SCANNER")[0];
+  if (!scanner) {
+    check(!process.env[key], key + " needs a scanner binding");
+    return;
+  }
+  check(!bindings.some((b) => b.service === scanner.service && b !== scanner), "Inspection and document conversion require separate services");
+  check(Number.isInteger(limit) && limit >= 1 && limit <= 5120, key + " must be between 1 and 5120");
+  check(!/^admetos-files-scanner(-preview)?$/.test(scanner.service) || limit <= 512, "The bundled scanner can accept up to 512 MiB");
+  return String(limit);
+}
 function withInspection(template, bindings) {
+  const limit = inspectionLimit(bindings);
+  if (limit)
+    template = preview
+      ? template.replace("vars = { ISSUER", 'vars = { FILES_SCAN_LIMIT_MIB = "' + limit + '", ISSUER')
+      : template.replace("[vars]", '[vars]\nFILES_SCAN_LIMIT_MIB = "' + limit + '"');
   for (const { binding, service } of bindings) {
     template +=
       "\n[[" +
@@ -121,6 +139,7 @@ function writeFiles(entries) {
     }
     const config = read("drive", preview ? "preview" : undefined, true);
     const db = resources(config, store);
+    check(config.vars.FILES_SCAN_LIMIT_MIB === inspectionLimit(inspectors()), "Invalid inspection limit");
     for (const { binding, service } of inspectors()) {
       check(
         one(config.services, binding).length === 1 && one(config.services, binding)[0].service === service,
@@ -181,6 +200,8 @@ async function run() {
     check(publicClient.test(client) && client !== "REPLACE_WITH_CLIENT_ID", "Provide the registered Web client id, never its secret");
   const missing = [];
   const bindings = inspectors();
+  const limit = inspectionLimit(bindings);
+  if (limit) console.log("Configured inspection capacity is " + limit + " MiB per file. Verify engine health and limits during staging.");
   if (!filesId) missing.push(key);
   if (!preview && !accountsId) missing.push("ACCOUNTS_D1_ID");
   if (!preview && !client) missing.push("FILES_WEB_CLIENT_ID");

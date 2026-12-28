@@ -325,6 +325,7 @@ export interface DriveUploadTicket {
 
 /** A file request as its holder sees it: the folder's name, the maker's note, and when it ends. Nothing else. */
 export interface DriveRequestView {
+  maxFileBytes?: number;
   folder: string;
   note: string | null;
   expiresAt: string;

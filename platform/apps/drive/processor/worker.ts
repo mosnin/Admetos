@@ -57,29 +57,32 @@ export class IsolatedPreview extends DurableObject<Env> {
   }
 }
 
-export default {
-  async fetch(req: Request, env: Env) {
-    const path = new URL(req.url).pathname;
-    if (!["/render", "/text"].includes(path) || req.method !== "POST" || !req.body) return refuse(404);
-    const headers = new Headers();
-    for (const key of ["content-type", "x-files-extension", "x-files-format", "x-files-length"]) {
-      const value = req.headers.get(key);
-      if (value) headers.set(key, value);
-    }
-    const length = Number(req.headers.get("x-files-length") ?? req.headers.get("content-length"));
-    if (!Number.isSafeInteger(length) || length < 1 || length > 128 * 1024 * 1024) return refuse(413);
-    // Keep a fixed length across Worker and container fetch boundaries.
-    const stream = new FixedLengthStream(length);
-    const transfer = req.body.pipeTo(stream.writable);
-    try {
-      const target = env.JOB.get(env.JOB.newUniqueId());
-      const [answer] = await Promise.all([
-        target.fetch("http://container" + path, { method: "POST", headers, body: stream.readable, redirect: "manual" }),
-        transfer,
-      ]);
-      return answer;
-    } catch {
-      return refuse(503);
-    }
-  },
-} satisfies ExportedHandler<Env>;
+export function containerEndpoint(paths: string[], maxBytes: number) {
+  return {
+    async fetch(req: Request, env: Env) {
+      const path = new URL(req.url).pathname;
+      if (!paths.includes(path) || req.method !== "POST" || !req.body) return refuse(404);
+      const headers = new Headers();
+      for (const key of ["content-type", "x-files-extension", "x-files-format", "x-files-length"]) {
+        const value = req.headers.get(key);
+        if (value) headers.set(key, value);
+      }
+      const length = Number(req.headers.get("x-files-length") ?? req.headers.get("content-length"));
+      if (!Number.isSafeInteger(length) || length < 1 || length > maxBytes) return refuse(413);
+      // Keep a fixed length across Worker and container fetch boundaries.
+      const stream = new FixedLengthStream(length);
+      const transfer = req.body.pipeTo(stream.writable);
+      try {
+        const target = env.JOB.get(env.JOB.newUniqueId());
+        const [answer] = await Promise.all([
+          target.fetch("http://container" + path, { method: "POST", headers, body: stream.readable, redirect: "manual" }),
+          transfer,
+        ]);
+        return answer;
+      } catch {
+        return refuse(503);
+      }
+    },
+  } satisfies ExportedHandler<Env>;
+}
+export default containerEndpoint(["/render", "/text"], 128 * 1024 ** 2);

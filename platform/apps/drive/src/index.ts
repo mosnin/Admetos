@@ -49,6 +49,7 @@ export interface Env extends TracingEnv {
   FILES_OCR?: Fetcher;
   FILES_RENDERER?: Fetcher;
   FILES_SCANNER?: Fetcher;
+  FILES_SCAN_LIMIT_MIB?: string;
   FILES_REQUIRE_SCANNER?: string;
   FILES_ACCOUNTS?: {fileInstallation(org:string,app:string,origin:string):Promise<{name:string;epoch:string}|null>};
   RATE_LIMITER?: DurableObjectNamespace;
@@ -78,7 +79,7 @@ function driveFor(env: Env, ctx?: { waitUntil(p: Promise<unknown>): void }): Dri
     text: d1FullText(env.DB),
     semantic: semanticFor(env),
     renderer:env.FILES_RENDERER?privateRenderer(env.FILES_RENDERER):undefined,
-    scanner: env.FILES_SCANNER ? managedScanner(env.FILES_SCANNER):undefined,
+    scanner: env.FILES_SCANNER ? managedScanner(env.FILES_SCANNER,env.FILES_SCAN_LIMIT_MIB):undefined,
     requireScanner: env.FILES_REQUIRE_SCANNER==="1",
     ocr: env.FILES_OCR ? ocrService(env.FILES_OCR):undefined,
     thumbnailer: env.IMAGES ? imagesThumbnailer(env.IMAGES) : undefined,

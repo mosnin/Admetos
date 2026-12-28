@@ -653,6 +653,7 @@ export interface FolderLinkPage {
 
 /** All a file request's holder learns before uploading. */
 export interface DriveFileRequest {
+  maxFileBytes?:number;
   folderName: string;
   note: string | null;
   expiresAt: string;
@@ -694,6 +695,7 @@ export interface DriveActivityPage {
 }
 /** All an edit link's holder learns. */
 export interface DriveEditLink {
+  maxFileBytes?:number;
   name: string;
   bytes: number;
   mediaType: string;
