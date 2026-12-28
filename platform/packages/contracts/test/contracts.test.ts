@@ -120,6 +120,7 @@ describe("event envelope", () => {
 describe("scopes", () => {
   it("drops scopes the platform does not enumerate", () => {
     expect(parseScopes("openid root:everything email openid")).toEqual(["openid", "email"]);
+    expect(parseScopes("constructor __proto__ org:read toString")).toEqual(["org:read"]);
   });
   it("names the bus audience as an absolute URI no app audience can equal", () => {
     expect(new URL(EVENTS_AUDIENCE).protocol).toBe("urn:");

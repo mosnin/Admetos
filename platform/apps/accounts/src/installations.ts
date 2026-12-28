@@ -81,7 +81,7 @@ type Writable = Pick<DBAdapter, "findOne" | "findMany" | "create" | "update">;
  * never manages the org that installed it (`org:admin`).
  */
 export function machineScopes(declared: readonly string[]): Scope[] {
-  return [...new Set(declared)].filter((s): s is Scope => s in SCOPES && !(PERSON_SCOPES as readonly string[]).includes(s));
+  return [...new Set(declared)].filter((s): s is Scope => Object.hasOwn(SCOPES, s) && !(PERSON_SCOPES as readonly string[]).includes(s));
 }
 
 interface WebClient {
