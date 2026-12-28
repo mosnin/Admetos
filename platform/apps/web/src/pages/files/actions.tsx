@@ -1,5 +1,5 @@
 import {DeliveryControls} from "./delivery";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState,lazy,Suspense } from "react";
 import {ConnectedApps} from "./picker";
 import {InviteAccounts} from "./inbox";
 import { Destinations } from "./destinations";
@@ -26,6 +26,7 @@ import { Load } from "../../components/load";
 import { Avatar, Button, cx, ERROR_COPY, inputCls, Modal, Segmented } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { AccessLine, baseAudience, Grant } from "./access";
+import { PersonPicker } from "./people";
 import { appName, stamp } from "../../lib/format";
 import { EmptyNote } from "../../components/page";
 import { Sheet } from "../../components/sheet";
@@ -301,8 +302,9 @@ function useShareNames(): ReadonlyMap<string, string> {
 
 export function Shares({id,shares,onRemove,reload}:{id:string;shares:DriveShareView[];onRemove?:(s:DriveShareView)=>void;reload?:()=>void}) {
   const names=useShareNames();
+  const revision=shares.map(s=>s.id+s.role+s.expiresAt).join("/");
   return <ul className="divide-y divide-border">{shares.map(s=>
-    <Grant id={id} key={s.id} name={shareLabel(s,names)} grant={s} onRemove={onRemove} reload={reload}/>
+    <Grant id={id} key={s.id} revision={revision} name={shareLabel(s,names)} grant={s} onRemove={onRemove} reload={reload}/>
   )}</ul>;
 }
 
@@ -638,6 +640,7 @@ export function MoveSheet({
   );
 }
 
+const Attendees=lazy(()=>import("./attendees"));
 type ShareTo = "team" | "person" | "agent" | "workspace" | "link" | "request";
 const DAYS = ["1", "7", "30", "90"] as const;
 /** A file request ends within 30 days. */
@@ -722,6 +725,7 @@ export function ShareSheet({
 }) {
   const client = useClient();
   const [external,outside]=useState(false);
+  const [meeting,attend]=useState(false);
   const [notify,setNotify]=useState(false),[message,setMessage]=useState(""),[expiry,expire]=useState("");
   const rules=useResource("files:sharing:"+item.id,c=>c.files({op:"sharing",id:item.id}));
   const limited=!!item.limited || rules.data?.limited;
@@ -744,7 +748,7 @@ export function ShareSheet({
   const [who, setWho] = useState("");
   const [role, setRole] = useState<"viewer" | "commenter" | "editor">("viewer");
   const [find, setFind] = useState("");
-  const finder = useRef<HTMLInputElement>(null);
+
   const [days, setDays] = useState<(typeof DAYS)[number]>("7");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -773,14 +777,6 @@ export function ShareSheet({
   // While the list of people loads, the field is already there to type into; only a list that failed asks for an id.
   const finding = to === "person" && members.status !== "error" && (people === null || people.length > 0);
   const picked = people?.find((p) => p.value === who)?.label ?? null;
-  const matches = finding && people && find.trim() && find !== picked ? matchPeople(people, find).slice(0, 5) : [];
-  useEffect(() => {
-    if (finding) finder.current?.focus();
-  }, [finding]);
-  const pick = (p: { value: string; label: string }) => {
-    setWho(p.value);
-    setFind(p.label);
-  };
   const [note, setNote] = useState("");
   const grantee: DriveGranteeInput | null =
     to === "request"
@@ -795,7 +791,8 @@ export function ShareSheet({
   // A link that would edit, in a workspace whose links may not: the workspace has to allow it first.
   const blocked = to === "link" && role === "editor" && !allow;
   const prevented = pauseGrants || (to==="agent"&&audience.includes("apps")) || ((to==="link"||to==="request")&&pauseInvites) || (to==="link"&&audience.includes("download"));
-  const ready = !readOnly && !rules.error && !prevented && !blocked && !issued && (to === "request" || grantee !== null);
+  const existing = to==="person"&&!!who&&detail.data?.some(x=>x.kind==="person"&&x.ref===who);
+  const ready = !existing && !readOnly && !rules.error && !prevented && !blocked && !issued && (to === "request" || grantee !== null);
   const known = detail.status === "ready" ? detail.data : [];
   const shares = [...known, ...added.filter((x) => !known.some((k) => k.id === x.id))];
   const share = async () => {
@@ -855,6 +852,12 @@ export function ShareSheet({
         {readOnly?<><p className="files-notice">Ask a manager to change access.</p><Shares id={item.id} shares={shares}/></>:<>
         {isFile&&item.app==="drive"&&!limited&&<ConnectedApps file={item.id}/>}
         {item.app==="drive"&&!limited&&<div><button type="button" className="files-link" onClick={()=>outside(!external)}>{external?"‹ Other sharing options":pauseInvites?"Review existing invitations":"Invite an Admetos account by email"}</button></div>}
+        {!external&&!pauseGrants&&item.app==="drive"&&(!solo||!pauseInvites)&&<div>
+          <button type="button" className="files-link" disabled={!rules.data?.canShare||!!rules.error} onClick={()=>attend(true)}>Share with meeting attendees</button>
+        </div>}
+        {meeting&&<Suspense fallback={<p>Opening meeting review…</p>}><Attendees item={item} shares={shares}
+           canInvite={!!rules.data?.manager} internalOnly={!!limited||pauseInvites} close={()=>attend(false)}
+           refresh={()=>{detail.reload();onChange();}}/></Suspense>}
         {external?<InviteAccounts paused={pauseInvites} item={item.id} folder={!isFile} refresh={onChange}/>:pauseGrants?<p className="files-notice">Workspace rules prevent new access. You can still remove existing access.</p>:<>
         <Segmented
           label="Share with"
@@ -871,52 +874,8 @@ export function ShareSheet({
         />
         {prevented&&<p className="files-notice">File or workspace restrictions prevent sharing this way. Choose a different audience or contact the manager.</p>}
         {finding ? (
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center gap-2">
-              <input
-                className={cx(inputCls, "min-w-0 flex-1")}
-                ref={finder}
-                value={find}
-                onChange={(e) => {
-                  setFind(e.target.value);
-                  if (who) setWho("");
-                }}
-                onKeyDown={(e) => {
-                  if (e.key !== "Enter" || !matches[0]) return;
-                  e.preventDefault();
-                  pick(matches[0]);
-                }}
-                aria-label="Find a person"
-                placeholder="Name"
-                autoComplete="off"
-                spellCheck={false}
-              />
-              {people ? (
-                <FilterMenu
-                  label="Person"
-                  value={who}
-                  onChange={(v) => (v ? pick(people.find((p) => p.value === v)!) : (setWho(""), setFind("")))}
-                  options={[{ value: "", label: "Choose a person" }, ...people]}
-                />
-              ) : null}
-            </div>
-            {matches.length ? (
-              <div role="listbox" aria-label="People" className="flex flex-col gap-0.5">
-                {matches.map((p, i) => (
-                  <button
-                    key={p.value}
-                    type="button"
-                    role="option"
-                    aria-selected={i === 0}
-                    className="menu-i hit w-full rounded-lg"
-                    onClick={() => pick(p)}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-          </div>
+          <PersonPicker directory={members.data} find={find} setFind={setFind} who={who} pick={setWho}
+            omit={shares.flatMap(s=>s.kind==="person"&&s.ref?[s.ref]:[])}/>
         ) : to === "person" || to === "agent" || to==="team" ? (
           choices && choices.length ? (
             <FilterMenu
@@ -1032,7 +991,8 @@ export function ShareSheet({
             ]}
           />
         )}
-        {to==="person" && picked && <AccessLine id={item.id} user={who} proposed={role}/>}
+        {existing&&<p className="files-notice">This person already has direct access. Use Change under Shared with to adjust their role or expiry.</p>}
+        {to==="person" && picked && <AccessLine key={who} id={item.id} user={who} proposed={role}/>}
         {(to==="person"||to==="agent"||to==="team")&&who&&<div className="files-form-stack">
           {to==="team"&&<p>Everyone on this team, including future members, gets this role. Leaving the team ends this grant for that person. Other access still applies.</p>}
           <label>Expires (optional) · {Intl.DateTimeFormat().resolvedOptions().timeZone}<input type="datetime-local" aria-label="Grant expiry" value={expiry} onChange={e=>expire(e.target.value)}/></label>

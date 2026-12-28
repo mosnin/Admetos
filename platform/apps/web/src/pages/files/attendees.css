@@ -1,0 +1,63 @@
+.files-meeting p,
+.files-meeting small,
+.files-meeting blockquote {
+  color: hsl(var(--muted-foreground));
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.files-meeting-tools,
+.files-meeting li,
+.files-meeting li > label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.files-meeting ul {
+  max-height: 38dvh;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.files-meeting li {
+  font-size: 14px;
+  padding: 10px 2px;
+  border-bottom: 1px solid hsl(var(--border));
+  overflow-wrap: anywhere;
+  justify-content: space-between;
+}
+.files-meeting li small {
+  display: block;
+  font-size: 12px;
+}
+.files-meeting li[data-outside="true"] small {
+  color: hsl(var(--foreground));
+  font-weight: 540;
+}
+.files-meeting li select {
+  width: 124px;
+}
+.files-meeting li input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  accent-color: hsl(var(--primary));
+}
+.files-meeting h3 {
+  font-size: 16px;
+  font-weight: 580;
+  overflow-wrap: anywhere;
+}
+.files-meeting blockquote {
+  white-space: pre-wrap;
+  padding: 8px 12px;
+  border-left: 3px solid hsl(var(--border));
+}
+@media (max-width: 550px) {
+  .files-meeting li {
+    align-items: start;
+    flex-direction: column;
+  }
+  .files-meeting li > select {
+    margin-inline-start: 27px;
+  }
+}

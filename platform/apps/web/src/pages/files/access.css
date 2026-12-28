@@ -1,0 +1,81 @@
+.files-permission-tree {
+  font-size: 12px;
+  line-height: 1.5;
+  margin-top: 5px;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.files-permission-tree summary {
+  cursor: pointer;
+  color: hsl(var(--primary));
+  font-weight: 520;
+}
+.files-permission-tree ul {
+  margin-top: 6px;
+  max-height: 170px;
+  overflow: auto;
+}
+.files-permission-tree li {
+  margin: 5px 0;
+  padding: 3px 10px;
+  border-inline-start: 2px solid hsl(var(--primary) / 0.3);
+}
+.files-permission-tree li b {
+  display: inline;
+  font-weight: 560;
+}
+.files-permission-tree li span {
+  display: block;
+  color: hsl(var(--muted-foreground));
+}
+.files-permission-tree a span {
+  display: inline-flex;
+}
+.files-person-finder > div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.files-person-finder > div > input {
+  min-width: 0;
+  flex: 1;
+}
+.files-person-finder > div > button {
+  max-width: 46%;
+  font-size: 13px;
+}
+.files-person-finder ul {
+  max-height: 200px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.files-person-finder h4,
+.files-person-finder small {
+  display: block;
+  font-size: 12px;
+  color: hsl(var(--muted-foreground));
+  overflow-wrap: anywhere;
+}
+.files-person-finder h4 {
+  margin: 12px 6px 4px;
+  font-weight: 530;
+}
+.files-person-finder > small {
+  margin-top: 5px;
+}
+.files-person-finder li {
+  border-radius: 12px;
+  padding: 8px;
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.files-person-finder li:is(:hover, [aria-selected="true"]) {
+  background: hsl(var(--primary) / 0.07);
+}
+.files-person-finder strong {
+  font-size: 13px;
+  font-weight: 580;
+}

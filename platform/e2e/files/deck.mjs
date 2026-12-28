@@ -109,7 +109,7 @@ try {
   await page.getByText("Slide 3 of 4").waitFor();
   await click("Remove slide");
   await page.getByText("Slide 3 of 3").waitFor();
-  await page.locator(".deck-mini").first().click();
+  await page.locator(".deck-editor .deck-mini").first().click();
   await stage.getByText(/North Shore/).waitFor();
   await page.getByText(/Private draft saved/).waitFor();
   await snap("slides");
@@ -169,7 +169,7 @@ try {
   await page.reload();
   await click("Edit slides");
   await page.setViewportSize({ width: 400, height: 848 });
-  await page.locator(".deck-mini").nth(1).click();
+  await page.locator(".deck-editor .deck-mini").nth(1).click();
   await value("86");
   await snap("slides-phone");
   assert.ok(await page.locator(".deck-editor").evaluate((el) => el.scrollWidth <= el.clientWidth + 1));

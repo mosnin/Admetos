@@ -104,7 +104,8 @@ export const FilesCommand = z.discriminatedUnion("op", [
     space: z.string().regex(/^(workspace|private|team:tem_[a-zA-Z0-9]{8,64})$/),
     names: z.array(z.string().min(1).max(255)).max(50),
   }),
-  z.strictObject({ op: z.literal("access"), id: item, user: user.optional() }),
+  z.strictObject({ op: z.literal("access"), id: item, user: user.optional(),explain:z.boolean().optional() }),
+  z.strictObject({ op: z.literal("recentPeople") }),
   z.strictObject({
     op: z.literal("updateShare"),
     id: z.string().regex(/^shr_[a-zA-Z0-9]{16,40}$/),
@@ -116,7 +117,7 @@ export type FilesCommand = z.infer<typeof FilesCommand>;
 export type FileAccessSource = {
   via: "workspace" | "team" | "private" | "app" | "direct" | "folder" | "group" | "teamGrant" | "teamFolder" | "archive" | "invite";
   role: DriveRole;
-  /** Present on direct grants only. Never disclose an ancestor name or id. */
+  /** Present on direct grants only. */
   grant?: string;
   expiresAt?: string;
 };
@@ -124,6 +125,8 @@ export interface FileAccess {
   role: DriveRole | "none";
   manager: boolean;
   sources: FileAccessSource[];
+  /** Optional links, indexed by source, only for folders the reviewer can open independently. */
+  locations?:Record<number,{id:string;name:string}>;
   without: Record<string, DriveRole | "none">;
 }
 export interface FileCollision {
@@ -159,6 +162,7 @@ export interface FilesReplies extends DeliveryReplies, LiveReplies, HandoffRepli
   index: { inspection: string; status: "name" | "pending" | "text" | "partial"; bytes: number; max: number; ocr: boolean };
   preflight: FileCollision[];
   access: FileAccess;
+  recentPeople: {users:string[]};
   updateShare: null;
 }
 export type FilesReply = FilesReplies[keyof FilesReplies];

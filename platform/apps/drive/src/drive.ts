@@ -325,7 +325,7 @@ function roleFor(level:number): DriveRole|"none" {
   if (level===COMMENTER) return "commenter";
   return level>=VIEWER?"viewer":"none";
 }
-async function levelOn(d: Drive, p: Principal, node: Node, sources?:FileAccessSource[]): Promise<number> {
+async function levelOn(d: Drive, p: Principal, node: Node, sources?:FileAccessSource[], inherited?:Map<number,string>): Promise<number> {
   if((p.kind!=="person"||p.orgId!==node.org_id)&&!node.id.startsWith("root:")&& (await restricted(d,p,node.org_id,[node.id],p.kind==="person"?["external"]:["apps"],true)).size)return NONE;
   if(p.kind==="app"&&p.selection)return p.orgId===node.org_id&&p.selection.file===node.id&&node.kind==="file"?EDITOR:NONE;
   if(p.kind==="person"&&p.guest)return p.guest.item===node.id && p.orgId===node.org_id ? ROLE_LEVEL[p.guest.role]:NONE;
@@ -379,6 +379,7 @@ async function levelOn(d: Drive, p: Principal, node: Node, sources?:FileAccessSo
     else if (p.kind === "agent" && p.orgId === node.org_id) reaches = s.grantee_kind === "agent" && s.grantee_id === p.agentId;
     if (reaches) {
       base = Math.max(base, ROLE_LEVEL[s.role]);
+      if(sources && s.target_id!==node.id) inherited?.set(sources.length,s.target_id);
       sources?.push({
         role:s.role,via:s.grantee_kind==="team"?(s.target_id===node.id?"teamGrant":"teamFolder"):s.target_id!==node.id?"folder":s.grantee_kind==="workspace"?"group":"direct",
         ...(s.target_id===node.id?{grant:s.id}:{}),...(s.expires_at===null?{}:{expiresAt:iso(s.expires_at)}),
@@ -2017,19 +2018,30 @@ export async function agentAccess(d:Drive,p:Principal,id:string,agentId:string,v
 
 /** Resolve the same grants used by fileFor, without the fast path that stops
  * at the first editor. A preview may name only a verified workspace member. */
-export async function accessReport(d:Drive,p:Principal,id:string,member?:{userId:string;role:DriveCaller["role"]}):Promise<FileAccess>{
+export async function accessReport(d:Drive,p:Principal,id:string,member?:{userId:string;role:DriveCaller["role"]},explain=false):Promise<FileAccess>{
   if (p.kind!=="person") throw new DriveError("forbidden","Only people can review access");
   const subject=member ? {...p,...member}:p;
   const need=subject.userId===p.userId ? VIEWER:EDITOR;
   const node=id.startsWith("fld_")?folderNode((await folderFor(d,p,id,need)).folder):fileNode((await fileFor(d,p,id,need)).file);
   if (node.org_id!==p.orgId) throw new DriveError("not_found","Unavailable");
   const sources:FileAccessSource[]=[];
-  const level=await levelOn(d,subject,node,sources);
+  const inherited=new Map<number,string>();
+  const level=await levelOn(d,subject,node,sources,inherited);
+  const locations:FileAccess["locations"]={};
+  if(explain&&inherited.size){
+    // A direct editor of a file need not be able to open its parent. Resolve
+    // the locations against the reviewer, independently of the grantee.
+    const parents=await visiblePage(d,p,[...new Set(inherited.values())]);
+    for(const [index,parent] of inherited){
+      const f=parents.get(parent)?.folder;
+      if(f)locations[index]={id:f.id,name:f.name};
+    }
+  }
   const without:FileAccess["without"]={};
   for (const grant of sources) if (grant.grant) {
     without[grant.grant]=roleFor(Math.max(NONE,...sources.filter(s=>s.grant!==grant.grant).map(s=>ROLE_LEVEL[s.role])));
   }
-  return {role:roleFor(level),manager:level>=MANAGER,sources,without};
+  return {role:roleFor(level),manager:level>=MANAGER,sources,without,...(Object.keys(locations).length?{locations}:{})};
 }
 
 /** Update a named grant in place. Public, upload and cross-workspace links

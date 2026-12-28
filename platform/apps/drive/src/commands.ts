@@ -1,6 +1,7 @@
 import { FilesCommand, type FilesContext, type FilesReply } from "@admetos/contracts";
 import {
   limitedFolder,
+  visiblePage,
   agentAccess,
   sharingControls,
   inspectUpload,
@@ -119,9 +120,18 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
       return indexStatus(d, p, request.id, request.retry);
     case "preflight":
       return preflight(d, p, request);
+    case "recentPeople": {
+      if (p.personal||p.guest)return {users:[]};
+      const recent=await d.db.prepare(`SELECT grantee_id,target_id FROM share
+        WHERE org_id=? AND created_by_type='user' AND created_by=? AND grantee_kind='person' AND grantee_id<>?
+          AND (expires_at IS NULL OR expires_at>?) AND NOT EXISTS (SELECT 1 FROM departed WHERE org_id=share.org_id AND user_id=share.grantee_id)
+        ORDER BY created_at DESC,id LIMIT 40`).bind(p.orgId,p.userId,p.userId,d.now()).all<{target_id:string;grantee_id:string}>();
+      const visible=await visiblePage(d,p,[...new Set(recent.results.map(r=>r.target_id))]);
+      return {users:[...new Set(recent.results.filter(r=>visible.has(r.target_id)).map(r=>r.grantee_id))].slice(0,8)};
+    }
     case "access":
       if (request.user && request.user !== p.userId && !context.memberRole) throw new DriveError("not_found", "Member unavailable");
-      return accessReport(d, p, request.id, request.user && context.memberRole ? { userId: request.user, role: context.memberRole } : undefined);
+      return accessReport(d, p, request.id, request.user && context.memberRole ? { userId: request.user, role: context.memberRole } : undefined,request.explain);
     case "updateShare":
       return updateGrant(d, p, request.id, request.role, request.expiresAt);
     default:
