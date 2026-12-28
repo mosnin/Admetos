@@ -95,6 +95,14 @@ Agent token consumers must prove revocation. Under ADR 0055 only an app maintain
 
 Use `assessConformance` only on trusted results from one run. The SDK cannot tell whether a caller fabricated results, supplied a stub, filtered a list or combined several contexts. Generate the evidence yourself in controlled CI. Keep one report per role and build. The report excludes exception details and free-form adapter explanations. Handle product-written logs separately.
 
+### Separate receiver changes from access checks
+
+A token check can update its own usage counters or the time a key was used. In an installation test, the suite first establishes access. It captures the app's JSON state, delivers each event about another application and compares the state after every delivery. It then asks the session and token adapters whether access still works. Cross-workspace comparisons follow the same sequence. A change on the first delivery counts even if the second delivery reverses it.
+
+Use a private, idle store. Finish the scheduled work caused by a delivery before returning from `receiveWebhook`. Keep `snapshot` independent of the access adapters, include every tenant touched by the fixture and order rows consistently. Only the separate delivery ledger and retry counters belong in `bookkeeping`. Keep token rows, memberships and usage data in scope. Exercise the effects of the access checks themselves in separate tests. These comparisons cannot see effects outside the snapshot or changes made and undone inside a single delivery.
+
+Make the removal decision explicit. The stateful profile requires both the active session and the person token to stop opening the workspace after removal. Where a product retains independent accounts, check the exact identity and workspace that the installation granted. Separating independent access from platform access needs a documented policy and a test for each. Never mark an active platform session as closed just because the token check failed.
+
 ### Worked integration
 
 The Field Notes generated test calls `exerciseNotes()` from `src/checks.ts`. Its isolated product checks must pass. It also checks that the gateway profiles remain unproven. Use `exerciseNotes(gateway)` with an isolated test gateway to exercise those profiles in the same review. The platform example in `e2e/test/mcp-clients.test.ts` registers the product, reviews its grant, verifies a membership and checks an installed read through Accounts and the gateway for each simulated client. The example uses separate stores for destructive product checks and the gateway installation. It cannot attest to third-party clients or a deployed product. Require delivery success in addition to the suite and profile.
