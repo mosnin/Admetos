@@ -46,6 +46,8 @@ export interface CredentialRow extends MemberRow {
   organizationId: string;
   membershipVersion: number | null;
   requiresSelection: number;
+  readGrantLimit: number | null;
+  grantAvailable: number;
   scopes: string;
   expiresAt: number;
   revokedAt: number | null;
@@ -57,7 +59,8 @@ function credentialQuery(lookup: Lookup) {
     ? sql`k."keyHash" = ${lookup.hash}`
     : sql`k.id = ${lookup.keyId} and k."userId" = ${lookup.userId} and k."organizationId" = ${lookup.orgId}`;
   return sql<CredentialRow>`
-    select k.id, k."userId", k."organizationId", k."membershipVersion", k.scopes, k."requiresSelection",
+    select k.id, k."userId", k."organizationId", k."membershipVersion", k.scopes, k."requiresSelection", k."readGrantLimit",
+      (k."readGrantLimit" is null or k."readGrantsUsed"<k."readGrantLimit") as "grantAvailable",
       k."expiresAt", k."revokedAt", ${memberFields}
     from "mcpAccessKey" k
     left join member m on m."userId" = k."userId" and m."organizationId" = k."organizationId"
@@ -102,6 +105,7 @@ export async function appendKeyUse(db: Sql, row: CredentialRow, digest: string, 
     where (select count(*) from principal) = 1
       and p.id = ${row.id} and p."userId" = ${row.userId} and p."organizationId" = ${row.organizationId}
       and p."revokedAt" is null and p."expiresAt" = ${row.expiresAt} and p."expiresAt" > ${at}
+      and p."readGrantLimit" is ${row.readGrantLimit} and p."grantAvailable" = 1
       and p.scopes = ${row.scopes} and p."requiresSelection" = ${row.requiresSelection}
       and p."membershipVersion" is ${row.membershipVersion} and p."membershipVersion" is p.version
       and p.verified = 1 and p.role = ${row.role} and p.slug = ${row.slug}

@@ -13,6 +13,7 @@ import {
   MCP_AUDIENCE,
   MCP_GATEWAY_APP,
   MCP_SPEND_SCOPES,
+  MCP_READ_GRANT_MAX,
   isMcpAccessKey,
   type OrgClaim,
 } from "@admetos/contracts";
@@ -49,6 +50,7 @@ export interface AccessKey {
   scopes: string[];
   requiresSelection: boolean;
   fixedRead?: true;
+  grantUsage?: { limit: number; used: number };
   hint: string;
   createdAt: number;
   expiresAt: number;
@@ -64,6 +66,8 @@ interface KeyRow {
   scopes: string;
   requiresSelection: number;
   fixedReadDigest?: string | null;
+  readGrantLimit?: number | null;
+  readGrantsUsed?: number;
   keyHash: string;
   hint: string;
   membershipVersion: number | null;
@@ -118,6 +122,7 @@ function toKey(r: KeyRow): AccessKey {
     scopes: JSON.parse(r.scopes) as string[],
     requiresSelection: r.requiresSelection === 1,
     ...(r.fixedReadDigest ? { fixedRead: true as const } : {}),
+    ...(r.readGrantLimit != null ? { grantUsage: { limit: r.readGrantLimit, used: r.readGrantsUsed! } } : {}),
     hint: r.hint,
     createdAt: Number(r.createdAt),
     expiresAt: Number(r.expiresAt),
@@ -127,9 +132,10 @@ function toKey(r: KeyRow): AccessKey {
 }
 
 /** A key's state for a list: live, expired or revoked. */
-export function keyState(key: AccessKey, now = Date.now()): "live" | "expired" | "revoked" {
+export function keyState(key: AccessKey, now = Date.now()): "live" | "expired" | "revoked" | "exhausted" {
   if (key.revokedAt !== null) return "revoked";
-  return key.expiresAt <= now ? "expired" : "live";
+  if (key.expiresAt <= now) return "expired";
+  return key.grantUsage && key.grantUsage.used >= key.grantUsage.limit ? "exhausted" : "live";
 }
 
 /**
@@ -216,7 +222,7 @@ export async function deleteAccessKey(db: Sql, audit: AuditLog, userId: string, 
   return true;
 }
 
-type LiveKey = { org: OrgClaim; scopes: string[]; expiresAt: number; requiresSelection: boolean };
+type LiveKey = { org: OrgClaim; scopes: string[]; expiresAt: number; requiresSelection: boolean; readGrantLimit?: number };
 type KeyState = NonNullable<Awaited<ReturnType<typeof credentialState>>>;
 
 /** Both redemption and exchange check the same live state. A malformed
@@ -232,7 +238,11 @@ function usable(row: KeyState, now: number): LiveKey | string {
   const scopes: unknown = JSON.parse(row.scopes);
   if (!Array.isArray(scopes) || !scopes.length || scopes.some(s => !MCP_ACCESS_KEY_SCOPES.includes(s))) return "invalid key scopes";
   if (row.requiresSelection !== 0 && row.requiresSelection !== 1) return "invalid key selection rule";
-  return { org, scopes, expiresAt: row.expiresAt, requiresSelection: row.requiresSelection === 1 };
+  if (row.grantAvailable !== 1) return "the read grant limit was reached";
+  const limit = row.readGrantLimit;
+  if (limit !== null && (!Number.isSafeInteger(limit) || limit < 1 || limit > MCP_READ_GRANT_MAX || !row.requiresSelection)) return "invalid read grant limit";
+  return { org, scopes, expiresAt: row.expiresAt, requiresSelection: row.requiresSelection === 1,
+    ...(limit !== null ? { readGrantLimit: limit } : {}) };
 }
 
 /** An already traded token must still have a live key for exactly this

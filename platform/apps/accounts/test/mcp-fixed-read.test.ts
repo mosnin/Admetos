@@ -1,13 +1,14 @@
 import { createHash } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { decodeJwt } from "jose";
-import { MCP_ACCESS_KEY_GRANT, MCP_STATELESS_VERSION } from "@admetos/contracts";
+import { ACCESS_TOKEN_TYPE, MCP_ACCESS_KEY_GRANT, MCP_STATELESS_VERSION, TOKEN_EXCHANGE_GRANT, mcpPermit, type McpDestinationGrant } from "@admetos/contracts";
 import { ACCESS_KEYS_PER_PERSON, mintAccessKey } from "../src/access-keys.js";
 import { saveBoundary } from "../src/mcp-boundaries.js";
 import { installFirstPartyApp } from "../src/clients.js";
 import { bumpMembershipVersion } from "../src/security.js";
 import { exportAccount } from "../src/rights.js";
-import { ISSUER, cheapPasswordHasher, manifest, org, register, setup, tokenRequest, Browser } from "./helpers.js";
+import { auditPage } from "../src/pages.js";
+import { ISSUER, appAudience, cheapPasswordHasher, manifest, org, register, setup, tokenRequest, Browser } from "./helpers.js";
 
 const route = "/mcp-keys/reads";
 const list = "admetos.read-list/v1 person\nagenda_list_items context:read\nnotes_get_item drive:app\n";
@@ -40,7 +41,7 @@ async function world() {
   };
   const logs = () => env.sqlite.prepare(`select action, target, detail from auditLog
       where action in ('mcp_permissions.changed','mcp_key.created') order by seq`).all();
-  return { env, acme, browser, trade, directory, logs };
+  return { env, acme, browser, trade, directory, logs, gateway };
 }
 
 function fields(html: string) {
@@ -348,4 +349,183 @@ it("does not issue or disclose another secret when the confirmation page fails a
   expect(env.sqlite.prepare("select id from mcpAccessKey").all()).toEqual([{ id: reviewed.id }]);
   expect(logs()).toHaveLength(2);
   expect((await browser.post("/mcp-keys/revoke", { key: reviewed.id! })).status).toBe(303);
+});
+
+type ReadWorld = Awaited<ReturnType<typeof world>>;
+async function limited(w: ReadWorld, limit: number) {
+  const { env, gateway, browser, trade, directory } = w;
+  const response = await browser.post(route, { ...input, readGrantLimit: String(limit) });
+  expect(response.status).toBe(200);
+  const html = await response.text();
+  expect(html).toContain("Lifetime read grants · <strong>" + limit + "</strong>");
+  const reviewed = fields(html);
+  expect(reviewed.readGrantLimit).toBe(String(limit));
+  const id = reviewed.id!;
+  const key = await created(await browser.post(route, { ...reviewed, intent: "issue", confirm: "yes" }));
+  const token = String((await trade(key)).json.access_token);
+  const { apps } = (await directory(token)).body as { apps: McpDestinationGrant[] };
+  expect(apps.map(a => a.id)).toEqual(["agenda", "notes"]);
+  const use = async (target: number, listing = false, name?: string) => {
+    const app = apps[target % 2]!;
+    const permit = await mcpPermit(app, listing ? undefined : {
+      params: { name: name ?? app.tools![0]!.name }, receipt: "receipt-" + target,
+    });
+    return tokenRequest(env, gateway, new URLSearchParams({
+      grant_type: TOKEN_EXCHANGE_GRANT, subject_token: token, subject_token_type: ACCESS_TOKEN_TYPE,
+      resource: appAudience(app.id), admetos_mcp: JSON.stringify(permit),
+    }));
+  };
+  const count = () => (env.sqlite.prepare(`select readGrantsUsed as used from mcpAccessKey where id=?`)
+    .get(id) as { used: number }).used;
+  return { id, key, token, use, count };
+}
+
+it("serializes a lifetime allowance across two product audiences and exhausts even previously issued subjects", async () => {
+  const w = await world();
+  const { env, acme, browser } = w;
+  const { id, key, token, count, use } = await limited(w, 7);
+  expect((await use(0, true)).status).toBe(200);
+  expect((await use(1, true)).status).toBe(200);
+  expect((await use(2, false, "other")).status).toBe(400);
+  expect((await use(2, false, "write")).status).toBe(400);
+  expect(count()).toBe(0);
+  const permissions = await (await browser.fetch("/mcp-permissions?org=acme&target=key:" + id)).text();
+  const receipt = await browser.post("/mcp-permissions/receipt", fields(permissions));
+  const approved = await receipt.text();
+  expect(JSON.parse(approved)).toMatchObject({ boundary: { mode: "custom", readGrantLimit: 7 } });
+  expect(approved).not.toContain("readGrantsUsed");
+  expect(JSON.parse(String((w.logs()[1] as { detail: string }).detail))).toMatchObject({ fixedRead: true, readGrantLimit: 7 });
+  expect((await use(0)).status).toBe(200);
+  expect((await w.trade(key)).status).toBe(200);
+  expect(count()).toBe(1);
+  expect(await (await browser.fetch("/mcp-keys")).text()).toContain("1 of 7 lifetime read grants used");
+  const burst = await Promise.all(Array.from({ length: 24 }, (_, i) => use(i + 1)));
+  expect(burst.filter(r => r.status === 200)).toHaveLength(6);
+  expect(burst.filter(r => r.json.error === "invalid_grant")).toHaveLength(18);
+  expect(count()).toBe(7);
+  expect((await w.trade(key)).json.error).toBe("invalid_grant");
+  expect((await w.directory(token)).status).toBe(401);
+  expect((await use(40)).json.error).toBe("invalid_grant");
+  const screen = await (await browser.fetch("/mcp-keys")).text();
+  expect(screen).toContain("7 of 7 lifetime read grants used");
+  expect(screen).toContain("Exhausted");
+  const closed = await (await browser.fetch("/mcp-permissions?org=acme&target=key:" + id)).text();
+  expect(closed).toContain("This key has used all its read grants.");
+  expect(closed).toContain("7 of 7 lifetime read grants used");
+  expect(closed).toContain("It carries no key, lifetime, grant limit or approval.");
+  expect(await (await browser.post("/mcp-permissions/receipt", fields(closed))).text()).toBe(approved);
+  const mine = await exportAccount((await env.auth.$context).adapter, env.auth.security, acme.member.id);
+  expect(mine?.mcpKeys).toMatchObject([{ id, readGrantLimit: 7, readGrantsUsed: 7 }]);
+  const events = env.sqlite.prepare(`select detail from auditLog where action='token.exchanged'
+    and json_extract(detail,'$.purpose')='call' order by seq`).all() as { detail: string }[];
+  expect(events.map(e => JSON.parse(String(e.detail)).readGrantNumber)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  expect(JSON.stringify(events)).not.toMatch(/amk_|mak_|sha256:|receipt-/);
+  for (const sql of [
+    "update mcpAccessKey set readGrantLimit=8", "update mcpAccessKey set readGrantLimit=null",
+    "update mcpAccessKey set readGrantsUsed=0", "update mcpAccessKey set readGrantsUsed=8",
+    "update mcpAccessKey set readGrantsUsed=6",
+  ]) expect(() => env.sqlite.exec(sql)).toThrow();
+  expect((await browser.post("/mcp-keys/delete", { key: id })).status).toBe(303);
+  expect((await w.trade(key)).json.error).toBe("invalid_grant");
+  expect(env.sqlite.prepare("select id from mcpAccessKey").all()).toEqual([]);
+}, 20_000);
+
+it("reconciles equal allowances without exporting key references on the workspace audit page", async () => {
+  const w = await world();
+  const { env, acme } = w;
+  const first = await limited(w, 3);
+  const second = await limited(w, 3);
+  for (const subject of [first, second, second, first, second]) expect((await subject.use(0)).status).toBe(200);
+  const recorded = env.sqlite.prepare(`select action, target, json_extract(detail,'$.readGrantRef') as ref,
+      json_extract(detail,'$.readGrantNumber') as n from auditLog where json_extract(detail,'$.readGrantRef') is not null
+      order by seq`).all() as { action: string; target: string; ref: string; n: number | null }[];
+  const [a, b] = recorded;
+  expect(a!.target).toBe(first.id);
+  expect(b!.target).toBe(second.id);
+  expect(a!.ref).toMatch(/^[0-9a-f]{32}$/);
+  expect(b!.ref).toMatch(/^[0-9a-f]{32}$/);
+  expect(a!.ref).not.toBe(b!.ref);
+  for (const [i, row] of recorded.entries()) {
+    expect(row.action).toBe(i < 2 ? "mcp_key.created" : "token.exchanged");
+    if (i >= 2) expect(row.target).toBe("agenda");
+  }
+  expect(recorded.filter(r => r.ref === a!.ref).map(r => r.n)).toEqual([null, 1, 2]);
+  expect(recorded.filter(r => r.ref === b!.ref).map(r => r.n)).toEqual([null, 1, 2, 3]);
+  expect(() => env.sqlite.exec("update mcpAccessKey set readGrantRef=lower(hex(randomblob(16)))")).toThrow();
+  const { entries } = await env.auth.security.audit.forWorkspace(acme.id);
+  const html = await auditPage({ org: { name: "Acme", slug: "acme" }, entries, names: new Map() }).text();
+  expect(html).toContain("Lifetime read grant limit 3");
+  expect(html).toContain("Read grant 3 of 3");
+  for (const hidden of [first.id, second.id, first.key, second.key, a!.ref, b!.ref]) expect(html).not.toContain(hidden);
+});
+
+it("rolls back the debit with the audit and never refunds an issued grant", async () => {
+  const w = await world();
+  const { id, key, use, count } = await limited(w, 1);
+  w.env.sqlite.exec(`create trigger failGrant before insert on auditLog when new.action='token.exchanged'
+    begin select raise(abort,'synthetic audit failure'); end;`);
+  const denied = await use(0);
+  expect(denied.status).toBe(503);
+  expect(denied.json.error).toBe("temporarily_unavailable");
+  expect(JSON.stringify(denied.json)).not.toMatch(/synthetic|amk_|mak_|sqlite/i);
+  expect(denied.json.access_token).toBeUndefined();
+  expect(count()).toBe(0);
+  w.env.sqlite.exec("drop trigger failGrant");
+  w.env.sqlite.exec(`create trigger skipGrant before insert on auditLog when new.action='token.exchanged'
+    begin select raise(ignore); end;`);
+  expect((await use(0)).status).toBe(503);
+  expect(count()).toBe(0);
+  w.env.sqlite.exec("drop trigger skipGrant");
+  expect((await use(0)).status).toBe(200);
+  expect(count()).toBe(1);
+  expect((await use(0)).json.error).toBe("invalid_grant");
+  expect((await w.trade(key)).json.error).toBe("invalid_grant");
+  expect((await w.browser.post("/mcp-keys/revoke", { key: id })).status).toBe(303);
+  expect(count()).toBe(1);
+});
+
+it("keeps the committed debit after an interrupted grant response, without retrying", async () => {
+  const w = await world();
+  const { use, count, key } = await limited(w, 2);
+  const audit = w.env.auth.security.audit;
+  const debit = audit.reserveFixedRead.bind(audit);
+  const interrupted = vi.spyOn(audit, "reserveFixedRead").mockImplementationOnce(async input => {
+    if (await debit(input)) throw Error("simulated lost response");
+    return false;
+  });
+  try {
+    const lost = await use(0);
+    expect(lost.status).toBe(503);
+    expect(lost.json.error).toBe("temporarily_unavailable");
+    expect(lost.json.access_token).toBeUndefined();
+    expect(JSON.stringify(lost.json)).not.toMatch(/simulated|amk_|mak_|sqlite/i);
+    expect(count()).toBe(1);
+    expect(interrupted).toHaveBeenCalledTimes(1);
+    expect((await use(1)).status).toBe(200);
+    expect((await w.trade(key)).json.error).toBe("invalid_grant");
+    expect(count()).toBe(2);
+  } finally { interrupted.mockRestore(); }
+});
+
+it("binds the optional limit to preview and rejects ambiguous counts without creating keys", async () => {
+  const w = await world();
+  const { browser } = w;
+  for (const value of ["-1", "+1", " 1", "0", "01", "1.0", "1e2", "10001", "Infinity", "9".repeat(100)]) {
+    expect((await browser.post(route, { ...input, readGrantLimit: value })).status).toBe(400);
+  }
+  const duplicate = new URLSearchParams({ ...input, readGrantLimit: "2" });
+  duplicate.append("readGrantLimit", "3");
+  const repeated = await browser.fetch(route, { method: "POST", headers: { origin: ISSUER }, body: duplicate });
+  expect(repeated.status).toBe(400);
+  const approved = fields(await (await browser.post(route, { ...input, readGrantLimit: "10000" })).text());
+  expect(approved.readGrantLimit).toBe("10000");
+  const { readGrantLimit: _, ...rest } = approved;
+  for (const altered of [rest, { ...rest, readGrantLimit: "1" }, { ...rest, readGrantLimit: "" }]) {
+    expect((await browser.post(route, { ...altered, intent: "issue", confirm: "yes" })).status).toBe(409);
+  }
+  const unlimited = await preview(browser);
+  expect((await browser.post(route, { ...unlimited, readGrantLimit: "2" })).status).toBe(409);
+  expect(w.logs()).toHaveLength(0);
+  expect((await browser.post(route, { ...approved, intent: "issue", confirm: "yes" })).status).toBe(200);
+  expect((await browser.post(route, { ...input, readGrantLimit: "" })).status).toBe(200);
 });

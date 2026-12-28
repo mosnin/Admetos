@@ -85,17 +85,28 @@ The [planner](../../packages/sdk/README.md#compare-group-plans) assumes all read
 
 ## Create a fixed read key
 
-Use this for a short read task when the host can only send a key and your workspace allows keys. A host with OAuth should use sign-in. Never switch to a key to get around a requirement for sender proofs. The key is a bearer secret. Anyone who obtains it can attempt the selected reads until it stops working.
+Use this for a short read task when the host can only send a key and your workspace allows keys. A host with OAuth should use sign-in. For a temporary key, consider a [lifetime grant limit](#limit-read-grants) as well as an expiry. Never switch to a key to get around a requirement for sender proofs. The key is a bearer secret. Anyone who obtains it can attempt the selected reads until it stops working.
 
 1. Open **Accounts → Access keys → Choose fixed reads** at `/mcp-keys/reads`. Select the workspace and choose **Show available reads**. Name the key after the purpose and host. Leave secrets and personal data out of the name.
-2. Pick a maximum lifetime. The choices are 15 minutes, one hour (default), eight hours, one day, seven days and 30 days. The clock starts at preview. An earlier deadline higher in the hierarchy shortens the key even if that rule is later extended.
+2. Pick a maximum lifetime and optional grant count. The lifetime choices are 15 minutes, one hour (default), eight hours, one day, seven days and 30 days. The clock starts at preview. An earlier deadline higher in the hierarchy shortens the key even if that rule is later extended.
 3. Select exact reads on the current page or expand **Use a read list instead**. Paste a [person’s list](#prepare-a-read-list) covering up to 64 reads from up to 12 apps, including apps on other pages. Changing pages clears unsaved choices. Do not combine checkboxes with pasted text.
-4. Choose **Preview fixed read key**. Check the workspace, UTC expiry, every tool and the per-app scopes. The preview calls no tool and issues no key. A read may reveal private information. Some scopes also cover actions. Only the selected reads are eligible. Graph reads, tools returning credentials and spending scopes stay outside this option.
+4. Choose **Preview fixed read key**. Check the workspace, UTC expiry, lifetime grant limit, every tool and the per-app scopes. The preview calls no tool and issues no key. A read may reveal private information. Some scopes also cover actions. Only the selected reads are eligible. Graph reads, tools returning credentials and spending scopes stay outside this option.
 5. Confirm the review within five minutes in the same session. Choose **Create fixed read key**. Save the one-time secret directly to the approved host’s protected storage. Never send it in chat, a URL, a command argument or a report.
 6. Follow **Review access → View current access**. Check discovery in the intended host and verify the product tool list. If discovery is empty, check live parent limits, installation and the client rules. The eleven gateway tools can still be present. A matching scope never enables a sibling tool.
 7. Use **Access keys → Revoke** to stop use. To preserve the approval record, download the private receipt before revocation. To replace the key, first copy the saved list if **Copy the fixed read list** is available. That option needs the full current selection to be visible and valid on the page. A new review is always required. A changed or expired selection cannot be restored by editing the key.
 
-If an error or lost response leaves issuance uncertain, open **Access keys** and revoke any unclaimed key before starting again. A second submit cannot reveal the value. Revoked and expired keys count toward the 25-key per-account limit until deleted. Keep receipts under your retention rules. See [why issuance works this way](../adr/0152-mcp-fixed-reads.md).
+If an error or lost response leaves issuance uncertain, open **Access keys** and revoke any unclaimed key before starting again. A second submit cannot reveal the value. Exhausted, revoked and expired keys count toward the 25-key per-account limit until deleted. Keep receipts under your retention rules. See [why issuance works this way](../adr/0152-mcp-fixed-reads.md).
+
+## Limit read grants
+
+On **Choose fixed reads**, enter a whole number from 1 to 10,000 in **Lifetime read grants**. Leaving it blank allows as many reads as your time, rate, selection and other rules permit. One grant covers one approved product read. The total applies to the key across all apps, hosts and sessions. It never resets. The limit cannot be edited after approval.
+
+For example, set three grants for a file review. Checking available tools and their required scopes uses none. A call to `drive_list_files` uses one. A group with `drive_search_files` and `drive_get_file` can use the last two. If there is only one left, a group may return one result and refuse the other. Which read wins can vary. Send the important read first on its own.
+
+- A grant counts at authorization, before delivery. Service failures, product refusals and lost responses can still consume it. Stop on missing results and refresh **Access keys** before considering another request. Avoid retries on partial groups.
+- The key row shows usage and **Exhausted** at the limit. Earlier sessions also stop getting new grants. An already authorized action can finish. One grant can return many rows. Use product permissions to control which records are visible.
+- Choose **Permissions** to download the original receipt before expiry, revocation or deletion. It includes the approved limit. The changing usage total is on the key page and in the account export. Copying the read list leaves out the count, lifetime and credential. Enter a new count explicitly at the next review.
+- Each key has its own allowance. Use workspace controls for wider restrictions. A limit cannot substitute for rate, cost or data access policies. See [how the issuer counts](../adr/0167-mcp-read-grants.md#invariant-and-scope).
 
 ## Give one key its own selection
 
@@ -276,6 +287,6 @@ The [command-line comparison](../../packages/conformance/README.md#compare-priva
 
 ## Your account download
 
-Use **Download your data** in Accounts for a private inventory. `mcpKeys` lists your key identifiers, names, workspaces, scopes, individual selection requirements, fixed read status and dates. It omits key material, hashes and display hints. `mcpPermissions` contains your saved personal, client and key limits with targets and revisions. `connectedApps` groups OAuth consents and active refresh grants by client and workspace. Settings you administer for a team, workspace or agent are outside your personal download.
+Use **Download your data** in Accounts for a private inventory. `mcpKeys` lists your key identifiers, names, workspaces, scopes, individual selection requirements, fixed read status, any grant limit and usage, and dates. It omits key material, hashes and display hints. `mcpPermissions` contains your saved personal, client and key limits with targets and revisions. `connectedApps` groups OAuth consents and active refresh grants by client and workspace. Settings you administer for a team, workspace or agent are outside your personal download.
 
 Store the file privately. It contains personal information, activity and security metadata. The download cannot reconnect an app, recreate a key or prove current access. Check the live permission page for changes and revocations. See [the data rules](../adr/0095-mcp-portability.md).

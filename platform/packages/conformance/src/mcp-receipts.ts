@@ -50,6 +50,7 @@ function counts(b: McpBoundary) {
     graphReads: mcpGraphSelection(b).length,
     selectedTools: apps.reduce((n, a) => n + a.tools.length, 0),
     selectedScopes: apps.reduce((n, a) => n + a.scopes.length, 0),
+    ...(b.mode === "custom" && b.readGrantLimit !== undefined ? { readGrantLimit: b.readGrantLimit } : {}),
     savedReviews: b.clients?.approved.length ?? 0,
   };
 }

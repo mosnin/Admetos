@@ -55,6 +55,12 @@ export function startReceiptReview({ byId, element, fill }) {
       row.append(element("dt", label), element("dd", before[key] + " → " + after[key]));
       rows.append(row);
     }
+    if (before.readGrantLimit !== undefined || after.readGrantLimit !== undefined) {
+      const row = element("div");
+      row.append(element("dt", "Lifetime read grants"),
+        element("dd", (before.readGrantLimit ?? "Unset") + " → " + (after.readGrantLimit ?? "Unset")));
+      rows.append(row);
+    }
     if (skippedRevisions) details.append(element("p", "Intermediate revisions omitted · " + skippedRevisions, "warning"));
     const reasons = keys => keys.map(k => MCP_SELECTION_REASONS[k]).join(", ");
     if (mayExpand.length) details.append(element("p", "May allow more · " + reasons(mayExpand), "warning"));

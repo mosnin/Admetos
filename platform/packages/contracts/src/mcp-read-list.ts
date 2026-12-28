@@ -28,7 +28,7 @@ export type McpReadList = { principal: McpReadPrincipal; rows: McpReadRow[] };
 
 const allowed = new Set<string>([...MCP_PILOT_READ_SCOPES, ...MCP_MIXED_READ_SCOPES]
   .filter(s => MCP_SCOPES.includes(s) && !MCP_SPEND_SCOPES.includes(s)));
-const validScope = (s: string): s is Scope => allowed.has(s);
+export const isMcpReadScope = (s: string): s is Scope => allowed.has(s);
 const byName = (a: McpReadRow, b: McpReadRow) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
 
 function readName(name: string) {
@@ -49,7 +49,7 @@ export function isMcpPilotRead(d: ToolPolicyDeclaration): boolean {
  * before deriving the minimum set. Paid scopes always need manual review. */
 export function mcpReadRow(app: string, d: ToolPolicyDeclaration, principal: McpReadPrincipal): McpReadRow | undefined {
   if (!isMcpRead(d) || !d.access?.principals.includes(principal) ||
-      !d.access.scopes.length || !d.access.scopes.every(validScope)) return;
+      !d.access.scopes.length || !d.access.scopes.every(isMcpReadScope)) return;
   const name = federatedToolName(app, d.name);
   if (readName(name)?.appId !== app) return;
   return { name, scopes: [...d.access.scopes].sort() };
@@ -72,7 +72,7 @@ export function parseMcpReadList(text: string): McpReadList | undefined {
     if (!name) return;
     const parts = readName(name);
     if (!parts || names.has(name) || !scopes.length || scopes.length > allowed.size ||
-        !scopes.every(validScope) || new Set(scopes).size !== scopes.length) return;
+        !scopes.every(isMcpReadScope) || new Set(scopes).size !== scopes.length) return;
     names.add(name);
     apps.add(parts.appId);
     if (apps.size > MCP_READ_LIST_APPS) return;
@@ -90,7 +90,7 @@ export function formatMcpReadList(list: McpReadList): string {
   const lines = [MCP_READ_LIST + " " + list.principal];
   for (const row of [...list.rows].sort(byName)) {
     if (!row || typeof row.name !== "string" || !readName(row.name) ||
-        !Array.isArray(row.scopes) || !row.scopes.every(validScope)) throw invalid();
+        !Array.isArray(row.scopes) || !row.scopes.every(isMcpReadScope)) throw invalid();
     lines.push([row.name, ...row.scopes.slice().sort()].join(" "));
   }
   const text = lines.join("\n") + "\n";

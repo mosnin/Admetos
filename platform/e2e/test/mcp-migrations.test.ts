@@ -5,7 +5,7 @@ import { MCP_COMMANDS_SQL } from "@admetos/sdk/mcp";
 
 // A migration exercises an existing installation as well as a clean
 // database. D1 records filenames and runs a file once. In particular,
-// 0019, 0022, 0023, 0025 and 0028 add columns and run once.
+// 0019, 0022, 0023, 0025, 0028 and 0029 add columns and run once.
 function fixture(app: string, before: string, seed: string, check: (db: DatabaseSync, tail: string[]) => void) {
   const dir = new URL(`../../${app === "collab" ? "packages" : "apps"}/${app}/migrations/`, import.meta.url);
   const all = readdirSync(dir).filter(f => f.endsWith(".sql")).sort();
@@ -22,7 +22,7 @@ function fixture(app: string, before: string, seed: string, check: (db: Database
     // Replay the actual suffix, including every later trigger replacement.
     // A growing migration list must never silently drop the latest file.
     const release = all.slice(end).map(sql);
-    expect(release.length).toBeGreaterThanOrEqual(before === "0018_mcp_boundaries.sql" ? 11 : 1);
+    expect(release.length).toBeGreaterThanOrEqual(before === "0018_mcp_boundaries.sql" ? 12 : 1);
     // A pre-commit abort restores the prior schema. A deployed rollback
     // keeps the new tables and data, including pending command records.
     db.exec("begin immediate");
@@ -133,6 +133,56 @@ describe("global MCP schema rollout", () => {
       db.exec(`delete from "${parent}"`);
       expect(db.prepare("select id from mcpAccessKey").all()).toEqual([]);
       expect(db.prepare("select keyId from mcpBoundary").all()).toEqual([]);
+    });
+  });
+
+  it("keeps pre-limit fixed keys intact and binds each new debit to one key and audit", () => {
+    const base = {
+      version: 1, mode: "custom", graph: false,
+      apps: [{ app: "notes", binding: "sha256:" + "a".repeat(64), scopes: ["context:read"], tools: ["list"] }],
+    };
+    const marker = JSON.stringify({ revision: 1, nonce: crypto.randomUUID(), digest: "sha256:" + "b".repeat(64) });
+    const issue = (id: string, c: string, n?: unknown) => `insert into mcpIssueFixedRead values
+      ('${id}','u','o','Phone','["context:read"]','${c.repeat(64)}','hint',null,
+      unixepoch()*1000,unixepoch()*1000+600000,'${JSON.stringify({ ...base, readGrantLimit: n })}','${marker}',null,null)`;
+    fixture("accounts", "0029_mcp_read_grants.sql", `
+      insert into "user" (id,name,email,emailVerified,createdAt,updatedAt) values ('u','Owner','owner@example.invalid',1,1,1);
+      insert into organization (id,name,slug,createdAt) values ('o','Workspace','workspace',1);
+      ${issue("original", "c")};`, db => {
+      expect(db.prepare("select boundary, receipt from mcpBoundary").get()).toEqual({
+        boundary: JSON.stringify(base), receipt: marker,
+      });
+      const state = db.prepare("select id, readGrantLimit, readGrantsUsed from mcpAccessKey order by id");
+      for (const invalid of [null, 0, "1", true, 1.5, 10001]) {
+        expect(() => db.exec(issue("bad", "f", invalid))).toThrow();
+      }
+      db.exec(issue("compatible", "d"));
+      expect(state.all()).toEqual(["compatible", "original"].map(id => ({ id, readGrantLimit: null, readGrantsUsed: 0 })));
+      db.exec(issue("limited", "e", 2));
+      expect(db.prepare(`select target, json_extract(detail,'$.readGrantLimit') as cap from auditLog
+        where action='mcp_key.created' order by seq`).all()).toEqual([
+        { target: "original", cap: null }, { target: "compatible", cap: null }, { target: "limited", cap: 2 },
+      ]);
+      expect(db.prepare("select * from mcpReserveFixedRead").all()).toEqual([]);
+      const debit = db.prepare(`insert into mcpReserveFixedRead values
+        (?,unixepoch()*1000,'o',?,?,'notes',null,'{}',?,?,(select readGrantRef from mcpAccessKey where id='limited')) returning id`);
+      for (const [owner, key, limit, ordinal] of [
+        ["bad", "limited", 2, 1], ["u", "original", 2, 1], ["u", "limited", 3, 1], ["u", "limited", 2, 2],
+      ] as const) {
+        expect(() => debit.get("try", owner, key, limit, ordinal)).toThrow();
+      }
+      expect(debit.get("spent", "u", "limited", 2, 1)).toEqual({ id: "spent" });
+      // Duplicate audit id aborts both writes even with a current ordinal.
+      expect(() => debit.get("spent", "u", "limited", 2, 2)).toThrow();
+      expect(() => debit.get("stale", "u", "limited", 2, 1)).toThrow();
+      expect(state.all()[1]).toEqual({ id: "limited", readGrantLimit: 2, readGrantsUsed: 1 });
+      db.exec(`update mcpAccessKey set revokedAt=unixepoch()*1000 where id='limited'`);
+      expect(() => debit.get("late", "u", "limited", 2, 2)).toThrow();
+      expect(db.prepare(`select json_extract(detail,'$.readGrantNumber') as n from auditLog
+        where action='token.exchanged'`).all()).toEqual([{ n: 1 }]);
+      db.exec(`delete from "user"`);
+      expect(state.all()).toEqual([]);
+      expect(db.prepare("select * from mcpBoundary").all()).toEqual([]);
     });
   });
 

@@ -1,7 +1,7 @@
 import { constantTimeEqual, generateRandomString, makeSignature } from "better-auth/crypto";
 import { sql } from "kysely";
 import {
-  MCP_ACCESS_KEY_CLIENT, MCP_ACCESS_KEY_SCOPES, MCP_READ_LIST, MCP_READ_LIST_APPS, MCP_READ_LIST_LIMIT, MCP_SPEND_SCOPES,
+  MCP_ACCESS_KEY_CLIENT, MCP_ACCESS_KEY_SCOPES, MCP_READ_GRANT_MAX, MCP_READ_LIST, MCP_READ_LIST_APPS, MCP_READ_LIST_LIMIT, MCP_SPEND_SCOPES,
   McpBoundary, Slug, canonicalJson, currentMcpProduct, formatMcpReadList, hasCredentialPrefix, mcpAccess, mcpBinding,
   mcpReadGroups, mcpReadRow, parseMcpReadList,
 } from "@admetos/contracts";
@@ -64,9 +64,12 @@ async function prepare(
 ) {
   const issue = form.get("intent") === "issue";
   const fields = issue ? issueFields : previewFields;
+  const rawLimit = form.get("readGrantLimit");
+  const readGrantLimit = rawLimit ? Number(rawLimit) : undefined;
+  if (rawLimit && (!/^[1-9][0-9]{0,4}$/.test(rawLimit) || readGrantLimit! > MCP_READ_GRANT_MAX)) return;
   const choices = form.getAll("choice");
   if (choices.length > MCP_READ_LIST_LIMIT || (issue && choices.length) ||
-      form.size !== fields.length + choices.length || fields.some(f => form.getAll(f).length !== 1) ||
+      form.size !== fields.length + choices.length + Number(rawLimit !== null) || fields.some(f => form.getAll(f).length !== 1) ||
       (issue ? form.get("confirm") !== "yes" : form.get("intent") !== "preview")) return;
   const id = issue ? form.get("id")! : "mak_" + generateRandomString(24, "a-z", "0-9");
   const start = issue ? Number(form.get("start")) : now;
@@ -96,7 +99,9 @@ async function prepare(
   if (!apps?.length) return;
   const scopes = [...new Set(apps.flatMap(a => a.scopes))].sort();
   if (!scopes.length || scopes.some(s => MCP_SPEND_SCOPES.includes(s))) return;
-  const parsed = McpBoundary.safeParse({ version: 1, mode: "custom", graph: false, apps });
+  const parsed = McpBoundary.safeParse({ version: 1, mode: "custom", graph: false, apps,
+    ...(readGrantLimit !== undefined ? { readGrantLimit } : {}),
+  });
   if (!parsed.success) return;
   const boundary = parsed.data;
   const access = mcpAccess(parents, boundary, via);
@@ -120,7 +125,7 @@ async function prepare(
     start, minutes, expiresAt, revisions, boundary,
   ]), secret);
   if (issue && !constantTimeEqual(stamp, form.get("stamp")!)) return;
-  const review = { id, name, slug, workspace: org.name, start, minutes, expiresAt, readList, stamp, scopes, apps };
+  const review = { id, name, slug, workspace: org.name, start, minutes, expiresAt, readList, stamp, scopes, apps, readGrantLimit };
   return { issue, review, boundary, revisions, org, identity: state.identity, viewer };
 }
 
@@ -128,11 +133,11 @@ type Prepared = NonNullable<Awaited<ReturnType<typeof prepare>>>;
 export type FixedReadReview = Prepared["review"];
 
 /** Single conditional statement, including the key, the receipt and both
- * audits via 0028. A replay loses even if the original key was deleted.
+ * audits via 0028 and 0029. A replay loses even if the original key was deleted.
  * No error path may retry a write or return the newly generated secret. */
 async function commit(store: Sql, prepared: Prepared, ip: string | null) {
   const { review, viewer: { userId, sessionId }, org, identity, revisions, boundary } = prepared;
-  const { id, name, expiresAt, start, scopes } = review;
+  const { id, name, expiresAt, start, scopes, readGrantLimit } = review;
   const { key, keyHash, hint } = await newAccessKeySecret();
   const now = Date.now();
   if (now < start || now >= start + REVIEW_MS || expiresAt <= now + 1000) return;
@@ -161,7 +166,7 @@ async function commit(store: Sql, prepared: Prepared, ip: string | null) {
         where coalesce(b.revision,0) <> json_extract(r.value,'$[1]'))
     returning id`.execute(store);
   if (rows.length !== 1 || rows[0]!.id !== id) return;
-  return { key, name, slug: org.slug, id, requiresSelection: true, fixedRead: true };
+  return { key, name, slug: org.slug, id, requiresSelection: true, fixedRead: true, readGrantLimit };
 }
 
 export async function fixedReadKey(

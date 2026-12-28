@@ -1999,7 +1999,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         const issue = data.get("intent") === "issue";
         return await renderAccessKeys(user, { error: issue
           ? "This review is no longer available. Check your keys, expiry and permissions before starting a new review."
-          : "Choose eligible reads or paste one person’s read list. Check the name, lifetime, workspace, scopes and current limits." }, issue ? 409 : 400);
+          : "Choose eligible reads or paste one person’s read list. Check the name, lifetime, read grant limit, workspace, scopes and current limits." }, issue ? 409 : 400);
       }
       if (result.kind === "review") return readKeyReviewPage(result.review);
       return await renderAccessKeys(user, { minted: result.minted });

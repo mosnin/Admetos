@@ -93,7 +93,8 @@ export function currentAccessPage(state: ConnectionLimits) {
     : "This is the maximum under this key’s original scopes and all current permission settings.";
   const overview = panel({
     id: "connection", label: state.label, note: noun[state.kind],
-    bodyHtml: `<div class="ui-pad"><p>${explain}</p>${gates(state)}</div>` + kpis([
+    bodyHtml: `<div class="ui-pad"><p>${explain}</p>${gates(state)}</div>` +
+      (state.grantUsage ? callout(`${state.grantUsage.used} of ${state.grantUsage.limit} lifetime read grants used when this page opened.`) : "") + kpis([
       { label: "Reads", value: String(reads), note: "On this page" },
       { label: "Actions", value: String(tools.length - reads), note: "On this page",
         tone: tools.length > reads ? "warn" : "neutral" },

@@ -91,6 +91,9 @@ function decodeSelections(targets: BoundaryTarget[], ids: string[], rows: Row[])
   return ids.map((id, index) => {
     const row = found.get(id) ?? { revision: 0, boundary: MCP_INHERIT };
     if (row.boundary.clients && targets[index]!.kind !== "workspace") throw new Error("Misplaced MCP client rules");
+    if (row.boundary.mode === "custom" && row.boundary.readGrantLimit !== undefined && targets[index]!.kind !== "key") {
+      throw new Error("Misplaced MCP read limit");
+    }
     return row;
   });
 }
@@ -286,7 +289,8 @@ export async function saveBoundary(
   const admin = isShared(target);
   const owner = "userId" in target ? target.userId : null;
   if ((!admin && actor !== owner) || !Number.isSafeInteger(revision) || revision < 0) return false;
-  if (!mcpBoundaryApplies(target.kind, boundary)) return false;
+  // A lifetime quota can only be created with the fixed credential.
+  if (!mcpBoundaryApplies(target.kind, boundary) || (boundary.mode === "custom" && boundary.readGrantLimit !== undefined)) return false;
   const parsed = McpBoundary.parse(boundary);
   const value = JSON.stringify(parsed);
   if (!fitsBoundary(target, value)) return false;

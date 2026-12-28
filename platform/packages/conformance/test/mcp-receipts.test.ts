@@ -39,6 +39,20 @@ it("checks both audit markers, compares a shifted pin and returns aggregates alo
   expect(await compareMcpReceipts(before, { ...after, expected: before.expected })).toEqual({ ok: false, problem: "invalid_later" });
 });
 
+it("reports the approved grant ceiling and refuses a ceiling on other target kinds", async () => {
+  const target = ["key", privateId, "private-key"];
+  const ceiling = { ...boundary, readGrantLimit: 20 };
+  const one = file(receipt(1, { target, boundary: ceiling }));
+  const two = file(receipt(2, { target, boundary: { ...ceiling, readGrantLimit: 2 } }));
+  const diff = await compareMcpReceipts(one, two);
+  expect(diff).toMatchObject({
+    ok: true, relation: "narrower", mayReduce: ["readGrants"], before: { readGrantLimit: 20 }, after: { readGrantLimit: 2 },
+  });
+  expect(JSON.stringify(diff)).not.toContain("private-key");
+  expect(await compareMcpReceipts(file(receipt(1, { boundary: ceiling })), two))
+    .toEqual({ ok: false, problem: "invalid_earlier" });
+});
+
 it("compares only the same workspace and exact tuple in strictly increasing revision order", async () => {
   const target = ["client", privateId, "https://client.example.org/id?v=1"];
   for (const change of [{ organizationId: "another-org" }, { target }, { target: ["agent", privateId] },

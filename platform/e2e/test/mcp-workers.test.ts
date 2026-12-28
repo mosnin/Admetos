@@ -321,13 +321,37 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     expect(report.operations.find(o => o.operation === "admetos_read_group")).toMatchObject({ requests: 2, toolErrors: 1 });
     expect(report.operations[0]!.toolErrors).toBeGreaterThan(0);
     expect(report.operations[0]!.clientErrors).toBeGreaterThan(0);
+    // A lifetime limit belongs to a key, even when two isolates each
+    // admit a complete group. This member has no blocked team.
+    const capped = await stack.fixedRead(acme.member.browser, "acme", [
+      "admetos.read-list/v1 person", "drive_list_files drive:read", "drive_search_files drive:read", "",
+    ].join("\n"), 3);
+    const provision = () => ({ token: capped, signal: AbortSignal.timeout(15_000) });
+    const reads = [{ name: "drive_list_files" }, { name: "drive_search_files", arguments: { query: "fixture" } }];
+    const ready = await replica.prepareReads({ ...provision(), names: reads.map(r => r.name) });
+    expect(ready.complete).toBe(true);
+    const deliveries = await Promise.all([primary, replica].map(api => api.readGroup({ ...provision(), prepared: ready, reads })));
+    const states = deliveries.flatMap(r => r.status === "returned" ? r.outcomes.map(o => o.state) : []);
+    expect(states).toHaveLength(4);
+    expect(states.filter(s => s === "success")).toHaveLength(3);
+    expect(deliveries.filter(r => r.complete)).toHaveLength(1);
+    const usage = await accounts.prepare("select readGrantsUsed from mcpAccessKey where readGrantLimit=3").first("readGrantsUsed");
+    expect(usage).toBe(3);
+    const numbers = await accounts.prepare(`select action,json_extract(detail,'$.readGrantNumber') n from auditLog
+      where json_extract(detail,'$.readGrantRef')=(select readGrantRef from mcpAccessKey where readGrantLimit=3)
+      order by seq`).all();
+    expect(numbers.results).toEqual([
+      { action: "mcp_key.created", n: null }, ...[1, 2, 3].map(n => ({ action: "token.exchanged", n })),
+    ]);
+    expect((await primary.request({ ...provision(), method: "tools/list", id: 1 })).status).toBe(401);
+    expect(stack.unexpected).toEqual([]);
     const commandCheck = await verifyMcpCommands({ open: () => d1McpCommands(db) });
     expect(commandCheck).toMatchObject({ ok: true, completed: 1, unresolved: 2, observations: 11, contenders: 8 });
     console.log("MCP_D1", JSON.stringify(commandCheck));
     const order = await verifyMcpCommandOrder({ open: () => d1McpCommands(db) });
     expect(order.ok).toBe(true);
     console.log("MCP_D1_ORDER", JSON.stringify(order));
-    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, sharedQuota: rush.length, oneProof: true, personTools: names.length, agentTools: delegated.length, contenders: burst.length, decisions: stack.policy.requests.length }));
+    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, fixedReadGrants: usage, sharedQuota: rush.length, oneProof: true, personTools: names.length, agentTools: delegated.length, contenders: burst.length, decisions: stack.policy.requests.length }));
   } finally {
     await stack.dispose();
     env.sqlite.close();

@@ -135,3 +135,54 @@ it("retains independent product and client decisions when counts happen to agree
   }
   if (process.env.MCP_EVIDENCE) console.log("MCP_COMPARISON " + JSON.stringify({ fields, observed: observed.join("") }));
 });
+
+it("compares the lifetime grant ceiling independently of tools and time and confines it to fixed keys", async () => {
+  const scopes: Scope[] = ["drive:read", "drive:app"];
+  const grant = { app: "drive", tools, scopes, binding: a };
+  const product: McpProduct = {
+    id: "drive", mcp: "https://drive.example.org/mcp", scopes, tools: [
+      { name: "list", access: { scopes: ["drive:read"], principals: ["person", "agent"] }, effect: "read" },
+      { name: "find", access: { scopes: ["drive:read"], principals: ["person"] }, effect: "read" },
+      { name: "update", access: { scopes: ["drive:app"], principals: ["person"] }, effect: "write" },
+    ],
+  };
+  const binding = await mcpBinding(product);
+  const base = { version: 1, mode: "custom", graph: false, apps: [{ ...grant, binding }] };
+  const limit = (readGrantLimit?: number) => McpBoundary.parse({ ...base, readGrantLimit });
+  for (const a of [1, 3, 10_000, undefined]) for (const b of [1, 3, 10_000, undefined]) {
+    const grow = (b ?? Infinity) > (a ?? Infinity);
+    const shrink = (b ?? Infinity) < (a ?? Infinity);
+    expect(compareMcpBoundaries("key", limit(a), limit(b))).toEqual({
+      relation: grow ? "broader" : shrink ? "narrower" : "equivalent",
+      mayExpand: grow ? ["readGrants"] : [], mayReduce: shrink ? ["readGrants"] : [],
+    });
+  }
+  const one = limit(1);
+  const less = McpBoundary.parse({ ...base, readGrantLimit: 2, apps: [{ ...grant, binding, tools: ["find"] }] });
+  expect(compareMcpBoundaries("key", one, less)).toEqual({
+    relation: "mixed", mayExpand: ["readGrants"], mayReduce: ["tools"],
+  });
+  for (const scope of ["team", "person", "workspace", "agent", "client"] as const) {
+    expect(() => compareMcpBoundaries(scope, one, MCP_INHERIT)).toThrow(/Invalid selection/);
+  }
+  for (const input of [
+    ...[0, -1, 1.1, 10_001, "1", null, true].map(readGrantLimit => ({ ...base, readGrantLimit })),
+    { ...one, graph: true }, { ...one, apps: [] }, { ...one, requireSelection: true },
+    { ...one, apps: [{ ...grant, scopes: ["wallet:charge"] }] },
+    { ...one, apps: [{ ...grant, scopes: ["drive:read", "drive:write"] }] },
+    { ...one, apps: [{ ...grant, tools: Array.from({ length: 65 }, (_, i) => "read" + i) }] },
+  ]) expect(McpBoundary.safeParse(input).success).toBe(false);
+  const via = { kind: "key" as const, requiresSelection: true };
+  for (const access of [
+    mcpAccess([], one), mcpAccess([one], one, via), mcpAccess([], one, { kind: "key" }),
+    mcpAccess([], one, { kind: "agent" }), mcpAccess([{ version: 1, mode: "off" }], one, via),
+  ]) {
+    expect(access.candidates).toEqual([]);
+    expect(access.graph).toBe(false);
+    expect(await access.apply(product, scopes, "person", "owner")).toBeNull();
+  }
+  const candidate = mcpAccess([], McpBoundary.parse({ ...one, apps: [{ ...grant, binding, tools: [...tools, "update"] }] }), via);
+  expect(candidate.readGrantLimit).toBe(1);
+  expect(await candidate.apply(product, scopes, "agent")).toBeNull();
+  expect((await candidate.apply(product, scopes, "person", "owner"))?.tools.map(t => t.name)).toEqual(["list", "find"]);
+});

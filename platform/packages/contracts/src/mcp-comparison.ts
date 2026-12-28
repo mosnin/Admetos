@@ -12,7 +12,8 @@ export function mcpParentSelection(kind: McpSelectionKind) {
 }
 
 export function mcpBoundaryApplies(kind: McpSelectionKind, boundary: McpBoundary) {
-  return (!boundary.clients || kind === "workspace") &&
+  return (boundary.mode !== "custom" || boundary.readGrantLimit === undefined || kind === "key") &&
+    (!boundary.clients || kind === "workspace") &&
     (!boundary.requireSelection || mcpParentSelection(kind));
 }
 
@@ -23,6 +24,7 @@ export const MCP_SELECTION_REASONS = {
   enrollment: "connections without a selection",
   selected: "connections that require a selection",
   time: "time allowed",
+  readGrants: "lifetime read grants",
   keys: "access keys",
   agents: "agents",
   specialists: "specialists",
@@ -72,6 +74,8 @@ function additions(parent: boolean, a: McpBoundary, b: McpBoundary): McpSelectio
   if (parent && a.requireSelection && !b.requireSelection) more.add("enrollment");
   if (!parent && a.mode === "inherit" && b.mode === "custom") more.add("selected");
   if ((b.expiresAt ?? Infinity) > (a.expiresAt ?? Infinity)) more.add("time");
+  if (a.mode === "custom" && a.readGrantLimit !== undefined &&
+      (b.mode === "inherit" || (b.readGrantLimit ?? Infinity) > a.readGrantLimit)) more.add("readGrants");
   compareClients(a.clients, b.clients, more);
   if (a.mode === "custom") {
     if (!containsAll(mcpGraphSelection(a), mcpGraphSelection(b))) more.add("graph");

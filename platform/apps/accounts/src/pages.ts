@@ -1,4 +1,4 @@
-import { SCOPES, parseScopes } from "@admetos/contracts";
+import { MCP_READ_GRANT_MAX, SCOPES, parseScopes } from "@admetos/contracts";
 import type { HandleView, MessagingChannel, QuietHours } from "@admetos/contracts";
 import type { AuditAction, AuditEntry } from "./audit.js";
 import { button, consentRow, emptyState, formRow, group, input, panel, row, rows, segmented, select, stateWord, tabs, view } from "./ui.js";
@@ -1328,6 +1328,14 @@ const kindOf = (action: string) => AUDIT_KINDS.find((k) => (k.prefixes as readon
  * identifiers never appear on this page. Ignore malformed old details. */
 function mcpSettingsMeta(e: AuditEntry, showFiles: boolean): string[] {
   const d = e.detail;
+  if (d && e.outcome === "success" && typeof d.readGrantLimit === "number" && Number.isSafeInteger(d.readGrantLimit) &&
+      d.readGrantLimit > 0 && d.readGrantLimit <= MCP_READ_GRANT_MAX) {
+    if (e.action === "mcp_key.created" && d.fixedRead === true) return ["Lifetime read grant limit " + d.readGrantLimit];
+    if (e.action === "token.exchanged" && d.purpose === "call" && typeof d.readGrantNumber === "number" &&
+        Number.isSafeInteger(d.readGrantNumber) && d.readGrantNumber > 0 && d.readGrantNumber <= d.readGrantLimit) {
+      return [`Read grant ${d.readGrantNumber} of ${d.readGrantLimit}`];
+    }
+  }
   if (d && (e.action === "mcp_consent.granted" || e.action === "mcp_consent.changed")) {
     if (typeof d.optional !== "number" || !Number.isSafeInteger(d.optional) || d.optional < 0 || d.optional > 100 ||
         (d.offline !== 0 && d.offline !== 1) || (d.graph !== 0 && d.graph !== 1)) return [];
@@ -1368,7 +1376,7 @@ export function auditPage(opts: { org: { slug: string; name: string }; entries: 
   const base = `/orgs/${encodeURIComponent(opts.org.slug)}`;
   // People by name; someone no longer in the workspace has no name here. Internal ids are never shown.
   const who = (id: string | null) => (id ? esc(opts.names.get(id) ?? "Former member") : "");
-  const internal = /^(mem|org|inv|usr|aud)_/;
+  const internal = /^(mem|org|inv|usr|aud|mak)_/;
   const by = (e: AuditEntry) => (e.actorType === "anonymous" ? "Unknown" : e.actorType === "operator" ? "Operator" : e.actorType === "system" ? "Admetos" : who(e.actorId));
   const shown = opts.kind ? opts.entries.filter((e) => kindOf(e.action) === opts.kind) : opts.entries;
   const days = new Map<string, AuditEntry[]>();

@@ -167,8 +167,9 @@ export async function resolveAuthority(
   // Copy the exact bounded target set before yielding. Never resolve a
   // different selection from the one named in the database statement.
   const apps = targets && targets !== "graph" ? [...targets] : undefined;
-  const resolve = async (subject: Subject, limits: LimitSnapshot) => {
+  const resolve = async (subject: Subject, limits: LimitSnapshot, limit?: number) => {
     const access = resolveLimits(subject, limits);
+    if (access.readGrantLimit !== limit) throw new Refused("invalid_grant", "the key and its read limit differ");
     const products = apps ? await permittedAtSnapshot(subject, access, apps, limits.products) : undefined;
     return { subject, access, products };
   };
@@ -228,7 +229,7 @@ export async function resolveAuthority(
     return resolve({
       kind: "person", userId, keyId, ...(live.requiresSelection ? { keyRequiresSelection: true } : {}), org: live.org, clientId, scopes: scopes.filter(s => live.scopes.includes(s)),
       exp: Math.min(exp, Math.floor(live.expiresAt / 1000)),
-    }, live.limits);
+    }, live.limits, live.readGrantLimit);
   }
 
   const sid = payload.app === AGENT_LAYER_APP && typeof payload.sid === "string" ? payload.sid : undefined;
@@ -472,11 +473,32 @@ export function tokenExchangeGrant(
     const iat = Math.floor(Date.now() / 1000);
     const exp = Math.min(subject.exp, access.expiresAt ?? Infinity, iat + (permit && permit.purpose !== "list" ? MCP_CALL_TTL_SECONDS : EXCHANGED_TOKEN_TTL_SECONDS));
     if (exp <= iat) throw grantError("invalid_grant", "the subject token has expired");
-    await auditExchange(audit, claims, appId, "success", {
-      scopes: scopes.join(" "), ...(permit ? { purpose: permit.purpose } : {}),
-      ...(permit && permit.purpose !== "list" ? { tool: permit.tool } : {}),
-    });
+    if (access.readGrantLimit !== undefined && permit?.purpose !== "list") {
+      // One debit per action credential, including each member of a group.
+      // A signing error, lost response or product denial cannot refund it.
+      if (subject.kind !== "person" || !subject.keyId || permit?.purpose !== "call" || permit.effect !== "read" ||
+          !await audit.reserveFixedRead({
+            userId: subject.userId, organizationId: subject.org.id, keyId: subject.keyId, app: appId,
+            limit: access.readGrantLimit, expiresAt: exp,
+            detail: { via: MCP_GATEWAY_APP, scopes: scopes.join(" "), purpose: "call", tool: permit.tool },
+          }).catch(() => {
+            // An interrupted response can follow a committed debit.
+            // Never retry or include the statement or credential in logs.
+            throw new APIError("SERVICE_UNAVAILABLE", {
+              error: "temporarily_unavailable", error_description: "Read grant status unknown. Check the key before another request.",
+            });
+          })) {
+        await auditExchange(audit, claims, appId, "failure", { reason: "read_grant_unavailable" });
+        throw grantError("invalid_grant", "the fixed key cannot grant another read");
+      }
+    } else {
+      await auditExchange(audit, claims, appId, "success", {
+        scopes: scopes.join(" "), ...(permit ? { purpose: permit.purpose } : {}),
+        ...(permit && permit.purpose !== "list" ? { tool: permit.tool } : {}),
+      });
+    }
     const accessToken = await appToken(ctx, jwtOptions, { subject, org: subject.org, issuer, iat, exp }, appId, reach);
+    if (Date.now() >= exp * 1000) throw grantError("invalid_grant", "the subject token has expired");
     return {
       access_token: accessToken,
       issued_token_type: ACCESS_TOKEN_TYPE,

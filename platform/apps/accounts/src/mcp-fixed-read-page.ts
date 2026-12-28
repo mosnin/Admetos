@@ -1,4 +1,4 @@
-import { MCP_MIXED_READ_SCOPES, MCP_READ_LIST_APPS, MCP_READ_LIST_BYTES, MCP_READ_LIST_LIMIT } from "@admetos/contracts";
+import { MCP_READ_GRANT_MAX, MCP_MIXED_READ_SCOPES, MCP_READ_LIST_APPS, MCP_READ_LIST_BYTES, MCP_READ_LIST_LIMIT } from "@admetos/contracts";
 import { ACCESS_KEY_NAME_MAX } from "./access-keys.js";
 import { READ_KEY_MINUTES, type FixedReadChoices, type FixedReadReview } from "./mcp-fixed-read.js";
 import { esc, hidden, page } from "./pages.js";
@@ -53,6 +53,11 @@ export function readKeyChoicesPage(e: FixedReadChoices) {
           optionsHtml: READ_KEY_MINUTES.map(v => `<option value="${v}"${v === 60 ? " selected" : ""}>${duration(v)}</option>`).join(""),
         })}
       </div>
+      <div class="ui-pad">
+        ${input({ id: "read-grants", label: "Lifetime read grants (optional)",
+          attrs: `name="readGrantLimit" inputmode="numeric" pattern="([1-9][0-9]{0,3}|${MCP_READ_GRANT_MAX})" maxlength="5" autocomplete="off" aria-describedby="grant-help"` })}
+        <p id="grant-help">Choose 1 to ${MCP_READ_GRANT_MAX.toLocaleString("en-US")} grants across all tools. Leave blank for no count limit. Each authorized read uses one grant, even if delivery fails. Checking available tools uses none.</p>
+      </div>
       <p class="ui-pad">Select up to ${MCP_READ_LIST_LIMIT} tools on this page or paste a read list below. A read can expose private information. Only include data this host may receive.</p>
       ${choices || emptyState("No eligible reads on this page. Review workspace client rules, personal limits and app access.")}
       ${e.after || e.next ? `<div class="ui-pad">Switching pages clears unsaved choices. A pasted list can cover several pages.
@@ -84,6 +89,8 @@ export function readKeyReviewPage(r: FixedReadReview) {
         <p>Workspace · <strong>${esc(r.workspace)}</strong> · ${esc(r.slug)}</p>
         <p>Expires · <strong>${utc(r.expiresAt)}</strong></p>
         <p>The lifetime starts at preview. Earlier workspace, team or personal limits shorten the key’s lifetime.</p>
+        <p>Lifetime read grants · <strong>${r.readGrantLimit ?? "No count limit"}</strong></p>
+        ${r.readGrantLimit ? "<p>Each approved tool read consumes one grant before delivery. A group can use several and may finish only in part. Failures consume any grants already issued. The count does not limit rows or bytes.</p>" : ""}
         ${stateWord("Graph off", "neutral")}
       </div>${tools}
       ${r.scopes.some(s => MCP_MIXED_READ_SCOPES.includes(s))
@@ -91,10 +98,11 @@ export function readKeyReviewPage(r: FixedReadReview) {
       ${callout(warn, "warn")}
       <form method="post" action="${path}" aria-label="Confirm a fixed read key">
         ${hidden("name", r.name)}${hidden("org", r.slug)}${hidden("minutes", String(r.minutes))}
+        ${r.readGrantLimit ? hidden("readGrantLimit", String(r.readGrantLimit)) : ""}
         ${hidden("readList", r.readList)}${hidden("id", r.id)}${hidden("start", String(r.start))}${hidden("stamp", r.stamp)}
         <div class="ui-pad"><label class="ui-choice ui-consent rounded-control" data-control>
           <input type="checkbox" required name="confirm" value="yes"><span class="ui-row-main">
-          <span class="ui-row-title">I reviewed these reads and the expiry</span>
+          <span class="ui-row-title">I reviewed these reads and the expiry${r.readGrantLimit ? " and accept the grant limit" : ""}</span>
           <span class="ui-row-meta">Anyone with the key can attempt these reads. Store it in the host’s secret manager.</span></span></label></div>
         <div class="ui-foot">${button("Create fixed read key", 'name="intent" value="issue" data-primary')}
           <a class="ui-btn rounded-control" href="${esc(path + "?org=" + encodeURIComponent(r.slug))}">Start over</a></div>

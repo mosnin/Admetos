@@ -142,6 +142,31 @@ export class AuditLog {
     await sql`${insertAudit} ${auditValues(e, Date.now(), currentTrace()?.traceId ?? null)}`.execute(this.db);
   }
 
+  /** Migration 0029. One statement reserves a lifetime grant and
+   * commits the ordinary success event. Never retry an ambiguous write.
+   * Use live database values for the ordinal, even after a concurrent use. */
+  async reserveFixedRead(input: {
+    organizationId: string; userId: string; keyId: string; app: string; limit: number; expiresAt: number;
+    detail: { via: string; scopes: string; purpose: "call"; tool: string };
+  }): Promise<boolean> {
+    const id = `aud_${generateRandomString(24, "a-z", "A-Z", "0-9")}`;
+    const at = Date.now();
+    const { rows } = await sql<{ id: string }>`
+      insert into "mcpReserveFixedRead" ("id","at","organizationId","userId","keyId","target","traceId",
+        "detail","readGrantLimit","ordinal","readGrantRef")
+      select ${id},${at},k."organizationId",k."userId",k.id,${input.app},${currentTrace()?.traceId ?? null},
+        ${JSON.stringify(input.detail)},k."readGrantLimit",k."readGrantsUsed"+1,k."readGrantRef"
+      from "mcpAccessKey" k
+      where k.id=${input.keyId} and k."userId"=${input.userId} and k."organizationId"=${input.organizationId}
+        and k."readGrantLimit"=${input.limit} and k."readGrantsUsed"<k."readGrantLimit"
+        and k."revokedAt" is null and k."expiresAt">${at} and k."fixedReadDigest" is not null
+        and unixepoch()<${input.expiresAt} and ${at}<${input.expiresAt * 1000}
+      returning id`.execute(this.db);
+    if (!rows.length) return false;
+    if (rows.length !== 1 || rows[0]!.id !== id) throw Error("Unexpected read grant audit result");
+    return true;
+  }
+
   /** One statement, one event time and trace, a separate id and row per
    * decision. Never split on failure. D1 allows 100 parameters, 12 per row. */
   async recordBatch(events: readonly AuditInput[]): Promise<void> {

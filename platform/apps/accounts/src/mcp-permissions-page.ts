@@ -58,7 +58,7 @@ function readListForm(e: PermissionEditor) {
       ${content ? "readonly" : `name="readList" required maxlength="${MCP_READ_LIST_BYTES}" placeholder="${esc(sample)}"`}>${esc(content ?? "")}</textarea></span>`;
   if (e.option.fixedRead) return saved ? `<details class="ui-sec"><summary class="ui-pad">Copy the fixed read list</summary>
     <div class="ui-pad">
-      <p>This list contains tool names and scopes. It carries no key, lifetime or approval. Keep it private.</p>
+      <p>This list contains tool names and scopes. It carries no key, lifetime, grant limit or approval. Choose any new limit separately. Keep it private.</p>
       ${area("Saved list to copy", "savedReads", saved)}
       <a class="ui-btn rounded-control" href="/mcp-keys/reads?org=${esc(encodeURIComponent(e.org.slug))}">Choose fixed reads</a>
     </div></details>` : "";
@@ -200,7 +200,7 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
       optionsHtml: e.options.map((o) => option(o.value, o.label, o.value === e.option.value)).join(""),
     })}${button("Review access")}</form>
     <div class="ui-pad"><span class="ui-label">Server URL</span> <code>${esc(mcpAddress(e.org.slug, base))}</code>
-      ${e.option.via ? `<p><a class="ui-btn rounded-control" href="${esc(limitsUrl(e.org.slug, e.option.value))}">View current access</a></p>` : ""}
+      ${e.option.grantUsage && e.option.grantUsage.used >= e.option.grantUsage.limit ? callout("This key has used all its read grants.", "warn") : e.option.via ? `<p><a class="ui-btn rounded-control" href="${esc(limitsUrl(e.org.slug, e.option.value))}">View current access</a></p>` : ""}
       ${profile}${registry}${identity}
       ${e.deniedClient ? callout("Workspace client rules block this connection. You can prepare selections and preview what they would allow if the connection is admitted. Product and graph access stay off until then.", "warn") : ""}
     </div>`,
@@ -208,7 +208,8 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
   if (e.option.fixedRead) {
     const fixed = panel({
       id: "permissions", label: "Fixed read key", note: "Revision " + revision,
-      bodyHtml: callout("This key’s read list is fixed. Check current access above. Revoke and replace the key to change the list.") +
+      bodyHtml: callout("This key’s read list is fixed. Revoke and replace the key to change the list or grant limit.") +
+        (e.option.grantUsage ? callout(`${e.option.grantUsage.used} of ${e.option.grantUsage.limit} lifetime read grants used. A grant counts even if delivery fails.`) : "") +
         receiptForm(e.org.slug, e.option.value, e.selected, e.admin) + readListForm(e),
     });
     return page("MCP permissions", view({

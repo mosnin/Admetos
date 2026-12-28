@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MCP_READ_LIST_APPS, MCP_READ_LIST_LIMIT, isMcpReadScope, mcpReadRow } from "./mcp-read-list.js";
 import { Slug } from "./ids.js";
 import { MCP_GRAPH_TOOLS, McpGraphTool, MCP_SCOPES, MCP_STATELESS_VERSION } from "./mcp.js";
 import { admitsTool, canonicalJson, isMcpRead, PolicyEffect, ToolName, type ToolPolicyDeclaration } from "./policy.js";
@@ -61,19 +62,27 @@ const rule = { version: z.literal(1), requireSelection: z.literal(true).optional
 // Exclusive Unix second. Only a deliberate edit can reinstate an
 // expired selection. No timed rule may turn off a denial.
 const timed = { ...rule, expiresAt: z.number().int().positive().max(253402300799).optional() };
+/** Optional lifetime ceiling on action credentials for one fixed read key.
+ * Older strict boundary readers reject an unfamiliar limit. */
+export const MCP_READ_GRANT_MAX = 10_000;
 export const McpBoundary = z.discriminatedUnion("mode", [
   z.object({ ...timed, mode: z.literal("inherit") }).strict(),
   z.object({ ...rule, mode: z.literal("off") }).strict(),
   z.object({
     ...timed,
     mode: z.literal("custom"),
+    readGrantLimit: z.number().int().min(1).max(MCP_READ_GRANT_MAX).optional(),
     graph: z.boolean(),
     // Missing means the legacy all/none choice. A partial list is always
     // explicit, so a previous strict decoder cannot ignore a restriction.
     graphTools: z.array(McpGraphTool).min(1).max(MCP_GRAPH_TOOLS.length - 1)
       .refine(values => values.every((tool, i) => !i || MCP_GRAPH_TOOLS.indexOf(values[i - 1]!) < MCP_GRAPH_TOOLS.indexOf(tool))).optional(),
     apps: z.array(ApprovedApp).max(256).refine((apps) => distinct(apps.map((a) => a.app))),
-  }).strict().refine(b => b.graph || b.graphTools === undefined),
+  }).strict().refine(b => b.graph || b.graphTools === undefined)
+    .refine(b => b.readGrantLimit === undefined || (!b.graph && !b.clients && !b.requireSelection &&
+      b.apps.length > 0 && b.apps.length <= MCP_READ_LIST_APPS &&
+      b.apps.reduce((count, app) => count + app.tools.length, 0) <= MCP_READ_LIST_LIMIT &&
+      b.apps.every(app => app.scopes.every(isMcpReadScope)))),
 ]);
 export type McpBoundary = z.infer<typeof McpBoundary>;
 export const MCP_INHERIT: McpBoundary = Object.freeze({ version: 1, mode: "inherit" });
@@ -199,7 +208,10 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
   const boundaries = connection ? [...parents, connection] : parents;
   const required = (via?.kind === "key" && via.requiresSelection === true) || parents.some(b => b.requireSelection);
   const managed = parents.some(b => b.clients);
-  const off = boundaries.some(b => b.mode === "off") || connection?.requireSelection === true || !!connection?.clients ||
+  const readGrantLimit = connection?.mode === "custom" ? connection.readGrantLimit : undefined;
+  const invalidLimit = parents.some(b => b.mode === "custom" && b.readGrantLimit !== undefined) ||
+    (readGrantLimit !== undefined && (via?.kind !== "key" || !via.requiresSelection));
+  const off = invalidLimit || boundaries.some(b => b.mode === "off") || connection?.requireSelection === true || !!connection?.clients ||
     (managed && parents.some(b => b.clients && !mcpClientAllowed(b.clients, via))) ||
     (required && connection?.mode !== "custom");
   const ends = boundaries.flatMap(b => b.mode !== "off" && b.expiresAt !== undefined ? [b.expiresAt] : []);
@@ -210,6 +222,7 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
   const ids = grants ? [...grants.keys()].sort() : undefined;
   const graphTools = off ? NO_GRAPH : intersectGraph(boundaries);
   return {
+    readGrantLimit,
     restricted: off || managed || grants !== undefined || expiresAt !== undefined,
     expiresAt,
     get expired() { return expired(); },
@@ -227,7 +240,8 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
       const scopes = available.filter((s): s is ScopeName =>
         ceiling.has(s) && MCP_SCOPES.includes(s as ScopeName) && (!grant || grant.scopes.has(s)));
       if (!scopes.length) return null;
-      const eligible = product.tools.filter(t => admitsTool(t, scopes, principal, role));
+      const eligible = product.tools.filter(t => admitsTool(t, scopes, principal, role) &&
+        (readGrantLimit === undefined || (principal !== "agent" && !!mcpReadRow(product.id, t, "person"))));
       if (!grant) {
         if (!managed && expiresAt === undefined && eligible.length === product.tools.length) return { scopes, tools: eligible };
         return eligible.length ? { scopes, tools: eligible, restricted: true as const } : null;

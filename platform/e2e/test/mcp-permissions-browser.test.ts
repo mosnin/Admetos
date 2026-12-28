@@ -204,6 +204,8 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scri
     expect(await fixed.locator("#read-time").inputValue()).toBe("60");
     await fixed.locator("#read-time").selectOption("15");
     await fixed.locator("#read-name").fill("One folder list");
+    expect(await fixed.locator("#read-grants").inputValue()).toBe("");
+    await fixed.locator("#read-grants").fill("3");
     const driveChoice = selected(fixed, "drive_list_files drive:read");
     await fixed.locator("details").filter({ has: driveChoice }).locator("summary").click();
     expect(await driveChoice.isChecked()).toBe(false);
@@ -211,6 +213,7 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scri
     await fits(fixed);
     await submit(fixed, "Preview fixed read key", 200);
     expect(await fixed.locator("#review").innerText()).toContain("drive_list_files");
+    expect(await fixed.locator("#review").innerText()).toContain("Lifetime read grants · 3");
     expect(await fixed.locator("#review").innerText()).not.toContain("drive_create_folder");
     const confirm = fixed.getByRole("checkbox", { name: /I reviewed these reads/ });
     expect(await confirm.isChecked()).toBe(false);
@@ -226,6 +229,7 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scri
     expect(await visible(fixedToken)).toEqual(["drive_list_files"]);
     await Promise.all([fixed.waitForNavigation(), fixed.getByRole("link", { name: "Review access for One folder list" }).click()]);
     expect(fixed.url().includes(issued)).toBe(false);
+    expect(await fixed.locator("#permissions").innerText()).toContain("0 of 3 lifetime read grants used");
     expect(await fixed.locator("body").innerText()).not.toContain(issued);
     expect(await fixed.getByRole("button", { name: "Save permissions" }).count()).toBe(0);
     await fixed.locator("summary").filter({ hasText: "Copy the fixed read list" }).click();
@@ -238,7 +242,7 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scri
     const receiptBytes = readFileSync(await keyReceipt.path(), "utf8");
     expect(receiptBytes).not.toContain(issued);
     expect(JSON.parse(receiptBytes)).toMatchObject({
-      revision: 1, boundary: { graph: false, mode: "custom", apps: [{ app: "drive", tools: ["list_files"], scopes: ["drive:read"] }] },
+      revision: 1, boundary: { graph: false, readGrantLimit: 3, mode: "custom", apps: [{ app: "drive", tools: ["list_files"], scopes: ["drive:read"] }] },
     });
     await fixed.setViewportSize({ width: 375, height: 840 });
     await fits(fixed);

@@ -1353,3 +1353,24 @@ The table uses nearest-rank microseconds per method, with 144 pairs per row. Pos
 In these three Node 24.22.3 runs, combined resolution finished sooner in 515 of 864 pairs, 251 when it ran first and 264 when second. The strongest paired result was checking three tools, 203 of 288. Median paired savings were positive in 63 of 108 blocks. The median of differences and the difference of medians measure different things. High-percentile latencies sometimes increased, particularly for agent checks and single-agent reads. The local sample does not justify switching every deployment.
 
 An independent replay split each task and principal by process and which version ran first. In these 36 cells of 24 pairs, the combined method had the better or tied median in 27 and p95 in 19. Neither mode minimized the median, p95 or maximum in every cell. Each of 108 single-omission checks halted the comparison and identified the missing cell. This is a finite comparison of the observed samples. Production planning needs latency, service call costs, CPU, memory and tail requirements for the intended workload.
+
+## Read grant verification
+
+28 December 2026. [Design and counting invariant](../adr/0167-mcp-read-grants.md). Run on a local frozen install. The large history test is opt-in. The normal suite keeps all predicate combinations and a smaller prefix set.
+
+```sh
+pnpm mcp:verify:read-grants
+pnpm --filter @admetos/accounts exec vitest run test/mcp-fixed-read.test.ts
+pnpm --filter @admetos/e2e exec vitest run test/mcp-migrations.test.ts
+pnpm mcp:check:browser
+pnpm mcp:schema:local
+pnpm mcp:workerd
+```
+
+- [History test](../../apps/accounts/test/mcp-read-grants.test.ts). Use the actual authorization write and SQLite triggers. For limits 1, 3 and 5, branch on normal authorization, lost response, audit failure, wrong owner, wrong workspace, wrong key, expired grant deadline, wrong limit and revocation. Compare each stored count, revocation flag and ordered audit with the model at every nonempty prefix through length five. The 199,287 prefixes produced 10,701 acknowledged grants, 10,701 committed with lost acknowledgements, 10,701 aborted audits, 145,041 refusals and 22,143 revocation attempts. The transcript SHA-256 was `d6dfbf39403096a70aeca7ab80d0eab7b2e570d19dc4aec613d5ab31b4f2093d`. This is a deterministic fixture, so those counts do not estimate production failure rates.
+- Independent check. For a path, count acknowledged and lost attempts in the substring before its first revocation. Clamp the sum at the cap. Use the strict prefix to determine eligibility for the final operation. This formula reproduced the full transcript. On the 256 combinations of owner, workspace, key, limit, remaining capacity, active state, valid time and audit, exactly one committed, one aborted and 254 were refused. A projection omitting any one condition merges two different decisions. A separate real ledger admitted 10,000 distinct consecutive ordinals and refused 10,001.
+- [Issuer tests](../../apps/accounts/test/mcp-fixed-read.test.ts). A burst of 24 requests for the remaining six grants across two audiences admitted exactly six. Discovery, pre-authorization refusals and a rolled-back audit spent none. An interrupted response after commit spent one. A silent audit skip failed closed. Two keys for the same person with equal ceilings retained disjoint private references and separate sequences. The original receipt remained available after exhaustion. Confirmation refused every tested malformed or changed limit.
+- [Browser](../../e2e/test/mcp-permissions-browser.test.ts) and [Worker](../../e2e/test/mcp-workers.test.ts) checks. The 375 and 1,280 pixel screens exercised explicit limits and receipt download. Two compiled gateway replicas requested two independent groups of two with only three total grants available. Exactly three reads returned successfully, one group completed, exactly three numbered authorizations shared the creation reference and subsequent discovery returned 401. No assumption about the winning member.
+- [Migration regression](../../e2e/test/mcp-migrations.test.ts). Twelve cases passed with existing installations, clean installs and rollback. The earlier uncapped view still worked. The local D1 rehearsal covered all 11 databases, 82 migrations and 444 objects through Accounts 0029. Contract `sha256:c1fb38785df6757dc3d8e0da93a29368aa56858d764036f02b5ebfa27309cf6f`. Recompute for any later source.
+
+These checks leave production failover, real D1 contention, credential handling by each client and operator restore procedures to the [target exercise](../runbooks/mcp.md#read-grant-rollout).

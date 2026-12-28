@@ -106,14 +106,16 @@ function blockingWorkspaces(memberships: Awaited<ReturnType<typeof membershipsOf
 async function keyInventory(db: Security["db"], userId: string) {
   type Key = {
     id: string; organizationId: string; name: string; scopes: string; requiresSelection: number; fixedRead: number;
+    readGrantLimit: number | null; readGrantsUsed: number;
     createdAt: number; expiresAt: number; revokedAt: number | null; lastUsedAt: number | null;
   };
   const { rows } = await sql<Key>`
-    select "id", "organizationId", "name", "scopes", "requiresSelection", ("fixedReadDigest" is not null) as "fixedRead",
+    select "id", "organizationId", "name", "scopes", "readGrantLimit", "readGrantsUsed", "requiresSelection", ("fixedReadDigest" is not null) as "fixedRead",
       "createdAt", "expiresAt", "revokedAt", "lastUsedAt"
     from "mcpAccessKey" where "userId" = ${userId} order by "createdAt" desc, "id"`.execute(db);
   return rows.map(k => ({
     id: k.id, organizationId: k.organizationId, name: k.name, scopes: words(k.scopes), requiresSelection: k.requiresSelection === 1,
+    ...(k.readGrantLimit !== null ? { readGrantLimit: k.readGrantLimit, readGrantsUsed: k.readGrantsUsed } : {}),
     fixedRead: k.fixedRead === 1, createdAt: iso(k.createdAt), expiresAt: iso(k.expiresAt),
     revokedAt: k.revokedAt === null ? null : iso(k.revokedAt),
     lastUsedAt: k.lastUsedAt === null ? null : iso(k.lastUsedAt),
