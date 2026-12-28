@@ -190,6 +190,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D502–D511](adr/0161-mcp-persistent-quota.md) | How does a burst count across replicas and restarts? | [Rate limits](specs/mcp-gateway.md#rate-limits) and [arithmetic checks](testing/mcp-evidence.md#persistent-quota) |
 | [D512–D529](adr/0162-mcp-read-group.md) | Which permissions must clear before two or three reads can run together? | [Gateway rules](specs/mcp-gateway.md#run-a-guarded-read-group), [SDK](../packages/sdk/README.md#guarded-read-groups) and [trials](testing/mcp-evidence.md#guarded-read-groups) |
 | [D530–D543](adr/0163-mcp-local-reads.md) | How does a signed caller reach exactly one current product account and an authorized record? | [Local adapter](specs/mcp-local.md), [worked example](../packages/conformance/templates/local-read/README.md) and [checks](testing/mcp-evidence.md#local-record-access) |
+| [D544–D550](adr/0164-mcp-read-selection.md) | How can a host reuse a complete review across smaller requests? | [SDK selection](../packages/sdk/README.md#select-reviewed-reads) and [adapter withdrawal](testing/mcp-evidence.md#adapter-withdrawal) |
 
 ## Limits that affect a rollout
 

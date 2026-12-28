@@ -247,6 +247,22 @@ The raw client expects `principal: "person"` or `"agent"` independently of the f
 - A blocked review has no `prepared` field. Invalid input, unconfirmed replies, repeated comparison values across groups and cancellation throw. Discard the review. Do not downgrade to an ordinary read. The host only receives prepared groups after all checks succeed.
 - A list carries no schema pin. Review every live schema, disclosure, cost and input with the user. Each `prepared` entry can be used with [`readPrepared`](#condition-a-read-on-a-previous-check) for that exact group in its returned order after independent approval. Never execute all groups just because the review succeeded. The review creates neither a shared snapshot nor a new grant.
 
+#### Select reviewed reads
+
+For a smaller, independently approved set, import `selectPreparedReads` from `@admetos/sdk/mcp-client`. A selection can cross inspection groups. Keep the original complete report in the trusted host and in the same SDK instance. The SDK freezes successful reports, including their metadata. Copy data for display if your UI sorts or edits it.
+
+```ts
+// approvedReads is separate trusted input. Review does not supply arguments.
+const prepared = selectPreparedReads(review, approvedReads.map(read => read.name));
+const result = await gateway.readPrepared({
+  token, prepared, reads: approvedReads, signal: AbortSignal.timeout(20_000),
+});
+if (!result.complete) return host.reviewPartialDelivery(result.outcomes);
+return host.reviewLabeledData(result.outcomes);
+```
+
+Select one through six distinct canonical names in the intended order. This makes a detached copy of just those rows with no I/O. An incomplete, reconstructed or copied report, unknown name, alias or repeated name throws. Use `readGroup` instead of `readPrepared` only under the [group conditions](#guarded-read-groups). Supply `untrustedInput` whenever required. Keep each selection within the same approved connection, purpose and review. A change of consent, metadata, list, identity or request warrants a new review. Discard all comparisons on a gap, stale guard, failure or uncertainty. A selection grants no access and the gateway checks each observation again before any action.
+
 For an offline plan, import `planMcpReadChecks` from `@admetos/sdk/mcp-client` or `@admetos/contracts` and pass 1–64 unique canonical names from up to 12 apps. It returns `{ groups, productListings, components }`. Each group is an argument object for `admetos_search`. Names alone say nothing about eligibility or authority. The [objective](../../docs/adr/0157-mcp-read-plans.md) minimizes group count and then total app appearances. It can reorder names for inspection only.
 
 Before receiving individual names, `mcpReadPlanBudget(reads, apps)` from the same import returns `{ requests, maxProductListings }`. The [sharp upper bound](../../docs/adr/0157-mcp-read-plans.md#a-tight-budget-from-the-two-counts) reaches 11 requests and 20 logical product listings at 64 names across 12 apps. A product listing can require multiple pages. Budget authentication, confirmation reads, execution and timeouts separately.

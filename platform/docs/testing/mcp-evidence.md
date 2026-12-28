@@ -1223,3 +1223,17 @@ The second agent run had a slower grouped p95 (172,976 vs 158,258 µs). The wors
 **SQLite access matrix.** Enumerate 16 combinations of active state, tool permission, ACL presence and person role ceiling. For each, select one of four links, then two workspaces, two local actors, two principal kinds, two revision choices, two tools, four effective roles and four record IDs. The authorization and data queries both matched the independent predicate in all 32,768 cases. Sixteen returned a record. Each source and title matched. The four IDs represent a visible record, an administrator-only record, a hidden record and an absent record. One can find two outcomes that differ in just one of the 15 input bits for every bit in this encoding. Changing that bit can change the result. The conclusion is limited to this encoded model.
 
 **Access paths.** SQLite reported one indexed search for identity and three each for the object and data queries. The test checks the plan via `EXPLAIN QUERY PLAN`. Foreign keys, immutable ownership and revision triggers refused inconsistent writes. This is a functional test with small tables. Verify data distribution, plans, write contention, identity freshness, replication and storage limits independently on the target backend.
+
+### Adapter withdrawal
+
+28 December 2026. Run `pnpm mcp:verify:adapters` and `pnpm --filter @admetos/sdk exec vitest run test/mcp-read-list.test.ts`. The [test harness](../../e2e/test/mcp-adapter-fixture.ts) obtains a fixed person key through the local Accounts form. A complete review runs on one gateway replica. A second replica checks every selected condition before dispatch. Each test uses one signed, linked read per product. Policy, storage, routes and data are local fixtures.
+
+| Products | Initial groups | Mid-query withdrawals | Refusals on stale groups | Unique receipts | Delivered | Listings with repeated preparation | Listings with local selection |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 1 | 1 | 1 | 5 | 4 | 14 | 9 |
+| 4 | 2 | 3 | 3 | 11 | 8 | 32 | 21 |
+| 12 | 4 | 11 | 11 | 35 | 24 | 104 | 69 |
+
+For N products, initial review and group execution use 2N listings. For each of N−1 pairs, withdraw one local link inside the query, retain only the unaffected result and test the stale group once. Both requests list both products. The stale one stops before policy, even for its healthy peer. A final conditional read of the survivor uses one listing. After issuer revocation a request stops before directory lookup. Total listings equal 6N−3. The comparison run prepared names again before each new group, each new pair and the survivor. Its additional N + 2(N−1) + 1 listings bring the total to 9N−4. Both paths retained 3N−1 policy decisions. This counts signed product listings, with no implied latency savings.
+
+The SDK tests reject a copied report, a different review's name, duplicate or excess names and an apparently successful prefix of a blocked review. Changes to a selected copy cannot affect later selections. The [OAuth test](../../e2e/test/mcp-oauth-client.test.ts) accepts a selection under its reviewed consent and refuses it under another grant of the same client. Use withdrawn groups only as negative tests. Operators should stop after any change or gap.

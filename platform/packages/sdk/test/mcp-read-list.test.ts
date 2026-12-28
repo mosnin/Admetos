@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { ACCEPT_CREDENTIAL_META } from "@admetos/contracts";
-import { createGatewayClient, planMcpReadChecks, type GatewayReadList } from "../src/mcp-client.js";
+import { createGatewayClient, planMcpReadChecks, selectPreparedReads, type GatewayReadList } from "../src/mcp-client.js";
 
 const names = Array.from({ length: 64 }, (_, i) => "product-" + i % 12 + "_report." + i);
 const list = ["admetos.read-list/v1 person", ...names.map(name => name + " drive:read context:read")].join("\r\n");
@@ -59,6 +59,48 @@ it("plans all 64 canonical names before sending only their individual check grou
   expect(result.prepared?.map(r => r.reads)).toEqual(calls.map(group => group.map(row)));
 });
 
+it("selects 1–6 original guards across review groups without I/O in the requested order", async () => {
+  const { api, calls } = fixture();
+  const report = await api.prepareReadList(input());
+  if (!report.complete) throw Error("Expected all review groups to pass");
+  const groups = report.prepared;
+  for (let n = 1; n <= 6; n++) {
+    const requested = [...calls].reverse().slice(0, n).map(names => names.at(-1)!);
+    const expected = requested.map(row);
+    const selected = selectPreparedReads(report, requested);
+    expect(selected).toEqual({ readCheck: 2, complete: true, reads: expected });
+    const first = selected.reads[0]!;
+    if (first.state !== "listed") throw Error("Expected a listed read");
+    first.details.requiredScopes!.pop();
+    first.ifReadMatches = group(511);
+    selected.reads.reverse();
+    expect(selectPreparedReads(report, requested).reads).toEqual(expected);
+  }
+  const observed = groups[0]!.reads[0]!;
+  if (observed.state !== "listed") throw Error("Expected a listed read");
+  expect(() => { observed.ifReadMatches = group(512); }).toThrow(TypeError);
+  expect(() => { observed.details.inputSchema.type = "array"; }).toThrow(TypeError);
+  expect(() => report.plan.groups.pop()).toThrow(TypeError);
+  expect(() => { report.reads[0]!.state = "changed"; }).toThrow(TypeError);
+  expect(calls).toHaveLength(11);
+});
+
+it("never assembles a selection from other reviews, invented checks or names outside the review", async () => {
+  const { api, calls } = fixture();
+  const report = await api.prepareReadList(input());
+  const own = names[0]!;
+  const other = await api.prepareReadList({ ...input(), list: "admetos.read-list/v1 person\n" + names[1] + " drive:read context:read" });
+  for (const copy of [{ ...report }, structuredClone(report), new Proxy(report, {}), Object.create(report)]) {
+    expect(() => selectPreparedReads(copy, [own])).toThrow(TypeError);
+  }
+  for (const selection of [[], [own, own], [own, "other_read"], names.slice(0, 7), ["product-0.report.0"],
+    ["admetos_read"], [own, "adm_private"], new Array(2)]) {
+    expect(() => selectPreparedReads(report, selection)).toThrow(TypeError);
+  }
+  expect(() => selectPreparedReads(other, [own])).toThrow(TypeError);
+  expect(calls).toHaveLength(12);
+});
+
 it("withholds the entire plan's comparison values at the first changed or missing group", async () => {
   for (const reason of ["scope", "extra", "principal", "unavailable", "schema_omitted"]) {
     const { api, calls } = fixture((reads, index) => {
@@ -75,6 +117,7 @@ it("withholds the entire plan's comparison values at the first changed or missin
     expect(result).toMatchObject({ complete: false, checkedGroups: 2 });
     expect(calls).toHaveLength(2);
     expect(result).not.toHaveProperty("prepared");
+    expect(() => selectPreparedReads(result, calls[0]!)).toThrow(TypeError);
     expect(JSON.stringify(result)).not.toContain("sha256:");
     const changed = calls[1]![0];
     for (const { name, group, state } of result.reads) {

@@ -99,4 +99,12 @@ Keep the read service on a database identity limited to the required reads. The 
 
 Run the [product release checks](mcp-product-guide.md#6-mount-approve-and-verify) and [target rehearsal](../runbooks/mcp-targets.md) with the chosen product. Test withdrawal by disabling the exact permission, advancing the revision, repeating both discovery and a prior call and confirming that an unrelated tenant remains available. Disable the service in the gateway during an unresolved mismatch. Never fall back to another identity, legacy route or wider set of scopes.
 
-See [D530–D543](../adr/0163-mcp-local-reads.md).
+## Verify a group of local adapters
+
+Run `pnpm mcp:verify:adapters` from `platform` under Node 22.13 or newer. To exercise your own trusted adapters in a private Vitest suite, follow the [two through twelve product example](../../e2e/test/mcp-adapters.test.ts). Supply one factory per product to [`exerciseMcpReadAdapters`](../../e2e/test/mcp-adapter-fixture.ts).
+
+- Each factory receives a fresh test identity, including issuer and public signing keys. Use it only in the local test environment. Return one person-eligible, untrusted, explicitly scoped pilot read with a unique product ID and inert service URL. Keep credentials and remote systems disconnected. Run trusted code only. This harness provides no process or network sandbox.
+- Give each factory an independent disposable data store. Supply synthetic arguments, expected output, a query counter and a hook that removes access **inside** the next query before it can release a value. Subsequent link lookups must observe the withdrawal. Clean up via `dispose` if needed.
+- Rotate the fixture order to exercise the survivor's withdrawal too. The harness deliberately repeats stale requests to exercise server enforcement. Production agents must stop and discard a failed review.
+
+Check the [expected counts and limits](../testing/mcp-evidence.md#adapter-withdrawal). Continue to require product isolation, live authorization evidence and owner approval separately. See [D530–D543](../adr/0163-mcp-local-reads.md) and [D544–D550](../adr/0164-mcp-read-selection.md).

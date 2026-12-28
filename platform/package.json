@@ -32,6 +32,7 @@
     "mcp:bench:checks:report": "node apps/mcp/bench/read-checks.mjs",
     "mcp:bench:plans": "pnpm --filter @admetos/contracts build && node --expose-gc packages/contracts/bench/mcp-read-plan.mjs",
     "mcp:inventory:plans": "pnpm --filter @admetos/contracts build && node packages/contracts/bench/mcp-read-plan.mjs --inventory",
+    "mcp:verify:adapters": "MCP_LOCAL_AUDIT=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-adapters.test.ts --silent=false --reporter=verbose",
     "mcp:verify:local": "MCP_LOCAL_AUDIT=1 pnpm --filter @admetos/conformance exec vitest run test/mcp-local.test.ts --silent=false --reporter=verbose",
     "mcp:verify:groups": "MCP_GROUP_AUDIT=1 pnpm --filter @admetos/mcp exec vitest run test/read-group.test.ts --silent=false --reporter=verbose",
     "mcp:verify:quota": "MCP_QUOTA_AUDIT=1 pnpm --filter @admetos/mcp exec vitest run test/rate-counter.test.ts --silent=false --reporter=verbose",

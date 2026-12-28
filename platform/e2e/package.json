@@ -6,7 +6,7 @@
   "scripts": {
     "typecheck": "tsc -p .",
     "test": "vitest run",
-    "mcp:check": "MCP_CHECK_VERBOSE=1 vitest run test/mcp-oauth.test.ts test/mcp-oauth-client.test.ts test/mcp-dpop.test.ts test/mcp-graph.test.ts test/mcp-clients.test.ts test/mcp-products.test.ts test/mcp-migrations.test.ts test/mcp-listings.test.ts test/mcp-ranking.test.ts test/mcp-practice.test.ts test/mcp-discovery.test.ts test/mcp-static.test.ts test/mcp-rehearsal.test.ts test/mcp-sdk.test.ts test/mcp-app.test.ts test/mcp-access-load.test.ts test/mcp-fleet.test.ts"
+    "mcp:check": "MCP_CHECK_VERBOSE=1 vitest run test/mcp-oauth.test.ts test/mcp-oauth-client.test.ts test/mcp-dpop.test.ts test/mcp-graph.test.ts test/mcp-clients.test.ts test/mcp-products.test.ts test/mcp-migrations.test.ts test/mcp-listings.test.ts test/mcp-ranking.test.ts test/mcp-practice.test.ts test/mcp-discovery.test.ts test/mcp-static.test.ts test/mcp-rehearsal.test.ts test/mcp-sdk.test.ts test/mcp-app.test.ts test/mcp-access-load.test.ts test/mcp-fleet.test.ts test/mcp-adapters.test.ts"
   },
   "dependencies": {
     "@admetos/accounts": "workspace:*",

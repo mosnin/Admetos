@@ -12,7 +12,7 @@ export { createGatewayProofs, generateGatewayProofKey, type GatewayProofs } from
 import { verifyWorkflow, type GatewayWorkflow, type GatewayWorkflowCheck } from "./mcp-workflows.js";
 export type { GatewayWorkflow, GatewayWorkflowCheck } from "./mcp-workflows.js";
 import { inspectReadList, type GatewayReadList, type GatewayReadListReport } from "./mcp-read-list.js";
-export type { GatewayReadList, GatewayReadListReport } from "./mcp-read-list.js";
+export { selectPreparedReads, type GatewayReadList, type GatewayReadListReport } from "./mcp-read-list.js";
 export { mcpReadPlanBudget, planMcpReadChecks, type McpReadPlan } from "@admetos/contracts";
 import { sendGroup, type GatewayReadGroup } from "./mcp-read-group.js";
 export type { GatewayReadGroup } from "./mcp-read-group.js";
