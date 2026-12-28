@@ -46,21 +46,35 @@ const [prior, twin, current] = await Promise.all(process.argv.slice(2).map(insta
 assert.deepEqual(prior.versions, twin.versions);
 assert.deepEqual(prior.fingerprints, twin.fingerprints);
 for (const name of ["zod", "jose"]) assert.equal(prior.versions[name], current.versions[name]);
-// Compare exposed generic types using the *same* universally quantified
-// parameter on both sides. Bare T and U symbols belong to independent scopes.
-// Public constraints are repeated on purpose for this v0.1/v0.8 migration.
-const samples = [
-  ["@admetos/contracts", "VaultResult"],
-  ["@admetos/contracts", "DriveResult"],
-  ["@admetos/contracts", "Scrubbed"],
-  ["@admetos/sdk/ratelimit", "LimitPolicy", "string"],
-  ...["CoalesceOptions", "Flush", "Coalescer", "FanInResult", "FanInBarrier"].map((name) => ["@admetos/sdk/safety", name]),
-  ["@admetos/sdk/safety", "SubjectSequencer", 'Pick<import("@admetos/contracts").EventEnvelope, "subject" | "subjectseq">'],
-];
-const wrappers = samples.map(([entry, name, bound]) => {
-  const param = bound ? "T extends " + bound : "T";
-  return `export type ${name} = <${param}>(seed: T) => import("${entry}").${name}<T>;`;
-}).join("\n");
+// Quantify each generic type in its own declaring module so constraints can
+// refer to private helpers, even when public entry points re-export aliases.
+// Build only in memory. No declaration or emitted JS in either install changes.
+const marker = "__AdmetosCompat_";
+const wrappers = new WeakMap();
+function quantify(source, target) {
+  if (!source?.isDeclarationFile || !source.fileName.includes("/node_modules/@admetos/")) return source;
+  const extra = [];
+  for (const d of source.statements) {
+    if (!ts.isInterfaceDeclaration(d) && !ts.isTypeAliasDeclaration(d) && !ts.isClassDeclaration(d)) continue;
+    if (!d.typeParameters?.length || !d.name) continue;
+    const name = d.name.text;
+    const parameters = d.typeParameters.map((p) => p.getText(source)).join(", ");
+    const args = d.typeParameters.map((p) => p.name.text).join(", ");
+    extra.push(`type ${marker}${name} = <${parameters}>(seed: [${args}]) => ${name}<${args}>;`);
+  }
+  if (!extra.length) return source;
+  assert(!source.text.includes(marker));
+  const annotated = ts.createSourceFile(source.fileName, [source.text, ...extra].join("\n"), target, true);
+  const map = new Map();
+  for (const d of annotated.statements.slice(source.statements.length)) {
+    assert(ts.isTypeAliasDeclaration(d) && d.name.text.startsWith(marker));
+    assert(!map.has(d.name.text), "Multiple declarations require a separate compatibility fixture");
+    map.set(d.name.text, d);
+  }
+  assert.equal(map.size, extra.length);
+  wrappers.set(annotated, map);
+  return annotated;
+}
 const virtual = new Map();
 function provide(build, name, text) {
   const path = join(build.root, "..", name + ".d.mts");
@@ -71,7 +85,6 @@ const positive = provide(prior, "before",
   "export declare function answer(key: string): number; export type Work = {id: string}; export declare const needed: number; export type Box = <T>(seed: T) => {value: T};");
 const negative = provide(prior, "after",
   "export declare function answer(key: string): boolean; export type Work = {id: number}; export type Box = <T>(seed: T) => {value: string};");
-for (const build of [prior, twin, current]) build.wrapper = provide(build, "consumer", wrappers);
 const options = {
   noEmit: true, strict: true, skipLibCheck: false, types: [],
   target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext,
@@ -80,7 +93,7 @@ const host = ts.createCompilerHost(options);
 const sourceFile = host.getSourceFile;
 host.getSourceFile = (file, target, ...rest) => virtual.has(file)
   ? ts.createSourceFile(file, virtual.get(file), target, true)
-  : sourceFile(file, target, ...rest);
+  : quantify(sourceFile(file, target, ...rest), target);
 host.resolveModuleNameLiterals = (specifiers, source, _redirected, opts, sourceFile) => specifiers.map((literal) => {
   const mode = ts.getModeForUsageLocation(sourceFile, literal, opts);
   const found = ts.resolveModuleName(literal.text, source, opts, host, undefined, undefined, mode);
@@ -90,7 +103,7 @@ host.resolveModuleNameLiterals = (specifiers, source, _redirected, opts, sourceF
   }
   return found;
 });
-const files = [prior, twin, current].flatMap((build) => [build.wrapper, ...Array.from(build.modules.values(), (m) => m.types)]);
+const files = [prior, twin, current].flatMap((build) => Array.from(build.modules.values(), (m) => m.types));
 const program = ts.createProgram([...files, positive, negative], options, host);
 const checker = program.getTypeChecker();
 const diagnostics = ts.getPreEmitDiagnostics(program);
@@ -102,13 +115,15 @@ function surface(file) {
   assert(source && checker.getSymbolAtLocation(source), file);
   const out = new Map();
   for (const exp of checker.getExportsOfModule(checker.getSymbolAtLocation(source))) {
+    if (exp.getName().startsWith(marker)) continue;
     const s = exp.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exp) : exp;
     const declarations = s.getDeclarations() ?? [];
     const generic = declarations.some((d) => d.typeParameters?.length);
     const text = declarations.map((d) => printer.printNode(ts.EmitHint.Unspecified, d, d.getSourceFile())).join("\n");
     const value = s.flags & ts.SymbolFlags.Value ? checker.getTypeOfSymbolAtLocation(s, s.valueDeclaration ?? source) : null;
     const type = s.flags & ts.SymbolFlags.Type ? checker.getDeclaredTypeOfSymbol(s) : null;
-    out.set(exp.getName(), { value, type, generic, text });
+    const quantified = generic && type ? wrappers.get(declarations[0].getSourceFile())?.get(marker + s.getName()) : null;
+    out.set(exp.getName(), { value, type, generic, text, quantified });
   }
   return out;
 }
@@ -133,14 +148,13 @@ assert.deepEqual(checkSymbol(before.get("answer"), after.get("answer")), ["new v
 assert.deepEqual(checkSymbol(before.get("Work"), after.get("Work")), ["new type to old", "old type to new"]);
 
 assert.deepEqual(checkSymbol(before.get("Box"), after.get("Box")), ["new type to old", "old type to new"]);
-for (const build of [prior, twin, current]) build.bound = surface(build.wrapper);
 const generics = [];
-function bound(build, entry, name, row) {
+function bound(name, row) {
   if (!row?.type || !row.generic) return row;
-  assert(samples.some(([key, id]) => entry === key && id === name), "Supply a generic consumer for " + name);
-  const sample = build.bound.get(name);
-  assert(sample.type && !(sample.type.flags & ts.TypeFlags.Any), "Unresolved parameter " + name);
-  return { ...row, type: sample.type };
+  assert(row.quantified, "Supply a generic consumer for " + name);
+  const type = checker.getTypeFromTypeNode(row.quantified.type);
+  assert(!(type.flags & ts.TypeFlags.Any), "Unresolved parameter " + name);
+  return { ...row, type };
 }
 
 const previous = {}, changes = [], controls = [], failures = [];
@@ -166,9 +180,9 @@ for (const [entry, a] of prior.modules) {
       generics.push([entry, name, symbol.type ? "quantified" : "callable"]);
     }
     if ([symbol.type, symbol.value].some((t) => t && t.flags & ts.TypeFlags.Any)) stats.any++;
-    const source = bound(prior, entry, name, symbol);
-    const comparison = checkSymbol(source, bound(current, entry, name, match));
-    const repeated = checkSymbol(source, bound(twin, entry, name, original));
+    const source = bound(name, symbol);
+    const comparison = checkSymbol(source, bound(name, match));
+    const repeated = checkSymbol(source, bound(name, original));
     if (symbol.text !== match?.text) changes.push([entry, name]);
     if (comparison.length) {
       if (symbol.text === match?.text && comparison.every((x) => repeated.includes(x))) {
