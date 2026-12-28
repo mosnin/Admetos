@@ -176,6 +176,35 @@ describe("Accounts lifecycle events (src/lifecycle.ts)", () => {
     expect(w.rows("SELECT count(*) AS n FROM revoked_agents")).toEqual([{ n: 0 }]);
   });
 
+  it("uses byte limits for authenticated JSON and back-channel form bodies without a length header", async () => {
+    const w = await world();
+    const body = JSON.stringify({ llmOptIn: true, note: "雪".repeat(90_000) });
+    const settings = await w.call("PUT", "/v1/settings", await w.personToken(ADA), body);
+    expect(settings.status).toBe(400);
+    expect(JSON.stringify(settings.body)).toContain("the body is too large");
+    const logout = await w.call("POST", "/auth/backchannel-logout", null, "logout_token=" + "雪".repeat(6_000), {
+      "content-type": "application/x-www-form-urlencoded",
+    });
+    expect(logout.status).toBe(400);
+    expect(JSON.stringify(logout.body)).toContain("the body is too large");
+  });
+
+  it("checks the exact received text and limits bytes before applying a signed delivery", async () => {
+    const w = await world();
+    await w.subscribe(ORG_A);
+    const e = agentRevoked(ORG_A, AGENT.id);
+    const { signWebhook } = await import("@admetos/sdk/webhooks");
+    const signed = async (body: string) => ({ "admetos-signature": await signWebhook(`whsec_test_${ORG_A}`, body, Math.floor(w.now() / 1000)) });
+    const path = "/v1/webhooks/events";
+    const exact = JSON.stringify(e);
+    expect((await w.call("POST", path, null, "\uFEFF" + exact, await signed(exact))).status).toBe(401);
+    const large = JSON.stringify({ ...e, data: { ...e.data, note: "雪".repeat(90_000) } });
+    expect((await w.call("POST", path, null, large, await signed(large))).status).toBe(400);
+    expect(w.rows("SELECT count(*) AS n FROM received_events")).toEqual([{ n: 0 }]);
+    expect((await w.call("POST", path, null, exact, await signed(exact))).status).toBe(200);
+    expect(w.rows("SELECT count(*) AS n FROM received_events")).toEqual([{ n: 1 }]);
+  });
+
   it("acknowledges an event of a type it does not act on, or with a malformed payload, without change", async () => {
     const w = await world();
     await w.subscribe(ORG_A);

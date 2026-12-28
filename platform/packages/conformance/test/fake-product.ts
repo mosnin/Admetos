@@ -306,7 +306,15 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
         secret = found;
       }
       try {
-        await verifyWebhook(secret, body, header, { toleranceSeconds: flaws.wideWindow ? 7200 : 300 });
+        if (flaws.wideWindow) {
+          // Deliberately broken test desk with its own two-hour clock check.
+          // The SDK's receiver always caps tolerance at five minutes.
+          const sent = Number(/^t=([0-9]+),/.exec(header ?? "")?.[1]);
+          if (Math.abs(Math.floor(Date.now() / 1000) - sent) > 7200) return 401;
+          await verifyWebhook(secret, body, header, { nowSeconds: sent });
+        } else {
+          await verifyWebhook(secret, body, header);
+        }
       } catch {
         return 401;
       }

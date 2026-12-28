@@ -2,6 +2,7 @@ import { EventEnvelope, hasScope, RECEIPT_ID_HEADER } from "@admetos/contracts";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { addressBucket, memoryLimiter, rateLimitedResponse, tierFor, type RateDecision, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { createLogger, errorFields } from "@admetos/sdk/trace";
+import { AdmetosError, readUtf8 } from "@admetos/sdk/http";
 import { verifyWebhook } from "@admetos/sdk/webhooks";
 import { Hono, type Context } from "hono";
 import type { Principal, TokenVerifier } from "./auth.js";
@@ -172,14 +173,11 @@ export function createApp(deps: Deps) {
   }
 
   async function readJson(c: Context): Promise<unknown> {
-    const len = Number(c.req.header("content-length") ?? "0");
-    if (len > MAX_BODY_BYTES) return Symbol.for("too-large");
-    const text = await c.req.text();
-    if (text.length > MAX_BODY_BYTES) return Symbol.for("too-large");
     try {
+      const text = await readUtf8(c.req.raw, MAX_BODY_BYTES, c.req.raw.signal);
       return text ? JSON.parse(text) : {};
-    } catch {
-      return Symbol.for("bad-json");
+    } catch (error) {
+      return Symbol.for(error instanceof AdmetosError && error.code === "payload_too_large" ? "too-large" : "bad-json");
     }
   }
 
@@ -426,18 +424,20 @@ export function createApp(deps: Deps) {
   app.post("/v1/webhooks/events", async (c) => {
     const limited = await byAddress(c, "inbound");
     if (limited) return limited;
-    const text = await c.req.text();
-    if (text.length > MAX_BODY_BYTES) return refuse(c, "invalid_request", "the body is too large");
+    const signature = c.req.header("admetos-signature");
+    if (!signature) return refuse(c, "unauthorized", "bad signature");
+    let text: string;
     let parsed: ReturnType<typeof EventEnvelope.safeParse>;
     try {
+      text = await readUtf8(c.req.raw, MAX_BODY_BYTES, c.req.raw.signal);
       parsed = EventEnvelope.safeParse(JSON.parse(text));
-    } catch {
+    } catch (error) {
+      if (error instanceof AdmetosError && error.code === "payload_too_large") return refuse(c, "invalid_request", "the body is too large");
       return refuse(c, "unauthorized", "bad signature");
     }
     // An unparseable envelope names no org whose secret could have signed it: refused as unsigned.
     if (!parsed.success) return refuse(c, "unauthorized", "bad signature");
     const e = parsed.data;
-    const signature = c.req.header("admetos-signature");
     const nowSeconds = Math.floor(now() / 1000);
     let signed = false;
     for (const secret of await deps.webhookSecrets(e.orgid, e.type)) {
@@ -480,8 +480,13 @@ export function createApp(deps: Deps) {
   app.post("/auth/backchannel-logout", async (c) => {
     const limited = await byAddress(c, "inbound");
     if (limited) return limited;
-    const text = await c.req.text();
-    if (text.length > 16 * 1024) return refuse(c, "invalid_request", "the body is too large");
+    let text: string;
+    try {
+      text = await readUtf8(c.req.raw, 16 * 1024, c.req.raw.signal);
+    } catch (error) {
+      if (error instanceof AdmetosError && error.code === "payload_too_large") return refuse(c, "invalid_request", "the body is too large");
+      return refuse(c, "invalid_request", "invalid logout body");
+    }
     const token = new URLSearchParams(text).get("logout_token");
     if (!token) return refuse(c, "invalid_request", "logout_token is required");
     try {

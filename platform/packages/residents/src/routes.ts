@@ -1,5 +1,6 @@
 import { Hono, type Context } from "hono";
 import { EventEnvelope, RESIDENTS_APP, RESIDENT_TRANSITIONS, WEBHOOK_SIGNATURE_HEADER, residentUrn, skillMd, type ResidentSkillProposalView, type ResidentTransition, type ResidentView } from "@admetos/contracts";
+import { readUtf8 } from "@admetos/sdk/http";
 import { verifyWebhook } from "@admetos/sdk/webhooks";
 import { healthOf, type Person, type ResidentHost } from "./host.js";
 import type { ResidentRecord, SkillProposalEntry } from "./ports.js";
@@ -175,21 +176,23 @@ export function residentRoutes(deps: RouteDeps): Hono {
   });
 
   app.post("/v1/bus", async (c) => {
-    const raw = await c.req.text();
-    const parsed = EventEnvelope.safeParse((() => {
-      try {
-        return JSON.parse(raw) as unknown;
-      } catch {
-        return null;
-      }
-    })());
+    const signature = c.req.header(WEBHOOK_SIGNATURE_HEADER);
+    if (!signature) return c.json({ error: "unauthorized" }, 401);
+    let raw: string;
+    let parsed: ReturnType<typeof EventEnvelope.safeParse>;
+    try {
+      raw = await readUtf8(c.req.raw, 512 * 1024, c.req.raw.signal);
+      parsed = EventEnvelope.safeParse(JSON.parse(raw));
+    } catch {
+      return c.json({ error: "unauthorized" }, 401);
+    }
     // Same answer for every refusal: a forger learns nothing about which part failed.
     if (!parsed.success) return c.json({ error: "unauthorized" }, 401);
     const secrets = await deps.webhookSecrets(parsed.data.orgid);
     let ok = false;
     for (const s of secrets) {
       try {
-        await verifyWebhook(s, raw, c.req.header(WEBHOOK_SIGNATURE_HEADER));
+        await verifyWebhook(s, raw, signature);
         ok = true;
         break;
       } catch {

@@ -11,6 +11,7 @@ import {
   AdmetosError, boundedInteger, deadline, isObject, parseJson, readBody, requestJson, serviceBase,
   type CallOptions, type ClientOptions,
 } from "./transport.js";
+import { freshSignature } from "./webhook-signature.js";
 import { verifyWebhook } from "./webhooks.js";
 
 export interface SubscriptionKey {
@@ -74,7 +75,10 @@ export function webhookInbox(options: InboxOptions | RoutedInboxOptions) {
     if (request.method !== "POST") return reply(405);
     if (!/^application\/(?:cloudevents\+)?json(?:\s*;|$)/i.test(request.headers.get("content-type") ?? "")) return reply(415);
     const signature = request.headers.get(WEBHOOK_SIGNATURE_HEADER);
-    if (!signature || signature.length > 1024) return reply(401);
+    // Refuse obviously unusable fields before touching the vault. Recheck
+    // freshness after I/O as part of verifying the signature itself.
+    try { freshSignature(signature); }
+    catch { return reply(401); }
     const id = request.headers.get(WEBHOOK_SUBSCRIPTION_HEADER);
     if (id !== null && !WebhookId.safeParse(id).success) return reply(401);
     let raw: string;
