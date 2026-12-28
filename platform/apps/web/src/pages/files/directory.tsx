@@ -35,6 +35,8 @@ import { CatchUp, SearchAnswers } from "./sources";
 import { Recovery } from "./recovery";
 import type { useUploads } from "../../components/file-transfers";
 
+const MeetingProject=lazy(()=>import("./projects"));
+const MeetingLinks=lazy(()=>import("./projects").then(m=>({default:m.MeetingLinks})));
 const Imports=lazy(()=>import("./imports"));
 const Capture=lazy(()=>import("./capture"));
 interface Props {
@@ -241,6 +243,7 @@ export function Directory(props: Props) {
       {!props.choose&&!props.chooseFolder&&view==="search"&&at.query&&resource.data&&!resource.error&&<SearchAnswers key={JSON.stringify([at,controls.browse,tick])} items={resource.data.items} question={at.query} ask={props.commands.ask}/>}
       {overview&&!props.choose&&!props.chooseFolder&&<CatchUp tick={tick}/>}
       {overview && org.settings.suggestions && <Suggestions open={props.onOpen} />}
+      {view==="home"&&resource.data?.folder?.meeting&&at.folder&&!props.choose&&!props.chooseFolder&&<Suspense fallback={null}><MeetingLinks key={at.folder} folder={at.folder} tick={tick} open={props.onOpen}/></Suspense>}
       {view==="home"&&resource.data&&!props.choose&&!props.chooseFolder&&<LinkedItems key={at.folder??home} tick={tick} location={at.folder??home} changed={props.commands.refresh}/>}
       {view === "home" && resource.data && <Shortcuts key={at.folder ?? home} location={at.folder ?? home} open={props.onOpen} />}
       {overview && (
@@ -295,6 +298,7 @@ export function Directory(props: Props) {
 function CreateButtons({ go, choose:picker, chooseFolder, commands, here, uploads, onCreate, usage, limitedAllowed,review,scanLabel,scanAudience }: Props & { here: DrivePlace; limitedAllowed: boolean;scanLabel:string;scanAudience:string }) {
   const [capture,scan]=useState(false);
   const [importing,migrate]=useState(false);
+  const [project,collect]=useState(false);
   const [linking,link]=useState(false);
   const [guide,showGuide]=useState(false);
   const [limited, ask] = useState(false);
@@ -360,7 +364,7 @@ function CreateButtons({ go, choose:picker, chooseFolder, commands, here, upload
               ]
             : []),
           { label: "Upload folder", onSelect: () => directory.current?.click() },
-          ...(!picker&&!chooseFolder?[{label:"Add app shortcut",onSelect:()=>link(true)},{label:"Import from Drive",onSelect:()=>migrate(true)}]:[]),
+          ...(!picker&&!chooseFolder?[{label:"Meeting folder",onSelect:()=>collect(true)},{label:"Add app shortcut",onSelect:()=>link(true)},{label:"Import from Drive",onSelect:()=>migrate(true)}]:[]),
           { label: "Scan document", onSelect:()=>scan(true) },
           { label: "Document · Word", onSelect: () => onCreate({...newDraft("text"),name:"Untitled.docx",writer:{kind:"blank"}},here), separator:true },
           { label: "Document · Markdown", onSelect: () => onCreate(newDraft("markdown"), here) },
@@ -383,6 +387,7 @@ function CreateButtons({ go, choose:picker, chooseFolder, commands, here, upload
         Upload
       </Button>
       {linking&&<LinkRecord location={here.folder??here.space} close={()=>link(false)} added={()=>{link(false);commands.refresh();commands.setStatus({text:"App shortcut added for you."});}}/>}
+      {project&&<Suspense fallback={<p role="status">Opening meeting folder…</p>}><MeetingProject close={()=>collect(false)} open={(folder,personal)=>{collect(false);commands.refresh();go({folder,space:personal?"workspace":"private"})}}/></Suspense>}
       {importing&&<Suspense fallback={<p role="status">Loading import…</p>}><Imports close={()=>{migrate(false);commands.refresh()}} open={(folder,personal)=>{migrate(false);commands.refresh();go({folder,space:personal?"workspace":"private"})}}/></Suspense>}
       {capture&&<Suspense fallback={<p role="status">Opening scanner…</p>}><Capture destination={here} label={scanLabel} audience={scanAudience} ocr={!!usage.data?.ocr} review={review} close={()=>scan(false)} done={commands.refresh}/></Suspense>}
       {guide && <Guide usage={usage.data} close={()=>showGuide(false)}/>}

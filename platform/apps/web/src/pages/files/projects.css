@@ -1,0 +1,146 @@
+.files-project,
+.files-project fieldset,
+.files-project label,
+.files-project select {
+  min-width: 0;
+}
+.files-project h3 {
+  font-size: 15px;
+  font-weight: 590;
+  overflow-wrap: anywhere;
+}
+.files-project p,
+.files-project small,
+.files-project label span {
+  font-size: 13px;
+  line-height: 1.5;
+  color: hsl(var(--muted-foreground));
+  overflow-wrap: anywhere;
+}
+.files-project p[role="alert"],
+.files-project small[data-warning="true"] {
+  color: hsl(var(--destructive));
+}
+.files-project label,
+.files-project small {
+  display: block;
+}
+.files-project label {
+  font-size: 13px;
+  font-weight: 550;
+}
+.files-project label :is(input, select) {
+  margin-top: 5px;
+  width: 100%;
+  min-width: 0;
+}
+.files-project-tools,
+.files-project li,
+.files-project-gallery > div,
+.files-project-gallery button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.files-project-tools {
+  flex-wrap: wrap;
+}
+.files-project-tools h3 {
+  flex: auto;
+}
+.files-project-tools select {
+  width: 140px;
+}
+.files-project-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(150px, 36%);
+  gap: 12px;
+}
+.files-project ul,
+.files-project-gallery {
+  max-height: 30dvh;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.files-project li {
+  padding: 6px 2px;
+  border-bottom: 1px solid hsl(var(--border));
+  font-size: 14px;
+}
+.files-project li > span,
+.files-project-gallery span {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.files-project li select {
+  width: 120px;
+}
+.files-project li > button:last-child,
+.files-project-gallery button {
+  cursor: pointer;
+}
+.files-project li > button:not([class]),
+.files-project-gallery button[aria-label] {
+  border-radius: 50%;
+  font-size: 18px;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
+  color: hsl(var(--muted-foreground));
+}
+.files-project-links {
+  display: grid;
+  gap: 9px;
+  margin-bottom: 18px;
+}
+.files-project-gallery {
+  display: grid;
+  gap: 9px;
+  grid-template-columns: repeat(auto-fill, minmax(min(238px, 100%), 1fr));
+}
+.files-project-gallery > div {
+  padding: 2px 6px;
+  border-radius: 12px;
+  background: hsl(var(--muted) / 0.6);
+  min-width: 0;
+}
+.files-project-gallery > div > span,
+.files-project-gallery button:not([aria-label]) {
+  padding: 8px;
+  text-align: left;
+  min-width: 0;
+  flex: auto;
+}
+.files-project-gallery svg {
+  color: hsl(var(--primary));
+  flex-shrink: 0;
+}
+.files-project-gallery strong,
+.files-project li strong {
+  font-size: 14px;
+  font-weight: 550;
+}
+.files-project-gallery :is(strong, small) {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.files-project-gallery > div:has(button:hover),
+.files-project-gallery button[aria-label]:hover,
+.files-project li > button:not([class]):hover {
+  background: hsl(var(--primary) / 0.09);
+}
+@media (max-width: 540px) {
+  .files-project-fields {
+    grid-template-columns: 100%;
+  }
+  .files-project li {
+    gap: 5px;
+  }
+  .files-project li select {
+    width: 104px;
+    padding-inline: 6px;
+  }
+}

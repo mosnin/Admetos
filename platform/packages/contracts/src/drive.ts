@@ -201,6 +201,7 @@ export const DriveFile = z.object({
 export type DriveFile = z.infer<typeof DriveFile>;
 
 export const DriveFolder = z.object({
+  meeting:z.literal(true).optional(),
   limited: z.enum(["root","child"]).optional(),
   id: DriveFolderId,
   urn: z.string(),

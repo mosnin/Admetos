@@ -33,7 +33,7 @@ const clean = (text: string) =>
     .replace(/[\p{Cc}\p{Cf}]/gu, " ")
     .trim()
     .slice(0, 130);
-export function readCalendar(text: string): Meeting[] {
+export function readCalendar(text: string, allowFiles=false): Meeting[] {
   if (!text || text.length > calendarLimit) throw new Error("Choose a calendar file up to 1 MiB.");
   const lines = text
     .replace(/^\uFEFF/, "")
@@ -66,7 +66,7 @@ export function readCalendar(text: string): Meeting[] {
     if (key === "END") {
       if (depth === 2 && current) {
         if (value.toUpperCase() !== "VEVENT") throw Error(skip);
-        if (!cancelled && current.attendees.length) meetings.push(current);
+        if (!cancelled && (current.attendees.length || (allowFiles && current.references.length))) meetings.push(current);
         current = undefined;
       }
       if (--depth < 0) throw Error(skip);

@@ -144,7 +144,7 @@ export async function driveApi(
         : await drive.list(c, { ...browse, space: spaceOf(url.searchParams.get("space"), c), folderId: folder || null, ...(trash ? { trashed: true } : {}), ...(url.searchParams.has("cursor") ? { cursor: url.searchParams.get("cursor")! } : {}) });
       const names = r.ok && [...r.value.folders, ...r.value.files].some(f => f.createdBy?.type === "user" && f.createdBy.id !== viewer.id)
         ? await people() : null;
-      return answer(r, (l): DriveFolderView => ({ total: l.total, suggestion:l.suggestion, cursor: l.cursor, writable: l.writable, folder: l.folder ? { id: l.folder.id, name: l.folder.name, ...(l.folder.limited?{limited:l.folder.limited}:{}), ...folderLocation(l.folder.space, viewer.id) } : null, items: toDriveItems(l, viewer, { trash, people: names }), path: (l.path ?? []).map((f) => ({ id: f.id, name: f.name })) }));
+      return answer(r, (l): DriveFolderView => ({ total: l.total, suggestion:l.suggestion, cursor: l.cursor, writable: l.writable, folder: l.folder ? { id: l.folder.id, name: l.folder.name, ...(l.folder.meeting?{meeting:true}:{}), ...(l.folder.limited?{limited:l.folder.limited}:{}), ...folderLocation(l.folder.space, viewer.id) } : null, items: toDriveItems(l, viewer, { trash, people: names }), path: (l.path ?? []).map((f) => ({ id: f.id, name: f.name })) }));
     }
     if (seg[0] === "search" && seg.length === 1) {
       const q = (url.searchParams.get("q") ?? "").trim().slice(0, 200);
@@ -333,7 +333,7 @@ export async function driveApi(
     }
     const user=action.op==="access"||action.op==="setLibraryRole"?action.user:action.op==="offerHandoff"?action.recipient:action.op==="answerHandoff"?action.sender:undefined;
     const memberRole=user ? user===c.userId ? c.role : (await people())?.roles?.get(user) :undefined;
-    const participants=action.op==="productShare"?action.recipients.map(r=>r.userId):action.op==="requestApproval"?action.reviewers:action.op==="requestRecord"?action.recipients:undefined;
+    const participants=action.op==="reviewProject"||action.op==="createProject"?action.project.participants.map(m=>m.userId):action.op==="productShare"?action.recipients.map(r=>r.userId):action.op==="requestApproval"?action.reviewers:action.op==="requestRecord"?action.recipients:undefined;
     const members=participants?.some(id=>id!==c.userId)?await people():undefined;
     return answer(await drive.command(c,action,{...(participants?{members:participants.flatMap(userId=>{
       const role=userId===c.userId?c.role:members?.roles?.get(userId);

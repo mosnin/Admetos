@@ -126,7 +126,7 @@ export class DriveError extends Error {
 }
 
 const NONE = 0;
-const VIEWER = 1;
+export const VIEWER = 1;
 /**
  * A deleted team's space is a read-only archive (ADR 0053 decision 19): its owners and admins read it and
  * clear it out (trash, purge) and nothing else. Above a viewer so it may trash; below an editor so every other
@@ -198,6 +198,7 @@ interface FileRow {
   updated_at: number;
 }
 interface FolderRow {
+  meeting?: number;
   limited_id: string|null;
   id: string;
   org_id: string;
@@ -279,7 +280,7 @@ export function fileView(r: FileRow): DriveFile {
   };
 }
 function folderView(r: FolderRow): DriveFolder {
-  return { ...(r.limited_id?{limited:r.id===r.limited_id?"root" as const:"child" as const}:{}),id: r.id, urn: driveUrn("folder", r.id), orgId: r.org_id, space: spaceOf(r.space_kind, r.space_ref), parentId: r.parent_id, name: r.name, trashedAt: r.trashed_at === null ? null : iso(r.trashed_at), createdAt: iso(r.created_at), updatedAt: iso(r.updated_at ?? r.created_at), createdBy: { type: r.created_by_type, id: r.created_by }, ...(r.remember_by ? { remembered: true as const } : {}) };
+  return { ...(r.meeting?{meeting:true as const}:{}), ...(r.limited_id?{limited:r.id===r.limited_id?"root" as const:"child" as const}:{}),id: r.id, urn: driveUrn("folder", r.id), orgId: r.org_id, space: spaceOf(r.space_kind, r.space_ref), parentId: r.parent_id, name: r.name, trashedAt: r.trashed_at === null ? null : iso(r.trashed_at), createdAt: iso(r.created_at), updatedAt: iso(r.updated_at ?? r.created_at), createdBy: { type: r.created_by_type, id: r.created_by }, ...(r.remember_by ? { remembered: true as const } : {}) };
 }
 
 // ---- statements ------------------------------------------------------------
@@ -435,7 +436,7 @@ async function fileRow(d: Drive, id: string): Promise<FileRow | null> {
   return d.db.prepare("SELECT * FROM file WHERE id = ? AND NOT EXISTS (SELECT 1 FROM file_deletion WHERE target_id=file.id)").bind(id).first<FileRow>();
 }
 async function folderRow(d: Drive, id: string): Promise<FolderRow | null> {
-  return d.db.prepare("SELECT * FROM folder WHERE id = ? AND NOT EXISTS (SELECT 1 FROM file_deletion WHERE target_id=folder.id)").bind(id).first<FolderRow>();
+  return d.db.prepare("SELECT *, EXISTS(SELECT 1 FROM files_project WHERE folder_id=folder.id) meeting FROM folder WHERE id = ? AND NOT EXISTS (SELECT 1 FROM file_deletion WHERE target_id=folder.id)").bind(id).first<FolderRow>();
 }
 
 /** The file, if `p` reaches it at `need` or better. Anything less is "not found": existence is information. */
@@ -443,7 +444,7 @@ export async function deliveryLevel(d:Drive,p:Principal,id:string):Promise<numbe
   return (id.startsWith("fld_")?await folderFor(d,p,id,VIEWER):await fileFor(d,p,id,VIEWER)).level;
 }
 
-async function fileFor(d: Drive, p: Principal, id: string, need: number): Promise<{ file: FileRow; level: number }> {
+export async function fileFor(d: Drive, p: Principal, id: string, need: number): Promise<{ file: FileRow; level: number }> {
   const file = /^fil_[A-Za-z0-9]{16,40}$/.test(id) ? await fileRow(d, id) : null;
   if (!file || (need > VIEWER ? !canWrite(p) : !canRead(p))) throw new DriveError("not_found", "No such file");
   const level = await levelOn(d, p, fileNode(file));
@@ -546,7 +547,7 @@ export async function preflight(d:Drive,p:Principal,input:{folder:string|null;sp
     ...(r.version_id?{versionId:r.version_id,bytes:r.bytes!}:{})}));
 }
 
-function budgetError(e:unknown){
+export function budgetError(e:unknown){
  const message=String(e);
  if(message.includes("files_space_full"))return new DriveError("quota_exceeded","The destination has reached its storage budget");
  if(message.includes("files_org_full"))return new DriveError("quota_exceeded","This workspace has reached its storage limit");
@@ -1150,7 +1151,7 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
  * search indexes, which find what the file says now. Run after anything changes the current version, its
  * name, or the preview of its bytes.
  */
-async function indexFile(d: Drive, fileId: string): Promise<void> {
+export async function indexFile(d: Drive, fileId: string): Promise<void> {
   // A pass reads the file's version and name and the preview of its bytes, and every write is made only while
   // all of those are still what it read. Anything that changes while it runs (a newer version or name, or the
   // preview finishing) is detected before and after each write, and the pass is made again from the newest
@@ -3679,7 +3680,7 @@ const notDeletingSql = "NOT EXISTS (SELECT 1 FROM org_usage WHERE org_id = ? AND
  * source's current object and counts none of its bytes (`counted = 0`): the object is stored once and counted
  * once, and if the source goes first, `forgetStmts` hands the count to the copy. Shares are never copied.
  */
-function copyStmts(d: Drive, src: FileRow, to: { id: string; versionId: string; kind: SpaceKind; ref: string; folderId: string | null; name: string }, actor: Actor, extra?: Guard): D1PreparedStatement[] {
+export function copyStmts(d: Drive, src: FileRow, to: { id: string; versionId: string; kind: SpaceKind; ref: string; folderId: string | null; name: string }, actor: Actor, extra?: Guard): D1PreparedStatement[] {
   const now = d.now();
   const guard = `EXISTS (SELECT 1 FROM file s WHERE s.id = ? AND s.revision = ? AND s.trashed_at IS NULL AND s.scan = 'clean') AND ${notDeletingSql}${extra ? ` AND ${extra.when}` : ""}`;
   const args = [src.id, src.revision, src.org_id, ...(extra?.args ?? [])];
