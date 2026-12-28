@@ -6,6 +6,7 @@ import type { Application } from "@admetos/sdk/app";
 import { catalogInputs, catalogRows, type CatalogReview, type CatalogSource } from "./adoption.js";
 import { readerDirections, type Inclusion } from "./shape-inclusion.js";
 
+export { reviewManifestRoutes, type ManifestRouteReview } from "./routes.js";
 export type { AppContract } from "@admetos/contracts";
 export type { CatalogEntryReview, CatalogReview, CatalogSource } from "./adoption.js";
 export type { Inclusion } from "./shape-inclusion.js";
