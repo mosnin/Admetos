@@ -15,6 +15,7 @@ import { inspectReadList, type GatewayReadList, type GatewayReadListReport } fro
 export { selectPreparedReads, type GatewayReadList, type GatewayReadListReport } from "./mcp-read-list.js";
 export {
   mcpReadPlanBudget, planMcpReadChecks, type McpReadPlan,
+  scheduleMcpReadGroups, type McpReadSchedule, type McpReadWaveLimits,
   mcpReadGroupBudget, mcpReadGroupCosts, planMcpReadGroups, type McpReadGroupCost, type McpReadGroupLimits, type McpReadGroupPlan,
 } from "@admetos/contracts";
 import { sendGroup, type GatewayReadGroup } from "./mcp-read-group.js";

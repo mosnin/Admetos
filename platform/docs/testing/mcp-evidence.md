@@ -1507,3 +1507,9 @@ For [ADR 0175](../adr/0175-mcp-redemptions.md) on 28 December 2026, `pnpm mcp:sc
 - [TypeScript](../../packages/sdk/test/mcp.test.ts) split one signed credential across two implementations. One handler ran in 32 attempts. [Python](../../integrations/mcp/python/tests/test_product.py) used separate SQLite connections and also admitted one in 32. With wheel `0.9.0rc3` on Python 3.11, 3.12 and 3.13, all 17 unit tests and the [signed gateway test](../../e2e/test/mcp-python.test.ts) passed. A new process confirmed the actual issuer ticket using the TypeScript schema. A second delivery and a missing primary both denied dispatch.
 
 These fixtures do not exercise regional failover, network partitions against a deployed primary, malicious product code, compromised keys or a clock rollback beyond the retention margin. The [rollout procedure](../runbooks/mcp.md#single-use-read-rollout) includes independent checks before opening a route.
+
+### Read wave schedules
+
+Run `pnpm mcp:verify:waves`. [The test](../../packages/contracts/test/mcp-read-schedule.test.ts) computes minimum depth by consuming all legal single-wave shapes on a grid of pair and triple counts. It tightens both caps and checks the full output permutation at the optimum. The closed-form [calculator](../adr/0176-mcp-waves.md) uses balanced counts.
+
+On 28 December 2026 Node 22 and Node 24 reproduced all 8,952 count and limit combinations. There were 1,023 impossible cases and 7,929 feasible cases checked in three input orderings each. In 1,716 cases the simple lower bound from total groups and total reads was too optimistic. An independent enumeration using sums of reachable wave compositions reproduced `f46d917cb9c83bfc3181aa18dfa2f9fcaa3edd0f2da9d6fdd838a31488e52e0a`. With eight groups, a width of two requests and a five-read limit, every group's size can affect whether four waves suffice. The independent check varied all 256 shapes.

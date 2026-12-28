@@ -204,6 +204,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D664–D683](adr/0173-mcp-safety.md) | How can a user or manager stop new access and keep every saved setting? | [Review](specs/mcp-permissions.md#pause-or-limit-access), [rollout](runbooks/mcp.md#safety-limit-rollout) and [checks](testing/mcp-evidence.md#safety-limits) |
 | [D684–D694](adr/0174-mcp-binding.md) | How do repeated access checks reuse public declarations and still catch every installation change? | [Catalog](specs/mcp-gateway.md#catalog) and [issuer timing](testing/mcp-evidence.md#repeated-installation-bindings) |
 | [D695–D710](adr/0175-mcp-redemptions.md) | How can a product admit at most one read for a budgeted grant? | [Product contract](specs/mcp-product-guide.md#single-use-reads), [rollout](runbooks/mcp.md#single-use-read-rollout) and [verification](testing/mcp-evidence.md#single-use-read-evidence) |
+| [D711–D719](adr/0176-mcp-waves.md) | How few waves can dispatch a fixed set of pairs and triples under two concurrency limits? | [Scheduling](specs/mcp-workflows.md#schedule-independent-groups) and [independent solver](testing/mcp-evidence.md#read-wave-schedules) |
 
 ## Limits that affect a rollout
 

@@ -68,3 +68,20 @@ When the gateway lists `admetos_read_group`, a trusted host can use [`readGroup`
 5. Treat operator approval, deployment and actual product access as independent. During withdrawal disable the affected host pins, remove obsolete client guides and revoke relevant access in Accounts. Rerun checks against the approved release before restoring access.
 
 Each workflow revision includes its ordered prose and steps, the release and guide review IDs for every included app, and the projection digests. A product release ID covers the manifest, registered authority, complete fixture listing and approved operator entry. A sibling outside the comparison can ship independently. An edit to another tool of an included product still requires review. See the [decision record](../adr/0154-mcp-workflows.md).
+
+## Schedule independent groups
+
+A reviewed group has two or three reads. For a **fixed** set of groups, choose both a limit on concurrent requests and a limit on simultaneous product reads. The scheduling calculation uses group widths only. No business data or network access is needed.
+
+```ts
+import { scheduleMcpReadGroups } from "@admetos/sdk/mcp-client";
+
+const schedule = scheduleMcpReadGroups([3, 3, 2, 2], {
+  maxParallelGroups: 2,
+  maxInFlightReads: 5,
+});
+```
+
+In this example two waves take one triple and one pair each. Indexes refer to the original groups. Review the resulting order before approving anything. The default is serial. An impossible limit gives `undefined`. A malformed limit throws. Treat either as a stop. A new partition needs a new review.
+
+[The proof](../adr/0176-mcp-waves.md#proof) covers the number of waves and the two peak counts for this partition. It assumes each independent read can safely start without prior results. Latency can still increase on a slow product or at quota saturation.
