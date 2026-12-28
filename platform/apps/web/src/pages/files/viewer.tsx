@@ -24,6 +24,8 @@ import { linkPath } from "./attachments";
 import { SymbolIcon } from "./symbol";
 import { RevisionPanel, useRevisionControls } from "./approvals";
 import { ClientError } from "../../client/port";
+import { ChangeNote, CompareVersions, Suggestions } from "./file-changes";
+import { compareLimit } from "./comparison";
 
 interface Props {
   destination: ArchiveDestination;
@@ -269,6 +271,8 @@ function Versions({
   const [confirm, setConfirm] = useState<{ one: DriveFileDetail["versions"][number]; op: "release" | "delete" }>();
   const [restoring, setRestoring] = useState<string>();
   const [conflict, setConflict] = useState<File>();
+  const [compare, showCompare] = useState(false);
+  const [note, annotate] = useState<DriveFileDetail["versions"][number]>();
   const v = file.versions.find((v) => v.id === version) ?? file.versions.find((v) => v.current);
   const item: DriveItem = {
     ...file.item,
@@ -462,6 +466,27 @@ function Versions({
               <p className="files-version-note">
                 Files keeps the newest 50 versions. Retained versions also use storage until released or deleted with the file.
               </p>
+              {!file.external && details && v && (
+                <div className="files-approval-actions">
+                  {file.versions.length > 1 && compareLimit(item) > 0 && (
+                    <Button size="sm" onClick={() => showCompare(true)}>
+                      Compare versions
+                    </Button>
+                  )}
+                  {/\.(txt|md|markdown|mdown|mdx|rst|log)$/i.test(item.name) && v.bytes <= 512 * 1024 && (
+                    <Suggestions
+                      key={v.id}
+                      file={file}
+                      v={v}
+                      locked={controls.blocked}
+                      refresh={() => {
+                        setVersion(undefined);
+                        onChange();
+                      }}
+                    />
+                  )}
+                </div>
+              )}
               <ul className="files-versions">
                 {file.versions.map((one) => (
                   <li key={one.id}>
@@ -479,11 +504,16 @@ function Versions({
                       {one.retained?.forApp && <small>For {appName(one.retained.forApp)}</small>}
                       <small>
                         {stamp(one.at)} · {displayBytes(one.bytes)}
+                        {one.editor && " · " + one.editor}
                       </small>
+                      {one.note?.text && <span className="files-version-summary">{one.note.text}</span>}
                     </button>
                     <Menu
                       label={"Actions for version " + one.version}
                       items={[
+                        ...(one.note?.editable
+                          ? [{ label: one.note.text ? "Edit change note" : "Add change note", onSelect: () => annotate(one) }]
+                          : []),
                         {
                           label: "Copy link to version",
                           onSelect: () =>
@@ -558,6 +588,8 @@ function Versions({
           </aside>
         </div>
       </FileReview.Provider>
+      {compare && v && file.versions.length > 1 && <CompareVersions file={file} active={v} close={() => showCompare(false)} />}
+      {note && <ChangeNote file={file.item.id} version={note} close={() => annotate(undefined)} refresh={onChange} />}
       <Modal
         open={!!extract}
         title="Save a copy"

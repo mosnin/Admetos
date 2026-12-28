@@ -309,7 +309,7 @@ export interface DriveFileDetail {
   mediaType: string;
   version: number;
   excerpt: string | null;
-  versions: { id: string; version: number; bytes: number; mediaType?: string; at: string; current: boolean; retained?:import("@admetos/contracts").FileVersionInfo["retained"]; removable?:boolean }[];
+  versions: { id: string; version: number; bytes: number; mediaType?: string; at: string; current: boolean; editor?:string; note?:import("@admetos/contracts").FileVersionInfo["note"]; retained?:import("@admetos/contracts").FileVersionInfo["retained"]; removable?:boolean }[];
   shares: DriveShareView[];
 }
 

@@ -186,6 +186,7 @@ interface FolderRow {
   remember_by?: string | null;
 }
 interface UploadRow {
+  proposal_id:string|null;
   app_grant:string|null;
   guest_invite:string|null;
   scan_wait: number;
@@ -1055,6 +1056,7 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
   );
   const subject = driveUrn("file", u.file_id);
   const base = { org: u.org_id, fileId: u.file_id, space: u.space_kind, by: evActor(by) };
+  if(u.proposal_id)stmts.push(auditStmt(d,u.org_id,by,"suggestion.accepted",u.file_id,{version:u.version_id,source:u.base_version_id,proposal:u.proposal_id}));
   if (verdict === "blocked") stmts.push(eventStmt(d, u.org_id, DRIVE_EVENT_TYPES.fileBlocked, subject, { ...base, versionId: u.version_id }));
   else {
     const version = replacing ? ((await fileRow(d, u.file_id))?.version ?? 0) + 1 : 1;
@@ -1408,15 +1410,19 @@ export async function writeFile(d: Drive, p: Principal, input: { space?: DriveSp
 
 export async function getFile(d: Drive, p: Principal, id: string): Promise<{ file: DriveFile; level: number; versions: FileVersionInfo[]; shares: DriveShare[] }> {
   const { file, level } = await fileFor(d, p, id, VIEWER);
-  const { results } = await d.db.prepare(`SELECT id, version, bytes, media_type, created_at,retained_at,retained_by,retained_for,
+  const { results } = await d.db.prepare(`SELECT id, version, bytes, media_type, created_at,retained_at,retained_by,retained_for,created_by_type,created_by,change_note,note_revision,
     EXISTS(SELECT 1 FROM files_approval a WHERE a.version_id=file_version.id AND (a.state='approved' OR (a.state='pending' AND a.due_at>?))) AS protected
     FROM file_version WHERE file_id = ? AND scan='clean' ORDER BY version DESC`)
-    .bind(d.now(),file.id).all<{ id: string; version: number; bytes: number; media_type: string; created_at: number;retained_at:number|null;retained_by:string|null;retained_for:string|null;protected:number }>();
+    .bind(d.now(),file.id).all<{ id: string; version: number; bytes: number; media_type: string; created_at: number;retained_at:number|null;retained_by:string|null;retained_for:string|null;created_by_type:"user"|"agent"|"app"|"link";created_by:string;change_note:string|null;note_revision:number;protected:number }>();
   const invited=p.kind==="person"&&!!p.guest;
   const shares = !invited && level >= EDITOR ? await sharesOf(d, "file", file.id) : [];
   const manager=p.kind==="person" && level>=EDITOR && (level>=MANAGER || (file.created_by_type==="user" && file.created_by===p.userId));
   const versions=results.map((v) => ({
     id: v.id, version: v.version, bytes: v.bytes, mediaType: v.media_type, createdAt: iso(v.created_at),
+    ...(p.kind==="person" && !invited && p.orgId===file.org_id ? {
+      editor:{type:v.created_by_type,...(v.created_by_type==="user"?{id:v.created_by}:{})},
+      note:{text:v.change_note??"",revision:v.note_revision,editable:level>=EDITOR&&canWrite(p)&&(level>=MANAGER||(v.created_by_type==="user"&&v.created_by===p.userId))}
+    }:{}),
     ...(v.retained_at!==null && p.kind==="person" ? {retained:{at:iso(v.retained_at),canRelease:!v.protected&&(manager || (level>=EDITOR && v.retained_by===p.userId)),...(level>=EDITOR && v.retained_for?{forApp:v.retained_for}:{})}}:{}),
     ...(v.retained_at===null && manager && v.id!==file.version_id ? {removable:true}:{}),
   }));

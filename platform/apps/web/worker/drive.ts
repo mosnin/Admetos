@@ -189,7 +189,7 @@ export async function driveApi(
     }
     if (seg[0] === "files" && idOk(seg[1], "fil_") && seg.length === 2) {
       const r = await drive.get(c, seg[1]);
-      const names = r.ok && r.value.createdBy.type === "user" && r.value.createdBy.id !== viewer.id
+      const names = r.ok && !r.value.external && ((r.value.createdBy.type === "user" && r.value.createdBy.id !== viewer.id) || r.value.versions.some(v=>v.editor?.type==="user"&&v.editor.id!==viewer.id))
         ? await people() : r.ok ? await namesFor(r.value.shares, viewer.id, people) : null;
       return answer(r, (f) => toDriveDetail(f, viewer, workspace, names));
     }

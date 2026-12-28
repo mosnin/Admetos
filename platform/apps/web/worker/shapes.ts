@@ -232,14 +232,14 @@ export function toMembers(w: WorkspaceMembers, viewerId: string): { members: Mem
   return { members, teams: w.teams.map((t) => ({ id: t.id, name: t.name, members: t.members })) };
 }
 
-export function toDriveDetail(f: DriveFile & { external?:DriveFileDetail["external"];writable?: boolean; versions: { id: string; version: number; bytes: number; mediaType?: string; createdAt: string; retained?:import("@admetos/contracts").FileVersionInfo["retained"]; removable?:boolean }[]; shares: DriveShare[] }, viewer: { id: string; name: string }, workspace: { id: string; name: string }, people: PeopleNames = null): DriveFileDetail {
+export function toDriveDetail(f: DriveFile & { external?:DriveFileDetail["external"];writable?: boolean; versions: { id: string; version: number; bytes: number; mediaType?: string; createdAt: string; editor?:import("@admetos/contracts").FileVersionInfo["editor"]; note?:import("@admetos/contracts").FileVersionInfo["note"]; retained?:import("@admetos/contracts").FileVersionInfo["retained"]; removable?:boolean }[]; shares: DriveShare[] }, viewer: { id: string; name: string }, workspace: { id: string; name: string }, people: PeopleNames = null): DriveFileDetail {
   return {
     ...(f.external?{external:f.external}:{}),
     item: { ...toDriveFileItem(f, viewer, true, people), ...(f.external?{space:undefined,sharedSpace:true as const,folder:undefined}:{}), ...(f.writable === false ? { readOnly: true } : {}) },
     mediaType: f.mediaType,
     version: f.version,
     excerpt: f.excerpt,
-    versions: f.versions.map((v) => ({ id: v.id, version: v.version, bytes: v.bytes, mediaType: v.mediaType, at: v.createdAt, current: v.id === f.versionId, ...(v.retained ? { retained:v.retained } : {}), ...(v.removable ? { removable:true } : {}) })),
+    versions: f.versions.map((v) => ({ id: v.id, version: v.version, bytes: v.bytes, mediaType: v.mediaType, at: v.createdAt, current: v.id === f.versionId, ...(v.editor?{editor:v.editor.type==="user"?(v.editor.id===viewer.id?"You":people?.get(v.editor.id??"")??"Contributor"):v.editor.type==="link"?"Edit link":v.editor.type==="agent"?"Agent":"Connected app"}:{}), ...(v.note?{note:v.note}:{}), ...(v.retained ? { retained:v.retained } : {}), ...(v.removable ? { removable:true } : {}) })),
     shares: f.shares.map((s) => toDriveShare(s, workspace, people, viewer)),
   };
 }

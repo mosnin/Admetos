@@ -15,6 +15,7 @@ import {
 } from "./drive.js";
 
 import { apps, connect, disconnect } from "./connections.js";
+import { handleChanges } from "./changes.js";
 import { handleApprovals } from "./approvals.js";
 import { handleInbox } from "./inbox.js";
 import { handleDrafts } from "./drafts.js";
@@ -28,6 +29,10 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
   if (p.kind !== "person" || !parsed.success) throw new DriveError("invalid", "Invalid Files action");
   const request = parsed.data;
   switch (request.op) {
+    case "suggestions":
+    case "suggest":
+    case "resolveSuggestion":
+    case "versionNote": return handleChanges(d,p,request);
     case "approvals":
     case "approvalQueue":
     case "requestApproval":

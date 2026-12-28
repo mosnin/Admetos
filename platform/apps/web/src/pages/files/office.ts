@@ -26,7 +26,7 @@ type Xml = (path: string) => Promise<Document | null>;
 
 /** The worksheets need not be stored in display order. Resolve only local
  * xl/worksheets parts. Relationship targets are never passed to a network API. */
-async function workbook(xml: Xml): Promise<OfficeDocument> {
+async function workbook(xml: Xml, compare = false): Promise<OfficeDocument> {
   const book = await xml("xl/workbook.xml");
   if (!book) throw new Error("Missing workbook");
   const rels = await xml("xl/_rels/workbook.xml.rels");
@@ -98,7 +98,8 @@ async function workbook(xml: Xml): Promise<OfficeDocument> {
           truncated = true;
           break;
         }
-        const value = cellValue(cell);
+        const formula = compare && first(cell, "f");
+        const value = cellValue(cell) + (formula && valueOf(cell, "v") ? " · =" + formula.textContent : "");
         chars += value.length;
         cap(chars, 8 * MiB);
         values[x] = value;
@@ -181,7 +182,7 @@ function openDocument(doc: Document): OfficeDocument {
   return { kind: "document", blocks: nodes.map((e) => plain(e.textContent ?? "", e.localName === "h" ? 2 : 0)) };
 }
 
-export async function readOffice(data: ArrayBuffer, signal: AbortSignal): Promise<OfficeDocument> {
+export async function readOffice(data: ArrayBuffer, signal: AbortSignal, compare = false): Promise<OfficeDocument> {
   const archive = await openArchive(data, signal);
   let remaining = 24 * MiB;
   const xml: Xml = async (path) => {
@@ -195,7 +196,7 @@ export async function readOffice(data: ArrayBuffer, signal: AbortSignal): Promis
     return parsed;
   };
   try {
-    if (archive.entries.has("xl/workbook.xml")) return await workbook(xml);
+    if (archive.entries.has("xl/workbook.xml")) return await workbook(xml, compare);
     const word = await xml("word/document.xml");
     if (word) return wordDocument(word);
     const odf = await xml("content.xml");

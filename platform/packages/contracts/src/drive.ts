@@ -770,6 +770,8 @@ export interface DriveUploadTicket {
  */
 export type VersionAction = "keep" | "release" | "delete";
 export interface FileVersionInfo {
+  editor?:{type:"user"|"agent"|"app"|"link";id?:string};
+  note?:{text:string;revision:number;editable:boolean};
   id:string;
   version:number;
   bytes:number;
