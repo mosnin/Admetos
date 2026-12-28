@@ -24,13 +24,16 @@ import { createMcpProduct, defineMcpTool, defineMcpCatalog, defineMcpRead, bindM
 import { d1McpCommands, postgresMcpCommands, prunePostgresMcpCommands, MCP_POSTGRES_COMMANDS_SQL } from "@admetos/sdk/mcp-commands";
 import { scaffoldMcpStore } from "@admetos/conformance/mcp-store";
 import { protocol } from "@admetos/sdk/mcp-wire";
-import { createGatewayClient, createGatewayProofs, type GatewayGuide } from "@admetos/sdk/mcp-client";
+import {
+  createGatewayClient, createGatewayProofs, planMcpReadChecks, mcpReadPlanBudget, type GatewayGuide,
+} from "@admetos/sdk/mcp-client";
 import { connectGatewayOAuth, GatewayOAuthError, registerGatewayOAuth } from "@admetos/sdk/mcp-oauth";
 import { z } from "zod";
 import { verifyWebhook } from "@admetos/sdk/webhooks";
 import {
   mockIssuer, runConformance, planMcpAdoption, prepareMcpAdoption, prepareMcpPilot, buildMcpPilotListing, verifyMcpPilotReads, prepareMcpGuide, verifyMcpGuide,
   stageMcpProduct, recordMcpRelease, upgradeMcpProduct, compareMcpReceipts,
+  TEST_MCP_OTHER_ORG_ID, TEST_ORG, verifyMcpPilotIsolation,
   verifyMcpProposal, verifyMcpCommands, verifyMcpCommandOrder,
 } from "@admetos/conformance";
 if (typeof verifyMcpProposal !== "function" || typeof scaffoldMcpStore !== "function" || typeof verifyMcpCommandOrder !== "function" ||
@@ -102,6 +105,23 @@ const proof = await verifyMcpPilotReads({
 });
 if (!proof.ok || proof.executions !== 1 || proof.denials !== 2 || proof.listingDigest !== pilot.report.listingDigest) {
   throw Error("The packed read pilot did not enforce record and revocation checks");
+}
+const isolation = await verifyMcpPilotIsolation({
+  manifest: prepared.candidate, listing: pilot.listing,
+  cases: (["member", "admin", "owner"] as const).map(role => ({
+    tool: "read_note", principal: "person", role,
+    arguments: { id: "visible" }, expected: { id: "visible" }, other: { access: "deny" },
+  })),
+  create() {
+    let live = true;
+    return { catalog: bound, authorize: p => p.org.id === TEST_ORG.id && live, revoke() { live = false; } };
+  },
+});
+if (!isolation.ok || isolation.executions !== 6 || isolation.denials !== 12 || isolation.rolePairs !== 3 ||
+    TEST_MCP_OTHER_ORG_ID === TEST_ORG.id || isolation.listingDigest !== proof.listingDigest ||
+    typeof consumer.prepareReadList !== "function" || mcpReadPlanBudget(64, 12).maxProductListings !== 20 ||
+    planMcpReadChecks(["notes_read_note"]).groups[0]?.includeReadGuards !== true) {
+  throw Error("Packed read isolation or planning check failed");
 }
 if (typeof compareMcpReceipts !== "function" ||
     compareMcpBoundaries("person", { version: 1, mode: "inherit" }, { version: 1, mode: "off" }).relation !== "narrower") {

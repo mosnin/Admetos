@@ -76,7 +76,9 @@ for (const [name, data] of Object.entries({ "admetos.app": manifest, "tools-list
 }`,
     "product.test.mjs": `import test from "node:test";
 import assert from "node:assert/strict";
-import { reviewMcpProduct, TEST_ORG, verifyMcpDiscovery, verifyMcpPilotReads } from "@admetos/conformance";
+import {
+  reviewMcpProduct, TEST_MCP_OTHER_ORG_ID, TEST_ORG, verifyMcpDiscovery, verifyMcpPilotIsolation, verifyMcpPilotReads,
+} from "@admetos/conformance";
 import { definitions, service } from "./product.mjs";
 
 test("the product and its manifest have the same tools", async () => {
@@ -123,6 +125,36 @@ test("a signed read sees only the selected record and stops when access ends", a
   assert.equal(result.denials, 2);
 });
 
+test("the same record id stays separate when one of two workspaces revokes access", async () => {
+  const { manifest, listing } = definitions(async () => { throw Error("Definitions only"); });
+  const result = await verifyMcpPilotIsolation({
+    manifest, listing,
+    cases: ["member", "admin", "owner"].map(role => ({
+      tool: "get_record", principal: "person", role,
+      arguments: { id: "same" }, deniedArguments: { id: "private" },
+      expected: { title: "First" }, other: { access: "allow", expected: { title: "Second" } },
+    })),
+    create() {
+      const records = new Map([[TEST_ORG.id, "First"], [TEST_MCP_OTHER_ORG_ID, "Second"]]);
+      const memberships = new Set(records.keys());
+      const canRead = (who, id) => memberships.has(who.org.id) && who.kind === "person" &&
+        who.id === "usr_test0001" && id === "same";
+      const { catalog } = definitions(async (who, id) => {
+        if (!canRead(who, id)) throw Error("Access denied");
+        return { title: records.get(who.org.id) };
+      });
+      return {
+        catalog, authorize: (who, action) => action.purpose === "call" && canRead(who, action.args?.id),
+        revoke() { memberships.delete(TEST_ORG.id); },
+      };
+    },
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.rolePairs, 3);
+  assert.equal(result.executions, 15);
+  assert.equal(result.denials, 6);
+});
+
 test("a request without a signed product permit cannot reach any handler", async () => {
   let calls = 0;
   const server = service({ issuer: "https://accounts.example.org",
@@ -137,7 +169,7 @@ test("a request without a signed product permit cannot reach any handler", async
 
 This private module supplies a read-only declaration and a fetch handler. It has no database, issuer credential or allow-all implementation.
 
-1. Install the matching Admetos packages from your trusted registry or locally packed artifacts. Run npm test. Discovery and read tests use temporary issuers and isolated data. The read test checks one visible record, one refusal and a membership change. Keep all fixtures isolated from real providers.
+1. Install the matching Admetos packages from your trusted registry or locally packed artifacts. Run npm test. Discovery and read tests use temporary issuers and isolated data. The tests check a visible record, a refusal, a membership change and two workspaces with the same record id for every declared role. Keep fixtures isolated from real providers.
 2. Replace the example domain and publisher details, scopes and OAuth routes. Implement service({ issuer, authorize, read }) using the current workspace, actor and record ACL. Mount the returned fetch on ${origin}/mcp with request limits. A read must perform no writes, implicit marking, spend or external side effects.
 3. Run npm run mcp:export -- review-1. Compare the exported manifest and combined listing with the live fixture under test identities. Run admetos-conformance --mcp review-1/admetos.app.json --listing review-1/tools-list.json.
 4. Pass the tenant, revocation, product ACL and transport tests. Review the Worker route and register the reviewed manifest through Accounts. Test an installation with a restricted connection.

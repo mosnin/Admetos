@@ -167,6 +167,32 @@ The SDK invokes the same `authorize` or `loadAuthorization` port that the app su
 
 The helper requires a full pilot of eligible reads. It refuses any mixed catalog, unreviewed definition or missing principal before issuing a read. A fresh, short-lived local grant covers one exact request at a time. The SDK must produce the expected structured result and matching text, then refuse the revoked actor without re-entering the handler. The report contains counts, tested identities by type and the review digests. It excludes records, arguments and tokens. Check it with the fixture sources and the [test limits](../adr/0123-mcp-pilot-reads.md). Run signed discovery, integration tests for the actual data store, deployment review and tenant checks separately. The report never authorizes release.
 
+### Check two workspaces on one handler
+
+Run `verifyMcpPilotIsolation` from `@admetos/conformance` with the same candidate and reviewed listing. See the [generated starter](../../packages/conformance/src/scaffold.ts) and the [Collab example](../../apps/collab/test/mcp-isolation.test.ts). Use only disposable data and an in-process product. No credential, issuer, DNS, network, provider or external store is needed.
+
+1. Seed `TEST_ORG.id` and `TEST_MCP_OTHER_ORG_ID` with the **same** subject ID, request and record ID. A person uses `usr_test0001` and an agent uses `TEST_AGENT.id`. Choose clearly different synthetic outputs in the two stores. If the second workspace must deny the request, use `other: { access: "deny" }`. The fixture must enforce this before handler entry.
+2. Include a case for every tool and authorized role. Without a person role restriction, include member, admin and owner when the product allows people. Add an agent case when authorized. For each case, `create(index, signal)` supplies one catalog and authorization port for both workspaces. Its `revoke()` removes only the primary membership. Keep grants out of process-wide caches.
+3. Check the report against signed discovery and the reviewed installation. Require `ok`, `isolation: 1`, expected `rolePairs` and matching `registeredBinding` and `listingDigest`. Inspect the number of denied objects and whether each second workspace was expected to return data. A passing fixture still has `approved: false`.
+
+```ts
+const roles = ["member", "admin", "owner"] as const;
+const report = await verifyMcpPilotIsolation({
+  manifest: candidate, listing: reviewedListing,
+  cases: roles.map(role => ({
+    tool: "get.note", principal: "person", role, arguments: { note: "shared-id" },
+    expected: { title: "Primary" }, deniedArguments: { note: "private" },
+    other: { access: "allow", expected: { title: "Neighbor" } },
+  })),
+  create: openDisposableFixture,
+});
+if (!report.ok) throw Error(JSON.stringify(report));
+```
+
+The example assumes one tool declared for all three person roles only. `other` can include `etag` with an allowed result. The two distinct expected outputs must be independently known. Verify the exact content and tags. Use well-formed `deniedArguments` where an object ACL applies. Both local APIs cap each serialized case at 128 KiB and their combined size at the SDK response budget. The isolation check allows up to 2,000 cases and eight seconds per case including setup and revocation.
+
+`coverage` means a required role is absent. `workspace` marks an incorrect first response in the second workspace. `overlap` reports a mismatch in the pair before revocation. `revocation` means the first workspace did not correctly stop. `neighbor` marks a change in the second workspace after revoking the first. Stop on any failure. Keep the report private and diagnose it using the case index and isolated test data. Read [the decision and limits](../adr/0158-mcp-pilot-isolation.md) before interpreting a success.
+
 ## 3. Define once, check at startup
 
 ```ts

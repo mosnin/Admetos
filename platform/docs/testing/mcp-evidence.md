@@ -1071,7 +1071,7 @@ The [independent solver](../../packages/contracts/test/read-plan-oracle.ts) assi
 
 The normal contract tests matched minimum costs for all 6,187 nonempty multisets of up to 12 sizes in 1 through 5, plus explicit full-width and 64-name cases. The opt-in `mcp:verify:plans` release check runs that solver on all permitted app-count distributions without reducing the sizes modulo six. Allow extra CPU time and memory. It checks the exact name multiset, group widths, conditional arguments, listing count and request count. Its digest uses UTF-8 decimal sizes in non-increasing order separated by commas, followed by `=`, the exact listing count and LF. The [test](../../packages/contracts/test/mcp-read-plan.exhaustive.test.ts) emits each prefix before its children and visits children in ascending order.
 
-The independent assignment run matched **4,636,058** capacity distributions, including 539,672 at 64 names. Its cost digest was `3c465b8aa4f445c5987f6675b14c7694e25f13f9caaa3e6bc3ed634153ea95ae`. Exactly 1,503 distributions required 20 app appearances. The [budget](../adr/0157-mcp-read-plans.md#a-tight-budget-from-the-two-counts) has an attaining example for each of the 702 valid pairs of selected name and product counts.
+Independent assignment runs on Node 22 and 24 matched **4,636,058** capacity distributions, including 539,672 at 64 names. Their shared cost digest was `3c465b8aa4f445c5987f6675b14c7694e25f13f9caaa3e6bc3ed634153ea95ae`. Exactly 1,503 distributions required 20 app appearances. The [budget](../adr/0157-mcp-read-plans.md#a-tight-budget-from-the-two-counts) has an attaining example for each of the 702 valid pairs of selected name and product counts.
 
 The signed five-app fixture checked 15 names from Candor, Collab, Connections, Drive and Messaging. Alphabetical chunks of six and the planned grouping each made three directory requests. The planned grouping used five signed product listings and alphabetical chunks used seven. Every listing contained just the expected tools, with zero policy or business requests. Removing the Connections grant prevented a subsequent complete preparation. OAuth and client tests also cover the wrong principal, scope drift in both directions, guard reuse, interrupted checks, cancellation and missing schemas. On an incomplete list, all comparison values were withheld.
 
@@ -1093,3 +1093,32 @@ These are exact finite counts reported as rounded percentages. For example, the 
 ### Timing method
 
 `mcp:bench:plans` runs the built contract offline. It includes validation, grouping, ordering and result allocation for already decoded names. The five cases rotate through the timing order, with 500 warmups and 5,000 timed calls each. Percentiles use the nearest rank. Retained bytes are the median of five heap differences after forced collection, each divided by 1,024 simultaneously held plans sharing the original input strings. The metric can move with GC and excludes the original input and temporary allocations. No network, token verification, product service, tool execution or user confirmation is timed.
+
+Reference run, 28 December 2026, Linux x64 and Node 24.22.3. After building once, run `node --expose-gc packages/contracts/bench/mcp-read-plan.mjs` five times in new processes. Each cell below is the median of the five corresponding process statistics except the range, which shows the minimum and maximum p99.
+
+| Case | Requests | App appearances | p50 µs | p95 µs | p99 µs | p99 range µs | Retained bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | ---: |
+| One name | 1 | 1 | 1.40 | 2.05 | 3.83 | 3.50–5.41 | 336 |
+| Six names in six apps | 1 | 6 | 4.42 | 5.94 | 28.24 | 26.04–59.71 | 376 |
+| 64 names distributed round-robin over 12 apps | 11 | 16 | 35.13 | 93.16 | 259.29 | 211.96–413.38 | 1,720 |
+| All 49 owner read-list names | 9 | 10 | 31.24 | 84.68 | 230.12 | 183.77–496.26 | 1,424 |
+| All 48 agent read-list names | 8 | 10 | 30.16 | 71.02 | 197.10 | 162.01–515.10 | 1,328 |
+
+The largest synthetic case in this timing sample exercises the name and app limits. Its distribution is below the worst-case appearance count. Wall time varied with local load. Budget using measurements on your chosen host.
+
+## Pilot isolation
+
+The [conformance check](../specs/mcp-product-guide.md#check-two-workspaces-on-one-handler) uses local credentials, grants and workspace data. It never tests a deployed service. For the packed starter, use the [consumer check](../../../.github/scripts/consumer-smoke.sh) with the release tarballs.
+
+```sh
+MCP_EVIDENCE=1 pnpm --filter @admetos/conformance exec vitest run test/mcp-reads.test.ts test/mcp-isolation.test.ts
+pnpm --filter @admetos/collab-worker exec vitest run test/mcp-isolation.test.ts
+```
+
+The coverage grid crosses the 15 nonempty subsets of member, admin, owner and agent with all 16 test subsets. `MCP_PILOT_ISOLATION` emits 240 bits in that order, member least significant, declared mask outermost and supplied mask innermost. The 15 exact matches ran. The remaining 225 combinations stopped before fixture setup. Extra examples of an eligible role are allowed. They cannot replace a missing role.
+
+- A mixed test of both SDK authorization APIs exercised 28 distinct grants with 17 handler entries and 11 authorization denials. The two workspaces share one synthetic subject ID per case. The authorization decision and results remain separate.
+- The harness rejected a shared record, wrong tag, stale result after switching workspaces, loss of both memberships, ignored revocation, wrong-object access and failure inside a handler. The failure reports omitted private values.
+- The Collab fixture used the actual catalog and queries against migrated local D1-compatible tables. Both workspaces allocated the same room, thread and comment IDs, with distinct contents and timestamps. Across all three reads and four audiences, the run covered 24 pairs of concurrent requests, 60 successful handler entries, 12 denials and zero database changes during inspection. Membership was a fixture in front of the real read projections.
+
+These are bounded schedules. Verify live identity sources, tenant routing, store behavior, approval and revocation separately on each actual installation.

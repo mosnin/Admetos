@@ -154,6 +154,7 @@ it("scaffolds into a new private directory and refuses duplicate output, invalid
     expect(files).toEqual(["README.md", "export.mjs", "package.json", "product.mjs", "product.test.mjs"]);
     expect(JSON.parse(readFileSync(join(out, "package.json"), "utf8")).private).toBe(true);
     expect(readFileSync(join(out, "product.test.mjs"), "utf8")).toContain("await verifyMcpPilotReads(");
+    expect(readFileSync(join(out, "product.test.mjs"), "utf8")).toContain("await verifyMcpPilotIsolation(");
     expect(await run("other")).toBe(2);
     expect(readFileSync(join(out, "product.mjs"), "utf8")).toContain(origin);
     expect(t.requested).toHaveLength(0);

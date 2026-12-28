@@ -3,6 +3,7 @@ export { verifyMcpCommands, type McpCommandFixture } from "./mcp-commands.js";
 export { compareMcpReceipts, MCP_RECEIPT_BYTES, type McpReceiptFile } from "./mcp-receipts.js";
 export {
   verifyMcpPilotReads, type McpPilotReadFixture, type McpPilotReadCase, type McpPilotSubject,
+  verifyMcpPilotIsolation, TEST_MCP_OTHER_ORG_ID, type McpPilotIsolationFixture, type McpPilotIsolationCase,
 } from "./mcp-reads.js";
 export { prepareMcpGuide, verifyMcpGuide } from "./mcp-guide.js";
 export { buildMcpPilotListing } from "./mcp-pilot.js";
