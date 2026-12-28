@@ -12,7 +12,7 @@
     "@admetos/collab": "workspace:*",
     "@admetos/contracts": "workspace:*",
     "@admetos/sdk": "workspace:*",
-    "jose": "^6.3.0"
+    "jose": "^6.3.1"
   },
   "devDependencies": {
     "@admetos/conformance": "workspace:*",
