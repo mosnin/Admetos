@@ -508,7 +508,7 @@ function Files() {
               review={review}
               draft={editor.draft}
               target={editor.target}
-              onClose={() => {setEditor(undefined);drafts.reload();usage.reload()}}
+              onClose={() => {setEditor(undefined);drafts.reload();usage.reload();if(editor.draft.item)refresh();}}
               onSaved={(item,cleanupFailed) => {
                 setEditor(undefined);
                 refresh();

@@ -24,6 +24,14 @@ class_name = "RateLimitCounter"
 tag = "v1"
 new_sqlite_classes = ["RateLimitCounter"]
 
+[[durable_objects.bindings]]
+name = "LIVE_TEXT"
+class_name = "FilesTextRoom"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["FilesTextRoom"]
+
 [[services]]
 binding = "FILES_ACCOUNTS"
 service = "files-test-web"

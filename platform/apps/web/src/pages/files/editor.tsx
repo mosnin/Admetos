@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, ERROR_COPY, Modal, inputCls } from "../../components/ui";
 import { ClientError } from "../../client/port";
 import type { DriveItem } from "../../client/types";
@@ -16,6 +16,7 @@ import { defaults, type Draft } from "./draft";
 import { DraftStatus, useWorkingDraft } from "./working-drafts";
 import { useShell } from "../../shell";
 
+const LiveEditor = lazy(() => import("./live"));
 export function Editor({
   review,
   draft,
@@ -35,8 +36,19 @@ export function Editor({
   const initialFocus = useRef(true);
   const field = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState(draft.text);
-  const [preview, setPreview] = useState(false);
+  const [collaborate, join] = useState<"start" | "live">();
   const [dirty, setDirty] = useState(!!draft.recovery);
+  const canJoin =
+    draft.item?.app === "drive" &&
+    !!draft.item.versionId &&
+    !!viewer &&
+    !draft.item.readOnly &&
+    !dirty &&
+    !draft.recovery &&
+    (draft.mode === "text" || draft.mode === "markdown") &&
+    /\.(txt|md|markdown|mdown)$/i.test(name) &&
+    (draft.item.sizeBytes ?? Infinity) <= 128 * 1024;
+  const [preview, setPreview] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -144,6 +156,26 @@ export function Editor({
       setBusy(false);
     }
   };
+  if (collaborate === "live" && draft.item)
+    return (
+      <Suspense fallback={<p role="status">Loading shared editor…</p>}>
+        <LiveEditor
+          item={draft.item}
+          markdown={draft.mode === "markdown"}
+          onSaved={onSaved}
+          onClose={() => join(undefined)}
+          dismiss={onClose}
+          recover={(value) => {
+            join(undefined);
+            setPreview(false);
+            setName("Copy of " + draft.name);
+            setText(value);
+            setDirty(true);
+            setConflict(true);
+          }}
+        />
+      </Suspense>
+    );
   return (
     <FilesWindow title={draft.item ? "Edit " + name : "New " + title.toLowerCase()} onClose={close} editor>
       <div className="files-window-head">
@@ -173,6 +205,11 @@ export function Editor({
           />
         )}
         <div className="files-head-actions">
+          {canJoin && (
+            <Button size="sm" disabled={busy || !store.online} onClick={() => join("start")}>
+              Edit together
+            </Button>
+          )}
           {draft.mode === "markdown" && (
             <Button size="sm" onClick={() => setPreview(!preview)}>
               {preview ? "Write" : "Preview"}
@@ -287,6 +324,28 @@ export function Editor({
               ? "Markdown document"
               : "Plain text"}
       </div>
+      <Modal
+        open={collaborate === "start"}
+        title="Edit together?"
+        onClose={() => join(undefined)}
+        footer={
+          <>
+            <Button onClick={() => join(undefined)}>Cancel</Button>
+            <Button variant="primary" onClick={() => join("live")}>
+              Join session
+            </Button>
+          </>
+        }
+      >
+        <p>
+          Other workspace editors can join from this version, see your cursor and change the shared text. Any editor in the session can publish a
+          new version.
+        </p>
+        <p className="mt-3">
+          Unpublished text stays in the active session. Publish or keep a separate copy before leaving. The session can end after inactivity or a
+          service restart.
+        </p>
+      </Modal>
       <Modal
         open={confirm}
         title="Finish editing?"

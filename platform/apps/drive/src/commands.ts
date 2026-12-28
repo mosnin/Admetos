@@ -17,6 +17,7 @@ import {
 import { apps, connect, disconnect } from "./connections.js";
 import { planArchive } from "./archive-parts.js";
 import { handleDelivery } from "./delivery.js";
+import { handleLive } from "./live.js";
 import { handleHandoff } from "./handoff.js";
 import { handleAdmin } from "./admin.js";
 import { handleSources } from "./sources.js";
@@ -44,6 +45,10 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
     case "createRule":
     case "removeRule":
     case "exception":return handleDelivery(d,p,request);
+    case "liveJoin":
+    case "liveSync":
+    case "livePublish":
+    case "liveLeave":return handleLive(d,p,request);
     case "handoffPreview":
     case "offerHandoff":
     case "handoffs":

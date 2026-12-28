@@ -60,7 +60,7 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     revokeMandate: (id, key) => post(`/api/mandates/${encodeURIComponent(id)}/revoke`, {}, key),
     policies: pending("policies"),
     audit: pending("audit"),
-    files: input=>post(input.op==="saveDraft"?"/api/drive/drafts":input.op==="updateTrack"?"/api/drive/captions":"/api/drive/actions",input),
+    files: input=>post(input.op==="liveSync"?"/api/drive/live":input.op==="saveDraft"?"/api/drive/drafts":input.op==="updateTrack"?"/api/drive/captions":"/api/drive/actions",input),
     drive: (at = {}) => get(`/api/drive${q({ folder: at.folder, collection:at.collection,highlights:at.highlights,browse: at.browse ? JSON.stringify(at.browse) : undefined, space: at.space && at.space !== "workspace" ? at.space : undefined, trash: at.trash ? "1" : undefined, view: at.view, q: at.query, cursor: at.cursor })}`),
     driveContentUrl,
     driveScan:async(actor,bytes,signal)=>{

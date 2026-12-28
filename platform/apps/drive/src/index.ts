@@ -1,4 +1,5 @@
-import { WorkerEntrypoint } from "cloudflare:workers";
+import {TextSession,type LiveRequest,type LiveResponse} from "./live-session.js";
+import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { ADMETOS_ISSUER, DRIVE_AUDIENCE, type DriveCaller, type DriveReadOptions, type ResumeTransfer, type FilesDisplay, type FilePreferenceAction, type FilesCommand, type FilesContext, type VersionAction, type FilesDirectory, type FilesQuery, type DriveRequestAt, type DriveRequestInput, type DriveRoomCaller, type DriveGrantee, type DriveRole, type DriveSpace } from "@admetos/contracts";
 import { admetosVerifier, verifyAgentToken } from "@admetos/sdk/auth";
 import { durableObjectLimiter, memoryLimiter, type RateLimiter } from "@admetos/sdk/ratelimit";
@@ -31,7 +32,16 @@ const outbound = tracedFetch((i, init) => fetch(i, init));
  * thumbnails are on only with `IMAGES` (Cloudflare Images) bound; PDF text
  * needs no binding.
  */
+// This binding is only available to the authenticated Files service.
+export class FilesTextRoom extends DurableObject {
+  private session = new TextSession();
+  async run(input: LiveRequest):Promise<LiveResponse>{
+    return this.session.handle(input,Date.now());
+  }
+}
+
 export interface Env extends TracingEnv {
+  LIVE_TEXT?: DurableObjectNamespace<FilesTextRoom>;
   DB: D1Database;
   FILES?: R2Bucket;
   ISSUER: string;
@@ -74,6 +84,7 @@ function driveFor(env: Env, ctx?: { waitUntil(p: Promise<unknown>): void }): Dri
   if (!blobs || !env.DRIVE_URL_SECRET) return null;
   return {
     db: env.DB,
+    live: env.LIVE_TEXT ? key=>env.LIVE_TEXT!.get(env.LIVE_TEXT!.idFromName(key)):undefined,
     fileInstallation:env.FILES_ACCOUNTS ? (org,app,origin)=>env.FILES_ACCOUNTS!.fileInstallation(org,app,origin):undefined,
     blobs,
     text: d1FullText(env.DB),

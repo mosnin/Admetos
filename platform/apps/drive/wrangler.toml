@@ -46,6 +46,14 @@ class_name = "RateLimitCounter"
 tag = "v1"
 new_sqlite_classes = ["RateLimitCounter"]
 
+[[durable_objects.bindings]]
+name = "LIVE_TEXT"
+class_name = "FilesTextRoom"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["FilesTextRoom"]
+
 # Abort stale uploads, empty the trash, bill finished days, publish events.
 [[services]]
 binding = "FILES_ACCOUNTS"
@@ -60,7 +68,7 @@ name = "admetos-drive-preview"
 vars = { ISSUER = "https://accounts.preview.admetos.org", PUBLIC_URL = "https://drive.preview.admetos.org" }
 d1_databases = [{ binding = "DB", database_name = "admetos-drive-preview", database_id = "REPLACE_WITH_D1_ID", migrations_dir = "migrations" }]
 r2_buckets = [{ binding = "FILES", bucket_name = "admetos-drive-preview" }]
-durable_objects.bindings = [{ name = "RATE_LIMITER", class_name = "RateLimitCounter" }]
+durable_objects.bindings = [{ name = "RATE_LIMITER", class_name = "RateLimitCounter" }, { name = "LIVE_TEXT", class_name = "FilesTextRoom" }]
 triggers = { crons = ["*/5 * * * *"] }
 
 [[env.preview.services]]

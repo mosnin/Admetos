@@ -81,6 +81,7 @@ import { canonicalJson, constantTimeEqual, hmacSha256Hex, newId, randomText, sha
  * through `BlobStore`; nothing here names R2.
  */
 export interface Drive {
+  live?:import("./live-session.js").LiveSpace|undefined;
   fileInstallation?:((orgId:string,appId:string,origin:string)=>Promise<{name:string;epoch:string}|null>)|undefined;
   db: D1Database;
   blobs: BlobStore;

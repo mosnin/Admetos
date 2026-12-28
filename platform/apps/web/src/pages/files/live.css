@@ -1,0 +1,170 @@
+.files-live-strip,
+.files-live-people,
+.files-live-tools,
+.files-live-state,
+.files-live-people span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.files-live-strip {
+  padding: 8px 18px;
+  border-bottom: var(--file-hair);
+  font-size: 12.5px;
+  gap: 10px 16px;
+}
+.files-live-tools {
+  margin-left: auto;
+  gap: 4px;
+}
+.files-live-state {
+  color: var(--file-muted);
+}
+.files-live-state::before,
+.files-live-people i {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+.files-live-state[data-state="online"]::before {
+  background: #148263;
+}
+.files-live-state[data-state="offline"]::before {
+  background: #bf7623;
+}
+.files-live-people {
+  flex-wrap: nowrap;
+  max-width: min(100%, 510px);
+  overflow: auto;
+}
+.files-live-people span {
+  background: var(--file-shade);
+  border: var(--file-hair);
+  white-space: nowrap;
+  flex: none;
+  padding: 4px 9px;
+  max-width: 210px;
+  overflow: hidden;
+  border-radius: 999px;
+  font-size: 12px;
+}
+.files-live-document {
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+.files-live-document .cm-editor {
+  height: 100%;
+  font-size: 15px;
+}
+.files-live-document .cm-editor.cm-focused {
+  outline: none;
+}
+.files-live-document .cm-scroller {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  line-height: 1.75;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.files-live-document .cm-content {
+  max-width: 880px;
+  margin: 22px auto;
+  padding: 40px clamp(20px, 5vw, 70px) 64px;
+  background: var(--file-paper);
+  box-shadow: 0 1px 6px hsl(220 30% 18%/0.08);
+  border: var(--file-hair);
+  border-radius: 8px;
+  color: hsl(var(--foreground));
+  overflow-wrap: anywhere;
+  caret-color: currentColor;
+}
+.files-live-document .cm-cursor {
+  border-left: 1.6px solid hsl(var(--foreground));
+}
+.files-live-document .cm-editor.cm-focused .cm-selectionBackground,
+.files-live-document .cm-selectionBackground {
+  background: hsl(var(--primary) / 0.2);
+}
+.files-live-document .cm-panels,
+.files-live-document .cm-button,
+.files-live-document .cm-textfield {
+  color: hsl(var(--foreground));
+  background: var(--file-paper);
+  border-color: hsl(var(--border));
+}
+.files-live-caret {
+  display: inline;
+  position: relative;
+  padding: 0;
+  margin-left: -2px;
+  border-left: 2px solid var(--caret);
+  z-index: 1;
+}
+.files-live-caret span {
+  position: absolute;
+  top: -15px;
+  left: -2px;
+  pointer-events: none;
+  font: 500 10px/1.4 system-ui;
+  white-space: nowrap;
+  background: var(--caret);
+  color: #fff;
+  border-radius: 3px 3px 3px 0;
+  padding: 0 5px;
+  max-width: 120px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  transition: opacity 0.2s;
+  animation: files-caret 3s forwards;
+}
+.files-live-caret span::after {
+  content: attr(data-name);
+}
+.files-live-caret:hover span {
+  animation: none;
+}
+@keyframes files-caret {
+  0%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.14;
+  }
+}
+.files-live-foot {
+  color: var(--file-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+  padding: 10px 18px;
+  border-top: var(--file-hair);
+}
+.dark .files-live-document .cm-content span:not(.files-live-caret, .files-live-caret span) {
+  color: inherit;
+}
+@media (max-width: 680px) {
+  .files-live-document .cm-content {
+    margin: 0;
+    padding: 27px 12px 54px;
+    font-size: 16px;
+    border: 0;
+    border-radius: 0;
+  }
+  .files-live-strip {
+    gap: 6px 12px;
+    padding: 7px 10px;
+  }
+  .files-live-foot {
+    padding: 8px 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .files-live-caret span {
+    animation: none;
+  }
+}
