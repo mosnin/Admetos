@@ -177,6 +177,7 @@ function WorkspaceMenu({ viewer, compact }: { viewer: Viewer | null; compact?: b
 
 /** Sign out at the Worker (it ends the session at Accounts too). */
 function signOut() {
+  window.dispatchEvent(new Event("admetos:signout"));
   const f = document.createElement("form");
   f.method = "POST";
   f.action = "/auth/logout";

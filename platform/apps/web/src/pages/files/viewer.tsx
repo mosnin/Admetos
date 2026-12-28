@@ -14,6 +14,7 @@ import type { ArchiveDestination } from "./unpack";
 import { Preview } from "./preview";
 import { AskForAccess, GuestNotes } from "./inbox";
 import { IndexDetails } from "./inspection";
+import { useOfflinePanel } from "./offline";
 import { AccessLine } from "./access";
 import { FilesWindow } from "./window";
 import { useReview } from "./review";
@@ -63,6 +64,7 @@ function OpenWith({ id }: { id: string }) {
 export function Viewer(props: Props) {
   const { viewer } = useShell();
   const { id, onClose, gallery, onStep, tick } = props;
+  const offline = useOfflinePanel();
   const client = useClient();
   const resource = useResource("drive:file:" + id, (c) => c.driveFile(id));
   const previousTick = useRef(tick);
@@ -138,6 +140,22 @@ export function Viewer(props: Props) {
                     </Button>
                   )}
                 {!resource.data.external && !historical && <OpenWith id={id} />}
+                {offline &&
+                  !props.choose &&
+                  !resource.data.external &&
+                  !historical &&
+                  !resource.data.item.limited &&
+                  resource.data.item.app === "drive" && (
+                    <button
+                      className="files-glyph"
+                      type="button"
+                      title={offline.has(id) ? "Open offline copy" : "Make available offline"}
+                      aria-label={offline.has(id) ? "Open offline copy" : "Make available offline"}
+                      onClick={() => (offline.has(id) ? offline.view(id) : offline.open(resource.data!.item))}
+                    >
+                      <SymbolIcon name="offline" size={18} />
+                    </button>
+                  )}
                 {viewer && !resource.data.external && (
                   <a
                     className="files-link"

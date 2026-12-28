@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import {useOfflinePanel} from "./offline";
 import { useOrganizer, Place, forGroups } from "./organization";
 import { canUseFileKeys } from "./transfer-actions";
 import { SymbolIcon } from "./symbol";
@@ -203,6 +204,7 @@ export function Browser(props: Props) {
   const { items, view, draft, editing, display, onName, onOpen, onAction, busy } = props;
   const client = useClient();
   const org = useOrganizer();
+  const offline=useOfflinePanel();
   const trash = view === "trash";
   const locations = view !== "home" && view !== "apps";
   const removeRefs = async (items: DriveItem[]) => {
@@ -288,6 +290,7 @@ export function Browser(props: Props) {
       toggle(d);
       return;
     }
+    if (offline&&!offline.online&&offline.has(d.id)&&!details){offline.view(d.id);return;}
     onOpen(
       d,
       all.filter((i) => i.kind !== "folder"),
@@ -314,6 +317,7 @@ export function Browser(props: Props) {
       label: folder ? "Download as ZIP" : "Download",
       href: folder ? zipUrl(d.id) : client.driveContentUrl(d.id, { version: d.versionId, download: true }),
     });
+    if(!folder && !props.choose && offline && d.versionId && d.app==="drive" && !d.limited)list.push({label:offline.has(d.id)?"Manage offline copy":"Make available offline",onSelect:()=>offline.open(offline.has(d.id)?undefined:d)});
     if (!d.readOnly) list.push(action("Share", "share", { separator: true }));
     list.push(action("Copy link", "link"), action(d.starred ? "Remove from starred" : "Add to starred", d.starred ? "unstar" : "star"));
     list.push({ label: "Add to collection", onSelect: () => org.select({ action: "collect", items: [d] }) });
@@ -496,6 +500,7 @@ export function Browser(props: Props) {
                 {d.readOnly ? " · View only" : ""}
               </small>
             </span>
+            {offline?.has(d.id)&&<span className="files-saved-icon" title="Available offline in this tab"><SymbolIcon name="offline" size={15}/></span>}
             {d.readOnly && <span className="files-view-only">View only</span>}
           </button>
         )}

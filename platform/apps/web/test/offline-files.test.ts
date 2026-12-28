@@ -1,0 +1,105 @@
+import { describe, it, expect, vi } from "vitest";
+import { ClientError, type AdmetosClient } from "../src/client/port";
+import type { DriveItem } from "../src/client/types";
+import { OfflineFiles, offlineLimits } from "../src/lib/offline-files";
+
+const original = "Initial contents";
+const bytes = (value: string) => new TextEncoder().encode(value).buffer;
+const text = (value: ArrayBuffer) => new TextDecoder().decode(value);
+const item = {
+  id: "fil_1",
+  versionId: "v1",
+  name: "Contents.txt",
+  kind: "document",
+  app: "drive",
+  sizeBytes: original.length,
+  mediaType: "text/plain",
+} as DriveItem;
+const actor = { person: "p", workspace: "w" };
+const nothing = async () => {};
+function make() {
+  let clock = Date.parse("2026-01-01T00:00:00Z");
+  const acl = { role: "editor", sources: [{ via: "direct", expiresAt: new Date(clock + 3600000).toISOString() }] };
+  const viewer = { person: { id: "p" }, workspace: { id: "w" } };
+  const detail = { item: { ...item }, versions: [{ id: "v1" }], version: 1 };
+  const client = {
+    viewer: vi.fn(async () => viewer),
+    driveFile: vi.fn(async () => detail),
+    files: vi.fn(async () => acl),
+    driveRead: vi.fn(async () => bytes(original)),
+    driveUsage: vi.fn(async () => ({ quota: 1024, bytes: 80 })),
+    driveStartUpload: vi.fn(),
+  };
+  const manager = new OfflineFiles(client as unknown as AdmetosClient, actor, () => clock);
+  return { manager, client, viewer, acl, detail, advance: (ms: number) => (clock += ms) };
+}
+describe("session offline files", () => {
+  it("keeps only encrypted buffers and expires the original and unsent edit with its grant", async () => {
+    const { manager, advance } = make();
+    await manager.keep(item, nothing);
+    manager.offline();
+    await manager.draft(item.id, "next");
+    expect(manager.snapshot().bytes).toBe(original.length + 4 + 2 * 28);
+    expect(JSON.stringify(manager.snapshot())).not.toContain(original);
+    expect(text(await manager.open(item.id))).toBe("next");
+    expect(text(await manager.open(item.id, true))).toBe(original);
+    advance(3600000);
+    await expect(manager.open(item.id)).rejects.toThrow();
+    expect(manager.snapshot()).toMatchObject({ entries: [], bytes: 0 });
+  });
+  it("expires workspace grants at eight hours and denies oversized or limited entries before reading", async () => {
+    const { manager, advance, client, acl } = make();
+    acl.sources[0]!.expiresAt = "";
+    await expect(manager.keep({ ...item, sizeBytes: offlineLimits.single + 1 }, nothing)).rejects.toThrow();
+    await expect(manager.keep({ ...item, limited: "child" }, nothing)).rejects.toThrow();
+    expect(client.driveRead).not.toHaveBeenCalled();
+    await manager.keep(item, nothing);
+    advance(offlineLimits.expiry);
+    manager.expire();
+    expect(manager.snapshot().entries).toHaveLength(0);
+  });
+  it("drops a revoked copy and locks a transient failure until a successful recheck", async () => {
+    const { manager, client } = make();
+    await manager.keep(item, nothing);
+    client.driveFile.mockRejectedValueOnce(new ClientError("unavailable"));
+    await manager.verify();
+    expect(manager.snapshot().locked).toBe(true);
+    await expect(manager.open(item.id)).rejects.toThrow();
+    await manager.verify();
+    expect(text(await manager.open(item.id))).toBe(original);
+    client.driveFile.mockRejectedValueOnce(new ClientError("not_found"));
+    await manager.verify();
+    expect(manager.snapshot().entries).toHaveLength(0);
+  });
+  it("discards a transfer racing an account switch or sign-out", async () => {
+    const { manager, client, viewer } = make();
+    client.driveRead.mockImplementationOnce(async () => {
+      viewer.person.id = "someone";
+      return bytes(original);
+    });
+    await expect(manager.keep(item, nothing)).rejects.toThrow();
+    viewer.person.id = "p";
+    client.driveRead.mockImplementationOnce(async () => {
+      manager.clear();
+      return bytes(original);
+    });
+    await expect(manager.keep(item, nothing)).rejects.toThrow();
+    expect(manager.snapshot().entries).toHaveLength(0);
+  });
+  it("rejects partial bytes, write downgrades, rising costs and changed revisions", async () => {
+    const { manager, client, detail, acl } = make();
+    client.driveRead.mockResolvedValueOnce(bytes("part"));
+    await expect(manager.keep(item, nothing)).rejects.toThrow("incomplete");
+    await manager.keep(item, nothing);
+    await manager.draft(item.id, "draft");
+    await expect(manager.publish(item.id, false, 80)).rejects.toThrow("Storage");
+    detail.item.versionId = "v2";
+    await expect(manager.publish(item.id, false, 105)).rejects.toThrow("conflict");
+    expect(manager.snapshot().entries[0]?.newer).toBe(true);
+    acl.role = "viewer";
+    await manager.verify();
+    await expect(manager.draft(item.id, "again")).rejects.toThrow("edit access");
+    expect(client.driveStartUpload).not.toHaveBeenCalled();
+    expect(text(await manager.open(item.id))).toBe("draft");
+  });
+});

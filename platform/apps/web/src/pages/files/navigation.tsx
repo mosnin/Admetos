@@ -8,6 +8,7 @@ import { SymbolIcon, type Glyph } from "./symbol";
 import { useOrganizer, Place } from "./organization";
 import { StorageButton } from "./storage";
 import { type View, Tile } from "./browser";
+import {OfflineButton} from "./offline";
 import type { Destination } from "../drive";
 
 export function NavigationToggle() {
@@ -166,6 +167,7 @@ function NavBody({ at, view, space, overview, usage, inbox }: NavProps) {
         {link("people", "Shared with me", { view: "shared" }, view === "shared")}
         {link("recent", "Recent", { view: "recent" }, view === "recent")}
         {link("star", "Starred", { view: "starred" }, view === "starred")}
+        <OfflineButton close={()=>openDrawer(false)}/>
         {link("grid", "App files", { view: "apps" }, view === "apps", "Apps")}
         {link("bin", "Trash", { view: "trash", appTrash: view === "apps" }, view === "trash")}
       </div>

@@ -204,6 +204,7 @@ function DocumentView({ doc, name, onEdit }: { doc: OfficeDocument; name: string
 
 interface Props {
   item: DriveItem;
+  local?: { data: ArrayBuffer; manager: import("../../lib/offline-files").OfflineFiles };
   folderToken?: string;
   personal?: boolean;
   onFill?: () => void;
@@ -215,7 +216,7 @@ interface Props {
 
 /** Only buffer bounded documents. Images, audio and video stream directly.
  * The outer viewer keys this component by version, cancelling stale reads. */
-function PreviewBody({ item, onEdit, onFill, onExtract, destination, folderToken, refresh, personal = false }: Props) {
+function PreviewBody({ item, local, onEdit, onFill, onExtract, destination, folderToken, refresh, personal = false }: Props) {
   const client = useClient();
   const { reader } = format(item);
   const ext = extension(item.name);
@@ -231,7 +232,7 @@ function PreviewBody({ item, onEdit, onFill, onExtract, destination, folderToken
     const controller = new AbortController();
     const { signal } = controller;
     async function read(): Promise<Opened> {
-      const bytes = await client.driveRead(item.id, { folderToken, version: item.versionId, limit: max!, signal });
+      const bytes = local?.data ?? (await client.driveRead(item.id, { folderToken, version: item.versionId, limit: max!, signal }));
       signal.throwIfAborted();
       if (reader === "pdf") return { kind: "pdf", bytes };
       if (reader === "office") return { kind: "office", doc: await (await import("./office")).readOffice(bytes, signal) };
@@ -267,7 +268,7 @@ function PreviewBody({ item, onEdit, onFill, onExtract, destination, folderToken
       controller.abort();
       void archive?.close();
     };
-  }, [client, folderToken, item.id, item.versionId, item.mediaType, ext, reader, max, size, retry]);
+  }, [client, local?.data, folderToken, item.id, item.versionId, item.mediaType, ext, reader, max, size, retry]);
   if (reader === "image" || reader === "audio" || reader === "video") {
     const src = client.driveContentUrl(item.id, { folderToken, version: item.versionId });
     return reader === "image" ? (
@@ -306,7 +307,8 @@ function PreviewBody({ item, onEdit, onFill, onExtract, destination, folderToken
         </Button>
       </div>
     );
-  if (opened.kind === "pdf") return <Pdf bytes={opened.bytes} fill={ext === "pdf" ? onFill : undefined} item={personal ? item : undefined} />;
+  if (opened.kind === "pdf")
+    return <Pdf bytes={opened.bytes} offline={local?.manager} fill={ext === "pdf" ? onFill : undefined} item={personal ? item : undefined} />;
   if (opened.kind === "office") return <DocumentView doc={opened.doc} name={item.name} onEdit={onEdit} />;
   if (opened.kind === "zip") return <ArchiveView archive={opened.archive} save={onExtract} name={item.name} destination={destination} />;
   const editable = onEdit && !(opened.kind === "table" && (opened.table.truncated || opened.table.malformed));

@@ -1,0 +1,310 @@
+import { useEffect, useRef, useState } from "react";
+import { type OfflineFiles, type OfflineItem, type OfflineState, offlineLimits } from "../../lib/offline-files";
+import { ClientError } from "../../client/port";
+import { Button, Modal } from "../../components/ui";
+import { useClient } from "../../lib/data";
+import { FilesWindow } from "./window";
+import { displayBytes, format } from "./formats";
+import { Preview } from "./preview";
+import { incrementalCost, dollars } from "./pricing";
+
+type Props = { manager: OfflineFiles; state: OfflineState; row: OfflineItem; close: () => void; refresh: () => void };
+type Source = { data: ArrayBuffer; url: string; text?: string; media?: string };
+function textOf(data: ArrayBuffer) {
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(data);
+    return text.includes("\0") ? undefined : text;
+  } catch {
+    return;
+  }
+}
+export default function OfflineWindow({ manager, state, row, close, refresh }: Props) {
+  const client = useClient(),
+    { item } = row;
+  const { reader } = format(item);
+  const [source, ready] = useState<Source>();
+  const [edit, change] = useState<string>();
+  const [error, fail] = useState("");
+  const [discard, ask] = useState(false);
+  const [busy, set] = useState(false);
+  const [confirm, approve] = useState<{ copy: boolean; budget: number; quota: number; monthly: number }>();
+  const [original, compare] = useState(false);
+  const changed = edit !== undefined && edit !== source?.text;
+  const input = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    let live = true,
+      stored: Source | undefined;
+    if (state.locked) return;
+    ready(undefined);
+    void manager
+      .open(item.id, original)
+      .then((data) => {
+        if (!live) return;
+        const text = ["text", "markdown", "code", "table"].includes(reader) ? textOf(data) : undefined;
+        const blob = new Blob([data], { type: "application/octet-stream" });
+        const url = URL.createObjectURL(blob);
+        const mime = item.mediaType ?? "";
+        const media = /^(image\/(?:png|jpe?g|webp|gif|bmp|avif|tiff)|audio\/[\w.+-]+|video\/[\w.+-]+)$/i.test(mime)
+          ? URL.createObjectURL(new Blob([data], { type: mime }))
+          : undefined;
+        stored = { data, url, text, media };
+        ready(stored);
+      })
+      .catch(() => {
+        if (live) fail("This copy can’t be opened. Check your access again.");
+      });
+    return () => {
+      live = false;
+      if (stored) {
+        URL.revokeObjectURL(stored.url);
+        if (stored.media) URL.revokeObjectURL(stored.media);
+        new Uint8Array(stored.data).fill(0);
+      }
+    };
+  }, [manager, item.id, reader, item.mediaType, row.hasDraft, original, state.locked]);
+  useEffect(() => {
+    if (edit === undefined) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      if (changed) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [changed, edit]);
+  const start = () => {
+    change(source?.text);
+    requestAnimationFrame(() => input.current?.focus());
+  };
+  const save = async () => {
+    if (edit === undefined || !changed || busy) return;
+    set(true);
+    fail("");
+    try {
+      const normalized = source?.text?.includes("\r\n") ? edit.replace(/\r?\n/g, "\r\n") : edit;
+      await manager.draft(item.id, normalized);
+      change(undefined);
+      compare(false);
+      close();
+    } catch (e) {
+      fail(e instanceof Error ? e.message : "Couldn’t queue changes.");
+    } finally {
+      set(false);
+    }
+  };
+  const review = async (copy: boolean) => {
+    if (!source || busy || state.locked) return;
+    set(true);
+    fail("");
+    try {
+      await manager.verify();
+      if (manager.snapshot().locked) throw new Error("Connection unavailable");
+      const usage = await client.driveUsage();
+      const { amount, monthly } = incrementalCost(usage, source.data.byteLength);
+      if (amount > usage.quota || (usage.writesHeld && amount > (usage.freeBytes ?? 0))) {
+        fail("Insufficient cloud storage. Your edits are still in this tab.");
+        return;
+      }
+      approve({ copy, budget: amount, monthly, quota: usage.quota });
+    } catch {
+      fail("Couldn’t check storage or access. Try again after reconnecting.");
+    } finally {
+      set(false);
+    }
+  };
+  const send = async () => {
+    if (!confirm || busy) return;
+    set(true);
+    fail("");
+    try {
+      await manager.publish(item.id, confirm.copy, confirm.budget);
+      refresh();
+      close();
+    } catch (e) {
+      fail(
+        e instanceof ClientError
+          ? e.code === "conflict"
+            ? "The original changed. Keep both by saving a private copy."
+            : e.code === "blocked"
+              ? "This version was refused by file inspection."
+              : "Couldn’t save this version. Check your connection and access."
+          : e instanceof Error
+            ? e.message
+            : "Check the current version and try again.",
+      );
+    } finally {
+      approve(undefined);
+      set(false);
+    }
+  };
+  const exit = () => {
+    if (!busy) {
+      if (changed) ask(true);
+      else close();
+    }
+  };
+  const editable = row.writable && source?.text !== undefined && source.data.byteLength <= offlineLimits.edit && !original && !state.locked;
+  const replaced = row.newer || !row.writable;
+  return (
+    <FilesWindow title={item.name + " offline"} onClose={exit}>
+      <header className="files-window-head">
+        <button type="button" disabled={busy} className="files-glyph" aria-label="Close offline preview" onClick={exit}>
+          ×
+        </button>
+        <h2>{item.name}</h2>
+        <div className="files-head-actions">
+          {source && !state.locked && (
+            <>
+              {edit !== undefined ? (
+                <Button variant="primary" size="sm" disabled={!changed || !editable || busy} onClick={() => void save()}>
+                  Queue changes
+                </Button>
+              ) : (
+                <>
+                  {editable && (
+                    <Button size="sm" onClick={start}>
+                      Edit offline
+                    </Button>
+                  )}
+                  <a className="files-link" href={source.url} download={item.name}>
+                    Download
+                  </a>
+                </>
+              )}
+            </>
+          )}
+        </div>
+      </header>
+      {state.locked ? (
+        <div className="files-message">
+          <p>{state.notice || "Checking access…"}</p>
+          <Button onClick={() => void manager.verify()}>Check again</Button>
+        </div>
+      ) : (
+        <>
+          <div className="files-offline-strip">
+            <span>
+              Offline copy · Version {row.version} · {state.online ? "Connected" : "Disconnected"}
+            </span>
+            {edit !== undefined && <span>Changes stay in this tab until you review and save them.</span>}
+            {row.hasDraft && edit === undefined && (
+              <>
+                <Button size="sm" onClick={() => compare(!original)}>
+                  {original ? "See changes" : "See original"}
+                </Button>
+                {!original && state.online && (
+                  <>
+                    {!replaced && (
+                      <Button size="sm" variant="primary" disabled={busy} onClick={() => void review(false)}>
+                        Save version
+                      </Button>
+                    )}
+                    <Button size="sm" disabled={busy} onClick={() => void review(true)}>
+                      Save private copy
+                    </Button>
+                  </>
+                )}
+                <Button size="sm" variant="ghost" disabled={busy} onClick={() => ask(true)}>
+                  Discard edits
+                </Button>
+              </>
+            )}
+          </div>
+          {row.hasDraft && replaced && (
+            <p className="files-warning" role="status">
+              {row.newer ? "A newer version is online." : "Your edit access changed."} Save a private copy to keep your changes separately.
+            </p>
+          )}
+          {error && (
+            <p className="files-warning" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="files-stage files-offline-stage">
+            {edit !== undefined ? (
+              <textarea
+                ref={input}
+                aria-label="Offline text"
+                value={edit}
+                onChange={(e) => change(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+                    e.preventDefault();
+                    void save();
+                  }
+                }}
+              />
+            ) : !source ? (
+              <p className="files-message">Opening offline copy…</p>
+            ) : reader === "image" && source.media ? (
+              <img alt={item.name} src={source.media} />
+            ) : reader === "audio" && source.media ? (
+              <audio controls aria-label={item.name} src={source.media} />
+            ) : reader === "video" && source.media ? (
+              <video controls playsInline aria-label={item.name} src={source.media} />
+            ) : reader !== "table" && source.text !== undefined ? (
+              <pre className="files-offline-source">{source.text || "Empty file"}</pre>
+            ) : ["zip", "pdf", "office", "table"].includes(reader) ? (
+              <Preview item={{ ...item, sizeBytes: source.data.byteLength }} local={{ data: source.data, manager }} />
+            ) : (
+              <p className="files-message">Download the saved bytes to open this format on your device.</p>
+            )}
+          </div>
+        </>
+      )}
+      {discard && (
+        <Modal
+          open
+          title={changed ? "Leave without queuing changes?" : "Discard queued edits?"}
+          onClose={() => ask(false)}
+          footer={
+            <>
+              <Button onClick={() => ask(false)}>Cancel</Button>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  if (!changed) manager.discard(item.id);
+                  close();
+                }}
+              >
+                Discard
+              </Button>
+            </>
+          }
+        >
+          <p>The version in Files will stay unchanged.</p>
+        </Modal>
+      )}
+      {confirm && !state.locked && (
+        <Modal
+          open
+          title={confirm.copy ? "Save a private copy?" : "Save a new version?"}
+          onClose={() => !busy && approve(undefined)}
+          footer={
+            <>
+              <Button disabled={busy} onClick={() => approve(undefined)}>
+                Cancel
+              </Button>
+              <Button loading={busy} disabled={!confirm.copy && replaced} variant="primary" onClick={() => void send()}>
+                Save to Files
+              </Button>
+            </>
+          }
+        >
+          <div className="files-offline-info">
+            <p>
+              {confirm.copy
+                ? "Only you will have access to this separate file."
+                : "Everyone with current access to this file will see the new version. The previous version stays in history."}
+            </p>
+            <p>
+              Up to {displayBytes(confirm.budget)} of {displayBytes(confirm.quota)} used after saving.{" "}
+              {confirm.monthly > 0 ? "Estimated storage cost of " + dollars(confirm.monthly) + " over 30 days." : "Within included storage."}
+            </p>
+          </div>
+        </Modal>
+      )}
+    </FilesWindow>
+  );
+}

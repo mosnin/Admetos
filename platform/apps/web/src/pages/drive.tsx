@@ -46,6 +46,7 @@ export {
   withRecent,
 } from "./files/actions";
 
+import { OfflineHost, OfflineBanner } from "./files/offline";
 import { PreviewSession } from "./files/guide";
 const StructuredEditor=lazy(()=>import("./files/structured-editor"));
 const Editor = lazy(() => import("./files/editor").then((m) => ({ default: m.Editor })));
@@ -347,6 +348,7 @@ function Files() {
   if (manager && usage.data?.editLinks) others.push({ label: "Turn off edit links", separator: true, onSelect: () => setEndLinks(true) });
   return (
     <Organizer.Provider value={org}>
+      <OfflineHost refresh={refresh}>
       <div className="panel-scroll files-panel" ref={panel} data-density={org.settings.density}>
         <PageHead
           title="Files"
@@ -362,6 +364,7 @@ function Files() {
           <Navigation inbox={inInbox} at={at} space={space} view={view} overview={overview} usage={usage.data} />
           <div className="files-page">
             {picker.banner}
+            {!picker.choose&&<OfflineBanner/>}
             <div className="files-top">
               <NavigationToggle />
               <FileSearch value={at.query ?? ""} onSearch={search} />
@@ -529,6 +532,7 @@ function Files() {
           <EndEditLinksSheet workspace={workspace} count={usage.data?.editLinkCount ?? 0} onDone={refresh} onClose={() => setEndLinks(false)} />
         )}
       </div>
+      </OfflineHost>
     </Organizer.Provider>
   );
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { getDocument, GlobalWorkerOptions, TextLayer, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist";
+import { getDocument, PDFWorker, GlobalWorkerOptions, TextLayer, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist";
 import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { Button, Input } from "../../components/ui";
 import type { DriveItem } from "../../client/types";
@@ -12,6 +12,19 @@ import { usePosition } from "./position";
 import "./pdf.css";
 
 GlobalWorkerOptions.workerSrc = worker;
+// Prepare the normal same-origin worker while the network is available.
+const offlineWorkers = new WeakMap<import("../../lib/offline-files").OfflineFiles, PDFWorker>();
+export async function warmPdf(manager: import("../../lib/offline-files").OfflineFiles) {
+  const worker = offlineWorkers.get(manager) ?? new PDFWorker();
+  if (!offlineWorkers.has(manager)) {
+    offlineWorkers.set(manager, worker);
+    manager.onClear(() => {
+      worker.destroy();
+      offlineWorkers.delete(manager);
+    });
+  }
+  await worker.promise;
+}
 type Doc = PDFDocumentProxy;
 type Mode = "pages" | "outline" | "find";
 const words = async (p: PDFPageProxy) => {
@@ -245,11 +258,13 @@ function FindPages({ doc, go, query, edit }: { doc: Doc; go: (n: number) => void
 export default function Pdf({
   bytes,
   item,
+  offline,
   slides = false,
   fill,
 }: {
   bytes: ArrayBuffer;
   item?: DriveItem;
+  offline?: import("../../lib/offline-files").OfflineFiles;
   slides?: boolean;
   fill?: () => void;
 }) {
@@ -309,6 +324,7 @@ export default function Pdf({
     let alive = true;
     const task = getDocument({
       data: bytes.slice(0),
+      ...(offline ? { worker: offlineWorkers.get(offline) } : {}),
       useWorkerFetch: false,
       useWasm: false,
       maxImageSize: 16000000,
@@ -341,7 +357,7 @@ export default function Pdf({
       alive = false;
       void task.destroy();
     };
-  }, [bytes]);
+  }, [bytes, offline]);
   useEffect(() => {
     if (!frame.current) return;
     const observer = new ResizeObserver(([entry]) => {

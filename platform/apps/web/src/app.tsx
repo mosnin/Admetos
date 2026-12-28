@@ -13,6 +13,7 @@ import { chunk } from "./lib/chunk";
 import { useResource } from "./lib/data";
 import { destinationFor, safeReturnPath } from "./lib/links";
 import { Shell, useShell } from "./shell";
+import { OfflineProvider } from "./components/offline-provider";
 import { FileTransferProvider } from "./components/file-transfers";
 import { GroupSkeleton } from "./components/group-list";
 
@@ -134,6 +135,7 @@ function SignedIn() {
       <Shell>
         <SignInGate />
         <FileTransferProvider>
+          <OfflineProvider>
           <Suspense fallback={<ScreenLoading />}>
             <Routes>
               <Route path="/" element={<HomePage />} />
@@ -153,6 +155,7 @@ function SignedIn() {
               <Route path="*" element={<NotFound />} />
             </Routes>
           </Suspense>
+          </OfflineProvider>
         </FileTransferProvider>
       </Shell>
     </>
