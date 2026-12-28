@@ -11,7 +11,7 @@ import type {
 import { corrections, mayCorrect, reason, relevance } from "./relevance.js";
 import { checkCollection } from "./organize.js";
 import { kindSql, searchConditions } from "./filters.js";
-import { DriveError, type Drive, type Principal, roleFor, listFolder, visibleItem, visiblePage } from "./drive.js";
+import { DriveError, type Drive, type Principal, libraryRoleOf, roleFor, listFolder, visibleItem, visiblePage } from "./drive.js";
 
 type Preference = { color: FolderColor | null; target_id: string; starred_at: number | null; opened_at: number | null };
 
@@ -296,6 +296,10 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
     out.order!.push(r.target_id);
     const match = reason(r.score);
     if (match) (out.matches ??= {})[r.target_id] = match;
+    if((node.file??node.folder)?.space.kind==="team"){
+      const assignment=libraryRoleOf(levels.get(r.target_id)??0);
+      if(assignment)(out.libraryRoles??={})[r.target_id]=assignment;
+    }
     if (!node.writable) out.readOnly!.push(r.target_id);
     if (node.file && roleFor(levels.get(r.target_id) ?? 0) === "commenter") (out.commentOnly ??= []).push(r.target_id);
     if (r.color || r.opened_at !== null || r.starred_at !== null) out.preferences![r.target_id] = describe(r);

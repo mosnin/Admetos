@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import {allowed,mayPurge} from "./team-rights";
 import {useRestrictions} from "./delivery";
 import {Exposure,useExposures} from "./security";
 import {useOfflinePanel} from "./offline";
@@ -261,7 +262,9 @@ export function Browser(props: Props) {
   const grouped = view!=="search" && layout === "grid" && folderRows.length > 0 && fileRows.length > 0;
   const chosen = shown.filter((d) => selected.has(d.id));
   const anyone = chosen.length > 0;
-  const canWrite = chosen.every((d) => !d.readOnly);
+  const canArrange = chosen.every((d) => allowed(d,"arrange"));
+  const canRemove=chosen.every(d=>allowed(d,"remove"));
+  const canShare=chosen.every(d=>allowed(d,"share"));
   const sameSpace = chosen.every(
     (d) => !d.sharedSpace && (d.space || d.app === "drive") && d.space === chosen[0]?.space && d.app === chosen[0]?.app,
   );
@@ -316,7 +319,7 @@ export function Browser(props: Props) {
       ...opts,
     });
     if (trash)
-      return [...(d.readOnly ? [] : [action("Restore", "restore")]), action("Delete forever", "purge", { danger: true, separator: true })];
+      return mayPurge(d) ? [...(allowed(d,"remove")?[action("Restore", "restore")]:[]), action("Delete forever", "purge", { danger: true, separator: true })] : [{label:"View details",onSelect:()=>org.inspect(d)}];
     const list: MenuItem[] = [{ label: folder ? "Open folder" : "Preview", onSelect: () => open(d) }];
     if (props.chooseFolder && folder && !d.limited) list.unshift({label:"Choose folder",onSelect:()=>props.chooseFolder?.(d)});
     if (props.choose && !folder && d.versionId) list.unshift({ label: "Choose file", onSelect: () => props.choose?.(d) });
@@ -330,20 +333,20 @@ export function Browser(props: Props) {
     if(blocked.length)list.push({label:"View restrictions",onSelect:()=>folder?org.inspect(d):open(d,true)});
     if(!blocked.includes("download"))list.push(folder?action("Download as ZIP","download"):{label:"Download",href:client.driveContentUrl(d.id,{version:d.versionId,download:true})});
     if(!blocked.includes("offline")&&!folder && !props.choose && offline && d.versionId && d.app==="drive" && !d.limited)list.push({label:offline.has(d.id)?"Manage offline copy":"Make available offline",onSelect:()=>offline.open(offline.has(d.id)?undefined:d)});
-    if (exposures[d.id]?.length && !d.readOnly) list.push(action("Manage external access","share"));
+    if (exposures[d.id]?.length && allowed(d,"share")) list.push(action("Manage external access","share"));
     if(!d.readOnly&&d.space==="private"&&!d.limited&&!d.sharedSpace&&!props.personal&&!props.choose&&!props.chooseFolder)list.push({label:"Hand over management",onSelect:()=>org.offer(d.id)});
-    if (!d.readOnly) list.push(action("Share", "share", { separator: true }));
+    if (allowed(d,"share")) list.push(action("Share", "share", { separator: true }));
     list.push(action("Copy link", "link"), action(d.starred ? "Remove from starred" : "Add to starred", d.starred ? "unstar" : "star"));
     list.push({ label: "Add to collection", onSelect: () => org.select({ action: "collect", items: [d] }) });
     list.push(action("Add shortcut…", "shortcut"));
     if(!blocked.includes("copy"))list.push(action("Copy", "clipboard"));
-    if (!d.readOnly && !d.sharedSpace && d.space) list.push(action("Cut", "cut"));
+    if (allowed(d,"arrange") && !d.sharedSpace && d.space) list.push(action("Cut", "cut"));
     if (props.collection) list.push({ label: "Remove from collection", onSelect: () => void removeRefs([d]) });
     if (org.profile.labels.length && !d.readOnly)
       list.push({ label: "Apply label", onSelect: () => org.select({ action: "label", items: [d] }) });
     if (folder) list.push(action("Folder color…", "color"));
     if (view === "recent") list.push(action("Remove from recent", "forget"));
-    if (!d.readOnly) {
+    if (allowed(d,"arrange")) {
       list.push(action("Rename", "rename", { separator: true }));
       if (!d.sharedSpace && (d.app === "drive" || d.space)) {
         const destinations = folders.filter((f) => f.id !== d.id && f.id !== d.folder && f.space === d.space).slice(0, 6);
@@ -361,7 +364,7 @@ export function Browser(props: Props) {
       }
     }
     if(!blocked.includes("copy"))list.push(action("Make a copy…", "copy"));
-    if (!d.readOnly) list.push(action("Move to trash", "trash", { separator: true, danger: true }));
+    if (allowed(d,"remove")) list.push(action("Move to trash", "trash", { separator: true, danger: true }));
     return list;
   };
   const choose = (e: MouseEvent, d: DriveItem) => {
@@ -385,7 +388,7 @@ export function Browser(props: Props) {
         data-cut={org.commands.clip?.cut && org.commands.clip.items.some((f) => f.id === d.id)}
         data-target={over === d.id}
         data-editing={writing}
-        draggable={!trash && !writing && !d.readOnly && !busy}
+        draggable={!trash && !writing && allowed(d,"arrange") && !busy}
         onContextMenu={(e) => {
           if (writing || (e.target as Element).closest("[role=menu]")) return;
           e.preventDefault();
@@ -427,7 +430,7 @@ export function Browser(props: Props) {
           try {
             const ids: unknown = JSON.parse(e.dataTransfer.getData(dragType));
             if (!Array.isArray(ids) || ids.includes(d.id)) return;
-            const from = shown.filter((s) => ids.includes(s.id) && !s.readOnly);
+            const from = shown.filter((s) => ids.includes(s.id) && allowed(s,"arrange"));
             if (from.length && from.length === ids.length) {
               onAction("move", from, d);
               clear();
@@ -487,13 +490,13 @@ export function Browser(props: Props) {
                 e.preventDefault();
                 e.currentTarget.closest("li")?.querySelector<HTMLButtonElement>(".files-more")?.click();
               }
-              if (e.key === "F2" && !d.readOnly && !trash) {
+              if (e.key === "F2" && allowed(d,"arrange") && !trash) {
                 e.preventDefault();
                 onAction("rename", [d]);
               }
-              if ((e.key === "Delete" || (e.metaKey && e.key === "Backspace")) && !d.readOnly && !trash) {
+              if ((e.key === "Delete" || (e.metaKey && e.key === "Backspace")) && allowed(d,"remove") && !trash) {
                 e.preventDefault();
-                if (marked && canWrite) batch("trash");
+                if (marked && canRemove) batch("trash");
                 else if (!marked) onAction("trash", [d]);
               }
             }}
@@ -531,7 +534,7 @@ export function Browser(props: Props) {
             <div className="files-entry-actions">
               {!trash && (
                 <div className="files-quick">
-                  {!d.readOnly && (
+                  {allowed(d,"share") && (
                     <button className="files-glyph" aria-label={"Share " + d.name} title="Share" onClick={() => onAction("share", [d])}>
                       <SymbolIcon name="person" size={16} />
                     </button>
@@ -579,7 +582,7 @@ export function Browser(props: Props) {
           if (!items.length) return;
           e.preventDefault();
           const cut = e.key.toLowerCase() === "x";
-          if (cut && items.some((d) => d.readOnly || !d.space || d.sharedSpace)) {
+          if (cut && items.some((d) => !allowed(d,"arrange") || !d.space || d.sharedSpace)) {
             org.commands.setError("Cut requires permission to move every item. You can copy this selection.");
             return;
           }
@@ -641,7 +644,7 @@ export function Browser(props: Props) {
           e.preventDefault();
           selectAll();
         }
-        if (e.key === "Delete" && anyone && canWrite && !trash && !e.defaultPrevented) {
+        if (e.key === "Delete" && anyone && canRemove && !trash && !e.defaultPrevented) {
           e.preventDefault();
           batch("trash");
         }
@@ -682,7 +685,7 @@ export function Browser(props: Props) {
                     ...(chosen.length<=250&&!chosen.some(i=>restricted[i.id]?.denied.includes("download"))?[{label:"Download options",onSelect:()=>org.commands.showDownload({ids:chosen.map(item=>item.id)})}]:[]),
                     ...(!chosen.some(i=>restricted[i.id]?.denied.includes("copy"))?[{ label: "Copy to clipboard", onSelect: () => batch("clipboard") }]:[]),
                     ...(chosen.length<=100&&chosen.every(item=>item.kind!=="folder")?[{label:"Restore by time",onSelect:()=>org.commands.showRestore(chosen.map(item=>item.id))}]:[]),
-                    ...(sameSpace && canWrite ? [{ label: "Cut", onSelect: () => batch("cut") }] : []),
+                    ...(sameSpace && canArrange ? [{ label: "Cut", onSelect: () => batch("cut") }] : []),
                     ...(props.collection ? [{ label: "Remove from collection", onSelect: () => void removeRefs(chosen) }] : []),
                     ...(org.profile.labels.length
                       ? [{ label: "Apply label", onSelect: () => org.select({ action: "label", items: chosen }) }]
@@ -698,12 +701,12 @@ export function Browser(props: Props) {
                     Copy
                   </Button>
                 )}
-                {canWrite && sameSpace && (
+                {canArrange && sameSpace && (
                   <Button variant="ghost" size="sm" disabled={busy} onClick={() => batch("move")}>
                     Move
                   </Button>
                 )}
-                {(chosen.length === 1 ? canWrite : !props.personal) && (
+                {(canShare && (chosen.length === 1 || !props.personal)) && (
                   <Button variant="ghost" size="sm" onClick={() => batch("share")}>
                     Share
                   </Button>
@@ -713,12 +716,12 @@ export function Browser(props: Props) {
                 </Button>
               </>
             )}
-            {canWrite && (
+            {canRemove && (
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => batch(trash ? "restore" : "trash")}>
                 {trash ? "Restore" : "Move to trash"}
               </Button>
             )}
-            {trash && (
+            {trash && chosen.every(mayPurge) && (
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => batch("purge")}>
                 Delete forever
               </Button>

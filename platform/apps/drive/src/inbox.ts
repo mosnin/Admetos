@@ -71,7 +71,7 @@ async function requireManager(d: Drive, p: Person, id: string) {
   if (!node) throw denied();
   if (await isLimited(d,id)) throw new DriveError("forbidden","Limited folders accept workspace members and teams only");
   const item = node.folder ?? node.file;
-  if (!item || item.space.kind === "app" || !node.writable || !(await accessReport(d, p, id)).manager)
+  if (!item || item.space.kind === "app" || (item.space.kind==="team"&&p.role==="member") || !node.writable || !(await accessReport(d, p, id)).manager)
     throw new DriveError("forbidden", "Only a manager of this item can invite other accounts");
   return item;
 }

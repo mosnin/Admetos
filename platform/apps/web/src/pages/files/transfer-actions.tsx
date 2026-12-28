@@ -1,3 +1,4 @@
+import {allowed} from "./team-rights";
 import { useEffect, useState } from "react";
 import type { DriveItem, DrivePlace, DriveCopyPlan } from "../../client/types";
 import { Button, Modal } from "../../components/ui";
@@ -103,7 +104,7 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
     try {
       if (item.trashedAt) return { item, reason: "In Trash" };
       if (request.kind === "share") {
-        if (item.readOnly) return { item, reason: "No permission to share" };
+        if (!allowed(item,"share")) return { item, reason: "No permission to share" };
         const result = await client.files({ op: "access", id: item.id, user: member });
         if (score[result.role] >= score[role]) return { item, reason: "Already has access · " + roles[result.role] };
         if (result.sources.some((s) => s.grant)) return { item, reason: "Existing direct grant · edit it in Share" };
@@ -111,7 +112,7 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
       }
       if (item.id === request.to.folder) return { item, reason: "This is the destination" };
       if (request.kind === "move") {
-        if (item.readOnly || item.sharedSpace || !item.space) return { item, reason: "No permission to move" };
+        if (!allowed(item,"arrange") || item.sharedSpace || !item.space) return { item, reason: "No permission to move" };
         if (item.space !== request.to.space) return { item, reason: "Choose Copy to move across spaces" };
         if (item.folder === request.to.folder) return { item, reason: "Already here" };
         return { item };
@@ -231,7 +232,7 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
         : to?.space === "workspace"
           ? workspace + " members can edit."
           : to
-            ? spaceName(to.space) + " members and workspace managers can edit."
+            ? spaceName(to.space) + " members have access according to their library roles."
             : "";
   return (
     <Modal

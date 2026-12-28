@@ -226,6 +226,7 @@ export interface Team {
 }
 
 export interface DriveItem {
+  libraryRole?:import("@admetos/contracts").FileLibraryRole;
   limited?:"root"|"child";
   parentName?:string;
   restrictedParent?:true;

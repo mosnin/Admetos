@@ -732,7 +732,8 @@ export function ShareSheet({
   const readOnly=rules.data?.canShare===false;
   const audience=rules.data?.audience??[];
   const pauseGrants=audience.includes("share");
-  const pauseInvites=pauseGrants||audience.includes("external");
+  const teamInternal=item.space?.startsWith("team:")&&!manager;
+  const pauseInvites=pauseGrants||audience.includes("external")||!!teamInternal;
   const changeRules=async(editorsCanShare:boolean)=>{
     setBusy(true);setError(null);
     try{ rules.set(await client.files({op:"sharing",id:item.id,editorsCanShare}));onChange(); }
@@ -826,7 +827,7 @@ export function ShareSheet({
     { value: "agent", label: "Agent" },
     ...(isFile || item.app === "drive" ? [{ value: "link" as const, label: "Link" }] : []),
   ];
-  const options=limited?allOptions.filter(o=>o.value==="person"||o.value==="team"):allOptions;
+  const options=limited?allOptions.filter(o=>o.value==="person"||o.value==="team"):teamInternal?allOptions.filter(o=>o.value!=="link"&&o.value!=="request"):allOptions;
   return (
     <Modal
       open
@@ -851,7 +852,7 @@ export function ShareSheet({
         {rules.data?.inherited&&<p className="files-notice">A parent folder limits changes to managers.</p>}
         {readOnly?<><p className="files-notice">Ask a manager to change access.</p><Shares id={item.id} shares={shares}/></>:<>
         {isFile&&item.app==="drive"&&!limited&&<ConnectedApps file={item.id}/>}
-        {item.app==="drive"&&!limited&&<div><button type="button" className="files-link" onClick={()=>outside(!external)}>{external?"‹ Other sharing options":pauseInvites?"Review existing invitations":"Invite an Admetos account by email"}</button></div>}
+        {!teamInternal&&item.app==="drive"&&!limited&&<div><button type="button" className="files-link" onClick={()=>outside(!external)}>{external?"‹ Other sharing options":pauseInvites?"Review existing invitations":"Invite an Admetos account by email"}</button></div>}
         {!external&&!pauseGrants&&item.app==="drive"&&(!solo||!pauseInvites)&&<div>
           <button type="button" className="files-link" disabled={!rules.data?.canShare||!!rules.error} onClick={()=>attend(true)}>Share with meeting attendees</button>
         </div>}

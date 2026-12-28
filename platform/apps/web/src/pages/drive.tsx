@@ -252,6 +252,7 @@ function Files() {
           { label: "Workspace labels", onSelect: () => org.show("manageLabels") },
         ]
       : []),
+    ...(org.hasTeams&&!org.personal?[{label:"Team library roles",onSelect:()=>org.show("teamRoles")}]:[]),
     { label: "Access review", onSelect: () => org.show("accessReview") },
     { label: "Connected apps", onSelect: () => manageApps(true) },
     { label: "Storage", onSelect: () => go({ view: "storage" }) },

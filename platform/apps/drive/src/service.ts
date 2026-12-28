@@ -38,7 +38,8 @@ import {
   moveFolder,
   renameFolder,
   planBulk,
-  EDITOR,
+  CONTRIBUTE,
+  libraryHint,
   purge,
   putPart,
   readThumbnail,
@@ -114,11 +115,11 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
     get: (c,id)=>result(()=>withGuest(d,person(c),id,async p=>{
       const g=await getFile(d,p,id);
       const external=p.kind==="person"?p.guest:undefined;
-      return {...g.file,delivery:await permissions(d,p,id,g.file.orgId),writable:g.level>=EDITOR,versions:g.versions,shares:g.shares,...(external?{external:{invitation:external.invitation,role:external.role,expiresAt:external.expiresAt,sender:external.sender}}:{})};
+      return {...g.file,...libraryHint(g.file.space.kind,g.level),delivery:await permissions(d,p,id,g.file.orgId),writable:g.level>=CONTRIBUTE,versions:g.versions,shares:g.shares,...(external?{external:{invitation:external.invitation,role:external.role,expiresAt:external.expiresAt,sender:external.sender}}:{})};
     })),
     getFolder: (c, id) => result(async () => {
       const g = await getFolder(d, person(c), id);
-      return { ...g.folder,writable:g.level>=EDITOR, shares: g.shares };
+      return { ...g.folder,...libraryHint(g.folder.space.kind,g.level),writable:g.level>=CONTRIBUTE, shares: g.shares };
     }),
     search: (c, q) => result(() => search(d, person(c), q)),
     createFolder: (c, input) => result(() => createFolder(d, person(c), input)),

@@ -1,3 +1,5 @@
+import {mayPurge} from "./team-rights";
+import {TeamRoles} from "./library-roles";
 import {lazy,Suspense, useEffect, useRef, useState } from "react";
 import type { DriveAt } from "../../client/port";
 import type { DriveFolderView, DriveItem, DrivePlace, DriveSpaceChoice, DriveUsageView } from "../../client/types";
@@ -79,6 +81,7 @@ export function Directory(props: Props) {
   const { at, tick, view, space, go, usage, overview } = props;
   const org = useOrganizer();
   const { viewer } = useShell();
+  const [roles,openRoles]=useState(false);
   const personal = viewer?.workspace.personal ?? true;
   const members = useResource(personal ? "members:none" : "members", (c) =>
     personal ? Promise.resolve({ members: [], teams: [] }) : c.members(),
@@ -130,7 +133,7 @@ export function Directory(props: Props) {
         ? at.folder
           ? "Private space · folder grants apply"
           : "Only you have access unless you share"
-        : (teamLabel ?? "Team") + " members and workspace managers can edit";
+        : (teamLabel ?? "Team") + " members have access by role";
   return (
     <>
       <div className="files-heading">
@@ -174,14 +177,19 @@ export function Directory(props: Props) {
           </div>
         </div>
         {!props.choose&&!props.chooseFolder && resource.data && (folder || collection) && resource.data.items.some(d=>d.versionId&&d.app==="drive") && <Button onClick={()=>props.commands.ask({items:(resource.data?.items??[]).filter(d=>d.versionId&&d.app==="drive").slice(0,10),highlights:true,group:true})}>Highlights</Button>}
+        {!props.choose&&!props.chooseFolder&&!outside&&view==="home"&&home.startsWith("team:")&&!at.folder&&<Button onClick={()=>openRoles(true)}>Team roles</Button>}
+        {roles&&<TeamRoles initial={home.slice(5)} close={()=>openRoles(false)} refresh={props.commands.refresh}/>}
         {collection && <Button onClick={() => org.editGroup(collection)}>Edit collection</Button>}
-        {view === "trash" && resource.data && !controls.filtered && resource.data.items.length > 0 && (
+        {view === "trash" && resource.data && !controls.filtered && resource.data.items.length > 0 && resource.data.items.every(mayPurge) && (
           <Button
             disabled={props.commands.busy}
             loading={pages.loading}
             onClick={async () => {
               const items = await pages.collect();
-              if (items?.length) props.commands.setPurge({ items });
+              if (items?.length) {
+                if(items.some(i=>!mayPurge(i)))props.commands.setError("Some items require a higher library role to delete.");
+                else props.commands.setPurge({ items });
+              }
             }}
           >
             Empty trash

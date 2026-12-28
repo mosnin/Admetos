@@ -5,6 +5,7 @@ import {
   canRead,
   canWrite,
   deliveryLevel,
+  CONTRIBUTE,
   DriveError,
   sharingControls,
   textOf,
@@ -61,7 +62,7 @@ async function applicable(d: Drive, p: Principal | null, org: string, ids: strin
         level = await deliveryLevel(d, p, row.item);
         levels.set(row.item, level);
       }
-      if (level >= (row.scope === "readers" ? 3 : 4)) continue;
+      if (level >= (row.scope === "readers" ? CONTRIBUTE : 4)) continue;
     }
     const hits = result.get(row.item) ?? [];
     hits.push({ ...row, mask: expand(JSON.parse(row.actions) as DeliveryAction[]) });

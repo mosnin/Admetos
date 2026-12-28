@@ -85,7 +85,7 @@ export async function connect(d: Drive, p: Person, c: FilesContext, a: Request<"
   const f = detail.file;
   await enforce(d,p,p.orgId,a.id,["share","apps","download"],true);
   if (f.orgId !== p.orgId || f.space.kind === "app" || f.trashedAt || f.scan !== "clean" || rule.limited) throw missing();
-  if (!rule.canShare || (!rule.manager && !(f.space.kind === "workspace" && f.createdBy.type === "user" && f.createdBy.id === p.userId)))
+  if ((f.space.kind==="team"&&p.role==="member") || !rule.canShare || (!rule.manager && !(f.space.kind === "workspace" && f.createdBy.type === "user" && f.createdBy.id === p.userId)))
     throw new DriveError("forbidden", "Ask the owner or a manager to allow app access");
   if (f.versionId !== a.version) throw new DriveError("conflict", "The file changed");
   const id = "fga_" + crypto.randomUUID().replaceAll("-", "");

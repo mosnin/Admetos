@@ -72,6 +72,7 @@ import { contentResponse, parseRange } from "./content.js";
 import { zipStream } from "./zip.js";
 import { checkRelocation,enforce, enforceTree, permissions, restricted } from "./delivery.js";
 import { appMayFinish } from "./connections.js";
+import type { FileLibraryRole } from "@admetos/contracts";
 import { reviewedWhen, type MoveSeal } from "./move-review.js";
 import { canonicalJson, constantTimeEqual, hmacSha256Hex, newId, randomText, sha256Hex } from "./util.js";
 
@@ -129,8 +130,27 @@ const VIEWER = 1;
  */
 const COMMENTER = 1.5;
 const KEEPER = 2;
+// Separate content editing from rearrangement, removal, internal sharing
+// and file management. Public links and external access still require MANAGER.
+export const CONTRIBUTE = 2.25;
+const ARRANGE = 2.5;
+const REMOVE = 2.75;
 export const EDITOR = 3;
+const LIBRARIAN = 3.5;
 const MANAGER = 4;
+const TEAM_LEVEL:Record<FileLibraryRole,number>={viewer:VIEWER,commenter:COMMENTER,contributor:CONTRIBUTE,organizer:ARRANGE,curator:REMOVE,editor:EDITOR,librarian:LIBRARIAN};
+export function libraryRoleOf(level:number) {
+  return (Object.keys(TEAM_LEVEL) as FileLibraryRole[]).find(role=>TEAM_LEVEL[role]===level);
+}
+export function libraryHint(kind:string,level:number) {
+  const role=kind==="team" ? libraryRoleOf(level):undefined;
+  return role?{libraryRole:role}:{};
+}
+function permits(level:number,need:number){
+  // KEEPER is also used as the special archive cleanup operation. Active
+  // libraries need a curator or higher to perform the same operation.
+  return need===KEEPER ? level===KEEPER||level>=REMOVE : level>=need;
+}
 const ROLE_LEVEL: Record<DriveRole, number> = { viewer: VIEWER, commenter: COMMENTER, editor: EDITOR };
 
 export function actorOf(p: Principal): Actor {
@@ -322,7 +342,7 @@ interface Node {
 
 /** What `p` may do with `node`: nothing, view, edit, or manage (share outside, empty the trash). */
 export function roleFor(level:number): DriveRole|"none" {
-  if (level>=EDITOR) return "editor";
+  if (level>=CONTRIBUTE) return "editor";
   if (level===COMMENTER) return "commenter";
   return level>=VIEWER?"viewer":"none";
 }
@@ -334,9 +354,9 @@ async function levelOn(d: Drive, p: Principal, node: Node, sources?:FileAccessSo
   if (node.space_kind === "team") {
     // One read for the team: whether it was deleted, and whether `p` is in it.
     const team = await d.db
-      .prepare("SELECT deleted_at, EXISTS (SELECT 1 FROM team_member m WHERE m.org_id = team.org_id AND m.team_id = team.team_id AND m.user_id = ?) AS member FROM team WHERE org_id = ? AND team_id = ?")
+      .prepare("SELECT deleted_at, (SELECT m.library_role FROM team_member m WHERE m.org_id = team.org_id AND m.team_id = team.team_id AND m.user_id = ?) AS member FROM team WHERE org_id = ? AND team_id = ?")
       .bind(p.kind === "person" ? p.userId : "", node.org_id, node.space_ref)
-      .first<{ deleted_at: number | null; member: number }>();
+      .first<{ deleted_at: number | null; member: FileLibraryRole|null }>();
     // A deleted team's space is an archive: its owners and admins keep it, and nothing else reaches it, not a
     // share or a link made before or after, so nothing can open it again.
     if (team && team.deleted_at !== null) {
@@ -346,7 +366,19 @@ async function levelOn(d: Drive, p: Principal, node: Node, sources?:FileAccessSo
     }
     // A team Accounts named: its owners and admins manage it, its members edit it as their newest footing
     // says. Anyone else, and any team Drive never heard of, reaches nothing but what is shared with them.
-    if (team && p.kind === "person" && p.orgId === node.org_id) base = p.role === "owner" || p.role === "admin" ? MANAGER : team.member ? EDITOR : NONE;
+    if (team && p.kind === "person" && p.orgId === node.org_id) {
+      if(p.role!=="member") base=MANAGER;
+      else if(team.member) {
+        base=TEAM_LEVEL[team.member]??NONE;
+        // An explicit team role is a ceiling within this library. A direct
+        // editor grant made before a demotion cannot widen the member’s role.
+        if(team.member!=="editor"){
+          const role=roleFor(base);
+          if(role!=="none") sources?.push({via:"team",role});
+          return base;
+        }
+      }
+    }
   } else if (p.orgId === node.org_id) {
     if (p.kind === "person") {
       const manager = p.role === "owner" || p.role === "admin";
@@ -410,7 +442,7 @@ async function fileFor(d: Drive, p: Principal, id: string, need: number): Promis
   if (!file || (need > VIEWER ? !canWrite(p) : !canRead(p))) throw new DriveError("not_found", "No such file");
   const level = await levelOn(d, p, fileNode(file));
   if (level < VIEWER) throw new DriveError("not_found", "No such file");
-  if (level < need) throw new DriveError("forbidden", "You may not change this file");
+  if (!permits(level,need)) throw new DriveError("forbidden", "You may not change this file");
   return { file, level };
 }
 async function folderFor(d: Drive, p: Principal, id: string, need: number): Promise<{ folder: FolderRow; level: number }> {
@@ -418,7 +450,7 @@ async function folderFor(d: Drive, p: Principal, id: string, need: number): Prom
   if (!folder || (need > VIEWER ? !canWrite(p) : !canRead(p))) throw new DriveError("not_found", "No such folder");
   const level = await levelOn(d, p, folderNode(folder));
   if (level < VIEWER) throw new DriveError("not_found", "No such folder");
-  if (level < need) throw new DriveError("forbidden", "You may not change this folder");
+  if (!permits(level,need)) throw new DriveError("forbidden", "You may not change this folder");
   return { folder, level };
 }
 
@@ -426,7 +458,7 @@ async function folderFor(d: Drive, p: Principal, id: string, need: number): Prom
 export async function placeFor(d: Drive, p: Principal, space: DriveSpace | undefined, folderId: string | null): Promise<{ kind: FileRow["space_kind"]; ref: string; folderId: string | null }> {
   if (!canWrite(p)) throw new DriveError("forbidden", "This token cannot write to Files");
   if (folderId) {
-    const { folder } = await folderFor(d, p, folderId, EDITOR);
+    const { folder } = await folderFor(d, p, folderId, CONTRIBUTE);
     if (folder.trashed_at !== null) throw new DriveError("conflict", "That folder is in the trash");
     return { kind: folder.space_kind, ref: folder.space_ref, folderId };
   }
@@ -435,7 +467,7 @@ export async function placeFor(d: Drive, p: Principal, space: DriveSpace | undef
   const level = await levelOn(d, p, { kind: "folder", id: `root:${key.kind}:${key.ref}`, org_id: p.orgId, space_kind: key.kind, space_ref: key.ref, parent: null });
   // A team's space is as hidden as anything else out of reach: one answer whether or not the team exists.
   if (key.kind === "team" && level < VIEWER) throw new DriveError("not_found", "No such space");
-  if (level < EDITOR) throw new DriveError("forbidden", "You may not add files there");
+  if (level < CONTRIBUTE) throw new DriveError("forbidden", "You may not add files there");
   return { kind: key.kind, ref: key.ref, folderId: null };
 }
 
@@ -567,7 +599,7 @@ export async function startUpload(
   let fileId: string;
   if (input.baseVersionId && !input.replaceFileId) throw new DriveError("invalid", "Only replacements can name a base version");
   if (input.replaceFileId) {
-    const { file } = await fileFor(d, p, input.replaceFileId, EDITOR);
+    const { file } = await fileFor(d, p, input.replaceFileId, CONTRIBUTE);
     if (input.baseVersionId && file.version_id !== input.baseVersionId) throw new DriveError("conflict", "The file has changed");
     await checkContentLock(d,file.id,p,input.baseVersionId);
     if (file.trashed_at !== null) throw new DriveError("conflict", "That file is in the trash");
@@ -777,7 +809,7 @@ async function recoverable(d: Drive, p: Principal, id: string, revision: number)
 async function transferDestination(d: Drive, p: Principal, u: UploadRow) {
   try {
     if (u.folder_id) {
-      const { folder } = await folderFor(d, p, u.folder_id, EDITOR);
+      const { folder } = await folderFor(d, p, u.folder_id, CONTRIBUTE);
       return folder.trashed_at === null ? folder.name : null;
     }
     await placeFor(d, p, spaceOf(u.space_kind, u.space_ref), null);
@@ -908,7 +940,7 @@ async function mayFinish(d: Drive, u: UploadRow): Promise<boolean> {
     const folder = await folderRow(d, u.folder_id);
     node = folder ? folderNode(folder) : null;
   } else node = { kind: "folder", id: `root:${u.space_kind}:${u.space_ref}`, org_id: u.org_id, space_kind: u.space_kind, space_ref: u.space_ref, parent: null };
-  return node !== null && (await levelOn(d, p, node)) >= EDITOR;
+  return node !== null && (await levelOn(d, p, node)) >= CONTRIBUTE;
 }
 
 class PendingScan extends DriveError {}
@@ -1302,7 +1334,7 @@ async function makePreview(d: Drive, p: PreviewRow): Promise<void> {
 }
 
 export async function indexStatus(d:Drive,p:Principal,id:string,retry=false) {
-  const {file}=await fileFor(d,p,id,retry?EDITOR:VIEWER);
+  const {file}=await fileFor(d,p,id,retry?CONTRIBUTE:VIEWER);
   if (file.scan!=="clean" || file.trashed_at!==null)throw new DriveError("not_found","Unavailable");
   if(retry){
     await d.db.prepare(`UPDATE preview SET state='pending',attempts=0,claimed_at=NULL,created_at=?
@@ -1421,16 +1453,16 @@ async function dropVersion(d: Drive, v: { id: string; org_id: string }, audit?:D
 
 export async function versionAction(d:Drive,p:Principal,id:string,version:string,action:VersionAction,app?:string) {
   if (p.kind!=="person") throw new DriveError("forbidden","Only people manage history");
-  const {file,level}=await fileFor(d,p,id,EDITOR);
+  const {file,level}=await fileFor(d,p,id,CONTRIBUTE);
   if (file.org_id!==p.orgId || file.trashed_at!==null || file.scan!=="clean") throw new DriveError("not_found","No such file");
   if (app && (!/^[a-z][a-z0-9-]{1,39}$/.test(app) || action!=="keep")) throw new DriveError("invalid","Invalid recipient");
   const record=await d.db.prepare("SELECT retained_at,retained_by,created_by_type FROM file_version WHERE org_id=? AND file_id=? AND id=? AND scan='clean'")
     .bind(file.org_id,id,version).first<{retained_at:number|null;retained_by:string|null;created_by_type:string}>();
   if (!record) throw new DriveError("not_found","This version is no longer available");
-  const manager=level>=MANAGER || (file.created_by_type==="user" && file.created_by===p.userId);
+  const manager=level>=LIBRARIAN || (file.created_by_type==="user" && file.created_by===p.userId);
   const audit=auditStmt(d,file.org_id,actorOf(p),"version."+action,id,{version,app:app??null},{when:"changes()=1",args:[]});
   if (action==="delete") {
-    if (!manager) throw new DriveError("forbidden","Only the file creator or manager may remove history");
+    if (!manager || level<REMOVE) throw new DriveError("forbidden","Only the file creator or manager with removal rights may remove history");
     if (file.version_id===version || record.retained_at!==null || !(await dropVersion(d,{id:version,org_id:file.org_id},audit)))
       throw new DriveError("conflict","Current and retained versions cannot be deleted");
     return;
@@ -1473,14 +1505,14 @@ export async function getFile(d: Drive, p: Principal, id: string): Promise<{ fil
     .bind(d.now(),file.id).all<{ id: string; version: number; bytes: number; media_type: string; created_at: number;retained_at:number|null;retained_by:string|null;retained_for:string|null;created_by_type:"user"|"agent"|"app"|"link";created_by:string;change_note:string|null;note_revision:number;protected:number;undo_until:number|null;retain_until:number|null;retain_reason:string|null }>();
   const invited=p.kind==="person"&&!!p.guest;
   const shares = !invited && level >= EDITOR ? await sharesOf(d, "file", file.id) : [];
-  const manager=p.kind==="person" && level>=EDITOR && (level>=MANAGER || (file.created_by_type==="user" && file.created_by===p.userId));
+  const manager=p.kind==="person" && level>=REMOVE && (level>=LIBRARIAN || (file.created_by_type==="user" && file.created_by===p.userId));
   const versions=results.map((v) => ({
     id: v.id, version: v.version, bytes: v.bytes, mediaType: v.media_type, createdAt: iso(v.created_at),
     ...(p.kind==="person" && !invited && p.orgId===file.org_id ? {
       editor:{type:v.created_by_type,...(v.created_by_type==="user"?{id:v.created_by}:{})},
-      note:{text:v.change_note??"",revision:v.note_revision,editable:level>=EDITOR&&canWrite(p)&&(level>=MANAGER||(v.created_by_type==="user"&&v.created_by===p.userId))}
+      note:{text:v.change_note??"",revision:v.note_revision,editable:level>=CONTRIBUTE&&canWrite(p)&&(level>=LIBRARIAN||(v.created_by_type==="user"&&v.created_by===p.userId))}
     }:{}),
-    ...(v.retained_at!==null && p.kind==="person" ? {retained:{at:iso(v.retained_at),canRelease:!v.protected&&(manager || (level>=EDITOR && v.retained_by===p.userId)),...(level>=EDITOR && v.retained_for?{forApp:v.retained_for}:{}),...(v.retain_until?{until:iso(v.retain_until)}:{}),...(v.retain_reason?{reason:v.retain_reason}:{})}}
+    ...(v.retained_at!==null && p.kind==="person" ? {retained:{at:iso(v.retained_at),canRelease:!v.protected&&(manager || (level>=CONTRIBUTE && v.retained_by===p.userId)),...(level>=CONTRIBUTE && v.retained_for?{forApp:v.retained_for}:{}),...(v.retain_until?{until:iso(v.retain_until)}:{}),...(v.retain_reason?{reason:v.retain_reason}:{})}}
      :p.kind==="person"&&v.undo_until&&v.undo_until>d.now()?{retained:{at:iso(v.created_at),until:iso(v.undo_until),canRelease:false,undo:true}}:{}),
     ...(v.retained_at===null && manager && v.id!==file.version_id && (v.undo_until??0)<=d.now() ? {removable:true}:{}),
   }));
@@ -1497,7 +1529,7 @@ export async function roomAccess(d: Drive, p: Principal, id: string): Promise<{ 
   const { file, level } = await fileFor(d, p, id, VIEWER);
   const { results } = await d.db.prepare("SELECT id FROM file_version WHERE file_id = ? ORDER BY version DESC").bind(file.id).all<{ id: string }>();
   // An archive's room is read only, as a trashed file's is: `trashed` is what the room reads that from.
-  return { role: level >= MANAGER ? "manager" : level >= EDITOR ? "editor" : level===COMMENTER ? "commenter":"viewer", trashed: file.trashed_at !== null || level === KEEPER, versionIds: results.map((v) => v.id) };
+  return { role: level >= LIBRARIAN ? "manager" : level >= CONTRIBUTE ? "editor" : level===COMMENTER ? "commenter":"viewer", trashed: file.trashed_at !== null || level === KEEPER, versionIds: results.map((v) => v.id) };
 }
 
 /** A folder `p` may see, trashed or not, with how many live files and folders sit directly in it, and its shares for an editor. */
@@ -1643,7 +1675,7 @@ export async function listFolder(d: Drive, p: Principal, at: { space?: DriveSpac
       page?.read ? page.read({ parent: folder.id }) : childrenOf(d, `PARENT = ? AND trashed_at ${trashed}`, [folder.id], page),
       pathTo(d, p, folder),
     ]);
-    return { folder: folderView(folder), writable: canWrite(p) && level >= EDITOR && folder.trashed_at === null, path, ...await visibleToTool(d,p,folder.org_id,children) };
+    return { folder: folderView(folder), writable: canWrite(p) && level >= CONTRIBUTE && folder.trashed_at === null, path, ...await visibleToTool(d,p,folder.org_id,children) };
   }
   const s = p.kind === "app" ? ({ kind: "app", appId: p.appId } as const) : (at.space ?? ({ kind: "workspace" } as const));
   const key = spaceKey(s);
@@ -1657,7 +1689,7 @@ export async function listFolder(d: Drive, p: Principal, at: { space?: DriveSpac
     return { folder: null, folders: [], files: at.trashed ? [] : await sharedWith(d, p) };
   }
   const children = page?.read ? await page.read(key) : await childrenOf(d, `org_id = ? AND space_kind = ? AND space_ref = ? AND ${where}`, [p.orgId, key.kind, key.ref], page);
-  return { folder: null, writable: canWrite(p) && level >= EDITOR, ...await visibleToTool(d,p,p.orgId,children) };
+  return { folder: null, writable: canWrite(p) && level >= CONTRIBUTE, ...await visibleToTool(d,p,p.orgId,children) };
 }
 
 /**
@@ -1685,12 +1717,12 @@ export async function visibleItem(d: Drive, p: Principal, id: string) {
     const folder = await folderRow(d, id);
     if (!folder || folder.org_id !== p.orgId || folder.trashed_at !== null) return null;
     const level = await levelOn(d, p, folderNode(folder));
-    return level >= VIEWER ? { folder: folderView(folder), writable: level >= EDITOR && canWrite(p) } : null;
+    return level >= VIEWER ? { folder: folderView(folder), writable: level >= CONTRIBUTE && canWrite(p) } : null;
   }
   const file = await fileRow(d, id);
   if (!file || file.org_id !== p.orgId || file.trashed_at !== null || file.scan !== "clean") return null;
   const level = await levelOn(d, p, fileNode(file));
-  return level >= VIEWER ? { file: fileView(file), writable: level >= EDITOR && canWrite(p) } : null;
+  return level >= VIEWER ? { file: fileView(file), writable: level >= CONTRIBUTE && canWrite(p) } : null;
 }
 
 /** Resolve a discovery page without a separate D1 round-trip for each
@@ -1711,7 +1743,7 @@ export async function visiblePage(d: Drive, p: Principal, ids: string[], trashed
       const level = await levelOn(d, p, "folder_id" in row ? fileNode(row) : folderNode(row));
       if (level < VIEWER) return;
       levels?.set(row.id,level);
-      const writable = level >= EDITOR && canWrite(p);
+      const writable = level >= CONTRIBUTE && canWrite(p);
       visible.set(row.id, "folder_id" in row ? { file: fileView(row), writable } : { folder: folderView(row), writable });
     }));
   }
@@ -1753,15 +1785,15 @@ export async function search(d: Drive, p: Principal, query: string, opts: { sema
 export async function renameFile(d: Drive, p: Principal, id: string, name: string): Promise<void> {
   const n = DriveName.safeParse(name);
   if (!n.success) throw new DriveError("invalid", "A name without slashes");
-  const { file } = await fileFor(d, p, id, EDITOR);
+  const { file } = await fileFor(d, p, id, ARRANGE);
   await d.db.batch([d.db.prepare("UPDATE file SET name = ?, updated_at = ?, revision = revision + 1 WHERE id = ?").bind(n.data, d.now(), file.id), auditStmt(d, file.org_id, actorOf(p), "file.renamed", file.id)]);
   await indexFile(d, file.id);
 }
 
 export async function moveFile(d: Drive, p: Principal, id: string, folderId: string | null): Promise<void> {
-  const { file } = await fileFor(d, p, id, EDITOR);
+  const { file } = await fileFor(d, p, id, ARRANGE);
   if (folderId) {
-    const { folder } = await folderFor(d, p, folderId, EDITOR);
+    const { folder } = await folderFor(d, p, folderId, ARRANGE);
     // Moving never changes a file's space: that would change who sees it behind its owner's back.
     if (folder.org_id !== file.org_id || folder.space_kind !== file.space_kind || folder.space_ref !== file.space_ref) throw new DriveError("invalid", "A file moves within its own space");
     if (folder.trashed_at !== null) throw new DriveError("conflict", "That folder is in the trash");
@@ -1779,7 +1811,7 @@ export async function moveFile(d: Drive, p: Principal, id: string, folderId: str
 export async function renameFolder(d: Drive, p: Principal, id: string, name: string): Promise<void> {
   const n = DriveName.safeParse(name.trim());
   if (!n.success) throw new DriveError("invalid", "Choose a valid folder name");
-  const { folder } = await folderFor(d, p, id, EDITOR);
+  const { folder } = await folderFor(d, p, id, ARRANGE);
   if (folder.trashed_at !== null) throw new DriveError("conflict", "Restore this folder first");
   await d.db.batch([
     d.db.prepare("UPDATE folder SET name = ?, updated_at = ? WHERE id = ?").bind(n.data, d.now(), id),
@@ -1790,7 +1822,7 @@ export async function renameFolder(d: Drive, p: Principal, id: string, name: str
 /** A move preserves the space. D1 checks cycles and total subtree depth at
  * mutation time, including concurrent moves and descendants in the trash. */
 export async function moveFolder(d: Drive, p: Principal, id: string, parent: string | null): Promise<void> {
-  const { folder } = await folderFor(d, p, id, EDITOR);
+  const { folder } = await folderFor(d, p, id, ARRANGE);
   if (folder.trashed_at !== null) throw new DriveError("conflict", "Restore this folder first");
   if (folder.parent_id === parent) return;
   await checkRelocation(d,folder.org_id,id,parent);
@@ -1842,7 +1874,7 @@ export async function trash(d: Drive, p: Principal, id: string): Promise<void> {
 export async function restore(d: Drive, p: Principal, id: string): Promise<void> {
   const actor = actorOf(p);
   if (id.startsWith("fld_")) {
-    const { folder } = await folderFor(d, p, id, EDITOR);
+    const { folder } = await folderFor(d, p, id, REMOVE);
     if (folder.trashed_at === null) return;
     if(folder.limited_id && folder.parent_id && (await folderRow(d,folder.parent_id))?.trashed_at!==null) throw new DriveError("conflict","Restore the limited parent folder first");
     await d.db.batch([
@@ -1853,7 +1885,7 @@ export async function restore(d: Drive, p: Principal, id: string): Promise<void>
     ]);
     return;
   }
-  const { file } = await fileFor(d, p, id, EDITOR);
+  const { file } = await fileFor(d, p, id, REMOVE);
   if (file.trashed_at === null) return;
   // A file trashed with its folder comes back to the root of its space if the folder stays in the trash.
   const parentTrashed = file.folder_id ? (await folderRow(d, file.folder_id))?.trashed_at !== null : false;
@@ -1911,7 +1943,7 @@ async function purgeFile(d: Drive, file: FileRow, actor: Actor, reason: "purged"
 
 /** Make an earlier version current again, as a new version pointing at the same bytes: nothing is copied, nothing lost. */
 export async function restoreVersion(d: Drive, p: Principal, id: string, versionId: string, recovery?:{plan:string;expected:string;revision:number;until:number}): Promise<{ version: number; previousVersion: string }> {
-  const { file } = await fileFor(d, p, id, EDITOR);
+  const { file } = await fileFor(d, p, id, CONTRIBUTE);
   if(recovery&&(file.version_id!==recovery.expected||file.revision!==recovery.revision||file.trashed_at!==null||file.scan!=="clean"))throw new DriveError("conflict","This file changed since the preview");
   await checkContentLock(d,file.id);
   const v = await d.db.prepare("SELECT * FROM file_version WHERE file_id = ? AND id = ?").bind(file.id, versionId).first<{ object_key: string; bytes: number; sha256: string; media_type: string; scan: "clean" | "pending" | "blocked" }>();
@@ -1977,14 +2009,14 @@ async function shareState(d:Drive,id:string){
 
 async function requireShare(d:Drive,p:Principal,id:string,level:number,audience?:DriveGrantee["kind"]){
   const rule=await shareState(d,id);
-  if(rule.locked&&(p.kind!=="person"||level<MANAGER))throw new DriveError("forbidden","Only managers can change sharing here");
+  if(rule.locked&&(p.kind!=="person"||level<LIBRARIAN))throw new DriveError("forbidden","Only managers can change sharing here");
   if(rule.limited&&audience&&audience!=="team"&&audience!=="person")throw new DriveError("forbidden","Choose a workspace member or team for this limited folder");
 }
 
 export async function sharingControls(d:Drive,p:Principal,id:string,editorsCanShare?:boolean){
   if(p.kind!=="person"||p.guest)throw new DriveError("forbidden","Only people can manage sharing");
   const {level}=id.startsWith("fld_")?await folderFor(d,p,id,VIEWER):await fileFor(d,p,id,VIEWER);
-  const manager=level>=MANAGER&&canWrite(p);
+  const manager=level>=LIBRARIAN&&canWrite(p);
   let rule=await shareState(d,id);
   if(editorsCanShare!==undefined){
     if(!manager||rule.limited||rule.inherited)throw new DriveError("forbidden","Sharing is controlled by a manager or a parent folder");
@@ -2045,7 +2077,7 @@ export async function accessReport(d:Drive,p:Principal,id:string,member?:{userId
   for (const grant of sources) if (grant.grant) {
     without[grant.grant]=roleFor(Math.max(NONE,...sources.filter(s=>s.grant!==grant.grant).map(s=>ROLE_LEVEL[s.role])));
   }
-  return {role:roleFor(level),manager:level>=MANAGER,sources,without,...(Object.keys(locations).length?{locations}:{})};
+  return {...libraryHint(node.space_kind,level),role:roleFor(level),manager:level>=LIBRARIAN,sources,without,...(Object.keys(locations).length?{locations}:{})};
 }
 
 /** Update a named grant in place. Public, upload and cross-workspace links
@@ -3053,7 +3085,7 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
   const guarded = (g: Guard, sql: string, ...args: unknown[]) => d.db.prepare(`${sql} AND ${g.when}`).bind(...args, ...g.args);
   /** The person's teams, replaced whole by the footing that applied; a team it names exists. */
   const teamsStmts = (g: Guard, teams: readonly string[]) => [
-    guarded(g, "DELETE FROM team_member WHERE org_id = ? AND user_id = ?", org, data.userId),
+    guarded(g, "DELETE FROM team_member WHERE org_id = ? AND user_id = ? AND team_id NOT IN (SELECT value FROM json_each(?))", org, data.userId,JSON.stringify(teams)),
     ...teams.flatMap((t) => [
       d.db.prepare(`INSERT OR IGNORE INTO team (org_id, team_id) SELECT ?, ? WHERE ${g.when}`).bind(org, t, ...g.args),
       d.db.prepare(`INSERT OR IGNORE INTO team_member (org_id, user_id, team_id) SELECT ?, ?, ? WHERE ${g.when}`).bind(org, data.userId, t, ...g.args),
@@ -3328,7 +3360,7 @@ export async function planBulk(d: Drive, p: Principal, input: { op: BulkOp; file
     if (input.folderId === undefined) throw new DriveError("invalid", "A move names a folder, or null for the root");
     // As moveFile: the destination needs an editor, and must not be in the trash.
     if (input.folderId !== null) {
-      target = (await folderFor(d, p, input.folderId, EDITOR)).folder;
+      target = (await folderFor(d, p, input.folderId, ARRANGE)).folder;
       if (target.trashed_at !== null) throw new DriveError("conflict", "That folder is in the trash");
     }
   } else if (input.folderId !== undefined) throw new DriveError("invalid", "Only a move names a folder");
@@ -3338,7 +3370,7 @@ export async function planBulk(d: Drive, p: Principal, input: { op: BulkOp; file
     let file: FileRow;
     try {
       // As the single tools: trashing asks what trash asks (an archive's keeper may), anything else an editor.
-      file = (await fileFor(d, p, id, input.op === "trash" ? KEEPER : EDITOR)).file;
+      file = (await fileFor(d, p, id, input.op === "trash" ? KEEPER : input.op==="restore" ? REMOVE : ARRANGE)).file;
     } catch (err) {
       if (!(err instanceof DriveError)) throw err;
       out.refused.push({ file: id, reason: err.code });
@@ -3440,14 +3472,14 @@ export async function applyBulkPlan(d: Drive, p: Principal, input: { plan: strin
     }
     let file: FileRow;
     try {
-      file = (await fileFor(d, p, item.file, row.op === "trash" ? KEEPER : EDITOR)).file;
+      file = (await fileFor(d, p, item.file, row.op === "trash" ? KEEPER : row.op==="restore" ? REMOVE : ARRANGE)).file;
       if (file.revision !== item.state.revision) throw new DriveError("conflict", "changed");
       // Only a move needs an editor on the folder it goes to, as moveFile does; a restore keeps its folder, as restore does.
       const destination=item.prior?item.prior.folderId:row.op==="trash"?file.folder_id:item.to;
       if(destination!==file.folder_id)await checkRelocation(d,file.org_id,item.file,destination);
       if (row.op === "move" && item.to !== null) {
         if (!folders.has(item.to)) {
-          const f = await folderFor(d, p, item.to, EDITOR).then(
+          const f = await folderFor(d, p, item.to, ARRANGE).then(
             (r) => r.folder,
             (err: unknown) => (err instanceof DriveError ? err : Promise.reject(err)),
           );
@@ -3544,7 +3576,7 @@ async function folderPlanStmts(
   const actor = actorOf(p);
   let folder: FolderRow;
   try {
-    folder = (await folderFor(d, p, item.file, row.op === "trash" ? KEEPER : EDITOR)).folder;
+    folder = (await folderFor(d, p, item.file, row.op === "trash" ? KEEPER : REMOVE)).folder;
     if (row.op === "move") throw new DriveError("invalid", "changed");
   } catch (err) {
     if (!(err instanceof DriveError)) throw err;

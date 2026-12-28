@@ -28,7 +28,7 @@ export function baseAudience(item: DriveItem, workspace: string, personal: boole
   if (item.sharedSpace) return "Shared from another person’s folder";
   if (item.app !== "drive") return appName(item.app) + " and workspace managers";
   if (personal || item.space === "private") return "Private unless shared directly or through a folder";
-  if (item.space?.startsWith("team:")) return "Team members can edit. Workspace managers also have access.";
+  if (item.space?.startsWith("team:")) return "Team members have access according to their library roles. Workspace managers also have access.";
   return workspace + " members can edit";
 }
 function via(report: FileAccess) {
@@ -40,6 +40,7 @@ function Routes({ report }: { report: FileAccess }) {
   return (
     <details className="files-permission-tree">
       <summary>Access sources ({report.sources.length})</summary>
+      {report.libraryRole&&<p>Team library role · {report.libraryRole}</p>}
       <ul>
         {report.sources.map((s, i) => {
           const place = report.locations?.[i];

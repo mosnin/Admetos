@@ -333,7 +333,7 @@ export async function driveApi(
       if(action.op==="assignTask"&&action.assignee!==c.userId&&!role)return json({error:"not_found"},404);
       return answer(await tasks.fileWork(c,action,role),v=>v);
     }
-    const user=action.op==="access"?action.user:action.op==="offerHandoff"?action.recipient:action.op==="answerHandoff"?action.sender:undefined;
+    const user=action.op==="access"||action.op==="setLibraryRole"?action.user:action.op==="offerHandoff"?action.recipient:action.op==="answerHandoff"?action.sender:undefined;
     const memberRole=user ? user===c.userId ? c.role : (await people())?.roles?.get(user) :undefined;
     const participants=action.op==="requestApproval"?action.reviewers:action.op==="requestRecord"?action.recipients:undefined;
     const members=participants?.some(id=>id!==c.userId)?await people():undefined;

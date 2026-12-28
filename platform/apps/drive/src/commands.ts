@@ -22,6 +22,7 @@ import { handleDelivery } from "./delivery.js";
 import { handleDigest } from "./digest.js";
 import { handleRecords } from "./records.js";
 import { handleAssist } from "./assist.js";
+import { handleLibraryRoles } from "./library-roles.js";
 import { handleLive } from "./live.js";
 import { handleHandoff } from "./handoff.js";
 import { handleAdmin } from "./admin.js";
@@ -41,6 +42,9 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
   if (p.kind !== "person" || !parsed.success) throw new DriveError("invalid", "Invalid Files action");
   const request = parsed.data;
   switch (request.op) {
+    case "libraryRoles":
+    case "setLibraryRole":
+      return handleLibraryRoles(d,p,request,context);
     case "suggestMoves":
     case "suggestLabels":
     case "reviewLabel":

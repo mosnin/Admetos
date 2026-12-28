@@ -41,6 +41,15 @@ export default {
     if (!path.startsWith("/api/") && !path.startsWith("/r/")) return env.ASSETS.fetch(request);
     const person = request.headers.get("x-fixture-person");
     const record = identity(person);
+    const team="tem_0123456789abcdefghijklmnop";
+    const inTeam=request.headers.get("x-fixture-team")==="design";
+    if(path==="/api/test-only/team"&&inTeam&&request.method==="POST"&&person==="owner"&&env.DRIVE){
+      // Replay a fixed, synthetic Accounts event only in this loopback fixture.
+      return Response.json(await env.DRIVE.accountsEvent({
+        id:"evt_libraryfixture1",source:"adm://accounts",type:"com.admetos.accounts.member.teams_changed",orgid:"org_studio",
+        data:{org:"org_studio",userId:"usr_lena",by:"usr_robin",role:"member",teams:[team],membershipVersion:1}
+      }));
+    }
     // Loopback exercise of an authenticated agent principal on the same
     // private Collab service binding used by signed-in Web sessions.
     if(path.startsWith("/api/collab/v1/") && person==="writer" && env.COLLAB){
@@ -50,12 +59,12 @@ export default {
     }
     if (path === "/api/members")
       return Response.json({
-        teams: [],
+        teams: inTeam?[{id:team,name:"Design studio",members:1}]:[],
         members: [identity(null), identity("member")].map((r) => ({
           id: r.sub,
           name: r.name,
           email: r.email,
-          teams: [],
+          teams: inTeam&&r.sub==="usr_lena"?[team]:[],
           role: r.org?.role,
           status: "active",
         })),

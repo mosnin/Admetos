@@ -8,6 +8,7 @@ import { Button, Modal } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { appName, stamp } from "../../lib/format";
 import { type UploadTarget, uploadFile } from "../../lib/upload";
+import { allowed } from "./team-rights";
 import { Author, failed, fileSubject, History, Shares } from "./actions";
 import type { Draft } from "./draft";
 import { displayBytes, extension, fileLink, format } from "./formats";
@@ -195,7 +196,7 @@ export function Viewer(props: Props) {
                     <SymbolIcon name="external" size={17} />
                   </a>
                 )}
-                {!resource.data.external && !historical && !resource.data.item.readOnly && (
+                {!resource.data.external && !historical && allowed(resource.data.item,"share") && (
                   <Button size="sm" onClick={() => props.onShare(resource.data!.item)}>
                     Share
                   </Button>
@@ -619,9 +620,9 @@ function Versions({
                 {file.shares.length ? (
                   <Shares
                     id={item.id}
-                    reload={writable ? onChange : undefined}
+                    reload={allowed(item,"share") ? onChange : undefined}
                     shares={file.shares}
-                    onRemove={writable && !busy ? (s) => void action("Removing access", () => client.driveUnshare(s.id)) : undefined}
+                    onRemove={allowed(item,"share") && !busy ? (s) => void action("Removing access", () => client.driveUnshare(s.id)) : undefined}
                   />
                 ) : (
                   <p>Access follows the containing folder and space.</p>

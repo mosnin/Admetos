@@ -7,6 +7,7 @@ import { useClient, useResource } from "../../lib/data";
 import { useShell } from "../../shell";
 import { Button, Modal } from "../../components/ui";
 import type { Destination } from "../drive";
+import { TeamRoles } from "./library-roles";
 import { ClassificationReview } from "./assist";
 import type { Commands } from "./commands";
 import { failed, focusRow, spaceOptions } from "./actions";
@@ -18,7 +19,7 @@ const defaultProfile: FilesProfile = {
   collections: [],
   labels: [],
 };
-type Panel = "classification" | "dataRules" | "exits" | "accessReview" | "policy" | "options" | "keys" | "addGroup" | "manageLabels";
+type Panel = "teamRoles" | "classification" | "dataRules" | "exits" | "accessReview" | "policy" | "options" | "keys" | "addGroup" | "manageLabels";
 type Selection = { action: "collect" | "label"; items: DriveItem[] };
 export function useOrganization(go: (to: Destination) => void, commands: Commands, tick: number) {
   const client = useClient(),
@@ -155,6 +156,7 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
     policy,
     pending,
     manager,
+    hasTeams:!!members.data?.teams.length,
     personal,
     workspace,
     spaces,
@@ -232,7 +234,7 @@ const shortcuts = [
   ["?", "Keyboard shortcuts"],
 ];
 export function OrganizationDialogs({ current }: { current?: string }) {
-  const { panel, show, selection, select, group, editGroup, settings, save, personal, workspace, dismiss, manager } = useOrganizer();
+  const { panel, show, selection, select, group, editGroup, settings, save, personal, workspace, dismiss, manager,commands } = useOrganizer();
   const close = () => {
     show(undefined);
     editGroup(undefined);
@@ -302,6 +304,7 @@ export function OrganizationDialogs({ current }: { current?: string }) {
                 Manage workspace labels
               </button>
             )}
+            {!personal&&<button className="files-link" onClick={()=>show("teamRoles")}>Team library roles</button>}
             <p>Saved for your account in {workspace}. Files uses the Admetos appearance setting.</p>
             <div className="files-form-footer">
               <Button variant="primary" onClick={close}>
@@ -312,6 +315,7 @@ export function OrganizationDialogs({ current }: { current?: string }) {
         </Modal>
       )}
       {(group || panel === "addGroup") && <CollectionForm close={close} current={current} />}
+      {panel === "teamRoles"&&!personal&&<TeamRoles close={close} refresh={commands.refresh}/>}
       {panel === "classification" && manager && <ClassificationReview close={close} />}
       {panel === "manageLabels" && manager && <LabelForm close={close} />}
       {selection && <OrganizeSelection selection={selection} close={close} />}
