@@ -8,6 +8,7 @@ import { decodeJwt, jwtVerify, type JWTVerifyGetKey } from "jose";
 import {
   mcpMount, mcpGatewayAudience, AccessTokenClaims,
   mcpPermit, mcpListRequest,
+  McpFixedReadInputs, type McpFixedReadProof, mcpFixedReadProof,
   isMcpRead, admitsTool, currentMcpProduct, type McpBrowseApp,
   MCP_COMMAND_STATUS,
   McpCommandEvidence,
@@ -361,6 +362,9 @@ const LIMITER_DOWN_RETRY_SECONDS = 5;
 // Verified facts live only as long as this request's caller. A caller
 // constructed by a compatibility adapter cannot opt itself into sharing.
 const redeemedKeys = new WeakMap<Caller, Record<string, unknown>>();
+// Populated exclusively by signed key presentations. Keep the approval
+// outside policy, client metadata, trace fields and catalog serialization.
+const fixedInputs = new WeakMap<Caller, McpFixedReadInputs>();
 const consentGrants = new WeakMap<Caller, string>();
 const proved = new WeakSet<Caller>();
 
@@ -379,6 +383,7 @@ export function gatewayTokenVerifier(opts: { issuer: string; jwks?: JWTVerifyGet
     // through to the Bearer verifier, even when proofs are disabled.
     if (("cnf" in unverified) !== !!presentation) throw new Error("Wrong token presentation");
     if (isAgentToken(unverified as { sub?: unknown; org?: { role?: unknown } })) {
+      if ("admetos_read_inputs" in unverified) throw Error("Unexpected input approval");
       if (presentation) throw new Error("Expected a public OAuth client");
       const c = await verifyAgentToken(token, { issuer: opts.issuer, audience: MCP_AUDIENCE, jwks });
       return { kind: "agent", sub: c.sub, org: c.org, scope: c.scope, connection: { client: c.client_id }, delegation: [] };
@@ -402,6 +407,10 @@ export function gatewayTokenVerifier(opts: { issuer: string; jwks?: JWTVerifyGet
       proved.add(caller);
     }
     if (connection.client === MCP_ACCESS_KEY_CLIENT && connection.keyId) redeemedKeys.set(caller, payload);
+    if ("admetos_read_inputs" in payload) {
+      if (!redeemedKeys.has(caller) || c.act || "app" in payload) throw Error("Unexpected input approval");
+      fixedInputs.set(caller, McpFixedReadInputs.parse(payload.admetos_read_inputs));
+    }
     if (typeof payload.mcpGrant === "string") consentGrants.set(caller, payload.mcpGrant);
     return caller;
   };
@@ -809,7 +818,7 @@ export function createGateway(deps: GatewayDeps) {
     return deps.enterprise || app.restricted || app.tools?.some(t => t.access);
   }
 
-  async function downstreamSession(token: string, app: CatalogApp, signal: AbortSignal, fresh = false, call?: { params: { name: string }; receipt?: string }, wave?: DiscoveryIssuer): Promise<{ session: DownstreamSession; scope: string; reused: boolean; secret: string }> {
+  async function downstreamSession(token: string, app: CatalogApp, signal: AbortSignal, fresh = false, call?: { params: { name: string }; receipt?: string; fixedInput?: McpFixedReadProof }, wave?: DiscoveryIssuer): Promise<{ session: DownstreamSession; scope: string; reused: boolean; secret: string }> {
     // Only discovery may reuse a permit. The response to a call is never
     // a discovery session, and a permit for one action is never lent to another.
     const bound = needsPermit(app);
@@ -1026,6 +1035,10 @@ export function createGateway(deps: GatewayDeps) {
     if (deps.enterprise && !argumentNamesMatch(listed.inputSchema, args)) {
       return { error: { code: -32602, message: "Check required and unknown arguments with admetos_describe. Nothing was run." } };
     }
+    if (fixedInputs.has(caller) && (write || idem !== undefined || mandate !== undefined ||
+        !await approvedInput(caller, app, split.tool, args))) {
+      return { error: { code: -32602, message: "This key requires the reviewed read arguments. Nothing was run." } };
+    }
     const problem = await markInput(caller, meta[UNTRUSTED_INPUT_META]);
     if (problem) return problem;
     // Nothing is forwarded until the decision point allows it (ADR 0025).
@@ -1116,6 +1129,13 @@ export function createGateway(deps: GatewayDeps) {
     return receipt && ReceiptId.safeParse(receipt.id).success ? { [RECEIPT_ID_HEADER]: receipt.id } : undefined;
   }
 
+  async function approvedInput(caller: Caller, app: CatalogApp, tool: string, args: Record<string, unknown>) {
+    const review = fixedInputs.get(caller);
+    if (!review || app.protocolVersion !== MCP_STATELESS_VERSION || !isMcpRead(declaration(app, tool))) return;
+    const proof = await mcpFixedReadProof(review.nonce, app.id, tool, args);
+    if (proof && review.hashes.includes(proof.digest)) return proof;
+  }
+
   /**
    * Send one call to the app that owns it, as the caller. A call that left and
    * got no usable answer is indeterminate unless it was a read (ADR 0038): it
@@ -1142,7 +1162,16 @@ export function createGateway(deps: GatewayDeps) {
     const payload = { name: tool, arguments: args, ...(Object.keys(callMeta).length ? { _meta: callMeta } : {}) };
     const params = app.protocolVersion ? statelessParams(payload) : payload;
     const headers = receiptHeaders(receipt);
-    const open = async (fresh: boolean) => downstreamSession(token, app, signal, fresh, { params, receipt: headers?.[RECEIPT_ID_HEADER] });
+    // Recompute after policy. A changed request cannot reuse a proof from
+    // admission. Accounts checks the exact slot and the product checks bytes.
+    const constrained = fixedInputs.has(caller);
+    const fixedInput = constrained ? await approvedInput(caller, app, tool, args) : undefined;
+    if (constrained && (!fixedInput || !headers || !needsPermit(app) || Object.keys(callMeta).length)) {
+      return { error: { code: -32602, message: "The exact input approval could not be confirmed. Nothing was run." } };
+    }
+    const open = async (fresh: boolean) => downstreamSession(token, app, signal, fresh, {
+      params, receipt: headers?.[RECEIPT_ID_HEADER], ...(fixedInput ? { fixedInput } : {}),
+    });
     let opened: Awaited<ReturnType<typeof open>>;
     try {
       opened = await open(false);
@@ -2174,6 +2203,7 @@ export function createGateway(deps: GatewayDeps) {
       const values = row.arguments ?? {};
       if (!app || !app[ONLY_READS]?.includes(tool) || !accessible(app, tool) ||
           !argumentNamesMatch(t.tool.inputSchema, values) ||
+          (fixedInputs.has(caller) && !await approvedInput(caller, app, tool, values)) ||
           row.ifReadMatches !== await readGuard(caller, app, t.declaration, t.tool)) return;
       return { name: row.name, app, tool, values, output: toolOutput(t.declaration) };
     }));

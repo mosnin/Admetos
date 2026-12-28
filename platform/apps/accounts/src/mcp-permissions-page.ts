@@ -58,7 +58,7 @@ function readListForm(e: PermissionEditor) {
       ${content ? "readonly" : `name="readList" required maxlength="${MCP_READ_LIST_BYTES}" placeholder="${esc(sample)}"`}>${esc(content ?? "")}</textarea></span>`;
   if (e.option.fixedRead) return saved ? `<details class="ui-sec"><summary class="ui-pad">Copy the fixed read list</summary>
     <div class="ui-pad">
-      <p>This list contains tool names and scopes. It carries no key, lifetime, grant limit or approval. Choose any new limit separately. Keep it private.</p>
+      <p>This list contains tool names and scopes. It carries no key, lifetime, grant limit or approval. It omits any argument restrictions. Review these separately when replacing a key. Keep it private.</p>
       ${area("Saved list to copy", "savedReads", saved)}
       <a class="ui-btn rounded-control" href="/mcp-keys/reads?org=${esc(encodeURIComponent(e.org.slug))}">Choose fixed reads</a>
     </div></details>` : "";
@@ -209,6 +209,8 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
     const fixed = panel({
       id: "permissions", label: "Fixed read key", note: "Revision " + revision,
       bodyHtml: callout("This key’s read list is fixed. Revoke and replace the key to change the list or grant limit.") +
+        (e.selected.boundary.mode === "custom" && e.selected.boundary.fixedReadInputs ?
+          callout("Only the reviewed arguments can be used. Accounts stores fingerprints. Keep your original selection for private verification.") : "") +
         (e.option.grantUsage ? callout(`${e.option.grantUsage.used} of ${e.option.grantUsage.limit} lifetime read grants used. A grant counts even if delivery fails.`) : "") +
         receiptForm(e.org.slug, e.option.value, e.selected, e.admin) + readListForm(e),
     });

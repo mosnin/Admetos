@@ -16,6 +16,7 @@ import { createGateway, gatewayTokenVerifier } from "@admetos/mcp/src/gateway.js
 import { memoryOperations } from "@admetos/mcp/src/operations.js";
 import { memoryPolicy } from "@admetos/mcp/src/policy.js";
 import { productRoutes } from "@admetos/mcp/src/routes.js";
+import { issueFixedReads } from "./mcp-fixed-read-fixture.js";
 
 const python = process.env.MCP_PYTHON;
 const host = fileURLToPath(new URL("../../integrations/mcp/python/tests/host.py", import.meta.url));
@@ -69,7 +70,7 @@ it.skipIf(!python)("stages a Python ASGI product and executes signed person and 
     const local: typeof fetch = (url, init) => Promise.resolve(env.app.request(String(url), init));
     const subjects = { person: acme.owner.id, agent: agent.id };
     const fixture = { issuer: ISSUER, jwks, subjects, current: true, workspace: acme.id };
-    let reads = 0, lookups = 0, denials = 0;
+    let reads = 0, lookups = 0, denials = 0, fixedCalls = 0;
     const exposed: { bits: string; names: string[] }[] = [];
     const service = { async fetch(request: Request) {
       const data = {
@@ -79,6 +80,11 @@ it.skipIf(!python)("stages a Python ASGI product and executes signed person and 
       expect(response.status).toBe(200);
       expect(response.headers["cache-control"]).toBe("no-store");
       const jwt = decodeJwt(data.headers.authorization!.slice(7));
+      if ((jwt.admetos_mcp as Json).fixedInput) {
+        expect(jwt.client_id).toBe("admetos-access-key");
+        expect((jwt.admetos_mcp as Json).fixedInput).toMatchObject({ app: "notes", v: 1 });
+        fixedCalls++;
+      }
       if (data.headers["mcp-method"] === "tools/list") {
         const view = jwt.admetos_mcp_selection as { bits: string };
         expect(view).toMatchObject({ v: 1, count: 2, catalog: expect.stringMatching(/^sha256:[a-f0-9]{64}$/) });
@@ -172,8 +178,17 @@ it.skipIf(!python)("stages a Python ASGI product and executes signed person and 
     expect(reads).toBe(2);
     expect(denials).toBe(2);
     expect(lookups).toBeGreaterThanOrEqual(7);
+    fixture.current = true;
+    const fixed = await issueFixedReads("acme", "admetos.read-list/v1 person\nnotes_note.get context:read\n",
+      async (path, fields) => (await acme.owner.browser.fetch(path, {
+        method: "POST", headers: { origin: ISSUER, "content-type": "application/x-www-form-urlencoded" }, body: fields.toString(),
+      })).text(), 1, JSON.stringify({ "notes_note.get": { record: "visible" } }));
+    const precise = await rpc(fixed, "tools/call", { name, arguments: { record: "visible" } });
+    expect(precise.isError).not.toBe(true);
+    expect(JSON.stringify(precise)).toContain("Sample · 旅行");
+    expect([reads, fixedCalls]).toEqual([3, 1]);
     if (process.env.MCP_EVIDENCE === "1") console.log("MCP_PYTHON " + JSON.stringify({
-      reads, lookups, signedLists: exposed.length, vectors: vectors.length, bindingDenials: denials, recordDenials: 2, revocations: 1, protocol, approved: false,
+      reads, fixedCalls, lookups, signedLists: exposed.length, vectors: vectors.length, bindingDenials: denials, recordDenials: 2, revocations: 1, protocol, approved: false,
     }));
   } finally {
     env.sqlite.close();

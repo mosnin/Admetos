@@ -158,6 +158,34 @@ function listDigest(list = intended) {
   return "sha256:" + createHash("sha256").update(JSON.stringify(fields)).digest("hex");
 }
 const committed = { ...saved, expiresAt: 1800000900, fixedReadListDigest: listDigest() };
+const inputs = { agenda_today: {}, "private-app_another": { file: "private-id", maxBytes: 30 }, "private-app_hidden_tool": { query: 1 } };
+const nonce = "47c76930-54c4-49b8-b879-ec9b6a1cddb5";
+const hashes = Object.entries(inputs).map(([name, args]) => {
+  const k = name.indexOf("_");
+  const fields = ["admetos.fixed-read-input/v1", nonce, name.slice(0, k), name.slice(k + 1), args];
+  return "sha256:" + createHash("sha256").update(JSON.stringify(fields)).digest("hex");
+});
+const constrained = keyReceipt({ ...committed, fixedReadInputs: { v: 1, nonce, hashes } });
+
+it("never silently omits or adds fixed arguments on a key expectation", async () => {
+  const plain = { target: "key" as const, readGrantLimit: 3, readList: intended };
+  const readInputs = JSON.stringify(inputs);
+  const intent = { ...plain, readInputs };
+  expect(await verifyMcpReceipt(constrained)).toMatchObject({ ok: true, hasFixedInputs: true, checked: "audit" });
+  for (const missing of [plain, request]) {
+    expect(await verifyMcpReceipt(constrained, missing)).toEqual({ ok: false, problem: "missing_inputs" });
+  }
+  expect(await verifyMcpReceipt(constrained, { ...intent, allowGrouped: true })).toMatchObject({ problem: "invalid_expectation" });
+  expect(await verifyMcpReceipt(keyReceipt(committed), intent)).toMatchObject({ problem: "different_inputs" });
+  for (const text of [readInputs, JSON.stringify(inputs, null, 2), readInputs.replace('{"file":"private-id","maxBytes":30}', '{"maxBytes":30,"file":"private-id"}')]) {
+    const result = await verifyMcpReceipt(constrained, { ...intent, readInputs: text });
+    expect(result).toMatchObject({ ok: true, hasFixedInputs: true, checked: "audit_and_exact_reads" });
+    for (const secret of [nonce, ...hashes, "private-id", "maxBytes", "private-app"]) expect(JSON.stringify(result)).not.toContain(secret);
+  }
+  for (const text of ["{}", " ".repeat(8193), readInputs.replace("private-id", "other"), readInputs.replace("30", "31")]) {
+    expect(await verifyMcpReceipt(constrained, { ...intent, readInputs: text })).toMatchObject({ ok: false });
+  }
+});
 
 it("requires the issued per-tool assignment by default and never ignores a present commitment", async () => {
   const exact = { target: "key", readList: intended, readGrantLimit: 3 } as const;
@@ -190,7 +218,7 @@ it("matches every product, exact tool set and per-product scope union without re
   expect(match).toEqual({
     ok: true, format: "admetos.mcp.receipt-check/v1", checked: "audit_and_grouped_reads", revision: 1, kind: "key",
     mode: "custom", selectedScopes: 3, selectedApps: 2, selectedTools: 3, savedReviews: 0, graphReads: 0,
-    readGrantLimit: 3, hasClientRules: false, requiresSelection: false, hasSelectionDeadline: false, hasListCommitment: false,
+    readGrantLimit: 3, hasClientRules: false, requiresSelection: false, hasSelectionDeadline: false, hasListCommitment: false, hasFixedInputs: false,
   });
   // The receipt groups scopes by app, so neither this file nor this
   // check distinguishes two assignments with the same scope union.
@@ -271,6 +299,17 @@ it("checks one regular local receipt with optional explicit list intent and no n
     const exact = keyReceipt(committed);
     await writeFile(path, exact.bytes);
     expect(await run([...extra, "3"], path, exact.expected)).toMatchObject({ exit: 0, text: expect.stringContaining("audit_and_exact_reads") });
+    const local = join(dir, "private-inputs");
+    await writeFile(local, JSON.stringify(inputs));
+    await writeFile(path, constrained.bytes);
+    const precise = [...extra, "3", "--inputs", local];
+    expect(await run(precise, path, constrained.expected)).toMatchObject({ exit: 0, text: expect.stringContaining('"hasFixedInputs": true') });
+    expect((await run([...precise, "--allow-grouped"], path, constrained.expected)).exit).toBe(2);
+    expect((await run([...extra, "3"], path, constrained.expected)).exit).toBe(1);
+    await writeFile(local, JSON.stringify(inputs).replace("private-id", "test"));
+    expect((await run(precise, path, constrained.expected)).exit).toBe(1);
+    await writeFile(local, " ".repeat(8193));
+    expect((await run(precise, path, constrained.expected)).exit).toBe(2);
     await writeFile(path, input.bytes);
     expect(await run([...extra, "none"])).toMatchObject({ exit: 1 });
     expect(await run([], path, before.expected)).toMatchObject({ exit: 1 });

@@ -12,7 +12,7 @@ import { verifyMcpProposal } from "./mcp-proposal.js";
 import { stageMcpProduct } from "./mcp-stage.js";
 import { MCP_REGISTRY_BYTES, recordMcpRelease, upgradeMcpProduct } from "./mcp-release.js";
 import { reviewMcpProduct } from "./mcp-review.js";
-import { MANIFEST_WELL_KNOWN_PATH, MCP_READ_GRANT_MAX, MCP_READ_LIST_BYTES } from "@admetos/contracts";
+import { MANIFEST_WELL_KNOWN_PATH, MCP_FIXED_INPUT_BYTES, MCP_READ_GRANT_MAX, MCP_READ_LIST_BYTES } from "@admetos/contracts";
 import { checkManifest, fetchManifest, type ManifestResult } from "@admetos/sdk";
 
 export const USAGE = `usage: admetos-conformance [<manifest>]
@@ -26,7 +26,7 @@ export const USAGE = `usage: admetos-conformance [<manifest>]
        admetos-conformance --upgrade-mcp <file> --listing <file> --registry <file> --previous <file> --previous-listing <file> --from <release-id> --out <new-file>
        admetos-conformance --plan-mcp-evidence <subject> --policy <reviewers>
        admetos-conformance --check-mcp-evidence <plan> --expect <plan-id> --journal <file> --head <checkpoint-id> [--anchor <earlier-id>]
-       admetos-conformance --check-mcp-receipt <file> --expect <audit-digest> [--read-list <file> --target <key|client|agent> [--grants <integer|none> [--allow-grouped]]]
+       admetos-conformance --check-mcp-receipt <file> --expect <audit-digest> [--read-list <file> --target <key|client|agent> [--grants <integer|none> [--inputs <file>|--allow-grouped]]]
        admetos-conformance --compare-mcp-receipts <earlier> --from <audit-digest> --later <file> --to <audit-digest> [--no-expansion]
        admetos-conformance --plan-mcp <file>
        admetos-conformance --prepare-mcp <file> --plan <file> --listing <file> --out <new-file>
@@ -41,7 +41,8 @@ instant. Deployment and operator approval are separate decisions.
 With --read-list it checks the kind, graph off, exact names and scope union
 per app. Only key lists require --grants. Use none to require no ceiling.
 Key lists require an exact read commitment unless --allow-grouped permits
-an older or editable key. A present commitment is always checked.
+an older or editable key. Use --inputs with the original private JSON
+when verifying a key restricted to exact arguments.
 
 --compare-mcp-receipts checks two private files against independent sha256:
 values from Audit log · MCP settings. It compares one saved rule offline
@@ -168,7 +169,8 @@ async function evidence(args: string[], io: CliIo) {
 async function singleReceipt(args: string[], io: CliIo) {
   const target = args[7];
   const grouped = args.length === 11 && args[10] === "--allow-grouped";
-  const match = args.length === 8 || args.length === 10 || grouped;
+  const inputs = args.length === 12 && args[10] === "--inputs";
+  const match = args.length === 8 || args.length === 10 || grouped || inputs;
   const limit = args[9] === "none" ? null : Number(args[9]);
   if ((!match && args.length !== 4) || args[2] !== "--expect" ||
       args.some((s, i) => i % 2 === 1 && (!s || s.startsWith("-"))) ||
@@ -185,15 +187,17 @@ async function singleReceipt(args: string[], io: CliIo) {
     if (target === "key" || target === "agent" || target === "client") {
       const readList = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
         .decode(await localBytes(args[5]!, MCP_READ_LIST_BYTES, true));
+      const readInputs = inputs ? new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
+        .decode(await localBytes(args[11]!, MCP_FIXED_INPUT_BYTES, true)) : undefined;
       selection = target === "key"
-        ? { target, readList, readGrantLimit: limit, ...(grouped ? { allowGrouped: true } : {}) }
+        ? { target, readList, readGrantLimit: limit, ...(grouped ? { allowGrouped: true } : {}), ...(inputs ? { readInputs } : {}) }
         : { target, readList };
     }
     const result = await verifyMcpReceipt(input, selection);
     io.out(JSON.stringify(result, null, 2));
     return result.ok ? 0 : 1;
   } catch {
-    io.err("Use regular local files with no links. Limit receipts to 544 KiB and read lists to 24 KiB.");
+    io.err("Use regular local files with no links. Limit receipts to 544 KiB, read lists to 24 KiB and input JSON to 8 KiB.");
     return 2;
   }
 }

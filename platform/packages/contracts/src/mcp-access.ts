@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { MCP_READ_LIST_APPS, MCP_READ_LIST_LIMIT, formatMcpReadList, isMcpReadScope, mcpReadRow, type McpReadList } from "./mcp-read-list.js";
 import { Slug } from "./ids.js";
-import { MCP_GRAPH_TOOLS, McpGraphTool, MCP_SCOPES, MCP_STATELESS_VERSION } from "./mcp.js";
+import { mcpDigest } from "./mcp-digest.js";
+import { McpFixedReadInputs, McpFixedReadProof, mcpReadInputNames } from "./mcp-read-inputs.js";
+import { MCP_GRAPH_TOOLS, McpGraphTool, MCP_SCOPES, MCP_STATELESS_VERSION, federatedToolName } from "./mcp.js";
 import { admitsTool, canonicalJson, isMcpRead, PolicyEffect, Sha256Ref, ToolName, type ToolPolicyDeclaration } from "./policy.js";
 import { Scope, type Scope as ScopeName } from "./scopes.js";
 
@@ -75,6 +77,7 @@ export const McpBoundary = z.discriminatedUnion("mode", [
     // Private evidence of the original per-tool scope assignment.
     // Only the immutable key writer sets this, never a generic editor.
     fixedReadListDigest: Sha256Ref.optional(),
+    fixedReadInputs: McpFixedReadInputs.optional(),
     graph: z.boolean(),
     // Missing means the legacy all/none choice. A partial list is always
     // explicit, so a previous strict decoder cannot ignore a restriction.
@@ -83,6 +86,8 @@ export const McpBoundary = z.discriminatedUnion("mode", [
     apps: z.array(ApprovedApp).max(256).refine((apps) => distinct(apps.map((a) => a.app))),
   }).strict().refine(b => b.graph || b.graphTools === undefined)
     .refine(b => b.fixedReadListDigest === undefined || b.expiresAt !== undefined)
+    .refine(b => b.fixedReadInputs === undefined || (b.fixedReadListDigest !== undefined &&
+      b.apps.reduce((count, app) => count + app.tools.length, 0) === b.fixedReadInputs.hashes.length))
     .refine(b => (b.readGrantLimit === undefined && b.fixedReadListDigest === undefined) || (!b.graph && !b.clients && !b.requireSelection &&
       b.apps.length > 0 && b.apps.length <= MCP_READ_LIST_APPS &&
       b.apps.reduce((count, app) => count + app.tools.length, 0) <= MCP_READ_LIST_LIMIT &&
@@ -215,6 +220,8 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
   const required = (via?.kind === "key" && via.requiresSelection === true) || parents.some(b => b.requireSelection);
   const managed = parents.some(b => b.clients);
   const readGrantLimit = connection?.mode === "custom" ? connection.readGrantLimit : undefined;
+  const fixedInputs = connection?.mode === "custom" ? connection.fixedReadInputs : undefined;
+  const fixedNames = fixedInputs && connection?.mode === "custom" ? mcpReadInputNames(connection.apps) : undefined;
   const fixedReads = connection !== undefined && mcpFixedReadBoundary(connection);
   const invalidLimit = parents.some(mcpFixedReadBoundary) || (fixedReads && (via?.kind !== "key" || !via.requiresSelection));
   const off = invalidLimit || boundaries.some(b => b.mode === "off") || connection?.requireSelection === true || !!connection?.clients ||
@@ -229,6 +236,13 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
   const graphTools = off ? NO_GRAPH : intersectGraph(boundaries);
   return {
     readGrantLimit,
+    fixedInputs,
+    matchesInput(app: string, tool: string, proof: McpFixedReadProof | undefined) {
+      if (!fixedInputs) return proof === undefined;
+      if (!proof || proof.app !== app || proof.nonce !== fixedInputs.nonce) return false;
+      const index = fixedNames!.indexOf(federatedToolName(app, tool));
+      return index >= 0 && fixedInputs.hashes[index] === proof.digest;
+    },
     restricted: off || managed || grants !== undefined || expiresAt !== undefined,
     expiresAt,
     get expired() { return expired(); },
@@ -268,7 +282,8 @@ const ListPermit = z.object({ ...audience, purpose: z.literal("list") }).strict(
 export const McpPermit = z.discriminatedUnion("purpose", [
   ListPermit,
   z.object({ ...audience, purpose: z.literal("status"), tool: ToolName, effect: PolicyEffect.exclude(["read"]), request: Hash }).strict(),
-  z.object({ ...audience, purpose: z.literal("call"), tool: ToolName, effect: PolicyEffect, request: Hash }).strict(),
+  z.object({ ...audience, purpose: z.literal("call"), tool: ToolName, effect: PolicyEffect, request: Hash,
+    fixedInput: McpFixedReadProof.optional() }).strict().refine(p => !p.fixedInput || p.effect === "read"),
 ]);
 export type McpPermit = z.infer<typeof McpPermit>;
 
@@ -299,10 +314,7 @@ export const McpDiscoveryEnvelope = z.strictObject({
   })).max(MCP_DISCOVERY_WIDTH).refine(items => distinct(items.map(i => i.app))),
 });
 
-export async function mcpDigest(value: unknown) {
-  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalJson(value)));
-  return "sha256:" + Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
-}
+export { mcpDigest };
 
 /** The audit binds the canonical receipt with its own random nonce.
  * This inner commitment is specific to one workspace, owner and key.
@@ -367,11 +379,15 @@ export function mcpExchangeTools(app: McpDestinationGrant, request: McpExchangeP
   return found;
 }
 
-export async function mcpPermit(app: McpDestinationGrant, call?: { params: { name: string }; receipt?: string | null }): Promise<McpPermit> {
+export async function mcpPermit(app: McpDestinationGrant, call?: { params: { name: string }; receipt?: string | null; fixedInput?: McpFixedReadProof }): Promise<McpPermit> {
   if (!call) return { ...await mcpAuthority(app), purpose: "list" };
   const [binding, request] = await Promise.all([mcpAuthority(app, call.params.name), mcpCallDigest(call.params, call.receipt)]);
   const effect = app.tools?.find(t => t.name === call.params.name)?.effect ?? "destructive";
-  return { ...binding, purpose: "call", tool: call.params.name, effect, request };
+  if (call.fixedInput && (call.fixedInput.app !== app.id || effect !== "read" || app.protocolVersion !== MCP_STATELESS_VERSION)) {
+    throw new TypeError("Invalid fixed input grant");
+  }
+  return { ...binding, purpose: "call", tool: call.params.name, effect, request,
+    ...(call.fixedInput ? { fixedInput: McpFixedReadProof.parse(call.fixedInput) } : {}) };
 }
 /** A reviewed scope set and the server's advertised set must agree.
  * Legacy tools are checked against the token when the listing is read. */

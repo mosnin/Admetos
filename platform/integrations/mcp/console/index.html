@@ -137,6 +137,17 @@
             <button type="button" class="secondary rounded-control" id="read-save">Download text file</button>
           </div>
           <p>In Accounts, open MCP permissions, select the connection and choose <strong>Use a read list</strong>. Paste the text and preview the result. Saving replaces the whole selection and turns graph access off. A list grants no access by itself.</p>
+          <details id="read-arguments" hidden>
+            <summary>Restrict a fixed key to exact arguments</summary>
+            <p>For a person using up to 12 reads. Check the current tool schemas in your host. Replace every <code>null</code> below with the full argument object. Use <code>{}</code> only when you intend a call without arguments. Never enter credentials or confidential text.</p>
+            <label>Private argument JSON<textarea class="rounded-control" id="read-argument-json" rows="7" maxlength="8192" autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr"></textarea></label>
+            <p class="meta" id="argument-feedback" role="status"></p>
+            <div class="actions">
+              <button type="button" class="secondary rounded-control" id="argument-select" disabled>Compact and select JSON</button>
+              <button type="button" class="plain-button" id="argument-reset">Clear values</button>
+            </div>
+            <p>Keep a private copy. In Accounts, open <strong>Access keys → Choose fixed reads</strong>. Paste the read list and this JSON separately. Review both before creating the key. The read list download excludes arguments. Closing this section or changing the selection clears your values.</p>
+          </details>
           <details id="read-checks">
             <summary>Check this list after setup</summary>
             <p id="read-check-summary"></p>
@@ -186,6 +197,10 @@
         <div id="check-list-field" hidden>
           <label>Original read list<textarea id="check-read-list" class="rounded-control" rows="4" maxlength="24576" placeholder="admetos.read-list/v1 …" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
           <p id="check-list-help" class="meta"></p>
+        </div>
+        <div id="check-inputs-field" hidden>
+          <label>Original arguments, if restricted<textarea id="check-inputs" class="rounded-control" rows="3" maxlength="8192" placeholder='{"drive_list_files":{"space":"workspace"}}' autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr"></textarea></label>
+          <p class="meta">Paste the JSON you kept privately. Leave this blank when the host chooses arguments. Never enter a key or secret.</p>
         </div>
         <div class="actions">
           <button type="button" id="check-saved" class="secondary rounded-control" disabled>Verify receipt</button>

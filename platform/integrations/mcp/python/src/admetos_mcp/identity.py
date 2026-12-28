@@ -4,6 +4,7 @@ import asyncio
 import base64
 import re
 import time
+import unicodedata
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -11,12 +12,70 @@ from typing import Any
 
 import jwt
 
-from ._codec import SAFE_INTEGER, SLUG, TOOL, digest, loads
+from ._codec import (
+    CREDENTIAL_PREFIXES,
+    PREFIX,
+    PROTOCOL,
+    SAFE_INTEGER,
+    SLUG,
+    TOOL,
+    digest,
+    dumps,
+    loads,
+)
 
 _KID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 _HASH = re.compile(r"sha256:[a-f0-9]{64}")
 _TOKEN = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
 _RECEIPT = re.compile(r"[A-Za-z0-9._~:-]{1,100}")
+_NONCE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+_FIELD = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,63}")
+_PRIVATE = re.compile(
+    r"constructor|prototype|authorization|auth|cookie|setcookie|secret|password|passphrase|privatekey|"
+    r"apikey|accesskey|bearer|token|accesstoken|refreshtoken|credentials?|signature|idempotencykey"
+)
+_GATEWAY_META = {
+    PREFIX + "protocolVersion": PROTOCOL,
+    PREFIX + "clientCapabilities": {},
+    PREFIX + "clientInfo": {"name": "admetos-mcp-gateway", "version": "1.0.0"},
+}
+
+
+def _literal(args: Any) -> bool:
+    """Fixed inputs are the cross-runtime integer subset of MCP arguments."""
+    nodes = 0
+
+    def visit(item: Any, depth: int) -> bool:
+        nonlocal nodes
+        nodes += 1
+        if depth > 5 or nodes > 128:
+            return False
+        if item is None or type(item) is bool:
+            return True
+        if type(item) is int:
+            return abs(item) <= SAFE_INTEGER
+        if type(item) is str:
+            return (
+                len(item.encode("utf-16-le")) <= 1024
+                and unicodedata.is_normalized("NFC", item)
+                and all(not unicodedata.category(c).startswith(("C", "Zl", "Zp")) for c in item)
+                and not item.lstrip().lower().startswith(CREDENTIAL_PREFIXES)
+                and not re.match(r"^\s*(?:basic|bearer)\s", item, re.IGNORECASE)
+            )
+        if type(item) is list:
+            return len(item) <= 32 and all(visit(v, depth + 1) for v in item)
+        return (
+            type(item) is dict
+            and len(item) <= 32
+            and all(
+                _FIELD.fullmatch(key)
+                and not _PRIVATE.fullmatch(re.sub(r"[_.-]", "", key).lower())
+                and visit(value, depth + 1)
+                for key, value in item.items()
+            )
+        )
+
+    return type(args) is dict and visit(args, 0) and len(dumps(args)) <= 8192
 
 
 def _text(value: Any, start: int = 1, end: int = 512) -> bool:
@@ -167,6 +226,27 @@ class Delegation:
 
     def covers(self, method: str, params: dict[str, Any], receipt: str | None) -> bool:
         permit = self.permit
+        if "fixedInput" in permit:
+            proof = permit["fixedInput"]
+            args = params.get("arguments")
+            if (
+                method != "tools/call"
+                or receipt is None
+                or set(params) != {"arguments", "name", "_meta"}
+                or params["_meta"] != _GATEWAY_META
+                or not _literal(args)
+                or proof["digest"]
+                != digest(
+                    [
+                        "admetos.fixed-read-input/v1",
+                        proof["nonce"],
+                        proof["app"],
+                        permit["tool"],
+                        args,
+                    ]
+                )
+            ):
+                return False
         if method == "server/discover":
             return receipt is None
         if method == "tools/list":
@@ -272,12 +352,27 @@ def verify(
         lifetime = 300
     elif (
         permit["purpose"] == "call"
-        and set(permit) == base | {"request", "tool", "effect"}
+        and set(permit) - {"fixedInput"} == base | {"request", "tool", "effect"}
         and permit["effect"] == "read"
         and TOOL.fullmatch(permit["tool"])
         and _HASH.fullmatch(permit["request"])
     ):
         lifetime = 60
+        if "fixedInput" in permit:
+            proof = permit["fixedInput"]
+            if (
+                kind != "person"
+                or claims["client_id"] != "admetos-access-key"
+                or type(proof) is not dict
+                or set(proof) != {"v", "app", "nonce", "digest"}
+                or type(proof["v"]) is not int
+                or proof["v"] != 1
+                or proof["app"] != app
+                or not _NONCE.fullmatch(proof["nonce"])
+                or not _HASH.fullmatch(proof["digest"])
+            ):
+                raise ValueError("Invalid fixed input")
+            permit["fixedInput"] = MappingProxyType(proof)
     else:
         raise ValueError("Expected a listing or read permit")
     issued, expires = claims["iat"], claims["exp"]

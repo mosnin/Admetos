@@ -1,6 +1,17 @@
 import { APP_ROLE, EXCHANGED_TOKEN_TTL_SECONDS, McpListSelection, MCP_COMMAND_STATUS, MCP_STATELESS_VERSION, McpStatusParams, mcpStatusDigest, MCP_CALL_TTL_SECONDS, Slug, type AccessTokenClaims, type AgentTokenClaims, McpPermit, RECEIPT_ID_HEADER, mcpCallDigest, mcpDigest } from "@admetos/contracts";
+import { MCP_ACCESS_KEY_CLIENT, ReceiptId, canonicalJson, mcpFixedReadProof } from "@admetos/contracts";
 import { rememberPermit } from "./mcp-context.js";
-import { MAX_REQUEST_BYTES, readJson, record } from "./mcp-wire.js";
+import { MAX_REQUEST_BYTES, parseJson, readJson, record, statelessParams, utf8Chunks } from "./mcp-wire.js";
+
+/** The private gateway serializes these calls once using JSON.stringify.
+ * Reject ambiguous representations (duplicate fields, rounded numeric
+ * spellings) before any product-specific parser can act on the body. */
+async function fixedCall(request: Pick<Request, "headers" | "body" | "signal">) {
+  let text = "";
+  for await (const part of utf8Chunks(request, 16 * 1024, request.signal)) text += part;
+  const value = parseJson(text);
+  return JSON.stringify(value) === text ? value : undefined;
+}
 
 /**
  * Check ONLY after signature, token type, issuer and audience verification.
@@ -14,8 +25,25 @@ export async function checkMcpPermit(claim: unknown, request?: Request): Promise
   if (!permit.success || !request || request.method !== "POST" || request.bodyUsed) throw denied();
   const cap = permit.data;
   if (await mcpDigest(new URL(request.url).href) !== cap.destination) throw denied();
-  const body = await readJson(request.clone(), MAX_REQUEST_BYTES, request.signal);
+  const body = cap.purpose === "call" && cap.fixedInput
+    ? await fixedCall(request.clone()) : await readJson(request.clone(), MAX_REQUEST_BYTES, request.signal);
   if (!record(body) || body.jsonrpc !== "2.0") throw denied();
+  if (cap.purpose === "call" && cap.fixedInput) {
+    const params = body.params;
+    const receipt = request.headers.get(RECEIPT_ID_HEADER);
+    if (body.method !== "tools/call" || request.headers.get("mcp-protocol-version") !== MCP_STATELESS_VERSION ||
+        request.headers.get("mcp-method") !== body.method || request.headers.get("mcp-name") !== cap.tool ||
+        !Number.isSafeInteger(body.id) || (body.id as number) < 1 ||
+        !ReceiptId.safeParse(receipt).success || !record(params) || !record(params.arguments) || params.name !== cap.tool ||
+        Object.keys(body).some(k => !["jsonrpc", "method", "id", "params"].includes(k))) throw denied();
+    // Only a stateless request with gateway-owned protocol metadata is
+    // eligible. Check the receipt-specific call AND the original approval.
+    const expected = statelessParams({ name: cap.tool, arguments: params.arguments });
+    const proof = await mcpFixedReadProof(cap.fixedInput.nonce, cap.fixedInput.app, cap.tool, params.arguments);
+    if (!proof || proof.digest !== cap.fixedInput.digest || canonicalJson(expected) !== canonicalJson(params) ||
+        await mcpCallDigest(params, receipt) !== cap.request) throw denied();
+    return cap;
+  }
   if (cap.purpose === "status") {
     const params = McpStatusParams.safeParse(body.params);
     if (body.method !== MCP_COMMAND_STATUS || request.headers.get("mcp-protocol-version") !== MCP_STATELESS_VERSION ||
@@ -48,6 +76,11 @@ export async function authorizeMcpRequest(
   const now = Math.floor(Date.now() / 1000);
   const prefix = "urn:admetos:app:";
   const app = typeof claims.aud === "string" && claims.aud.startsWith(prefix) ? claims.aud.slice(prefix.length) : "";
+  if (permit?.purpose === "call" && permit.fixedInput &&
+      (permit.fixedInput.app !== app || claims.client_id !== MCP_ACCESS_KEY_CLIENT || "agent" in claims ||
+        claims.org.role === "agent" || claims.sub.startsWith("agent:"))) {
+    throw new Error("Invalid MCP input approval");
+  }
   if (!request || !permit || !Slug.safeParse(app).success || claims.act || claims.org.role === APP_ROLE ||
       claims.exp <= now || claims.iat > now + 5 || claims.exp <= claims.iat ||
       claims.exp - claims.iat > (permit.purpose === "list" ? EXCHANGED_TOKEN_TTL_SECONDS : MCP_CALL_TTL_SECONDS)) {

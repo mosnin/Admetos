@@ -48,19 +48,31 @@ export interface CredentialRow extends MemberRow {
   requiresSelection: number;
   readGrantLimit: number | null;
   grantAvailable: number;
+  fixedKey: number;
+  inputReview: string | null;
   scopes: string;
   expiresAt: number;
   revokedAt: number | null;
 }
-type Lookup = { hash: string } | { keyId: string; userId: string; orgId: string };
+type Lookup = { hash: string; ordinary?: boolean } | { keyId: string; userId: string; orgId: string };
 
 function credentialQuery(lookup: Lookup) {
+  // Only key redemption needs the private fingerprint table. For a live
+  // exchange readPrincipalState already selects the immutable boundary.
+  // The ordinary path is guarded in SQL, including on cache collisions.
+  // Keep the boundary table out of that conditional write entirely.
+  const reviewed = "hash" in lookup && !lookup.ordinary ? sql`case when k."fixedReadDigest" is not null then (
+    select json_extract(b.boundary,'$.fixedReadInputs') from "mcpBoundary" b
+    where b."organizationId"=k."organizationId" and b.selector=json_array('key',k."userId",k.id)
+      and b."keyId"=k.id and b.revision=1 and json_extract(b.receipt,'$.digest')=k."fixedReadDigest"
+  ) end` : sql`null`;
   const where = "hash" in lookup
-    ? sql`k."keyHash" = ${lookup.hash}`
+    ? sql`k."keyHash" = ${lookup.hash}${lookup.ordinary ? sql` and k."fixedReadDigest" is null` : sql``}`
     : sql`k.id = ${lookup.keyId} and k."userId" = ${lookup.userId} and k."organizationId" = ${lookup.orgId}`;
   return sql<CredentialRow>`
     select k.id, k."userId", k."organizationId", k."membershipVersion", k.scopes, k."requiresSelection", k."readGrantLimit",
       (k."readGrantLimit" is null or k."readGrantsUsed"<k."readGrantLimit") as "grantAvailable",
+      (k."fixedReadDigest" is not null) as "fixedKey", ${reviewed} as "inputReview",
       k."expiresAt", k."revokedAt", ${memberFields}
     from "mcpAccessKey" k
     left join member m on m."userId" = k."userId" and m."organizationId" = k."organizationId"
@@ -98,7 +110,7 @@ export async function appendKeyUse(db: Sql, row: CredentialRow, digest: string, 
   const id = `aud_${generateRandomString(24, "a-z", "A-Z", "0-9")}`;
   const { rows } = await sql<{ seq: number }>`
     insert into "auditLog" ("id","at","organizationId","userId","actorType","actorId","action","target","outcome","ip","traceId","detail")
-    with principal as materialized (${credentialQuery({ hash: digest })})
+    with principal as materialized (${credentialQuery({ hash: digest, ordinary: row.fixedKey === 0 })})
     select ${id}, ${at}, p."organizationId", p."userId", 'user', p."userId", 'mcp_key.used', p.id, 'success',
       ${ip}, ${currentTrace()?.traceId ?? null}, ${JSON.stringify({ via: MCP_GATEWAY_APP })}
     from principal p
@@ -106,6 +118,7 @@ export async function appendKeyUse(db: Sql, row: CredentialRow, digest: string, 
       and p.id = ${row.id} and p."userId" = ${row.userId} and p."organizationId" = ${row.organizationId}
       and p."revokedAt" is null and p."expiresAt" = ${row.expiresAt} and p."expiresAt" > ${at}
       and p."readGrantLimit" is ${row.readGrantLimit} and p."grantAvailable" = 1
+      and p."fixedKey" = ${row.fixedKey} and p."inputReview" is ${row.inputReview}
       and p.scopes = ${row.scopes} and p."requiresSelection" = ${row.requiresSelection}
       and p."membershipVersion" is ${row.membershipVersion} and p."membershipVersion" is p.version
       and p.verified = 1 and p.role = ${row.role} and p.slug = ${row.slug}

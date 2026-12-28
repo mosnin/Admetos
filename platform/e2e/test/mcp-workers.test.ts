@@ -344,6 +344,65 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
       { action: "mcp_key.created", n: null }, ...[1, 2, 3].map(n => ({ action: "token.exchanged", n })),
     ]);
     expect((await primary.request({ ...provision(), method: "tools/list", id: 1 })).status).toBe(401);
+    // Both files are accessible to this same member. Only a matching
+    // exact-argument key can release the requested metadata and bytes.
+    const author = await stack.issue(acme.member.browser, "acme", ["drive:read", "drive:write"]);
+    const makeFile = async (n: number) => {
+      const result = await rpc("tools/call", { name: "admetos_call", arguments: {
+        name: "drive_create_file", idempotencyKey: "fixture-exact-" + n, arguments: {
+          name: "Example " + n + ".txt", text: "Example " + n + " private content", mediaType: "text/plain",
+        },
+      } }, "", author);
+      expect(result.structuredContent?.urn, JSON.stringify(result.content)).toMatch(/^urn:admetos:drive:file:/);
+      return String(result.structuredContent!.urn);
+    };
+    const file = await makeFile(1);
+    const other = await makeFile(2);
+    expect(other).not.toBe(file);
+    const retrieve = (token: string, args: unknown) => rpc("tools/call", {
+      name: "admetos_read", arguments: { name: "drive_read_file", arguments: args },
+    }, "", token);
+    for (const urn of [file, other]) {
+      const open = await retrieve(author, { file: urn });
+      expect(open.structuredContent?.content, JSON.stringify(open.content)).toContain("private content");
+    }
+    const exactKey = await stack.fixedRead(acme.member.browser, "acme", [
+      "admetos.read-list/v1 person", "drive_get_file drive:read", "drive_read_file drive:read", "",
+    ].join("\n"), 4, JSON.stringify({ drive_read_file: { maxBytes: 9, file }, drive_get_file: { file } }));
+    const exactUsage = () => accounts.prepare("select readGrantsUsed from mcpAccessKey where readGrantLimit=4").first("readGrantsUsed");
+    const exactCred = () => ({ token: exactKey, signal: AbortSignal.timeout(15_000) });
+    const selected = [{ name: "drive_get_file", arguments: { file } }, { name: "drive_read_file", arguments: { file, maxBytes: 9 } }];
+    const prepared = await replica.prepareReads({ ...exactCred(), names: selected.map(r => r.name) });
+    expect(prepared.complete).toBe(true);
+    const baseline = stack.policy.requests.length;
+    for (const changed of [{ file: other, maxBytes: 9 }, { file, maxBytes: 10 }, { file }]) {
+      const failed = await retrieve(exactKey, changed);
+      expect(failed.isError).toBe(true);
+      expect(JSON.stringify(failed)).not.toContain(file);
+    }
+    const directDenied = await replica.request({ ...exactCred(), id: 300, method: "tools/call",
+      params: { name: "drive_get_file", arguments: { file: other } } });
+    expect(directDenied.error?.code).toBe(-32602);
+    const refused = await primary.readGroup({ ...exactCred(), prepared, reads: [
+      selected[0]!, { ...selected[1]!, arguments: { file: other, maxBytes: 9 } },
+    ] });
+    expect(refused).toMatchObject({ status: "refused", reason: "confirmation" });
+    expect(stack.policy.requests.length).toBe(baseline);
+    expect(await exactUsage()).toBe(0);
+    const pair = await primary.readGroup({ ...exactCred(), prepared, reads: selected });
+    expect(pair.complete).toBe(true);
+    if (pair.status !== "returned") throw Error("Expected the approved group");
+    expect(pair.outcomes[0]).toMatchObject({ state: "success", structuredContent: { urn: file } });
+    expect(pair.outcomes[1]).toMatchObject({ state: "success", structuredContent: { content: "Example 1", truncated: true } });
+    expect((await retrieve(exactKey, { file, maxBytes: 9 })).structuredContent?.content).toBe("Example 1");
+    const directAllowed = await replica.request({ ...exactCred(), id: 301, method: "tools/call",
+      params: { name: "drive_get_file", arguments: { file } } });
+    expect(directAllowed.result?.structuredContent).toMatchObject({ urn: file });
+    expect(await exactUsage()).toBe(4);
+    expect((await primary.request({ ...exactCred(), method: "tools/list", id: 302 })).status).toBe(401);
+    const savedInputs = await accounts.prepare("select boundary from mcpBoundary where json_type(boundary,'$.fixedReadInputs')='object'").all();
+    expect(savedInputs.results).toHaveLength(1);
+    expect(JSON.stringify(savedInputs.results)).not.toContain(file);
     expect(stack.unexpected).toEqual([]);
     const commandCheck = await verifyMcpCommands({ open: () => d1McpCommands(db) });
     expect(commandCheck).toMatchObject({ ok: true, completed: 1, unresolved: 2, observations: 11, contenders: 8 });

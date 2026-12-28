@@ -14,6 +14,7 @@ import {
   MCP_GATEWAY_APP,
   MCP_SPEND_SCOPES,
   MCP_READ_GRANT_MAX,
+  McpFixedReadInputs,
   isMcpAccessKey,
   type OrgClaim,
 } from "@admetos/contracts";
@@ -270,7 +271,13 @@ function checkedUse(row: KeyState, at: number) {
   const iat = Math.floor(at / 1000);
   const exp = Math.min(iat + MCP_ACCESS_KEY_TOKEN_TTL_SECONDS, Math.floor(Number(row.expiresAt) / 1000));
   if (exp <= iat) return "the key has expired";
-  return { userId: row.userId, keyId: row.id, org: state.org, scopes: state.scopes, iat, exp };
+  let inputs: McpFixedReadInputs | undefined;
+  if (row.inputReview !== null) {
+    try { inputs = McpFixedReadInputs.parse(JSON.parse(row.inputReview)); }
+    catch { return "invalid fixed read inputs"; }
+  }
+  return { userId: row.userId, keyId: row.id, org: state.org, scopes: state.scopes, iat, exp,
+    ...(inputs ? { inputs } : {}) };
 }
 
 /** Issuer-side key use. Even a match must commit a fresh successful-use
@@ -330,7 +337,7 @@ export function accessKeyGrant(
     }
     const body = (ctx.body ?? {}) as Record<string, unknown>;
     const key = typeof body.access_key === "string" ? body.access_key : "";
-    const { userId, keyId, org, scopes, iat, exp } = await use(key, ctx.request?.headers.get("cf-connecting-ip") ?? null);
+    const { userId, keyId, org, scopes, iat, exp, inputs } = await use(key, ctx.request?.headers.get("cf-connecting-ip") ?? null);
     const issuer = jwtOptions.jwt?.issuer ?? "";
     const payload = {
       iss: issuer,
@@ -338,6 +345,7 @@ export function accessKeyGrant(
       sub: userId,
       client_id: MCP_ACCESS_KEY_CLIENT,
       key: keyId,
+      ...(inputs ? { admetos_read_inputs: inputs } : {}),
       org,
       scope: scopes.join(" "),
       iat,

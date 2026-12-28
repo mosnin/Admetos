@@ -2,8 +2,10 @@ import { createHash } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { decodeJwt } from "jose";
 import { ACCESS_TOKEN_TYPE, MCP_ACCESS_KEY_GRANT, MCP_STATELESS_VERSION, TOKEN_EXCHANGE_GRANT, mcpPermit, type McpDestinationGrant } from "@admetos/contracts";
+import { McpFixedReadInputs, canonicalJson, mcpFixedReadProof, type McpFixedReadProof } from "@admetos/contracts";
 import { ACCESS_KEYS_PER_PERSON, mintAccessKey } from "../src/access-keys.js";
 import { saveBoundary } from "../src/mcp-boundaries.js";
+import { appendKeyUse, credentialState } from "../src/mcp-identity.js";
 import { installFirstPartyApp } from "../src/clients.js";
 import { bumpMembershipVersion } from "../src/security.js";
 import { exportAccount } from "../src/rights.js";
@@ -46,7 +48,7 @@ async function world() {
 
 function fields(html: string) {
   return Object.fromEntries([...html.matchAll(/type="hidden" name="([^"]+)" value="([^"]+)"/g)]
-    .map(m => [m[1]!, m[2]!.replaceAll("&amp;", "&")]));
+    .map(m => [m[1]!, m[2]!.replaceAll("&quot;", '"').replaceAll("&amp;", "&")]));
 }
 async function preview(browser: Browser, form = input): Promise<Form> {
   const result = await browser.post(route, form);
@@ -359,6 +361,109 @@ it("does not issue or disclose another secret when the confirmation page fails a
 });
 
 type ReadWorld = Awaited<ReturnType<typeof world>>;
+
+const marker = "reviewed-field-34981";
+const selectors = { agenda_list_items: { after: 3 }, notes_get_item: { file: marker + "</textarea><em>" } };
+const setupInputs = { ...input, readInputs: JSON.stringify(selectors), readGrantLimit: "2" };
+
+it("displays escaped arguments once, confirms only a signed commitment and rejects any change", async () => {
+  const { browser, acme, logs, env } = await world();
+  const initial = await browser.post(route, setupInputs);
+  expect(initial.status).toBe(200);
+  expect(initial.headers.get("cache-control")).toContain("no-store");
+  const html = await initial.text();
+  expect(html).toContain(marker + "&lt;/textarea&gt;&lt;em&gt;");
+  expect(html.match(new RegExp(marker, "g"))).toHaveLength(1);
+  const saved = fields(html);
+  expect(saved).not.toHaveProperty("readInputs");
+  expect(JSON.stringify(saved)).not.toContain(marker);
+  const table = McpFixedReadInputs.parse(JSON.parse(saved.inputReview!));
+  const again = fields(await (await browser.post(route, setupInputs)).text());
+  const next = McpFixedReadInputs.parse(JSON.parse(again.inputReview!));
+  expect(next.nonce).not.toBe(table.nonce);
+  expect(next.hashes.some(h => table.hashes.includes(h))).toBe(false);
+  const issue = { ...saved, intent: "issue", confirm: "yes" };
+  expect((await acme.owner.browser.post(route, issue)).status).toBe(409);
+  for (const inputReview of [
+    "", "{}", "{", again.inputReview!, " " + saved.inputReview, saved.inputReview!.repeat(20),
+    canonicalJson({ ...table, hashes: [...table.hashes].reverse() }), canonicalJson({ ...table, hashes: [table.hashes[0]] }),
+  ]) expect((await browser.post(route, { ...issue, inputReview })).status).toBe(409);
+  const missing = new URLSearchParams(issue);
+  missing.delete("inputReview");
+  expect((await browser.post(route, Object.fromEntries(missing))).status).toBe(409);
+  expect((await browser.post(route, { ...issue, readInputs: setupInputs.readInputs })).status).toBe(409);
+  for (const readInputs of ['{"notes_get_item":{}}', '{"agenda_list_items":{},"notes_get_item":{"secret":"test"}}', "x".repeat(8193)]) {
+    expect((await browser.post(route, { ...input, readInputs })).status).toBe(400);
+  }
+  const duplicate = new URLSearchParams(setupInputs);
+  duplicate.append("readInputs", setupInputs.readInputs);
+  expect((await browser.fetch(route, {
+    method: "POST", headers: { origin: ISSUER, "content-type": "application/x-www-form-urlencoded" }, body: duplicate.toString(),
+  })).status).toBe(400);
+  expect(logs()).toHaveLength(0);
+  const res = await browser.post(route, issue);
+  expect(await res.clone().text()).not.toContain(marker);
+  await created(res);
+  const page = await (await browser.fetch("/mcp-permissions?org=acme&target=key:" + saved.id)).text();
+  const receipt = await (await browser.post("/mcp-permissions/receipt", fields(page))).text();
+  expect(JSON.parse(receipt).boundary.fixedReadInputs).toEqual(table);
+  expect(page + receipt).not.toContain(marker);
+  expect(page).not.toContain(table.nonce);
+  expect(env.sqlite.serialize().includes(Buffer.from(marker))).toBe(false);
+});
+
+it.each([false, true])("matches a single product slot before signing a read, with a grant cap %s", async bounded => {
+  const { env, gateway, browser, trade, directory } = await world();
+  const reviewed = fields(await (await browser.post(route, bounded ? setupInputs : { ...input, readInputs: setupInputs.readInputs })).text());
+  const key = await created(await browser.post(route, { ...reviewed, intent: "issue", confirm: "yes" }));
+  const token = String((await trade(key)).json.access_token);
+  const table = McpFixedReadInputs.parse(JSON.parse(reviewed.inputReview!));
+  expect(decodeJwt(token).admetos_read_inputs).toEqual(table);
+  const hash = createHash("sha256").update(key).digest("hex");
+  const db = env.auth.security.db;
+  const matched = (await credentialState(db, { hash }))!;
+  expect(matched.fixedKey).toBe(1);
+  expect(JSON.parse(matched.inputReview!)).toEqual(table);
+  for (const snapshot of [{ ...matched, fixedKey: 0, inputReview: null }, { ...matched, inputReview: null }]) {
+    expect(await appendKeyUse(db, snapshot, hash, null, Date.now())).toBe(false);
+  }
+  expect(env.sqlite.prepare("select count(*) as n from auditLog where action='mcp_key.used'").get()).toEqual({ n: 1 });
+  const { apps } = (await directory(token)).body as { apps: McpDestinationGrant[] };
+  expect(JSON.stringify(apps)).not.toContain(table.nonce);
+  const [agenda, notes] = apps;
+  const proof = (await mcpFixedReadProof(table.nonce, "notes", "get_item", selectors.notes_get_item))!;
+  const other = (await mcpFixedReadProof(table.nonce, "agenda", "list_items", selectors.agenda_list_items))!;
+  const exchange = async (app: McpDestinationGrant, fixedInput?: McpFixedReadProof, listing = false) => {
+    const permit = await mcpPermit(app, listing ? undefined : {
+      params: { name: app.tools![0]!.name }, receipt: "test-receipt",
+    });
+    return tokenRequest(env, gateway, new URLSearchParams({
+      grant_type: TOKEN_EXCHANGE_GRANT, subject_token: token, subject_token_type: ACCESS_TOKEN_TYPE,
+      resource: appAudience(app.id), admetos_mcp: JSON.stringify({ ...permit, fixedInput }),
+    }));
+  };
+  const issued = () => (env.sqlite.prepare("select readGrantsUsed as n from mcpAccessKey").get() as { n: number }).n;
+  expect((await exchange(notes!, undefined, true)).status).toBe(200);
+  for (const wrong of [undefined, other, { ...proof, nonce: crypto.randomUUID() }, { ...proof, digest: other.digest },
+    await mcpFixedReadProof(table.nonce, "notes", "get_item", { file: "other" })]) {
+    expect((await exchange(notes!, wrong)).status).toBe(400);
+  }
+  expect((await exchange(agenda!, proof)).status).toBe(400);
+  expect((await exchange(notes!, proof, true)).status).toBe(400);
+  expect(issued()).toBe(0);
+  const approved = await exchange(notes!, proof);
+  expect(approved.status).toBe(200);
+  const signed = decodeJwt(String(approved.json.access_token));
+  expect(signed).toMatchObject({ admetos_mcp: { fixedInput: proof } });
+  expect(signed).not.toHaveProperty("admetos_read_inputs");
+  expect(JSON.stringify(signed)).not.toContain(other.digest);
+  expect((await exchange(agenda!, other)).status).toBe(200);
+  expect(issued()).toBe(bounded ? 2 : 0);
+  expect((await trade(key)).status).toBe(bounded ? 400 : 200);
+  const logs = JSON.stringify(env.sqlite.prepare("select detail from auditLog").all());
+  for (const hidden of [marker, table.nonce, ...table.hashes]) expect(logs).not.toContain(hidden);
+});
+
 async function limited(w: ReadWorld, limit: number) {
   const { env, gateway, browser, trade, directory } = w;
   const response = await browser.post(route, { ...input, readGrantLimit: String(limit) });

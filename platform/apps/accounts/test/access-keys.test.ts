@@ -385,11 +385,13 @@ describe("bounded live comparison on repeated key use", () => {
     const now = 100_000;
     const record = {
       id: "k", userId: "u", organizationId: "o", membershipVersion: 1, requiresSelection: 1,
-      readGrantLimit: null, grantAvailable: 1,
+      readGrantLimit: null, grantAvailable: 1, fixedKey: 0, inputReview: null,
       scopes: "[]", expiresAt: now * 10, revokedAt: null, role: "member", verified: 1, slug: "acme",
       orgName: "Acme", version: 1, teams: "[]", unrelated: "do not retain",
     };
     const key = "a".repeat(64);
+    entries.remember(key, { ...record, fixedKey: 1, inputReview: "private" }, now);
+    expect(entries.lookup(key, now)).toBeUndefined();
     entries.remember(key, record, now);
     const active = entries.lookup(key, now)!;
     expect(Object.isFrozen(active)).toBe(true);
@@ -435,6 +437,7 @@ describe("bounded live comparison on repeated key use", () => {
     for (const change of [
       { userId: "other" }, { organizationId: "other" }, { id: "other" }, { slug: "other" }, { orgName: "Other" },
       { scopes: "[]" }, { role: "member" }, { teams: '["other"]' }, { requiresSelection: 0 },
+      { fixedKey: 1 }, { inputReview: "unexpected" },
       { membershipVersion: (previous.membershipVersion ?? 0) + 1 }, { expiresAt: previous.expiresAt - 1 },
     ]) expect(await append({ ...previous, ...change })).toBe(false);
     sqlite.prepare("insert into member(id,userId,organizationId,role,createdAt) values (?,?,?,?,?)")

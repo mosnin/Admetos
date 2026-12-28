@@ -3,7 +3,7 @@ import { sql } from "kysely";
 import {
   MCP_ACCESS_KEY_CLIENT, MCP_ACCESS_KEY_SCOPES, MCP_READ_GRANT_MAX, MCP_READ_LIST, MCP_READ_LIST_APPS, MCP_READ_LIST_LIMIT, MCP_SPEND_SCOPES,
   McpBoundary, Slug, canonicalJson, currentMcpProduct, formatMcpReadList, hasCredentialPrefix, mcpAccess, mcpBinding,
-  mcpFixedReadListDigest, mcpReadGroups, mcpReadRow, parseMcpReadList,
+  mcpFixedReadListDigest, mcpReadGroups, mcpReadRow, parseMcpReadList, McpFixedReadInputs, mcpFixedReadInputs,
 } from "@admetos/contracts";
 import { currentTrace } from "@admetos/sdk/trace";
 import { ACCESS_KEYS_PER_PERSON, ACCESS_KEY_NAME_MAX, newAccessKeySecret } from "./access-keys.js";
@@ -65,11 +65,13 @@ async function prepare(
   const issue = form.get("intent") === "issue";
   const fields = issue ? issueFields : previewFields;
   const rawLimit = form.get("readGrantLimit");
+  const binding = form.get(issue ? "inputReview" : "readInputs");
   const readGrantLimit = rawLimit ? Number(rawLimit) : undefined;
   if (rawLimit && (!/^[1-9][0-9]{0,4}$/.test(rawLimit) || readGrantLimit! > MCP_READ_GRANT_MAX)) return;
   const choices = form.getAll("choice");
   if (choices.length > MCP_READ_LIST_LIMIT || (issue && choices.length) ||
-      form.size !== fields.length + choices.length + Number(rawLimit !== null) || fields.some(f => form.getAll(f).length !== 1) ||
+      form.size !== fields.length + choices.length + Number(rawLimit !== null) + Number(binding !== null) ||
+      fields.some(f => form.getAll(f).length !== 1) ||
       (issue ? form.get("confirm") !== "yes" : form.get("intent") !== "preview")) return;
   const id = issue ? form.get("id")! : "mak_" + generateRandomString(24, "a-z", "0-9");
   const start = issue ? Number(form.get("start")) : now;
@@ -84,6 +86,20 @@ async function prepare(
   if (choices.length && (pasted || choices.some(row => /[\r\n]/.test(row)))) return;
   const list = parseMcpReadList(choices.length ? MCP_READ_LIST + " person\n" + choices.join("\n") : pasted);
   if (!list || list.principal !== "person") return;
+  // Submit literal arguments only for the first local review. Confirmation
+  // carries a signed table of fingerprints, never another copy of the inputs.
+  let fixedReadInputs: McpFixedReadInputs | undefined;
+  let displayedInputs: string | undefined;
+  if (binding !== null && issue) {
+    if (binding.length > 1536 || !binding) return;
+    try { fixedReadInputs = McpFixedReadInputs.parse(JSON.parse(binding)); }
+    catch { return; }
+    if (canonicalJson(fixedReadInputs) !== binding || fixedReadInputs.hashes.length !== list.rows.length) return;
+  } else if (binding) {
+    fixedReadInputs = await mcpFixedReadInputs(binding, list.rows.map(r => r.name), crypto.randomUUID());
+    if (!fixedReadInputs) return;
+    displayedInputs = JSON.stringify(JSON.parse(binding), null, 2);
+  }
   const workspace = await findOrg(adapter, slug);
   if (!workspace || workspace.slug !== slug) return;
 
@@ -119,6 +135,7 @@ async function prepare(
   const boundary = McpBoundary.parse({
     ...parsed.data, expiresAt: Math.floor(expiresAt / 1000),
     fixedReadListDigest: await mcpFixedReadListDigest(org.id, userId, id, list),
+    ...(fixedReadInputs ? { fixedReadInputs } : {}),
   });
   const revisions = state.limits.selections.map(r => [r.target!, r.ruleRevision ?? 0] as const)
     .sort(([a], [b]) => lexical(a, b));
@@ -128,7 +145,8 @@ async function prepare(
     start, minutes, expiresAt, revisions, boundary,
   ]), secret);
   if (issue && !constantTimeEqual(stamp, form.get("stamp")!)) return;
-  const review = { id, name, slug, workspace: org.name, start, minutes, expiresAt, readList, stamp, scopes, apps, readGrantLimit };
+  const review = { id, name, slug, workspace: org.name, start, minutes, expiresAt, readList, stamp, scopes, apps, readGrantLimit,
+    displayedInputs, inputReview: fixedReadInputs ? canonicalJson(fixedReadInputs) : undefined };
   return { issue, review, boundary, revisions, org, identity: state.identity, viewer };
 }
 

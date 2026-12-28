@@ -170,6 +170,11 @@ export async function resolveAuthority(
   const resolve = async (subject: Subject, limits: LimitSnapshot, limit?: number) => {
     const access = resolveLimits(subject, limits);
     if (access.readGrantLimit !== limit) throw new Refused("invalid_grant", "the key and its read limit differ");
+    if ((access.fixedInputs !== undefined || payload.admetos_read_inputs !== undefined) &&
+        (!access.fixedInputs || !payload.admetos_read_inputs || subject.kind !== "person" || !subject.keyId ||
+         canonicalJson(access.fixedInputs) !== canonicalJson(payload.admetos_read_inputs))) {
+      throw new Refused("invalid_grant", "the input approval changed");
+    }
     const products = apps ? await permittedAtSnapshot(subject, access, apps, limits.products) : undefined;
     return { subject, access, products };
   };
@@ -461,6 +466,17 @@ export function tokenExchangeGrant(
       const entry = resolved.products?.[0];
       if (!entry) throw new Refused("invalid_target", "this subject cannot reach that MCP app");
       reach = await bindExchange(entry, body);
+      // Check the exact tool slot against current authority before debiting
+      // a grant. The product must bind the signed proof to its actual body.
+      const bound = reach.permit;
+      if (bound?.purpose === "call") {
+        if (!access.matchesInput(appId, bound.tool, bound.fixedInput) || (bound.fixedInput &&
+            (bound.effect !== "read" || entry.protocolVersion !== MCP_STATELESS_VERSION))) {
+          throw new Refused("invalid_target", "the requested read is outside the input approval");
+        }
+      } else if (access.fixedInputs && bound?.purpose !== "list") {
+        throw new Refused("invalid_target", "a reviewed read is required");
+      }
     } catch (err) {
       if (err instanceof Refused) {
         // A token this issuer signed but that no longer resolves (a removed member, a revoked agent) is audited in its workspace.

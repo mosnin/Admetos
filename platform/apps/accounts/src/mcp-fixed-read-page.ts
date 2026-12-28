@@ -1,4 +1,5 @@
-import { MCP_READ_GRANT_MAX, MCP_MIXED_READ_SCOPES, MCP_READ_LIST_APPS, MCP_READ_LIST_BYTES, MCP_READ_LIST_LIMIT } from "@admetos/contracts";
+import { MCP_READ_GRANT_MAX, MCP_MIXED_READ_SCOPES, MCP_READ_LIST_APPS, MCP_READ_LIST_BYTES, MCP_READ_LIST_LIMIT,
+  MCP_FIXED_INPUT_BYTES, MCP_FIXED_INPUT_TOOLS } from "@admetos/contracts";
 import { ACCESS_KEY_NAME_MAX } from "./access-keys.js";
 import { READ_KEY_MINUTES, type FixedReadChoices, type FixedReadReview } from "./mcp-fixed-read.js";
 import { esc, hidden, page } from "./pages.js";
@@ -69,6 +70,15 @@ export function readKeyChoicesPage(e: FixedReadChoices) {
       <textarea class="ui-input rounded-control" name="readList" id="read-list" maxlength="${MCP_READ_LIST_BYTES}" spellcheck="false" autocomplete="off" autocapitalize="off" rows="5"
         placeholder="admetos.read-list/v1 person&#10;drive_list_files drive:read"></textarea></span></div>
       </details>
+      <details class="ui-sec"><summary class="ui-pad">Restrict the arguments for every read</summary>
+      <div class="ui-pad">
+        <p>Optional. For up to ${MCP_FIXED_INPUT_TOOLS} selected reads, enter one JSON object with a complete set of arguments for each tool. Omitted and extra arguments will differ. Leave blank to let the host choose arguments.</p>
+        <p>Use short selectors such as a file ID and byte limit. Never enter credentials or confidential text. Keep the original arguments privately. Accounts will retain fingerprints for matching.</p>
+        <span class="ui-field"><label class="ui-label" for="read-inputs">Exact read arguments</label>
+        <textarea class="ui-input rounded-control" name="readInputs" id="read-inputs" maxlength="${MCP_FIXED_INPUT_BYTES}" spellcheck="false" autocomplete="off" autocapitalize="off" rows="5"
+          placeholder='{"drive_list_files":{"space":"workspace"}}'></textarea></span>
+        <p>Use ordinary JSON, whole numbers and direct text, up to 8 KiB. Include every selected tool, even if its arguments are <code>{}</code>. Check required fields with the host first.</p>
+      </div></details>
       <div class="ui-foot">${button("Preview fixed read key", 'name="intent" value="preview" data-primary')}</div>
     </form>`,
   });
@@ -93,16 +103,23 @@ export function readKeyReviewPage(r: FixedReadReview) {
         ${r.readGrantLimit ? "<p>Each approved tool read consumes one grant before delivery. A group can use several and may finish only in part. Failures consume any grants already issued. The count does not limit rows or bytes.</p>" : ""}
         ${stateWord("Graph off", "neutral")}
       </div>${tools}
+      ${r.displayedInputs ? `<div class="ui-pad">
+        <h3>Only these arguments</h3>
+        <p>Review every value. The same request can return different records over time. A product may refuse invalid arguments.</p>
+        <span class="ui-field"><label class="ui-label" for="review-inputs">Approved JSON</label>
+        <textarea id="review-inputs" class="ui-input rounded-control" rows="8" readonly autocomplete="off" spellcheck="false" dir="ltr">${esc(r.displayedInputs)}</textarea></span>
+      </div>` : callout("The host can choose arguments for the selected reads.")}
       ${r.scopes.some(s => MCP_MIXED_READ_SCOPES.includes(s))
         ? callout("Some scopes can also cover actions. This key stays restricted to the exact reads above.", "warn") : ""}
       ${callout(warn, "warn")}
       <form method="post" action="${path}" aria-label="Confirm a fixed read key">
         ${hidden("name", r.name)}${hidden("org", r.slug)}${hidden("minutes", String(r.minutes))}
         ${r.readGrantLimit ? hidden("readGrantLimit", String(r.readGrantLimit)) : ""}
+        ${r.inputReview ? hidden("inputReview", r.inputReview) : ""}
         ${hidden("readList", r.readList)}${hidden("id", r.id)}${hidden("start", String(r.start))}${hidden("stamp", r.stamp)}
         <div class="ui-pad"><label class="ui-choice ui-consent rounded-control" data-control>
           <input type="checkbox" required name="confirm" value="yes"><span class="ui-row-main">
-          <span class="ui-row-title">I reviewed these reads and the expiry${r.readGrantLimit ? " and accept the grant limit" : ""}</span>
+          <span class="ui-row-title">I reviewed these reads${r.inputReview ? ", their exact arguments" : ""} and the expiry${r.readGrantLimit ? " and accept the grant limit" : ""}</span>
           <span class="ui-row-meta">Anyone with the key can attempt these reads. Store it in the host’s secret manager.</span></span></label></div>
         <div class="ui-foot">${button("Create fixed read key", 'name="intent" value="issue" data-primary')}
           <a class="ui-btn rounded-control" href="${esc(path + "?org=" + encodeURIComponent(r.slug))}">Start over</a></div>

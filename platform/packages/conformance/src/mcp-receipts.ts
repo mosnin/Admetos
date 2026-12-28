@@ -2,7 +2,7 @@ import { z } from "zod";
 import {
   MCP_SELECTION_FORMAT, McpBoundary, Sha256Ref, canonicalJson, compareMcpBoundaries, mcpGraphSelection,
   mcpBoundaryApplies, mcpBoundaryBytes, MCP_READ_GRANT_MAX, MCP_READ_LIST_BYTES,
-  mcpFixedReadBoundary, mcpFixedReadListDigest, mcpReadGroups, parseMcpReadList,
+  MCP_FIXED_INPUT_BYTES, mcpFixedReadInputs, mcpFixedReadBoundary, mcpFixedReadListDigest, mcpReadGroups, parseMcpReadList,
 } from "@admetos/contracts";
 import { parseJson } from "@admetos/sdk/mcp-wire";
 
@@ -65,7 +65,8 @@ function counts(b: McpBoundary) {
 const readList = z.string().min(1).max(MCP_READ_LIST_BYTES);
 const Expectation = z.discriminatedUnion("target", [
   z.strictObject({ target: z.literal("key"), readList, readGrantLimit: z.int().positive().max(MCP_READ_GRANT_MAX).nullable(),
-    allowGrouped: z.literal(true).optional() }),
+    readInputs: z.string().min(2).max(MCP_FIXED_INPUT_BYTES).optional(),
+    allowGrouped: z.literal(true).optional() }).refine(e => !e.allowGrouped || !e.readInputs),
   z.strictObject({ target: z.literal("client"), readList }),
   z.strictObject({ target: z.literal("agent"), readList }),
 ]);
@@ -97,6 +98,12 @@ async function matchExpectation(file: z.output<typeof Receipt>, expected: McpRec
     } else if (await mcpFixedReadListDigest(file.organizationId, file.target[1], file.target[2], list) !== b.fixedReadListDigest) {
       return "different_assignment";
     }
+    if (b.fixedReadInputs) {
+      if (!expected.readInputs) return "missing_inputs";
+      const table = await mcpFixedReadInputs(expected.readInputs, list.rows.map(row => row.name), b.fixedReadInputs.nonce);
+      if (!table) return "invalid_expectation";
+      if (canonicalJson(table) !== canonicalJson(b.fixedReadInputs)) return "different_inputs";
+    } else if (expected.readInputs) return "different_inputs";
   }
 }
 
@@ -123,7 +130,7 @@ export async function verifyMcpReceipt(input: McpReceiptFile, expected?: McpRece
     ok: true, format: "admetos.mcp.receipt-check/v1", kind: file.target[0], revision: file.revision,
     ...counts(b), requiresSelection: b.requireSelection === true, hasClientRules: !!b.clients,
     hasSelectionDeadline: b.mode !== "off" && b.expiresAt !== undefined,
-    hasListCommitment: committed,
+    hasListCommitment: committed, hasFixedInputs: b.mode === "custom" && !!b.fixedReadInputs,
     checked: !selection ? "audit" : committed ? "audit_and_exact_reads" : "audit_and_grouped_reads",
   } as const;
 }

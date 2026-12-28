@@ -260,6 +260,7 @@ const areas = new Map([
   ["0166", "Private read resolution"],
   ["0167", "Lifetime read grants"],
   ["0168", "Review a single receipt"],
+  ["0169", "Fixed read arguments"],
 ]);
 options("area", areas);
 function decisions() {

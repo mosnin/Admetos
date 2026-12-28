@@ -513,7 +513,14 @@ admetos-conformance --check-mcp-receipt client.json --expect "$CLIENT_AUDIT_DIGE
 
 The first command checks integrity, canonical encoding and selection structure. The second requires the original per-tool approvals, graph off and exactly three lifetime grants. Use `--grants none` to require no ceiling. For an older or editable key, add `--allow-grouped` **only** if a per-app scope comparison suffices. A present commitment must still match. OAuth `client` and `agent` lists use per-app comparison. Omit the grants flags for those. Supply a person list for keys and OAuth and an agent list for agents.
 
-The CLI reads regular local files without links. Maximums are 544 KiB per receipt and 24 KiB per list. Keep original receipt bytes intact. Order and CRLF differences in a valid read list are normalized. Exit 0 means the requested check passed. Exit 1 reports a failed check. Exit 2 indicates invalid command syntax or inaccessible input. Treat every other result as an error.
+For a fixed key with argument restrictions, include the original private JSON. The key check fails if either the receipt or the caller omits a restriction the other side expects.
+
+```sh
+admetos-conformance --check-mcp-receipt approval.json --expect "$AUDIT_DIGEST" \
+  --read-list requested.txt --target key --grants 3 --inputs private.json
+```
+
+The CLI reads regular local files without links. Maximums are 544 KiB per receipt, 24 KiB per list and 8 KiB per argument file. Keep original receipt bytes intact. Order and CRLF differences in a valid read list are normalized. Exit 0 means the requested check passed. Exit 1 reports a failed check. Exit 2 indicates invalid command syntax or inaccessible input. Treat every other result as an error.
 
 ```ts
 import { verifyMcpReceipt } from "@admetos/conformance";
@@ -525,7 +532,7 @@ const check = await verifyMcpReceipt(
 if (!check.ok || check.checked !== "audit_and_exact_reads") throw Error("Review required");
 ```
 
-Omit the second argument for a fingerprint-only check. An uncapped key requires `readGrantLimit: null` for a list check. Only add `allowGrouped: true` to a key expectation when explicitly accepting the weaker proof. The three successful checks are `audit`, `audit_and_grouped_reads` and `audit_and_exact_reads`. Grouping verifies the same product IDs, names and union of scopes for each product. It cannot distinguish two tools exchanging scopes. Exact checks compare the normalization of every row through a key-specific approval fingerprint as well.
+When `hasFixedInputs` is true, a key list check also requires `readInputs` containing the original private JSON string. Keep it out of logs. Do not combine it with `allowGrouped`. Omit the second argument for a fingerprint-only check. An uncapped key requires `readGrantLimit: null` for a list check. Only add `allowGrouped: true` to a key expectation when explicitly accepting the weaker proof. The three successful checks are `audit`, `audit_and_grouped_reads` and `audit_and_exact_reads`. Grouping verifies the same product IDs, names and union of scopes for each product. It cannot distinguish two tools exchanging scopes. Exact checks compare the normalization of every row through a key-specific approval fingerprint as well.
 
 Results are aggregates. Check account, workspace, target, reported deadline and product versions privately in the receipt and Accounts. Neither the fingerprint nor a matching list proves authorization today, current key usage or the behavior of the product. Use [live checks](../../docs/specs/mcp-permissions.md#check-a-read-list-after-setup) separately.
 

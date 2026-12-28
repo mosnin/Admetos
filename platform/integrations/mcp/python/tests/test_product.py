@@ -207,6 +207,81 @@ class ProductTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(data["result"]["isError"])
         self.assertEqual((len(self.lookups), len(self.calls), self.key_reads), (2, 1, 1))
 
+    async def test_fixed_input_and_current_call_are_both_required(self):
+        meta = {
+            **META,
+            PREFIX + "clientInfo": {"name": "admetos-mcp-gateway", "version": "1.0.0"},
+        }
+        msg = message(meta=meta)
+        nonce = "aad861b4-eac5-4263-af97-554a8bc70cc6"
+        proof = {
+            "v": 1,
+            "app": APP,
+            "nonce": nonce,
+            "digest": digest(
+                [
+                    "admetos.fixed-read-input/v1",
+                    nonce,
+                    APP,
+                    "get",
+                    {"record": "visible"},
+                ]
+            ),
+        }
+        key = {"client_id": "admetos-access-key"}
+
+        async def submit(wire=msg, expected=proof, client=key, receipt="decision-1", **kwargs):
+            # Always re-sign the complete call. Only the fixed approval rules
+            # out a conflicting but otherwise valid new delegation.
+            signed = sign(wire, receipt=receipt, claims=client, permit={"fixedInput": expected})
+            extra = {"admetos-receipt-id": receipt} if receipt else {}
+            return (await request(self.app, wire, signed=signed, extra=extra, **kwargs))[0]
+
+        for malformed in [
+            None,
+            {},
+            {**proof, "v": True},
+            {**proof, "app": "other"},
+            {**proof, "nonce": nonce.upper()},
+            {**proof, "digest": digest("other")},
+            {**proof, "more": True},
+        ]:
+            self.assertEqual(await submit(expected=malformed), 401)
+        for changed in [
+            message(),
+            message(meta=meta, args={"record": "changed"}),
+            message(meta=meta, seq="1"),
+            message(meta={**meta, "more": {}}),
+            message(meta=meta, cursor="hidden"),
+            {**msg, "more": 1},
+            message("server/discover", meta=meta),
+            message("tools/list", meta=meta),
+        ]:
+            self.assertEqual(await submit(changed), 401)
+        self.assertEqual(await submit(receipt=None), 401)
+        self.assertEqual(await submit(client={}), 401)
+        self.assertEqual(await submit(body=b" " + dumps(msg)), 400)
+        self.assertEqual(await submit(body=b'{"id":0,' + dumps(msg)[1:]), 400)
+        self.assertEqual(await submit(body=b" " * 16_384 + dumps(msg)), 413)
+        for wrong in [
+            0.5,
+            1.0,
+            "a\nb",
+            "e\u0301",
+            "amk_fake",
+            {"token": "reject"},
+            [0] * 33,
+        ]:
+            args = {"record": wrong}
+            cap = {
+                **proof,
+                "digest": digest(["admetos.fixed-read-input/v1", nonce, APP, "get", args]),
+            }
+            self.assertEqual(await submit(message(meta=meta, args=args), cap), 401)
+        self.assertEqual((len(self.lookups), len(self.calls)), (0, 0))
+        self.assertEqual(await submit(), 200)
+        self.assertEqual((len(self.lookups), len(self.calls)), (1, 1))
+
     async def test_identity_scope_lifetime_and_purpose(self):
         msg = message()
         for wrong in [

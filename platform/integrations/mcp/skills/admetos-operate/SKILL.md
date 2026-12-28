@@ -16,4 +16,6 @@ description: Execute an authorized Admetos product operation, including multi-ap
 
 A tool marked `returnsCredential` needs an approved host with a protected destination for a one-time secret. Stop if that capability is absent. Never add a host opt-in to model arguments or store a credential in a conversation, ticket or operation log.
 
+With a fixed argument approval, preserve every reviewed field, omitted field, array order and value. For a group, confirm each complete argument object before sending any read. Never add a cursor, expand a byte limit or switch to a broader tool without a separate authorized review.
+
 Use Govern for approval. User intent and approval are separate checks. Never switch to a broader connection or direct API to avoid either check.

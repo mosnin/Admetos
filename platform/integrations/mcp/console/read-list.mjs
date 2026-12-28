@@ -1,6 +1,7 @@
 import {
   formatMcpReadList, mcpReadGroups, planMcpReadChecks, planMcpReadGroups,
   MCP_MIXED_READ_SCOPES, MCP_READ_LIST_APPS, MCP_READ_LIST_LIMIT,
+  MCP_FIXED_INPUT_TOOLS, parseMcpReadInputs,
 } from "../../../packages/contracts/src/index.ts";
 import { readCoverage } from "./coverage.mjs";
 import { download } from "./files.mjs";
@@ -185,6 +186,52 @@ export function startReadBuilder({ byId, element, fill, toolName, tools }) {
   cap.addEventListener("change", constrainDelivery);
   choice.addEventListener("change", showDelivery);
 
+  // Keep arguments separate from the public checklist and all downloads.
+  // A null placeholder cannot be approved as an empty argument object.
+  const editor = byId("read-arguments");
+  const privateJson = byId("read-argument-json");
+  const select = byId("argument-select");
+  let subject = "", names = [];
+  function clearInputs() {
+    privateJson.value = "";
+    editor.open = false;
+    select.disabled = true;
+    fill("argument-feedback", "");
+  }
+  function updateInputs() {
+    const valid = editor.open && !editor.hidden && parseMcpReadInputs(privateJson.value, names);
+    select.disabled = !valid;
+    fill("argument-feedback", valid ?
+      "The tool names and JSON format match. Check every value and required field in your host." :
+      "Use one object per read. Check field names, whole numbers, text and the 8 KiB limit.");
+    return valid;
+  }
+  function resetInputs() {
+    privateJson.value = JSON.stringify(Object.fromEntries(names.map(n => [n, null])), null, 2);
+    updateInputs();
+  }
+  function renderInputs(rows) {
+    const ids = rows.map(r => r.name);
+    const fingerprint = JSON.stringify([actor.value, ids]);
+    if (subject === fingerprint) return;
+    clearInputs();
+    subject = fingerprint;
+    editor.hidden = principal() !== "person" || !ids.length || ids.length > MCP_FIXED_INPUT_TOOLS;
+    names = editor.hidden ? [] : ids;
+  }
+  select.addEventListener("click", () => {
+    const valid = updateInputs();
+    if (!valid) return;
+    privateJson.value = JSON.stringify(valid);
+    privateJson.focus();
+    privateJson.select();
+  });
+  privateJson.addEventListener("input", updateInputs);
+  byId("argument-reset").addEventListener("click", resetInputs);
+  editor.addEventListener("toggle", () => editor.open && !editor.hidden ? resetInputs() : clearInputs());
+  window.addEventListener("pagehide", clearInputs);
+  window.addEventListener("hashchange", clearInputs);
+
   function renderPlan() {
     const rows = [...selections.get(actor.value).values()].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
     const list = { principal: principal(), rows };
@@ -205,6 +252,7 @@ export function startReadBuilder({ byId, element, fill, toolName, tools }) {
     renderCoverage(rows);
     renderChecks(rows);
     renderDelivery(rows);
+    renderInputs(rows);
     output.value = text;
     updateDraft();
   }

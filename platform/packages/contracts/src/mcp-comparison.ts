@@ -1,4 +1,5 @@
 import { mcpFixedReadBoundary, mcpGraphSelection, type McpBoundary, type McpClientRules } from "./mcp-access.js";
+import { mcpReadInputNames } from "./mcp-read-inputs.js";
 
 export const MCP_SELECTION_FORMAT = "admetos.mcp.selection/v1";
 export type McpSelectionKind = "workspace" | "team" | "person" | "client" | "key" | "agent";
@@ -25,6 +26,7 @@ export const MCP_SELECTION_REASONS = {
   selected: "connections that require a selection",
   time: "time allowed",
   readGrants: "lifetime read grants",
+  readInputs: "per-tool argument restrictions",
   keys: "access keys",
   agents: "agents",
   specialists: "specialists",
@@ -76,6 +78,17 @@ function additions(parent: boolean, a: McpBoundary, b: McpBoundary): McpSelectio
   if ((b.expiresAt ?? Infinity) > (a.expiresAt ?? Infinity)) more.add("time");
   if (a.mode === "custom" && a.readGrantLimit !== undefined &&
       (b.mode === "inherit" || (b.readGrantLimit ?? Infinity) > a.readGrantLimit)) more.add("readGrants");
+  if (a.mode === "custom" && a.fixedReadInputs) {
+    // Distinct random salts are incomparable without the original values.
+    // Check corresponding names, including after a subset shifts slots.
+    const prior = a.fixedReadInputs;
+    const next = b.mode === "custom" ? b.fixedReadInputs : undefined;
+    if (b.mode === "inherit" || !next || next.nonce !== prior.nonce) more.add("readInputs");
+    else {
+      const slots = new Map(mcpReadInputNames(a.apps).map((name, i) => [name, prior.hashes[i]]));
+      if (mcpReadInputNames(b.apps).some((name, i) => slots.get(name) !== next.hashes[i])) more.add("readInputs");
+    }
+  }
   compareClients(a.clients, b.clients, more);
   if (a.mode === "custom") {
     if (!containsAll(mcpGraphSelection(a), mcpGraphSelection(b))) more.add("graph");

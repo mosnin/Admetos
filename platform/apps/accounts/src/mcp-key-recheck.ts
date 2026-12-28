@@ -35,10 +35,11 @@ export function keyComparisons() {
     },
     remember(digest: string, source: CredentialRow, readAt: number) {
       // Whitelist scalars even if a future identity query selects more.
-      const { id, userId, organizationId, membershipVersion, requiresSelection, readGrantLimit, grantAvailable, scopes, expiresAt, revokedAt,
+      if (source.inputReview !== null) return;
+      const { id, userId, organizationId, membershipVersion, requiresSelection, readGrantLimit, grantAvailable, fixedKey, scopes, expiresAt, revokedAt,
         role, verified, slug, orgName, version, teams } = source;
       const row = Object.freeze({ id, userId, organizationId, membershipVersion, requiresSelection, readGrantLimit, grantAvailable, scopes, expiresAt,
-        revokedAt, role, verified, slug, orgName, version, teams });
+        revokedAt, role, verified, slug, orgName, version, teams, fixedKey, inputReview: null });
       if (grantAvailable !== 1 || revokedAt !== null || expiresAt <= readAt || verified !== 1 || version !== membershipVersion ||
           Object.values(row).reduce<number>((sum, v) => sum + (typeof v === "string" ? v.length : 0), 0) > MAX_UNITS) return;
       const key = index(digest);

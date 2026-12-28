@@ -67,12 +67,13 @@ def _headers(scope: Message) -> dict[str, str]:
     return result
 
 
-async def _body(receive: Receive, headers: Mapping[str, str]) -> Any:
+async def _body(receive: Receive, headers: Mapping[str, str], *, fixed: bool) -> Any:
+    limit = 16 * 1024 if fixed else REQUEST
     length = headers.get("content-length")
     if length is not None:
         if not length.isdecimal():
             raise ValueError("Invalid length")
-        if int(length) > REQUEST:
+        if int(length) > limit:
             raise OverflowError
     buf = bytearray()
     chunks = 0
@@ -88,14 +89,17 @@ async def _body(receive: Receive, headers: Mapping[str, str]) -> Any:
         if msg["type"] != "http.request":
             raise ValueError("Invalid body")
         part = msg.get("body", b"")
-        if len(buf) + len(part) > REQUEST:
+        if len(buf) + len(part) > limit:
             raise OverflowError
         buf.extend(part)
         if not msg.get("more_body", False):
             break
     if length is not None and len(buf) != int(length):
         raise ValueError("Invalid body size")
-    return loads(bytes(buf))
+    value = loads(bytes(buf))
+    if fixed and dumps(value) != buf:
+        raise ValueError("Expected gateway JSON")
+    return value
 
 
 def _rpc_error(code: int, text: str, request_id: int | str | None = None, status: int = 400) -> Reply:
@@ -157,6 +161,10 @@ class Product:
         if not isinstance(raw, dict) or raw.get("jsonrpc") != "2.0":
             return _rpc_error(-32600, "Invalid request")
         params, method, seq = raw.get("params"), raw.get("method"), raw.get("id")
+        if "fixedInput" in auth.permit and (
+            set(raw) != {"jsonrpc", "params", "method", "id"} or type(seq) is not int or seq < 1
+        ):
+            return 401, b""
         if not ((type(seq) is int and abs(seq) <= SAFE_INTEGER) or (type(seq) is str and len(seq) <= 256)):
             return _rpc_error(-32600, "Invalid request id")
         if type(params) is not dict or type(method) is not str:
@@ -290,7 +298,7 @@ class Product:
         except (PyJWTError, KeyError, TypeError, ValueError, RecursionError):
             return 401, b""
         try:
-            raw = await _body(receive, headers)
+            raw = await _body(receive, headers, fixed="fixedInput" in auth.permit)
         except OverflowError:
             return 413, b""
         except (ValueError, RecursionError):

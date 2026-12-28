@@ -13,6 +13,7 @@ One workspace address connects an AI host to the products installed there. Accou
 | Check which tools a saved connection can reach | [Check current access](specs/mcp-permissions.md#check-current-access) |
 | Compare two full settings or require that a change only reduces access | [Review a change across all pages](specs/mcp-permissions.md#compare-two-saved-revisions) |
 | Verify exactly which settings were saved | [Download and check a private revision receipt](specs/mcp-permissions.md#verify-a-saved-revision) |
+| Restrict a key to a file, query or other fixed selector | [Review exact arguments](specs/mcp-permissions.md#restrict-the-read-arguments) and [verify privately](specs/mcp-permissions.md#check-one-receipt) |
 | Give one connection a few specific reads | [Prepare and preview a read list](specs/mcp-permissions.md#prepare-a-read-list) or [create a fixed read key](specs/mcp-permissions.md#create-a-fixed-read-key) |
 | Find out what can be used today | [Generated product inventory](specs/mcp-products.md) and [eleven built-in tools](specs/mcp-gateway.md#tools) |
 | Inspect search results in a supported chat host | [Optional search view](specs/mcp-gateway.md#optional-search-view) |
@@ -195,6 +196,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D563–D575](adr/0166-mcp-private-resolution.md) | Can we check current access and obtain narrow listing grants with one private request? | [Protocol](specs/mcp-gateway.md#private-read-resolution), [rollout](runbooks/mcp.md#rolling-out-private-read-resolution) and [measurements](testing/mcp-evidence.md#private-read-resolution) |
 | [D576–D589](adr/0167-mcp-read-grants.md) | How can one fixed key stop after a user-selected number of read grants? | [Set the limit](specs/mcp-permissions.md#limit-read-grants), [upgrade](runbooks/mcp.md#read-grant-rollout) and [verify](testing/mcp-evidence.md#read-grant-verification) |
 | [D590–D603](adr/0168-mcp-exact-receipts.md) | How can a reviewer verify one saved approval and its per-tool scopes offline? | [Operator](specs/mcp-permissions.md#check-one-receipt), [CLI](../packages/conformance/README.md#verify-one-private-receipt) and [tests](testing/mcp-evidence.md#one-receipt) |
+| [D604–D619](adr/0169-mcp-fixed-inputs.md) | How can a person restrict a key to exact read arguments and independently verify them? | [Setup](specs/mcp-permissions.md#restrict-the-read-arguments) and [evidence](testing/mcp-evidence.md#fixed-argument-verification) |
 
 ## Limits that affect a rollout
 

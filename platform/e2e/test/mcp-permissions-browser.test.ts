@@ -211,10 +211,19 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scri
     await fixed.locator("details").filter({ has: driveChoice }).locator("summary").click();
     expect(await driveChoice.isChecked()).toBe(false);
     await driveChoice.check();
+    const fixedInputs = JSON.stringify({ drive_list_files: { space: "workspace" } });
+    await fixed.locator("summary").filter({ hasText: "Restrict the arguments" }).click();
+    expect(await fixed.locator("#read-inputs").inputValue()).toBe("");
+    await fixed.locator("#read-inputs").fill(fixedInputs);
     await fits(fixed);
     await submit(fixed, "Preview fixed read key", 200);
     expect(await fixed.locator("#review").innerText()).toContain("drive_list_files");
     expect(await fixed.locator("#review").innerText()).toContain("Lifetime read grants · 3");
+    expect(JSON.parse(await fixed.locator("#review-inputs").inputValue())).toEqual(JSON.parse(fixedInputs));
+    expect(await fixed.locator("#review-inputs").isEditable()).toBe(false);
+    expect(await fixed.locator("[name=readInputs]").count()).toBe(0);
+    expect(await fixed.locator("[name=inputReview]").inputValue()).not.toContain("workspace");
+    await fits(fixed);
     expect(await fixed.locator("#review").innerText()).not.toContain("drive_create_folder");
     const confirm = fixed.getByRole("checkbox", { name: /I reviewed these reads/ });
     expect(await confirm.isChecked()).toBe(false);
@@ -242,15 +251,17 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scri
     ]);
     const receiptBytes = readFileSync(await keyReceipt.path(), "utf8");
     expect(receiptBytes).not.toContain(issued);
+    expect(receiptBytes).not.toContain('"space":"workspace"');
     expect(JSON.parse(receiptBytes)).toMatchObject({
       revision: 1, boundary: { graph: false, readGrantLimit: 3, mode: "custom", apps: [{ app: "drive", tools: ["list_files"], scopes: ["drive:read"] }] },
     });
     const keyAudit = await context.newPage();
     expect((await keyAudit.goto(ISSUER + "/orgs/acme/audit?kind=mcp")).status()).toBe(200);
     const fingerprint = await keyAudit.locator("code.ui-fingerprint").first().innerText();
-    const check = (readGrantLimit: number | null, readList = listText) => verifyMcpReceipt(
-      { bytes: new TextEncoder().encode(receiptBytes), expected: fingerprint }, { target: "key", readList, readGrantLimit });
-    expect(await check(3)).toMatchObject({ ok: true, kind: "key", readGrantLimit: 3, checked: "audit_and_exact_reads" });
+    const check = (readGrantLimit: number | null, readList = listText, readInputs = fixedInputs) => verifyMcpReceipt(
+      { bytes: new TextEncoder().encode(receiptBytes), expected: fingerprint }, { target: "key", readList, readGrantLimit, readInputs });
+    expect(await check(3)).toMatchObject({ ok: true, kind: "key", readGrantLimit: 3, hasFixedInputs: true, checked: "audit_and_exact_reads" });
+    expect(await check(3, listText, fixedInputs.replace("workspace", "other"))).toMatchObject({ problem: "different_inputs" });
     expect(await check(null)).toEqual({ ok: false, problem: "different_limit" });
     expect(await check(3, listText.replace("list_files", "get_file"))).toEqual({ ok: false, problem: "different_selection" });
     await keyAudit.close();

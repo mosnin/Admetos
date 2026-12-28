@@ -126,7 +126,7 @@ test("operator page embeds the real inventory and decisions with a locked-down c
   assert.deepEqual(paths, [...paths].sort(), "The embedded release must have a stable byte order");
   assert.equal(digest(await consoleHtml(config)), digest(html));
   assert.equal(new Set(data.tools.map(t => t.name)).size, data.tools.length);
-  assert.ok(data.tools.length >= 125 && data.decisions.length >= 603);
+  assert.ok(data.tools.length >= 125 && data.decisions.length >= 619);
   const choices = data.tools.filter(t => t.readList);
   assert.ok(choices.length && choices.every(t => t.effect === "read" && !t.extra.includes("credential")));
   assert.ok(choices.some(t => t.name === "drive_list_files"));
@@ -781,6 +781,45 @@ async function visitToolkit(t, act) {
   }
 }
 
+test("a private argument template stays separate from the downloaded read list and is cleared on selection changes", {
+  skip: process.env.MCP_BROWSER_TEST !== "1", timeout: 45_000,
+}, async t => {
+  await visitToolkit(t, async ({ page, view }) => {
+    await page.click("a[href='#tools']");
+    await page.click("#read-builder > summary");
+    await page.selectOption("#read-app", "Drive");
+    const pick = tool => page.locator('#read-options input[value="' + tool + '"]');
+    await pick("drive_get_file").check();
+    await page.click("#read-arguments summary");
+    const text = page.locator("#read-argument-json");
+    await page.waitForFunction(() => document.querySelector("#read-argument-json").value.includes("null"));
+    assert.deepEqual(JSON.parse(await text.inputValue()), { drive_get_file: null });
+    assert.ok(await page.isDisabled("#argument-select"));
+    for (const wrong of [{}, { drive_get_file: { secret: "test" } }, { drive_list_files: {} }]) {
+      await text.fill(JSON.stringify(wrong));
+      assert.ok(await page.isDisabled("#argument-select"));
+    }
+    const intent = { drive_get_file: { file: "private-id" } };
+    await text.fill(JSON.stringify(intent, null, 2));
+    await page.click("#argument-select");
+    assert.equal(await text.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), JSON.stringify(intent));
+    await view("arguments");
+    const [file] = await Promise.all([page.waitForEvent("download"), page.click("#read-save")]);
+    assert.equal(await readFile(await file.path(), "utf8"), "admetos.read-list/v1 person\ndrive_get_file drive:read\n");
+    await page.click("#read-arguments summary");
+    await page.waitForFunction(() => !document.querySelector("#read-argument-json").value);
+    await page.click("#read-arguments summary");
+    await text.fill(JSON.stringify(intent));
+    await pick("drive_list_files").check();
+    assert.equal(await text.inputValue(), "");
+    await page.selectOption("#read-person", "agent");
+    await page.selectOption("#read-app", "Drive");
+    await pick("drive_list_files").check();
+    assert.ok(await page.isHidden("#read-arguments"));
+    assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
+  });
+});
+
 test("a single private receipt can be checked against the audit and a separate grouped selection", {
   skip: process.env.MCP_BROWSER_TEST !== "1", timeout: 45_000,
 }, async t => {
@@ -798,6 +837,11 @@ test("a single private receipt can be checked against the audit and a separate g
   ]));
   const exact = { ...input, buffer: Buffer.from(buffer.toString().replace('"graph":false',
     '"expiresAt":1800000900,"fixedReadListDigest":"' + fixedReadListDigest + '","graph":false')) };
+  const privateInputs = { space: "private-space" };
+  const nonce = "49710a84-c57e-45cd-8882-fc8c66b55610";
+  const slot = "sha256:" + digest(JSON.stringify(["admetos.fixed-read-input/v1", nonce, "drive", "list_files", privateInputs]));
+  const restricted = { ...input, buffer: Buffer.from(exact.buffer.toString().replace('"fixedReadListDigest":',
+    '"fixedReadInputs":' + JSON.stringify({ hashes: [slot], nonce, v: 1 }) + ',"fixedReadListDigest":')) };
   await visitToolkit(t, async ({ page, view }) => {
     const submit = async state => {
       await page.click("#check-saved");
@@ -805,7 +849,7 @@ test("a single private receipt can be checked against the audit and a separate g
     };
     const cleared = async () => {
       await page.waitForFunction(() => !document.querySelector("#saved-receipt").files.length);
-      for (const id of ["saved-digest", "check-grants", "check-read-list"]) assert.equal(await page.inputValue("#" + id), "");
+      for (const id of ["saved-digest", "check-grants", "check-read-list", "check-inputs"]) assert.equal(await page.inputValue("#" + id), "");
       assert.equal(await page.textContent("#check-saved-details"), "");
       assert.equal(await page.textContent("#check-saved-status"), "");
       assert.ok(await page.isDisabled("#check-saved"));
@@ -853,7 +897,21 @@ test("a single private receipt can be checked against the audit and a separate g
     assert.equal(await page.textContent("#check-saved-details"), "");
     await submit("failed");
     assert.match(await page.textContent("#check-saved-status"), /selection differs/);
+    await page.setInputFiles("#saved-receipt", restricted);
+    await page.fill("#saved-digest", "sha256:" + digest(restricted.buffer));
+    await page.fill("#check-read-list", list);
+    await submit("failed");
+    assert.match(await page.textContent("#check-saved-status"), /restricts arguments/);
+    await page.fill("#check-inputs", '{"drive_list_files":{}}');
+    await submit("failed");
+    assert.match(await page.textContent("#check-saved-status"), /arguments differ/);
+    await page.fill("#check-inputs", JSON.stringify({ drive_list_files: privateInputs }));
+    await submit("verified");
+    assert.match(await page.textContent("#check-saved-status"), /exact reads, arguments/);
+    assert.doesNotMatch(await page.textContent("#check-saved-details"), /private-|list_files|sha256:|drive:read|review\.json/);
     await page.selectOption("#check-kind", "client");
+    assert.equal(await page.inputValue("#check-inputs"), "");
+    assert.ok(await page.isHidden("#check-inputs"));
     assert.ok(await page.isHidden("#check-grants"));
     await page.fill("#check-read-list", list);
     await submit("failed");

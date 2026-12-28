@@ -656,9 +656,9 @@ Each saving is the median of within-pair differences. A difference between two p
 
 ## Python product reads
 
-[ADR 0140](../adr/0140-mcp-python-products.md) adds a product-side ASGI read profile. The same wheel passed 14 [Python tests](../../integrations/mcp/python/tests/test_product.py) under CPython 3.11.18, 3.12.14 and 3.13.5. Sixteen concurrent test principals used one public-key load and kept independent decisions. A changed grant between list pages took effect without a process restart. The tests cover expiry, key invalidation mid-refresh, header and method checks, cancellation, bounds, strict projections and the example.
+[ADR 0140](../adr/0140-mcp-python-products.md) adds a product-side ASGI read profile. The rc2 wheel passed 15 [Python tests](../../integrations/mcp/python/tests/test_product.py) under CPython 3.11.18, 3.12.14 and 3.13.5. Sixteen concurrent test principals used one public-key load and kept independent decisions. A changed grant between list pages took effect without a process restart. The tests cover expiry, key invalidation mid-refresh, header and method checks, cancellation, bounds, strict projections and the example.
 
-The [gateway test](../../e2e/test/mcp-python.test.ts) staged the exported catalog, registered and installed it in local Accounts and issued distinct person and agent grants. On each interpreter there were eight live product permission lookups, two authorized executions, two record denials, one subsequent revocation and two rejections before any product ACL lookup for changed parameters or receipt. The product returned two raw definitions for the owner and one for the agent. After an exact selection was applied to the same owner key the raw listing contained only the dotted name `note.get`. Both declarations used `context:read`. Sixty-four input vectors matched TypeScript's call digest on each interpreter, including UTF-16 key ordering, composed and decomposed strings, exponent formatting, the interoperable integer boundary and receipt presence.
+The [gateway test](../../e2e/test/mcp-python.test.ts) staged the exported catalog, registered and installed it in local Accounts and issued distinct person and agent grants. On each interpreter there were ten live product permission lookups, three authorized executions including one fixed argument call, two record denials, one subsequent revocation and two rejections before any product ACL lookup for changed parameters or receipt. The product returned two raw definitions for the owner and one for the agent. After an exact selection was applied to the same owner key the raw listing contained only the dotted name `note.get`. Both declarations used `context:read`. Sixty-four input vectors matched TypeScript's call digest on each interpreter, including UTF-16 key ordering, composed and decomposed strings, exponent formatting, the interoperable integer boundary and receipt presence.
 
 These are synthetic ASGI and gateway observations. They exclude deployed TLS, production key publication, a real product repository and provider access. The Python profile carries no approval, mutation or spend capability. [Reproduce the check](mcp.md#python-product-reads).
 
@@ -1388,3 +1388,40 @@ pnpm mcp:check:browser
 - The [receipt tests](../../packages/conformance/test/mcp-receipts.test.ts) verify canonical byte equality, target, revision, nonce, freshness of the original deadline at issue, graph state, expected count, all apps, names, scope unions and the fixed per-tool assignment. The tests include editing caller inputs during verification, a swapped scope assignment, a changed pin under an earlier fingerprint, files with links, oversize data, duplicate fields, byte-order marks, altered targets and 64 reads across 12 apps. The CLI tests block network access and check that output omits private contents and paths.
 - The grid enumerates all 343 assignments of nonempty subsets of three scopes to three tools. One matches both checks, 264 more match only grouped scope evidence and 78 fail both. The recorded [inclusion-exclusion calculation](../adr/0168-mcp-exact-receipts.md#reproduction) matches the observed counts. When all nine memberships are expected, removing any one membership leaves a second valid assignment with the same union. All nine are necessary to distinguish that approval in this finite model.
 - [Accounts in Chromium](../../e2e/test/mcp-permissions-browser.test.ts) downloads a new fixed receipt with scripts off and verifies it with the separately displayed audit fingerprint. A grant mismatch or substituted tool fails. The [toolkit](../../integrations/mcp/test/console.test.mjs) exercises exact, grouped and audit-only checks including failures and a deliberately delayed file read. It clears the form on close and navigation and makes no external requests. The tested viewports were 390 and 1,440 pixels in light and dark modes. Client-specific file pickers and native host verification remain separate rollout checks.
+
+## Fixed argument verification
+
+[ADR 0169](../adr/0169-mcp-fixed-inputs.md) adds a stricter, optional person key. Reproduce the checks on a frozen checkout.
+
+```sh
+pnpm --filter @admetos/contracts exec vitest run test/mcp-{read-inputs,comparison}.test.ts
+pnpm --filter @admetos/accounts exec vitest run test/{access-keys,mcp-key-recheck,mcp-fixed-read}.test.ts
+MCP_EVIDENCE=1 pnpm --filter @admetos/sdk exec vitest run test/mcp-inputs.test.ts --silent=false
+pnpm --filter @admetos/conformance exec vitest run test/mcp-receipts.test.ts
+pnpm mcp:check:python
+pnpm mcp:check:browser
+pnpm mcp:bench:keys
+```
+
+The [contract cases](../../packages/contracts/test/mcp-read-inputs.test.ts) check all widths through one beyond the maximum, the UTF-8 limit, numeric round trips, credential exclusions, nested shape, argument order, product and name substitutions, incomparable salts and slot alignment for subsets. The [issuer cases](../../apps/accounts/test/mcp-fixed-read.test.ts) check a changing confirmation, replay, other user, missing or exchanged slot, ordinary comparison candidate against an input-bound row, grant accounting and both capped and uncapped keys. The marker from a synthetic file name occurs once in the escaped preview and nowhere in the serialized Accounts database.
+
+The [product matrix](../../packages/sdk/test/mcp-inputs.test.ts) enumerates all 4,096 combinations of 12 binary choices. Every current request digest is formed independently of the approval. An input must agree with the original object, the presented receipt with the signed receipt, and eight other predicates must be sound. Four combinations meet all conditions, 4,092 fail. Each of the twelve signals separates at least one admitted row from a denied row with the same remaining inputs. This is a finite decision test with synthetic verified claims. The separate [compiled Worker test](../../e2e/test/mcp-workers.test.ts) issues a real local credential and checks exact Drive access to two records visible to the same principal. Group mismatch, changed bytes, omitted limit and changed file stop before consuming a grant. The signed [Python fixture](../../e2e/test/mcp-python.test.ts) verifies a one-use approval with the ASGI adapter.
+
+Chromium exercises a script-free form and downloads a private receipt from Accounts. The offline toolkit tests include phone and desktop, light and dark, clearing, argument mismatch and independent audit-only checks. A locally prepared read list download excludes the values.
+
+### Cost of argument commitments
+
+Three [compiled issuer comparisons](../../e2e/test/mcp-key-load.test.ts) on 28 December 2026, Node 24.22.3 with local workerd. In each cell both keys restricted the same person to the same fixed list with one read grant. Only the restricted variant pinned its arguments. Width 12 used three products and an 8 KiB setup form padded with JSON whitespace. Each cell used eight warm-up pairs then 80 measured pairs in alternating order. Verification after each timed token request checked a distinct signed identity and exactly the expected commitments. Across the three passes all 2,112 redemptions generated matching use audits and none spent an action grant.
+
+Positive paired differences mean longer redemption with arguments pinned. Timings are milliseconds. Each triple is in pass order. Signed sizes are maximum gateway-token bytes without HTTP framing.
+
+| Reads | Recheck | Median paired difference | Plain p95 | Restricted p95 | Slower of 240 | Token bytes |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | read | -0.104 / 0.095 / -0.110 | 15.636 / 19.824 / 28.448 | 18.154 / 18.267 / 24.035 | 121 | 705 → 921 |
+| 1 | compare | 0.669 / 1.329 / 1.002 | 15.017 / 13.702 / 19.440 | 15.625 / 19.112 / 19.367 | 175 | 705 → 921 |
+| 12 | read | 0.487 / 0.345 / -0.742 | 16.111 / 17.772 / 29.739 | 17.778 / 18.474 / 23.580 | 133 | 751 → 2053 |
+| 12 | compare | 1.269 / 0.834 / 0.532 | 17.824 / 16.972 / 31.477 | 18.386 / 18.289 / 23.549 | 154 | 751 → 2053 |
+
+Restricted redemption was slower in 583 of 960 measured pairs. In `compare` mode all six median differences were positive. The ordinary fixed key can use a previous scalar comparison, while the restricted path deliberately reads the table anew. Tail measurements varied. These samples cover key redemption, exclude downstream work, and carry no deployment latency guarantee.
+
+A separate local development comparison placed Accounts from `7db3d20` and the revised compiled Accounts against the same D1, holding the recheck mode constant and swapping the two code slots. Two passes per mode used 24 warm-ups, 256 stable pairs and 128 pairs with a workspace rename between pairs. For ordinary keys the median paired differences were +0.109 ms stable and −0.042 ms renamed in `read`, −0.034 ms stable and +0.062 ms renamed in `compare`. Stable `compare` p95 increased from 17.353 to 18.418 ms. There was no consistent speedup. Remeasure before inferring production capacity.

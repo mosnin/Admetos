@@ -8,8 +8,10 @@ const messages = {
   immutable_key: "A fixed key has only one revision. Use Verify a saved receipt.",
   missing_commitment: "This file lacks the per-tool scope fingerprint. Only use the older or editable key option if a grouped comparison is sufficient.",
   different_assignment: "The exact list differs. Check the scope assignment for each tool, workspace and key.",
+  missing_inputs: "This key restricts arguments. Choose exact fixed reads and include the original JSON.",
+  different_inputs: "The read arguments differ. Check the restrictions and values for every selected tool.",
   invalid_receipt: "Could not verify this receipt. Check the original file and its independent audit fingerprint.",
-  invalid_expectation: "Check the read list, the intended caller and any grant count. Use none for a key with no grant limit.",
+  invalid_expectation: "Check the read list, caller, grant count and any argument JSON. Use none for a key with no grant limit.",
   different_kind: "The receipt covers another kind of connection.",
   different_limit: "The saved grant limit differs from the expected limit.",
   different_selection: "The saved selection differs. Check graph access, every app, tool name and scope.",
@@ -37,6 +39,7 @@ function startSingle({ byId, element, fill }) {
   const kind = byId("check-kind");
   const grants = byId("check-grants");
   const list = byId("check-read-list");
+  const inputs = byId("check-inputs");
   const status = byId("check-saved-status");
   const details = byId("check-saved-details");
   let request = 0;
@@ -47,6 +50,7 @@ function startSingle({ byId, element, fill }) {
     const key = kind.value === "key" || kind.value === "grouped-key";
     byId("check-grants-field").hidden = !key;
     byId("check-list-field").hidden = audit;
+    byId("check-inputs-field").hidden = kind.value !== "key";
     fill("check-list-help", kind.value === "key" ?
       "Check every tool and its own scopes against the fixed key’s original list. Enter none for a key with no grant limit." :
       "Check all apps, tools and each app’s combined scopes with graph access off. Grouped checks cannot detect a scope swap within one app.");
@@ -57,13 +61,13 @@ function startSingle({ byId, element, fill }) {
     details.hidden = true;
   }
   function clear() {
-    file.value = digest.value = list.value = grants.value = "";
+    file.value = digest.value = list.value = inputs.value = grants.value = "";
     kind.value = "audit";
     reset();
   }
-  for (const field of [file, digest, list, grants]) field.addEventListener(field === file ? "change" : "input", reset);
+  for (const field of [file, digest, list, inputs, grants]) field.addEventListener(field === file ? "change" : "input", reset);
   kind.addEventListener("change", () => {
-    list.value = grants.value = "";
+    list.value = inputs.value = grants.value = "";
     reset();
   });
   byId("clear-saved").addEventListener("click", clear);
@@ -75,7 +79,8 @@ function startSingle({ byId, element, fill }) {
     status.dataset.result = result.ok ? "verified" : "failed";
     if (!result.ok) return fill("check-saved-status", messages[result.problem]);
     fill("check-saved-status", result.checked === "audit" ? "Receipt matches the supplied fingerprint." :
-      result.checked === "audit_and_exact_reads" ? "Fingerprint, exact reads and grant limit match." :
+      result.checked === "audit_and_exact_reads" ? (result.hasFixedInputs ?
+        "Fingerprint, exact reads, arguments and grant limit match." : "Fingerprint, exact reads and grant limit match.") :
         "Fingerprint and grouped read selection match.");
     const rows = element("dl");
     const add = (label, value) => {
@@ -87,6 +92,7 @@ function startSingle({ byId, element, fill }) {
     add("Revision", result.revision);
     add("Rule", result.mode);
     if (result.kind === "key") add("Lifetime read grants", result.readGrantLimit ?? "Unset");
+    if (result.kind === "key") add("Argument restrictions", result.hasFixedInputs ? "Set" : "Unset");
     if (result.mode === "custom") {
       add("Selected apps", result.selectedApps);
       add("Selected tools", result.selectedTools);
@@ -114,6 +120,7 @@ function startSingle({ byId, element, fill }) {
       const intent = target === "audit" ? undefined : { target, readList: list.value };
       if (target === "key") {
         if (grouped) intent.allowGrouped = true;
+        else if (inputs.value) intent.readInputs = inputs.value;
         intent.readGrantLimit = grants.value === "none" ? null
           : /^[1-9][0-9]{0,4}$/.test(grants.value) ? Number(grants.value) : NaN;
       }

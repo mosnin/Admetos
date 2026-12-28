@@ -90,12 +90,35 @@ Use this for a short read task when the host can only send a key and your worksp
 1. Open **Accounts → Access keys → Choose fixed reads** at `/mcp-keys/reads`. Select the workspace and choose **Show available reads**. Name the key after the purpose and host. Leave secrets and personal data out of the name.
 2. Pick a maximum lifetime and optional grant count. The lifetime choices are 15 minutes, one hour (default), eight hours, one day, seven days and 30 days. The clock starts at preview. An earlier deadline higher in the hierarchy shortens the key even if that rule is later extended.
 3. Select exact reads on the current page or expand **Use a read list instead**. Paste a [person’s list](#prepare-a-read-list) covering up to 64 reads from up to 12 apps, including apps on other pages. Changing pages clears unsaved choices. Do not combine checkboxes with pasted text.
-4. Choose **Preview fixed read key**. Check the workspace, UTC expiry, lifetime grant limit, every tool and the per-app scopes. The preview calls no tool and issues no key. A read may reveal private information. Some scopes also cover actions. Only the selected reads are eligible. Graph reads, tools returning credentials and spending scopes stay outside this option.
+4. Optionally [restrict the read arguments](#restrict-the-read-arguments). Choose **Preview fixed read key**. Check the workspace, UTC expiry, lifetime grant limit, every tool, each argument and the per-app scopes. The preview calls no tool and issues no key. A read may reveal private information. Some scopes also cover actions. Only the selected reads are eligible. Graph reads, tools returning credentials and spending scopes stay outside this option.
 5. Confirm the review within five minutes in the same session. Choose **Create fixed read key**. Save the one-time secret directly to the approved host’s protected storage. Never send it in chat, a URL, a command argument or a report.
 6. Follow **Review access → View current access**. Check discovery in the intended host and verify the product tool list. If discovery is empty, check live parent limits, installation and the client rules. The eleven gateway tools can still be present. A matching scope never enables a sibling tool.
 7. Use **Access keys → Revoke** to stop use. To preserve the approval record, download the private receipt before revocation. To replace the key, first copy the saved list if **Copy the fixed read list** is available. That option needs the full current selection to be visible and valid on the page. A new review is always required. A changed or expired selection cannot be restored by editing the key.
 
 If an error or lost response leaves issuance uncertain, open **Access keys** and revoke any unclaimed key before starting again. A second submit cannot reveal the value. Exhausted, revoked and expired keys count toward the 25-key per-account limit until deleted. Keep receipts under your retention rules. See [why issuance works this way](../adr/0152-mcp-fixed-reads.md).
+
+## Restrict the read arguments
+
+A user can pin a fixed key to one complete argument object per read. For example, a contractor may read the first bytes of one Drive file. With ordinary tool selection alone the host chooses the file and size.
+
+1. Confirm the exact canonical tool names and input schemas in a trusted host. Select up to 12 person reads. A single restriction must cover all selected tools. Use a separate key if you need a different file or another argument set.
+2. Optionally open **Product tools → Prepare a read list → Restrict a fixed key to exact arguments** in the offline toolkit. Replace every `null` placeholder with the intended JSON object, including `{}` for a deliberate empty call. **Compact and select JSON** checks the format and names. Confirm accepted fields, required values, limits and defaults against the live product. The offline tool cannot check live schemas. Closing this section or changing the selection clears the values.
+3. On **Choose fixed reads**, expand **Restrict the arguments for every read**. Paste the JSON separately from the read list. Leaving it blank lets the host choose inputs. Use an approved private device. Never enter credentials, confidential text or a URL containing a secret.
+4. Preview the key. Confirm that **Only these arguments** shows every intended value. Keep your exact JSON privately for the host and for [receipt checks](#check-one-receipt). Only the user can finish approval. The saved list, toolkit download and Accounts receipt omit the argument values.
+5. Use the key only for the reviewed task. Every call, including each group member, has to match. A new page cursor, changed byte limit, omitted field or newly supplied default counts as a different request. Object member order and whitespace outside strings do not matter. Array order does. Never guess an approved ID or broaden the key to address a failed call.
+
+For this example replace `YOUR_FILE_ID` with the intended Drive identifier before preview. Check `drive_read_file` in the live workspace. The product may require a particular file state or type.
+
+```json
+{
+  "drive_get_file": { "file": "YOUR_FILE_ID" },
+  "drive_read_file": { "file": "YOUR_FILE_ID", "maxBytes": 4096 }
+}
+```
+
+Use ordinary UTF-8 JSON up to 8 KiB including whitespace. Prefer compact text. Use whole numbers, short normalized strings and simple field names. Each argument object permits at most five nested levels, 128 values including containers, 32 members per object or array and 512 UTF-16 units per string. Use direct text instead of Unicode escape sequences. See [the exact format and rollout order](../adr/0169-mcp-fixed-inputs.md).
+
+**The same request can return different data later.** A file can change, a folder can acquire new contents and a product can change a default. This option constrains request arguments. Check record access, version and output independently. With changing data, use the shortest useful expiry and grant count. The approved host and product see argument values during use. Accounts sees the setup form and retains private fingerprints. These can support guessing of predictable values. Protect receipts, request bodies and related logs accordingly.
 
 ## Limit read grants
 
@@ -277,7 +300,7 @@ A fixed key has just one revision. Use the [offline toolkit](../../integrations/
 
 1. Follow [Verify a saved revision](#verify-a-saved-revision) to get the original file and the correct fingerprint from separate sources. Check the intended organization, actor, connection, time and revision privately. A receipt contains sensitive data.
 2. In **Product tools → Verify a saved receipt**, choose the file and enter the audit fingerprint. **Audit fingerprint only** checks the saved rule and reports counts without listing names.
-3. For a new fixed read key choose **Fingerprint and exact fixed reads**. Paste the original person list. Enter the approved count or `none` for no count limit. Choose **Verify receipt**. Require **Fingerprint, exact reads and grant limit match**. This checks each tool’s scopes, including when another tool needs the same scope. Reordering complete lines is harmless.
+3. For a new fixed read key choose **Fingerprint and exact fixed reads**. Paste the original person list. Enter the approved count or `none` for no count limit. Include the original argument JSON if you pinned values. Choose **Verify receipt**. Require a match for the fingerprint, exact reads, count limit and any pinned arguments. Check that **Argument restrictions** shows the intended setting. This checks each tool’s scopes, including when another tool needs the same scope. Reordering complete lines is harmless.
 4. For OAuth or agent lists, choose that connection type. For older or editable keys, use **Older or editable key** only if a grouped check is acceptable. A grouped check covers every app and tool, the combined scopes for each app, graph off and any expected grant limit. Two tools can exchange scopes within an app and still match that grouping. A per-tool fingerprint in the file always has to match.
 5. Investigate any difference before proceeding. Confirm product versions and [check live access](#check-a-read-list-after-setup) separately. Close the section to clear its fields. Keep downloaded files under your retention rules.
 
